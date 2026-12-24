@@ -3,6 +3,7 @@
 import { attachmentMime } from '../../internal/lib/attachment-mime';
 import { appendDriveRefs, keptDriveRefs } from '../../internal/lib/project-preamble';
 import { AttachmentPreview } from './attachment-preview';
+import { isTextPreview } from './text-preview';
 import { getFileCategory } from '../../files/viewer/preview-policy';
 import { uiRoutes } from '../../lib/routes';
 import { triggerHref } from '../../internal/lib/capability-tab-routes';
@@ -37,7 +38,7 @@ import {
   utf8Bytes,
   type PastedContent,
 } from '@kortix/shared';
-import { memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import {
   PencilSimpleIcon,
@@ -53,13 +54,9 @@ import { Callout } from '../../primitives/callout';
 import Hint from '../../primitives/hint';
 import { InlineMeta } from '../../primitives/inline-meta';
 import Loading from '../../primitives/loading';
-import {
-  PreviewImage,
-  PreviewImageContent,
-  PreviewImageTrigger,
-} from '../../primitives/preview-image';
 import { detectCommandFromText } from '../thread/detect-command';
-import { useSandboxImageSrc } from '../media/sandbox-image';
+import { MediaViewer, type MediaSource, type MediaViewerItem } from '../media/media-viewer';
+import { isLocalSandboxFilePath, useSandboxImageSrc } from '../media/sandbox-image';
 import { cn } from '../../lib/utils';
 import { getFilename } from '../../internal/lib/utils/file-utils';
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
@@ -671,54 +668,161 @@ const isImageAttachment = (file: NormalizedAttachment) =>
 // the two can never drift apart. See that module for why.
 
 /**
- * An image attachment: a square tile that opens full-size on click.
+ * The address of a picture attachment.
  *
  * Source order: the picture the composer showed (a file this tab sent, from
  * the first frame), then the delivered source. The delivered source loads
- * offscreen, and the tile swaps to it only after `img.decode()` resolves, so it
- * never passes through a spinner or a name tile. With neither (a reload, bytes
- * still loading) the tile is the named tile and swaps once when they decode.
- *
- * Resolving the src here (rather than handing the path to `SandboxImage`) gives
- * the lightbox the URL the tile shows, at any tile size.
+ * offscreen, and the picture swaps to it only after `img.decode()` resolves, so it
+ * never passes through a spinner. With neither (a reload, bytes still loading)
+ * it is null until they decode.
  */
-function AttachmentImage({ file, className }: { file: NormalizedAttachment; className?: string }) {
+function useAttachmentPicture(file: NormalizedAttachment): string | null {
   // Read at mount: the cache revokes this URL once the delivered source decodes.
   const [sentPreview] = useState(() => sentAttachmentPreview(file.id));
   const { resolvedSrc } = useSandboxImageSrc(file.src ?? '');
   // With no sent picture on screen, bytes the browser already holds show on the first frame. A
   // sent picture stays until the delivered source decodes. HEIC may not decode here, so it waits.
   const decodedSrc = useDecodedImageSrc(resolvedSrc, !sentPreview && !isHeicImage(file));
-  const shownSrc = decodedSrc ?? sentPreview;
 
   useEffect(() => {
     if (decodedSrc && file.id) releaseSentAttachmentPreview(file.id);
   }, [decodedSrc, file.id]);
 
-  if (!shownSrc) {
-    return <AttachmentTile filename={file.filename} mime={file.mime} className={className} />;
-  }
+  return decodedSrc ?? sentPreview ?? null;
+}
+
+/** Opens a message's pictures and videos full screen at one of them. `src` is the picture its tile shows. */
+type OpenMedia = (key: string, src?: string) => void;
+
+/** A picture attachment's tile. With no picture yet it is the named tile, and swaps once when the bytes decode. */
+function AttachmentImage({ file, onOpenMedia }: { file: NormalizedAttachment; onOpenMedia: OpenMedia }) {
+  const src = useAttachmentPicture(file);
   return (
-    <PreviewImage>
-      <PreviewImageTrigger asChild>
-        {/* No `title` here: the inner tile carries it and fills this button, so
-            the tooltip is the same, and one tile answers `[title=…]` once. */}
-        <button
-          type="button"
-          onClick={(e) => e.stopPropagation()}
-          className={cn(TILE_SURFACE, TILE_INTERACTIVE, className)}
-        >
-          <AttachmentTile
-            filename={file.filename}
-            mime={file.mime}
-            imageSrc={shownSrc}
-            className="border-0 bg-transparent"
-          />
-        </button>
-      </PreviewImageTrigger>
-      <PreviewImageContent fileContent={shownSrc} fileName={file.filename} fullscreen />
-    </PreviewImage>
+    <AttachmentTile
+      filename={file.filename}
+      mime={file.mime}
+      imageSrc={src}
+      onOpen={src ? () => onOpenMedia(file.key, src) : undefined}
+    />
   );
+}
+
+function PictureSource({ file, children }: { file: NormalizedAttachment; children: (source: MediaSource) => ReactNode }) {
+  return children({ src: useAttachmentPicture(file) });
+}
+
+/** A video or an SVG: its stored bytes under an object URL, typed by its name so the browser draws it. */
+function BytesSource({ file, children }: { file: NormalizedAttachment; children: (source: MediaSource) => ReactNode }) {
+  const { load } = useAttachmentFile(file);
+  const [source, setSource] = useState<MediaSource>({ src: null });
+  const type = attachmentMime(file.mime === 'application/octet-stream' ? undefined : file.mime, file.filename);
+  useEffect(() => {
+    let cancelled = false;
+    let url: string | undefined;
+    load().then(
+      (bytes) => {
+        if (cancelled) return;
+        url = URL.createObjectURL(new Blob([bytes], { type }));
+        setSource({ src: url });
+      },
+      () => {
+        if (!cancelled) setSource({ src: null, failed: true });
+      },
+    );
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [load, type]);
+  return children(source);
+}
+
+/** A video on the session's computer (an agent's chat keeps a sent file there): its bytes, read by path. */
+function PathSource({ file, children }: { file: NormalizedAttachment; children: (source: MediaSource) => ReactNode }) {
+  const { resolvedSrc, isLoading } = useSandboxImageSrc(file.src ?? '');
+  return children({ src: resolvedSrc, failed: !resolvedSrc && !isLoading });
+}
+
+const hasStoredBytes = (file: NormalizedAttachment) =>
+  isSessionAttachmentRef(file.src) || isAttachmentPartRef(file.src) || Boolean(sentAttachmentPreview(file.id));
+
+/** What the viewer draws an attachment as, or null for a file it does not show. */
+function attachmentMedia(file: NormalizedAttachment): 'image' | 'video' | null {
+  if (file.pasted) return null;
+  if (isImageAttachment(file)) return 'image';
+  if (!hasStoredBytes(file) && !isLocalSandboxFilePath(file.src ?? '')) return null;
+  const category = getFileCategory(file.filename, file.mime);
+  return category === 'image' || category === 'video' ? category : null;
+}
+
+type ViewerHandoff = { names: string; openKey: string; opened: { key: string; src?: string } | null };
+/**
+ * One sent message is drawn by up to three elements in turn (the page's stand-in,
+ * the chat's stand-in, the stored message). The viewer open on one goes on over the
+ * next: an element that unmounts hands it to a mounted one with the same files, or
+ * leaves it for one that mounts within `HANDOFF_MS`.
+ */
+const HANDOFF_MS = 500;
+let handoff: ViewerHandoff | null = null;
+const viewerTakers = new Set<(left: ViewerHandoff) => boolean>();
+
+/** One message's pictures and videos, in the order they were attached. `viewer` mounts beside the strip. */
+function useAttachmentMedia(files: readonly NormalizedAttachment[]): { openMedia: OpenMedia; viewer: ReactNode } {
+  // By place, not by the file's own key: that key changes when a sent message is stored.
+  const names = files.map((file) => file.filename).join('\n');
+  const [resumed, setResumed] = useState(false);
+  const [opened, setOpened] = useState<{ key: string; src?: string } | null>(null);
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const placeOf = (key: string) => String(files.findIndex((file) => file.key === key));
+  const openMedia: OpenMedia = (key, src) => {
+    setOpened({ key: placeOf(key), src });
+    setOpenKey(placeOf(key));
+    setResumed(false);
+  };
+  const openNow = useRef<ViewerHandoff | null>(null);
+  const namesNow = useRef(names);
+  useLayoutEffect(() => {
+    namesNow.current = names;
+    openNow.current = openKey === null ? null : { names, openKey, opened };
+  }, [names, openKey, opened]);
+  useLayoutEffect(() => {
+    const take = (left: ViewerHandoff) => {
+      if (!left.names || left.names !== namesNow.current) return false;
+      setOpened(left.opened);
+      setOpenKey(left.openKey);
+      setResumed(true);
+      return true;
+    };
+    if (handoff && take(handoff)) handoff = null;
+    viewerTakers.add(take);
+    return () => {
+      viewerTakers.delete(take);
+      const left = openNow.current;
+      if (!left || [...viewerTakers].reverse().some((other) => other(left))) return;
+      handoff = left;
+      setTimeout(() => {
+        if (handoff === left) handoff = null;
+      }, HANDOFF_MS);
+    };
+  }, []);
+  const items = files.flatMap((file, place): MediaViewerItem[] => {
+    const kind = attachmentMedia(file);
+    if (!kind) return [];
+    const Source = isImageAttachment(file) ? PictureSource : hasStoredBytes(file) ? BytesSource : PathSource;
+    return [
+      {
+        key: String(place),
+        name: file.filename,
+        kind,
+        // The pressed tile's own picture is loaded, so it opens with no wait.
+        source:
+          opened?.key === String(place) && opened.src
+            ? { src: opened.src }
+            : (draw) => <Source file={file}>{draw}</Source>,
+      },
+    ];
+  });
+  return { openMedia, viewer: <MediaViewer items={items} openKey={openKey} onOpenKeyChange={setOpenKey} resumed={resumed} /> };
 }
 
 /** Bytes the browser already holds: an inline part or a local object URL. */
@@ -780,12 +884,10 @@ export interface AttachmentUploadStatus {
   onRetry?: () => void;
 }
 
-function StoredAttachmentFile({ file }: { file: NormalizedAttachment }) {
+/** An attachment's stored bytes, and saving them to the computer. */
+function useAttachmentFile(file: NormalizedAttachment) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const { owner } = useFilePreview();
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const category = getFileCategory(file.filename, attachmentMime(file.mime === 'application/octet-stream' ? undefined : file.mime, file.filename));
-  const canPreview = ['text', 'code', 'html', 'csv', 'pdf'].includes(category);
   const { src, id } = file;
   const load = useMemo(
     () => async () => {
@@ -828,13 +930,24 @@ function StoredAttachmentFile({ file }: { file: NormalizedAttachment }) {
       setDownloading(false);
     }
   };
+  return { load, download, downloading };
+}
+
+function StoredAttachmentFile({ file, onOpenMedia }: { file: NormalizedAttachment; onOpenMedia: OpenMedia }) {
+  const { load, download, downloading } = useAttachmentFile(file);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const open = () => {
+    if (attachmentMedia(file)) onOpenMedia(file.key);
+    else if (isTextPreview(file.filename, file.mime)) setPreviewOpen(true);
+    else void download();
+  };
   return (
     <div aria-busy={downloading}>
       <AttachmentTile
         filename={file.filename}
         mime={file.mime}
         className={downloading ? 'cursor-wait' : undefined}
-        onOpen={() => (canPreview ? setPreviewOpen(true) : void download())}
+        onOpen={open}
       />
       {previewOpen && (
         <AttachmentPreview
@@ -866,6 +979,7 @@ export function MessageAttachments({
   const [expanded, setExpanded] = useState(false);
 
   const { visible, hidden } = planAttachmentGrid(attachments, expanded);
+  const { openMedia, viewer } = useAttachmentMedia(attachments);
 
   // A sent message never shows upload chrome: no spinner, no progress, no
   // status text. A failed send is the one state a tile cannot show, so only it
@@ -876,6 +990,7 @@ export function MessageAttachments({
 
   return (
     <div className="flex flex-col items-end gap-1.5">
+      {viewer}
       {visible.length > 0 && (
         <ul className="flex max-w-md flex-wrap justify-end gap-2">
           {visible.map((file, index) => {
@@ -931,13 +1046,13 @@ export function MessageAttachments({
             if (isImageAttachment(file)) {
               return (
                 <li key={file.key} className="contents">
-                  <AttachmentImage file={file} />
+                  <AttachmentImage file={file} onOpenMedia={openMedia} />
                 </li>
               );
             }
 
-            if (isSessionAttachmentRef(file.src) || isAttachmentPartRef(file.src) || sentAttachmentPreview(file.id)) {
-              return <li key={file.key} className="contents"><StoredAttachmentFile file={file} /></li>;
+            if (hasStoredBytes(file)) {
+              return <li key={file.key} className="contents"><StoredAttachmentFile file={file} onOpenMedia={openMedia} /></li>;
             }
             const path = file.path;
             return (
@@ -945,7 +1060,7 @@ export function MessageAttachments({
                 <AttachmentTile
                   filename={file.filename}
                   mime={file.mime}
-                  onOpen={path ? () => (embedded ? openPreview(path) : openFileInComputer(path)) : undefined}
+                  onOpen={attachmentMedia(file) ? () => openMedia(file.key) : path ? () => (embedded ? openPreview(path) : openFileInComputer(path)) : undefined}
                 />
               </li>
             );
@@ -1432,6 +1547,7 @@ export function UserMessageEditor({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const [draft, setDraft] = useState(initialText);
   const [kept, setKept] = useState(attachments);
+  const { openMedia, viewer } = useAttachmentMedia(kept);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   // Text is required, attachments or not: a text-less replacement prompt does
   // not commit the staged rewind, so the original turn would stay (KRTX-962).
@@ -1458,6 +1574,7 @@ export function UserMessageEditor({
 
   return (
     <div className={cn(BUBBLE_SURFACE, 'w-full gap-2 py-3 select-text')}>
+      {viewer}
       {kept.length > 0 && (
         <ul className="flex flex-wrap gap-2">
           {kept.map((file) => (
@@ -1470,7 +1587,7 @@ export function UserMessageEditor({
                     bytes={utf8Bytes(file.pasted.text)}
                   />
                 ) : isImageAttachment(file) ? (
-                  <AttachmentImage file={file} />
+                  <AttachmentImage file={file} onOpenMedia={openMedia} />
                 ) : (
                   <AttachmentTile filename={file.filename} mime={file.mime} />
                 )}

@@ -56,7 +56,7 @@ import {
   useReviewItemById,
   useReviewItems,
   withFreshApprovalDetail,
-} from '../../../workspace/review/hooks/use-review-items';
+} from '../../../files/project/hooks/use-review-items';
 import { mapApiReviewItem } from '../../../workspace/review/map';
 import {
   connectorCallId,

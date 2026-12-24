@@ -39,7 +39,7 @@ import { Skeleton, SkeletonText } from '@kortix/ui/skeleton';
 import { errorToast, successToast } from '@kortix/ui/toast';
 import { requestMfaStepUp } from '@/features/auth/mfa-step-up';
 import { Bun } from '@/features/icon/icons/bun';
-import { Chrome } from '@/features/icon/icons/chrome';
+import { Chrome } from '@kortix/ui/internal/icons/chrome';
 import { Edge } from '@kortix/ui/internal/icons/edge';
 import { Firefox } from '@/features/icon/icons/firefox';
 import { Linux } from '@/features/icon/icons/linux';

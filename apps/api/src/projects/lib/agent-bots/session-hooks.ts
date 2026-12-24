@@ -51,7 +51,7 @@ export async function agentChatStamp(
 ): Promise<{ note: string; version: string | null }> {
   const prompt = (await botPrompts(project, manifest, [bot])).get(bot.slug) ?? null;
   // The note follows the mount policy: My Kortix never mounts /drives/agent (`agentFolderEligible`), whatever its switch.
-  const note = agentChatNote({ name: bot.name, projectId: project.projectId, webUrl: sandboxFrontendBaseUrl(), driveEnabled: profile.driveEnabled && !bot.builtin, threadRootId });
+  const note = agentChatNote({ name: bot.name, projectId: project.projectId, webUrl: sandboxFrontendBaseUrl(), driveEnabled: profile.driveEnabled && !bot.builtin, memoryV2: !bot.builtin && resolveFeatureFlag(project.metadata, 'memory_v2'), threadRootId });
   return { note, version: prompt === null ? null : agentChatVersion({ note, title: bot.name, prompt, model: bot.model }) };
 }
 
@@ -87,6 +87,8 @@ export async function agentChatSessionContext(
   const chat = { chatId: row.chatId, agentName: row.agentName, userId: row.userId };
   try {
     const roster = await loadBotRoster(project);
+    // No stamp: one of an unread config would read as a changed agent and replace the session.
+    if (roster.readFailed === 'unavailable') throw new Error('The workspace config could not be read');
     const bot = roster.bots.find((entry) => entry.slug === chat.agentName);
     const profile = profileOf(await loadAgentProfiles(project.projectId, [chat.agentName]), chat.agentName);
     // The agent left the roster between the open and the create: the session still runs it, with the note of a Bot named as its slug.

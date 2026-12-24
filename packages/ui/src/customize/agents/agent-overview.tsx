@@ -344,6 +344,7 @@ export function OverviewSettings({
   projectId,
   identityElsewhere = false,
   environment,
+  sections,
   onDelete,
   deleteBlocked,
   identityRows,
@@ -365,6 +366,8 @@ export function OverviewSettings({
   identityElsewhere?: boolean;
   /** The agent's environment rows, after Space (the simple editor, `kortix_v2_ux` on). */
   environment?: ReactNode;
+  /** More sections of the page. They stand before the danger zone, which ends it. */
+  sections?: ReactNode;
   /** Ask for the agent to be deleted: the last row of the page. Absent: no such row. */
   onDelete?: () => void;
   /** Why the agent cannot be deleted now: the button is off and the row says it. */
@@ -496,6 +499,7 @@ export function OverviewSettings({
         {projectId ? <AgentFeedbackRow projectId={projectId} agentName={agent.name} /> : null}
       </EditorSection>
 
+      {simple ? sections : null}
       {simple ? (
         deleteRow ? <EditorSection title={tWorkspace('dangerZone')}>{deleteRow}</EditorSection> : null
       ) : (

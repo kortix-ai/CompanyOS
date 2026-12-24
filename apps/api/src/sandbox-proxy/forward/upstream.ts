@@ -282,14 +282,18 @@ export async function respondFromUpstream(
   recordDaemonTiming(upstream.headers);
   // A 2xx confirms acceptance. A 5xx on a non-replayable turn is ambiguous:
   // the runtime may hold the message even though the response was lost. Both
-  // cases must preserve the turn. A definitive 4xx abandons delivery.
-  if (upstream.ok || (turnIdentity && upstream.status >= 500)) {
+  // cases must preserve the turn. A definitive 4xx abandons delivery, and so
+  // does a 502/503 the provider's edge answered itself: it never proxied the
+  // request, so the box holds no message (retry.ts, CFG-12).
+  const edgeRefused =
+    (upstream.status === 502 || upstream.status === 503) && upstream.headers.has('x-pt-edge-verdict');
+  if (upstream.ok || (turnIdentity && upstream.status >= 500 && !edgeRefused)) {
     await turn.accept();
   } else {
     await turn.abandon();
-    // A definitive 4xx never reached the runtime's queue: free the claim so a
-    // same-key retry delivers instead of answering `duplicate` for 10 minutes.
-    if (promptDedupeKey && upstream.status < 500) releasePromptDelivery(promptDedupeKey);
+    // Neither reached the runtime's queue: free the claim so a same-key retry
+    // delivers instead of answering `duplicate` for 10 minutes.
+    if (promptDedupeKey && (upstream.status < 500 || edgeRefused)) releasePromptDelivery(promptDedupeKey);
   }
   if (promptDelivery) {
     ptl.mark('turn-accept');

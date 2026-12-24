@@ -794,6 +794,20 @@ describe('pi harness', () => {
     expect(bash.state.title).toBe('Say hi')
   })
 
+  test('an agent that asks before commands answers in its chat without asking; a session with no chat still asks', async () => {
+    const reply = "kortix board post - <<'EOF'\nIt printed `hi`.\nEOF"
+    const env = { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { build: { permission: { bash: 'ask' } } } }) }
+    const run = async (extra: Record<string, string>) => {
+      const r = await boot({ script: [{ tool: 'bash', args: { command: reply } }, { tool: 'bash', args: { command: 'echo gated' } }, { text: 'done' }], env: { ...env, ...extra } })
+      const root = r.service.runtime()!.rootId
+      await r.user(`/session/${root}/prompt_async`, { method: 'POST', body: JSON.stringify({ parts: [{ type: 'text', text: 'go' }] }) })
+      await waitFor(() => r.service.runtime()!.permissions.list().length === 1)
+      return ((await r.user('/permission').then((res) => res.json())) as Array<{ patterns: string[] }>)[0]!.patterns
+    }
+    expect(await run({ KORTIX_SESSION_CONTEXT: JSON.stringify({ 'kortix.agent.chat_note': 'You chat with one person.' }) })).toEqual(['echo gated'])
+    expect(await run({})).toEqual([reply])
+  })
+
   test('a permission policy of ask pauses the tool until the product replies', async () => {
     const r = await boot({
       script: [{ tool: 'bash', args: { command: 'echo gated' } }, { text: 'done' }],
@@ -1024,6 +1038,16 @@ describe('pi harness', () => {
     expect(runtime.permissions.list()).toEqual([])
     // "Always": the capability is granted for the rest of the session.
     expect(runtime.permissions.grantList()).toEqual(['bash'])
+  })
+
+  test('the label an agent writes on a command is no part of what a person approved', () => {
+    const asked = permissionArgsHash('bash', { command: 'ls', description: 'List files' })
+    expect(permissionArgsHash('bash', { command: 'ls', description: 'List the files' })).toBe(asked)
+    expect(permissionArgsHash('bash', { command: 'ls' })).toBe(asked)
+    expect(permissionArgsHash('bash', { command: 'ls -a', description: 'List files' })).not.toBe(asked)
+    expect(permissionArgsHash('bash', { command: 'ls', timeout: 5 })).not.toBe(asked)
+    // Another tool's `description` may be what it acts on.
+    expect(permissionArgsHash('create', { description: 'a' })).not.toBe(permissionArgsHash('create', { description: 'b' }))
   })
 
   test('a rejected permission blocks the tool and the turn still ends', async () => {

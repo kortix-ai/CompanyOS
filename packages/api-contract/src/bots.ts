@@ -81,6 +81,15 @@ export function botMemoryLayerKey(botId: string, scope: 'bot' | 'mine'): string 
   return scope === 'bot' ? `bot:${botId}` : `bot:${botId}:me`;
 }
 
+/**
+ * The memory layer key of an agent (`/v1/workspaces/:id/memory/layers/:key/*`):
+ * `agent:<slug>`, the pages that agent reads and saves, shared by everyone who
+ * uses it. The API answers it in `Bot.memory_layer_keys.bot`; clients never build it.
+ */
+export const AGENT_MEMORY_LAYER_KEY_RE = /^agent:([a-z0-9][a-z0-9_-]{0,127})$/;
+
+export const agentMemoryLayerKey = (slug: string): string => `agent:${slug}`;
+
 export const BotVisibilitySchema = z.enum(['private', 'workspace']);
 
 /**

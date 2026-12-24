@@ -9,7 +9,7 @@ import { finishAgentChatRun, loadChildRunCounts, recordAgentChatSessionRun, reop
 import { enqueueContinueSessionCommand } from '../projects/session-lifecycle/enqueue-commands';
 import { holdInboxPrompts } from '../projects/session-lifecycle/inbox-rows';
 import { transitionRuntime } from '../projects/session-lifecycle/status-transitions';
-import { beginSandboxTurn } from '../projects/sandbox-turn-lifecycle';
+import { beginSandboxTurn, completeSandboxTurn } from '../projects/sandbox-turn-lifecycle';
 import { settleThreadWorkerTurn } from '../projects/lib/agent-bots/threads';
 import { readSessionsWorking } from '../projects/lib/session-working-read';
 import { db } from '../shared/db';
@@ -22,6 +22,7 @@ const RUNNING = crypto.randomUUID();
 const NO_FRAME = crypto.randomUUID();
 const COMPLETED = crypto.randomUUID();
 const RESUMED = crypto.randomUUID();
+const DECIDED = crypto.randomUUID();
 const PENDING = ['queued', 'running', 'forwarded', 'delivered'].map((state) => ({ state, sessionId: crypto.randomUUID() }));
 const STOP_AT = new Date('2026-12-01T10:00:00Z');
 let chatId = '';
@@ -32,7 +33,7 @@ beforeAll(async () => {
   const [chat] = await db.insert(agentChats).values({ projectId: PROJECT, agentName: 'mykortix', userId: PERSON }).returning();
   if (!chat) throw new Error('chat fixture missing');
   chatId = chat.chatId;
-  for (const sessionId of [STOPPED, RUNNING, NO_FRAME, COMPLETED, RESUMED, ...PENDING.map(({ sessionId }) => sessionId)]) {
+  for (const sessionId of [STOPPED, RUNNING, NO_FRAME, COMPLETED, RESUMED, DECIDED, ...PENDING.map(({ sessionId }) => sessionId)]) {
     await db.insert(projectSessions).values({ sessionId, accountId: ACCOUNT, projectId: PROJECT, branchName: sessionId, agentName: 'mykortix', status: 'running', createdBy: PERSON, visibility: 'private' });
     await recordAgentChatSessionRun({ chatId, sessionId, userId: PERSON, title: 'Synthetic task', threadRootId: crypto.randomUUID() });
   }
@@ -65,6 +66,17 @@ describe('My Kortix chat working lifecycle', () => {
     expect(await stateOf(COMPLETED)).toBe('done');
     expect((await counts()).some((run) => run.sessionId === COMPLETED && run.running)).toBe(false);
     expect(await stateOf(RUNNING)).toBe('running');
+  });
+
+  test('a finished worker that a decision wakes is working until its turn ends: no chat message reopens it', async () => {
+    await db.insert(sessionSandboxes).values({ sandboxId: DECIDED, sessionId: DECIDED, projectId: PROJECT, accountId: ACCOUNT, status: 'active', metadata: {} });
+    await finishAgentChatRun(DECIDED, 'done');
+    expect(await stateOf(DECIDED)).toBe('done');
+    const turn = { token: 'decided', runtimeSessionId: 'runtime-decided', messageId: 'message-decided' };
+    expect(await beginSandboxTurn({ sandboxId: DECIDED }, turn)).toBe('granted');
+    expect(await stateOf(DECIDED)).toBe('running');
+    expect((await completeSandboxTurn(DECIDED, 'idle', turn)).closedTurnCount).toBe(1);
+    expect(await stateOf(DECIDED)).toBe('done');
   });
 
   test('a delayed confirmed stop preserves its notice without settling a resumed turn in the same session', async () => {

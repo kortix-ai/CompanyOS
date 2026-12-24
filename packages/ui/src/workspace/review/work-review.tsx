@@ -24,7 +24,7 @@ import {
 import { Input } from '../../primitives/input';
 import { Textarea } from '../../primitives/textarea';
 import { ChangeOutputPreview } from './change-output-preview';
-import { invalidateReviewInbox } from './hooks/use-review-items';
+import { invalidateReviewInbox } from '../../files/project/hooks/use-review-items';
 import type { ReviewItem } from './types';
 import { AgentMark } from '../../internal/components/agent-mark';
 import { ReassignReview } from './reassign-review';

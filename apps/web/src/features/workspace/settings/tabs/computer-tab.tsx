@@ -40,7 +40,7 @@ import { ComputerDetailsModal } from '@/features/tunnel/local-computer-modal';
 import { buildTunnelConnectCommand } from '@kortix/ui/internal/tunnel/tunnel-connect-command';
 import { useCopy } from '@kortix/ui/internal/hooks/use-copy';
 import { useTranslations } from '@/i18n/use-translations';
-import { desktopDownloadUrl, isDesktop, startDownload } from '@kortix/ui/internal/lib/desktop';
+import { DESKTOP_DOWNLOAD_URL, desktopDownloadUrl, isDesktop, openExternalRoute, startDownload } from '@kortix/ui/internal/lib/desktop';
 import { getEnv } from '@/lib/env-config';
 
 import { SettingsTabHeader } from '@kortix/ui/customize/settings/settings-tab-header';
@@ -48,6 +48,7 @@ import { SettingsTabHeader } from '@kortix/ui/customize/settings/settings-tab-he
 export function ComputerTab({ projectId }: { projectId: string }) {
   const t = useTranslations('computers');
   const tPage = useTranslations('settings.computer');
+  const tApps = useTranslations('appsModal');
   const paired = useOwnsPairedComputer();
   const { desktop, oneClick, stale, tunnelId } = useThisComputerState();
   const connectDesktop = useConnectDesktopComputer(projectId);
@@ -69,7 +70,7 @@ export function ComputerTab({ projectId }: { projectId: string }) {
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-8">
-      <SettingsTabHeader tab="computer" />
+      <SettingsTabHeader tab="computer" hideDescription actionInTabs />
 
       {/* Until the machines answer, the section the page opens on: its heading
           and the two ways in (desktop app, command line) as keyline rows. */}
@@ -142,8 +143,20 @@ export function ComputerTab({ projectId }: { projectId: string }) {
           {showDownload ? (
             <SettingsRow
               label={tPage('desktopLabel')}
-              description={paired.owns ? tPage('otherComputerHint') : t('downloadHint')}
+              description={paired.owns ? tPage('otherComputerHint') : tPage('desktopHint')}
             >
+              <Button asChild variant="ghost">
+                <a
+                  href={DESKTOP_DOWNLOAD_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(event) => {
+                    if (openExternalRoute(DESKTOP_DOWNLOAD_URL)) event.preventDefault();
+                  }}
+                >
+                  {tApps('allDownloads')}
+                </a>
+              </Button>
               <Button
                 type="button"
                 className="gap-1.5"
@@ -154,7 +167,7 @@ export function ComputerTab({ projectId }: { projectId: string }) {
               </Button>
             </SettingsRow>
           ) : null}
-          <SettingsRow label={tPage('cliLabel')} description={t('cliHint')}>
+          <SettingsRow label={tPage('cliLabel')} description={tPage('cliHint')}>
             <Button
               type="button"
               variant="secondary"
@@ -190,6 +203,7 @@ export function ComputerTab({ projectId }: { projectId: string }) {
         onOpenChange={(open) => {
           if (!open) setOpenTunnelId(null);
         }}
-      />    </div>
+      />
+    </div>
   );
 }

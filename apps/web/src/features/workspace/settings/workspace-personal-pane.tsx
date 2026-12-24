@@ -1,6 +1,5 @@
 'use client';
 
-import { DESKTOP_DOWNLOAD_URL, openExternalRoute } from '@kortix/ui/internal/lib/desktop';
 import { lazy, Suspense, useMemo } from 'react';
 
 import { railGroups, railItemForTab } from '@kortix/ui/customize/settings/rail';
@@ -11,7 +10,7 @@ import { SettingsRowsSkeleton } from '@kortix/ui/customize/shared/capability-ske
 import { SkeletonText } from '@kortix/ui/skeleton';
 
 import { useTranslations as useI18nTranslations } from '@/i18n/use-translations';
-import { SettingsTabPane } from './settings-panel-body';
+import { SettingsTabPane } from './settings-tab-pane';
 import { AppearanceBeforeDensityContext } from './tabs/appearance-slot';
 
 /** The Preferences rows (Language, Reduce motion) under Appearance: one chunk, loaded with the page. */
@@ -21,9 +20,9 @@ const PreferencesRows = lazy(() =>
 
 /**
  * One Preferences pane on the settings page: the Personal
- * rows of `/workspaces/<id>/settings/<section>`. It mounts the overlay's own
- * pane (`SettingsTabPane`), with the overlay's translated rail copy, so a
- * pane's heading, description and Docs button read as they do in the overlay.
+ * rows of `/workspaces/<id>/settings/<section>`. It mounts
+ * the pane (`SettingsTabPane`) with the translated rail copy its heading,
+ * description and Docs button read.
  * The page title comes from the rail row (`SettingsPageTitleProvider`).
  */
 export function WorkspacePersonalPane({
@@ -31,27 +30,16 @@ export function WorkspacePersonalPane({
   accountId,
   tab,
 }: {
-  projectId: string;
+  /** Absent only on the account page of a person with no workspace. */
+  projectId?: string;
   accountId: string | undefined;
   tab: SettingsTab;
 }) {
-  const tApps = useI18nTranslations('appsModal');
   const tSettingsRail = useI18nTranslations('settings.rail');
   const translate = useMemo(() => (key: string) => tSettingsRail(key as never), [tSettingsRail]);
   const groups = useMemo(() => railGroups(translate), [translate]);
-  const chrome = useMemo<SettingsRailChromeCopy>(
-    () => ({
-      settings: tSettingsRail('settings'),
-      backToApp: tSettingsRail('backToApp'),
-      close: tSettingsRail('close'),
-      docs: tSettingsRail('docs'),
-      search: tSettingsRail('search'),
-      searchNoResults: tSettingsRail('searchNoResults'),
-      hideSidebar: tSettingsRail('hideSidebar'),
-      showSidebar: tSettingsRail('showSidebar'),
-    }),
-    [tSettingsRail],
-  );
+  const docs = tSettingsRail('docs');
+  const chrome = useMemo<SettingsRailChromeCopy>(() => ({ docs }), [docs]);
   const item = railItemForTab(tab, translate);
   if (!item) return null;
   return (
@@ -77,19 +65,6 @@ export function WorkspacePersonalPane({
         }
       >
         <SettingsTabPane item={item} projectId={projectId} accountId={accountId} />
-        {tab === 'chrome' || tab === 'computer' ? (
-          <a
-            href={DESKTOP_DOWNLOAD_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(event) => {
-              if (openExternalRoute(DESKTOP_DOWNLOAD_URL)) event.preventDefault();
-            }}
-            className="text-muted-foreground hover:text-foreground mt-4 inline-flex text-sm underline underline-offset-4"
-          >
-            {tApps('allDownloads')}
-          </a>
-        ) : null}
       </AppearanceBeforeDensityContext.Provider>
     </SettingsRailCopyProvider>
   );

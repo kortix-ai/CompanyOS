@@ -18,7 +18,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
-import { invalidateReviewInbox } from './hooks/use-review-items';
+import { invalidateReviewInbox } from '../../files/project/hooks/use-review-items';
 
 const MAX_CANDIDATES = 60;
 

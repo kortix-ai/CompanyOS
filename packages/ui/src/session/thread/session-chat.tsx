@@ -7,7 +7,9 @@ import { uiRoutes } from '../../lib/routes';
 import { isQuestionTool, type ChangeRequest } from '@kortix/sdk';
 import { SessionAccessPrompt } from '../prompts/session-access-prompt';
 import { SessionApprovalPrompt } from '../prompts/session-approval-prompt';
-import { SessionChangeRequestPrompt, UndoMergeHost } from '../prompts/session-change-request-prompt';
+import { UndoMergeHost } from '../prompts/session-change-request-prompt';
+import { SessionReviewPrompt } from '../prompts/session-review-prompt';
+import { useWaitingOutputs } from '../prompts/use-waiting-outputs';
 import { SessionConnectRequestsProvider } from '../prompts/session-connect-card';
 import { childSessionHref } from '../tool/tools/session-spawn-urls';
 import { SessionPermissionPrompt } from '../prompts/session-permission-prompt';
@@ -921,6 +923,9 @@ function sameAuthor(a: SessionMessageAuthor, b: SessionMessageAuthor): boolean {
 }
 /** A turn the control plane recorded no ending for. One object, so its rows never re-render for it. */
 const NO_TURN_OUTCOME: SessionTurnOutcome = {};
+
+/** One empty list, so a chat with no waiting change request keeps its card. */
+const NO_REQUESTS: ChangeRequest[] = [];
 
 /** The composer notice in the host's words (`TranscriptRows.notices`), else the SDK's. */
 function hostNotice(notice: string | null, notices: TranscriptRows['notices']): string | null {
@@ -2456,6 +2461,14 @@ export function SessionChat({
   // end comes into view once when one arrives.
   const [approvalShown, setApprovalShown] = useState(false);
   const [accessShown, setAccessShown] = useState(false);
+  // The change requests that wait on a person, in their own card at the
+  // transcript's end. The read lives in `SessionOutcomesProvider`; a session switch clears it.
+  const [awaitingCrs, setAwaitingCrs] = useState<{ sessionId: string | undefined; requests: ChangeRequest[] }>(
+    { sessionId: undefined, requests: [] },
+  );
+  const waitingCrs = !readOnly && awaitingCrs.sessionId === projectSessionId ? awaitingCrs.requests : NO_REQUESTS;
+  // The outputs it submitted for review wait in the same card, before them.
+  const waitingOutputs = useWaitingOutputs(projectId, projectSessionId, { enabled: !readOnly, busy: isBusy });
   const decisionShown = approvalShown || accessShown || pendingPermissions.length > 0;
   useEffect(() => {
     if (decisionShown) smoothScrollToAbsoluteBottom();
@@ -2992,7 +3005,7 @@ export function SessionChat({
           ? 'working'
           : scrollToLatestQuestion
             ? 'question'
-            : pendingPermissions.length || approvalShown
+            : pendingPermissions.length || approvalShown || waitingOutputs.length + waitingCrs.length > 0
               ? 'permission'
               : accessShown
                 ? 'access'
@@ -5370,11 +5383,6 @@ export function SessionChat({
     },
     [readOnly, pathname, searchParams, shallowNavigate],
   );
-  // The change requests that wait on a person, docked on the chat input. The
-  // read lives in `SessionOutcomesProvider`; a session switch clears it.
-  const [awaitingCrs, setAwaitingCrs] = useState<{ sessionId: string | undefined; requests: ChangeRequest[] }>(
-    { sessionId: undefined, requests: [] },
-  );
   const handleAwaitingCrs = useCallback(
     (requests: ChangeRequest[]) =>
       setAwaitingCrs((prev) =>
@@ -5382,17 +5390,18 @@ export function SessionChat({
       ),
     [projectSessionId],
   );
-  const changeRequestDock = useMemo(
+  const reviewCard = useMemo(
     () =>
-      projectId && awaitingCrs.sessionId === projectSessionId && awaitingCrs.requests.length > 0 ? (
-        <SessionChangeRequestPrompt
+      projectId && waitingOutputs.length + waitingCrs.length > 0 ? (
+        <SessionReviewPrompt
           key={projectSessionId}
           projectId={projectId}
-          requests={awaitingCrs.requests}
-          onOpen={setOpenCrId}
+          outputs={waitingOutputs}
+          requests={waitingCrs}
+          onOpenChange={setOpenCrId}
         />
       ) : undefined,
-    [projectId, projectSessionId, awaitingCrs, setOpenCrId],
+    [projectId, projectSessionId, waitingOutputs, waitingCrs, setOpenCrId],
   );
   // A session tab stays mounted, so a later `?cr=` (the turn-done toast's
   // Review) must open the dialog too, not only the one read at mount.
@@ -6010,6 +6019,10 @@ export function SessionChat({
                             onReply={handlePermissionReply}
                           />
                         </div>
+                        {/* The host stays mounted: the Undo of a merge opens its confirm after the card left. */}
+                        <div className="mt-6 w-full empty:hidden">
+                          <UndoMergeHost>{reviewCard}</UndoMergeHost>
+                        </div>
                       </ToolActivateContext.Provider>
                     </SessionOutcomesProvider>
 
@@ -6143,7 +6156,7 @@ export function SessionChat({
 
           {/* Input — hidden in read-only mode (sub-session modal) */}
           {!readOnly && (
-            <UndoMergeHost>
+            <>
               {/* The browser has no network: a send waits for it, and the work
                   timer is not live. One quiet line says so (finding 07). */}
               {!networkOnline && (
@@ -6240,8 +6253,6 @@ export function SessionChat({
                 questionCanAct={questionAction.canAct}
                 onQuestionAction={handleQuestionAction}
                 aboveSlot={chatAboveSlot}
-                inputSlot={changeRequestDock}
-                questionActive={Boolean(changeRequestDock)}
                 cardTab={composerTop}
                 toolbarSlot={chatToolbarSlot}
                 underbarSlot={chatUnderbarSlot}
@@ -6270,7 +6281,7 @@ export function SessionChat({
               <div className={cn(COMPOSER_SHELL_CLASS, 'pb-3 empty:hidden', transcriptRows && 'max-w-none px-5')}>
                 <HeldMessages projectId={projectId} sessionId={projectSessionId} live={isServerBusy} />
               </div>
-            </UndoMergeHost>
+            </>
           )}
         </SessionBodyRow>
       </ComposerDropZone>

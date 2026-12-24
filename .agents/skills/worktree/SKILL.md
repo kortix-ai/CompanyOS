@@ -169,8 +169,9 @@ memory) the server is stopped and the port is held again. The next page request 
 - Start as many stacks as you need. Two limits keep them inside the memory of the Mac: first pages compile
   one at a time (one per 16 GB; a compile needs 4-6 GB for about a minute), and one web server per 6 GB stays
   awake (4 on a 24 GB Mac, ~1.7 GB each; `KORTIX_WORKTREE_WEB_MAX=<n>` changes it). A page over the limit waits
-  its turn, up to 10 min, and is then served at the same URL. Give page loads a long timeout and never kill
-  another stack to get a turn.
+  its turn, first come first served, and is then served at the same URL. With ten cold pages the last one waits
+  several minutes. A browser tab that waits over 20 s shows "This worktree is waiting its turn" (`503`) and opens
+  the page by itself: wait for your page's own text, not for the load event. Never kill another stack to get a turn.
 - Hot reload works in every open tab. Awake: Fast Refresh, as always. Asleep: saving a file under `apps/web/src`,
   `apps/web/content`, `packages/ui/src` or `packages/sdk/src` wakes the server and the tab reloads by itself.
 - `KORTIX_WORKTREE_WEB_IDLE` sets the idle time (`<n>s|m|h`); `off` boots the server with the stack and

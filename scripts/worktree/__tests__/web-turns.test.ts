@@ -53,7 +53,7 @@ test('a slot left by a dead or silent process is free', async () => {
   await turns(2).take(never);
 });
 
-test('a cancelled or too long wait ends', async () => {
+test('a cancelled wait ends, and so does a too long wait for an awake slot', async () => {
   await turns(1).take(never);
   await turns(2).take(() => true);
   await turns(3, 1, 0).take(never);
@@ -66,7 +66,26 @@ test('compiles take turns while settled servers stay awake', async () => {
   let got = false;
   const waiting = b.take(never).then(() => { got = true; });
   await Bun.sleep(300);
-  expect([got, a.wanted(), readdirSync(dir)]).toEqual([false, false, ['awake-0', 'compile-0']]); // it holds nothing and waits for the compile, not for a's server to sleep
+  expect([got, a.wanted(), readdirSync(dir).filter((f) => !f.startsWith('queue-'))]).toEqual([false, false, ['awake-0', 'compile-0']]); // it holds nothing and waits for the compile, not for a's server to sleep
   a.settled();
   await waiting;
+});
+
+test('compiles go in order of arrival, and a long wait never lets a page compile beside another', async () => {
+  const limits = { awake: 9, compiling: 1 };
+  const [a, b, c] = [3, 2, 1].map((port) => webTurns({ dir, port, limits, log: () => {}, patienceMs: 0 })) as [ReturnType<typeof webTurns>, ReturnType<typeof webTurns>, ReturnType<typeof webTurns>];
+  await a.take(never);
+  const order: string[] = [];
+  const second = b.take(never).then(() => { order.push('b'); });
+  await Bun.sleep(20);
+  const third = c.take(never).then(() => { order.push('c'); });
+  await Bun.sleep(600);
+  expect([order, a.ahead(), b.ahead(), c.ahead()]).toEqual([[], 0, 1, 2]);
+  a.settled();
+  await second;
+  await Bun.sleep(400);
+  expect([order, c.ahead()]).toEqual([['b'], 1]);
+  b.settled();
+  await third;
+  expect(order).toEqual(['b', 'c']);
 });

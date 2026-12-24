@@ -37,6 +37,10 @@ const TICK_MS = 5_000;
 const YIELD_IDLE_MS = 15_000;
 /** A page compile uses tens of CPU seconds; a server that answered no page uses almost none after it is ready. */
 const COMPILED_CPU_SECONDS = 5;
+/** A server that never gets quiet (a page that polls hard) must not block every page in line. */
+const TURN_MAX_MS = 180_000;
+/** A browser tab in line for longer than this gets a page that says so. */
+const TAB_WAIT_MS = 20_000;
 const BOOT_TIMEOUT_MS = 180_000;
 /** Below this share of one core the server is idle. An open tab's 60 s maintenance poll stays under it. */
 const IDLE_CPU_SHARE = 0.03;
@@ -102,6 +106,15 @@ export function treeCpuDelta(pids: number[], before: Map<number, number>, after:
 
 const sampleCpu = () => cpuSecondsByPid(sh(['ps', '-Ao', 'pid=,time=']).stdout);
 
+/** Shown in a tab while other worktrees compile. Its request is held until the server is up; then the tab opens the real page. */
+function waitingPage(ahead: number): Response {
+  const line = ahead > 0 ? `${ahead} ${ahead === 1 ? 'page' : 'pages'} of other worktrees ${ahead === 1 ? 'compiles' : 'compile'} first.` : 'Its web server is starting.';
+  return new Response(`<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>Waiting to start</title>
+<body style="font:16px/1.5 system-ui;margin:20vh auto;max-width:32rem;padding:0 1rem"><p><strong>This worktree is waiting its turn.</strong><br>${line} This tab opens your page by itself.</p>
+<script>(async()=>{for(;;){try{const r=await fetch(location.href,{cache:'no-store'});if(r.status!==502&&r.status!==503)return location.reload()}catch{}await new Promise(d=>setTimeout(d,1000))}})()</script>`,
+  { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', connection: 'close' } });
+}
+
 async function portAnswers(port: number): Promise<boolean> {
   try {
     const socket = await Bun.connect({ hostname: 'localhost', port, socket: { data() {}, open(s) { s.end(); } } });
@@ -110,8 +123,8 @@ async function portAnswers(port: number): Promise<boolean> {
   } catch { return false; }
 }
 
-export async function startSleepyWeb(opts: { port: number; spawn: () => Child; idleMs: number; log: (line: string) => void; turns?: WebTurns; sources?: string[] }): Promise<SleepyWeb> {
-  const { port, spawn, idleMs, log, turns, sources = [] } = opts;
+export async function startSleepyWeb(opts: { port: number; spawn: () => Child; idleMs: number; log: (line: string) => void; turns?: WebTurns; sources?: string[]; tabWaitMs?: number }): Promise<SleepyWeb> {
+  const { port, spawn, idleMs, log, turns, sources = [], tabWaitMs = TAB_WAIT_MS } = opts;
   // Bun answers 431 above 16 KB of headers. Cookies are shared by every localhost port, so they pass that.
   (http as { maxHeaderSize: number }).maxHeaderSize = 65_536; // typed read-only; Bun honours the write
 
@@ -124,7 +137,14 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
 
   const answer = async (req: Request): Promise<Response> => {
     if (!shouldWake(req)) return new Response('the web server of this worktree sleeps; open a page to wake it\n', { status: 503, headers: { 'cache-control': 'no-store' } });
-    try { await wake(`${req.method} ${new URL(req.url).pathname} (${(req.headers.get('user-agent') ?? 'no user agent').slice(0, 40)})`); } catch (error) {
+    try {
+      const up = wake(`${req.method} ${new URL(req.url).pathname} (${(req.headers.get('user-agent') ?? 'no user agent').slice(0, 40)})`).then(() => true);
+      if (req.headers.get('sec-fetch-dest') === 'document' && !(await Promise.race([up, Bun.sleep(tabWaitMs).then(() => false)]))) {
+        up.catch(() => {}); // the tab asks again and gets the error then
+        return waitingPage(turns?.ahead() ?? 0);
+      }
+      await up;
+    } catch (error) {
       return new Response(`${(error as Error).message}\nThe worktree start log has the reason. Reload to try again.\n`, { status: 502, headers: { 'cache-control': 'no-store', connection: 'close' } });
     }
     const { pathname, search } = new URL(req.url);
@@ -175,7 +195,8 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
   };
 
   const watchIdle = () => {
-    let last = sampleCpu(), lastAt = Date.now(), busyAt = Date.now(), compiled = false, spent = 0;
+    const startedAt = Date.now();
+    let last = sampleCpu(), lastAt = startedAt, busyAt = startedAt, compiled = false, spent = 0;
     sampler = setInterval(() => {
       if (!child) return;
       turns?.beat();
@@ -186,7 +207,7 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
       const quiet = used / ((now - lastAt) / 1000) <= IDLE_CPU_SHARE;
       spent += used;
       if (!quiet) busyAt = now;
-      else if (!compiled && spent > COMPILED_CPU_SECONDS) { compiled = true; turns?.settled(); }
+      if (!compiled && spent > COMPILED_CPU_SECONDS && (quiet || now - startedAt > TURN_MAX_MS)) { compiled = true; turns?.settled(); }
       last = cpu; lastAt = now;
       // Woken, but nobody loaded a page (`curl` without -L): awake without a compile turn, its first page would later
       // compile beside another one. Three did: 16.4 GB.

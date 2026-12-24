@@ -6,6 +6,9 @@
  * Mac, and the kernel still reported normal pressure when they started, so the limits are counts. A page takes a
  * compile turn until its server is quiet, and an awake slot until its server sleeps. When every awake slot is
  * taken, the server that has been quiet gives its slot to the page that waits.
+ *
+ * Compile turns go in order of arrival and have no time limit for the one that waits: with ten cold pages the last waits
+ * several minutes, and a limit let every page still in line compile at once. The holder's turn has one (web-sleep.ts).
  */
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { totalmem } from 'node:os';
@@ -17,8 +20,13 @@ const GB_PER_COMPILE = 16;
 const STALE_MS = 60_000;
 
 export interface WebTurns {
-  /** Resolves with an awake slot and a compile turn held. After `patienceMs` it resolves without: a late page is better than none. */
+  /**
+   * Resolves with a compile turn and an awake slot held. When every awake server stays busy for `patienceMs` it resolves
+   * without the slot; the compile turn is held, so only one page at a time does that.
+   */
   take(cancelled: () => boolean): Promise<void>;
+  /** Pages before this one, the compiling one included; 0 when it does not wait for a turn. */
+  ahead(): number;
   beat(): void;
   /** The first page is compiled: the next worktree may start. */
   settled(): void;
@@ -62,11 +70,12 @@ export function webTurns(opts: { dir: string; port: number; limits: WebLimits; l
   const drop = (kind: 'awake' | 'compile') => { if (held[kind]) rmSync(held[kind], { force: true }); held[kind] = null; };
   const touch = (file: string | null) => { if (file) try { utimesSync(file, new Date(), new Date()); } catch { /* removed under us */ } };
   const beat = () => { touch(held.awake); touch(held.compile); };
+  let ticket: string | null = null;
+  const before = () => (ticket ? readdirSync(dir).filter((f) => f.startsWith('queue-') && f < ticket! && live(join(dir, f))).length : 0);
 
   return {
     async take(cancelled) {
-      const giveUp = Date.now() + patienceMs;
-      const until = async (ready: () => boolean, why: string, tick: () => void) => {
+      const until = async (ready: () => boolean, why: string, tick: () => void, giveUp = Infinity) => {
         if (ready()) return;
         log(why);
         while (!cancelled() && !ready()) {
@@ -76,12 +85,18 @@ export function webTurns(opts: { dir: string; port: number; limits: WebLimits; l
         }
       };
       // The compile turn first: a page that only queues must not hold an awake slot and push a warm server to sleep.
-      await until(() => claim('compile', limits.compiling), 'web: another worktree compiles its first page; this one waits its turn', () => {});
+      ticket = `queue-${Date.now()}-${port}`;
+      const queued = join(dir, ticket);
+      writeFileSync(queued, String(process.pid));
+      try {
+        await until(() => before() === 0 && claim('compile', limits.compiling), 'web: another worktree compiles its first page; this one waits its turn', () => touch(queued));
+      } finally { rmSync(queued, { force: true }); ticket = null; }
       try {
         await until(() => claim('awake', limits.awake), `web: ${limits.awake} other web servers are awake; this page waits until one is quiet (KORTIX_WORKTREE_WEB_MAX)`,
-          () => { writeFileSync(waiter, String(process.pid)); beat(); });
+          () => { writeFileSync(waiter, String(process.pid)); beat(); }, Date.now() + patienceMs);
       } finally { rmSync(waiter, { force: true }); }
     },
+    ahead: () => (ticket ? before() + 1 : 0),
     beat,
     settled: () => drop('compile'),
     release() { drop('compile'); drop('awake'); },

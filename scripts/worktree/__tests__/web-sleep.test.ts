@@ -79,6 +79,23 @@ describe('startSleepyWeb: one port, handed between the holder and next dev', () 
     expect(r.status).toBe(503);
   });
 
+  test('a tab in line says so, and its page comes once the turn is free', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'web-sleep-'));
+    const port = await freePort();
+    const limits = { awake: 4, compiling: 1 };
+    const other = webTurns({ dir, port: 1, limits, log: () => {} });
+    await other.take(() => false);
+    web = await startSleepyWeb({ port, spawn: fakeNext(port), idleMs: 600_000, log: () => {}, tabWaitMs: 100, turns: webTurns({ dir, port, limits, log: () => {} }) });
+    try {
+      const tab = await fetch(`http://localhost:${port}/x`, { headers: { 'sec-fetch-dest': 'document' } });
+      expect(tab.status).toBe(503);
+      expect(await tab.text()).toContain('1 page of other worktrees compiles first.');
+      const again = fetch(`http://localhost:${port}/x`).then((r) => r.text()); // what the tab does by itself
+      other.release();
+      expect(await again).toBe('next');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
   test('a source edit wakes a sleeping server only while a tab is open', async () => {
     const src = mkdtempSync(join(tmpdir(), 'web-src-'));
     const port = await freePort();

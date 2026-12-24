@@ -552,8 +552,10 @@ async function selfHostStart(flags: GlobalFlags): Promise<number> {
   // `up -d` below still pulls any *other* (e.g. Supabase/cloudflared) image
   // that isn't already present locally, since its default pull_policy is
   // "missing", not "never".
+  // Normal installs pull through the updater's `pull` subcommand so release
+  // images are resolved by digest and cosign-verified before they arrive.
   if (shouldPullImages(env)) {
-    const pull = compose(flags.instance, ['pull']);
+    const pull = compose(flags.instance, ['run', '--rm', '--no-deps', 'kortix-updater', 'pull']);
     if (pull !== 0) return pull;
   }
   const up = compose(flags.instance, ['up', '-d']);

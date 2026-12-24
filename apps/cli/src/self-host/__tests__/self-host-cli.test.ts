@@ -102,6 +102,7 @@ function fixture() {
 echo "$*" >> '${log}'
 case " $* " in
   *" ps --quiet "*) echo fixture-container ;;
+  *" kortix-updater pull "*) exit "\${FAKE_UPDATER_PULL_EXIT:-0}" ;;
   *" config --hash "*) echo "kortix-api \${FAKE_RENDERED_HASH:-same}" ;;
   *" inspect --format "*) echo "\${FAKE_RUNNING_HASH:-same}" ;;
   *" exec -T kortix-api bun -e "*) cat > /dev/null; if [ -n "$FAKE_ADMIN_ANSWER" ]; then echo "$FAKE_ADMIN_ANSWER"; else echo '{"status":200}'; fi ;;
@@ -242,7 +243,7 @@ esac
     expect(env).not.toHaveProperty('E2B_API_KEY');
     expect(env).not.toHaveProperty('E2B_DOMAIN');
 
-    // Default channel is "stable" — a plain moving Docker tag, no signing/TUF.
+    // Default channel is "stable" — a moving Docker tag; the updater verifies its cosign signature before pulling.
     expect(env.KORTIX_CHANNEL).toBe('stable');
     expect(env.KORTIX_VERSION).toBe('stable');
     expect(env.FRONTEND_IMAGE).toBe('kortix/kortix-frontend:stable');
@@ -1044,6 +1045,25 @@ esac
     expect(drifted.code).toBe(0);
     expect(docker.rolled()).toEqual(['kortix-api']);
     expect(drifted.stdout).toContain('rolled: kortix-api (configuration changed)');
+  }, 60_000);
+
+  // `start` pulls release images through the updater's verification path, so a
+  // failed signature/digest check stops the start before any container comes up.
+  test('start pulls through the updater verification path and stops when it refuses', async () => {
+    const { run, runningStackDocker } = fixture();
+    const docker = runningStackDocker();
+    expect((await run(['init', '--yes'], docker.env)).code).toBe(0);
+
+    const refused = await run(['start'], { ...docker.env, FAKE_UPDATER_PULL_EXIT: '1' });
+    expect(refused.code).toBe(1);
+    expect(docker.calls()).toContain('run --rm --no-deps kortix-updater pull');
+    expect(docker.calls()).not.toContain(' up -d');
+
+    const started = await run(['start'], docker.env);
+    expect(started.code).toBe(0);
+    const calls = docker.calls();
+    expect(calls).toContain('run --rm --no-deps kortix-updater pull');
+    expect(calls.indexOf('kortix-updater pull')).toBeLessThan(calls.indexOf(' up -d'));
   }, 60_000);
 
   // Compose never recreates Caddy for a changed bind-mounted Caddyfile, so a

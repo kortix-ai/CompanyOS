@@ -1,3 +1,4 @@
+import { issueMobileHandoffCode as requestMobileHandoffCode } from '@kortix/sdk';
 import { buildMobileSessionHandoffUrl, parseMobileHandoffState } from './mobile-handoff';
 import { getServerPublicEnv } from '@/lib/public-env-server';
 
@@ -16,20 +17,19 @@ export async function issueMobileHandoffCode(input: {
   const backendUrl = process.env.BACKEND_URL || getServerPublicEnv().BACKEND_URL;
   if (!backendUrl) return null;
   try {
-    const forwardedFor = input.forwardedFor?.trim();
-    const response = await fetch(`${backendUrl.replace(/\/+$/, '')}/auth/mobile-handoff/issue`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${input.accessToken}`,
-        ...(forwardedFor ? { 'x-forwarded-for': forwardedFor } : {}),
+    const body = await requestMobileHandoffCode(
+      {
+        refreshToken: input.refreshToken,
+        state: input.state,
+        forwardedFor: input.forwardedFor,
       },
-      body: JSON.stringify({ refresh_token: input.refreshToken, state: input.state }),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) return null;
-    const body = (await response.json()) as { code?: unknown };
+      {
+        backendUrl,
+        accessToken: input.accessToken,
+        cache: 'no-store',
+        signal: AbortSignal.timeout(5000),
+      },
+    );
     return typeof body.code === 'string' && body.code ? body.code : null;
   } catch {
     return null;

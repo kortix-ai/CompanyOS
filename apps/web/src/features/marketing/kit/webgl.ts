@@ -30,8 +30,9 @@ const METHODS = [
  * The canvas's WebGL context and its linked program, or null when it cannot draw. A
  * truthy context is not proof: automation browsers and anti-fingerprinting extensions
  * return stubs with some or none of the methods, and a context can be lost before or
- * during setup, which makes the create calls return null. Unchecked, either one throws in
- * the caller's effect, and React then replaces the whole page with the error page.
+ * during setup, where some browsers return null from the create calls. Unchecked, either
+ * one throws in the caller's effect, and React then replaces the whole page with the
+ * error page.
  */
 export function openWebgl(
   canvas: HTMLCanvasElement,

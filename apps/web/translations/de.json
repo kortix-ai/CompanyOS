@@ -26,7 +26,7 @@
     "reconnect": "GitHub erneut verbinden",
     "openSettings": "Git-Einstellungen öffnen",
     "reconnectError": "Die GitHub-Installationsseite konnte nicht geöffnet werden. Versuche es erneut.",
-    "accessRefused": "Kortix kann nicht auf {repository} zugreifen. Der gespeicherte Zugriff ist möglicherweise abgelaufen oder wurde widerrufen, oder das Repository wurde verschoben oder gelöscht. Prüfen Sie die Verbindung in den Git-Einstellungen und versuchen Sie es dann erneut.",
+    "accessRefused": "Kortix kann nicht auf {repository} zugreifen. Der gespeicherte Zugriff ist möglicherweise abgelaufen oder wurde widerrufen, oder das Repository wurde verschoben oder gelöscht.",
     "accessRefusedManaged": "Kortix hostet das Repository dieses Workspace und konnte es nicht öffnen. Versuchen Sie es in ein paar Minuten erneut. Wenn es weiterhin fehlschlägt, wenden Sie sich an den Support.",
     "reasons": {
       "app_uninstalled": "Die Kortix GitHub App wurde von {owner} deinstalliert, daher erreicht Kortix {repository} nicht. Ein GitHub-Owner von {owner} muss sie neu installieren.",

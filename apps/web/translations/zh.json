@@ -26,7 +26,7 @@
     "reconnect": "重新连接 GitHub",
     "openSettings": "打开 Git 设置",
     "reconnectError": "无法打开 GitHub 安装页面。请重试。",
-    "accessRefused": "Kortix 无法访问 {repository}。已保存的访问权限可能已过期或被撤销，或者仓库已被移动或删除。请在 Git 设置中检查连接，然后重试。",
+    "accessRefused": "Kortix 无法访问 {repository}。已保存的访问权限可能已过期或被撤销，或者仓库已被移动或删除。",
     "accessRefusedManaged": "此工作区的仓库由 Kortix 托管，但未能打开。请几分钟后重试。如果仍然失败，请联系支持团队。",
     "reasons": {
       "app_uninstalled": "Kortix GitHub App 已从 {owner} 卸载，Kortix 无法访问 {repository}。{owner} 的 GitHub 所有者必须重新安装它。",

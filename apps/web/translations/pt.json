@@ -26,7 +26,7 @@
     "reconnect": "Reconectar GitHub",
     "openSettings": "Abrir configurações do Git",
     "reconnectError": "Não foi possível abrir a página de instalação do GitHub. Tente novamente.",
-    "accessRefused": "A Kortix não consegue acessar {repository}. O acesso salvo pode ter expirado ou sido revogado, ou o repositório foi movido ou excluído. Verifique a conexão nas configurações do Git e tente novamente.",
+    "accessRefused": "A Kortix não consegue acessar {repository}. O acesso salvo pode ter expirado ou sido revogado, ou o repositório foi movido ou excluído.",
     "accessRefusedManaged": "A Kortix hospeda o repositório deste workspace e não conseguiu abri-lo. Tente novamente em alguns minutos. Se continuar falhando, fale com o suporte.",
     "reasons": {
       "app_uninstalled": "O GitHub App da Kortix foi desinstalado de {owner}, então a Kortix não consegue acessar {repository}. Um proprietário do GitHub de {owner} precisa reinstalá-lo.",

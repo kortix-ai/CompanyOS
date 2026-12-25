@@ -54,17 +54,16 @@ describe('gitAccessFailureText', () => {
   }
   const acme = { repo_owner: 'acme', repo_name: 'app' };
 
-  test('names the repository, the cause and where to fix it', () => {
+  test('names the repository and the cause', () => {
     const html = render(<Text connection={{ ...acme, managed: false }} />);
     expect(html).toContain('Kortix cannot access acme/app.');
     expect(html).toContain('expired or been revoked');
-    expect(html).toContain('Git settings');
   });
 
   test('a repository Kortix hosts never sends the person to fix a credential they do not have', () => {
     const html = render(<Text connection={{ ...acme, managed: true }} />);
     expect(html).toContain('contact support');
-    expect(html).not.toContain('Git settings');
+    expect(html).not.toContain('revoked');
     expect(html).not.toContain('acme');
   });
 

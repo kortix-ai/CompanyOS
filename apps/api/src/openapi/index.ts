@@ -213,9 +213,9 @@ const OPENAPI_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'pat
  * `GET /v1/projects`, `/v1/accounts`, `/v1/accounts/tokens`, …) is no alias:
  * it gets `deprecated: true` and `x-kortix-replaced-by: "<METHOD> <canonical
  * path>"`, the route a client calls instead.
- * Pure + exported for unit tests. Returns a shallow-cloned doc.
+ * Pure. Returns a shallow-cloned doc.
  */
-export function markWorkspaceAliases<T extends { paths?: object }>(doc: T): T {
+function markWorkspaceAliases<T extends { paths?: object }>(doc: T): T {
   if (!doc.paths) return doc;
   const all = doc.paths as Record<string, Record<string, unknown>>;
   const has = (method: string, routing: string) => Boolean(all[routingToOpenApiPath(routing)]?.[method.toLowerCase()]);
@@ -261,12 +261,12 @@ export function markWorkspaceAliases<T extends { paths?: object }>(doc: T): T {
 }
 
 /** `{name}` → `:name`, whole segments only. */
-export function openApiToRoutingPath(path: string): string {
+function openApiToRoutingPath(path: string): string {
   return path.replace(/(^|\/)\{([^}]+)\}/g, '$1:$2');
 }
 
 /** `:name` → `{name}`, whole segments only: `/policies:bulk-delete` is a custom verb, not a param. */
-export function routingToOpenApiPath(path: string): string {
+function routingToOpenApiPath(path: string): string {
   return path.replace(/(^|\/):([A-Za-z0-9_]+)/g, '$1{$2}');
 }
 
@@ -295,9 +295,9 @@ function renamePathParams(params: unknown, to: string): unknown {
  * `:workspaceId` everywhere, but a client generated from the older spec names
  * its arguments after the published names, so they stay. Canonical paths keep
  * `{workspaceId}`. Run after markWorkspaceAliases, which maps legacy keys to
- * canonical ones by the template name. Pure + exported for unit tests.
+ * canonical ones by the template name. Pure.
  */
-export function restoreLegacyParamNames<T extends { paths?: object }>(doc: T): T {
+function restoreLegacyParamNames<T extends { paths?: object }>(doc: T): T {
   if (!doc.paths) return doc;
   const paths: Record<string, Record<string, unknown>> = {};
   for (const [path, item] of Object.entries(doc.paths as Record<string, Record<string, unknown>>)) {

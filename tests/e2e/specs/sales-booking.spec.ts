@@ -3,6 +3,9 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 const INTRO = "https://cal.com/team/kortix/intro";
 const EMBED = "https://app.cal.com/team/kortix/intro/embed";
 const EMAIL = "booking@example.test";
+const PERSONAL_EMAIL = "Booking@Gmail.com";
+const COMPANY_EMAIL_ERROR =
+  "Use your company email, not a personal one like Gmail.";
 
 // Model the small part of Cal's public embed API this test uses. No synthetic
 // contact information leaves the browser and no live appointment can be made.
@@ -80,6 +83,10 @@ async function startFromHomepage(page: Page) {
   const button = entry.getByRole("button", { name: "Book a working session" });
   await button.click();
   await expect(entry.getByText("Enter a valid email address.")).toBeVisible();
+  await entry.getByLabel("Work email").fill(PERSONAL_EMAIL);
+  await button.click();
+  await expect(entry.getByRole("alert")).toHaveText(COMPANY_EMAIL_ERROR);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await entry.getByLabel("Work email").fill(EMAIL);
   await button.click();
   return button;
@@ -281,9 +288,16 @@ test("a story booking CTA uses the same email-first intake and intro calendar", 
   await expect(
     emailStep.getByText("Enter a valid email address."),
   ).toBeVisible();
+  await emailStep.getByLabel("Work email").fill(PERSONAL_EMAIL);
+  await emailStep.getByRole("button", { name: "Continue" }).click();
+  await expect(emailStep.getByText(COMPANY_EMAIL_ERROR)).toBeVisible();
   await emailStep.getByLabel("Work email").fill(EMAIL);
   await emailStep.getByRole("button", { name: "Continue" }).click();
   const intake = await fillDetails(page);
+  await intake.getByLabel("Work email").fill(PERSONAL_EMAIL);
+  await intake.getByRole("button", { name: "Save and pick a time" }).click();
+  await expect(intake.getByText(COMPANY_EMAIL_ERROR)).toBeVisible();
+  await intake.getByLabel("Work email").fill(EMAIL);
   expect(submissions).toBe(0);
   await intake.getByRole("button", { name: "Save and pick a time" }).click();
   const calendar = page.getByRole("dialog", { name: "Pick a time" });
@@ -298,6 +312,10 @@ for (const locale of [
     path: "/working-session",
     title: "Book a call with our team.",
     calendar: "Select a date and time",
+    email: "Work email",
+    next: "Continue",
+    emailError: "Enter a valid email address.",
+    companyEmailError: COMPANY_EMAIL_ERROR,
     fallback: "Open in a new tab",
     unavailable: "The calendar didn’t load.",
     agenda: "On the call",
@@ -308,6 +326,11 @@ for (const locale of [
     path: "/de/working-session",
     title: "Gespräch mit unserem Team buchen.",
     calendar: "Datum und Uhrzeit wählen",
+    email: "Geschäftliche E-Mail",
+    next: "Weiter",
+    emailError: "Geben Sie eine gültige E-Mail-Adresse ein.",
+    companyEmailError:
+      "Verwenden Sie Ihre geschäftliche E-Mail-Adresse, keine private wie Gmail.",
     fallback: "In neuem Tab öffnen",
     unavailable: "Der Kalender konnte nicht geladen werden.",
     agenda: "Im Gespräch",
@@ -316,7 +339,7 @@ for (const locale of [
   },
 ]) {
   for (const width of [390, 1440]) {
-    test(`inline calendar at ${locale.path} loads before intake at ${width}px`, async ({
+    test(`${locale.path} opens the inline calendar for a company email only at ${width}px`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -338,7 +361,24 @@ for (const locale of [
       ).toHaveAttribute("href", locale.securityHref);
       const calendar = page.getByRole("region", { name: locale.calendar });
       const frame = calendar.locator("iframe");
-      await expect(frame).toHaveAttribute("src", EMBED);
+      const email = calendar.getByLabel(locale.email);
+      const next = calendar.getByRole("button", { name: locale.next });
+      for (const [address, error] of [
+        ["booking@", locale.emailError],
+        [PERSONAL_EMAIL, locale.companyEmailError],
+      ]) {
+        await email.fill(address);
+        await next.click();
+        await expect(calendar.getByRole("alert")).toHaveText(error);
+        await expect(email).toBeFocused();
+      }
+      await expect(frame).toHaveCount(0);
+      await email.fill(EMAIL);
+      await next.click();
+      await expect(frame).toHaveAttribute(
+        "src",
+        `${EMBED}?email=${encodeURIComponent(EMAIL)}`,
+      );
       await expect(frame).toHaveAttribute("title", locale.calendar);
       await expect(calendar.getByRole("status")).toBeEmpty();
       await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -371,6 +411,8 @@ for (const locale of [
     await mockScheduler(page, "unavailable");
     await page.goto(locale.path, { waitUntil: "domcontentloaded" });
     const calendar = page.getByRole("region", { name: locale.calendar });
+    await calendar.getByLabel(locale.email).fill(EMAIL);
+    await calendar.getByRole("button", { name: locale.next }).click();
     await expect(calendar.getByRole("status")).toContainText(
       locale.unavailable,
     );

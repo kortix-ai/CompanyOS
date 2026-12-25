@@ -24320,7 +24320,11 @@
   },
   "workingSession": {
     "cta": "Book a working session",
-    "solutions": "Solutions"
+    "solutions": "Solutions",
+    "email": "Work email",
+    "continue": "Continue",
+    "errorEmail": "Enter a valid email address.",
+    "errorWorkEmail": "Use your company email, not a personal one like Gmail."
   },
   "workingSessionPage": {
     "title": "Book a call with our team.",

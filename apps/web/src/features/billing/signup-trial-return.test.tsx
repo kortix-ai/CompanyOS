@@ -59,7 +59,7 @@ let signedOut = 0;
 mock.module('@/features/providers/auth-provider', () => ({ useAuth: () => ({ signOut: async () => void (signedOut += 1) }) }));
 mock.module('@/lib/confetti', () => ({ fireConfetti: () => void (calls.confetti += 1) }));
 mock.module('@kortix/ui/toast', () => ({ infoToast: toast('info'), errorToast: toast('error'), successToast: toast('success') }));
-mock.module('@kortix/ui/internal/billing/index', () => ({ invalidateAccountState: () => undefined }));
+mock.module('@kortix/ui/internal/billing/index', () => ({ invalidateAccountState: () => undefined, accountStateKeys: { state: (id: string) => ['account-state', id] } }));
 mock.module('@/features/billing/billing-return', () => ({
   refreshModelAvailability: async () => undefined,
   stripParam: (param: string) => {
@@ -70,6 +70,7 @@ mock.module('@/features/billing/billing-return', () => ({
 const sdk = await import('@kortix/sdk');
 mock.module('@kortix/sdk', () => ({
   ...sdk,
+  getAccountState: async () => ({ subscription: { status: 'trialing' } }),
   // A copy, as a fetch answers: a later stamp does not change a read already made.
   listWorkspaces: async () => structuredClone(staleRows ?? rows),
   inviteWorkspaceMember: async (projectId: string, input: { email: string }) => {
@@ -113,6 +114,7 @@ Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, con
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { SignupTrialReturnWatcher } = await import('./signup-trial-return');
 const { firstChatHref, useFirstChatStore } = await import('@kortix/ui/internal/stores/first-chat-store');
+const { useSignupChatStore } = await import('@/features/workspace/signup-chat/signup-chat-store');
 const { useComposerPrefillStore } = await import('@kortix/ui/internal/stores/composer-prefill-store');
 
 /** The workspaces whose first chat is open, and the prompt queued for one. */
@@ -338,4 +340,21 @@ test('no marker: nothing happens, and no onboarding chat starts', async () => {
   expect(calls.replaced).toEqual([]);
   expect(firstChats()).toEqual([]);
   expect(queued('w1')).toBeUndefined();
+});
+
+test('after the onboarding chat the first message is its job, with part one attached, and the chat is over', async () => {
+  const chat = useSignupChatStore.getState();
+  chat.start('user-1', 'contoso.example');
+  chat.setWorkspace('w1', 'acc-1');
+  chat.answer('work', { useCase: 'sales', label: 'Sales' });
+  chat.answer('job', { text: 'Research rivals', suggested: true });
+  chat.setDraft({ state: 'done', text: '# Rivals\n1. Who\n2. Why\n\n## Who\nTwo.' });
+  const view = await mount();
+  expect(queued('w1')).toMatchObject({ submit: 'when-ready' });
+  expect(queued('w1')?.text).toStartWith('signupChat.kickoff.job');
+  expect(queued('w1')?.files).toHaveLength(1);
+  // The page never sees the account from before the card.
+  expect(client.getQueryData<unknown>(['account-state', 'acc-1'])).toEqual({ subscription: { status: 'trialing' } });
+  expect(useSignupChatStore.getState().userId).toBeNull();
+  await act(async () => view.unmount());
 });

@@ -11,6 +11,7 @@ export type OnboardingAudience = 'company' | 'personal';
 
 /** What the company's website says, each value a short phrase. */
 export interface OnboardingCompany {
+  /** The domain. Empty when the person gave only a name. */
   website: string;
   name: string;
   sells: string;
@@ -19,7 +20,7 @@ export interface OnboardingCompany {
 }
 
 export interface SuggestOnboardingJobsInput {
-  /** The company website or its domain. */
+  /** The company website, its domain, or the company name. */
   website?: string;
   /** Who Kortix is for. Default `company`. */
   audience?: OnboardingAudience;

@@ -31910,6 +31910,125 @@
     "setupFailedDescription": "Deine Testphase ist aktiv, und nichts ist verloren. Versuche es erneut, um die Einrichtung abzuschließen.",
     "invitesFailed": "Einige Einladungen wurden nicht gesendet: {emails}. Laden Sie sie in den Einstellungen erneut ein."
   },
+  "signupChat": {
+    "label": "Einrichtung mit Kortix",
+    "change": "Ändern",
+    "send": "Senden",
+    "skip": "Überspringen",
+    "placeholder": {
+      "work": "Oder beschreibe die Aufgabe in eigenen Worten",
+      "job": "Oder schreib die Aufgabe in eigenen Worten",
+      "tools": "Oder schreib die Namen deiner Tools",
+      "heard_from": "Oder schreib, wo"
+    },
+    "work": {
+      "ask": "Gib mir eine Aufgabe und ich fange sofort an. Um welche Art von Arbeit geht es?"
+    },
+    "company": {
+      "fromEmail": "Gut. Laut deiner E-Mail arbeitest du bei {domain}, das lese ich zuerst.",
+      "fromEmailWithJob": "Damit kann ich anfangen. Laut deiner E-Mail arbeitest du bei {domain}, das lese ich zuerst.",
+      "notMine": "Nicht meine Firma",
+      "ask": "Gut. Vorher eine Frage, damit ich mit der richtigen Aufgabe anfange.",
+      "askWithJob": "Damit kann ich anfangen. Vorher eine Frage.",
+      "askName": "Danke für den Hinweis. Für wen arbeitest du?",
+      "who": "Ist Kortix für deine Firma oder für dich?",
+      "mine": "Meine Firma",
+      "mineHint": "Ich lese zuerst ihre Website",
+      "personal": "Nur für mich",
+      "personalHint": "Persönliche Projekte und meine eigene Arbeit",
+      "which": "Welche Firma? Schreib ihre Website oder ihren Namen.",
+      "later": "Das sage ich dir später",
+      "understood": "Das habe ich über {company} verstanden.",
+      "sells": "Was ihr verkauft",
+      "buyers": "Wer kauft",
+      "stands_out": "Was heraussticht"
+    },
+    "activity": {
+      "workspace": "Dein Workspace wird eingerichtet",
+      "reading": "{site} wird gelesen",
+      "read": "{site} gelesen",
+      "unread": "Ich habe nichts Lesbares über {site} gefunden",
+      "jobs": "Passende Aufgaben werden gesucht"
+    },
+    "job": {
+      "ask": "Welche Aufgabe soll ich zuerst erledigen?",
+      "askPersonal": "Dann ist diese für dich. Welche Aufgabe soll ich zuerst erledigen?",
+      "fallback": {
+        "company": {
+          "first": "Unsere drei wichtigsten Wettbewerber recherchieren",
+          "second": "Einen einseitigen Überblick über unseren Markt schreiben",
+          "third": "Zehn Firmen finden, mit denen wir arbeiten könnten"
+        },
+        "personal": {
+          "first": "Drei Optionen für etwas vergleichen, das ich kaufen möchte",
+          "second": "Eine viertägige Reise planen",
+          "third": "Einen Lernplan für eine neue Fähigkeit erstellen"
+        }
+      }
+    },
+    "draft": {
+      "label": "Entwurf",
+      "started": "Ich habe angefangen. Teil eins dauert ein paar Sekunden.",
+      "failed": "Ich konnte den ersten Teil hier nicht schreiben. Das mache ich in deinem Workspace.",
+      "untitled": "Dein Entwurf",
+      "researching": "Websuche läuft",
+      "writing": "Teil 1 von {total} wird geschrieben",
+      "written": "1 von {total} Teilen geschrieben",
+      "close": "Entwurf schließen",
+      "preparedFor": "Erstellt für {name}"
+    },
+    "tools": {
+      "ask": "Während ich schreibe: Welche Tools nutzt dein Team? Du meldest dich erst an, wenn eine Aufgabe sie braucht.",
+      "askPersonal": "Während ich schreibe: Welche Tools nutzt du? Du meldest dich erst an, wenn eine Aufgabe sie braucht.",
+      "continue": "{count, plural, one {Mit # Tool weiter} other {Mit # Tools weiter}}"
+    },
+    "heard": {
+      "ask": "Notiert. Eine Frage für uns: Wie hast du von Kortix erfahren?"
+    },
+    "pay": {
+      "almost": "Teil eins wird fertiggestellt",
+      "ready": "Teil eins ist fertig: „{first}“. {count, plural, one {Es fehlt noch ein Teil} other {Es fehlen noch # Teile}}, der letzte ist „{last}“.",
+      "finish": "Für den Rest brauche ich einen laufenden Workspace. Starte die kostenlose Testphase und ich schreibe weiter, während du zusiehst.",
+      "noDraft": "Ich habe deine Aufgabe: „{job}“.",
+      "finishNoDraft": "Dafür brauche ich einen laufenden Workspace. Starte die kostenlose Testphase und ich fange an, während du zusiehst.",
+      "questions": "Fragen zur Testphase",
+      "faq": {
+        "card": {
+          "question": "Warum braucht ihr eine Karte?",
+          "answer": "Damit deine Agenten nach Tag {days} ohne Unterbrechung weiterarbeiten. Stripe verwahrt die Karte, nicht Kortix. Heute wird nichts abgebucht."
+        },
+        "after": {
+          "question": "Was passiert am {date}?",
+          "answer": "Der Tarif für {price} beginnt und verlängert sich jeden Monat. Deine Teammitglieder sind kostenlos. Wenn du vor dem {date} kündigst, zahlst du nichts."
+        },
+        "credits": {
+          "question": "Was sind Credits?",
+          "answer": "Credits bezahlen die Modelle, die ich nutze, und die Computer, auf denen ich arbeite. 100 Credits sind 1 $. Deine Testphase hat {credits}."
+        },
+        "later": {
+          "question": "Nicht jetzt",
+          "answer": "Kein Problem. Deine Aufgabe bleibt hier und dein Workspace auch. Starte die Testphase, wenn ich fertig werden soll."
+        }
+      }
+    },
+    "trial": {
+      "today": "Heute",
+      "todayTerms": "0 $. Du bekommst {credits} Credits und verwaltete Modelle.",
+      "laterTerms": "{price} pro Monat, bis du kündigst.",
+      "orCard": "oder mit Karte zahlen",
+      "loading": "Kartenformular wird geladen",
+      "declined": "Die Karte wurde nicht akzeptiert. Prüfe sie und versuch es noch einmal.",
+      "starting": "Deine Testphase wird gestartet",
+      "note": "Heute keine Abbuchung. Kündige vor dem {date} und du zahlst nichts."
+    },
+    "kickoff": {
+      "job": "Erledige diese Aufgabe: {job}",
+      "company": "Sie ist für {company}.",
+      "finish": "Der angehängte Entwurf enthält Teil eins. Behalte ihn und schreib die anderen Teile: {parts}.",
+      "tools": "Wenn das Dokument fertig ist, hilf mir, diese Tools zu verbinden: {tools}.",
+      "invite": "Hilf mir dann, mein Team einzuladen."
+    }
+  },
   "signupQuestions": {
     "heardFrom": {
       "title": "Wie haben Sie von Kortix erfahren?",

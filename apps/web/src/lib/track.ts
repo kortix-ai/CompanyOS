@@ -65,6 +65,15 @@ export const JOURNEY_EVENTS = [
    */
   'signup_question_answered',
   /**
+   * The onboarding chat (experiment `signup-chat`). `step`: work | company | job | tools |
+   * heard_from | pay. `action`: shown | answered | skipped | changed (went back to it) |
+   * faq (`question`: card | after | credits | later) | card_failed (`reason`: load | declined).
+   * `audience`: company | personal, once known. `work_email`: the address names a company.
+   * `draft`: ok | failed, on `pay`. `pay` + `shown` is "saw the card form": the chat's
+   * `checkout_started` needs no click, so never compare that one with the setup steps'.
+   */
+  'signup_chat_step',
+  /**
    * The setup prompt went to the clipboard (Loopmaxxing's copy buttons). `template`: the
    * template the prompt names, else `none`. `method`: `button` or `key` (the page's C key).
    * `location`: page path. The CLI's `setup_started` is the next step of the funnel.

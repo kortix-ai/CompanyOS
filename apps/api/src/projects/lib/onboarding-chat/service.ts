@@ -112,15 +112,17 @@ export async function suggestOnboardingJobs(
   const started = Date.now();
   const audience: OnboardingAudience = input.audience === 'personal' ? 'personal' : 'company';
   const host = audience === 'company' ? websiteHost(input.website) : null;
+  // The person may type a name, not an address: search finds the company then.
+  const named = audience === 'company' && !host ? clip(input.website, 80) : '';
   try {
-    const page = host ? await readCompany(host, { search: await searchAllowed(caller.accountId) }) : null;
+    const page = host || named ? await readCompany({ host, name: named }, { search: await searchAllowed(caller.accountId) }) : null;
     const { value, usage } = await onboardingJson({
       system: SUGGEST_SYSTEM,
       user: [
         `The user's area of work: ${clip(input.work, 200) || 'not said'}. Kortix is for ${audience === 'personal' ? 'their own personal use' : 'their company'}.`,
-        page ? `Website ${host}:\n${outside(page)}` : 'No website is known.',
+        page ? `What the web says about ${host ?? named}:\n${outside(page)}` : 'No website is known.',
         'Return {"company": {"name", "sells", "buyers", "stands_out"} or null, "jobs": [three strings]}.',
-        'company: only what the website text says, each value a plain phrase of at most 12 words. null when the text does not describe a company.',
+        'company: only what the web text says, each value a plain phrase of at most 12 words. null when the text does not clearly describe this one company.',
         `jobs: three different first jobs for this user${page ? ' at this company' : ''}, in their area of work. Each one ends in a written document (a brief, a plan, a comparison, a page, a list) and can be done from public web information alone: no access to their files, inbox, accounts or numbers.`,
         'Write each job as a request the user would type: starts with a verb, at most 9 words, no full stop. The first is the most useful one.',
         `Write every value in ${languageOf(input.locale)}.`,
@@ -130,10 +132,10 @@ export async function suggestOnboardingJobs(
     });
     const found = value.company as Record<string, unknown> | null | undefined;
     const company =
-      host && page && found && typeof found === 'object' && clip(found.sells, 160)
+      page && found && typeof found === 'object' && clip(found.sells, 160)
         ? {
-            website: host,
-            name: clip(found.name, 80) || host,
+            website: host ?? '',
+            name: clip(found.name, 80) || host || named,
             sells: clip(found.sells, 160),
             buyers: clip(found.buyers, 160),
             stands_out: clip(found.stands_out, 160),

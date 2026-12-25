@@ -31910,6 +31910,125 @@
     "setupFailedDescription": "Seu teste está ativo e nada foi perdido. Tente novamente para concluir a configuração.",
     "invitesFailed": "Alguns convites não foram enviados: {emails}. Convide-os novamente nas configurações."
   },
+  "signupChat": {
+    "label": "Configuração com o Kortix",
+    "change": "Alterar",
+    "send": "Enviar",
+    "skip": "Pular",
+    "placeholder": {
+      "work": "Ou descreva a tarefa com suas palavras",
+      "job": "Ou escreva a tarefa com suas palavras",
+      "tools": "Ou escreva os nomes das suas ferramentas",
+      "heard_from": "Ou escreva onde"
+    },
+    "work": {
+      "ask": "Me dê uma tarefa e eu começo agora mesmo. Que tipo de trabalho é?"
+    },
+    "company": {
+      "fromEmail": "Certo. Seu e-mail diz que você trabalha em {domain}, então vou ler isso primeiro.",
+      "fromEmailWithJob": "Posso começar por aí. Seu e-mail diz que você trabalha em {domain}, então vou ler isso primeiro.",
+      "notMine": "Não é minha empresa",
+      "ask": "Certo. Antes uma pergunta, para eu começar pela tarefa certa.",
+      "askWithJob": "Posso começar por aí. Antes uma pergunta.",
+      "askName": "Obrigado por avisar. Para quem você trabalha?",
+      "who": "O Kortix é para sua empresa ou para você?",
+      "mine": "Minha empresa",
+      "mineHint": "Primeiro leio o site dela",
+      "personal": "Só para mim",
+      "personalHint": "Projetos pessoais e meu próprio trabalho",
+      "which": "Qual empresa? Escreva o site ou o nome dela.",
+      "later": "Digo mais tarde",
+      "understood": "Isto é o que entendi sobre {company}.",
+      "sells": "O que vocês vendem",
+      "buyers": "Quem compra",
+      "stands_out": "O que se destaca"
+    },
+    "activity": {
+      "workspace": "Preparando seu espaço de trabalho",
+      "reading": "Lendo {site}",
+      "read": "{site} lido",
+      "unread": "Não encontrei nada legível sobre {site}",
+      "jobs": "Procurando tarefas adequadas"
+    },
+    "job": {
+      "ask": "Qual tarefa faço primeiro?",
+      "askPersonal": "Então esta é para você. Qual tarefa faço primeiro?",
+      "fallback": {
+        "company": {
+          "first": "Pesquisar nossos três principais concorrentes",
+          "second": "Escrever um resumo de uma página do nosso mercado",
+          "third": "Encontrar dez empresas com quem poderíamos trabalhar"
+        },
+        "personal": {
+          "first": "Comparar três opções de algo que quero comprar",
+          "second": "Planejar uma viagem de quatro dias",
+          "third": "Fazer um plano de estudo para uma habilidade nova"
+        }
+      }
+    },
+    "draft": {
+      "label": "Rascunho",
+      "started": "Comecei. A primeira parte leva alguns segundos.",
+      "failed": "Não consegui escrever a primeira parte aqui. Vou fazer isso no seu espaço de trabalho.",
+      "untitled": "Seu rascunho",
+      "researching": "Pesquisando na web",
+      "writing": "Escrevendo a parte 1 de {total}",
+      "written": "1 de {total} partes escrita",
+      "close": "Fechar o rascunho",
+      "preparedFor": "Preparado para {name}"
+    },
+    "tools": {
+      "ask": "Enquanto escrevo: quais ferramentas sua equipe usa? Você entra nelas depois, só quando uma tarefa precisar.",
+      "askPersonal": "Enquanto escrevo: quais ferramentas você usa? Você entra nelas depois, só quando uma tarefa precisar.",
+      "continue": "{count, plural, one {Continuar com # ferramenta} other {Continuar com # ferramentas}}"
+    },
+    "heard": {
+      "ask": "Anotado. Uma pergunta para nós: como você conheceu o Kortix?"
+    },
+    "pay": {
+      "almost": "Terminando a primeira parte",
+      "ready": "A primeira parte está pronta: “{first}”. {count, plural, one {Falta uma parte} other {Faltam # partes}}, e a última é “{last}”.",
+      "finish": "Para terminar, preciso de um espaço de trabalho ativo. Comece o teste grátis e eu escrevo o resto enquanto você assiste.",
+      "noDraft": "Tenho sua tarefa: “{job}”.",
+      "finishNoDraft": "Para fazê-la, preciso de um espaço de trabalho ativo. Comece o teste grátis e eu começo enquanto você assiste.",
+      "questions": "Perguntas sobre o teste",
+      "faq": {
+        "card": {
+          "question": "Por que é preciso um cartão?",
+          "answer": "Para que seus agentes continuem trabalhando sem parar depois do dia {days}. Quem guarda o cartão é a Stripe, não o Kortix. Nada é cobrado hoje."
+        },
+        "after": {
+          "question": "O que acontece em {date}?",
+          "answer": "O plano de {price} começa e se renova todo mês. Os membros da sua equipe são gratuitos. Se você cancelar antes de {date}, não paga nada."
+        },
+        "credits": {
+          "question": "O que são créditos?",
+          "answer": "Os créditos pagam os modelos que uso e os computadores em que trabalho. 100 créditos são US$ 1. Seu teste tem {credits}."
+        },
+        "later": {
+          "question": "Agora não",
+          "answer": "Sem problema. Sua tarefa fica aqui, e seu espaço de trabalho também. Comece o teste quando quiser que eu termine."
+        }
+      }
+    },
+    "trial": {
+      "today": "Hoje",
+      "todayTerms": "US$ 0. Você recebe {credits} créditos e modelos gerenciados.",
+      "laterTerms": "{price} por mês até você cancelar.",
+      "orCard": "ou pague com cartão",
+      "loading": "Carregando o formulário do cartão",
+      "declined": "O cartão não foi aceito. Confira e tente de novo.",
+      "starting": "Iniciando seu teste",
+      "note": "Nenhuma cobrança hoje. Cancele antes de {date} e não pague nada."
+    },
+    "kickoff": {
+      "job": "Faça esta tarefa: {job}",
+      "company": "É para {company}.",
+      "finish": "O rascunho anexado tem a primeira parte. Mantenha essa parte e escreva as outras: {parts}.",
+      "tools": "Quando o documento estiver pronto, me ajude a conectar estas ferramentas: {tools}.",
+      "invite": "Depois me ajude a convidar minha equipe."
+    }
+  },
   "signupQuestions": {
     "heardFrom": {
       "title": "Como você conheceu o Kortix?",

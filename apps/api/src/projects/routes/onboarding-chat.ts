@@ -82,7 +82,7 @@ export function registerOnboardingChatRoutes(): void {
       request: {
         params: z.object({ workspaceId: z.string() }),
         body: { content: { 'application/json': { schema: lenientBody({
-          website: z.string().optional().openapi({ description: 'The company website or its domain.' }),
+          website: z.string().optional().openapi({ description: 'The company website, its domain, or the company name.' }),
           audience: z.enum(['company', 'personal']).optional().openapi({ description: 'Who Kortix is for. Default company.' }),
           work: z.string().optional().openapi({ description: 'The area of work, in words.' }),
           locale: z.string().optional().openapi({ description: 'Language of the answer. Default en.' }),

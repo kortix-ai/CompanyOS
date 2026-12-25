@@ -31910,6 +31910,125 @@
     "setupFailedDescription": "Tu prueba está activa y no se ha perdido nada. Vuelve a intentarlo para terminar la configuración.",
     "invitesFailed": "Algunas invitaciones no se enviaron: {emails}. Vuelve a invitarlos en Configuración."
   },
+  "signupChat": {
+    "label": "Configuración con Kortix",
+    "change": "Cambiar",
+    "send": "Enviar",
+    "skip": "Omitir",
+    "placeholder": {
+      "work": "O describe la tarea con tus palabras",
+      "job": "O escribe la tarea con tus palabras",
+      "tools": "O escribe los nombres de tus herramientas",
+      "heard_from": "O escribe dónde"
+    },
+    "work": {
+      "ask": "Dame una tarea y empiezo ahora mismo. ¿Qué tipo de trabajo es?"
+    },
+    "company": {
+      "fromEmail": "Bien. Tu correo dice que trabajas en {domain}, así que lo leo primero.",
+      "fromEmailWithJob": "Puedo empezar con eso. Tu correo dice que trabajas en {domain}, así que lo leo primero.",
+      "notMine": "No es mi empresa",
+      "ask": "Bien. Antes una pregunta, para empezar con la tarea adecuada.",
+      "askWithJob": "Puedo empezar con eso. Antes una pregunta.",
+      "askName": "Gracias por avisar. ¿Para quién trabajas?",
+      "who": "¿Kortix es para tu empresa o para ti?",
+      "mine": "Mi empresa",
+      "mineHint": "Primero leo su sitio web",
+      "personal": "Solo para mí",
+      "personalHint": "Proyectos personales y mi propio trabajo",
+      "which": "¿Qué empresa? Escribe su sitio web o su nombre.",
+      "later": "Te lo digo más tarde",
+      "understood": "Esto es lo que entendí sobre {company}.",
+      "sells": "Qué vendéis",
+      "buyers": "Quién compra",
+      "stands_out": "Qué destaca"
+    },
+    "activity": {
+      "workspace": "Preparando tu espacio de trabajo",
+      "reading": "Leyendo {site}",
+      "read": "{site} leído",
+      "unread": "No encontré nada que pudiera leer sobre {site}",
+      "jobs": "Buscando tareas adecuadas"
+    },
+    "job": {
+      "ask": "¿Qué tarea hago primero?",
+      "askPersonal": "Entonces esta es para ti. ¿Qué tarea hago primero?",
+      "fallback": {
+        "company": {
+          "first": "Investigar a nuestros tres competidores principales",
+          "second": "Escribir un resumen de una página de nuestro mercado",
+          "third": "Encontrar diez empresas con las que podríamos trabajar"
+        },
+        "personal": {
+          "first": "Comparar tres opciones de algo que quiero comprar",
+          "second": "Planear un viaje de cuatro días",
+          "third": "Hacer un plan de estudio para una habilidad nueva"
+        }
+      }
+    },
+    "draft": {
+      "label": "Borrador",
+      "started": "Ya empecé. La primera parte tarda unos segundos.",
+      "failed": "No pude escribir la primera parte aquí. La haré en tu espacio de trabajo.",
+      "untitled": "Tu borrador",
+      "researching": "Buscando en la web",
+      "writing": "Escribiendo la parte 1 de {total}",
+      "written": "1 de {total} partes escrita",
+      "close": "Cerrar el borrador",
+      "preparedFor": "Preparado para {name}"
+    },
+    "tools": {
+      "ask": "Mientras escribo: ¿qué herramientas usa tu equipo? Inicias sesión más tarde, solo cuando una tarea lo necesite.",
+      "askPersonal": "Mientras escribo: ¿qué herramientas usas? Inicias sesión más tarde, solo cuando una tarea lo necesite.",
+      "continue": "{count, plural, one {Continuar con # herramienta} other {Continuar con # herramientas}}"
+    },
+    "heard": {
+      "ask": "Anotado. Una pregunta para nosotros: ¿cómo conociste Kortix?"
+    },
+    "pay": {
+      "almost": "Terminando la primera parte",
+      "ready": "La primera parte está lista: «{first}». {count, plural, one {Queda una parte} other {Quedan # partes}} y la última es «{last}».",
+      "finish": "Para terminar necesito un espacio de trabajo en marcha. Empieza la prueba gratis y escribo el resto mientras miras.",
+      "noDraft": "Tengo tu tarea: «{job}».",
+      "finishNoDraft": "Para hacerla necesito un espacio de trabajo en marcha. Empieza la prueba gratis y empiezo mientras miras.",
+      "questions": "Preguntas sobre la prueba",
+      "faq": {
+        "card": {
+          "question": "¿Por qué necesitáis una tarjeta?",
+          "answer": "Para que tus agentes sigan trabajando sin parar después del día {days}. La tarjeta la guarda Stripe, no Kortix. Hoy no se te cobra nada."
+        },
+        "after": {
+          "question": "¿Qué pasa el {date}?",
+          "answer": "Empieza el plan de {price}, que se renueva cada mes. Los miembros de tu equipo son gratis. Si cancelas antes del {date}, no pagas nada."
+        },
+        "credits": {
+          "question": "¿Qué son los créditos?",
+          "answer": "Los créditos pagan los modelos que uso y los ordenadores en los que trabajo. 100 créditos son 1 $. Tu prueba tiene {credits}."
+        },
+        "later": {
+          "question": "Ahora no",
+          "answer": "No hay problema. Tu tarea se queda aquí y tu espacio de trabajo también. Empieza la prueba cuando quieras que termine."
+        }
+      }
+    },
+    "trial": {
+      "today": "Hoy",
+      "todayTerms": "0 $. Recibes {credits} créditos y modelos gestionados.",
+      "laterTerms": "{price} al mes hasta que canceles.",
+      "orCard": "o paga con tarjeta",
+      "loading": "Cargando el formulario de la tarjeta",
+      "declined": "La tarjeta no fue aceptada. Revísala e inténtalo de nuevo.",
+      "starting": "Iniciando tu prueba",
+      "note": "Sin cargo hoy. Cancela antes del {date} y no pagas nada."
+    },
+    "kickoff": {
+      "job": "Haz esta tarea: {job}",
+      "company": "Es para {company}.",
+      "finish": "El borrador adjunto tiene la primera parte. Consérvala y escribe las demás: {parts}.",
+      "tools": "Cuando el documento esté terminado, ayúdame a conectar estas herramientas: {tools}.",
+      "invite": "Después ayúdame a invitar a mi equipo."
+    }
+  },
   "signupQuestions": {
     "heardFrom": {
       "title": "¿Cómo conociste Kortix?",

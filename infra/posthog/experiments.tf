@@ -25,6 +25,17 @@ locals {
     name       = "checkout_started"
     properties = [{ key = "kind", value = ["signup_trial"], operator = "exact", type = "event" }]
   }
+  # The same trial, ended before a first payment.
+  trial_cancelled = {
+    kind       = "EventsNode"
+    event      = "subscription_cancelled"
+    name       = "subscription_cancelled"
+    properties = [
+      { key = "signup_trial", value = ["true"], operator = "exact", type = "event" },
+      { key = "paid", value = ["false"], operator = "exact", type = "event" },
+    ]
+  }
+  prompt_sent = { kind = "EventsNode", event = "prompt_sent", name = "prompt_sent" }
 }
 
 resource "posthog_feature_flag" "signup_workspace_name_step" {
@@ -80,5 +91,94 @@ resource "posthog_experiment" "signup_workspace_name_step" {
       conclusion         = "stopped_early"
       conclusion_comment = "Stopped by decision, not by a result: the setup keeps control and the name step is removed."
     }
+  }
+}
+
+resource "posthog_feature_flag" "signup_chat" {
+  key = "signup-chat"
+  # Not launched. Launch = `true` here and `running` below, in one apply.
+  active = false
+  name   = "Experiment: a new person's setup is one chat that starts the first job and ends on the signup-trial card (web)."
+  filters = jsonencode({
+    multivariate = { variants = [
+      { key = "control", name = "Setup steps, then the card", rollout_percentage = 50 },
+      { key = "chat", name = "Chat that starts the first job, with the card in it", rollout_percentage = 50 },
+    ] }
+    groups = [{ properties = [], rollout_percentage = 100 }]
+  })
+  tags = local.tags
+}
+
+resource "posthog_experiment" "signup_chat" {
+  name             = "Setup as a chat, with the card in it"
+  description      = "Does a setup that works on the person's first job while it asks its questions make more people add a card, and stay? control: two questions, the setup steps, then the hosted Checkout. chat: one chat that reads the company website, writes part one of a real document and ends on the card form. Exposure: the web reads the flag for a new person with no workspace. Every metric counts from all exposed people, so a later step never flatters the arm that lost more people before it. Do not compare checkout_started: the chat opens its Checkout without a click."
+  feature_flag_key = posthog_feature_flag.signup_chat.key
+
+  metrics = jsonencode([
+    {
+      kind        = "ExperimentMetric"
+      metric_type = "funnel"
+      name        = "Card added: signup trial started"
+      goal        = "increase"
+      series      = [local.trial_started]
+    },
+  ])
+  metrics_secondary = jsonencode([
+    {
+      kind        = "ExperimentMetric"
+      metric_type = "funnel"
+      name        = "First payment: trial became a paid plan"
+      goal        = "increase"
+      series      = [{ kind = "EventsNode", event = "trial_converted", name = "trial_converted" }]
+    },
+    {
+      kind                   = "ExperimentMetric"
+      metric_type            = "retention"
+      name                   = "Came back: a prompt on day 1 to 7"
+      goal                   = "increase"
+      start_event            = { kind = "ExperimentExposureNode" }
+      completion_event       = local.prompt_sent
+      retention_window_start = 1
+      retention_window_end   = 7
+      retention_window_unit  = "day"
+      start_handling         = "first_seen"
+    },
+    {
+      kind                   = "ExperimentMetric"
+      metric_type            = "mean"
+      name                   = "Prompts per person in 7 days"
+      goal                   = "increase"
+      source                 = local.prompt_sent
+      conversion_window      = 7
+      conversion_window_unit = "day"
+      # One very busy person must not decide the arm.
+      upper_bound_percentile = 0.99
+    },
+    {
+      kind        = "ExperimentMetric"
+      metric_type = "mean"
+      name        = "Stickiness: days with a prompt in 7 days"
+      goal        = "increase"
+      source = merge(local.prompt_sent, {
+        math       = "hogql"
+        math_hogql = "count(distinct toDate(timestamp))"
+      })
+      conversion_window      = 7
+      conversion_window_unit = "day"
+    },
+    {
+      kind        = "ExperimentMetric"
+      metric_type = "ratio"
+      name        = "Guardrail: trials cancelled, of trials started"
+      goal        = "decrease"
+      numerator   = local.trial_cancelled
+      denominator = local.trial_started
+    },
+  ])
+  # The project's test-account filter: production only, no Kortix staff.
+  exposure_criteria = jsonencode({ filterTestAccounts = true })
+
+  status {
+    state = "draft"
   }
 }

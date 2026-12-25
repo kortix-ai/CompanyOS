@@ -64,10 +64,13 @@ export async function searchHits(queries: readonly string[], perQuery: number): 
 export const hitsText = (hits: readonly SearchHit[]): string =>
   hits.map((hit) => `- ${hit.title} (${hit.url}): ${hit.content.slice(0, 400)}`).join('\n');
 
-/** Text about the company at `host`: its home page, or what search says when the page has none. Null when neither does. */
-export async function readCompany(host: string, { search }: { search: boolean }): Promise<string | null> {
-  const page = await within(readPage(host), PAGE_DEADLINE_MS, '');
+/** Text about a company: its home page, or what search says when there is no address or the page has no text. Null when neither helps. */
+export async function readCompany(
+  { host, name }: { host: string | null; name: string },
+  { search }: { search: boolean },
+): Promise<string | null> {
+  const page = host ? await within(readPage(host), PAGE_DEADLINE_MS, '') : '';
   if (page.length >= THIN_PAGE_CHARS || !search) return page || null;
-  const found = hitsText(await searchHits([host], 5));
+  const found = hitsText(await searchHits([host ?? `${name} company`], 5));
   return [page, found].filter(Boolean).join('\n') || null;
 }

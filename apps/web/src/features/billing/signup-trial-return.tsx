@@ -1,10 +1,10 @@
 'use client';
 
-import { listWorkspaces } from '@kortix/sdk';
+import { getAccountState, listWorkspaces } from '@kortix/sdk';
 import { qk } from '@kortix/sdk/react';
 import { uiRoutes } from '@kortix/ui';
 import { Button } from '@kortix/ui/button';
-import { invalidateAccountState } from '@kortix/ui/internal/billing/index';
+import { accountStateKeys, invalidateAccountState } from '@kortix/ui/internal/billing/index';
 import { useComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
 import { firstChatHref, useFirstChatStore } from '@kortix/ui/internal/stores/first-chat-store';
 import { KortixLogo } from '@kortix/ui/kortix-logo';
@@ -19,6 +19,8 @@ import { useAuth } from '@/features/providers/auth-provider';
 import { forgetOnboardingDraft, sendHeldInvites } from '@kortix/ui/workspace/home/onboarding-draft';
 import { forgetSignupChannel } from '@kortix/ui/workspace/home/workspace-onboarding-steps';
 import { useTranslations } from '@/i18n/use-translations';
+import { signupChatKickoff } from '@/features/workspace/signup-chat/kickoff';
+import { useSignupChatStore } from '@/features/workspace/signup-chat/signup-chat-store';
 import { fireConfetti } from '@/lib/confetti';
 import { track } from '@/lib/track';
 import {
@@ -65,6 +67,7 @@ type Screen = 'setting_up' | 'pending' | 'failed' | 'offer' | 'resuming' | null;
 export function SignupTrialReturnWatcher() {
   const t = useTranslations('signupTrial');
   const tFirstChat = useTranslations('firstChat');
+  const tKickoff = useTranslations('signupChat.kickoff');
   const tCommon = useTranslations('hardcodedUi.i18nComplete');
   const { signOut } = useAuth();
   const searchParams = useSearchParams();
@@ -100,10 +103,18 @@ export function SignupTrialReturnWatcher() {
       });
       forgetOnboardingDraft(projectId);
       forgetSignupChannel();
+      // The page may still hold the account from before the card (the card form
+      // in the onboarding chat loads no new page): read it before the page sees
+      // an onboarded workspace, or it offers a plan to someone on the trial.
+      const state = await getAccountState({ accountId: account, skipCache: true }).catch(() => null);
+      if (state) queryClient.setQueryData(accountStateKeys.state(account), state);
       invalidateAccountState(queryClient, true, true, account);
       void refreshModelAvailability(queryClient);
       await queryClient.invalidateQueries({ queryKey: qk.project.summary(projectId) });
-      successToast(t('startedTitle'), { description: t('startedDescription') });
+      // The onboarding chat hands its job to the first message, and is over.
+      const chatJob = signupChatKickoff(projectId, tKickoff);
+      useSignupChatStore.getState().stop();
+      successToast(t('startedTitle'), chatJob ? undefined : { description: t('startedDescription') });
       if (!firstVisit) {
         setScreen(null);
         if (projectId !== route) router.replace(uiRoutes().project(encodeURIComponent(projectId)));
@@ -123,9 +134,12 @@ export function SignupTrialReturnWatcher() {
         const { pathname, origin } = window.location;
         window.history.replaceState(null, '', pathname + new URL(firstChat, origin).search);
       } else router.replace(firstChat);
-      useComposerPrefillStore.getState().setPrefill(projectId, tFirstChat('kickoff'), { submit: 'when-ready' });
+      useComposerPrefillStore.getState().setPrefill(projectId, chatJob?.text ?? tFirstChat('kickoff'), {
+        submit: 'when-ready',
+        files: chatJob?.files,
+      });
     },
-    [queryClient, router, t, tFirstChat],
+    [queryClient, router, t, tFirstChat, tKickoff],
   );
 
   const finishCanceled = useCallback(

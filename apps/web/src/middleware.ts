@@ -230,13 +230,18 @@ const PUBLIC_ROUTES = [
   '/blog', // Blog index and posts should be public
   '/security', // Security & trust page should be public
   '/maintenance', // Maintenance page must be accessible without auth
-  '/debug', // Dev-only visual harnesses (tools, connecting, error) — unlinked
   '/game-of-life', // Conway's Game of Life seeded from the Kortix logo — public, unauthenticated
   '/a1o', // "All in one" — WebGL stack-layer cube landing page, public, unauthenticated
   ...locales.flatMap((locale) =>
     MARKETING_ROUTES.map((route) => `/${locale}${route === '/' ? '' : route}`),
   ),
 ];
+
+// Dev-only visual harness pages (tools, connecting, error) — unlinked. They
+// stay public on the development server and answer 404 from a production build.
+function isDebugHarnessPath(pathname: string): boolean {
+  return pathname === '/debug' || pathname.startsWith('/debug/');
+}
 
 // Visual, static public canvases do not need Supabase session reads. Keep them
 // reachable even when local encrypted env vars are not available.
@@ -556,6 +561,13 @@ export async function middleware(request: NextRequest) {
     );
   if (explicitLocale && !isRemainingPathMarketing) pathname = remainingPath;
 
+  // Dev-only visual harnesses: a production build never serves them.
+  const isDebugHarness = isDebugHarnessPath(pathname);
+  const isProductionBuild = process.env.NODE_ENV === 'production';
+  if (isDebugHarness && isProductionBuild) {
+    return finalizeEnvironmentAccess(new NextResponse('Not found', { status: 404 }));
+  }
+
   // ── Blocking maintenance mode ──────────────────────────────────────────
   // When maintenance level is "blocking" (Full Lockdown), redirect DASHBOARD /
   // app traffic to /maintenance — but NOT the public marketing/landing site.
@@ -729,7 +741,8 @@ export async function middleware(request: NextRequest) {
     );
   const isPublicRoute =
     isExactMarketingPath(pathname) ||
-    PUBLIC_ROUTES.some((route) => pathname === route || pathname.startsWith(route + '/'));
+    PUBLIC_ROUTES.some((route) => pathname === route || pathname.startsWith(route + '/')) ||
+    (isDebugHarness && !isProductionBuild);
 
   // The Kortix in Chrome side panel keeps its session in partitioned cookies
   // and has no password form: `/auth` there hands over to `/auth/panel`, which

@@ -71,7 +71,7 @@ const REPLY_CLASS = cn(
 const ENTER = 'motion-safe:animate-in motion-safe:fade-in-0 duration-(--duration-normal) ease-out';
 /** A bubble's width: four fifths of the column, so the hover actions always fit beside it. */
 const BUBBLE_WIDTH = 'max-w-[80%] min-w-0';
-/** Where a message stops when scrolled into view (an opened thread's root): clear of the header's fade and the composer. */
+/** Where a message stops when scrolled into view (an opened thread's root): clear of the header and the composer. */
 const ITEM_SCROLL_MARGIN = 'scroll-mt-28 scroll-mb-[calc(var(--composer-dock,5rem)+--spacing(16))]';
 /** A chip of the chat: an outline control as wide as its text, never wider than the bubble column. */
 const CHIP = 'max-w-full min-w-0 shrink justify-start gap-2 font-normal';
@@ -87,8 +87,6 @@ export interface UnreadMarker {
 /** No "New" line: history read later (`BotEarlierSessions`). */
 export const NO_UNREAD: UnreadMarker = { key: null, lineRef: () => {} };
 
-/** What an Agent's avatar is drawn from. */
-export type AgentFace = Pick<Bot, 'bot_id' | 'color' | 'avatar' | 'builtin'>;
 
 export interface GroupProps {
   enter: ReadonlySet<string>;
@@ -101,8 +99,6 @@ export interface GroupProps {
   botId?: string;
   /** The Agent's name: the typing bubble's spoken label ("Muse is typing…"). Needed where `typing` can be true. */
   agentName?: string;
-  /** The Agent whose avatar stands before the orb while it works. Absent: the orb alone. */
-  agent?: AgentFace;
   /** The Bot works and no reply streams in yet: this group ends in the session's working indicator. */
   typing: boolean;
   /** What the Bot does now, read from its log, beside the typing dots. Null or absent: the dots alone. */
@@ -209,7 +205,6 @@ export function BotGroup({
   unread,
   onReply,
   agentName,
-  agent,
   onShowMessage,
   onOpenWork,
 }: GroupProps & { items: ConversationItem[] }) {
@@ -231,13 +226,12 @@ export function BotGroup({
             onReply={onReply}
             onShowMessage={onShowMessage}
             agentName={agentName}
-            agent={agent}
             onOpenWork={onOpenWork}
           />
         );
         return withUnread(item, index, unread, node);
       })}
-      {typing ? <WorkingLine agent={agent} name={agentName} step={step} className={items.length > 0 ? 'mt-1.5' : undefined} /> : null}
+      {typing ? <WorkingLine name={agentName} step={step} className={items.length > 0 ? 'mt-1.5' : undefined} /> : null}
     </div>
   );
 }
@@ -278,7 +272,6 @@ function BotItem({
   onReply,
   onShowMessage,
   agentName,
-  agent,
   onOpenWork,
 }: {
   item: ConversationItem;
@@ -291,7 +284,6 @@ function BotItem({
   onReply?: (item: ConversationItem) => void;
   onShowMessage?: (messageId: string) => void;
   agentName?: string;
-  agent?: AgentFace;
   onOpenWork?: (sessionId: string, title: string) => void;
 }) {
   const t = useTranslations('botPage');
@@ -302,14 +294,14 @@ function BotItem({
     const results = shownResults(item.calls, item.at);
     // A call with nothing to open (inline content, or still running) keeps the show viewer, above the files.
     const viewer = results.length > 0 ? item.calls.filter((call) => shownResults([call], item.at).length === 0) : item.calls;
-    if (results.length > 0 && viewer.length === 0) return <ResultItems items={results} entering={entering} />;
+    if (results.length > 0 && viewer.length === 0) return <ResultItems items={results} shapes={shapes} entering={entering} />;
     if (results.length > 0)
       return (
         <div className={cn('flex w-full flex-col gap-0.5', BUBBLE_WIDTH)}>
-          <div className={cn('w-full rounded-2xl *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', entering && ENTER)}>
+          <div className={cn('w-full *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', shape, entering && ENTER)}>
             <ResultCards calls={viewer} runtimeSessionId={runtimeSessionId} />
           </div>
-          <ResultItems items={results} entering={entering} />
+          <ResultItems items={results} shapes={shapes.slice(1)} entering={entering} />
         </div>
       );
     return (
@@ -329,7 +321,7 @@ function BotItem({
     ) : (
       <NoticeRow text={item.text} className={cn('py-1', entering && ENTER)} />
     );
-  if (item.kind === 'working') return <ThreadWorkingItem item={item} entering={entering} agentName={agentName} agent={agent} onOpenWork={onOpenWork} />;
+  if (item.kind === 'working') return <ThreadWorkingItem item={item} entering={entering} agentName={agentName} onOpenWork={onOpenWork} />;
   if (item.kind === 'failed') {
     // A Retry that only a file blocks says so, where the Retry would stand.
     const reattach = retry === 'reattach' ? <p className="text-muted-foreground text-xs">{t('chat.reattachToRetry')}</p> : null;
@@ -480,13 +472,11 @@ function ThreadWorkingItem({
   item,
   entering,
   agentName,
-  agent,
   onOpenWork,
 }: {
   item: Extract<ConversationItem, { kind: 'working' }>;
   entering: boolean;
   agentName?: string;
-  agent?: AgentFace;
   onOpenWork?: (sessionId: string, title: string) => void;
 }) {
   const t = useTranslations('botPage.chat');
@@ -497,7 +487,7 @@ function ThreadWorkingItem({
   const live = useBotThreadLiveReply(projectId, item.sessionId, { enabled: showStep && item.sessionId !== null, threadRootId: item.rootId });
   const workSessionId = item.workSessionId;
   const open = about && workSessionId && onOpenWork ? () => onOpenWork(workSessionId, about) : undefined;
-  const line = about ? <BackgroundWorkLine about={about} goesOn={item.answered} onOpen={open} /> : <WorkingLine agent={agent} name={agentName} step={showStep ? workStepOf(live?.activity) : null} slow={showStep && item.slowStart} />;
+  const line = about ? <BackgroundWorkLine about={about} goesOn={item.answered} onOpen={open} /> : <WorkingLine name={agentName} step={showStep ? workStepOf(live?.activity) : null} slow={showStep && item.slowStart} starting={item.starting && !live?.activity} />;
   return (
     <div className={cn('flex max-w-full min-w-0 flex-col items-start gap-1', entering && ENTER)}>
       {/* Debugging only (`debugWorkLinks`): a person never opens the hidden session from the chat. */}
@@ -522,18 +512,19 @@ function ThreadWorkingItem({
 }
 
 /**
- * The Agent works and writes no text yet: its avatar, the orb, and beside them what it does
- * in plain words. A step the log names ("Reading files"), a slow start
- * (`slow`), or "Thinking" from the moment the message is sent. `quiet`: the
- * orb alone, for the pause between two messages of the introduction.
+ * The Agent works and writes no text yet: the orb, and beside it what it does
+ * in plain words. No avatar: the Agent's face stands beside its introduction only.
+ * A step the log names ("Reading files"), a slow start
+ * (`slow`), "Starting…" with a still orb while no worker runs yet (`starting`),
+ * or "Thinking" while one does. `quiet`: the orb alone, for the pause between two messages of the introduction.
  */
-export function WorkingLine({ agent, name = 'Kortix', step, slow = false, quiet = false, className }: { agent?: AgentFace; name?: string; step?: WorkStep | null; slow?: boolean; quiet?: boolean; className?: string }) {
+export function WorkingLine({ name = 'Kortix', step, slow = false, starting = false, quiet = false, className }: { name?: string; step?: WorkStep | null; slow?: boolean; starting?: boolean; quiet?: boolean; className?: string }) {
   const t = useTranslations('botPage.chat');
-  const detail = step ? t(`step.${step}`) : slow ? t('slowStart') : t('step.thinking');
+  const tTurn = useTranslations('sessionUi.turn');
+  const detail = step ? t(`step.${step}`) : slow ? t('slowStart') : starting ? tTurn('starting') : t('step.thinking');
   return (
     <div className={cn('relative flex min-h-7 max-w-full min-w-0 items-center gap-2', className)}>
-      {agent ? <LineAvatar agent={agent} /> : null}
-      <TypingIndicator name={name} state={slow && !step ? 'connecting' : orbOf(step)} />
+      <TypingIndicator name={name} state={slow && !step ? 'connecting' : orbOf(step)} still={starting && !step} />
       {quiet ? null : (
         // A new step fades in at the same place. No live region: a reader hears "typing", not every step.
         <span key={detail} data-testid="working-step" className={cn('text-muted-foreground min-w-0 truncate text-sm', ENTER)}>
@@ -542,15 +533,6 @@ export function WorkingLine({ agent, name = 'Kortix', step, slow = false, quiet 
       )}
     </div>
   );
-}
-
-/**
- * The Agent beside its line at the end of the chat: what it does now, or what
- * it waits on the person for. In the margin, as beside the introduction, so
- * the line starts on the bubbles' edge. A narrow chat has no margin: in the row.
- */
-export function LineAvatar({ agent }: { agent: AgentFace }) {
-  return <BotMarkTile bot={agent} size={21} className="@4xl/botchat:absolute @4xl/botchat:right-full @4xl/botchat:mr-2.5" />;
 }
 
 /**
@@ -786,7 +768,7 @@ function ResultItems({
   entering,
 }: {
   items: BotMediaItem[];
-  /** Each file card's corners in its run (`runPartCorners`). Absent: every card is round. */
+  /** Each card's corners in its run (`runPartCorners`): the files, then the links. Absent: every card is round. */
   shapes?: readonly string[];
   entering: boolean;
 }) {
@@ -798,9 +780,10 @@ function ResultItems({
       {files.map((result, index) => (
         <BotFileCard key={result.key} result={result} shape={shapes?.[index]} />
       ))}
-      {links.map((result) => (
+      {links.map((result, index) => (
         <ChatOutcomeTile
           key={result.key}
+          shape={shapes?.[files.length + index]}
           open={{ href: result.url, label: t('openLink', { name: result.name }), title: result.url }}
           glyph={<span className="text-muted-foreground">{shownResultGlyph(result)}</span>}
           title={result.name}
@@ -1087,17 +1070,6 @@ function getShortDateFormat(locale: string, includeYear: boolean): Intl.DateTime
 function FullTime({ at }: { at: string }) {
   const locale = useLocale();
   return <>{getFullDateTimeFormat(locale).format(new Date(messageTime(at)))}</>;
-}
-
-/** The clock of a time ("2:09 AM"), after its day when that is not today ("Yesterday 2:09 AM"). */
-export function MessageClock({ at, className }: { at: string; className?: string }) {
-  const label = useDayTime(at);
-  const today = new Date(messageTime(at)).toDateString() === new Date().toDateString();
-  return (
-    <time dateTime={messageTime(at)} className={className}>
-      {today ? label.time : label.full}
-    </time>
-  );
 }
 
 /** The centred time over a run that starts the chat, a new day, or follows a quiet gap: "Today 2:09 AM", "Nov 28 12:47 PM". */

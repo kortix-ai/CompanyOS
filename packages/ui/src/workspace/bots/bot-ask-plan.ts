@@ -16,10 +16,23 @@ export interface BotAskPlan {
   sessions: BotSessionAsk[];
   /** Access an agent or a person asked for. It needs no session on screen: the asks API decides it. */
   access: SessionAsk[];
-  /** Work that needs its own page: a review, a change request, a goal, an access request no session carries. */
+  /** Finished work the review card asks about: what an agent submitted, then its change requests. */
+  work: NeedsYouItem[];
+  /** What needs its own page: a goal, an access request no session carries. */
   pages: NeedsYouItem[];
   /** Access items the asks list does not hold yet: it is older than the feed, or the ask was just decided. */
   missing: string[];
+}
+
+/** The id the item has in its own store (`review:<uuid>`, `cr:<id>`). */
+const storeId = (item: NeedsYouItem) => item.id.slice(item.id.indexOf(':') + 1);
+
+/** The finished work as the card reads it. Pure. */
+export function finishedWork(items: readonly NeedsYouItem[]) {
+  return {
+    outputs: items.filter((item) => item.kind === 'review').map((item) => ({ id: storeId(item), title: item.title })),
+    requests: items.filter((item) => item.kind === 'change_request').map((item) => ({ cr_id: storeId(item), title: item.title })),
+  };
 }
 
 /** Sort what waits on the person for one Agent by where it is answered. Pure. */
@@ -35,7 +48,7 @@ export function botAskPlan(input: {
 }): BotAskPlan {
   const askByItem = new Map((input.asks ?? []).map((ask) => [`ask:${ask.id}`, ask]));
   const sessions = new Map<string, BotSessionAsk>();
-  const plan: BotAskPlan = { sessions: [], access: [], pages: [], missing: [] };
+  const plan: BotAskPlan = { sessions: [], access: [], work: [], pages: [], missing: [] };
   for (const item of input.items) {
     // A ready task is no ask: its own card says it.
     if (item.bot_id !== input.botId || item.kind === 'task_ready') continue;
@@ -47,11 +60,20 @@ export function botAskPlan(input: {
       if (item.session_id !== input.drawnSessionId && !sessions.has(item.session_id)) {
         sessions.set(item.session_id, { sessionId: item.session_id, root: input.roots.get(item.session_id) ?? null, item });
       }
-    } else plan.pages.push(item);
+    } else if (item.kind === 'review' || item.kind === 'change_request') plan.work.push(item);
+    else plan.pages.push(item);
   }
   const all = [...sessions.values()];
   plan.sessions = [...all.filter((ask) => ask.root), ...all.filter((ask) => !ask.root)];
   return plan;
+}
+
+/**
+ * Whether a session's read audit is older than the connector approval that
+ * waits: it does not list the call, so its card would draw nothing. Pure.
+ */
+export function auditMissesApproval(item: Pick<NeedsYouItem, 'id' | 'kind'>, actions: readonly { execution_id: string }[] | undefined): boolean {
+  return item.kind === 'approval' && actions !== undefined && !actions.some((action) => `call:${action.execution_id}` === item.id);
 }
 
 /**

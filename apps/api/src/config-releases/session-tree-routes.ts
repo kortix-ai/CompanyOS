@@ -16,6 +16,7 @@ import { SESSION_TREE_BUILDING_CODE, SESSION_TREE_MOVED_CODE, SESSION_TREE_TOO_L
 import type { Context } from 'hono';
 import { config } from '../config';
 import { PROJECT_ACTIONS } from '../iam';
+import { logger } from '../lib/logger';
 import { isSessionSandboxCredential } from '../middleware/session-sandbox-credential';
 import { auth, errors, json } from '../openapi';
 import { projectsApp } from '../projects/surface';
@@ -42,7 +43,10 @@ async function ownSession(c: Context) {
 
 /** The refusals both routes share; rethrows the rest (a config volume outage is a 503 of the app's error handler). */
 function refusal(c: Context, error: unknown): Response {
-  if (error instanceof SessionTreeBuildingError) return c.json({ error: error.message, code: SESSION_TREE_BUILDING_CODE, retryable: true }, 503, { 'Retry-After': '3' });
+  if (error instanceof SessionTreeBuildingError) {
+    logger.info('[config-releases] session tree still building; the box asks again', { projectId: workspaceIdParam(c), sessionId: c.req.param('sessionId') });
+    return c.json({ error: error.message, code: SESSION_TREE_BUILDING_CODE, retryable: true }, 503, { 'Retry-After': '3' });
+  }
   if (error instanceof SessionTreeTooLargeError) return c.json({ error: error.message, code: SESSION_TREE_TOO_LARGE_CODE, files: error.files, bytes: error.bytes }, 413);
   throw error;
 }

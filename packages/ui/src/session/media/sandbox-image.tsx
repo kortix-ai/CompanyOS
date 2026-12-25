@@ -17,7 +17,7 @@ import { useEffect, useMemo, useState } from 'react';
  * (e.g. /workspace/uploads/...) rather than a valid HTTP/data/blob URL.
  * Matches the pattern used in tool-renderers.tsx.
  */
-function isLocalSandboxFilePath(value: string): boolean {
+export function isLocalSandboxFilePath(value: string): boolean {
   if (!value) return false;
   if (/^(https?:|data:|blob:)/i.test(value)) return false;
   return value.startsWith('/');

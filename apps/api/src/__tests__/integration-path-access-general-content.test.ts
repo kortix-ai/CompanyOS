@@ -120,6 +120,9 @@ const listed = async (as: Workspace, folder: string) => {
 };
 const archive = async (as: Workspace, folder: string) => (await call(as, 'GET', `${files(as)}/archive?path=${q(folder)}`)).status;
 
+/** The workspace has its `/Project`: the switch has no file to bring, and goes straight to the agents. */
+const FOLDER_MADE = { project_folder: { made_at: '2026-01-01T00:00:00.000Z', git_sha: '1'.repeat(40) } };
+
 describe('stored general access and workspace content the scope hides (Strix review 3)', () => {
   test('CLOSED: a closed agent prompt or skill file under memory/ or apps/<slug>/ → 404 (read, raw); OPEN reads it (200); content no declaration names follows IAM for both (200)', async () => {
     const { closed, open } = await world2();
@@ -560,7 +563,7 @@ describe('the nested check fails closed past its module bound (A4.9 round 2)', (
   test('the switch on a head with 501 modules: 400 config_path_check_too_large; the flag stays off', async () => {
     const files = { ...CONFIG, ...CONTENT, ...NESTED_BASE, ...moduleChain(CONFIG['kortix.yaml']!, 501) };
     const w = await fx.workspace('on', { main: files, volume: files });
-    await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true } } }).where(eq(projects.projectId, w.projectId));
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true }, ...FOLDER_MADE } }).where(eq(projects.projectId, w.projectId));
     const r = await world.operatorPut(w.projectId, 'path_access', true);
     expect([r.status, r.body.code, r.body.paths]).toEqual([400, 'config_path_check_too_large', ['tools/m500.ts']]);
     expect(String(r.body.error)).toContain('at most 500 modules');
@@ -663,13 +666,14 @@ describe('a listing the check cannot read fails the save and the switch closed (
     expect(fx.headOf(w)).toBe(head);
   });
 
-  test('the switch on a head whose tool imports through a folder Platinum fails to list: the switch fails, the flag stays off', async () => {
+  test('the switch on a head Platinum fails to list: the switch fails, the flag stays off', async () => {
     const files = { ...CONFIG, ...CONTENT, ...NESTED_BASE, ...REAL, ...toolImporting(CONFIG['kortix.yaml']!, ['../../lib/real/helper.ts']) };
     const w = await fx.workspace('on', { main: files, volume: files });
-    await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true } } }).where(eq(projects.projectId, w.projectId));
-    world.fake.inject(/^list \/lib\/real$/, 503, 'unavailable', 99);
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true }, ...FOLDER_MADE } }).where(eq(projects.projectId, w.projectId));
+    // The plan of the switch lists the whole tree before the walk: a fault on one folder would not reach it.
+    world.fake.inject(/^list /, 503, 'unavailable', 99);
     const r = await world.operatorPut(w.projectId, 'path_access', true).finally(() => world.fake.clearFaults());
-    expect([r.status, r.body.enabled ?? null, r.body.code ?? null]).toEqual([503, null, 'config_volume_unavailable']);
+    expect([r.status, r.body.enabled ?? null, r.body.code ?? null]).toEqual([503, null, 'unavailable']);
     const [row] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, w.projectId));
     expect((row!.metadata as { experimental?: Record<string, unknown> }).experimental?.path_access ?? null).toBeNull();
   });

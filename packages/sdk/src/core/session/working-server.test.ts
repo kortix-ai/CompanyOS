@@ -46,7 +46,20 @@ describe('projectServerWorking', () => {
     const receipt = { messageId: 'm1', atMs: NOW - 100, acceptedAtMs: null };
     expect(
       projectServerWorking({ working: working('idle'), atMs: NOW, optimistic: receipt, abort: null, nowMs: NOW }),
-    ).toMatchObject({ state: 'working', source: 'optimistic', turnId: 'm1' });
+    ).toMatchObject({ state: 'working', source: 'optimistic', turnId: 'm1', pendingDelivery: true });
+  });
+
+  test('a Stop on a turn still on its way reads idle and keeps that it is pending', () => {
+    const abort = { atMs: NOW - 100, settledAtMs: null };
+    expect(
+      projectServerWorking({ working: working('working', { pending_delivery: true }), atMs: NOW, optimistic: null, abort, nowMs: NOW }),
+    ).toMatchObject({ state: 'idle', pendingDelivery: true, serverOpenTurnToken: 'tt_1' });
+  });
+
+  test('a turn on its way to the runtime is pending and keeps its token, so Stop can name it', () => {
+    expect(
+      projectServerWorking({ working: working('working', { pending_delivery: true }), atMs: NOW, optimistic: null, abort: null, nowMs: NOW }),
+    ).toMatchObject({ state: 'working', pendingDelivery: true, serverOpenTurnToken: 'tt_1' });
   });
 
   test('an idle frame inside the grace after acceptance does not cancel the send', () => {

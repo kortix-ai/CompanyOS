@@ -35,6 +35,7 @@ export function TypingIndicator({
   className,
   detail,
   detailDelayMs = 0,
+  still = false,
 }: {
   name: string;
   state?: OrbState;
@@ -46,17 +47,20 @@ export function TypingIndicator({
    */
   detail?: string | null;
   detailDelayMs?: number;
+  /** Nothing works yet: the orb holds still, and its label says that it starts. */
+  still?: boolean;
 }) {
   const t = useTranslations('sessionUi.turn');
   const reduceMotion = useReduceMotionActive();
-  const label = t('typing', { name });
+  const label = still ? t('starting') : t('typing', { name });
   const [late, setLate] = useState(detailDelayMs <= 0);
   useEffect(() => {
     if (detailDelayMs <= 0) return;
     const timer = setTimeout(() => setLate(true), detailDelayMs);
     return () => clearTimeout(timer);
   }, [detailDelayMs]);
-  const shownDetail = detail && late ? detail : null;
+  // `late` belongs to the delay it was set for: a start that becomes work shows its words at once.
+  const shownDetail = detail && (late || detailDelayMs <= 0) ? detail : null;
   return (
     // The orb stands under the name the row already shows: the label is for screen readers only.
     <div
@@ -66,7 +70,7 @@ export function TypingIndicator({
       data-testid="typing-indicator"
       className={cn('flex h-6 items-center', className)}
     >
-      <ThinkingOrb aria-hidden state={state} size={20} paused={reduceMotion} className="shrink-0" />
+      <ThinkingOrb aria-hidden state={state} size={20} paused={reduceMotion || still} className="shrink-0" />
       {shownDetail ? (
         // Plain text, no motion: it changes once a second while the clock runs.
         <span className="text-muted-foreground ml-2 text-xs tabular-nums">{shownDetail}</span>

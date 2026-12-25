@@ -4,6 +4,7 @@ import { MEGA_MENUS, type MegaMenu, MegaMenuPanel } from '@/components/home/prod
 import { KortixLogo } from '@/components/sidebar/kortix-logo';
 import Link from '@/components/site-link';
 import {
+  isWorkingSessionPath,
   useWorkingSessionCopy,
   useWorkingSessionHref,
   WORKING_SESSION_PATH,
@@ -106,7 +107,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
   const reduceMotion = useReducedMotion();
   const working = useWorkingSessionCopy();
   const workingSessionHref = useWorkingSessionHref();
-  const onWorkingSessionPage = pathname === workingSessionHref;
+  const onWorkingSessionPage = isWorkingSessionPath(pathname);
   const { stars, formattedStars, loading: starsLoading } = useGitHubStars('kortix-ai', 'kortix');
 
   const [scrolled, setScrolled] = useState(false);

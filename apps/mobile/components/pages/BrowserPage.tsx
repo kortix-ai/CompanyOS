@@ -251,9 +251,9 @@ export function BrowserPage({ page, onBack, onOpenDrawer }: BrowserPageProps) {
               ref={webViewRef}
               source={{
                 uri: currentUrl,
-                // Only the trusted sandbox-proxy/API origin ever sees the live
-                // Supabase token; any other origin (a typed URL, a followed
-                // external link, a redirect off-host) must not, or it leaks.
+                // Only a sandbox-preview proxy URL ever sees the live Supabase
+                // token or shared cookies; any other origin or API-host path
+                // (a typed URL, artifact content, a followed link) must not.
                 headers: needsProxyAuth ? authHeaders ?? undefined : undefined,
               }}
               originWhitelist={['*']}
@@ -283,7 +283,7 @@ export function BrowserPage({ page, onBack, onOpenDrawer }: BrowserPageProps) {
               allowsInlineMediaPlayback
               mediaPlaybackRequiresUserAction={false}
               allowsFullscreenVideo
-              sharedCookiesEnabled
+              sharedCookiesEnabled={needsProxyAuth}
               style={{ flex: 1, backgroundColor: background }}
             />
             {loadError ? (

@@ -1,18 +1,21 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase, SUPABASE_AUTH_STORAGE_KEY } from '@/api/supabase';
+import { clearStoredSession, sessionStorage } from '@/lib/auth/session-storage';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import { Platform, AppState, AppStateStatus } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   clearWebRegistrationHandoff,
-  consumeAuthCallbackState,
+  consumeAuthCallbackPkce,
   createAuthCallbackRedirect,
   EMAIL_LINK_STATE_TTL_MS,
   grantWebRegistrationHandoff,
 } from '@/lib/auth/callback-state';
-import { readCallbackError, readCallbackTokens } from '@/lib/auth/callback-tokens';
+import { readCallbackError } from '@/lib/auth/callback-error';
+import { exchangeMobileHandoff, readMobileHandoffCode } from '@/lib/auth/mobile-handoff';
+import { API_URL } from '@/api/config';
 import { mfaChallengeRequired, verifiedTotpFactor } from '@/lib/auth/mfa';
 import { admitMobileOAuthSession } from '@/lib/auth/mobile-admission';
 import { armOAuthAdmission, disarmOAuthAdmission, takeOAuthAdmission } from '@/lib/auth/oauth-admission';
@@ -145,7 +148,7 @@ type StoredSessionRead =
 async function readStoredSession(): Promise<StoredSessionRead> {
   if (!SUPABASE_AUTH_STORAGE_KEY) return { ok: false, raw: null };
   try {
-    const raw = await AsyncStorage.getItem(SUPABASE_AUTH_STORAGE_KEY);
+    const raw = await sessionStorage.getItem(SUPABASE_AUTH_STORAGE_KEY);
     return { ok: true, raw };
   } catch (error) {
     log.warn('⚠️ Could not read the persisted session:', error);
@@ -870,10 +873,11 @@ export function useAuth() {
             }
           }
 
-          if (
-            !isExpectedAuthCallbackUrl(url) ||
-            !(await consumeAuthCallbackState(extractAuthCallbackState(url)))
-          ) {
+          const callbackState = extractAuthCallbackState(url);
+          const callback = isExpectedAuthCallbackUrl(url)
+            ? await consumeAuthCallbackPkce(callbackState)
+            : { ok: false, admission: false, codeVerifier: null };
+          if (!callback.ok) {
             const stateError = {
               message: 'Invalid authentication callback. Please try signing in again.',
             };
@@ -885,10 +889,18 @@ export function useAuth() {
             return { success: false, error: stateError };
           }
 
-          // Tokens in the hash (implicit flow) or the query (web handoff)
-          const tokens = readCallbackTokens(url);
-          if (tokens) {
-            log.log('✅ Access token found in URL, setting session');
+          const handoffCode = readMobileHandoffCode(url);
+          if (handoffCode) {
+            if (!callback.codeVerifier) {
+              const stateError = { message: 'Invalid authentication callback. Please try signing in again.' };
+              log.warn('⚠️ OAuth callback rejected: missing PKCE verifier');
+              setError(stateError);
+              setAuthState((prev) => ({ ...prev, isLoading: false }));
+              oauthSessionActiveRef.current = false;
+              disarmOAuthAdmission();
+              return { success: false, error: stateError };
+            }
+            log.log('✅ One-time mobile handoff code received, exchanging for session');
 
             // A verified web handoff may admit a newly created account
             // (mirrors the deep-link handler in app/_layout.tsx).
@@ -896,9 +908,25 @@ export function useAuth() {
               await grantWebRegistrationHandoff();
             }
 
-            const { data: sessionData, error: sessionError } =
-              await supabase.auth.setSession(tokens);
+            const exchanged = await exchangeMobileHandoff({
+              apiUrl: API_URL,
+              code: handoffCode,
+              codeVerifier: callback.codeVerifier,
+              state: callbackState ?? '',
+            });
+            if (!exchanged.session) {
+              const sessionError = exchanged.error ?? { message: 'Could not finish signing in.' };
+              await clearWebRegistrationHandoff();
+              log.error('❌ Session error:', sessionError.message);
+              setError({ message: sessionError.message });
+              setAuthState((prev) => ({ ...prev, isLoading: false }));
+              oauthSessionActiveRef.current = false;
+              disarmOAuthAdmission();
+              return { success: false, error: sessionError };
+            }
 
+            const { data: sessionData, error: sessionError } =
+              await supabase.auth.setSession(exchanged.session);
             if (sessionError) {
               await clearWebRegistrationHandoff();
               log.error('❌ Session error:', sessionError.message);
@@ -910,8 +938,6 @@ export function useAuth() {
             }
 
             log.log('✅ OAuth sign in successful');
-
-            // Immediately invalidate React Query cache to fetch fresh account state
             log.log('🔄 Invalidating cache to fetch fresh account state');
             queryClient.invalidateQueries({ queryKey: ['account-state'] });
 
@@ -1144,6 +1170,7 @@ export function useAuth() {
     }
 
     const clearUserStorage = async () => {
+      await clearStoredSession(SUPABASE_AUTH_STORAGE_KEY);
       try {
         const keys = keysToClear(await AsyncStorage.getAllKeys());
         if (keys.length > 0) {

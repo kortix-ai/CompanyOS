@@ -607,13 +607,14 @@ async function provisionWithoutRepository(
     // One tree needs Drive-style access, which this create stores below.
     const oneTree = switched && resolveFeatureFlag({ experimental: { ...((row.metadata?.experimental as Record<string, unknown>) ?? {}), path_access: true } }, 'config_one_tree');
     const starter = await saveStarterConfigVersion({
+      accountId: scope.accountId,
       projectId: row.projectId,
       projectName: name,
       repoFullName: repoSlug,
       template: starterTemplate,
       manifestPath: row.manifestPath,
       splitAgents: switched,
-      ...(oneTree ? { oneTree: { accountId: scope.accountId } } : {}),
+      oneTree,
     });
     if (switched) await startPathAccess(row, scope.userId);
     // Stored: its files are where one tree keeps them, whatever the default becomes later.

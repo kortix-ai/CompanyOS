@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2180,
-  "aliases": 875,
+  "count": 2185,
+  "aliases": 876,
   "routes": [
     {
       "method": "GET",
@@ -1375,6 +1375,14 @@
     },
     {
       "method": "POST",
+      "path": "/v1/auth/mobile-handoff/exchange"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/auth/mobile-handoff/issue"
+    },
+    {
+      "method": "POST",
       "path": "/v1/auth/oauth/exchange"
     },
     {
@@ -2187,6 +2195,10 @@
     {
       "method": "PUT",
       "path": "/v1/drives/:driveId/files/content"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/drives/:driveId/files/history"
     },
     {
       "method": "POST",
@@ -4996,6 +5008,11 @@
       "method": "POST",
       "path": "/v1/projects/:workspaceId/session-browser/launch",
       "aliasOf": "/v1/workspaces/:workspaceId/session-browser/launch"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/session-create-commands/cancel",
+      "aliasOf": "/v1/workspaces/:workspaceId/session-create-commands/cancel"
     },
     {
       "method": "GET",
@@ -8785,6 +8802,10 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/session-browser/launch"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/session-create-commands/cancel"
     },
     {
       "method": "GET",

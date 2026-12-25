@@ -51,7 +51,8 @@ Reset). A **production build** hides the developer presets and shows one
 window as first launch, so a self-hoster still sets a custom URL. The choice is
 remembered across launches (stored in `userData/frontend_url`).
 `KORTIX_DESKTOP_USER_DATA=<dir>` runs against an isolated profile instead of
-the real one.
+the real one. Such a run never registers itself for `kortix://` links, so they keep
+opening the installed app.
 
 Launch and **Go ▸ Home** load the instance's site root (`homeUrl()` in
 `src/instance-store.js`), not the saved `/workspaces` URL. The web middleware
@@ -484,8 +485,8 @@ except tests and READMEs, the dependency closure both resolve in
 A lockfile change elsewhere in the monorepo does not change it. Replayed over
 v0.14.0–v0.14.12, 6 of the 12 releases would have shipped no desktop update.
 
-Secrets baked at build time (the Sentry DSN, the signing certificates) are
-outside the fingerprint. After rotating one, force a build:
+Secrets used at build time (the signing certificates) are outside the
+fingerprint. After rotating one, force a build:
 `gh workflow run deploy-prod.yml --ref prod -f rebuild_desktop=true`. Print the
 fingerprint and its parts locally with
 `bun apps/desktop-electron/scripts/release-fingerprint.mjs --explain`.

@@ -1757,6 +1757,7 @@
       "loadFailed": "このチャットを読み込めませんでした。",
       "tryAgain": "再試行",
       "earlierConversation": "以前の会話",
+      "starting": "起動中…",
       "viewWork": "作業を見る",
       "notFoundTitle": "このエージェントはありません",
       "notFoundDescription": "削除されたか、使用する権限がありません。",

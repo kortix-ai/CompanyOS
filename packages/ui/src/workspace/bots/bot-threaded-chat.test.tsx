@@ -30,13 +30,15 @@ let stored: BotMessage[] = [];
 let activity = '';
 let live: BotChatDrafts = { drafts: [], adopted: new Map() };
 let read: readonly string[] = [];
+let older: BotMessage[][] = [];
+const loadOlder = mock(async () => {});
 const send = mock((draft: { message_id: string; text: string }): Promise<BotMessage> => new Promise(() => void draft));
 const refetch = mock(async () => {});
 const sdk = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...sdk,
   useFeatureFlag: (_id: string, key: string) => ({ enabled: key === 'kortix_v2_ux' ? v2 : key !== 'drives', isLoading: false }),
-  useBotMessages: () => ({ messages: stored, hasOlder: false, loadOlder: async () => {}, isLoadingOlder: false, isLoading: false, isError: false, error: null, refetch }),
+  useBotMessages: () => ({ messages: stored, hasOlder: older.length > 0, loadOlder, isLoadingOlder: false, isLoading: false, isError: false, error: null, refetch }),
   useBotRuns: () => ({ data: [], refetch }),
   useBotChatDrafts: (_p: string, sessions: readonly string[]) => ((read = sessions), live),
   useSendBotMessage: () => ({ mutateAsync: send }),
@@ -49,7 +51,8 @@ mock.module('../../session/composer/session-chat-input', () => ({ SessionChatInp
 mock.module('./bot-model-switcher', () => ({ BotModelSwitcher: nothing }));
 mock.module('./review-settings', () => ({ ReviewSettings: nothing }));
 let asked: { sessionId: string; root: string | null; item: { kind: string; created_at?: string } }[] = [];
-mock.module('./bot-ask-cards', () => ({ BotAskCards: nothing, askKindOf: (item: { kind: string }) => item.kind, useBotAskPlan: () => ({ sessions: asked, access: [] }) }));
+mock.module('./bot-review-card', () => ({ BotReviewCard: nothing }));
+mock.module('./bot-ask-cards', () => ({ BotAskCards: nothing, askKindOf: (item: { kind: string }) => item.kind, useBotAskPlan: () => ({ sessions: asked, access: [], work: [], pages: [], missing: [] }) }));
 
 const { IntlTestProvider } = await import('../../test-utils/intl');
 const { TestUiHost } = await import('../../test-utils/ui-host');
@@ -82,6 +85,8 @@ const message = (over: Partial<BotMessage>): BotMessage => ({
 beforeEach(() => {
   v2 = true;
   stored = [];
+  older = [];
+  loadOlder.mockClear();
   asked = [];
   activity = '';
   live = { drafts: [], adopted: new Map() };
@@ -168,6 +173,26 @@ describe('a new chat', () => {
   });
 });
 
+describe('the time over the introduction', () => {
+  const lines = () => document.querySelectorAll('p > time').length;
+  test('one centred time: a first message soon after it adds none', async () => {
+    await draw();
+    expect(lines()).toBe(1);
+    await act(async () => root.render(null));
+    stored = [message({ message_id: 'a', text: 'Close the month' })];
+    await draw();
+    expect(lines()).toBe(1);
+  });
+
+  test('a first message a day later keeps its own time', async () => {
+    await draw();
+    await act(async () => root.render(null));
+    stored = [message({ message_id: 'a', text: 'Close the month', created_at: new Date(Date.now() + 86_400_000).toISOString() })];
+    await draw();
+    expect(lines()).toBe(2);
+  });
+});
+
 describe('the working state', () => {
   const ask = message({ message_id: 'a', text: 'Close the month' });
   const working: BotChat = { ...CHAT, workers: [{ run_id: 'r', session_id: 's', thread_root_id: 'a', status: 'running', created_at: ask.created_at }] };
@@ -178,12 +203,32 @@ describe('the working state', () => {
     await draw({ chat: working });
     expect(dots()).toBe(1);
     expect(document.querySelector('[data-testid="working-step"]')?.textContent).toBe('Reading files');
-    // The agent's avatar stands right before the orb.
-    expect(document.querySelector('[data-testid="typing-indicator"]')?.previousElementSibling?.getAttribute('data-slot')).toBe('agent-mark');
+    // The agent's face stands on its introduction only, never beside its work.
+    expect(document.querySelector('[data-testid="typing-indicator"]')?.parentElement?.querySelector('[data-slot="agent-mark"]')).toBeNull();
     activity = 'Working on it...';
     await draw({ chat: { ...working } });
     expect(dots()).toBe(1);
     expect(document.querySelector('[data-testid="working-step"]')?.textContent).toBe('Thinking');
+  });
+
+  test('a message no worker runs on yet says it starts, never Thinking (KRTX-6061)', async () => {
+    stored = [message({ message_id: 'a', text: 'Close the month', created_at: new Date().toISOString() })];
+    await draw({ chat: { ...CHAT, waiting_thread_root_ids: ['a'] } });
+    expect(document.querySelector('[data-testid="working-step"]')?.textContent).toBe('Starting…');
+  });
+
+  test("a worker whose computer still boots says the same, until its log shows work", async () => {
+    stored = [ask];
+    activity = '';
+    const booting: BotChat = { ...working, workers: [{ ...working.workers![0]!, starting: true }] };
+    await draw({ chat: booting });
+    expect(document.querySelector('[data-testid="working-step"]')?.textContent).toBe('Starting…');
+    // The label of a still orb: it never says that the Agent types.
+    expect(document.querySelector('[data-testid="typing-indicator"]')?.getAttribute('aria-label')).toBe('Starting…');
+    // The list can be one read old: the log is the newer word.
+    activity = 'Reading files...';
+    await draw({ chat: { ...booting } });
+    expect(document.querySelector('[data-testid="working-step"]')?.textContent).toBe('Reading files');
   });
 
   test('a worker that stops before its answer is read keeps the dots, and the answer takes their place', async () => {

@@ -282,7 +282,7 @@ https://<api-host>/v1/git/<workspace_id>.git
 On Kortix Cloud this is `https://api.kortix.com/v1/git/<workspace_id>.git`. Find it in two places:
 
 - `kortix workspaces info <workspace_id> --json`, field `git_origin_url`.
-- **Workspace admin** → **Git repo** → **Use your own Git client** → **Clone address**.
+- **Settings** → **Git** → **Work locally** → **Use your own Git client**.
 
 Clone `git_origin_url`, not `repo_url`. `repo_url` is the upstream repository that Kortix forwards to.
 
@@ -304,7 +304,7 @@ Optional: run `kortix init --force` to configure your local coding agents in the
 </Step>
 </Steps>
 
-**Workspace admin** → **Git repo** → **Work on this locally** shows the same three steps with the commands filled in.
+**Settings** → **Git** → **Work locally** shows the same steps with the commands filled in.
 
 The clone does three things:
 
@@ -831,6 +831,8 @@ A workspace that keeps its config in Git answers `409 config_volume_off`. One ch
 
 A workspace served from its config volume can keep its repository's default branch and itself the same, in both directions. It is off until an owner or admin turns it on in **Settings › Git**, or with `kortix sync on`. An agent session cannot turn it on.
 
+While GitHub sync is off, sessions work on the files in Kortix and nobody reads the default branch. A push through Kortix, a merge and a revert that change it answer `409 default_branch_not_read`. A push straight to GitHub stays in the repository, and the sync brings it in when you turn it on.
+
 <Callout type="warn">
 While GitHub sync is on, anyone who can push to the repository can change agents, their prompts and their permissions, even without access in Kortix. Protect the default branch in GitHub the way you want changes reviewed. Anyone who can edit a folder in `Project` changes the repository, so share those folders the way you give push access.
 
@@ -902,7 +904,7 @@ Access to a folder covers everything inside it. The highest level that reaches a
 
 ### Manage the repository
 
-**Settings** → **Git** (`/workspaces/<workspace_id>/settings/git`) shows the repository, its **Status**, the **Base branch** and the **Manifest file**. It also holds **Work on this locally**, **Use your own Git client** and **People with access**. **Settings** → **Code** browses the files. The base branch is the branch new sessions and change requests start from.
+**Settings** → **Git** (`/workspaces/<workspace_id>/settings/git`) has three tabs. **Repository** shows the repository, whether it is connected, the **Base branch**, the **Manifest file** and your GitHub connections. **Invite people** invites people to the workspace or to its code. **Work locally** lists every command from install to push, and the clone address for your own Git client. **Settings** → **Code** browses the files. The base branch is the branch new sessions and change requests start from.
 
 From the CLI, `kortix workspaces set --branch <branch>` and `--manifest <path>` change the same fields. Both need `project.settings.write`. `--icon <emoji>` or `--glyph <Name>:<color>` sets the workspace icon; `kortix workspaces glyphs --json` lists every glyph name and color it takes.
 
@@ -957,7 +959,7 @@ GitHub uses the instance's GitHub App identity-proof flow. GitLab and Bitbucket 
 
 #### Give people direct access
 
-A managed repository lives on GitHub under Kortix. To let someone work on it on github.com, add their GitHub username under **People with access**, with **Can edit** or **Can view**. GitHub emails them an invite.
+A managed repository lives on GitHub under Kortix. To let someone work on it on github.com, add their GitHub username under **Settings** → **Git** → **Invite people** → **Invite to the code**, with **Can edit** or **Can view**. GitHub emails them an invite.
 
 This needs `project.members.manage`, and works on managed repositories only. For a repository you own, manage access on GitHub.
 
@@ -1877,7 +1879,7 @@ return audits.filter(Boolean)
 - **Fan-out.** `parallel([() => …])` runs functions at the same time. `pipeline(items, stage1, stage2, …)` sends each item through the stages. `log(text)` shows a progress line, and `args` is the call's `args` value.
 - **Custom agents.** `model` (a `provider/model` ref) runs one agent on another model, named agents included. `instructions`, without `agent`, gives the agent its own system prompt: an inline agent for this one call. `tools` limits the agent to the listed tools. Every listed tool must be one the calling session has, so a child never gets more than its caller; a named agent keeps only the listed tools its own definition also allows. A resume reuses an agent only when its prompt and all of these options are unchanged. The `agent` tool takes the same options. See [Custom subagents](#custom-subagents).
 - **Failures.** `agent()` resolves to `null` when its session was stopped. It throws when the agent failed. Awaited directly, the error ends the run. Inside `parallel()` or `pipeline()`, the failed agent becomes `null` and the run continues.
-- **Approval.** Before the first agent starts, the person sees the title, the phases, and the agent count, with **Run it**, **Run it, and don't ask again in this session**, and **Cancel**. The count is the call's `max_agents`, and the run refuses every `agent()` past it. A child session, for example a background runner, does not ask.
+- **Approval.** Before the first agent starts, the person sees the title, the phases, and the agent count only when the call gives `max_agents` (without it the question says "no count given, unlimited"), with **Run it**, **Run it, and don't ask again in this session**, and **Cancel**. The count is the call's `max_agents`, and the run refuses every `agent()` past it; without `max_agents` there is no agent cap. A child session, for example a background runner, does not ask.
 - **Structured output.** With `schema` (a JSON Schema), the agent must answer with JSON that matches it, and `agent()` resolves to the parsed value. A wrong answer gets a correction in the same session, up to 5 attempts. When the last answer still does not match, `agent()` resolves to `{ schema_error, text }` (the reason and the last answer) and the run continues; a resume asks that agent again. With `strict: true`, `agent()` throws instead. Kortix checks the keywords `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `const`, `minItems`, `maxItems`, `minLength`, `maxLength`, `minimum`, and `maximum`. A schema that contradicts itself, for example a `required` key that `additionalProperties: false` rules out, stops the call before the agent starts.
 - **Background.** Every workflow runs in the background. The call starts one runner session and returns within seconds, so the calling turn ends and the person keeps talking. The runner gets the script in its first message (up to 200,000 characters of script, args and records), runs it, and keeps its own computer awake. A runner runs that one workflow only. Its result arrives in the calling session as a new message, which starts a new turn there.
 - **Stopping a run.** Stopping the calling turn, sending a new message, and stopping or restarting the calling session do not stop the run. Only the card's **Stop**, the control route, or `task_stop` on the runner session stop it. A runner whose workflow does not finish ends its turn with an error, so the notice says it failed and why.
@@ -1885,7 +1887,7 @@ return audits.filter(Boolean)
 - **Resume.** Each result names a `run_id`. When the session's latest run stopped, failed or was interrupted, the next `workflow` call resumes it by itself, with the new script, edited or not (`script: ""` runs its own script). `resume_run_id` resumes a named run the same way, and `fresh: true` starts a new run instead. Every `agent()` call that completed with the same prompt, agent, model and schema returns its saved result without a new session, in any order. Every other call runs. A resume keeps the `run_id` and starts a new runner session, whose first message carries the finished agents' saved results (the ones that do not fit in 200,000 characters run again); the call returns at once again. A run whose runner still works refuses the resume.
 - **Saved workflows.** A saved workflow is `.kortix/workflows/<name>.js` in the workspace repository. `name` runs one with `args`. A session with a workspace checkout reads its working tree, and the tool description lists the saved names. My Kortix has no checkout: it reads the file from the workspace's default branch. The tool does not save workflows. To save one, the person asks, and an agent with access to the repository writes `.kortix/workflows/<name>.js` and opens a change request.
 - **Stalls.** An agent with no new output for `stallMs` (default 15 minutes) stops, and a new session starts with the same prompt. A tool call that is still running counts as output. After 6 attempts, `agent()` throws `agent stalled on all 6 attempts`.
-- **Limits.** One run starts at most 50 agents (`KORTIX_WORKFLOW_MAX_AGENTS`) and runs at most 8 of them at the same time (`KORTIX_WORKFLOW_MAX_CONCURRENT`). The session's subagent limit also applies (`KORTIX_PI_CLOUD_SUBAGENTS_MAX`, 4 by default): the lower number wins. One `parallel()` or `pipeline()` call takes at most 4,096 items. A run ends after 2 hours. The card marks a run with more than 25 agents as large.
+- **Limits.** There is no fixed cap on agents per run or on how many run at the same time. An explicit `max_agents` is the person-approved cap; without it a run may start as many agents as the work needs, and an `agent()` beyond an approved cap is refused. A launch is never refused for a count: if the API or model provider is at capacity, it waits and retries by itself, and the card shows how many agents are working and how many wait. One `parallel()` or `pipeline()` call takes at most 4,096 items. A run ends after 2 hours. The card marks a run with more than 25 agents as large.
 
 #### Workflow controls
 
@@ -1943,8 +1945,8 @@ The worked example is in the `kortix-system` skill, `references/scheduling.md` �
 - **Reuse first.** Work that builds on an earlier hand-off goes to that same child: `send_message` to its name, or `agent` with its `task_id`. The child keeps its conversation, and its computer is already running. Start a new child only for independent or parallel work. The `agent` and `send_message` tool descriptions tell the model this rule.
 - **Continue a child.** `agent` with a `task_id` sends a finished child a follow-up in its same session. `agent` with the `name` of a finished child (idle, completed or stopped) does the same: no new session starts, and the result says `This continued your earlier subagent "<name>" in its same session` (tool metadata `continued: true`). A `name` whose child still works, or waits for its person, is refused. A failed child frees its name. A message to a finished child wakes it in its same session, and a background child or teammate then sends its next report by itself.
 - **Stop a child.** `task_stop` with the child's `task_id` or name stops its session.
-- **Depth.** A separate child may start its own separate children down to depth 2 (`KORTIX_PI_CLOUD_SUBAGENTS_MAX_DEPTH`). One session runs at most 4 separate children at the same time (`KORTIX_PI_CLOUD_SUBAGENTS_MAX`).
-- **Rate.** One session starts at most 40 child sessions in 10 minutes. The next create answers 429 `CHILD_SESSION_LIMIT` with `Retry-After`, and its message tells the model to stop and tell the person what keeps failing. A workflow runner is exempt: its run has its own cap.
+- **Depth.** A separate child may start its own separate children down to depth 2 (`KORTIX_PI_CLOUD_SUBAGENTS_MAX_DEPTH`).
+- **Concurrency.** There is no count cap on subagents: one session starts as many separate children as the work needs, at the same time, and the `agent`, `task` and `workflow` tools and teammates all behave the same. A launch is never refused for a count. When the API or a model provider is at capacity, the launch waits with `Retry-After`/backoff and starts by itself; the workflow card shows how many agents work and how many wait. Stopping the parent call or run stops its children, including queued ones.
 
 #### Custom subagents
 

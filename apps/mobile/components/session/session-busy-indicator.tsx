@@ -5,6 +5,7 @@
  * No dot matrix (`SessionDotMatrix`) and no shimmer sweep: once tool steps
  * begin, the Signature Work Ledger (`Working · N steps ›`) owns progress, and
  * once reply prose streams, no trailing status line competes with the text.
+ * It renders nothing without an honest label or clock.
  */
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,7 +16,7 @@ import { busyStatusText } from '@/lib/session/turn-body';
 import { Text } from '@/components/ui/text';
 import { FONT_MEDIUM, TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
 import {
-  BUSY_DEFAULT_STATUS,
+  BUSY_WORKING_LABEL,
   busyStatusLabels,
   statusElapsedFrame,
   statusThrottleDecision,
@@ -23,7 +24,7 @@ import {
 import { webSpace } from '@/lib/session/user-message';
 
 interface SessionBusyIndicatorProps {
-  /** The live status phrase. Empty → "Thinking". */
+  /** The live status phrase. Empty draws nothing unless elapsed is present. */
   statusText?: string;
   /** Time on the current status, e.g. "24s". */
   elapsedLabel?: string;
@@ -39,14 +40,15 @@ function SessionBusyIndicatorImpl({ statusText, elapsedLabel, retryLabel, style 
   const retryText = retryLabel?.trim();
   const status = statusText?.trim();
   const elapsed = elapsedLabel?.trim();
-  const label = retryText || status || BUSY_DEFAULT_STATUS;
+  const label = retryText || status;
+  if (!label && !elapsed) return null;
 
   return (
     <View
       testID="session-busy-indicator"
       accessible
       accessibilityRole="progressbar"
-      accessibilityLabel={label}
+      accessibilityLabel={label || elapsed}
       accessibilityLiveRegion="polite"
       style={[
         {
@@ -60,20 +62,22 @@ function SessionBusyIndicatorImpl({ statusText, elapsedLabel, retryLabel, style 
         style,
       ]}
     >
-      <Text
-        variant="muted"
-        numberOfLines={1}
-        style={[
-          TURN_TYPE.sm,
-          {
-            flexShrink: 1,
-            fontFamily: FONT_MEDIUM,
-            color: palette.mutedForeground,
-          },
-        ]}
-      >
-        {label}
-      </Text>
+      {label ? (
+        <Text
+          variant="muted"
+          numberOfLines={1}
+          style={[
+            TURN_TYPE.sm,
+            {
+              flexShrink: 1,
+              fontFamily: FONT_MEDIUM,
+              color: palette.mutedForeground,
+            },
+          ]}
+        >
+          {label}
+        </Text>
+      ) : null}
       {!retryText && elapsed ? (
         <Text
           variant="muted"
@@ -157,5 +161,5 @@ export function useTurnBusyStatus({
   const elapsedMs =
     elapsedState.status === throttledStatus && elapsedState.working === working ? elapsedState.elapsedMs : 0;
   const { phrase, elapsedLabel } = busyStatusLabels({ throttledStatus, working, elapsedMs });
-  return { statusText: phrase || undefined, elapsedLabel };
+  return { statusText: phrase || (working ? BUSY_WORKING_LABEL : undefined), elapsedLabel };
 }

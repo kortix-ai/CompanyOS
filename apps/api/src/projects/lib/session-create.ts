@@ -145,7 +145,6 @@ import {
   parseColleagueAccess,
 } from './colleague-access';
 import { surfaceSessionIdOf } from './session-asks';
-import { childSessionLimitRefusal } from './child-session-limit';
 import type { SessionInvocationSource } from '../session-lifecycle/types';
 import { captureProductEvent } from '../../shared/product-analytics';
 import type { AnalyticsSource } from '../../middleware/analytics-source';
@@ -2147,12 +2146,6 @@ export async function createProjectSession(rawInput: {
     const parent = await loadVisibleSession({ row: project, userId, actor: input.parentActor }, parentId.data, null, null);
     if (!parent || sessionIsTombstoned(parent.row)) return { error: { status: 404, body: { error: 'Not found' } } };
   }
-  // A session starting its own child: the cap on children per window (child-session-limit.ts), before any side effect.
-  if (input.callerSessionId) {
-    const limited = await childSessionLimitRefusal(input.callerSessionId, projectId);
-    if (limited) return { error: limited };
-  }
-
   // The id first: a /workspace-volume session starts opening its volume now,
   // so the open runs alongside the checks below instead of before the box create.
   const identity = resolveSessionIdentity({ input, projectId, accountId });

@@ -76,7 +76,7 @@ export interface SessionConfigConvergenceTarget {
 export interface SessionConfigConvergenceDeps {
   loadTarget: (sessionId: string) => Promise<SessionConfigConvergenceTarget | null>;
   reload: (
-    input: SessionConfigConvergenceTarget & { onlyIfStale: true; force: false; refreshRepo?: boolean },
+    input: SessionConfigConvergenceTarget & { onlyIfStale: true; force: false; refreshRepo?: boolean; mirrorInvalidated?: boolean },
   ) => Promise<SessionReloadResult>;
   sleep: (ms: number) => Promise<void>;
 }
@@ -193,6 +193,8 @@ export interface ConvergeSessionConfigOptions {
   schedule?: 'wake' | 'trigger';
   /** Pull the session branch. Default true (the wake path). Triggers pass false. */
   refreshRepo?: boolean;
+  /** The change that triggered this already dropped the mirror's freshness (`reloadSessionConfig`). */
+  mirrorInvalidated?: boolean;
 }
 
 export async function convergeSessionConfig(
@@ -213,6 +215,7 @@ export async function convergeSessionConfig(
           onlyIfStale: true,
           force: false,
           ...(options.refreshRepo === false ? { refreshRepo: false } : {}),
+          ...(options.mirrorInvalidated ? { mirrorInvalidated: true } : {}),
         }),
       );
       if ('done' in attempt) return attempt.done;

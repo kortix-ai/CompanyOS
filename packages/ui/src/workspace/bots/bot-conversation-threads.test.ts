@@ -128,6 +128,14 @@ describe('chatTimeline', () => {
     // Not answered yet, or asked again: the dots, with no ask named.
     expect(chatTimeline({ messages: messages.slice(0, 1), workers: running, now: later }).at(-1)).not.toHaveProperty('answered');
     expect(chatTimeline({ messages: [...messages, msg('f', 3, 'person', { thread_root_id: 'a' })], workers: running, now: later }).at(-1)).not.toHaveProperty('answered');
+    // A decision on an ask: the person waits for its next words, before the worker runs and while it does, until it writes.
+    const decided = { rootId: 'a', seq: 2 };
+    expect(chatTimeline({ messages, workers: running, decided, now: later }).at(-1)).toMatchObject({ kind: 'working', rootId: 'a', sessionId: 's-a' });
+    expect(chatTimeline({ messages, workers: running, decided, now: later }).at(-1)).not.toHaveProperty('answered');
+    expect(chatTimeline({ messages, workers: [worker('a', 'done')], waitingRoots: ['a'], decided, now: later }).at(-1)).toMatchObject({ kind: 'working', rootId: 'a' });
+    expect(kinds(chatTimeline({ messages, workers: [worker('a', 'done')], decided, now: later }))).toEqual(['person:dm:a', 'bot:dm:a1']);
+    const wrote = [...messages, msg('a2', 3, 'agent', { thread_root_id: 'a' })];
+    expect(kinds(chatTimeline({ messages: wrote, workers: running, waitingRoots: ['a'], decided, now: T0 + 3_000 }))).toEqual(['person:dm:a', 'bot:dm:a1', 'bot:dm:a2']);
     // A session the Agent started says more than the thread that started it.
     const background = [{ run_id: 'r', session_id: 's-r', title: 'Launch page', created_at: at(2) }];
     expect(chatTimeline({ messages, workers: running, background, now: later }).at(-1)).toMatchObject({ about: 'Launch page', workSessionId: 's-r' });
@@ -152,7 +160,10 @@ describe('chatTimeline', () => {
       expect(items.length).toBeLessThanOrEqual(1);
       return items[0];
     };
-    expect(row({ now: T0 + 4_000 })).toEqual({ kind: 'working', key: 'working', at: at(3), rootId: 'c', sessionId: null });
+    expect(row({ now: T0 + 4_000 })).toEqual({ kind: 'working', key: 'working', at: at(3), rootId: 'c', sessionId: null, starting: true });
+    // Its computer still boots: the row says that, and drops it once a model works.
+    expect(row({ now: T0 + 4_000, workers: [{ ...worker('c', 'running', 's-c'), starting: true }] })).toMatchObject({ sessionId: 's-c', starting: true });
+    expect(row({ now: T0 + 4_000, workers: [worker('c', 'running', 's-c')] })).not.toHaveProperty('starting');
     // A running worker says what it does, so it wins over a message that still waits for one.
     expect(row({ now: T0 + 4_000, workers: [worker('a', 'running', 's-a'), worker('b', 'running', 's-b')] })).toMatchObject({ rootId: 'b', sessionId: 's-b' });
     const followUp = [...messages, msg('f', 9, 'person', { thread_root_id: 'a' })];
@@ -207,7 +218,7 @@ describe('chatTimeline', () => {
     expect(last({ now: T0 + 1_001 + START_GRACE_MS })).toMatchObject({ rootId: 'a', slowStart: true });
     // A plain message that continued a thread whose worker finished: that worker takes it, so the line stays neutral.
     const continued = [msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a' }), msg('b', 3, 'person', { thread_root_id: 'a' })];
-    expect(chatTimeline({ messages: continued, workers: [worker('a', 'done')], now: T0 + 60_000 }).at(-1)).toEqual({ kind: 'working', key: 'working', at: at(3), rootId: 'a', sessionId: null });
+    expect(chatTimeline({ messages: continued, workers: [worker('a', 'done')], now: T0 + 60_000 }).at(-1)).toEqual({ kind: 'working', key: 'working', at: at(3), rootId: 'a', sessionId: null, starting: true });
     // Measured from the newest ask of the thread, not from its root.
     expect(chatTimeline({ messages: [...messages, msg('f', 20, 'person', { thread_root_id: 'a' })], now: T0 + 30_000 }).at(-1)).not.toHaveProperty('slowStart');
   });

@@ -303,6 +303,8 @@ export interface BotChatWorker {
   /** The thread it works on: the `message_id` of the thread's root message. */
   thread_root_id: string;
   status: BotChatWorkerStatus;
+  /** `running`, and no model works yet: its computer boots or its prompt is on the way. Absent otherwise and from an older server. */
+  starting?: boolean;
   /** ISO 8601. */
   created_at: string;
 }
@@ -865,8 +867,7 @@ export async function removeBotImessageHandle(projectId: string, botId: string, 
  * Opening a task never needs `/start`: `getBotTask` reads the server.
  *
  * Refusals reject with an `ApiError`: 404 `bot_task_not_found` (no such task,
- * or another person's), 409 `bot_task_limit` (the chat started too many
- * sessions; the body has `retry_at`), 409 `bot_task_exists` (`task_id` names
+ * or another person's), 409 `bot_task_exists` (`task_id` names
  * another chat's task), 400 `bot_invalid`, 404 `bot_not_found`, 403
  * `bot_forbidden`, 403 `feature_disabled` (flag off).
  */
@@ -979,7 +980,7 @@ export interface BotTaskCreateInput {
 
 /**
  * At least one field. `done` and `archived` close the task and cancel its session's active reminders; `started` re-opens it without a new turn.
- * On a suggestion (`state: 'suggested'`): `started` starts it in its own session (409 `bot_task_limit` with `retry_at` keeps it a suggestion),
+ * On a suggestion (`state: 'suggested'`): `started` starts it in its own session,
  * `archived` dismisses it, and `done` is 400 `bot_invalid`.
  * `suggested` undoes a dismissal: only a dismissed suggestion that was never started returns to the suggestions
  * (400 `bot_invalid` for any other task, 409 `bot_suggestion_limit` when the chat already holds 10).

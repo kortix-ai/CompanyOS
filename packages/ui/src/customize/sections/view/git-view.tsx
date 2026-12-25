@@ -24,12 +24,15 @@ import {
   SelectValue,
 } from '../../../primitives/select';
 import { Badge } from '../../../primitives/badge';
+import { ConnectionState } from './connection-state';
+import { workspaceSettingsPath } from '@kortix/shared/workspace-settings';
 import { SETTINGS_ROW_GROUP_CLASS, SettingsRow, SettingsRowGroup } from '../../../primitives/settings-row';
 import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
+import { StepNumber } from '../../../internal/components/step-number';
 import { Switch } from '../../../primitives/switch';
 import { TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE, triggerVariants } from '../../../primitives/trigger-variants';
 import { errorToast, infoToast, successToast } from '../../../primitives/toast';
-import { Github as GithubIcon } from '../../../internal/icons/github';
+import { Github } from '../../../internal/icons/github';
 import { ErrorState } from '../../../primitives/error-state';
 import { useDebounce } from '../../../hooks/use-debounce';
 import { useLocale, useTranslations as useI18nTranslations } from '../../../i18n';
@@ -69,7 +72,6 @@ import {
   CheckIcon,
   ArrowSquareOutIcon as ExternalLink,
   GitForkIcon as GitFork,
-  GithubLogoIcon as Github,
   ArrowClockwiseIcon as RefreshCw,
   WarningIcon,
 } from '@phosphor-icons/react';
@@ -183,10 +185,9 @@ function CommandLine({
   kind?: 'command' | 'address';
 }) {
   return (
-    // `-mx-3 px-3`: the fill bleeds out by its own padding, so the command's
-    // first character sits on the step title's edge. The copy button is always
-    // shown: a hover-only control does not exist on a touch screen.
-    <div aria-label={label} className="bg-muted -mx-3 flex min-w-0 items-center gap-2 rounded-lg py-1 pr-1 pl-3">
+    // The copy button is always shown: a hover-only control does not exist on a
+    // touch screen.
+    <div aria-label={label} className="bg-muted flex min-w-0 items-center gap-2 rounded-lg py-1 pr-1 pl-3">
       <code className="text-foreground scrollbar-hide min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap">
         {value}
       </code>
@@ -195,22 +196,9 @@ function CommandLine({
   );
 }
 
-const TONE_BADGE: Record<ConnectionTone, 'success' | 'warning' | 'muted'> = {
-  connected: 'success',
-  attention: 'warning',
-  unknown: 'muted',
-};
-
-/** Status as a `Badge`: green when connected, orange when it needs attention,
- *  muted while connecting or unlinked. The same badge the GitHub connections
- *  list uses, so one state reads the same everywhere on the page. */
 function StatusValue({ status }: { status: string | null | undefined }) {
   const { tone, label } = connectionStatusLabel(status);
-  return (
-    <Badge variant={TONE_BADGE[tone]} size="sm">
-      {label}
-    </Badge>
-  );
+  return <ConnectionState tone={tone}>{label}</ConnectionState>;
 }
 
 /**
@@ -268,9 +256,12 @@ export function projectRepoFallback(
 export function RepositoryValue({
   connection,
   repoUrl,
+  children,
 }: {
   connection: ProjectGitConnection | null | undefined;
   repoUrl?: string | null;
+  /** The line under the name: where it is hosted. */
+  children?: ReactNode;
 }) {
   const fallback = connection ? null : projectRepoFallback(repoUrl);
   const name =
@@ -283,23 +274,33 @@ export function RepositoryValue({
   const provider = connection?.provider ?? fallback?.provider;
   const Glyph = provider === 'github' ? Github : GitFork;
 
-  if (webUrl?.startsWith('http')) {
-    return (
-      <Button variant="ghost" className="-mr-2.5 max-w-[15rem] gap-1.5" asChild>
-        <a href={webUrl} target="_blank" rel="noopener noreferrer">
-          <Glyph className="size-4 shrink-0" />
-          <span className="truncate font-normal">{name}</span>
-          <ExternalLink className="size-3.5 shrink-0 opacity-60" />
-        </a>
-      </Button>
-    );
-  }
+  const mark = (
+    <span className="bg-muted text-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
+      <Glyph className="size-5" />
+    </span>
+  );
+  const linked = webUrl?.startsWith('http') ? webUrl : null;
 
   return (
-    <span className="text-foreground flex max-w-[15rem] items-center gap-1.5 text-sm">
-      <Glyph className="size-4 shrink-0" />
-      <span className="truncate">{name}</span>
-    </span>
+    <div className="flex min-w-0 flex-1 items-center gap-3">
+      {mark}
+      <div className="min-w-0 space-y-0.5">
+        {linked ? (
+          <a
+            href={linked}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="focus-visible:ring-ring/50 flex min-w-0 items-center gap-1 rounded-sm text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3"
+          >
+            <span className="truncate">{name}</span>
+            <ExternalLink className="text-muted-foreground size-3.5 shrink-0" />
+          </a>
+        ) : (
+          <p className="truncate text-sm font-medium">{name}</p>
+        )}
+        {children ? <p className="text-muted-foreground text-xs text-pretty">{children}</p> : null}
+      </div>
+    </div>
   );
 }
 
@@ -574,21 +575,15 @@ function RepositoryGroup({
       ) : null}
 
       <SettingsRowGroup>
-        {/* The description names the provider the row's value came from. With no
-            connection row that fact still exists — it is readable off the
-            project's own address — so this reads the same fallback the value
-            does rather than saying a flat "Hosted on Git." beside a GitHub
-            link. */}
-        <SettingsRow
-          label={tI18nComplete.raw('text13d6ff07b8a5')}
-          description={managed ? `${providerSentence(repositoryProvider)} ${tHosting('managedByKortix')}` : providerSentence(repositoryProvider)}
-        >
-          <RepositoryValue connection={connection} repoUrl={project.repo_url} />
-        </SettingsRow>
-
-        <SettingsRow label={tI18nComplete.raw('text920e413c7d41')}>
+        {/* Which repository, where it lives and whether it works: one row. The
+            host is read from the connection, or from the project's own address
+            when it has no connection row. */}
+        <div className="flex items-center gap-3 px-4 py-3">
+          <RepositoryValue connection={connection} repoUrl={project.repo_url}>
+            {managed ? `${providerSentence(repositoryProvider)} ${tHosting('managedByKortix')}` : providerSentence(repositoryProvider)}
+          </RepositoryValue>
           <StatusValue status={connection?.status} />
-        </SettingsRow>
+        </div>
 
         <SettingsRow
           label={tI18nComplete.raw('text9acbb9ebea63')}
@@ -837,12 +832,12 @@ function Step({
 }: {
   index: number;
   title: string;
-  hint: string;
+  hint: ReactNode;
   children: ReactNode;
 }) {
   return (
     <li className="flex gap-3 px-4 py-3">
-      <span className="text-muted-foreground w-3 shrink-0 text-sm leading-5 tabular-nums">{index}</span>
+      <StepNumber>{index}</StepNumber>
       <div className="min-w-0 flex-1 space-y-2">
         <div>
           <p className="text-foreground text-sm font-medium">{title}</p>
@@ -855,7 +850,21 @@ function Step({
 }
 
 /**
- * The three commands that put this workspace on someone's laptop, in order.
+ * The folder the clone step names: the workspace's name, safe in any shell.
+ * Without it the command line names the folder after the workspace id.
+ */
+export function localFolderName(name: string): string {
+  const slug = name
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug || 'kortix-workspace';
+}
+
+/**
+ * Every command that puts this workspace on someone's laptop, in order: from
+ * an empty Terminal to a pushed change.
  *
  * Written out as literal JSX rather than mapped over a data array on purpose:
  * `git-view.test.ts` asserts `label="Install command"` appears before
@@ -864,37 +873,42 @@ function Step({
  * A `.map()` over `{ label: 'Install command' }` object literals would not
  * match that assertion and would silently un-pin the order.
  */
-function LocalSetup({ projectId }: { projectId: string }) {
+function LocalSetup({ project }: { project: KortixProject }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const tGit = useI18nTranslations('settings.git');
   const installCommand = useDeploymentCliInstallCommand(useUiHostConfig().deploymentVersion);
+  const folder = localFolderName(project.name);
+  const code = (chunks: ReactNode) => <code className="font-mono">{chunks}</code>;
 
   return (
     <section className="space-y-3">
       <SettingsSubsectionHeader
         title={tI18nComplete.raw('text17635feb9ad5')}
-        description={tI18nComplete.raw('text80e155d7b8e5')}
         action={<DocsLink href={DOCS_CLI} />}
       />
-      {/* Carries `SettingsRowGroup`'s exact classes (`SETTINGS_ROW_GROUP_CLASS`) on an `<ol>` rather than
-          using the component, which renders a `div`. These are numbered steps,
-          so the ordered-list semantics are the point — a screen reader should
-          announce "list, 3 items", and `<li>` needs a real list parent.
-          Everything visual matches the groups above it, so the pane still reads
-          as one system. */}
+      {/* `SettingsRowGroup`'s classes on an `<ol>`: these are numbered steps,
+          and a screen reader announces them as a list. */}
       <ol className={SETTINGS_ROW_GROUP_CLASS}>
         <Step index={1} title={tI18nComplete.raw('text81fbecb138f6')} hint={tGit('installHint')}>
           <CommandLine value={installCommand} label={tI18nComplete.raw('text1ae97542051d')} />
         </Step>
-        <Step index={2} title={tI18nComplete.raw('text7114f5d2fafa')} hint={tGit('cloneHint')}>
+        <Step index={2} title={tGit('steps.login')} hint={tGit('steps.loginHint')}>
+          <CommandLine value="kortix login" label={tGit('steps.login')} />
+        </Step>
+        <Step index={3} title={tI18nComplete.raw('text7114f5d2fafa')} hint={tGit.rich('steps.cloneHint', { code, folder })}>
           <CommandLine
-            value={`kortix workspaces clone ${projectId}`}
+            value={`kortix workspaces clone ${project.project_id} ${folder}`}
             label={tI18nComplete.raw('text6264f3bfdd91')}
           />
         </Step>
-        <Step index={3} title={tI18nComplete.raw('texte7f187cbe20d')} hint={tGit('setupHint')}>
-          <CommandLine value="kortix init --force" label={tI18nComplete.raw('text6300595b1dfd')} />
-          <CommandLine value="kortix env pull" label={tI18nComplete.raw('text68269b6f8874')} />
+        <Step index={4} title={tGit('steps.setup')} hint={tGit.rich('steps.setupHint', { code })}>
+          <CommandLine
+            value={`cd ${folder} && kortix init --force && kortix env pull`}
+            label={tI18nComplete.raw('text6300595b1dfd')}
+          />
+        </Step>
+        <Step index={5} title={tGit('steps.push')} hint={tGit('steps.pushHint')}>
+          <CommandLine value="git pull && git push" label={tGit('steps.push')} />
         </Step>
       </ol>
     </section>
@@ -918,23 +932,14 @@ export function OwnGitClient({ project }: { project: ProjectWithOrigin }) {
   // Whole sentences, so every locale keeps its own word order and spacing.
   const code = (chunks: ReactNode) => <code className="font-mono">{chunks}</code>;
 
-  // The same shape as every other section on the page: a heading on the
-  // keyline, then one card. The address is always shown, not folded behind a
-  // disclosure: it is one line, and hiding it cost a click to read it.
   return (
     <section className="space-y-3">
       <SettingsSubsectionHeader
         title={tI18nComplete.raw('textd29222de0472')}
-        description={tGit.rich('ownClientDescription', { code })}
+        description={tGit.rich('ownClientHelp', { code })}
       />
       <SettingsRowGroup>
-        <div className="space-y-2 px-4 py-3">
-          <div>
-            <p className="text-foreground text-sm font-medium">{tGit('cloneAddress')}</p>
-            <p className="text-muted-foreground text-xs leading-normal text-pretty">
-              {tGit.rich('ownClientHelp', { code })}
-            </p>
-          </div>
+        <div className="px-4 py-3">
           <CommandLine
             value={gitCloneUrl(project)}
             label={tI18nComplete.raw('textac830bd3c755')}
@@ -979,18 +984,14 @@ function RepoAccessSection({
   canManageMembers: boolean;
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
+  const tGit = useI18nTranslations('settings.git');
   // Still gated on the capability — someone who cannot grant repository access
   // has no use for either the form or an explanation of where to grant it.
   if (!canManageMembers) return null;
 
   return (
     <section className="space-y-3">
-      <SettingsSubsectionHeader
-        title={tI18nComplete.raw('text6ecf05a928e8')}
-        description={
-          managed ? tI18nComplete.raw('text51df486e7027') : tI18nComplete.raw('text6ce403f96404')
-        }
-      />
+      <SettingsSubsectionHeader title={tGit('people.codeTitle')} description={tGit('people.codeHint')} />
       {managed ? (
         <RepoCollaboratorInvite projectId={projectId} />
       ) : (
@@ -1053,7 +1054,25 @@ function ExternallyManagedRepoAccess({
   );
 }
 
+/** Most people need the workspace, not its code: the way there, above the code invite. */
+function WorkspaceInviteRow({ projectId }: { projectId: string }) {
+  const tGit = useI18nTranslations('settings.git');
+  return (
+    <section className="space-y-3">
+      <SettingsSubsectionHeader title={tGit('people.workspaceTitle')} description={tGit('people.workspaceHint')} />
+      <SettingsRowGroup>
+        <SettingsRow label={tGit('people.workspaceLabel')}>
+          <Button asChild variant="outline">
+            <Link href={workspaceSettingsPath(projectId, 'members', { invite: '1' })}>{tGit('people.workspaceAction')}</Link>
+          </Button>
+        </SettingsRow>
+      </SettingsRowGroup>
+    </section>
+  );
+}
+
 function RepoCollaboratorInvite({ projectId }: { projectId: string }) {
+  const tGit = useI18nTranslations('settings.git');
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const [username, setUsername] = useState('');
   const [permission, setPermission] = useState<'read' | 'write'>('write');
@@ -1086,7 +1105,7 @@ function RepoCollaboratorInvite({ projectId }: { projectId: string }) {
         className="grid grid-cols-1 gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto] sm:items-center"
       >
         <div className="relative min-w-0">
-          <GithubIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
+          <Github className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
           <Input
             id="repo-collaborator-username"
             aria-label={tI18nComplete.raw('text64477e38cfb5')}
@@ -1122,39 +1141,56 @@ function RepoCollaboratorInvite({ projectId }: { projectId: string }) {
           {inviteMutation.isPending ? <Loading className="size-3.5 shrink-0" /> : null}
           {tI18nComplete.raw('text1fd9ae1607aa')}
         </Button>
+        <p className="text-muted-foreground text-xs text-pretty sm:col-span-3">{tGit('people.codeNext')}</p>
       </form>
     </SettingsRowGroup>
   );
 }
 
-/**
- * The loaded Git tab's frame: the repository card (repository, status, base
- * branch, manifest), Change repository (two rows) and People with access
- * (the invite row), each section a heading over its keyline card.
- */
-function GitViewSkeleton() {
-  const heading = (
-    <div className="space-y-1.5" aria-hidden>
-      <Skeleton className="h-3.5 w-36 rounded-md py-0" />
-      <Skeleton className="h-3 w-56 rounded-md py-0" />
-    </div>
-  );
+/** The rows each part opens on, in the loaded shape: a tab change never moves the page. */
+const SKELETON_ROWS: Record<GitViewPart, readonly { heading: boolean; rows: number }[]> = {
+  all: [
+    { heading: false, rows: 3 },
+    { heading: true, rows: 2 },
+    { heading: true, rows: 1 },
+  ],
+  repository: [
+    { heading: false, rows: 3 },
+    { heading: true, rows: 2 },
+  ],
+  people: [
+    { heading: true, rows: 1 },
+    { heading: true, rows: 1 },
+  ],
+  local: [{ heading: true, rows: 5 }],
+};
+
+function GitViewSkeleton({ part }: { part: GitViewPart }) {
   return (
     <div className="space-y-8" aria-busy data-slot="git-view-skeleton">
-      <SettingsRowsSkeleton rows={4} />
-      <div className="space-y-3 pt-5">
-        {heading}
-        <SettingsRowsSkeleton rows={2} />
-      </div>
-      <div className="space-y-3">
-        {heading}
-        <SettingsRowsSkeleton rows={1} />
-      </div>
+      {SKELETON_ROWS[part].map(({ heading, rows }, index) => (
+        <div key={index} className="space-y-3">
+          {heading ? (
+            <div className="space-y-1.5" aria-hidden>
+              <Skeleton className="h-3.5 w-36 rounded-md py-0" />
+              <Skeleton className="h-3 w-56 rounded-md py-0" />
+            </div>
+          ) : null}
+          <SettingsRowsSkeleton rows={rows} />
+        </div>
+      ))}
     </div>
   );
 }
 
-export function GitView({ projectId }: { projectId: string }) {
+/**
+ * The tabs of the Git settings page: the repository itself, who may open its
+ * code, and working on it from a laptop. `all`: every part in one column, for
+ * a host that has no tabs.
+ */
+export type GitViewPart = 'all' | 'repository' | 'people' | 'local';
+
+export function GitView({ projectId, part = 'all' }: { projectId: string; part?: GitViewPart }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const detail = useQuery({
     queryKey: qk.project.detail(projectId),
@@ -1206,7 +1242,7 @@ export function GitView({ projectId }: { projectId: string }) {
           section since 2026-09-03, and the section pane already carries that
           title (`project-settings-page.tsx`). */}
 
-      {loading && !detail.isError ? <GitViewSkeleton /> : null}
+      {loading && !detail.isError ? <GitViewSkeleton part={part} /> : null}
 
       {detail.isError ? (
         <ErrorState
@@ -1224,27 +1260,38 @@ export function GitView({ projectId }: { projectId: string }) {
 
       {project && !loading ? (
         <div className={cn('space-y-8', reveal)}>
-          <RepositoryGroup
-            project={project}
-            connection={detail.data?.git_connection}
-            canManage={canEdit}
-            managed={managed}
-          />
-          {/* Both write the config into the repository above, so they sit
-              right under it. */}
-          <RepositorySync projectId={projectId} canRun={canRunExport} canPause={canPauseExport} />
+          {part === 'all' || part === 'repository' ? (
+            <>
+              <RepositoryGroup
+                project={project}
+                connection={detail.data?.git_connection}
+                canManage={canEdit}
+                managed={managed}
+              />
+              {/* Both write the config into the repository above, so they sit
+                  right under it. */}
+              <RepositorySync projectId={projectId} canRun={canRunExport} canPause={canPauseExport} />
+            </>
+          ) : null}
           {/* Who can reach the repo comes before how to work on it locally:
               access is the decision, the local setup is the how-to. */}
-          <RepoAccessSection
-            projectId={projectId}
-            connection={detail.data?.git_connection}
-            managed={managed}
-            canManageMembers={canManageMembers}
-          />
-          <LocalSetup projectId={projectId} />
-          {/* Plain `git` is the alternative to the Kortix command line, so it
-              follows the supported path instead of interrupting it. */}
-          <OwnGitClient project={project as ProjectWithOrigin} />
+          {part === 'people' && canManageMembers ? <WorkspaceInviteRow projectId={projectId} /> : null}
+          {part === 'all' || part === 'people' ? (
+            <RepoAccessSection
+              projectId={projectId}
+              connection={detail.data?.git_connection}
+              managed={managed}
+              canManageMembers={canManageMembers}
+            />
+          ) : null}
+          {part === 'all' || part === 'local' ? (
+            <>
+              <LocalSetup project={project} />
+              {/* Plain `git` is the alternative to the Kortix command line, so it
+                  follows the supported path instead of interrupting it. */}
+              <OwnGitClient project={project as ProjectWithOrigin} />
+            </>
+          ) : null}
         </div>
       ) : null}
     </div>

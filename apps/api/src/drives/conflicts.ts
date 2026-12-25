@@ -6,6 +6,7 @@
 // it lists the drive and records every conflict copy it finds, and closes the
 // record once the copy is gone.
 
+import { failureText } from '../shared/error-cause';
 import { logger } from '../lib/logger';
 import { driveConflicts, drives, sessionSandboxes } from '@kortix/db';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
@@ -215,7 +216,7 @@ function staleConflictCheck(drive: DriveRow): { settle(copy: string, original: s
         outcome = await settleStaleConflict(store, copy, original);
       } catch (err) {
         logger.warn(`[drives] checking a conflict copy on drive ${drive.driveId} for an old version failed:`, {
-          error: err instanceof Error ? err.message : String(err),
+          error: failureText(err),
         });
         return null;
       }
@@ -235,7 +236,7 @@ function staleConflictCheck(drive: DriveRow): { settle(copy: string, original: s
         } catch (err) {
           if (attempt < 2) continue;
           logger.warn(`[drives] restored after a stale merge on drive ${drive.driveId}, but removing the conflict copy failed; it stays as a duplicate:`, {
-            error: err instanceof Error ? err.message : String(err),
+            error: failureText(err),
           });
           break;
         }
@@ -308,7 +309,7 @@ export async function runConflictScan(): Promise<void> {
         } catch (err) {
           const { firstFailure } = scanBackoff.fail(drive.driveId, err);
           if (firstFailure)
-            logger.warn(`[drives] conflict scan of ${drive.driveId} failed:`, { error: err instanceof Error ? err.message : String(err) });
+            logger.warn(`[drives] conflict scan of ${drive.driveId} failed:`, { error: failureText(err) });
         }
       }
     };

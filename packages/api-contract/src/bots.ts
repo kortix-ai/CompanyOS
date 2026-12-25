@@ -81,6 +81,15 @@ export function botMemoryLayerKey(botId: string, scope: 'bot' | 'mine'): string 
   return scope === 'bot' ? `bot:${botId}` : `bot:${botId}:me`;
 }
 
+/**
+ * The memory layer key of an agent (`/v1/workspaces/:id/memory/layers/:key/*`):
+ * `agent:<slug>`, the pages that agent reads and saves, shared by everyone who
+ * uses it. The API answers it in `Bot.memory_layer_keys.bot`; clients never build it.
+ */
+export const AGENT_MEMORY_LAYER_KEY_RE = /^agent:([a-z0-9][a-z0-9_-]{0,127})$/;
+
+export const agentMemoryLayerKey = (slug: string): string => `agent:${slug}`;
+
 export const BotVisibilitySchema = z.enum(['private', 'workspace']);
 
 /**
@@ -427,6 +436,8 @@ export const BotChatWorkerSchema = z.object({
   /** The thread it works on: its root message. */
   thread_root_id: z.string().uuid(),
   status: z.enum(['running', 'done', 'failed']),
+  /** `running`, and no model works yet: its computer boots or its prompt is on the way. Absent otherwise and from an older server. */
+  starting: z.boolean().optional(),
   /** ISO 8601. */
   created_at: z.string(),
 });
@@ -695,7 +706,6 @@ export const BOT_ROUTES = {
  * - A task's child session (`session_id`) is also its reply thread.
  *
  * Errors: `404 bot_task_not_found` (no such task, or another person's),
- * `409 bot_task_limit` (the chat started too many sessions; `retry_at`),
  * `409 bot_task_exists` (`task_id` names a task of another chat),
  * `409 bot_suggestion_limit` (the chat holds `suggestions_max` suggestions),
  * `400 bot_invalid`, `404 bot_not_found`, `403 bot_forbidden`.
@@ -826,7 +836,7 @@ export const BotTaskUpdateInputSchema = z.object({
   title: z.string().trim().min(1).max(BOT_TASK_LIMITS.title_chars).optional(),
   /**
    * `done` / `archived` close it (and cancel its session's active reminders); `started` re-opens it without a new turn.
-   * On a suggestion: `started` starts it (its session is created; `409 bot_task_limit` keeps it a suggestion),
+   * On a suggestion: `started` starts it (its session is created),
    * `archived` dismisses it, `done` is `400 bot_invalid`.
    * `suggested` undoes a dismissal: only a task of origin `suggestion` that is `archived` and was never started
    * (no session) returns to the suggestions. Any other task is `400 bot_invalid`; `409 bot_suggestion_limit` when

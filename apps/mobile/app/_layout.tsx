@@ -80,9 +80,10 @@ import { createSseTransport } from '@/lib/session/sse-transport';
 import { API_URL, kortixGetToken } from '@/api/config';
 import {
   clearWebRegistrationHandoff,
-  consumeAuthCallbackState,
+  consumeAuthCallbackPkce,
   grantWebRegistrationHandoff,
 } from '@/lib/auth/callback-state';
+import { exchangeMobileHandoff, readMobileHandoffCode } from '@/lib/auth/mobile-handoff';
 import {
   isMobileAuthCallbackUrl,
   isMobileRegistrationHandoffUrl,
@@ -615,64 +616,23 @@ function DeepLinkHandler() {
             // Only use explicit returnUrl if provided (e.g., from web redirect)
             const returnUrl = (parsedUrl.queryParams?.returnUrl as string) || '/';
 
-            // Extract tokens - check query params first (from smart redirect), then hash fragment (legacy)
-            let access_token: string | null = null;
-            let refresh_token: string | null = null;
             const code =
               typeof parsedUrl.queryParams?.code === 'string' ? parsedUrl.queryParams.code : null;
+            const handoffCode = readMobileHandoffCode(url);
 
-            // Method 1: Query params (from smart redirect page)
-            if (parsedUrl.queryParams?.access_token && parsedUrl.queryParams?.refresh_token) {
-              access_token = parsedUrl.queryParams.access_token as string;
-              refresh_token = parsedUrl.queryParams.refresh_token as string;
-              log.log('🔑 Tokens found in query params');
-            }
-
-            // Method 2: Hash fragment (legacy Supabase direct redirect)
-            if (!access_token || !refresh_token) {
-              if (hashFragment) {
-                log.log('🔍 Checking hash fragment for tokens...');
-
-                try {
-                  const hashParams = new URLSearchParams(hashFragment);
-                  access_token = access_token || hashParams.get('access_token');
-                  refresh_token = refresh_token || hashParams.get('refresh_token');
-
-                  // Also try parsing as JSON (some formats)
-                  if (!access_token && hashFragment.startsWith('{')) {
-                    const hashData = JSON.parse(decodeURIComponent(hashFragment));
-                    access_token = hashData.access_token || hashData.accessToken;
-                    refresh_token = hashData.refresh_token || hashData.refreshToken;
-                  }
-                } catch (parseError) {
-                  log.warn('⚠️ Error parsing hash fragment:', parseError);
-                  // Try direct extraction
-                  const accessTokenMatch = hashFragment.match(/access_token=([^&]+)/);
-                  const refreshTokenMatch = hashFragment.match(/refresh_token=([^&]+)/);
-                  access_token =
-                    access_token ||
-                    (accessTokenMatch ? decodeURIComponent(accessTokenMatch[1]) : null);
-                  refresh_token =
-                    refresh_token ||
-                    (refreshTokenMatch ? decodeURIComponent(refreshTokenMatch[1]) : null);
-                }
-              }
-            }
-
-            log.log('🔑 Token extraction result:', {
-              hasAccessToken: !!access_token,
-              hasRefreshToken: !!refresh_token,
+            log.log('🔑 Auth callback credential:', {
+              hasHandoffCode: !!handoffCode,
               hasCode: !!code,
               isRecovery,
               termsAccepted,
               returnUrl,
             });
 
-            if ((access_token && refresh_token) || code) {
+            if (handoffCode || code) {
               const endExchange = beginAuthCallbackExchange();
               try {
-                const stateOk = await consumeAuthCallbackState(callbackState);
-                if (!stateOk) {
+                const callback = await consumeAuthCallbackPkce(callbackState);
+                if (!callback.ok) {
                   log.warn('⚠️ Auth callback rejected: missing or invalid state');
                   toast.error('This sign-in link has expired or is invalid. Please request a new one.');
                   replace('/auth');
@@ -693,17 +653,32 @@ function DeepLinkHandler() {
                   user_metadata?: Record<string, unknown>;
                 } | null = null;
                 let callbackSession: Parameters<typeof mfaChallengeRequired>[0] = null;
-                let sessionError: Error | null = null;
+                let sessionError: { message?: string } | null = null;
 
-                if (access_token && refresh_token) {
-                  log.log('✅ Setting session with tokens...');
-                  const { data, error } = await supabase.auth.setSession({
-                    access_token,
-                    refresh_token,
+                if (handoffCode) {
+                  if (!callback.codeVerifier) {
+                    if (isRecovery) clearPasswordRecovery();
+                    await clearWebRegistrationHandoff();
+                    log.warn('⚠️ Auth callback rejected: missing PKCE verifier');
+                    toast.error('This sign-in link has expired or is invalid. Please request a new one.');
+                    replace('/auth');
+                    return;
+                  }
+                  log.log('✅ Exchanging one-time mobile handoff code...');
+                  const exchanged = await exchangeMobileHandoff({
+                    apiUrl: API_URL,
+                    code: handoffCode,
+                    codeVerifier: callback.codeVerifier,
+                    state: callbackState ?? '',
                   });
-                  callbackUser = data.user;
-                  callbackSession = data.session;
-                  sessionError = error;
+                  if (exchanged.session) {
+                    const { data, error } = await supabase.auth.setSession(exchanged.session);
+                    callbackUser = data.user;
+                    callbackSession = data.session;
+                    sessionError = error;
+                  } else {
+                    sessionError = exchanged.error ?? { message: 'Could not finish signing in.' };
+                  }
                 } else if (code) {
                   log.log('✅ Exchanging auth callback code...');
                   const { data, error } = await supabase.auth.exchangeCodeForSession(code);
@@ -765,8 +740,8 @@ function DeepLinkHandler() {
                 endExchange();
               }
             } else {
-              // No tokens found - could be an error we didn't catch or a malformed URL
-              log.warn('⚠️ No tokens found in URL - redirecting to auth');
+              // No handoff code or authorization code: a malformed or unrelated URL.
+              log.warn('⚠️ No auth credential found in URL - redirecting to auth');
               toast.error('Could not complete sign in. Please try again.');
               replace('/auth');
             }

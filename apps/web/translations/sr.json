@@ -445,14 +445,7 @@
       "envManager": "Енв Манагер"
     },
     "rail": {
-      "settings": "Подешавања",
-      "backToApp": "Назад у апликацију",
-      "hideSidebar": "Сакриј бочну траку",
-      "showSidebar": "Прикажи бочну траку",
-      "close": "Затвори",
       "docs": "Документација",
-      "search": "Претражи подешавања",
-      "searchNoResults": "Нема резултата",
       "groups": {
         "workspace": "Радни простор",
         "personal": "Лично",
@@ -721,15 +714,6 @@
       "nameDescription": "Ваше име за приказ у апликацији Kortix.",
       "namePlaceholder": "Ваше име",
       "save": "Сачувај",
-      "organizations": {
-        "title": "Радни простори",
-        "description": "Чланови, наплата, улоге и евиденција налазе се у подешавањима сваког радног простора.",
-        "fallbackAccountName": "Радни простор",
-        "owner": "Власник",
-        "admin": "Админ",
-        "member": "Члан",
-        "manage": "Управљај"
-      },
       "dangerZone": "Опасна зона",
       "deleteAccount": "Избриши налог",
       "deletionUnavailable": "Брисање налога није доступно у овом окружењу. Обратите се подршци да затворите налог.",
@@ -992,17 +976,14 @@
       "localTitle": "Радите локално",
       "localDescription": "Копирајте овај радни простор на свој рачунар и уређујте га у свом уређивачу.",
       "installTitle": "Инсталирајте Kortix командну линију",
-      "installHint": "Једнократно подешавање на macOS-у или Linux-у. Прескочите ако је већ инсталирана.",
+      "installHint": "Nalepi ovo u Terminal na macOS-u ili Linuxu.",
       "installCommand": "Команда за инсталацију",
       "cloneTitle": "Копирајте радни простор на рачунар",
-      "cloneHint": "Преузима код у нову фасциклу и повезује је са овим радним простором.",
       "cloneCommand": "Команда за клонирање",
       "setupTitle": "Завршите подешавање у новој фасцикли",
-      "setupHint": "Уписује локалну конфигурацију, затим преузима тајне радног простора да би код могао да се покрене.",
       "setupCommand": "Команда за подешавање",
       "secretsCommand": "Команда за тајне",
       "ownClientTitle": "Користите свој Git клијент",
-      "ownClientDescription": "Клонирајте обичним <code>git</code>-ом уместо Kortix командном линијом.",
       "ownClientHelp": "Клонирајте било којим Git клијентом, уз Kortix API кључ као лозинку.",
       "cloneAddressDescription": "Клонирајте са ове адресе било којим Git клијентом. Kortix потписује захтев, па не морате да правите нити чувате приступни токен.",
       "cloneAddress": "Адреса за клонирање",
@@ -1022,7 +1003,25 @@
       "invite": "Позови",
       "title": "Git складиште",
       "loadFailed": "Складиште овог радног простора није могло да се учита",
-      "retry": "Покушај поново"
+      "retry": "Покушај поново",
+      "steps": {
+        "login": "Prijavi se",
+        "loginHint": "Otvara pregledač. Odobri tamo.",
+        "cloneHint": "Stavlja kod u novi folder, <code>{folder}</code>.",
+        "setup": "Otvori folder i podesi ga",
+        "setupHint": "Podešava tvog agenta za kod i pravi <code>.env</code> fajl sa imenom svake tajne. Vrednosti ostaju u Kortixu.",
+        "push": "Pošalji svoj rad nazad",
+        "pushHint": "Posle komita. Prvo preuzima najnovije, pa šalje tvoje izmene."
+      },
+      "people": {
+        "workspaceTitle": "Pozovi u radni prostor",
+        "workspaceHint": "Za većinu ljudi. Razgovaraju sa agentima i vide rad. Bez GitHuba.",
+        "workspaceLabel": "Pozovi e-poštom",
+        "workspaceAction": "Pozovi ljude",
+        "codeTitle": "Pozovi na kod",
+        "codeHint": "Za programere. Potreban im je GitHub nalog.",
+        "codeNext": "GitHub im šalje pozivnicu e-poštom. Pristup dobijaju kada je prihvate."
+      }
     },
     "workspace": {
       "updateFailed": "Радни простор није могао да се ажурира",
@@ -1652,18 +1651,23 @@
       "disconnectFailed": "Прекид GitHub везе није успео"
     },
     "mcp": {
-      "serverTitle": "Сервер",
-      "serverDescription": "Један URL за сваки радни простор који можете да отворите.",
       "urlLabel": "URL сервера",
-      "clientsTitle": "Клијенти",
-      "clientsDescription": "Додајте Kortix у клијент који користите."
+      "pasteTitle": "Nalepi adresu u svoju aplikaciju",
+      "toolsTitle": "Alati za kod",
+      "paste": {
+        "claude": "Podešavanja → Konektori → Dodaj sopstveni konektor",
+        "chatgpt": "Uključi režim za programere, pa dodaj sopstveni konektor",
+        "other": "Nalepi gde aplikacija traži URL servera"
+      }
     },
     "computer": {
       "oneClickDescription": "Десктоп апликација повезује овај рачунар једним кликом.",
       "desktopLabel": "Десктоп апликација",
       "download": "Преузми",
       "cliLabel": "Командна линија",
-      "otherComputerHint": "Инсталирајте тамо десктоп апликацију и пријавите се."
+      "otherComputerHint": "Инсталирајте тамо десктоп апликацију и пријавите се.",
+      "desktopHint": "Instaliraj, prijavi se i ovaj računar je povezan.",
+      "cliHint": "Nalepi komandu u Terminal i odobri prikazani kod."
     }
   },
   "triggers": {
@@ -1742,22 +1746,6 @@
     "referralShareTitle": "Препоручите пријатеље",
     "referralShareSubtitle": "Освојите 400 кредита",
     "new": "Ново",
-    "mcpPromo": {
-      "title": "Користите Kortix у ChatGPT-у и Claude-у",
-      "description": "Додајте Kortix у AI чет који већ користите. Покрећите агенте, пратите њихов рад и користите своје конекторе одатле.",
-      "cta": "Повежи"
-    },
-    "desktopPromo": {
-      "title": "Преузмите десктоп апликацију",
-      "description": "Дајте Kortix-у задатак из било које апликације уз Quick Entry и повежите овај рачунар једним кликом.",
-      "cta": "Преузми"
-    },
-    "phonePromo": {
-      "title": "Kortix на вашем телефону",
-      "description": "Свака сесија у вашем џепу. Обавештење вам јавља када се нека заврши или чека ваш одговор.",
-      "cta": "Преузми апликацију"
-    },
-    "promos": "Начини да користите Kortix",
     "upgrade": "Надоградња",
     "chats": "Ћаскања",
     "library": "Датотеке",
@@ -2406,7 +2394,9 @@
       "stepBodyUpgrade": "Агентима у {workspace} треба модел да би одговорили. Повежи свој ChatGPT или Claude план, додај кључ провајдера или пређи на Credits план за Kortix моделе.",
       "stepBodyMember": "Агентима у {workspace} треба модел да би одговорили. Повежи свој ChatGPT или Claude план или свој кључ провајдера, или замоли некога ко управља овим радним простором да повеже модел за све.",
       "stepThisWorkspace": "овом радном простору",
-      "stepBack": "Назад на радне просторе"
+      "stepBack": "Назад на радне просторе",
+      "trialHere": "Испробај Kortix моделе бесплатно {days} дана. Потребна је картица.",
+      "trialElsewhere": "Испробај Kortix моделе бесплатно {days} дана у радном простору {workspace}. Потребна је картица."
     },
     "providerRecovery": {
       "savedPrompt": "Сачуван упит",
@@ -3563,7 +3553,8 @@
     "routeErrors": {
       "crossSite": "Zahtev sa drugog sajta je odbijen",
       "invalidRequest": "Nevažeći zahtev",
-      "missingSession": "Nema sesije nakon verifikacije"
+      "missingSession": "Nema sesije nakon verifikacije",
+      "mobileHandoffFailed": "Prelazak na mobilnu aplikaciju nije uspeo"
     }
   },
   "onboarding": {
@@ -3782,6 +3773,8 @@
       "jsonItems": "{count, plural, one {JSON · # ставка} few {JSON · # ставке} other {JSON · # ставки}}",
       "failedSentence": "Tok rada je stao pre nego što je završio.",
       "runningCount": "{count} radi",
+      "workingCount": "{count} у току",
+      "waitingCount": "{count} на чекању",
       "spent": "Потрошено {credits} кредита",
       "spentHint": "Колико је Kortix до сада наплатио за ово покретање: позиви модела и рачунарско време покретања и његових агената.",
       "waitingForYou": "Чека тебе · није покренуто",
@@ -11261,7 +11254,6 @@
       "text06f5a933a39f": "како ова компанија управља browser-ом",
       "text0704475d6978": "Члан уклоњен",
       "text070855f4fe8d": "Дозволите агентима да користе ваш Mac, Windows рачунар или Linux машину. Сваки члан повезује свој рачунар.",
-      "text070fdf5c95ab": "Мења допунске редове на приближно 3,2 секунде када нема statusText.",
       "text0711a8d636e4": "Ризик",
       "text0713dbee5126": "Покушајте да подесите филтере или обришете претрагу.",
       "text071c0f5e8495": "ваш подразумевани модел",
@@ -12663,7 +12655,6 @@
       "text31c48dd4f15a": "Покрените армију AI агената на сопственим системима — повезаних, заштићених и проверених.",
       "text31cba4f6e839": "/guides/bank-feed",
       "text31d11513a187": "Одбаци питање",
-      "text31d18c0defdc": "амбијентално",
       "text31d70af6b303": "Правила која читају аргументе, не само назив алатке",
       "text31e392d1c037": "Примени",
       "text31e3ed0f6798": "Агент га поставља и отвара захтев за промену.",
@@ -12858,7 +12849,6 @@
       "text37d715d202ea": "Измене нису откривене",
       "text37d870749610": "Cron окидач отвара сесију првог дана и пролази кроз контролну листу: налози затражени, листа за читање састављена, план прве недеље направљен, buddy обавештен. Фиксан датум, фиксна листа, без процењивања.",
       "text37e3f6c2697b": "Мрежа — 2-D близина",
-      "text37fa6abce246": "Прелази на амбијенталну ротацију.",
       "text380c0b05bcfc": "Правила образаца",
       "text380efe8cc760": "Обришите филтер или изаберите шири временски опсег.",
       "text381195b0a9b3": "3.000+ апликација једним кликом, плус MCP, OpenAPI, Postman, GraphQL и raw HTTP",
@@ -13963,7 +13953,6 @@
       "text5766126e8727": "унутра(0 0 0 0)",
       "text5775c8f9216d": "Entra панел Users and groups са отвореним Add user/group и изабраним корисником за доделу",
       "text5776b0d8f73f": "Платформа",
-      "text5782690044e2": "Подразумевана ознака, амбијентална ротација, закључан статус, поновни покушај, протекло време.",
       "text5784993eec98": "$ kortix channels manifest > slack-app.json",
       "text5796178ec4f5": "Шта ова измена ради?",
       "text57a524b52549": "Заустављено, али ред чекања није могао да се паузира",
@@ -17615,7 +17604,6 @@
       "textc23cc1f72afe": "Е-пошта је повезана",
       "textc23e4af50ca4": "наслов тачке кода 4",
       "textc24d4a79738f": "Копирање у међуспремник није успело.",
-      "textc24df1950343": "Конкретан статус се закључава; амбијент остаје искључен.",
       "textc25337055464": "Улоге",
       "textc253f451bdd5": "Одговори",
       "textc25bdcabc47d": "Ажурирање спремишта није успело",
@@ -18101,7 +18089,6 @@
       "textd04fc7d7e197": "Веб претрага",
       "textd0599d5b807f": "Извештај о кампањи",
       "textd05e07b7c14e": "Стање",
-      "textd05e451f4d44": "ambient + whitespace statusText",
       "textd060b29cf17b": "API одговара",
       "textd06d32440b8d": "Вредност захтева",
       "textd06f4fee6209": "Садржај и дизајн",
@@ -22499,7 +22486,13 @@
         "comment": "Коментар је сачуван.",
         "takeover": "Ти прегледаш ову верзију.",
         "escalate": "Особа мора да прегледа ову верзију."
-      }
+      },
+      "title": "Преглед",
+      "notFound": "Ова ставка више није доступна.",
+      "approveAsk": "Одобрити овај рад?",
+      "openNamed": "Отвори {name}",
+      "notSaved": "Ваш одговор није потврђен. Покушајте поново.",
+      "approveWork": "Одобри"
     },
     "reviewPage": {
       "review": "Прегледај",
@@ -23938,12 +23931,7 @@
     "connectTitle": "Додај Kortix у Chrome",
     "connectDescription": "Дозволи да твоје сесије користе Chrome, са твојим пријавама. Видиш шта раде и можеш да их зауставиш кад год хоћеш.",
     "promoLabel": "Kortix у Chrome-у",
-    "dismissPromo": "Одбаци",
     "steps": {
-      "open": {
-        "title": "Otvori u Chrome-u",
-        "description": "Koristi Chrome, Edge, Brave ili Arc. Kopiraj link i otvori ga tamo."
-      },
       "install": {
         "title": "Додај проширење",
         "description": "Из Chrome Web Store-а.",
@@ -23959,12 +23947,22 @@
         "description": "Твој прегледач се појављује овде."
       }
     },
+    "next": {
+      "install": {
+        "title": "Додај Kortix у Chrome",
+        "description": "Агенти раде у твом прегледачу, са твојим пријавама.",
+        "otherBrowsers": "Раде и Edge, Brave и Arc."
+      },
+      "connect": {
+        "title": "Пријави се на Kortix",
+        "description": "Ово повезује прегледач са твојим налогом."
+      }
+    },
     "addToChrome": "Додај у Chrome",
-    "finishInChrome": "Chrome је отворио Kortix картицу. Тамо кликни Повежи.",
+    "finishInChrome": "Додај га у продавници. Затим кликни Повежи у Kortix картици која се отвори.",
     "connect": "Повежи",
     "connecting": "Повезивање…",
     "done": "Готово",
-    "unsupported": "Отвори Kortix у Chrome-у, Edge-у, Brave-у или Arc-у да га повежеш.",
     "connectFailed": "Повезивање прегледача није успело. Покушајте поново.",
     "online": "На мрежи",
     "offline": "Ван мреже",
@@ -23995,12 +23993,6 @@
       "own": "Само картице које отвара",
       "all": "Све картице",
       "description": "Које картице сесија може да види."
-    },
-    "how": {
-      "title": "Како функционише",
-      "group": "Свака сесија ради у својој групи картица, са сјајем на страници.",
-      "control": "Преузми контролу или Заустави са траке на страници, у било ком тренутку.",
-      "own": "Само твоје сесије могу да користе твој претраживач."
     },
     "copyLink": "Копирај везу",
     "linkCopied": "Веза је копирана",
@@ -24080,14 +24072,6 @@
     "onlyYouDescription": "Само ви, у сваком радном простору, у својим приватним сесијама.",
     "everyoneDescription": "Сви у радном простору могу да га користе, укључујући аутоматизације.",
     "promoLine": "Дозволите Kortix-у да ради са вашим локалним датотекама и управља вашим рачунаром.",
-    "promo": {
-      "title": "Повежите свој пословни рачунар",
-      "titleThis": "Повежите овај рачунар",
-      "description": "Агенти раде са вашим локалним датотекама, покрећу програме и користе апликације на вашем екрану. Ви одлучујете шта смеју.",
-      "cta": "Повежи",
-      "ctaOneClick": "Повежи једним кликом"
-    },
-    "dismissPromo": "Одбаци",
     "useCliInstead": "Користи CLI уместо тога",
     "cliHint": "Команда приказује код и отвара страницу на којој одобравате овај уређај. Затим ради у позадини.",
     "localComputerTitle": "Ваш рачунар",
@@ -26614,6 +26598,7 @@
       "rows": {
         "general": "Опште",
         "instructions": "Упутства",
+        "memory": "Memorija",
         "model": "Модел",
         "people": "Људи",
         "channels": "Канали",
@@ -26671,6 +26656,10 @@
       "instructionsUnavailable": "Датотека са упутствима није могла да се прочита. Покушајте поново касније.",
       "usesTitle": "Шта може да користи",
       "changeAvatar": "Промени аватар"
+    },
+    "memory": {
+      "shared": "Dele je svi koji ga koriste.",
+      "personal": "Svaka osoba ima svoju."
     },
     "people": {
       "manage": "Управљај приступом",
@@ -28156,8 +28145,9 @@
         "explainChannel": "Kortix меморија: шта агенти знају о {place}. Читају је пре сваког одговора.",
         "explainDm": "Kortix меморија: шта агенти знају о теби и {place}. Читају је пре сваког одговора."
       },
+      "back": "Memorija",
       "allPages": "Све странице",
-      "noMatches": "Ниједна страница не одговара упиту „{query}“.",
+      "noMatches": "Ништа не одговара упиту „{query}“.",
       "loadError": "Ова меморија није учитана.",
       "pageLoadError": "Ова страница није учитана.",
       "retry": "Покушај поново",
@@ -28171,6 +28161,10 @@
       "delete": "Обриши",
       "deleteTitle": "Обрисати „{title}“?",
       "deleteDescription": "Ово се не може опозвати.",
+      "noteDeleted": "Белешка је обрисана",
+      "noteDeleteFailed": "Белешка није обрисана. Покушај поново.",
+      "undo": "Опозови",
+      "actions": "Још радњи",
       "deleted": "Страница је обрисана",
       "deleteFailed": "Страница није обрисана. Покушај поново.",
       "relatedPages": "Повезане странице",
@@ -28213,6 +28207,8 @@
       },
       "remember": {
         "label": "Нешто што {place} треба да запамти",
+        "title": "Додај белешку",
+        "saving": "Чување у меморију…",
         "placeholder": "Реци {place} нешто да запамти…",
         "hint": "Чува се као белешка са твојим именом",
         "send": "Сачувај у меморију",
@@ -28220,13 +28216,14 @@
           "secret": "Ово личи на тајну. Чувај тајне у одељку „Тајне“.",
           "readOnly": "Ова меморија је само за читање.",
           "failed": "Није сачувано. Покушај поново."
-        },
-        "open": "Запамти ово…"
+        }
       },
       "empty": {
         "title": "Још нема меморије у {place}",
         "titleDm": "Још нема меморије са {place}",
+        "titleAgent": "{place} još nema memoriju",
         "description": "Агенти овде чувају оно што науче и читају то пре сваког одговора.",
+        "descriptionAgent": "Ono što nauči tokom rada pojavljuje se ovde.",
         "titleCompany": "Још нема меморије радног простора",
         "openCompany": "Отвори меморију радног простора · {count, plural, one {# страница} few {# странице} other {# страница}}"
       },
@@ -28934,6 +28931,17 @@
       "no": "Ne"
     }
   },
+  "mediaViewer": {
+    "title": "Pregled",
+    "close": "Zatvori pregled",
+    "previous": "Prethodno",
+    "next": "Sledeće",
+    "position": "{index} od {total}",
+    "loading": "Učitavanje",
+    "imageUnavailable": "Ova slika ne može da se prikaže ovde.",
+    "videoUnavailable": "Ovaj video ne može da se pusti ovde.",
+    "download": "Preuzmi"
+  },
   "imageGen": {
     "generating": "Generisanje slike",
     "editing": "Uređivanje slike",
@@ -28954,11 +28962,13 @@
     "subtitle": "Користи Kortix у свом прегледачу, на свом рачунару, на свом телефону и из својих алата.",
     "allDownloads": "Сва преузимања",
     "mock": {
-      "group": "Kortix · Врати моју поруџбину",
-      "button": "Покрени повраћај",
-      "working": "Kortix ради",
-      "takeOver": "Преузми контролу",
-      "stop": "Заустави"
+      "working": "Ради у Chrome-у",
+      "ask": "Преузми моју последњу фактуру",
+      "invoices": "Фактуре",
+      "download": "Преузми",
+      "saved": "Сачувано",
+      "file": "Фактура {month}.pdf",
+      "composer": "Питај Kortix…"
     },
     "chrome": {
       "name": "Kortix у Chrome-у",
@@ -29603,40 +29613,43 @@
     "notReported": "Nije prijavljeno"
   },
   "gatewayRouting": {
-    "exceptions": "Izuzeci",
-    "modeLabel": "Kada model ne uspe",
-    "modeCustom": "Koristi moje rezervne",
-    "modeInherit": "Neka Kortix izabere",
-    "modeDisabled": "Prikaži grešku",
-    "stopNote": "Greška se odmah prikazuje.",
-    "addBackups": "Dodaj rezervne",
-    "add": "Dodaj",
-    "noBackups": "Nema rezervnih · prikazuje se greška",
-    "sendImages": "Šalji slike na <model></model>",
-    "autoModel": "Auto ({model})",
-    "sameModels": "Isti modeli",
-    "chooseModel": "Izaberi model",
-    "addException": "Dodaj izuzetak",
-    "removeException": "Ukloni izuzetak",
-    "noExceptions": "Nema izuzetaka.",
-    "modelDefaults": "Podrazumevane vrednosti modela",
-    "searchModels": "Pretraži modele",
-    "noModels": "Nema modela",
-    "notConnected": "Dobavljač nije povezan",
-    "removeModel": "Ukloni {model}",
-    "unsaved": "Nesačuvane izmene",
-    "discard": "Odbaci",
-    "save": "Sačuvaj",
-    "ifThisFails": "Ako ovo ne uspe",
-    "tryInOrder": "Probaj redom",
-    "onlyOnHeader": "Samo kod",
-    "projectDefault": "Подразумевано за радни простор · сваки захтев",
-    "kortixPicks": "Kortix bira",
-    "useMyOwn": "Koristi svoje",
+    "modeLabel": "Када модел не успе",
+    "modeCustom": "Користи моје резервне моделе",
+    "modeInherit": "Нека Kortix изабере",
+    "modeDisabled": "Прикажи грешку",
+    "autoModel": "Ауто ({model})",
+    "sameModels": "Исти модели",
+    "addException": "Додај изузетак",
+    "modelDefaults": "Подразумеване вредности модела",
+    "searchModels": "Претражи моделе",
+    "noModels": "Нема модела",
+    "notConnected": "Није повезано",
     "agentTitle": "Ако модел откаже",
-    "agentInherits": "Прати усмеравање радног простора.",
-    "agentOwn": "Подешено за овог агента.",
-    "agentReset": "Користи усмеравање радног простора"
+    "agentReset": "Користи усмеравање радног простора",
+    "workspace": "Радни простор",
+    "agents": "Агенти",
+    "filterAll": "Сви",
+    "agentsEmpty": "Сви агенти прате радни простор.",
+    "agentsFailed": "Учитавање агената није успело.",
+    "sourceOwn": "Сопствени резервни модели",
+    "sourceNone": "Без резервних модела",
+    "sourceWorkspace": "Прати радни простор",
+    "sourceException": "Изузетак за {model}",
+    "pickedByKortix": "Изабрао Kortix",
+    "errorShown": "Приказује се грешка",
+    "noBackups": "Нема резервних модела",
+    "addBackup": "Додај резервни модел",
+    "tryEarlier": "Пробај раније",
+    "tryLater": "Пробај касније",
+    "remove": "Уклони",
+    "useOwn": "Користи сопствене резервне моделе",
+    "openAgent": "Отвори агента",
+    "special": "Посебни захтеви",
+    "imageRequests": "Захтеви са сликама",
+    "undo": "Опозови",
+    "saved": "Усмеравање је сачувано",
+    "agentSaved": "{agent}: резервни модели су сачувани",
+    "agentFollows": "{agent} прати радни простор"
   },
   "sessionModelSwitch": {
     "agentSession": "Сесија агента · {id}",
@@ -29838,7 +29851,10 @@
         "keys": "Кључеви",
         "folders": "Дељене фасцикле",
         "rules": "Правила",
-        "workspace": "Радни простор"
+        "workspace": "Радни простор",
+        "repository": "Repozitorijum",
+        "gitPeople": "Pozovi ljude",
+        "gitLocal": "Radi lokalno"
       }
     },
     "cli": {
@@ -30885,7 +30901,17 @@
       },
       "showAll": "Прикажи све шаблоне",
       "customTitle": "Ваш сопствени агент",
-      "customizeAvatar": "Прилагоди аватар агента"
+      "customizeAvatar": "Прилагоди аватар агента",
+      "nameYourAgent": "Дај име свом агенту",
+      "modelLabel": "Модел",
+      "modelDefault": "Подразумевано за радни простор",
+      "accessLabel": "Приступ",
+      "addPeople": "Додај људе или групе",
+      "searchPeople": "Претражи људе и групе",
+      "loadingPeople": "Учитавање људи",
+      "noPeople": "Нема пронађених људи ни група",
+      "owner": "Власник",
+      "addPeopleFailed": "Агент је направљен, али ове особе нису могле да буду додате: {names}"
     },
     "chat": {
       "privateHint": "Приватни чет. Само га ви видите.",
@@ -31335,8 +31361,7 @@
         "idle": "Neaktivan",
         "archived": "Arhivirani"
       },
-      "search": "Претражи агенте",
-      "allAgents": "Сви агенти и подагенти"
+      "search": "Претражи агенте"
     },
     "header": {
       "settings": "Podešavanja",
@@ -31759,7 +31784,9 @@
       "workflow": "GitHub Actions фајлови се мењају само на GitHub-у.",
       "configPath": "Конфигурација већ има датотеку на овој путањи.",
       "link": "Линкови и подмодули се не копирају.",
-      "name": "Њен назив или фасцикла не раде на обе стране."
+      "name": "Њен назив или фасцикла не раде на обе стране.",
+      "blocked": "На том месту је датотека или фасцикла са истим називом.",
+      "notTaken": "Датотеке не прихватају ову датотеку."
     },
     "more": "{count, plural, one {Још # датотека} few {Још # датотеке} other {Још # датотека}}",
     "oneTree": {
@@ -32299,5 +32326,50 @@
     "soc2TypeII": "SOC 2 Тип II проверен",
     "gdpr": "GDPR се примењује у раду",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Начини да користите Kortix",
+    "close": "Склони",
+    "desktop": {
+      "title": "Преузмите десктоп апликацију",
+      "description": "Притисните {shortcut} у било којој апликацији да дате задатак Kortix-у.",
+      "cta": "Преузми"
+    },
+    "phone": {
+      "title": "Преузмите мобилну апликацију",
+      "description": "Видите када се сесија заврши или вас треба, и одговорите са телефона.",
+      "cta": "Преузми мобилну апликацију"
+    },
+    "mcp": {
+      "title": "Повежите Claude и ChatGPT",
+      "description": "Покрените Kortix агенте и читајте резултате у било којој од те две апликације.",
+      "cta": "Повежи апликацију"
+    },
+    "chrome": {
+      "title": "Инсталирајте Chrome проширење",
+      "description": "Kortix ради у вашем прегледачу, на сајтовима на којима сте пријављени.",
+      "cta": "Инсталирај проширење"
+    },
+    "computer": {
+      "title": "Повежите овај рачунар",
+      "description": "Kortix агенти користе његове фајлове и апликације. Ви одлучујете шта смеју.",
+      "cta": "Повежи рачунар",
+      "ctaOneClick": "Повежи једним кликом"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Преузмите Kortix десктоп апликацију",
+        "description": "Притисните {shortcut} у било којој апликацији да питате Kortix и приложите свој екран."
+      },
+      "phone": {
+        "title": "Преузмите Kortix мобилну апликацију",
+        "description": "Скенирајте код телефоном. Апликација вас обавештава када се сесија заврши."
+      },
+      "backup": {
+        "title": "Изаберите резервни модел",
+        "description": "Овај одговор је дао резервни модел. Можете да изаберете који Kortix користи.",
+        "cta": "Изабери резервни модел"
+      }
+    }
   }
 }

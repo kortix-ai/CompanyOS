@@ -384,14 +384,7 @@ const catalog = {
   },
   "settings": {
     "rail": {
-      "settings": "Preferences",
-      "backToApp": "Back to app",
-      "hideSidebar": "Hide sidebar",
-      "showSidebar": "Show sidebar",
-      "close": "Close",
       "docs": "Docs",
-      "search": "Search preferences",
-      "searchNoResults": "No matches",
       "groups": {
         "workspace": "Workspace",
         "personal": "Personal",
@@ -487,17 +480,14 @@ const catalog = {
       "localTitle": "Work on this locally",
       "localDescription": "Edit this workspace on your own computer.",
       "installTitle": "Install the Kortix command line",
-      "installHint": "A one-time setup on macOS or Linux. Skip this if you already have it.",
+      "installHint": "Paste this into Terminal on macOS or Linux.",
       "installCommand": "Install command",
       "cloneTitle": "Copy the workspace to your computer",
-      "cloneHint": "Downloads the code and links the folder.",
       "cloneCommand": "Clone command",
       "setupTitle": "Finish setup inside the new folder",
-      "setupHint": "Writes the local config and fetches secrets.",
       "setupCommand": "Setup command",
       "secretsCommand": "Secrets command",
       "ownClientTitle": "Use your own Git client",
-      "ownClientDescription": "Clone with plain <code>git</code> instead of the Kortix command line.",
       "ownClientHelp": "Clone with any Git client, using a Kortix API key as the password.",
       "cloneAddressDescription": "Clone from this address with any Git client. Kortix signs the request for you, so there is no access token to create, paste, or keep on your machine.",
       "cloneAddress": "Clone address",
@@ -517,7 +507,25 @@ const catalog = {
       "invite": "Invite",
       "title": "Git repo",
       "loadFailed": "Could not load this workspace's repository",
-      "retry": "Retry"
+      "retry": "Retry",
+      "steps": {
+        "login": "Sign in",
+        "loginHint": "Opens your browser. Approve it there.",
+        "cloneHint": "Puts the code in a new folder, <code>{folder}</code>.",
+        "setup": "Open the folder and set it up",
+        "setupHint": "Sets up your coding agent and writes a <code>.env</code> file with the name of each secret. Values stay in Kortix.",
+        "push": "Send your work back",
+        "pushHint": "After you commit. Gets the latest first, then sends your changes."
+      },
+      "people": {
+        "workspaceTitle": "Invite to the workspace",
+        "workspaceHint": "For most people. They chat with agents and see the work. No GitHub needed.",
+        "workspaceLabel": "Invite by email",
+        "workspaceAction": "Invite people",
+        "codeTitle": "Invite to the code",
+        "codeHint": "For developers. They need a GitHub account.",
+        "codeNext": "GitHub emails them an invite. They get access once they accept it."
+      }
     },
     "workspace": {
       "updateFailed": "Failed to update workspace",
@@ -1205,22 +1213,6 @@ const catalog = {
     "referralShareTitle": "Refer Friends",
     "referralShareSubtitle": "Get 400 credits",
     "new": "New",
-    "mcpPromo": {
-      "title": "Use Kortix in ChatGPT and Claude",
-      "description": "Add Kortix to the AI chat you already use. Start agents, follow their work and use your connectors from there.",
-      "cta": "Connect"
-    },
-    "desktopPromo": {
-      "title": "Get the desktop app",
-      "description": "Hand Kortix a task from any app with Quick Entry, and connect this computer in one click.",
-      "cta": "Download"
-    },
-    "phonePromo": {
-      "title": "Kortix on your phone",
-      "description": "Every session in your pocket. A push tells you when one finishes or needs your answer.",
-      "cta": "Get the app"
-    },
-    "promos": "Ways to use Kortix",
     "upgrade": "Upgrade",
     "chats": "Chats",
     "library": "Files",
@@ -1821,7 +1813,9 @@ const catalog = {
       "stepBodyUpgrade": "Agents in {workspace} need a model to answer. Connect your ChatGPT or Claude plan, add a provider key, or upgrade to the Credits plan for Kortix models.",
       "stepBodyMember": "Agents in {workspace} need a model to answer. Connect your own ChatGPT or Claude plan or provider key, or ask someone who manages this workspace to connect a model for everyone.",
       "stepThisWorkspace": "this workspace",
-      "stepBack": "Back to workspaces"
+      "stepBack": "Back to workspaces",
+      "trialHere": "Try Kortix models free for {days} days. A card is required.",
+      "trialElsewhere": "Try Kortix models free for {days} days in {workspace}. A card is required."
     },
     "providerRecovery": {
       "savedPrompt": "Saved prompt",
@@ -2290,7 +2284,8 @@ const catalog = {
     "routeErrors": {
       "crossSite": "Cross-site request refused",
       "invalidRequest": "Invalid request",
-      "missingSession": "No session after verification"
+      "missingSession": "No session after verification",
+      "mobileHandoffFailed": "Could not complete the mobile handoff"
     }
   },
   "tools": {
@@ -2416,6 +2411,8 @@ const catalog = {
       "jsonItems": "{count, plural, one {JSON · # item} other {JSON · # items}}",
       "failedSentence": "The workflow stopped before it finished.",
       "runningCount": "{count} running",
+      "workingCount": "{count} working",
+      "waitingCount": "{count} waiting",
       "spent": "Spent {credits} credits",
       "spentHint": "What Kortix billed for this run so far: model calls and computer time of the run and its agents.",
       "waitingForYou": "Waiting for you · not started",
@@ -6602,6 +6599,8 @@ const catalog = {
       "text9d2b6f0c41ae": "Rules",
       "openThreadAction": "Open thread",
       "untitledThread": "Untitled thread",
+      "textfe1a97562904": "Allow Kortix to use Work laptop?",
+      "text74deff8d23bc": "Allow for 1 hour",
       "text73738b374f4b": "Workspace admin",
       "textc08f99e3947d": "Loops",
       "text37737d817d12": "Back to workspace",
@@ -7205,7 +7204,13 @@ const catalog = {
         "comment": "Comment saved.",
         "takeover": "You’re reviewing this version.",
         "escalate": "A person needs to review this version."
-      }
+      },
+      "title": "Review",
+      "notFound": "This item is no longer available.",
+      "approveAsk": "Approve this work?",
+      "openNamed": "Open {name}",
+      "notSaved": "Couldn’t confirm your response. Try again.",
+      "approveWork": "Approve"
     },
     "reviewPage": {
       "review": "Review",
@@ -8551,12 +8556,7 @@ const catalog = {
     "connectTitle": "Add Kortix to Chrome",
     "connectDescription": "Let your sessions use Chrome, with your logins. You see what they do and can stop them at any time.",
     "promoLabel": "Kortix in Chrome",
-    "dismissPromo": "Dismiss",
     "steps": {
-      "open": {
-        "title": "Open in Chrome",
-        "description": "Use Chrome, Edge, Brave or Arc. Copy the link and open it there."
-      },
       "install": {
         "title": "Add the extension",
         "description": "From the Chrome Web Store.",
@@ -8572,12 +8572,22 @@ const catalog = {
         "description": "Your browser appears here."
       }
     },
+    "next": {
+      "install": {
+        "title": "Add Kortix to Chrome",
+        "description": "Agents work in your own browser, with your logins.",
+        "otherBrowsers": "Edge, Brave and Arc work too."
+      },
+      "connect": {
+        "title": "Sign in to Kortix",
+        "description": "This connects the browser to your account."
+      }
+    },
     "addToChrome": "Add to Chrome",
-    "finishInChrome": "Chrome opened a Kortix tab. Click Connect there.",
+    "finishInChrome": "Add it in the store. Then click Connect in the Kortix tab that opens.",
     "connect": "Connect",
     "connecting": "Connecting…",
     "done": "Done",
-    "unsupported": "Open Kortix in Chrome, Edge, Brave or Arc to connect it.",
     "connectFailed": "Could not connect the browser. Try again.",
     "online": "Online",
     "offline": "Offline",
@@ -8608,12 +8618,6 @@ const catalog = {
       "own": "Only tabs it opens",
       "all": "All tabs",
       "description": "Which tabs a session can see."
-    },
-    "how": {
-      "title": "How it works",
-      "group": "Each session works in its own tab group, with a glow on the page.",
-      "control": "Take over or Stop from the bar on the page at any time.",
-      "own": "Only your own sessions can use your browser."
     },
     "copyLink": "Copy link",
     "linkCopied": "Link copied",
@@ -8693,14 +8697,6 @@ const catalog = {
     "onlyYouDescription": "Only you, in every workspace, in your private sessions.",
     "everyoneDescription": "Everyone in the workspace can use it, including automations.",
     "promoLine": "Let Kortix work with your local files and take control of your computer.",
-    "promo": {
-      "title": "Connect your work computer",
-      "titleThis": "Connect this computer",
-      "description": "Agents work with your local files, run programs and use the apps on your screen. You decide what they may do.",
-      "cta": "Connect",
-      "ctaOneClick": "Connect in one click"
-    },
-    "dismissPromo": "Dismiss",
     "useCliInstead": "Use the CLI instead",
     "cliHint": "The command shows a code and opens a page where you approve this device. It then runs in the background.",
     "localComputerTitle": "Your computer",
@@ -9775,6 +9771,7 @@ const catalog = {
       "rows": {
         "general": "General",
         "instructions": "Instructions",
+        "memory": "Memory",
         "model": "Model",
         "people": "People",
         "channels": "Channels",
@@ -9832,6 +9829,10 @@ const catalog = {
       "instructionsUnavailable": "The instructions file could not be read. Try again later.",
       "usesTitle": "What it can use",
       "changeAvatar": "Change avatar"
+    },
+    "memory": {
+      "shared": "Shared with everyone who uses it.",
+      "personal": "Each person has their own."
     },
     "people": {
       "manage": "Manage access",
@@ -11210,8 +11211,9 @@ const catalog = {
         "explainChannel": "Kortix memory: what agents know about {place}. They read it before every reply.",
         "explainDm": "Kortix memory: what agents know about you and {place}. They read it before every reply."
       },
+      "back": "Memory",
       "allPages": "All pages",
-      "noMatches": "No page matches “{query}”.",
+      "noMatches": "Nothing matches “{query}”.",
       "loadError": "Could not load this memory.",
       "pageLoadError": "Could not load this page.",
       "retry": "Try again",
@@ -11225,6 +11227,10 @@ const catalog = {
       "delete": "Delete",
       "deleteTitle": "Delete “{title}”?",
       "deleteDescription": "This can't be undone.",
+      "noteDeleted": "Note deleted",
+      "noteDeleteFailed": "Could not delete the note. Try again.",
+      "undo": "Undo",
+      "actions": "More actions",
       "deleted": "Page deleted",
       "deleteFailed": "Could not delete the page. Try again.",
       "relatedPages": "Related pages",
@@ -11267,6 +11273,8 @@ const catalog = {
       },
       "remember": {
         "label": "Something for {place} to remember",
+        "title": "Add a note",
+        "saving": "Saving to memory…",
         "placeholder": "Tell {place} something to remember…",
         "hint": "Saved as a note with your name",
         "send": "Save to memory",
@@ -11274,13 +11282,14 @@ const catalog = {
           "secret": "That looks like a secret. Keep secrets in Secrets.",
           "readOnly": "This memory is read-only.",
           "failed": "Could not save. Try again."
-        },
-        "open": "Remember this…"
+        }
       },
       "empty": {
         "title": "No memory in {place} yet",
         "titleDm": "No memory with {place} yet",
+        "titleAgent": "{place} has no memory yet",
         "description": "Agents save what they learn here, and read it before every reply.",
+        "descriptionAgent": "What it learns as it works shows up here.",
         "titleCompany": "No Workspace memory yet",
         "openCompany": "Open Workspace memory · {count, plural, one {# page} other {# pages}}"
       },
@@ -11988,6 +11997,17 @@ const catalog = {
       "no": "No"
     }
   },
+  "mediaViewer": {
+    "title": "Preview",
+    "close": "Close preview",
+    "previous": "Previous",
+    "next": "Next",
+    "position": "{index} of {total}",
+    "loading": "Loading",
+    "imageUnavailable": "This image can't be shown here.",
+    "videoUnavailable": "This video can't be played here.",
+    "download": "Download"
+  },
   "imageGen": {
     "generating": "Generating image",
     "editing": "Editing image",
@@ -12005,11 +12025,13 @@ const catalog = {
   },
   "appsModal": {
     "mock": {
-      "group": "Kortix · Return my order",
-      "button": "Start return",
-      "working": "Kortix is working",
-      "takeOver": "Take over",
-      "stop": "Stop"
+      "working": "Working in Chrome",
+      "ask": "Get my latest invoice",
+      "invoices": "Invoices",
+      "download": "Download",
+      "saved": "Saved",
+      "file": "{month} invoice.pdf",
+      "composer": "Ask Kortix…"
     }
   },
   "sessionDesktop": {
@@ -12619,40 +12641,43 @@ const catalog = {
     "notReported": "Not reported"
   },
   "gatewayRouting": {
-    "exceptions": "Exceptions",
     "modeLabel": "When a model fails",
     "modeCustom": "Use my backups",
     "modeInherit": "Let Kortix pick",
     "modeDisabled": "Show the error",
-    "stopNote": "The error is shown right away.",
-    "addBackups": "Add backups",
-    "add": "Add",
-    "noBackups": "No backups · the error is shown",
-    "sendImages": "Send images to <model></model>",
     "autoModel": "Auto ({model})",
     "sameModels": "The same models",
-    "chooseModel": "Choose model",
     "addException": "Add an exception",
-    "removeException": "Remove exception",
-    "noExceptions": "No exceptions.",
     "modelDefaults": "Model defaults",
     "searchModels": "Search models",
     "noModels": "No models found",
-    "notConnected": "Provider not connected",
-    "removeModel": "Remove {model}",
-    "unsaved": "Unsaved changes",
-    "discard": "Discard",
-    "save": "Save",
-    "ifThisFails": "If this fails",
-    "tryInOrder": "Try in order",
-    "onlyOnHeader": "Only on",
-    "projectDefault": "Workspace default · every request",
-    "kortixPicks": "Kortix picks",
-    "useMyOwn": "Use my own",
+    "notConnected": "Not connected",
     "agentTitle": "If the model fails",
-    "agentInherits": "Follows the workspace routing.",
-    "agentOwn": "Set for this agent.",
-    "agentReset": "Use workspace routing"
+    "agentReset": "Use workspace routing",
+    "workspace": "Workspace",
+    "agents": "Agents",
+    "filterAll": "All",
+    "agentsEmpty": "Every agent follows the workspace.",
+    "agentsFailed": "Could not load the agents.",
+    "sourceOwn": "Own backups",
+    "sourceNone": "No backups",
+    "sourceWorkspace": "Follows the workspace",
+    "sourceException": "{model} exception",
+    "pickedByKortix": "Picked by Kortix",
+    "errorShown": "The error is shown",
+    "noBackups": "No backups",
+    "addBackup": "Add a backup",
+    "tryEarlier": "Try earlier",
+    "tryLater": "Try later",
+    "remove": "Remove",
+    "useOwn": "Use its own backups",
+    "openAgent": "Open agent",
+    "special": "Special requests",
+    "imageRequests": "Requests with images",
+    "undo": "Undo",
+    "saved": "Routing saved",
+    "agentSaved": "{agent}: backups saved",
+    "agentFollows": "{agent} follows the workspace"
   },
   "sessionModelSwitch": {
     "agentSession": "Agent session · {id}",
@@ -12845,7 +12870,10 @@ const catalog = {
         "keys": "Keys",
         "folders": "Shared folders",
         "rules": "Rules",
-        "workspace": "Workspace"
+        "workspace": "Workspace",
+        "repository": "Repository",
+        "gitPeople": "Invite people",
+        "gitLocal": "Work locally"
       }
     },
     "models": {
@@ -13698,7 +13726,17 @@ const catalog = {
       },
       "showAll": "Show all templates",
       "customTitle": "An agent of your own",
-      "customizeAvatar": "Customize agent avatar"
+      "customizeAvatar": "Customize agent avatar",
+      "nameYourAgent": "Name your agent",
+      "modelLabel": "Model",
+      "modelDefault": "Workspace default",
+      "accessLabel": "Access",
+      "addPeople": "Add people or groups",
+      "searchPeople": "Search people and groups",
+      "loadingPeople": "Loading people",
+      "noPeople": "No people or groups found",
+      "owner": "Owner",
+      "addPeopleFailed": "The agent is created, but these people could not be added: {names}"
     },
     "chat": {
       "privateHint": "Private chat. Only you see it.",
@@ -14148,8 +14186,7 @@ const catalog = {
         "idle": "Idle",
         "archived": "Archived"
       },
-      "search": "Search agents",
-      "allAgents": "All agents and subagents"
+      "search": "Search agents"
     },
     "header": {
       "settings": "Settings",
@@ -14572,7 +14609,9 @@ const catalog = {
       "workflow": "GitHub Actions files change only in GitHub.",
       "configPath": "The config already has a file at this path.",
       "link": "Links and submodules are not copied.",
-      "name": "Its name or folder does not work on both sides."
+      "name": "Its name or folder does not work on both sides.",
+      "blocked": "A file or folder with the same name is in the way.",
+      "notTaken": "Files does not take this file."
     },
     "more": "{count, plural, one {# more file} other {# more files}}",
     "oneTree": {
@@ -14652,6 +14691,26 @@ const catalog = {
     "createTriggerFor": "Create a trigger on {event}",
     "appConnector": "App connector",
     "appConnectorWith": "App connector · {app}"
+  },
+  "signupTrial": {
+    "startedTitle": "Your free trial has started",
+    "startedDescription": "Your workspace is ready. Type your first prompt.",
+    "pendingTitle": "Your trial is still being set up",
+    "pendingDescription": "It can take a minute. Try again.",
+    "canceledTitle": "Your trial has not started",
+    "canceledDescription": "Nothing was charged. Start the 7-day free trial whenever you are ready.",
+    "resumingTitle": "Opening your free trial",
+    "resumingDescription": "No charge today.",
+    "startAction": "Start free trial",
+    "retryAction": "Try again",
+    "offerTitle": "Start your {days}-day free trial",
+    "offerDescription": "Get {credits} credits and managed models. A card is required. No charge today; after {days} days, {price} a month until you cancel.",
+    "offerFailed": "Could not open the trial checkout. Try again.",
+    "setupTitle": "Setting up your workspace",
+    "setupDescription": "Your 7-day trial has started. This takes a few seconds.",
+    "setupFailedTitle": "Your workspace is not ready yet",
+    "setupFailedDescription": "Your trial is active and nothing is lost. Try again to finish the setup.",
+    "invitesFailed": "Some invites were not sent: {emails}. Invite them again in Settings."
   },
   "connectorRulesDraft": {
     "unsaved": "Unsaved",
@@ -15001,6 +15060,51 @@ const catalog = {
     "iconFrame": "Icon frame",
     "color": "Color",
     "customColor": "Custom color"
+  },
+  "promo": {
+    "label": "Ways to use Kortix",
+    "close": "Put away",
+    "desktop": {
+      "title": "Get the desktop app",
+      "description": "Press {shortcut} in any app to give Kortix a task.",
+      "cta": "Download app"
+    },
+    "phone": {
+      "title": "Get the mobile app",
+      "description": "See when a session finishes or needs you, and reply from your phone.",
+      "cta": "Get mobile app"
+    },
+    "mcp": {
+      "title": "Connect Claude and ChatGPT",
+      "description": "Start Kortix agents and read their results in either app.",
+      "cta": "Connect an app"
+    },
+    "chrome": {
+      "title": "Install the Chrome extension",
+      "description": "Kortix works in your own browser, on the sites you are signed in to.",
+      "cta": "Install extension"
+    },
+    "computer": {
+      "title": "Connect this computer",
+      "description": "Kortix agents use its files and apps. You decide what they may do.",
+      "cta": "Connect computer",
+      "ctaOneClick": "Connect in one click"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Get the Kortix desktop app",
+        "description": "Press {shortcut} in any app to ask Kortix and attach your screen."
+      },
+      "phone": {
+        "title": "Get the Kortix mobile app",
+        "description": "Scan the code with your phone. The app notifies you when a session finishes."
+      },
+      "backup": {
+        "title": "Choose your backup model",
+        "description": "A backup model gave this answer. You can pick which one Kortix uses.",
+        "cta": "Choose backup model"
+      }
+    }
   }
 };
 

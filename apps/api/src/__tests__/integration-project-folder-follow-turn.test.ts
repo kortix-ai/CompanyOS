@@ -38,11 +38,15 @@ import * as realOwnership from '../shared/preview-ownership';
 /** The box the stubbed backend answers for (`loadSandbox`), set per test. */
 let record: realBackend.SandboxRecord | null = null;
 
-/** Every warning the API logged, in order. */
+/** Every warning and information line the API logged, in order. */
 const warned: string[] = [];
 const apiLogger = realLogger.logger;
 const countingLogger = {
   ...apiLogger,
+  info: (message: string, context?: Record<string, unknown>) => {
+    warned.push(message);
+    apiLogger.info(message, context);
+  },
   warn: (message: string, context?: Record<string, unknown>) => {
     warned.push(message);
     apiLogger.warn(message, context);

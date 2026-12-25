@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { z } from '@hono/zod-openapi';
 import { artifacts, projectSessions, reviewItems, sessionLifecycleCommands } from '@kortix/db';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import type { ArtifactKind } from '../artifacts/formats';
 import { openedPath } from '../shared/config-folders';
 import { db } from '../shared/db';
 import { mayResolveApproval, type ApprovalCaller } from './lib/approval-authority';
@@ -80,6 +81,8 @@ export interface ReviewWorkFile {
   artifact_id?: string;
   /** The artifact's title when it was submitted. */
   title?: string;
+  /** What the artifact is. Added when the review is read (`presentWorkTo`), never stored. */
+  kind?: ArtifactKind;
 }
 export type Submission = z.infer<typeof workSubmission>;
 type WorkAction = z.infer<typeof workAction>;

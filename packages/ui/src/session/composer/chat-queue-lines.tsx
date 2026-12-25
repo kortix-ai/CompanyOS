@@ -1,5 +1,7 @@
 'use client';
 
+import { STALE_RUNTIME_DELIVERY_ERROR } from '@kortix/shared';
+
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import type { QueueRow } from './queue-projection';
@@ -31,7 +33,7 @@ export function ChatQueueLines({
   onRetry?: (promptId: string) => void;
   /** Drop a message that was not sent. */
   onRemove?: (promptId: string) => void;
-  /** Say why a message was not sent, under it. */
+  /** Say why a message was not sent, under it. A computer that lost this stack is not said: Retry gets a new one. */
   reasons?: boolean;
   /** The card for the rows these lines do not say. */
   children?: React.ReactNode;
@@ -66,7 +68,7 @@ export function ChatQueueLines({
               {common('remove')}
             </button>
           ) : null}
-          {reasons && row.lastError ? <span className="text-muted-foreground w-full text-pretty">{row.lastError}</span> : null}
+          {reasons && row.lastError && row.lastError !== STALE_RUNTIME_DELIVERY_ERROR ? <span className="text-muted-foreground w-full text-pretty">{row.lastError}</span> : null}
         </div>
       ))}
       {heldCount > 0 ? (

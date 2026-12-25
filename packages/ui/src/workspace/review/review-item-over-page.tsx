@@ -2,7 +2,8 @@
 
 import { getProject, type ApiReviewItem, REVIEW_CONTROL_ACTIONS, reviewVerdictAllowed } from '@kortix/sdk';
 import { contract, qk } from '@kortix/sdk/react';
-import { ArrowDownIcon, ArrowSquareOutIcon, ArrowUpIcon, DotsThreeIcon, FastForwardIcon, SidebarSimpleIcon } from '@phosphor-icons/react';
+import { ArrowDownIcon, ArrowSquareOutIcon, ArrowUpIcon, DotsThreeIcon, FastForwardIcon } from '@phosphor-icons/react';
+import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react';
 
@@ -184,7 +185,7 @@ export function ReviewItemOverPage({
                   <>
                     <Hint label={t(chatShown ? 'hideChat' : 'showChat')} side="bottom">
                       <Button variant="ghost" size="icon" aria-label={t(chatShown ? 'hideChat' : 'showChat')} onClick={() => setChatShown(!chatShown)} className="text-muted-foreground hover:text-foreground">
-                        <SidebarSimpleIcon className="-scale-x-100" weight={chatShown ? 'fill' : 'regular'} />
+                        <SidebarGlyph mirrored />
                       </Button>
                     </Hint>
                     {menu}

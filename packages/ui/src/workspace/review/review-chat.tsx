@@ -12,6 +12,7 @@ import { errorToast } from '../../primitives/toast';
 import { CloseAction, SubagentActions, SubagentBody, SubagentMessageBox, useSubagent } from '../../session/agents/subagent-dialog-content';
 import { ChatQueueLines } from '../../session/composer/chat-queue-lines';
 import { projectQueueRows } from '../../session/composer/queue-projection';
+import { ReviewFileGlyph, reviewFilesOf } from './review-file';
 import type { ReviewItem } from './types';
 
 /**
@@ -49,6 +50,7 @@ export function ReviewChat({ projectId, sessionId, item, onClose }: { projectId:
   const { rows, heldCount } = projectQueueRows({ prompts: inbox.prompts });
   const [busy, setBusy] = useState(false);
   const column = useRef<HTMLElement>(null);
+  const about = reviewFilesOf(item)[0];
   const change = (run: () => Promise<unknown>) => {
     // The pressed button leaves with its line: the keyboard goes to the reply box, not into the previewed page.
     column.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
@@ -89,7 +91,7 @@ export function ReviewChat({ projectId, sessionId, item, onClose }: { projectId:
         </div>
         {/* What the reply is about. */}
         <p data-testid="review-chat-about" className="text-muted-foreground mx-auto mb-2 flex max-w-[80%] shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs">
-          <FileTextIcon className="size-3.5 shrink-0" />
+          {about ? <ReviewFileGlyph file={about} /> : <FileTextIcon className="size-4 shrink-0" />}
           <span className="truncate">{item.title}</span>
         </p>
         <SubagentMessageBox

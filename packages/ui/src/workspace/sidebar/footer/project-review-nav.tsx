@@ -87,10 +87,12 @@ export function ProjectReviewNavItem({
  * has no Review row. A dot on the glyph while something waits on the viewer;
  * the tooltip says how much. For the people the row is for (`review` access).
  */
-export function SidebarReviewButton({ projectId, onNavigate }: {
+export function SidebarReviewButton({ projectId, onNavigate, onShowList }: {
   projectId: string;
   /** Called after the click (mobile closes the sheet). */
   onNavigate?: () => void;
+  /** The Review page is open with its list covered: a click uncovers the list and goes nowhere. */
+  onShowList?: () => void;
 }) {
   const t = useTranslations('sidebar');
   const tNeeds = useTranslations('artifacts');
@@ -106,7 +108,7 @@ export function SidebarReviewButton({ projectId, onNavigate }: {
   const needs = needsYou > 0 ? tNeeds('reviewNeedYou', { count: needsYou }) : null;
   return (
     <Hint side="top" label={needs ? `${name} • ${needs}` : name}>
-      <Button asChild variant="ghost" size="icon" className={cn('text-muted-foreground hover:text-foreground relative shrink-0', current && 'text-foreground')}>
+      <Button asChild variant="ghost" size="icon" className={cn('text-muted-foreground hover:text-foreground relative shrink-0', current && !onShowList && 'text-foreground')}>
         <Link
           href={href}
           prefetch
@@ -114,7 +116,11 @@ export function SidebarReviewButton({ projectId, onNavigate }: {
           aria-current={current ? 'page' : undefined}
           onPointerEnter={prefetchReview}
           onFocus={prefetchReview}
-          onClick={onNavigate}
+          onClick={(event) => {
+            if (!onShowList || event.metaKey || event.ctrlKey || event.shiftKey) return onNavigate?.();
+            event.preventDefault();
+            onShowList();
+          }}
         >
           <GitPullRequestIcon />
           {needs ? <StatusDot tone="warning" className="ring-sidebar absolute end-1 top-1 size-2 ring-2" /> : null}

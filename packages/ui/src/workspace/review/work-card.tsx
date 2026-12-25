@@ -15,7 +15,7 @@ import { ReviewCard, ReviewNote } from './review-card';
 import { reviewFileLabel } from './review-file-label';
 import { SnoozeMenu } from './snooze-menu';
 import type { ReviewItem } from './types';
-import { ReviewFile } from './work-activity';
+import { ReviewFile } from './review-file';
 import { WorkPreviewFullScreen } from './work-preview';
 import { WorkThumb } from './work-thumb';
 
@@ -157,7 +157,7 @@ export function WorkCard({
                     <WorkThumb projectId={projectId} file={file} />
                   </span>
                   <span className="text-muted-foreground group-hover:text-foreground duration-fast mt-1.5 flex text-xs transition-colors">
-                    <ReviewFile path={file.path} label={reviewFileLabel(file)} />
+                    <ReviewFile file={file} />
                   </span>
                 </button>
               </li>

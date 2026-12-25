@@ -7,7 +7,7 @@ import {
   type ReviewWorkAction,
 } from '@kortix/sdk';
 import { agentDisplayName } from '@kortix/shared';
-import { ArrowsOutIcon, ArrowCounterClockwiseIcon, CaretDownIcon, ChatCircleIcon, ChatTextIcon, CheckCircleIcon, CheckIcon, DotsThreeIcon, LinkSimpleIcon, ProhibitIcon, SlackLogoIcon } from '@phosphor-icons/react';
+import { ArrowsOutSimpleIcon, ArrowCounterClockwiseIcon, CaretDownIcon, ChatCircleIcon, ChatTextIcon, CheckCircleIcon, CheckIcon, DotsThreeIcon, LinkSimpleIcon, ProhibitIcon, SlackLogoIcon } from '@phosphor-icons/react';
 import { useCallback, useId, useRef, useState } from 'react';
 import { getFileCategory } from '../../files/viewer/preview-policy';
 import { useLocale, useTranslations } from '../../i18n';
@@ -36,8 +36,8 @@ import { ReassignReview } from './reassign-review';
 import { ReviewActionPill } from './review-action-pill';
 import { timeAgo } from '../../internal/lib/relative-time';
 import { SnoozeSubmenu, useSnooze, useSnoozeLabel } from './snooze-menu';
-import { ReviewFile, WorkActivity } from './work-activity';
-import { reviewFileLabel } from './review-file-label';
+import { ReviewFile } from './review-file';
+import { WorkActivity } from './work-activity';
 import { WorkPreview, WorkPreviewFullScreen } from './work-preview';
 
 /** The events that answer a version. */
@@ -321,7 +321,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
               <TabsList size="sm" className="max-w-full overflow-x-auto">
                 {files.map((candidate) => (
                   <TabsTrigger key={candidate.path} value={candidate.path} title={candidate.path} className="max-w-64">
-                    <ReviewFile path={candidate.path} label={reviewFileLabel(candidate)} />
+                    <ReviewFile file={candidate} />
                     {read.has(fileKey(candidate.path)) && <CheckIcon className="shrink-0" />}
                   </TabsTrigger>
                 ))}
@@ -371,7 +371,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" className="text-muted-foreground min-w-0" aria-label={file.path} title={file.path}>
-                      <ReviewFile path={file.path} label={reviewFileLabel(file)} />
+                      <ReviewFile file={file} />
                       <CaretDownIcon />
                     </Button>
                   </DropdownMenuTrigger>
@@ -382,7 +382,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
                         aria-label={candidate.path}
                         onSelect={() => show(revision, { path: candidate.path })}
                       >
-                        <ReviewFile path={candidate.path} label={reviewFileLabel(candidate)} />
+                        <ReviewFile file={candidate} />
                         {read.has(fileKey(candidate.path)) && <CheckIcon className="ms-auto shrink-0" />}
                       </DropdownMenuItem>
                     ))}
@@ -390,7 +390,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
                 </DropdownMenu>
               ) : files.length > 1 ? null : (
                 <span className="text-muted-foreground inline-flex min-w-0 text-sm" title={file.path}>
-                  <ReviewFile path={file.path} label={reviewFileLabel(file)} />
+                  <ReviewFile file={file} />
                 </span>
               )}
               {kind !== 'video' && kind !== 'audio' && (
@@ -400,7 +400,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
                   aria-label={t('expand')}
                   onClick={() => setExpanded(true)}
                 >
-                  <ArrowsOutIcon />
+                  <ArrowsOutSimpleIcon />
                 </Button>
               )}
             </div>

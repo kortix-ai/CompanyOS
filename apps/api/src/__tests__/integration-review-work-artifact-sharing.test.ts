@@ -83,6 +83,9 @@ test('a review names an artifact only to people who can open it', async () => {
   const url = await waiting(world.OWNER, world.OWNER);
   const read = async (token: string) => JSON.stringify(await world.get(url, token));
   expect(await read(owner)).toContain('Secret plan');
+  // Its kind goes with its name: only to people who can open it.
+  expect(await read(owner)).toContain('"kind":"page"');
+  expect(await read(manager)).not.toContain('"kind":"page"');
   for (const seen of [await read(manager), JSON.stringify(await world.get(path, manager))]) {
     expect(seen).toContain('Private artifact');
     expect(seen).not.toMatch(/Secret plan|secret\/index\.html|Budget/);

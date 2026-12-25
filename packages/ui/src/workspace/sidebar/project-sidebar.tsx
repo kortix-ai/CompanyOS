@@ -59,7 +59,7 @@ import { botIdFromPath } from '../bots/bot-sidebar-list';
 import { useCapabilityAccess } from '../../internal/layout/project-settings-nav';
 import { reviewHref } from '../../internal/lib/capability-tab-routes';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
-import { ReviewPageSidebar } from './review-page-sidebar';
+import { ReviewPageSidebar, useOnReviewPage } from './review-page-sidebar';
 import { HiddenInSettings, SidebarHeaderStart, SettingsReturnTracker, SidebarDrill } from './sidebar-drill';
 import { WorkspaceSettingsRailPublisher, type WorkspaceSettingsRailHost } from '../admin/workspace-settings-rail';
 import { ProjectRail } from './project-rail';
@@ -84,6 +84,7 @@ const SpaceFormModal = lazy(() =>
 import { SidebarReviewButton } from './footer/project-review-nav';
 import { SidebarBalanceWarning } from './footer/project-balance-warning';
 import { SidebarUpgradeButton } from './footer/project-upgrade-button';
+import { AgentIcon } from '../../icons/agent';
 import { SidebarGlyph as PanelLeft } from '../../icons/sidebar-toggle';
 import { Close } from '../../icons/close';
 import { DesktopWindowNav } from '../../internal/desktop/desktop-history-controls';
@@ -390,7 +391,36 @@ function StandardProjectSidebar({
   ) : null;
 
   // The sidebar of Agents has no Review row, so Review is an icon in the bottom bar.
-  const review = agentsOnly ? <SidebarReviewButton projectId={projectId} onNavigate={handleDrilledNavigate} /> : null;
+  // On the Review page the review list stands where the Agents do. The Agents button brings them back over it,
+  // with the open review left as it is; Review, or a second click, shows the list again.
+  const onReviewPage = useOnReviewPage(projectId);
+  const [agentsOverReview, setAgentsOverReview] = useState(false);
+  if (agentsOverReview && !onReviewPage) setAgentsOverReview(false);
+  const reviewListHidden = onReviewPage && agentsOverReview;
+  const review = agentsOnly ? (
+    <>
+      {onReviewPage && !isMobile ? (
+        <Hint side="top" label={t('iconRail.bot')}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t('iconRail.bot')}
+            aria-pressed={agentsOverReview}
+            onClick={() => setAgentsOverReview((shown) => !shown)}
+            className={cn('shrink-0', agentsOverReview ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}
+          >
+            <AgentIcon />
+          </Button>
+        </Hint>
+      ) : null}
+      <SidebarReviewButton
+        projectId={projectId}
+        onNavigate={handleDrilledNavigate}
+        onShowList={reviewListHidden ? () => setAgentsOverReview(false) : undefined}
+      />
+    </>
+  ) : null;
 
   // What needs a fix: one icon before the gear.
   const alerts = <WorkspaceAlerts projectId={projectId} />;
@@ -629,7 +659,7 @@ function StandardProjectSidebar({
 
           {spaces ? <SidebarSpaces projectId={projectId} /> : null}
 
-          <ReviewPageSidebar projectId={projectId} backHref={homeHref} enabled={agentsOnly && !isMobile}>
+          <ReviewPageSidebar projectId={projectId} backHref={homeHref} enabled={agentsOnly && !isMobile} agents={agentsOverReview}>
           {kortixBot && !spaces ? (
             // Many Agents scroll in their own block: the session list below keeps at least 40% of the column.
             <SidebarGroup className={cn('flex-col py-0 pt-0.5', agentsOnly ? 'min-h-0' : 'max-h-3/5 shrink-0')}>

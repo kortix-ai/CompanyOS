@@ -15,6 +15,7 @@ import { reviewItemLink, uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { InlineMeta, InlineMetaTime } from '../../primitives/inline-meta';
 import { UiLink as Link } from '../../providers/ui-provider';
+import { ReviewFileGlyph } from '../review/review-file';
 import { ROW_MERGED_GLYPH, ROW_STATUS_GLYPH, ROW_TILE } from '../review/review-meta';
 import { useSnoozeLabel } from '../review/snooze-menu';
 import { useAgentPanel, usePanelView, type PanelScope } from './agent-panel-context';
@@ -199,7 +200,7 @@ function ReviewRow({ projectId, row, sort, onAsk }: { projectId: string; row: Pa
   const body = (
     <>
       <span title={state} className="flex shrink-0">
-        <glyph.icon className={cn('size-4 shrink-0', glyph.className)} />
+        {row.file && rowGroup(row) !== 'done' ? <ReviewFileGlyph file={row.file} /> : <glyph.icon className={cn('size-4 shrink-0', glyph.className)} />}
         <span className="sr-only">{state}</span>
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">

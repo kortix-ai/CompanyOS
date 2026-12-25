@@ -24,6 +24,7 @@ import { projectReadView, type ProjectReadView } from './lib/project-read-view';
 import { resourceDeniersAtRefs, resourceScopeApplies } from './lib/project-resources';
 import { loadVisibleSession, sessionIsTombstoned } from './lib/session-visibility';
 import { resolveFeatureFlag } from '../feature-flags/registry';
+import { resolveArtifactKind, type ArtifactKind } from '../artifacts/formats';
 import { movedArtifact } from '../artifacts/moved';
 import { artifactVersionOpens, pinArtifactVersion, reviewArtifactPath, reviewerSight } from '../artifacts/review';
 import { ArtifactError, getArtifact, mayView, personViewer, publisherReads, type Viewer } from '../artifacts/service';
@@ -361,6 +362,16 @@ export function maskArtifacts(work: ReviewWork, hidden: ReadonlySet<string>): Re
   };
 }
 
+/** The work with each artifact's kind on its files. */
+function nameKinds(work: ReviewWork, kinds: ReadonlyMap<string, ArtifactKind>): ReviewWork {
+  const named = (files: Files): Files =>
+    files.map((file) => {
+      const kind = file.artifact_id && kinds.get(file.artifact_id);
+      return kind ? { ...file, kind } : file;
+    });
+  return { ...work, files: named(work.files), events: work.events.map((event) => ({ ...event, ...(event.files && { files: named(event.files) }) })) };
+}
+
 /** `presentWork`, with the artifacts the caller cannot find in Artifacts unnamed. */
 export async function presentWorkTo(
   c: Context<AppEnv>,
@@ -387,11 +398,12 @@ export async function presentWorkTo(
       if (await mayView(row, viewer!, publishers)) seen.add(row.artifactId);
     }
     const stored = new Set(rows.map((row) => row.artifactId));
+    const kinds = new Map(rows.flatMap((row) => (seen.has(row.artifactId) ? [[row.artifactId, resolveArtifactKind(row)] as const] : [])));
     for (const { item, work, ids: own } of withArtifacts) {
       // Who sent it or decides it was shown the names. A deleted artifact keeps its name for them only.
       const party = loaded.userId === work.reviewer_id || loaded.userId === item.created_by;
       const hidden = new Set(own.filter((id) => !seen.has(id) && !(party && !stored.has(id))));
-      item.metadata = { ...item.metadata, work: maskArtifacts(work, hidden) };
+      item.metadata = { ...item.metadata, work: nameKinds(maskArtifacts(work, hidden), kinds) };
     }
   }
   await presentWork(items, ...present);

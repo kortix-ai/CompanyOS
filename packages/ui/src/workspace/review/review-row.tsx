@@ -35,6 +35,7 @@ import {
   reviewKindLabel,
   reviewStatusLabel,
 } from './review-meta';
+import { ReviewFileGlyph, reviewFilesOf } from './review-file';
 import type { ReviewRow } from './review-rows';
 import { useSnoozeLabel } from './snooze-menu';
 import { segmentForStatus } from './types';
@@ -67,6 +68,7 @@ function RowTile({
   const connector = item?.kind === 'approval' ? reviewApprovalDetails(item) : null;
   const who = connector ? approvalIdentity(connector) : null;
   const tile = ROW_TILE[row.kind];
+  const file = reviewFilesOf(item)[0];
   const conflicted = item?.kind === 'change' && (item.detail.conflicts?.length ?? 0) > 0;
   const badge = who
     ? { icon: ShieldCheck, className: pending ? 'text-kortix-orange' : 'text-muted-foreground' }
@@ -87,10 +89,10 @@ function RowTile({
         <span
           className={cn(
             'flex size-8 items-center justify-center rounded-lg',
-            pending ? tile.tint : ROW_TILE_NEUTRAL,
+            pending && !file ? tile.tint : ROW_TILE_NEUTRAL,
           )}
         >
-          <tile.icon className="size-4" />
+          {file ? <ReviewFileGlyph file={file} /> : <tile.icon className="size-4" />}
         </span>
       )}
       {badge ? (

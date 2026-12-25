@@ -2,6 +2,7 @@
 // approvals, agent outputs/decisions) surfaced as one reviewable queue.
 
 import { backendApi } from '../../http/api-client';
+import type { ArtifactKind } from './artifacts';
 import { unwrap } from './shared';
 
 export type ReviewItemKind = 'change' | 'approval' | 'output' | 'decision' | 'batch';
@@ -32,6 +33,8 @@ export interface ApiReviewFile {
   artifact_id?: string;
   /** The artifact's title when it was submitted. Absent for a repository file. */
   title?: string;
+  /** What the artifact is (slides, sheet, doc, …). Absent for a repository file, and when you cannot open the artifact. */
+  kind?: ArtifactKind;
 }
 
 /** An artifact named in a submission. The server pins its current version when `version` is omitted. */

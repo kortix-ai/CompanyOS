@@ -1,4 +1,4 @@
-import type { ApiReviewItem, NeedsYouItem, ReviewItemRisk, ReviewItemStatus } from '@kortix/sdk';
+import type { ApiReviewFile, ApiReviewItem, NeedsYouItem, ReviewItemRisk, ReviewItemStatus } from '@kortix/sdk';
 import { reviewSegmentForStatus } from '@kortix/sdk';
 import { create } from 'zustand';
 
@@ -30,6 +30,8 @@ export interface PanelReviewRow {
   number: number | null;
   /** How many files it holds; null when nothing says so. */
   files: number | null;
+  /** An output's main file: its icon says what it is. */
+  file?: ApiReviewFile;
   sessionTitle: string | null;
   /** The person put it off for later; `until` null: no end. */
   snooze?: { until: string | null } | null;
@@ -88,6 +90,7 @@ function itemRow(item: ApiReviewItem, ask: NeedsYouItem | null): PanelReviewRow 
     risk: item.risk,
     number: count(item.detail?.number),
     files: item.metadata?.work?.files.length ?? count(item.detail?.files_changed),
+    file: item.metadata?.work?.files[0],
     sessionTitle: item.origin_session_title ?? null,
     ask,
   };

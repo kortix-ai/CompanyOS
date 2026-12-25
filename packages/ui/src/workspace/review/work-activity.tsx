@@ -11,32 +11,12 @@ import { useAccountMembers } from '../../internal/account-hub/use-account-member
 import { agentDisplayName } from '@kortix/shared';
 import { timeAgo } from '../../internal/lib/relative-time';
 import { AgentMark } from '../../internal/components/agent-mark';
-import { getFileIcon } from '../../files/project/components/file-icon';
 import { useBillingAccountId } from '../../internal/stores/billing-account-context';
 import { Avatar, AvatarFallback, AvatarImage } from '../../primitives/avatar';
 import { Button } from '../../primitives/button';
 import { Hint } from '../../primitives/hint';
 import { useUiViewerId } from '../../providers/ui-provider';
-import { reviewFileLabel } from './review-file-label';
-
-/** `label`: the output's own name (`reviewFileLabel`); without it the path shows. */
-export function ReviewFile({ path, label }: { path: string; label?: string }) {
-  const dot = path.lastIndexOf('.');
-  const split = dot > path.lastIndexOf('/') + 1 && path.length - dot <= 10;
-  return (
-    <span className="inline-flex min-w-0 items-center gap-1.5" title={path}>
-      {getFileIcon(path)}
-      {label ? (
-        <span className="truncate">{label}</span>
-      ) : (
-        <span className="flex min-w-0">
-          <span className="truncate">{split ? path.slice(0, dot) : path}</span>
-          {split && <span className="shrink-0">{path.slice(dot)}</span>}
-        </span>
-      )}
-    </span>
-  );
-}
+import { ReviewFile } from './review-file';
 
 const icons = {
   submitted: ArrowUpIcon,
@@ -50,11 +30,10 @@ const icons = {
   escalate: UsersIcon,
 };
 
-/** The name of the output a note is on, as its version called it. */
-function labelOf(work: ApiReviewWork, event: ApiReviewWorkEvent) {
+/** The output a note is on, as its version called it. */
+function fileOf(work: ApiReviewWork, event: ApiReviewWorkEvent, path: string) {
   const version = work.events.find((e) => e.revision === event.revision && e.files);
-  const file = version?.files?.find((f) => f.path === event.anchor?.path);
-  return file && reviewFileLabel(file);
+  return version?.files?.find((file) => file.path === path) ?? { path };
 }
 
 /** One entry: who on the left, a line down to the entry before it. */
@@ -137,7 +116,7 @@ export function WorkActivity({ work, agent, now: waitingFor, onOpen, describe }:
               {event.feedback && <p className="whitespace-pre-wrap">{event.feedback}</p>}
               {event.anchor && (
                 <Button variant="secondary" size="sm" className="max-w-full text-xs" onClick={() => onOpen(event)}>
-                  <ReviewFile path={event.anchor.path} label={labelOf(work, event)} />
+                  <ReviewFile file={fileOf(work, event, event.anchor.path)} />
                   {place && <span className="max-w-1/2 truncate">{place}</span>}
                 </Button>
               )}

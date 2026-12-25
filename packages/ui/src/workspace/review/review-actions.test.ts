@@ -2,19 +2,17 @@ import { describe, expect, test } from 'bun:test';
 import { createTranslator, defaultUiMessages } from '../../i18n';
 import { MOCK_ITEMS } from './mock-data';
 import {
+  BULK_VERBS,
   bulkResultMessage,
   bulkSelectable,
-  bulkSkipMessage,
   bulkSupports,
   connectorCallId,
   crChangeRequestId,
   formatExpiresIn,
   isApprovalExpiredError,
-  isQuickDecidableApproval,
   itemDeepLink,
-  resolveBulkOutcome,
 } from './review-actions';
-import type { ApprovalAction, ReviewItem, ReviewRisk } from './types';
+import type { ApprovalAction, ReviewItem } from './types';
 
 describe('connectorCallId', () => {
   test('strips the call: prefix', () => {
@@ -86,9 +84,25 @@ describe('bulkSupports: which bar verb acts on which row', () => {
     expect(bulkSupports(question, 'deny', all)).toBe(false);
     expect(bulkSupports(question, 'dismiss', all)).toBe(true);
   });
-  test('a change request takes no verb', () => {
-    const cr = { ...output, id: 'cr:c1' } as ReviewItem;
-    expect(bulkSelectable(cr, all)).toBe(false);
+  test('an output with versions takes no verb: its verdict names the version on screen', () => {
+    const versioned = { ...output, detail: { ...output.detail, work: { revision: 1, files: [], events: [] } } } as unknown as ReviewItem;
+    expect(bulkSelectable(versioned, all)).toBe(false);
+  });
+  test('a change takes Dismiss, and Merge only when it is low risk and ready', () => {
+    const cr = (risk: string, extra: Record<string, unknown> = {}, headRef = 'h') =>
+      ({
+        ...MOCK_ITEMS.find((i) => i.kind === 'change')!,
+        id: 'cr:c1',
+        status: 'needs_you',
+        risk,
+        detail: { ready: true, advanced: { headRef }, ...extra },
+      }) as unknown as ReviewItem;
+    const verbs = (item: ReviewItem) => BULK_VERBS.filter((verb) => bulkSupports(item, verb, all));
+    expect(verbs(cr('low'))).toEqual(['merge', 'dismiss']);
+    expect(verbs(cr('medium'))).toEqual(['dismiss']);
+    expect(verbs(cr('low', { ready: false }))).toEqual(['dismiss']);
+    // A person's suggestion is accepted from its own page.
+    expect(verbs(cr('low', {}, 'held:person'))).toEqual([]);
   });
   test('an approval whose content the viewer cannot read takes Deny, not Approve', () => {
     for (const call of [{ previewAuthorized: false }, { reviewComplete: false }]) {
@@ -151,96 +165,6 @@ describe('bulkResultMessage', () => {
     expect(bulkResultMessage(t, 'dismiss', [{ id: 'a', ok: false, code: 'new_code' }])).toBe(
       '1 skipped (new_code)',
     );
-  });
-});
-
-describe('isQuickDecidableApproval', () => {
-  test('a single-action connector approval requires the parameter-review modal', () => {
-    expect(
-      isQuickDecidableApproval({ kind: 'approval', id: 'call:e1', detail: { actions: [{}] } }),
-    ).toBe(false);
-  });
-  test('an approval with no detail is not quick-decidable', () => {
-    expect(isQuickDecidableApproval({ kind: 'approval', id: 'call:e1' })).toBe(false);
-  });
-  test('a multi-action approval needs the modal', () => {
-    expect(
-      isQuickDecidableApproval({
-        kind: 'approval',
-        id: 'call:e1',
-        detail: { actions: [{}, {}] },
-      }),
-    ).toBe(false);
-  });
-  test('a Change Request approval-kind lookalike is not quick-decidable (not an exec id)', () => {
-    expect(
-      isQuickDecidableApproval({ kind: 'approval', id: 'rv-native-1', detail: { actions: [{}] } }),
-    ).toBe(false);
-  });
-  test('non-approval kinds are never quick-decidable', () => {
-    expect(isQuickDecidableApproval({ kind: 'change', id: 'call:e1' })).toBe(false);
-  });
-});
-
-describe('resolveBulkOutcome', () => {
-  const risk =
-    (m: Record<string, ReviewRisk>) =>
-    (id: string): ReviewRisk | undefined =>
-      m[id];
-
-  test('dismiss NEVER answers an connector approval — exec ids are kept, not denied', () => {
-    const out = resolveBulkOutcome(['call:e1', 'rv-1'], 'dismiss', risk({ 'call:e1': 'none' }));
-    expect(out.act).toEqual(['rv-1']);
-    expect(out.skippedApprovals).toEqual(['call:e1']);
-    expect(out.skippedRisky).toEqual([]);
-  });
-
-  test('approve sweeps never answer connector approvals without individual parameter review', () => {
-    const out = resolveBulkOutcome(
-      ['call:safe', 'call:risky', 'rv-1'],
-      'approve',
-      risk({ 'call:safe': 'low', 'call:risky': 'high' }),
-    );
-    expect(out.act).toEqual(['rv-1']);
-    expect(out.skippedRisky).toEqual([]);
-    expect(out.skippedApprovals).toEqual(['call:safe', 'call:risky']);
-  });
-
-  test('an exec approval with unknown risk still requires individual review', () => {
-    const out = resolveBulkOutcome(['call:mystery'], 'approve', risk({}));
-    expect(out.act).toEqual([]);
-    expect(out.skippedRisky).toEqual([]);
-    expect(out.skippedApprovals).toEqual(['call:mystery']);
-  });
-
-  test('Change Requests are skipped under any verdict', () => {
-    expect(resolveBulkOutcome(['cr:1'], 'approve', risk({})).skippedChanges).toEqual(['cr:1']);
-    expect(resolveBulkOutcome(['cr:1'], 'dismiss', risk({})).skippedChanges).toEqual(['cr:1']);
-  });
-
-  test('native ids act under both verdicts', () => {
-    expect(resolveBulkOutcome(['rv-1', 'rv-2'], 'dismiss', risk({})).act).toEqual(['rv-1', 'rv-2']);
-    expect(resolveBulkOutcome(['rv-1'], 'approve', risk({})).act).toEqual(['rv-1']);
-  });
-});
-
-describe('bulkSkipMessage', () => {
-  test('empty when nothing was skipped', () => {
-    expect(
-      bulkSkipMessage({ act: ['a'], skippedRisky: [], skippedApprovals: [], skippedChanges: [] }),
-    ).toBe('');
-  });
-
-  test('names every skip bucket with counts', () => {
-    const msg = bulkSkipMessage({
-      act: [],
-      skippedRisky: ['call:r'],
-      skippedApprovals: ['call:a', 'call:b'],
-      skippedChanges: ['cr:1'],
-    });
-    expect(msg).toContain('2 approvals kept');
-    expect(msg).toContain('1 risky approval skipped');
-    expect(msg).toContain('1 change skipped');
   });
 });
 

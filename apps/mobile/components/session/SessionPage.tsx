@@ -1089,8 +1089,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     connectorAuthSheetRef.current?.open();
   }, []);
   const connectorHandoffApi = useMemo(
-    () => ({ projectId: projectId ?? null, requestConnect: requestConnectorConnect }),
-    [projectId, requestConnectorConnect],
+    () => ({ projectId: projectId ?? null, sessionId: projectSessionId ?? null, requestConnect: requestConnectorConnect }),
+    [projectId, projectSessionId, requestConnectorConnect],
   );
   // Only a runtime that lists `session.config` is asked for it (the SDK's
   // rule); pi does not, and the project's model defaults cover the composer.

@@ -1345,6 +1345,18 @@
   },
   {
     "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/snooze",
+    "typed": true,
+    "operation_id": "review.items.unsnooze",
+    "action": "project.review.act",
+    "exposure": "human",
+    "summary": "Bring a snoozed review item back",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
     "path": "/v1/workspaces/:workspaceId/sandbox-templates/:templateId",
     "typed": true,
     "operation_id": "sandbox_templates.delete",
@@ -2931,6 +2943,18 @@
     "action": "project.read",
     "exposure": "agent",
     "summary": "Download a file",
+    "tags": [
+      "drives"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/drives/:driveId/files/history",
+    "typed": true,
+    "operation_id": "drives.files.history.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List the versions of a file, newest first",
     "tags": [
       "drives"
     ]
@@ -13009,6 +13033,30 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/onboarding/draft",
+    "typed": true,
+    "operation_id": "onboarding.draft",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Write part one of the first document (streamed)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/onboarding/suggest",
+    "typed": true,
+    "operation_id": "onboarding.suggest",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Read the company website and suggest three first jobs",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/resource-grants",
     "typed": true,
     "operation_id": "resource_grants.create",
@@ -15049,6 +15097,18 @@
     "action": "project.model.write",
     "exposure": "agent",
     "summary": "Enable or disable workspace models",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/snooze",
+    "typed": true,
+    "operation_id": "review.items.snooze",
+    "action": "project.review.act",
+    "exposure": "human",
+    "summary": "Put a review item off for later",
     "tags": [
       "workspaces"
     ]

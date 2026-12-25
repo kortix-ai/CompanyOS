@@ -17,6 +17,7 @@ const opened: unknown[] = [];
 const motion = { reduced: false, timings: [] as unknown[] };
 
 let mockScreen = { width: 375, height: 812, fontScale: 1, scale: 3 };
+mock.module('@/lib/haptics', () => ({ haptics: { selection: () => {} } }));
 mock.module('react-native', () => ({
   AccessibilityInfo: { announceForAccessibility: () => {} },
   StyleSheet: { flatten, create: (s: unknown) => s },
@@ -75,6 +76,8 @@ mock.module('./components/map', () => ({
     return host('genui-map')(props);
   },
 }));
+// The connect cards load the connector list and the sign-in; components/connect-apps.test.tsx covers them.
+mock.module('./components/connect-apps', () => ({ GenuiConnectApps: host('connect-apps') }));
 // The chart's Show data sheet loads gorhom and Reanimated internals; components/charts.test.tsx covers it.
 mock.module('@/components/kortix/sheet', () => ({ KortixBottomSheetModal: host('sheet') }));
 mock.module('@gorhom/bottom-sheet', () => ({ BottomSheetScrollView: host('sheet-scroll') }));
@@ -239,7 +242,7 @@ solo = Stat("Solo", "4")`);
     for (const value of values) expect(className(value)).toContain('font-medium');
   });
 
-  test('table columns line up: every row gives a column the same basis, and numbers align right', () => {
+  test('table columns line up: every row gives a column the same width, and numbers align right', () => {
     // A 600pt screen: these three columns fit its text column (on a 375pt phone they read as labeled rows, below).
     mockScreen = { ...mockScreen, width: 600 };
     const root = render(`root = Stack([t])
@@ -247,7 +250,7 @@ t = Table(["Name", "Nights", "Note"], [["Option A", 3, "Close to the venue and t
     const rows = all(root, 'view').filter((n) => String(n.props.className ?? '').includes('flex-row') && all(n, 'text').length === 3);
     expect(rows).toHaveLength(3);
     for (const col of [0, 1, 2]) {
-      const bases = rows.map((row) => flatten(all(row, 'text')[col]!.props.style).flexBasis);
+      const bases = rows.map((row) => flatten(all(row, 'text')[col]!.props.style).width);
       expect(typeof bases[0]).toBe('number');
       expect(new Set(bases).size).toBe(1);
     }
@@ -263,7 +266,7 @@ t = Table(["Name", "Nights", "Note"], [["Option A", 3, "Close to the venue and t
     }
   });
 
-  test('compare cards mark the winner with a tinted card (no visible label; Pick in its accessibility name), and key repeated spec labels by position', () => {
+  test('up to three options stand side by side, the winner column tinted (no visible label; Pick in its accessibility name), repeated spec labels keyed by position', () => {
     const errors: string[] = [];
     const original = console.error;
     console.error = (...args: unknown[]) => errors.push(args.map(String).join(' '));
@@ -276,15 +279,27 @@ y = CompareItem("Y", ["$20", "$21"])`);
       for (const value of ['$10', '$11', '$20', '$21']) expect(shown).toContain(value);
       // No visible Pick label: the tint marks the pick, and the name carries it for screen readers.
       expect(all(root, 'text').filter((n) => texts(n).join('') === 'Pick')).toHaveLength(0);
-      const named = all(root, 'text').filter((n) => n.props.accessibilityLabel);
-      expect(named.map((n) => n.props.accessibilityLabel)).toEqual(['Y, Pick']);
+      // A value is read with its option and its spec: the column alone says neither to a screen reader.
+      const named = all(root, 'text').flatMap((n) => (n.props.accessibilityLabel ? [n.props.accessibilityLabel] : []));
+      expect(named).toEqual(['Y, Pick', 'X, Price: $10', 'Y, Price: $20', 'X, Price: $11', 'Y, Price: $21']);
       expect(all(root, 'badge')).toHaveLength(0);
-      const cards = all(root, 'view').filter((n) => /\brounded-2xl\b/.test(className(n)) && /\bpx-4\b/.test(className(n)));
-      expect(cards.map((n) => (className(n).includes('bg-secondary') ? 'tint' : 'card'))).toEqual(['card', 'tint']);
+      expect(all(root, 'view').filter((n) => className(n).includes('rounded-2xl bg-card'))).toHaveLength(1);
+      const tint = all(root, 'view').find((n) => className(n).includes('bg-secondary'))!;
+      expect(tint.props.style).toEqual({ left: '50%', width: '50%' });
     } finally {
       console.error = original;
     }
     expect(errors.filter((error) => error.includes('same key'))).toEqual([]);
+  });
+
+  test('four options get a card each, the winner tinted', () => {
+    const root = render(`root = Compare([a, b, c, d], ["Price"], "D")
+a = CompareItem("A", ["1"])
+b = CompareItem("B", ["2"])
+c = CompareItem("C", ["3"])
+d = CompareItem("D", ["4"])`);
+    const cards = all(root, 'view').filter((n) => /\brounded-2xl\b/.test(className(n)) && /\bpx-4\b/.test(className(n)));
+    expect(cards.map((n) => (className(n).includes('bg-secondary') ? 'tint' : 'card'))).toEqual(['card', 'card', 'card', 'tint']);
   });
 
   test('a ranked item with a link opens it from the whole row', () => {
@@ -298,24 +313,46 @@ b = RankedItem("Option B", "Quietest")`);
     expect(opened).toEqual(['https://example.com/a']);
   });
 
-  test('a ranked list shows each rank as a mono number in a fixed right-aligned lane; #1 leads with the larger title and ink', () => {
+  test('long lists and tables fold, and one press shows the rest', () => {
     const ids = Array.from({ length: 10 }, (_, i) => `r${i + 1}`);
+    const root = render([`root = RankedList([${ids.join(', ')}])`, ...ids.map((id, i) => `${id} = RankedItem("Option ${i + 1}", "Reason")`)].join('\n'));
+    expect(texts(root)).toContain('Option 5');
+    expect(texts(root)).not.toContain('Option 6');
+    const more = root.findAll((n) => typeof n.type === 'string' && typeof n.props.onPress === 'function' && texts(n).join('') === 'Show all 10')[0]!;
+    act(() => more.props.onPress());
+    expect(texts(root)).toContain('Option 10');
+    expect(texts(root)).toContain('Show less');
+  });
+
+  test('a Stat color says good or bad and its arrow says up or down', () => {
+    const root = render('root = Stat("Open bugs", "12", "-9", "down", null, "good")');
+    const delta = all(root, 'text').find((n) => texts(n).join('') === '-9')!;
+    expect(className(delta)).toContain('text-kortix-green');
+  });
+
+  test('a table cell that is only an address reads as the site name', () => {
+    const root = render('root = Table(["Page"], [["https://www.example.com/a/long/path"]])');
+    expect(texts(root)).toContain('example.com');
+  });
+
+  test('a ranked list shows each rank as a mono number in a fixed right-aligned lane; #1 leads with the larger title and ink', () => {
+    const ids = Array.from({ length: 7 }, (_, i) => `r${i + 1}`);
     const root = render(
       [`root = Stack([list])`, `list = RankedList([${ids.join(', ')}])`, ...ids.map((id, i) => `${id} = RankedItem("Option ${i + 1}", "Reason")`)].join('\n'),
     );
     const ranks = all(root, 'text').filter((n) => /^\d+$/.test(texts(n).join('')));
     expect(ranks.map((n) => texts(n).join(''))).toEqual(ids.map((_, i) => String(i + 1)));
-    // A fixed lane, so "10" lines up with "9"; its line box matches the title's, so it sits on the title's baseline.
-    for (const rank of ranks) expect(className(rank)).toEqual(expect.stringContaining('w-5 shrink-0 text-right font-mono text-xs tabular-nums'));
+    // A fixed lane as wide as the longest rank (w-5 from ten items on), so "10" lines up with "9"; its line box matches the title's, so it sits on the title's baseline.
+    for (const rank of ranks) expect(className(rank)).toEqual(expect.stringContaining('w-3 shrink-0 text-right font-mono text-xs tabular-nums'));
     expect(className(ranks[0]!)).toContain('text-foreground font-medium leading-6');
     expect(className(ranks[1]!)).toContain('text-muted-foreground leading-5');
     const titles = all(root, 'text').filter((n) => texts(n).join('').startsWith('Option '));
-    expect(titles).toHaveLength(10);
+    expect(titles).toHaveLength(7);
     expect(className(titles[0]!)).toContain('text-lg');
     expect(className(titles[1]!)).not.toContain('text-lg');
     // Each rank is its own card, with a gap between: no hairlines.
     expect(all(root, 'separator')).toHaveLength(0);
-    expect(all(root, 'view').filter((n) => className(n).includes('rounded-2xl bg-card'))).toHaveLength(10);
+    expect(all(root, 'view').filter((n) => className(n).includes('rounded-2xl bg-card'))).toHaveLength(7);
   });
 
   test('a ranked item photo fills its 40pt box, with no outline, in compact mode', () => {
@@ -397,33 +434,28 @@ t = Table(["Plan", "Seats", "Monthly price", "Annual commitment", "Support chann
     const COMPACT = `root = Stack([t])
 t = Table(["Name", "Qty"], [["Apples", 3], ["Pears", 12]])`;
     /** The labeled lines of the stacked layout: every `Column: value` text, as one string each. */
-    const labeledLines = (root: ReactTestInstance) =>
-      all(root, 'text')
-        .filter((n) => all(n, 'text').some((label) => label !== n && label.props.variant === 'muted'))
-        .map((n) => texts(n).join(''));
-    const alignedRows = (root: ReactTestInstance) => all(root, 'view').filter((n) => className(n).includes('flex-row'));
+    /** Each stacked row: its title, then "Column: value" for every field under it. */
+    const records = (root: ReactTestInstance) =>
+      all(root, 'view')
+        .filter((n) => className(n) === 'gap-2 px-4 py-3')
+        .map((row) => [
+          texts(all(row, 'text')[0]!).join(''),
+          ...all(row, 'view').filter((n) => className(n) === 'gap-0.5 pr-3').map((field) => all(field, 'text').map((n) => texts(n).join('')).join(': ')),
+        ]);
+    const alignedRows = (root: ReactTestInstance) => all(root, 'view').filter((n) => className(n) === 'flex-row' || className(n) === 'flex-row bg-secondary');
 
-    test('a wide table on a phone reads each row as Column: value lines, the rightmost field and blanks included', () => {
+    test('a wide table on a phone reads each row as a record: its first cell the title, every other value under its column name, blanks included', () => {
       const root = render(WIDE);
       expect(all(root, 'gh-scroll')).toHaveLength(0);
       expect(alignedRows(root)).toHaveLength(0);
-      expect(labeledLines(root)).toEqual([
-        'Plan: Team',
-        'Seats: 10',
-        'Monthly price: $200',
-        'Annual commitment: Twelve months, billed up front',
-        'Support channel: Shared inbox',
-        'Plan: Starter',
-        'Seats: —',
-        'Monthly price: $20',
-        'Annual commitment: —',
-        'Support channel: Email',
-        'Plan: Free',
-        'Seats: —',
-        'Monthly price: —',
-        'Annual commitment: —',
-        'Support channel: —',
+      expect(records(root)).toEqual([
+        ['Team', 'Seats: 10', 'Monthly price: $200', 'Annual commitment: Twelve months, billed up front', 'Support channel: Shared inbox'],
+        ['Starter', 'Seats: —', 'Monthly price: $20', 'Annual commitment: —', 'Support channel: Email'],
+        ['Free', 'Seats: —', 'Monthly price: —', 'Annual commitment: —', 'Support channel: —'],
       ]);
+      // Short facts share a line; a sentence takes the whole width.
+      const widths = all(root, 'view').filter((n) => className(n) === 'gap-0.5 pr-3').slice(0, 4).map((n) => (n.props.style as { width: string }).width);
+      expect(widths).toEqual(['33.33%', '50%', '100%', '50%']);
     });
 
     test('a wide table with no rows still shows every column header, without scrolling', () => {
@@ -438,7 +470,7 @@ t = Table(["Plan", "Seats", "Monthly price", "Annual commitment", "Support chann
     test('a compact table keeps aligned columns on a phone', () => {
       const root = render(COMPACT);
       expect(all(root, 'gh-scroll')).toHaveLength(0);
-      expect(labeledLines(root)).toEqual([]);
+      expect(records(root)).toEqual([]);
       expect(alignedRows(root).map((row) => texts(row))).toEqual([
         ['Name', 'Qty'],
         ['Apples', '3'],
@@ -447,10 +479,12 @@ t = Table(["Plan", "Seats", "Monthly price", "Annual commitment", "Support chann
     });
 
     test('a larger system text size stacks a table that fits at the default size', () => {
-      mockScreen = { ...mockScreen, fontScale: 3 };
+      mockScreen = { ...mockScreen, width: 200, fontScale: 3 };
       const root = render(COMPACT);
       expect(alignedRows(root)).toHaveLength(0);
-      expect(labeledLines(root)).toEqual(['Name: Apples', 'Qty: 3', 'Name: Pears', 'Qty: 12']);
+      // One field per row: its column name is heard, not repeated on every row.
+      expect(records(root)).toEqual([['Apples', '3'], ['Pears', '12']]);
+      expect(all(root, 'text').flatMap((n) => n.props.accessibilityLabel ?? [])).toEqual(['Qty: 3', 'Qty: 12']);
     });
 
     test('the measured card width decides once known: a narrow card stacks, a wide one aligns', () => {
@@ -608,11 +642,10 @@ b = Card("Go", null, null, "https://example.com/go.png")`);
       [96, true],
       [96, true],
     ]);
-    // No onError: MarkdownImage draws its compact placeholder inside the same box instead of dropping it.
-    expect(all(root, 'markdown-image').map((n) => [n.props.look.onError, n.props.look.compact])).toEqual([
-      [undefined, true],
-      [undefined, true],
-    ]);
+    // While it loads the well holds its size; once it fails the photo leaves the card, so no empty box stays.
+    expect(all(root, 'markdown-image').map((n) => n.props.look.compact)).toEqual([true, true]);
+    act(() => all(root, 'markdown-image')[0]!.props.look.onError());
+    expect(all(root, 'markdown-image')).toHaveLength(1);
   });
 
   test('a badge goes beside the title only when it fits; a long one takes its own line; large text moves it too', () => {

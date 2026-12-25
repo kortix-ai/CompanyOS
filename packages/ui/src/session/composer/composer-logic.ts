@@ -342,6 +342,12 @@ export interface ShouldApplyPrefillInput {
    * not a queued write.
    */
   editorReady: boolean;
+  /**
+   * The id this composer last submitted a prefill for, or null. The effect
+   * runs again when a dependency changes identity; a prefill that was sent
+   * must not come back then, as an unsent copy of the message.
+   */
+  submittedPrefillId?: number | null;
 }
 
 /**
@@ -365,9 +371,11 @@ export function shouldApplyPrefill({
   prefillFiles,
   prefillMode,
   editorReady,
+  submittedPrefillId = null,
 }: ShouldApplyPrefillInput): boolean {
   if (!editorReady) return false;
   if (prefillId === undefined) return false;
+  if (prefillId === submittedPrefillId) return false;
   if (!prefillText && !prefillFiles?.length && prefillMode !== 'replace') return false;
   return true;
 }

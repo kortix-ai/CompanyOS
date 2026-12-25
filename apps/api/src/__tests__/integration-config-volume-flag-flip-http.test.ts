@@ -59,6 +59,9 @@ let operatorBrowser: Awaited<ReturnType<typeof browserSession>>;
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-volume-flag-flip-http');
   fake.install();
+  // The switch copies the files that are no config to `/Project`.
+  fake.opensDrives = true;
+  fake.storesDriveWrites = true;
   config.KORTIX_CONFIG_VOLUMES = '';
   // The kill switch of Drive-style access: config_volume on would switch it too (the fold, A8.5), a new version on
   // top of the head this suite republishes. integration-path-access-fold.test.ts runs that switch.

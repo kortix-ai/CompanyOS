@@ -26,6 +26,8 @@
     "reconnect": "GitHub を再接続",
     "openSettings": "Git 設定を開く",
     "reconnectError": "GitHub のインストールページを開けませんでした。もう一度お試しください。",
+    "accessRefused": "Kortix は {repository} にアクセスできません。保存されたアクセス権が期限切れか取り消された、またはリポジトリが移動か削除された可能性があります。",
+    "accessRefusedManaged": "このワークスペースのリポジトリは Kortix がホストしていますが、開けませんでした。数分後にもう一度お試しください。解決しない場合は、サポートにお問い合わせください。",
     "reasons": {
       "app_uninstalled": "Kortix GitHub App が {owner} からアンインストールされたため、Kortix は {repository} にアクセスできません。{owner} の GitHub オーナーが再インストールする必要があります。",
       "app_suspended": "Kortix GitHub App が {owner} で停止されているため、Kortix は {repository} にアクセスできません。{owner} の GitHub オーナーが GitHub の設定で停止を解除する必要があります。",
@@ -1746,22 +1748,6 @@
     "referralShareTitle": "友達を紹介",
     "referralShareSubtitle": "400クレジット獲得",
     "new": "新規",
-    "mcpPromo": {
-      "title": "ChatGPT や Claude から Kortix を使う",
-      "description": "いつもの AI チャットに Kortix を追加しましょう。エージェントの起動、作業の確認、コネクタの利用がそこからできます。",
-      "cta": "接続"
-    },
-    "desktopPromo": {
-      "title": "デスクトップアプリを入手",
-      "description": "Quick Entry でどのアプリからでも Kortix にタスクを渡せます。このコンピューターもワンクリックで接続できます。",
-      "cta": "ダウンロード"
-    },
-    "phonePromo": {
-      "title": "スマートフォンで Kortix",
-      "description": "すべてのセッションをポケットに。終わったときや回答が必要なときはプッシュ通知でお知らせします。",
-      "cta": "アプリを入手"
-    },
-    "promos": "Kortix の使い方",
     "upgrade": "アップグレード",
     "chats": "チャット",
     "library": "ファイル",
@@ -2410,7 +2396,9 @@
       "stepBodyUpgrade": "{workspace} のエージェントが応答するにはモデルが必要です。ChatGPT または Claude のプランを接続するか、プロバイダーキーを追加するか、Kortix モデルを使える Credits プランにアップグレードしてください。",
       "stepBodyMember": "{workspace} のエージェントが応答するにはモデルが必要です。自分の ChatGPT または Claude のプランかプロバイダーキーを接続するか、このワークスペースの管理者に全員用のモデルの接続を依頼してください。",
       "stepThisWorkspace": "このワークスペース",
-      "stepBack": "ワークスペースに戻る"
+      "stepBack": "ワークスペースに戻る",
+      "trialHere": "Kortix モデルを {days} 日間無料で試せます。カードが必要です。",
+      "trialElsewhere": "{workspace} で Kortix モデルを {days} 日間無料で試せます。カードが必要です。"
     },
     "providerRecovery": {
       "savedPrompt": "保存済みプロンプト",
@@ -22091,7 +22079,7 @@
       "denyDescription": "エージェントはこれらのアクションを実行しません。",
       "denyConfirm": "{count} 件を拒否",
       "dismissTitle": "{count, plural, other {# 件の項目}}を閉じますか？",
-      "dismissDescription": "完了に移動します。",
+      "dismissDescription": "{count, plural, other {# 件}}を完了に移動します。",
       "dismissConfirm": "{count} 件を閉じる",
       "riskNone": "リスクなし",
       "riskLow": "低リスク",
@@ -22106,7 +22094,8 @@
       "reasonPreviewUnavailable": "内容を読み込めません",
       "reasonForbidden": "権限がありません",
       "reasonNotFound": "見つかりません",
-      "reasonNotBulkActionable": "個別に決定してください"
+      "reasonNotBulkActionable": "個別に決定してください",
+      "merge": "マージ"
     },
     "reviewRisk": {
       "filter": "リスク",
@@ -22431,6 +22420,21 @@
       "copyFailed": "コピーできませんでした"
     },
     "reviewWork": {
+      "did": {
+        "submitted": "が提出",
+        "comment": "がコメント",
+        "ask": "が質問",
+        "changes": "が変更をリクエスト",
+        "approve": "が承認",
+        "reject": "が却下",
+        "takeover": "が引き継ぎ",
+        "reassign": "が再割り当て",
+        "assign_agent": "が引き渡し",
+        "escalate": "が人によるレビューをリクエスト"
+      },
+      "viewVersion": "バージョン {number} を表示",
+      "chatWith": "{agent}とのチャット",
+      "chatPlaceholder": "返信、または次のタスクを入力…",
       "closeActivity": "アクティビティを閉じる",
       "reassign": "再割り当て",
       "reassignFailed": "このレビューを再割り当てできませんでした。もう一度お試しください。",
@@ -22474,21 +22478,11 @@
         "reject": "バージョンを却下",
         "comment": "コメントを投稿"
       },
-      "event": {
-        "reassign": "再割り当て",
-        "submitted": "提出",
-        "ask": "質問",
-        "comment": "コメント",
-        "changes": "変更をリクエスト",
-        "approve": "承認",
-        "reject": "却下",
-        "takeover": "レビューを引き継ぎ",
-        "escalate": "人によるレビューをリクエスト"
-      },
       "delivery": {
         "pending": "エージェントを待っています。",
         "sent": "エージェントに送信しました。",
-        "failed": "保存しましたが、エージェントはまだ受け取っていません。"
+        "failed": "保存しましたが、エージェントはまだ受け取っていません。",
+        "resend": "もう一度送信"
       },
       "receipt": {
         "reassign": "レビューを再割り当てしました。",
@@ -22499,14 +22493,43 @@
         "reject": "バージョンを却下しました。",
         "comment": "コメントを保存しました。",
         "takeover": "このバージョンをレビューしています。",
-        "escalate": "このバージョンは人によるレビューが必要です。"
+        "escalate": "このバージョンは人によるレビューが必要です。",
+        "assign_agent": "確認のためエージェントに引き継ぎました。"
       },
+      "versionGone": "このバージョンは開けません。非公開か、もう保存されていません。",
       "title": "レビュー",
       "notFound": "この項目は利用できなくなりました。",
       "approveAsk": "この成果物を承認しますか？",
       "openNamed": "{name} を開く",
       "notSaved": "回答を確認できませんでした。もう一度お試しください。",
-      "approveWork": "承認"
+      "approveWork": "承認",
+      "autoAdvance": "回答後に次を開く",
+      "needsYou": "対応が必要",
+      "previous": "前へ",
+      "nextItem": "次へ",
+      "notePlaceholder": "質問、または変更してほしい点を入力",
+      "youAsked": "依頼した変更",
+      "snooze": {
+        "snooze": "後で対応",
+        "title": "再表示する時刻",
+        "until": "{time}まで保留",
+        "snoozed": "保留中",
+        "undo": "元に戻す",
+        "back": "今すぐ戻す",
+        "hour": "1時間後",
+        "tomorrow": "明日の朝",
+        "monday": "次の月曜日",
+        "choose": "日時を選択",
+        "time": "時刻",
+        "indefinitely": "自分で戻すまで"
+      },
+      "changesPlaceholder": "変更してほしい点を入力",
+      "waitingForYou": "あなたの判断を待っています。",
+      "agentLooking": "{agent} がこのバージョンを確認しています",
+      "agents": "エージェント",
+      "people": "メンバー",
+      "openQuestionFile": "ファイル {current}/{total} を開く",
+      "questionFile": "ファイル {current}"
     },
     "reviewPage": {
       "review": "レビュー",
@@ -22621,14 +22644,100 @@
           "code": "コード",
           "config": "設定",
           "other": "その他のファイル"
-        }
+        },
+        "agent": "エージェント",
+        "session": "セッション",
+        "allAgents": "すべてのエージェント",
+        "allSessions": "すべてのセッション",
+        "group": "グループ化",
+        "noGroup": "グループなし",
+        "person": "担当者",
+        "fileType": "ファイルの種類",
+        "quick": "簡単な修正",
+        "someone": "不明なユーザー",
+        "status": "ステータス"
       },
       "peek": {
         "show": "リストを表示",
         "hide": "リストを隠す",
         "title": "レビューリスト",
-        "search": "変更を検索"
-      }
+        "search": "変更を検索",
+        "closeSearch": "検索を閉じる"
+      },
+      "noAgent": "エージェントなし",
+      "noSession": "セッションなし",
+      "untitledSession": "無題のセッション",
+      "incomplete": {
+        "title": "このリストは不完全です",
+        "description": "一部の項目を読み込めませんでした。",
+        "retry": "再試行"
+      },
+      "menu": {
+        "title": "その他の操作",
+        "select": "項目を選択",
+        "mergeLowRisk": "低リスクの変更をマージ",
+        "nothingLowRisk": "マージできる低リスクの変更はありません",
+        "mergeAgent": "{agent} の低リスクの変更をマージ",
+        "fromAgent": "すべて {agent} によるものです。",
+        "allAgents": "すべてのエージェント"
+      },
+      "old": {
+        "title": "古い変更を却下",
+        "olderThan": "次より古い",
+        "days": "{count}日",
+        "description": "作業内容は残ります。「完了」から変更を開き直せます。",
+        "filtered": "フィルターに一致する変更だけを表示しています。",
+        "count": "{count, plural, other {#件の変更}}",
+        "none": "これほど古い変更はありません。",
+        "confirm": "{count, plural, other {#件の変更を却下}}",
+        "cancel": "キャンセル",
+        "failed": "古い変更を読み込めませんでした。もう一度お試しください。",
+        "auto": "{count} 日後に変更を自動で却下",
+        "autoHint": "先に担当者へ通知します。再オープンで元に戻せます。",
+        "autoFailed": "この設定を保存できませんでした。"
+      },
+      "partial": "これまでに読み込んだ{count}件が対象です。残りはもう一度実行してください。",
+      "run": {
+        "dismissing": "{total}件中{done}件を却下中",
+        "dismissed": "{done}件を却下しました",
+        "dismissedSome": "{done}件を却下 · {skipped}件は却下できず",
+        "stopped": "停止しました。{done}件を却下、{left}件は未処理です。",
+        "notDismissed": "却下できませんでした。もう一度お試しください。"
+      },
+      "toast": {
+        "updated": "更新しました",
+        "approved": "承認しました",
+        "denied": "拒否しました",
+        "sentBack": "エージェントに差し戻しました",
+        "answered": "回答しました"
+      },
+      "plain": {
+        "conflicts": "同じファイルが別途変更されています。先に解決しますか？",
+        "conflictsWhy": "エージェントが解決できます。解決後、ここに戻ります。",
+        "nothing": "ワークスペースに反映済みです。閉じますか？",
+        "nothingWhy": "閉じても何も変わりません。",
+        "merged": "ワークスペースにマージしました。"
+      },
+      "details": "詳細",
+      "about": "概要",
+      "conflictFiles": "両方で変更されたファイル",
+      "position": "{at} / {total}",
+      "back": "エージェントに戻る"
+    },
+    "filterMenu": {
+      "since": "期間",
+      "today": "今日",
+      "week": "過去1週間",
+      "month": "過去1か月",
+      "older": "それ以前",
+      "custom": "期間を指定…",
+      "none": "未選択",
+      "apply": "適用",
+      "noResults": "結果がありません",
+      "find": "{name}を検索",
+      "from": "開始日",
+      "to": "終了日",
+      "clear": "フィルターをクリア"
     }
   },
   "commandPalette": {
@@ -23945,7 +24054,6 @@
     "connectTitle": "Kortix を Chrome に追加",
     "connectDescription": "セッションがあなたのログイン状態のまま Chrome を使えるようにします。操作は画面で確認でき、いつでも止められます。",
     "promoLabel": "Chrome の Kortix",
-    "dismissPromo": "閉じる",
     "steps": {
       "install": {
         "title": "拡張機能を追加",
@@ -24087,14 +24195,6 @@
     "onlyYouDescription": "あなただけ。すべてのワークスペースの、あなたのプライベートセッションで使えます。",
     "everyoneDescription": "ワークスペースの全員が使えます。自動化も含みます。",
     "promoLine": "Kortix がローカルファイルを扱い、コンピューターを操作できるようにします。",
-    "promo": {
-      "title": "仕事用のコンピューターを接続",
-      "titleThis": "このコンピューターを接続",
-      "description": "エージェントがローカルファイルを扱い、プログラムを実行し、画面上のアプリを操作します。何を許可するかはあなたが決めます。",
-      "cta": "接続",
-      "ctaOneClick": "ワンクリックで接続"
-    },
-    "dismissPromo": "閉じる",
     "useCliInstead": "代わりに CLI を使う",
     "cliHint": "コマンドはコードを表示し、このデバイスを承認するページを開きます。その後はバックグラウンドで動作します。",
     "localComputerTitle": "あなたのコンピューター",
@@ -24666,6 +24766,8 @@
   },
   "genui": {
     "showData": "データを表示",
+    "showAll": "{count}件すべて表示",
+    "showLess": "折りたたむ",
     "openImage": "画像を開く",
     "viewAllImages": "{count}件をすべて表示",
     "pieFocus": "{label}は合計の{percent}%",
@@ -26891,7 +26993,8 @@
       "all": "すべて",
       "mine": "自分",
       "shared": "共有されたもの",
-      "pinned": "ピン留め"
+      "pinned": "ピン留め",
+      "review": "レビュー"
     },
     "search": "アーティファクトを検索",
     "loadError": "アーティファクトを読み込めませんでした。",
@@ -27866,7 +27969,27 @@
         "convert": "変換",
         "save": "Kortix に保存"
       }
-    }
+    },
+    "reviewState": {
+      "needsYou": "対応が必要",
+      "snoozed": "保留中",
+      "withReviewer": "レビュー担当者が確認中",
+      "waitingForChanges": "修正待ち",
+      "approved": "承認済み",
+      "rejected": "却下",
+      "done": "完了",
+      "dismissed": "見送り"
+    },
+    "reviewNeedYou": "{count, plural, other {#件が対応待ち}}",
+    "reviewOutputs": "{count, plural, other {成果物#件}}",
+    "reviewVersion": "バージョン{number}",
+    "reviewFolderName": "{agent}、{date}",
+    "reviewNoSession": "セッションなし",
+    "reviewEmpty": "エージェントがレビューに提出した成果物がここに表示されます。",
+    "reviewLoadFailed": "レビュー用の成果物を読み込めませんでした。",
+    "keepInArtifacts": "アーティファクトに残す",
+    "keptInArtifacts": "アーティファクトに残しました",
+    "keepFailed": "アーティファクトを残せませんでした"
   },
   "emailConnect": {
     "homeTitle": "受信箱の場所",
@@ -29599,7 +29722,6 @@
     "files": "{count, plural, other {# 件のファイル}}"
   },
   "markdownSessionLinks": {
-    "working": "作業中",
     "untitled": "新しいセッション"
   },
   "subscriptionUsage": {
@@ -29636,40 +29758,43 @@
     "notReported": "未報告"
   },
   "gatewayRouting": {
-    "exceptions": "例外",
     "modeLabel": "モデルが失敗したとき",
     "modeCustom": "自分の予備を使う",
     "modeInherit": "Kortix に任せる",
     "modeDisabled": "エラーを表示",
-    "stopNote": "エラーはすぐに表示されます。",
-    "addBackups": "予備を追加",
-    "add": "追加",
-    "noBackups": "予備なし · エラーが表示されます",
-    "sendImages": "画像は <model></model> に送る",
     "autoModel": "自動（{model}）",
     "sameModels": "同じモデル",
-    "chooseModel": "モデルを選択",
     "addException": "例外を追加",
-    "removeException": "例外を削除",
-    "noExceptions": "例外はありません。",
     "modelDefaults": "モデルの既定値",
     "searchModels": "モデルを検索",
     "noModels": "モデルが見つかりません",
-    "notConnected": "プロバイダー未接続",
-    "removeModel": "{model} を削除",
-    "unsaved": "未保存の変更",
-    "discard": "破棄",
-    "save": "保存",
-    "ifThisFails": "失敗したとき",
-    "tryInOrder": "順番に試す",
-    "onlyOnHeader": "対象",
-    "projectDefault": "ワークスペースの既定 · すべてのリクエスト",
-    "kortixPicks": "Kortix が選択",
-    "useMyOwn": "自分で選ぶ",
+    "notConnected": "未接続",
     "agentTitle": "モデルが失敗したとき",
-    "agentInherits": "ワークスペースのルーティングに従います。",
-    "agentOwn": "このエージェント専用の設定です。",
-    "agentReset": "ワークスペースの設定を使う"
+    "agentReset": "ワークスペースの設定を使う",
+    "workspace": "ワークスペース",
+    "agents": "エージェント",
+    "filterAll": "すべて",
+    "agentsEmpty": "すべてのエージェントがワークスペースに従います。",
+    "agentsFailed": "エージェントを読み込めませんでした。",
+    "sourceOwn": "専用の予備",
+    "sourceNone": "予備なし",
+    "sourceWorkspace": "ワークスペースに従う",
+    "sourceException": "{model} の例外",
+    "pickedByKortix": "Kortix が選択",
+    "errorShown": "エラーを表示",
+    "noBackups": "予備なし",
+    "addBackup": "予備を追加",
+    "tryEarlier": "先に試す",
+    "tryLater": "後で試す",
+    "remove": "削除",
+    "useOwn": "専用の予備を使う",
+    "openAgent": "エージェントを開く",
+    "special": "特別なリクエスト",
+    "imageRequests": "画像付きのリクエスト",
+    "undo": "元に戻す",
+    "saved": "ルーティングを保存しました",
+    "agentSaved": "{agent}：予備を保存しました",
+    "agentFollows": "{agent} はワークスペースに従います"
   },
   "sessionModelSwitch": {
     "agentSession": "エージェントセッション · {id}",
@@ -29969,14 +30094,6 @@
       "billingFree": "独自の無料クレジットが付与されました。",
       "dismiss": "閉じる"
     },
-    "accessRequests": {
-      "title": "{count, plural, other {# 人が参加をリクエストしています}}",
-      "approve": "承認",
-      "decline": "拒否",
-      "approvedToast": "承認しました。メンバーになりました。",
-      "declinedToast": "リクエストを拒否しました",
-      "decideFailed": "リクエストを更新できませんでした。"
-    },
     "deleting": {
       "title": "{name} は削除中です。",
       "body": "メンバーはアクセスできなくなりました。{date} に消去されます。引き続き使うには復元してください。",
@@ -30009,6 +30126,13 @@
     "connected": "接続済み",
     "connect": "接続",
     "cardFailed": "{app} を接続できませんでした。もう一度お試しください。",
+    "add": "追加",
+    "addApp": "{app} を追加",
+    "setUp": "設定",
+    "setUpApp": "{app} を設定",
+    "fix": "修正",
+    "fixApp": "{app} を修正",
+    "needsFix": "このコネクタに問題があります。",
     "blockedTitle": "{app} を開いてサインイン",
     "blockedDescription": "ブラウザがサインインウィンドウをブロックしました。下のボタンから開いてください。このページは自動で更新されます。",
     "doneTitle": "{app} に接続しました",
@@ -31146,8 +31270,8 @@
       "addTab": "タブを追加",
       "closeTab": "{name}を閉じる",
       "showMore": "さらに表示",
-      "noReview": "変更リクエストはまだありません。",
-      "reviewFailed": "変更リクエストを読み込めませんでした",
+      "noReview": "レビューするものはまだありません。",
+      "reviewFailed": "レビューを読み込めませんでした",
       "noArtifacts": "公開されたものはまだありません。",
       "artifactsFailed": "アーティファクトを読み込めませんでした",
       "noTerminal": "エージェントが作業を始めるとターミナルを開けます。",
@@ -31179,7 +31303,6 @@
       },
       "reviewFilter": {
         "agent": "エージェント",
-        "open": "オープンを先頭に",
         "created": "作成日",
         "updated": "最終更新",
         "files": "変更ファイル数",
@@ -31187,9 +31310,13 @@
         "desc": "降順"
       },
       "reviewStatus": {
-        "open": "オープン",
+        "needs_you": "あなたの対応が必要",
+        "waiting": "待機中",
+        "done": "完了",
+        "approved": "承認済み・マージ済み",
         "merged": "マージ済み",
-        "closed": "クローズ"
+        "rejected": "却下",
+        "dismissed": "見送り"
       },
       "noMatch": "一致するものがありません。",
       "clearSearch": "検索とフィルターをクリア",
@@ -31198,7 +31325,7 @@
       "unpin": "{name} の固定を解除",
       "searchApps": "アプリを検索",
       "searchGoals": "ゴールを検索",
-      "searchReview": "変更を検索",
+      "searchReview": "レビューを検索",
       "noApps": "アプリはまだありません。",
       "appsFailed": "アプリを読み込めませんでした",
       "appGone": "このアプリは利用できなくなりました。",
@@ -31220,7 +31347,16 @@
       "thisSession": "このセッション",
       "sessionWorking": "作業中",
       "driveRoot": "すべてのファイル",
-      "driveFileMissing": "このファイルはもう Drive にありません。"
+      "driveFileMissing": "このファイルはもう Drive にありません。",
+      "reviewKind": {
+        "output": "成果物",
+        "change": "変更",
+        "approval": "承認",
+        "question": "質問",
+        "access": "アクセス",
+        "goal": "ゴール",
+        "task": "タスク"
+      }
     },
     "tabs": {
       "work": "タスク",
@@ -31804,7 +31940,9 @@
       "workflow": "GitHub Actions のファイルは GitHub でのみ変更できます。",
       "configPath": "設定のこのパスには既にファイルがあります。",
       "link": "リンクとサブモジュールはコピーされません。",
-      "name": "名前またはフォルダーが両側で使えません。"
+      "name": "名前またはフォルダーが両側で使えません。",
+      "blocked": "同じ名前のファイルまたはフォルダーがあります。",
+      "notTaken": "ファイルではこのファイルを保存できません。"
     },
     "more": "{count, plural, other {他 # 件のファイル}}",
     "oneTree": {
@@ -31904,6 +32042,127 @@
     "setupFailedTitle": "ワークスペースの準備がまだ完了していません",
     "setupFailedDescription": "トライアルは有効で、失われたものはありません。もう一度試して設定を完了してください。",
     "invitesFailed": "一部の招待を送信できませんでした: {emails}。設定からもう一度招待してください。"
+  },
+  "signupChat": {
+    "label": "Kortix とのセットアップ",
+    "change": "変更",
+    "send": "送信",
+    "skip": "スキップ",
+    "placeholder": {
+      "work": "仕事を自分の言葉で書いてください",
+      "job": "または、仕事を自分の言葉で入力してください"
+    },
+    "work": {
+      "ask": "仕事を 1 つ教えてください。すぐに始めます。どんな種類の仕事ですか？"
+    },
+    "company": {
+      "fromEmail": "わかりました。メールアドレスから {domain} にお勤めのようなので、まずそこを読みます。",
+      "fromEmailWithJob": "それなら始められます。メールアドレスから {domain} にお勤めのようなので、まずそこを読みます。",
+      "notMine": "自分の会社ではありません",
+      "ask": "わかりました。合った仕事から始めるために、先に 1 つ質問です。",
+      "askWithJob": "それなら始められます。先に 1 つ質問です。",
+      "askName": "ありがとうございます。どちらにお勤めですか？",
+      "who": "Kortix は会社用ですか、それとも個人用ですか？",
+      "mine": "会社用",
+      "mineHint": "まず会社のサイトを読みます",
+      "personal": "個人用",
+      "personalHint": "個人のプロジェクトや自分の仕事",
+      "which": "どの会社ですか？サイトか会社名を入力してください。",
+      "later": "あとで伝えます",
+      "understood": "{company} について理解した内容です。",
+      "sells": "販売しているもの",
+      "buyers": "購入する人",
+      "stands_out": "特徴"
+    },
+    "activity": {
+      "workspace": "ワークスペースを準備しています",
+      "reading": "{site} を読んでいます",
+      "read": "{site} を読みました",
+      "unread": "{site} について読める情報が見つかりませんでした",
+      "jobs": "合う仕事を探しています"
+    },
+    "job": {
+      "ask": "どの仕事から始めますか？",
+      "askPersonal": "では、これは個人用ですね。どの仕事から始めますか？",
+      "fallback": {
+        "company": {
+          "first": "主要な競合 3 社を調べる",
+          "second": "市場の概要を 1 ページにまとめる",
+          "third": "協業できそうな会社を 10 社見つける"
+        },
+        "personal": {
+          "first": "買いたいものの選択肢を 3 つ比べる",
+          "second": "4 日間の旅行を計画する",
+          "third": "新しいスキルの学習計画を作る"
+        }
+      }
+    },
+    "draft": {
+      "label": "下書き",
+      "started": "始めました。最初のパートは数秒でできます。",
+      "failed": "ここでは最初のパートを書けませんでした。ワークスペースで書きます。",
+      "untitled": "あなたの下書き",
+      "researching": "ウェブを検索中",
+      "writing": "{total} 中 1 つ目のパートを執筆中",
+      "written": "{total} パート中 1 パート目が完成",
+      "left": "これから書くパート",
+      "finish": "この文書を仕上げる",
+      "finishNote": "カードを登録すると {days} 日間の無料トライアルが始まります。今日のお支払いは $0 です。",
+      "close": "下書きを閉じる",
+      "preparedFor": "{name} 向け"
+    },
+    "tools": {
+      "ask": "書いている間に教えてください。チームで使っているツールは？サインインはあとで、仕事に必要なときだけです。",
+      "askPersonal": "書いている間に教えてください。使っているツールは？サインインはあとで、仕事に必要なときだけです。",
+      "continue": "{count, plural, other {# 個のツールで続ける}}"
+    },
+    "heard": {
+      "ask": "わかりました。1 つ教えてください。Kortix をどこで知りましたか？"
+    },
+    "pay": {
+      "almost": "最初のパートを仕上げています",
+      "ready": "最初のパート「{first}」ができました。残りは {count, plural, other {# パート}}で、最後は「{last}」です。",
+      "finish": "仕上げるには、動作するワークスペースが必要です。無料トライアルを始めると、目の前で残りを書きます。",
+      "noDraft": "仕事「{job}」を受け取りました。",
+      "finishNoDraft": "実行するには、動作するワークスペースが必要です。無料トライアルを始めると、目の前で取りかかります。",
+      "questions": "トライアルについての質問",
+      "faq": {
+        "card": {
+          "question": "なぜカードが必要ですか？",
+          "answer": "{days} 日目以降もエージェントが止まらずに働けるようにするためです。カードは Kortix ではなく Stripe が保管します。今日の請求はありません。"
+        },
+        "after": {
+          "question": "{date}に何が起きますか？",
+          "answer": "{price} のプランが始まり、毎月更新されます。チームメンバーは無料です。{date}より前にキャンセルすれば、支払いはありません。"
+        },
+        "credits": {
+          "question": "クレジットとは？",
+          "answer": "クレジットは、私が使うモデルと作業するコンピューターの料金に使われます。100 クレジットは $1 です。トライアルには {credits} クレジットが付きます。"
+        },
+        "later": {
+          "question": "今はしない",
+          "answer": "わかりました。仕事もワークスペースもここに残ります。仕上げてほしいときにトライアルを始めてください。"
+        }
+      }
+    },
+    "trial": {
+      "today": "今日",
+      "todayTerms": "$0。{credits} クレジットとマネージドモデルを利用できます。",
+      "laterTerms": "キャンセルするまで月額 {price}。",
+      "orCard": "またはカードで支払う",
+      "loading": "カードフォームを読み込んでいます",
+      "declined": "カードが承認されませんでした。確認してもう一度お試しください。",
+      "starting": "トライアルを開始しています",
+      "note": "今日の請求はありません。{date}より前にキャンセルすれば無料です。"
+    },
+    "kickoff": {
+      "job": "この仕事をしてください: {job}",
+      "company": "{company} のための仕事です。",
+      "finish": "添付の下書きに最初のパートがあります。それを残して、ほかのパートを書いてください: {parts}。",
+      "tools": "文書ができたら、次のツールの接続を手伝ってください: {tools}。",
+      "askTools": "文書が完成したら、どのツールを接続するか聞いてください。",
+      "invite": "そのあと、チームの招待を手伝ってください。"
+    }
   },
   "signupQuestions": {
     "heardFrom": {
@@ -32313,6 +32572,16 @@
       "reason": "理由（任意）",
       "sent": "リクエスト済み — 付与できる人が決定します",
       "failed": "リクエストを送信できませんでした。"
+    },
+    "inReview": "{count, plural, other {# 件のリクエストが判断待ちです}}",
+    "openReview": "レビューを開く",
+    "join": {
+      "title": "{count, plural, other {# 人が参加をリクエストしています}}",
+      "decline": "拒否",
+      "approvedToast": "承認しました。メンバーになりました。",
+      "declinedToast": "リクエストを拒否しました",
+      "loadFailed": "参加リクエストを読み込めませんでした",
+      "retry": "再試行"
     }
   },
   "sessionSimple": {
@@ -32344,5 +32613,50 @@
     "soc2TypeII": "SOC 2 Type II 検証済み",
     "gdpr": "GDPRに沿った運用",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Kortix の使い方",
+    "close": "しまう",
+    "desktop": {
+      "title": "デスクトップアプリを入手",
+      "description": "どのアプリからでも {shortcut} を押すと、Kortix にタスクを依頼できます。",
+      "cta": "ダウンロード"
+    },
+    "phone": {
+      "title": "モバイルアプリを入手",
+      "description": "セッションの完了や確認の依頼がわかり、スマートフォンから返信できます。",
+      "cta": "モバイルアプリを入手"
+    },
+    "mcp": {
+      "title": "Claude と ChatGPT を接続",
+      "description": "どちらのアプリからでも Kortix エージェントを開始し、結果を読めます。",
+      "cta": "アプリを接続"
+    },
+    "chrome": {
+      "title": "Chrome 拡張機能をインストール",
+      "description": "Kortix があなたのブラウザで、ログイン済みのサイトを使って作業します。",
+      "cta": "拡張機能をインストール"
+    },
+    "computer": {
+      "title": "このコンピューターを接続",
+      "description": "Kortix エージェントがファイルやアプリを使います。何を許可するかはあなたが決めます。",
+      "cta": "コンピューターを接続",
+      "ctaOneClick": "ワンクリックで接続"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Kortix デスクトップアプリを入手",
+        "description": "どのアプリからでも {shortcut} を押すと、画面を添付して Kortix に質問できます。"
+      },
+      "phone": {
+        "title": "Kortix モバイルアプリを入手",
+        "description": "スマートフォンでコードを読み取ってください。セッションが完了するとアプリが通知します。"
+      },
+      "backup": {
+        "title": "バックアップモデルを選ぶ",
+        "description": "この回答はバックアップモデルによるものです。Kortix が使うモデルを選べます。",
+        "cta": "バックアップモデルを選ぶ"
+      }
+    }
   }
 }

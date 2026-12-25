@@ -16,6 +16,7 @@
 // A drive whose storage refuses (429, 503, anything) waits with backoff,
 // alone: the other drives of the pass go on.
 
+import { failureText } from '../../shared/error-cause';
 import { logger } from '../../lib/logger';
 import { configuredTimeoutMs } from '../../shared/with-timeout';
 import { createDriveBackoff } from '../backoff';
@@ -227,7 +228,7 @@ export async function runDriveIndexPass(): Promise<{ drives: number; failed: num
           // (learnings 2026-09-28: never one warning per retry attempt).
           if (firstFailure)
             logger.warn(`[drive-index] drive ${drive.driveId} failed; next try in ${Math.round(waitMs / 1000)} s:`, {
-              error: err instanceof Error ? err.message : String(err),
+              error: failureText(err),
             });
         }
       }

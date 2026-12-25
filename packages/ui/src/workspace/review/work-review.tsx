@@ -5,33 +5,48 @@ import {
   type ApiReviewWork,
   type ApiReviewWorkEvent,
   type ReviewWorkAction,
-  actReviewItem,
 } from '@kortix/sdk';
-import { qk } from '@kortix/sdk/react';
-import { ArrowsOutIcon, ArrowCounterClockwiseIcon, CaretDownIcon, ChatCircleIcon, CheckIcon, DotsThreeIcon, SlackLogoIcon } from '@phosphor-icons/react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { agentDisplayName } from '@kortix/shared';
+import { ArrowsOutSimpleIcon, ArrowCounterClockwiseIcon, CaretDownIcon, ChatCircleIcon, ChatTextIcon, CheckCircleIcon, CheckIcon, DotsThreeIcon, LinkSimpleIcon, ProhibitIcon, SlackLogoIcon } from '@phosphor-icons/react';
 import { useCallback, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getFileCategory } from '../../files/viewer/preview-policy';
 import { useLocale, useTranslations } from '../../i18n';
+import { reviewItemLink } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
+import { InlineMeta } from '../../primitives/inline-meta';
 import { Input } from '../../primitives/input';
+import { STATUS_TEXT } from '../../primitives/status';
+import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { Textarea } from '../../primitives/textarea';
+import { errorToast, successToast } from '../../primitives/toast';
+import { useUiPathname } from '../../providers/ui-provider';
 import { ChangeOutputPreview } from './change-output-preview';
-import { invalidateReviewInbox } from '../../files/project/hooks/use-review-items';
+import { useWorkVerdict } from '../../files/project/hooks/use-work-verdict';
 import type { ReviewItem } from './types';
 import { AgentMark } from '../../internal/components/agent-mark';
-import { ReassignReview } from './reassign-review';
+import { agentLooking, ReassignReview } from './reassign-review';
 import { ReviewActionPill } from './review-action-pill';
 import { timeAgo } from '../../internal/lib/relative-time';
-import { ReviewFile, WorkActivity } from './work-activity';
-import { WorkPreview } from './work-preview';
+import { SnoozeSubmenu, useSnooze, useSnoozeLabel } from './snooze-menu';
+import { OpenSession } from './open-session';
+import { ReviewFile } from './review-file';
+import { WorkActivity } from './work-activity';
+import { WorkPreview, WorkPreviewFullScreen } from './work-preview';
+
+/** The events that answer a version. */
+const VERDICTS: readonly string[] = ['approve', 'reject', 'changes'];
+
+/** More outputs than this go in a menu: their tabs would not fit a row. */
+const MAX_TABS = 5;
 
 type Mode = 'ask' | 'changes' | 'comment' | 'reject';
 type Output = Extract<ReviewItem, { kind: 'output' }>;
@@ -47,6 +62,15 @@ interface WorkReviewProps {
   work: ApiReviewWork;
   onPrev?: () => void;
   onNext?: () => void;
+  /** False where the bar above already says the title. */
+  titled?: boolean;
+  /** The session the work came from, by name. */
+  sessionTitle?: string;
+  onOpenSession?: () => void;
+  /** Where the activity shows instead of under the work: a side panel, or `null` while that is closed. */
+  activityTarget?: HTMLElement | null;
+  /** This version was approved, sent back or rejected. */
+  onAnswered?: () => void;
 }
 
 function timestamp(ms: number) {
@@ -149,9 +173,14 @@ function submittedAnchor(anchor: ApiReviewAnchor) {
 }
 
 /** Keep this version selected even if a new one arrives while the reviewer is typing. */
-export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReviewProps) {
+export function WorkReview({ projectId, item, work, onPrev, onNext, titled = true, sessionTitle, onOpenSession, activityTarget, onAnswered }: WorkReviewProps) {
   const t = useTranslations('hardcodedUi.reviewWork');
   const locale = useLocale();
+  const snoozeLabel = useSnoozeLabel();
+  const snoozing = useSnooze(projectId, item.id);
+  const tOutcome = useTranslations('hardcodedUi.reviewOutcome');
+  const tPage = useTranslations('hardcodedUi.reviewPage');
+  const pathname = useUiPathname();
   const [revision, setRevision] = useState(work.revision);
   const [path, setPath] = useState(work.files[0]?.path);
   const [compare, setCompare] = useState(false);
@@ -162,9 +191,6 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
   const [receipt, setReceipt] = useState<ApiReviewWorkEvent>();
   const preview = useRef<HTMLDivElement>(null);
   const activePreview = useRef<HTMLDivElement>(null);
-  const qc = useQueryClient();
-  const retry = useRef<{ payload: string; key: string } | null>(null);
-  const busy = useRef(false);
   const latest = revision === work.revision;
   const submissions = work.events.filter((event) => event.kind === 'submitted');
   const past = submissions.find((event) => event.revision === revision);
@@ -191,35 +217,22 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
     [currentKey],
   );
 
-  const act = useMutation({
-    mutationFn: (action: ReviewWorkAction) => actReviewItem(projectId, item.id, action),
-    onSuccess: (row) => {
-      retry.current = null;
-      setDraft(null);
-      setMark(undefined);
-      setReceipt(row.metadata.work?.events.at(-1));
-      qc.setQueryData([...qk.project.reviewItemsScope(projectId), 'item', item.id], row);
-    },
-    onSettled: () => invalidateReviewInbox(qc, projectId),
+  const act = useWorkVerdict(projectId, item.id, (row) => {
+    setDraft(null);
+    setMark(undefined);
+    const event = row.metadata.work?.events.at(-1);
+    setReceipt(event);
+    if (event && VERDICTS.includes(event.kind)) onAnswered?.();
   });
+  const again = useWorkVerdict(projectId, item.id);
   const submit = async (verdict: ReviewWorkAction['verdict']) => {
-    if (!latest || busy.current || (draft && draft.revision !== revision)) return;
-    const body = {
+    if (!latest || (draft && draft.revision !== revision)) return;
+    await act.send({
       revision,
       verdict,
       feedback: draft?.feedback.trim(),
       anchor: draft ? submittedAnchor(draft.anchor) : undefined,
-    };
-    const payload = JSON.stringify(body);
-    if (payload !== retry.current?.payload) retry.current = { payload, key: crypto.randomUUID() };
-    busy.current = true;
-    try {
-      await act.mutateAsync({ ...body, key: retry.current.key });
-    } catch {
-      // Keep the note and the same request key when retrying an unknown outcome.
-    } finally {
-      busy.current = false;
-    }
+    });
   };
   const start = (mode: Mode) => {
     const media = activePreview.current?.querySelector('audio,video') as HTMLMediaElement | null;
@@ -251,101 +264,66 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
   const kind = file && getFileCategory(file.path);
   const pending =
     (item.status === 'needs_you' || item.status === 'waiting') &&
-    (receipt?.revision !== revision || !['approve', 'reject', 'changes'].includes(receipt.kind));
+    (receipt?.revision !== revision || !VERDICTS.includes(receipt.kind));
   const canAct = latest && pending && work.can_act;
   const feedbackAllowed = activeDraft && canAct;
   const canTakeOver = latest && pending && work.can_takeover && receipt?.kind !== 'takeover';
   const actionEvent = work.events.find((e) => e.id === receipt?.id) ?? receipt;
+  // The answer this version has: the one just sent, else the last one stored.
+  const answer =
+    actionEvent && VERDICTS.includes(actionEvent.kind)
+      ? actionEvent
+      : work.events.findLast((e) => e.revision === revision && VERDICTS.includes(e.kind));
+  const outcome = !draft && !canAct && !canTakeOver && answer?.revision === revision ? answer : undefined;
+  const looking = agentLooking(work, item.status);
+  // What the work waits for now, at the top of the activity.
+  const now = item.snooze
+    ? snoozeLabel(item.snooze.until)
+    : item.status === 'needs_you'
+      ? (looking ? t('agentLooking', { agent: looking.name }) : t('waitingForYou'))
+      : item.status !== 'waiting'
+      ? undefined
+      : work.events.some((event) => event.revision === work.revision && event.kind === 'changes')
+        ? t('waitingForChanges')
+        : t('waitingForReviewer');
   if (!file) return <p role="alert">{t('unavailable')}</p>;
+  const activity = <WorkActivity work={work} agent={item.agent} now={now} viewing={revision} titled={activityTarget === undefined} describe={describePlace} onOpen={(event) => show(event.revision, event.anchor)} onResend={again.isPending ? undefined : () => void again.send({ revision: work.revision, verdict: 'resend' })} />;
   return (
     <div className="@container flex min-w-0 flex-1 flex-col" data-testid="work-review">
-      <div className="mx-auto w-full max-w-4xl space-y-6 px-4 pt-8 pb-6 sm:px-6">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-2">
-            <h1 className="text-xl font-medium tracking-tight text-balance wrap-anywhere">{item.title}</h1>
-            <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">
+      <div className="mx-auto w-full max-w-5xl space-y-5 px-4 pt-6 pb-6 sm:px-6">
+        <div className="space-y-2">
+          {titled ? <h1 className="text-xl font-medium tracking-tight text-balance wrap-anywhere">{item.title}</h1> : null}
+          {/* One line from tablet up: long names shorten, so no separator is left at the end of a line. */}
+          <InlineMeta className="min-h-[29px] text-sm sm:flex-nowrap sm:*:last:shrink-0">
+            <span className="text-foreground flex min-w-0 items-center gap-1.5 font-medium">
               <AgentMark slug={item.agent} hint />
-              <span className="text-foreground font-medium wrap-anywhere">{item.agent}</span>
+              <span className="max-sm:wrap-anywhere sm:truncate" title={agentDisplayName(item.agent)}>{agentDisplayName(item.agent)}</span>
               {item.source === 'slack' && <SlackLogoIcon aria-label="Slack" />}
-              <span>{timeAgo(item.createdAt, locale)}</span>
-              <ReassignReview
-                projectId={projectId}
-                itemId={item.id}
-                work={work}
-                editable={!!canAct}
-                disabled={act.isPending || !!draft}
-              />
-            </div>
-          </div>
-          <WorkActivity work={work} agent={item.agent} describe={describePlace} onOpen={(event) => show(event.revision, event.anchor)} />
-        </div>
-        <div className="space-y-3" ref={preview} tabIndex={-1}>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium tabular-nums">
-              {t('version', { number: revision })}
             </span>
-            {earlier && (
-              <Button variant="ghost" size="sm" aria-pressed={compare} onClick={() => setCompare(!compare)}>
-                {compare ? t('hideComparison') : t('compare')}
-              </Button>
-            )}
-            <div className="ms-auto flex max-w-full min-w-0 items-center gap-1 @2xl:max-w-1/2">
-              {files.length > 1 ? (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" className="min-w-0" aria-label={file.path} title={file.path}>
-                      <ReviewFile path={file.path} />
-                      <CaretDownIcon />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="max-w-[min(24rem,85vw)]">
-                    {files.map((candidate) => (
-                      <DropdownMenuItem
-                        key={candidate.path}
-                        aria-label={candidate.path}
-                        onSelect={() => show(revision, { path: candidate.path })}
-                      >
-                        <ReviewFile path={candidate.path} />
-                        {read.has(fileKey(candidate.path)) && <CheckIcon className="ms-auto shrink-0" />}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              ) : (
-                <span className="text-muted-foreground inline-flex min-w-0 text-sm" title={file.path}>
-                  <ReviewFile path={file.path} />
-                </span>
-              )}
-              {kind !== 'video' && kind !== 'audio' && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t('expand')}
-                  onClick={() => setExpanded(true)}
-                >
-                  <ArrowsOutIcon />
-                </Button>
-              )}
-            </div>
-          </div>
-          {!draft && canAct && !inspected && files.length > 1 && (
-            <p className="text-muted-foreground text-xs" role="status">{t('allFiles')}</p>
-          )}
-          {requested?.feedback && (
-            <div className="border-border space-y-1 border-s-2 ps-3 text-sm" data-testid="prior-feedback">
-              <Button
-                variant="link"
-                className="h-auto max-w-full text-start whitespace-normal wrap-anywhere"
-                onClick={() => show(requested.revision, requested.anchor)}
-              >
-                {t('version', { number: requested.revision })}
-                {requestedPlace && ' · ' + requestedPlace}
-              </Button>
-              <blockquote className="whitespace-pre-wrap wrap-anywhere">{requested.feedback}</blockquote>
-            </div>
-          )}
-          {latest && item.detail.note && (
-            <p className="text-sm whitespace-pre-wrap wrap-anywhere">{item.detail.note}</p>
+            <span className="whitespace-nowrap">{timeAgo(item.createdAt, locale)}</span>
+            {onOpenSession ? <OpenSession label={tPage('openSession')} name={sessionTitle} onClick={onOpenSession} /> : null}
+            <ReassignReview
+              projectId={projectId}
+              itemId={item.id}
+              work={work}
+              status={item.status}
+              editable={!!canAct}
+              disabled={act.isPending || !!draft}
+            />
+          </InlineMeta>
+        </div>
+        <div className="space-y-3 outline-none" ref={preview} tabIndex={-1}>
+          {files.length > 1 && files.length <= MAX_TABS && (
+            <Tabs value={file.path} onValueChange={(value) => show(revision, { path: value })}>
+              <TabsList size="sm" className="max-w-full overflow-x-auto">
+                {files.map((candidate) => (
+                  <TabsTrigger key={candidate.path} value={candidate.path} title={candidate.path} className="max-w-64">
+                    <ReviewFile file={candidate} />
+                    {read.has(fileKey(candidate.path)) && <CheckIcon className="shrink-0" />}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
           )}
           <div className={cn('grid min-w-0 gap-4', compare && '@2xl:grid-cols-2')}>
             {compare && (
@@ -376,15 +354,79 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
               />
             </div>
           </div>
-          {next && <p className="text-sm text-pretty wrap-anywhere">{next}</p>}
-          {latest && item.status === 'waiting' && (
-            <p className="text-muted-foreground text-sm">
-              {work.events.some((event) => event.revision === revision && event.kind === 'changes')
-                ? t('waitingForChanges')
-                : t('waitingForReviewer')}
-            </p>
+          <div className="flex min-h-[29px] flex-wrap items-center gap-2">
+            <span className="text-muted-foreground text-sm tabular-nums">
+              {t('version', { number: revision })}
+            </span>
+            {earlier && (
+              <Button variant="ghost" size="sm" aria-pressed={compare} onClick={() => setCompare(!compare)}>
+                {compare ? t('hideComparison') : t('compare')}
+              </Button>
+            )}
+            <div className="ms-auto flex max-w-full min-w-0 items-center gap-1 @2xl:max-w-1/2">
+              {files.length > MAX_TABS ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" className="text-muted-foreground min-w-0" aria-label={file.path} title={file.path}>
+                      <ReviewFile file={file} />
+                      <CaretDownIcon />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="max-w-[min(24rem,85vw)]">
+                    {files.map((candidate) => (
+                      <DropdownMenuItem
+                        key={candidate.path}
+                        aria-label={candidate.path}
+                        onSelect={() => show(revision, { path: candidate.path })}
+                      >
+                        <ReviewFile file={candidate} />
+                        {read.has(fileKey(candidate.path)) && <CheckIcon className="ms-auto shrink-0" />}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : files.length > 1 ? null : (
+                <span className="text-muted-foreground inline-flex min-w-0 text-sm" title={file.path}>
+                  <ReviewFile file={file} />
+                </span>
+              )}
+              {kind !== 'video' && kind !== 'audio' && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t('expand')}
+                  onClick={() => setExpanded(true)}
+                >
+                  <ArrowsOutSimpleIcon />
+                </Button>
+              )}
+            </div>
+          </div>
+          {!draft && canAct && !inspected && files.length > 1 && (
+            <p className="text-muted-foreground text-xs" role="status">{t('allFiles')}</p>
           )}
-          {expanded && (
+          {/* Beside the work, the activity already says it. */}
+          {requested?.feedback && !activityTarget && (
+            <div className="border-border space-y-1 border-s-2 ps-3 text-sm" data-testid="prior-feedback">
+              <Button
+                variant="link"
+                className="h-auto max-w-full text-start whitespace-normal wrap-anywhere"
+                onClick={() => show(requested.revision, requested.anchor)}
+              >
+                {t('version', { number: requested.revision })}
+                {requestedPlace && ' · ' + requestedPlace}
+              </Button>
+              <blockquote className="whitespace-pre-wrap wrap-anywhere">{requested.feedback}</blockquote>
+            </div>
+          )}
+          {latest && item.detail.note && (
+            <p className="text-sm whitespace-pre-wrap wrap-anywhere">{item.detail.note}</p>
+          )}
+          {next && <p className="text-sm text-pretty wrap-anywhere">{next}</p>}
+          {expanded && file.artifact_id && (
+            <WorkPreviewFullScreen projectId={projectId} file={file} onClose={() => setExpanded(false)} />
+          )}
+          {expanded && !file.artifact_id && (
             <ChangeOutputPreview
               projectId={projectId}
               headRef={file.ref}
@@ -396,7 +438,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
           )}
         </div>
         <div className="space-y-3" aria-busy={act.isPending}>
-          {!latest && (
+          {!latest && draft && (
             <Button variant="outline" onClick={() => show(work.revision)}>
               {t('latest', { number: work.revision })}
             </Button>
@@ -411,16 +453,30 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
               {t('failed')}
             </p>
           )}
-          <p role="status" className="text-muted-foreground text-sm empty:hidden">
+          <p role="status" className={cn('text-muted-foreground text-sm empty:hidden', outcome && 'sr-only')}>
             {act.isPending
               ? t('saving')
               : actionEvent && actionEvent.revision === revision && t(`receipt.${actionEvent.kind}`)}
           </p>
         </div>
+        {activityTarget === undefined ? activity : activityTarget ? createPortal(activity, activityTarget) : null}
       </div>
       <ReviewActionPill
         onPrev={onPrev}
         onNext={onNext}
+        outcome={latest && outcome && (
+          <>
+            {outcome.kind === 'approve' ? (
+              <CheckCircleIcon weight="fill" className={cn('size-4 shrink-0', STATUS_TEXT.success)} />
+            ) : outcome.kind === 'reject' ? (
+              <ProhibitIcon className={cn('size-4 shrink-0', STATUS_TEXT.warning)} />
+            ) : (
+              <ArrowCounterClockwiseIcon className={cn('size-4 shrink-0', STATUS_TEXT.warning)} />
+            )}
+            {t(`receipt.${outcome.kind}`)}
+            {outcome.delivery === 'failed' && <span className="text-muted-foreground">{t('delivery.failed')}</span>}
+          </>
+        )}
         primary={!draft && canAct ? {
           label: t('approve', { number: revision }),
           disabled: act.isPending || !inspected,
@@ -430,6 +486,10 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
           label: t('takeover'),
           disabled: act.isPending,
           onClick: () => void submit('takeover'),
+        } : !draft && !latest ? {
+          // A newer version takes the place of Approve. It never swaps itself in: a click meant for the version on screen must not decide another.
+          label: t('latest', { number: work.revision }),
+          onClick: () => show(work.revision),
         } : null}
         extra={!draft && canAct ? (
           <>
@@ -454,9 +514,26 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => start('comment')}>
+                  <ChatTextIcon />
                   {t('mode.comment')}
                 </DropdownMenuItem>
+                <SnoozeSubmenu snooze={item.snooze} change={snoozing} />
+                {titled ? null : (
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      void navigator.clipboard.writeText(reviewItemLink(pathname, item.id)).then(
+                        () => successToast(tOutcome('linkCopied')),
+                        () => errorToast(tOutcome('copyFailed')),
+                      )
+                    }
+                  >
+                    <LinkSimpleIcon />
+                    {tOutcome('copyLink')}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => start('reject')}>
+                  <ProhibitIcon />
                   {t('mode.reject')}
                 </DropdownMenuItem>
               </DropdownMenuContent>

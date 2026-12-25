@@ -2,12 +2,14 @@
 
 `pnpm test` is the only repository-level test command.
 
-The API package's direct `scripts/test.sh` command selects one to four Bun
-workers from available memory. It reserves 2 GiB for the agent and OS and
-budgets 4 GiB per worker. It restarts workers every 80 test files because a
-single long-lived Bun worker retained 8.9 GiB during a full suite. A batch
-ends when its slowest file ends, so the files in `apps/api/scripts/slow-tests.txt`
-(1 s or more) run first. Add a file there when it passes 1 s. Set
+The API package's direct `scripts/test.sh` command selects up to eight Bun
+workers from available memory and CPU cores. It reserves 2 GiB for the agent
+and OS, budgets 1280 MiB per worker and never starts more workers than cores.
+It restarts workers every 40 files per worker (`workers * 40` files per batch)
+because a single long-lived Bun worker retained 8.9 GiB during a full suite.
+Batches deal the ordered file list (the files in `apps/api/scripts/slow-tests.txt`,
+1 s or more, slowest first, then the rest in name order) round-robin, so slow
+files start without piling into one batch. Add a file there when it passes 1 s. Set
 `KORTIX_API_TEST_WORKERS` only on a dedicated
 runner with measured headroom. A detached suite continues after an agent turn
 ends; check and stop that process before retrying a memory-guarded turn.

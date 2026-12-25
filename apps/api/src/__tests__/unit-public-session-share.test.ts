@@ -63,7 +63,6 @@ mock.module('../sandbox-proxy/backend', () => ({
     status: 'active',
     serviceKey: 'service-key',
   }),
-  markSandboxErrored: async () => {},
   markSandboxUsed: async () => {},
   resolveSandboxIngress: async () => {
     ingressResolves += 1;

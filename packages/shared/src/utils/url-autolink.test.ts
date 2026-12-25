@@ -198,7 +198,8 @@ describe('autoLinkUrls', () => {
       legacyUrlRe.lastIndex = 0;
       while ((m = legacyUrlRe.exec(text)) !== null) {
         const idx = m.index;
-        const url = m[0];
+        // The one rule the regexes never had: the mark that ends a sentence is not part of the address.
+        const url = m[0].replace(/[.:?]+$/, '');
         const isBare = !/^(?:https?:\/\/|www\.)/i.test(url);
         if (isBare && idx > 0 && (text[idx - 1] === '/' || text[idx - 1] === '@')) continue;
         if (isBare && /-\./.test(url.split('/', 1)[0])) continue;
@@ -263,6 +264,14 @@ describe('autoLinkUrls', () => {
         'Streaming [open](https://half.example.com/pa',
       ].join('\n'),
     );
+  });
+
+  test('the mark that ends a sentence stays outside the link', () => {
+    const url = 'https://example.com/a/pull/12';
+    expect(autoLinkUrls(`See ${url}.`)).toBe(`See [${url}](${url}).`);
+    expect(autoLinkUrls(`Did you see ${url}?`)).toBe(`Did you see [${url}](${url})?`);
+    expect(autoLinkUrls(`From ${url}: done`)).toBe(`From [${url}](${url}): done`);
+    expect(autoLinkUrls(`${url}?a=1.5 next`)).toBe(`[${url}?a=1.5](${url}?a=1.5) next`);
   });
 
   test('16KB plain English prose with sentence periods hits the fast path in sub-millisecond time', () => {

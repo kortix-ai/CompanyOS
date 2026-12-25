@@ -54,6 +54,11 @@ let operator = '';
 let sessionKey = '';
 let fileReader = '';
 
+/** Forget the requests. Version ids stay ones Kortix serves: off sends the head to git first. */
+const resetPlatinum = () => {
+  platinum.reset();
+  platinum.servableIds = true;
+};
 const box = () => platinum.sandboxes.get(EXT)!;
 const setFlag = (enabled: boolean) =>
   app.request(`/v1/admin/api/projects/${projectId}/features`, {
@@ -115,6 +120,7 @@ beforeAll(async () => {
   await db.execute(sql`alter table kortix.account_tokens add column if not exists service_account_id uuid`);
   await db.insert(platformUserRoles).values({ accountId: OPERATOR, role: 'admin' });
   installFakePlatinum();
+  platinum.servableIds = true;
   // No agent declared: the session's grant is null, so its repository access follows its launcher's file rights.
   const ws = await workspace('project-folder-follow', { 'kortix.yaml': 'kortix_version: 3\n', 'docs/guide.md': '# Guide\n' }, {
     metadata: { experimental: { config_volume: false }, project_folder: MADE },
@@ -170,13 +176,13 @@ afterAll(async () => {
 describe("a running box's /drives/project follows the flag and its repository access", () => {
   test('config_volume on: the box attaches /Project read-only and the default branch is republished; off: the box detaches it and the branch is republished again', async () => {
     expect(box().has(MOUNT)).toBe(false);
-    platinum.reset();
+    resetPlatinum();
     expect(await flip(true)).toEqual(['main']);
     const drive = (await findProjectDrive(projectId))!;
     expect(box().get(MOUNT)).toEqual({ volume: drive.platinumVolumeName, read_only: true, subdir: '/Project' });
     expect(platinum.requests).toContain(`POST ${MOUNT_REQUEST}`);
 
-    platinum.reset();
+    resetPlatinum();
     expect(await flip(false)).toEqual(['main']);
     expect(box().has(MOUNT)).toBe(false);
     expect(platinum.requests).toContain(`DELETE ${MOUNT_REQUEST}`);
@@ -189,7 +195,7 @@ describe("a running box's /drives/project follows the flag and its repository ac
     expect(box().get(MOUNT)).toMatchObject({ read_only: true, subdir: '/Project' });
     await launcherReads(false);
     clearAuthorizeCaches();
-    platinum.reset();
+    resetPlatinum();
     expect((await configRelease()).status).toBe(200);
     await repositoryAccessFollowsSettled();
     expect(await repositoryAccess()).toBe(false);
@@ -198,7 +204,7 @@ describe("a running box's /drives/project follows the flag and its repository ac
 
     await launcherReads(true);
     clearAuthorizeCaches();
-    platinum.reset();
+    resetPlatinum();
     expect((await configRelease()).status).toBe(200);
     await repositoryAccessFollowsSettled();
     expect(await repositoryAccess()).toBe(true);
@@ -211,7 +217,7 @@ describe("a running box's /drives/project follows the flag and its repository ac
   test('config_volume written on again: nothing is republished, and a box that lost /drives/project gets it back', async () => {
     // Platinum no longer holds the mount (a VM resumed from memory). The flag stays on.
     box().delete(MOUNT);
-    platinum.reset();
+    resetPlatinum();
     expect(await flip(true)).toEqual([]);
     expect(box().get(MOUNT)).toMatchObject({ read_only: true, subdir: '/Project' });
     expect(platinum.requests).toContain(`POST ${MOUNT_REQUEST}`);

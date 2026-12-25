@@ -10,6 +10,8 @@ import { SessionApprovalPrompt } from '../prompts/session-approval-prompt';
 import { UndoMergeHost } from '../prompts/session-change-request-prompt';
 import { SessionReviewPrompt } from '../prompts/session-review-prompt';
 import { useWaitingOutputs } from '../prompts/use-waiting-outputs';
+import { askPreview } from '../prompts/ask-preview';
+import { AskFiles } from '../prompts/ask-files';
 import { SessionConnectRequestsProvider } from '../prompts/session-connect-card';
 import { childSessionHref } from '../tool/tools/session-spawn-urls';
 import { SessionPermissionPrompt } from '../prompts/session-permission-prompt';
@@ -173,6 +175,7 @@ import {
   type QuestionPromptHandle,
 } from '../prompts/question-prompt';
 import { SESSION_TRANSCRIPT_CLASS, SessionBodyRow } from './session-body';
+import { SessionTip } from './session-tip';
 import type { AttachedFile, TrackedMention } from '../composer/session-chat-input';
 import { SessionContextModal } from './session-context-modal';
 import { TurnErrorDisplay } from '../status/session-error-banner';
@@ -433,6 +436,8 @@ function classifySessionError(err: unknown): KortixSendError {
  *  pressed the button for, and a stalled request must never hold it hostage
  *  with the agent still running. One round-trip's worth, no more. */
 const STOP_HOLD_DEADLINE_MS = 1500;
+/** One empty list, so a chat with no waiting change request keeps its card. */
+const NO_REQUESTS: ChangeRequest[] = [];
 
 
 // ============================================================================
@@ -923,9 +928,6 @@ function sameAuthor(a: SessionMessageAuthor, b: SessionMessageAuthor): boolean {
 }
 /** A turn the control plane recorded no ending for. One object, so its rows never re-render for it. */
 const NO_TURN_OUTCOME: SessionTurnOutcome = {};
-
-/** One empty list, so a chat with no waiting change request keeps its card. */
-const NO_REQUESTS: ChangeRequest[] = [];
 
 /** The composer notice in the host's words (`TranscriptRows.notices`), else the SDK's. */
 function hostNotice(notice: string | null, notices: TranscriptRows['notices']): string | null {
@@ -2461,14 +2463,12 @@ export function SessionChat({
   // end comes into view once when one arrives.
   const [approvalShown, setApprovalShown] = useState(false);
   const [accessShown, setAccessShown] = useState(false);
-  // The change requests that wait on a person, in their own card at the
+  // The change requests that wait on a person, in the review card at the
   // transcript's end. The read lives in `SessionOutcomesProvider`; a session switch clears it.
   const [awaitingCrs, setAwaitingCrs] = useState<{ sessionId: string | undefined; requests: ChangeRequest[] }>(
     { sessionId: undefined, requests: [] },
   );
   const waitingCrs = !readOnly && awaitingCrs.sessionId === projectSessionId ? awaitingCrs.requests : NO_REQUESTS;
-  // The outputs it submitted for review wait in the same card, before them.
-  const waitingOutputs = useWaitingOutputs(projectId, projectSessionId, { enabled: !readOnly, busy: isBusy });
   const decisionShown = approvalShown || accessShown || pendingPermissions.length > 0;
   useEffect(() => {
     if (decisionShown) smoothScrollToAbsoluteBottom();
@@ -2502,7 +2502,7 @@ export function SessionChat({
       }
     };
   }, []);
-  // The composer locks into answer mode exactly while the docked question can
+  // The composer locks into answer mode exactly while the open question can
   // still be answered: a LIVE question (the runtime holds the turn on it) or a
   // PARKED ask (decided here through the asks API). The old gate was
   // `renderedQuestion && isBusy`, and it dropped the lock exactly when it
@@ -2989,6 +2989,8 @@ export function SessionChat({
   /** Any of the four asks holds the turn: its card stands where the busy line was. */
   const waitsOnPerson = awaitingUserInput || heldByAsk !== null;
   // What the scroll-to-latest button says while the reader is scrolled up.
+  // The outputs it submitted for review wait in the same card, before them.
+  const waitingOutputs = useWaitingOutputs(projectId, projectSessionId, { enabled: !readOnly, busy: isBusy });
   // A live ask (the run is blocked on it) outranks the work streaming below;
   // a parked question only shows once nothing else is going on.
   const scrollToLatestQuestion = liveQuestions[0] ?? (lastTurnWorking ? null : activePendingQuestion);
@@ -3627,8 +3629,13 @@ export function SessionChat({
   // The newest render's model, for a send that waited. A thread that left the
   // screen renders no newer one: its send names only the session's own model,
   // never a default of the agent it had.
-  const selectionRef = useRef<{ model?: ModelKey; variant?: string; fromSession?: boolean }>({});
-  selectionRef.current = { model: local.model.sendKey, variant: local.model.variant.current, fromSession: local.model.fromSession };
+  const selectionRef = useRef<{ model?: ModelKey; variant?: string; fromSession?: boolean; pickUnsent?: boolean }>({});
+  selectionRef.current = {
+    model: local.model.sendKey,
+    variant: local.model.variant.current,
+    fromSession: local.model.fromSession,
+    pickUnsent: local.model.pickUnsent,
+  };
   const mountedRef = useRef(false);
   useEffect(() => {
     mountedRef.current = true;
@@ -4035,6 +4042,17 @@ export function SessionChat({
         const selectedAgent = typeof sendOpts?.agent === 'string' ? sendOpts.agent : null;
         const selectedVariant = typeof sendOpts?.variant === 'string' ? sendOpts.variant : null;
         const selectedModel = sendOpts?.model ? (sendOpts.model as ModelKey) : null;
+        // A pick made in this composer rides its next prompt: that prompt saves
+        // it as the session model, so another browser opens on it (KRTX-5987).
+        // A prompt on the session's own model (or a fallback it was moved to)
+        // changes nothing.
+        const selection = selectionNow();
+        const carriesPick =
+          selection.pickUnsent === true &&
+          !!selectedModel &&
+          !!selection.model &&
+          selectedModel.providerID === selection.model.providerID &&
+          selectedModel.modelID === selection.model.modelID;
 
         // THE ONE SEND PATH: the server-side prompt inbox.
         //
@@ -4075,6 +4093,7 @@ export function SessionChat({
               clientMessageId,
               messageId: messageID,
               parts: mappedParts,
+              ...(carriesPick ? { saveModel: true } : {}),
               // Enter time, not POST time: uploads and a busy API sit between
               // the two, and the server orders racing sends by THIS.
               clientSentAtMs: sentAtMs,
@@ -5963,6 +5982,17 @@ export function SessionChat({
                             className={turns.length === 0 || transcriptRows ? '' : 'mt-12'}
                           />
                         )}
+                        {/* Nothing sells beside an ask: a question, an approval or a review holds this place. */}
+                        {projectId && projectSessionId && !readOnly && !hideHeader && !transcriptRows && !isMobile &&
+                        !waitsOnPerson && !renderedQuestion && !decisionShown && !reviewCard && !turns.at(-1)?.error ? (
+                          <SessionTip
+                            projectId={projectId}
+                            sessionId={projectSessionId}
+                            turn={turns.at(-1)}
+                            working={lastTurnWorking}
+                            backupAnswered={sessionServedModel !== null}
+                          />
+                        ) : null}
                         {/* The agent's question: the last item of the transcript,
                             where the reply it waits for would land. The chat input
                             under the transcript stays plain and asks about it. */}
@@ -5984,6 +6014,8 @@ export function SessionChat({
                               onDiscuss={(text) => handleSend(text, undefined, undefined, undefined, { delivery: 'steer' })}
                               onReject={handleQuestionReject}
                               onActionChange={handleQuestionActionChange}
+                              renderPreview={(file) => askPreview(projectId, file)}
+                              renderFiles={(files) => <AskFiles projectId={projectId} files={files} />}
                             />
                           </div>
                         ) : null}
@@ -6217,7 +6249,7 @@ export function SessionChat({
                 onCompactClick={runtimeCanCompact ? handleCompactClick : undefined}
                 quoteRequests={quoteRequests}
                 onQuoteRequestsApplied={handleQuoteRequestsApplied}
-                // Locks while the docked question is answerable — a live
+                // Locks while the open question is answerable — a live
                 // question or a parked ask — see `questionLock` above.
                 lockForQuestion={questionLock}
                 // Same dead-prompt guard as questions: only lock while the agent is
@@ -6226,7 +6258,7 @@ export function SessionChat({
                 lockForApproval={runtimePermissionLocksComposer(livePermissions.length, isBusy)}
                 onCustomAnswer={handleCustomAnswer}
                 questionButtonLabel={renderedQuestion ? questionAction.label : null}
-                // A docked question's answers are given in its card; the
+                // An open question's answers are given in its card; the
                 // composer asks the agent about it (`QuestionPrompt` `onDiscuss`).
                 questionPlaceholder={questionLock ? tQuestionPrompt('clarifyPlaceholder') : null}
                 questionCanAct={questionAction.canAct}

@@ -5,9 +5,11 @@
 // in by adapters later.
 
 import { createRoute, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import { relayReviewCard } from '../../channels/turn-relay';
 import { PROJECT_ACTIONS } from '../../iam';
 import { auth, errors, json, lenientBody, queryText } from '../../openapi';
+import type { AppEnv } from '../../types';
 import { isUuid } from '../../shared/validate';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { AnyObject, projectsApp } from '../lib/app';
@@ -20,11 +22,27 @@ import { inferAuditSource } from '../../shared/audit';
 import { markApprovalCardDecided } from '../../channels/approval-card-relay';
 import { assertMayRunSessionAgent, mayRunSessionAgent } from '../lib/http-session-agent-gate';
 import { projectCapabilityAllowed } from '../lib/http-project-access';
-import { actOnWork, humanReviewer, presentWork, WorkError, workAction, workAnchor, workSubmission, submitWork, type ReviewWork } from '../review-work';
+import { actOnWork, resendAnswer, type ReviewWorkRow as ReviewItemRow, humanReviewer, SESSION_GONE, WorkError, workAction, workAnchor, workSubmission, submitWork, type ReviewWork } from '../review-work';
 import { mayPromptSession } from '../lib/change-request-prompt';
-import { eligibleReviewers, promptableWorkSessions, reviewReadView, reviewOrigin, verifyReviewFiles, evidenceOf } from '../review-work-access';
+import {
+  assertTakeoverSight,
+  eligibleReviewers,
+  evidenceOf,
+  handoffShares,
+  presentWorkTo,
+  promptableWorkSessions,
+  resolveReviewFiles,
+  reviewOrigin,
+  reviewReadView,
+  verifyReviewFiles,
+  workSessionLive,
+} from '../review-work-access';
+import { agentFilterNames, labelReviewItems } from '../review-item-origin';
 import { isAdaptedId } from '../review-adapters';
+import { snoozeReview, snoozeUntil, unsnoozeReview } from '../review-snooze';
+import { personUserId } from './session-watch';
 import { requireFeatureFlag } from '../../feature-flags/gate';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { logger } from '../../lib/logger';
 import {
   REVIEW_PAGE_DEFAULT_LIMIT,
@@ -52,7 +70,52 @@ const RISKS = ['none', 'low', 'medium', 'high'] as const;
 const SEGMENTS = ['needs_you', 'waiting', 'done'] as const;
 
 /** Every verdict the act route takes: the first five for any item, the rest for an output (`metadata.work`). */
-const ACT_VERDICTS = ['approve', 'reject', 'changes', 'answer', 'dismiss', 'comment', 'ask', 'takeover', 'reassign'] as const;
+const ACT_VERDICTS = ['approve', 'reject', 'changes', 'answer', 'dismiss', 'comment', 'ask', 'takeover', 'reassign', 'assign_agent', 'resend'] as const;
+
+const AGENT_NAME_MAX = 64;
+
+/** The fields of a chat card (`relayReviewCard`). */
+const cardOf = (row: ReviewItemRow) => ({
+  review_item_id: row.reviewItemId,
+  kind: row.kind,
+  risk: row.risk,
+  title: row.title,
+  summary: row.summary,
+});
+
+/** An agent looks at the version, after the answer is sent, then the reviewer hears about it: a person can decide meanwhile. */
+function startAgentReview(row: ReviewItemRow): void {
+  void import('../review-automation').then((m) => m.carryReview(row)).catch((error) => logger.error('[review-items] agent review failed', { error: String(error) }));
+}
+
+/** Both snooze routes: a person who may decide an open item changes their own snooze and reads the item back. */
+async function snoozeRoute(c: Context<AppEnv>, change: (id: string, userId: string, revision: number) => Promise<void>) {
+  const projectId = workspaceIdParam(c);
+  const loaded = await loadProjectForUser(c, projectId, 'read');
+  if (!loaded) return c.json({ error: 'Not found' }, 404);
+  await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_REVIEW_ACT);
+  const userId = personUserId(c, loaded);
+  if (!userId) return c.json({ error: 'Only a person can snooze a review' }, 403);
+  const id = c.req.param('reviewItemId') ?? '';
+  if (isAdaptedId(id)) return c.json({ error: 'Only an output or a decision can be snoozed' }, 409);
+  const view = await reviewReadView(c, loaded, id);
+  const caller = await approvalCallerOf(c, loaded, projectId);
+  const read = async () => {
+    const item = await getInboxItem(projectId, id, async () => caller, view);
+    if (!item) return null;
+    await labelReviewItems(loaded.row, view, [item]);
+    await presentWorkTo(c, loaded, [item], caller, true, await promptableWorkSessions(loaded, view, [item]));
+    return item;
+  };
+  const before = await read();
+  if (!before) return c.json({ error: 'Review item not found' }, 404);
+  const work = before.metadata?.work as (ReviewWork & { can_act?: boolean }) | undefined;
+  if (work ? !work.can_act : before.status !== 'needs_you' && !before.snooze) {
+    return c.json({ error: 'This item does not wait on you' }, 409);
+  }
+  await change(id, userId, work?.revision ?? 0);
+  return c.json((await read()) ?? before, 200);
+}
 
 export function registerReviewItemsRoutes(): void {
   // GET /v1/projects/:projectId/review/summary
@@ -66,7 +129,7 @@ export function registerReviewItemsRoutes(): void {
       tags: ['review'],
       summary: 'Count the review items that need you',
       description:
-        'How many review items wait on the caller (the Needs you segment of `GET /review/items`), in total and by originating session. Counts only: the always-mounted badges poll this, not the list.',
+        'How many review items wait on the caller (the Needs you segment of `GET /review/items` that the caller may decide), in total and by originating session. Counts only: the always-mounted badges poll this, not the list.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -99,6 +162,8 @@ export function registerReviewItemsRoutes(): void {
           projectId,
           () => approvalCallerOf(c, loaded, projectId),
           await reviewReadView(c, loaded),
+          // Who may not decide is not waited on: the same count Needs you gives.
+          await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_REVIEW_ACT),
         ),
         200,
       );
@@ -125,6 +190,7 @@ export function registerReviewItemsRoutes(): void {
             segment: queryText('`needs_you`, `waiting` or `done`. Default: all three. Anything else is a 400.'),
             kind: queryText('`change`, `approval`, `output`, `decision` or `batch`. Default: every kind. Anything else is a 400.'),
             session_id: queryText('Only the items raised from this session (a UUID).'),
+            agent: queryText('Only the items raised by sessions of this agent (its slug, at most 64 characters).'),
             limit: queryText(
               `Items per page, an integer from 1 to ${REVIEW_PAGE_MAX_LIMIT}. Default ${REVIEW_PAGE_DEFAULT_LIMIT}. Anything else is a 400.`,
             ),
@@ -162,6 +228,8 @@ export function registerReviewItemsRoutes(): void {
       }
       const sessionId = normalizeString(c.req.query('session_id'));
       if (sessionId && !isUuid(sessionId)) return c.json({ error: 'Invalid session_id' }, 400);
+      const agent = normalizeString(c.req.query('agent'));
+      if (agent && agent.length > AGENT_NAME_MAX) return c.json({ error: 'Invalid agent' }, 400);
       // normalizeString answers null for an absent param: test nullish, or
       // Number(null) is 0 and every plain list is refused.
       const rawLimit = normalizeString(c.req.query('limit'));
@@ -173,7 +241,11 @@ export function registerReviewItemsRoutes(): void {
       const after = rawCursor ? decodeInboxCursor(rawCursor) : null;
       if (rawCursor && !after) return c.json({ error: 'Invalid cursor' }, 400);
 
-      const [view, caller] = await Promise.all([reviewReadView(c, loaded), approvalCallerOf(c, loaded, projectId)]);
+      const [view, caller, agents] = await Promise.all([
+        reviewReadView(c, loaded),
+        approvalCallerOf(c, loaded, projectId),
+        agent ? agentFilterNames(loaded.row, agent) : undefined,
+      ]);
       const [page, lowRiskReady] = await Promise.all([
         listInboxItems(
           projectId,
@@ -181,6 +253,7 @@ export function registerReviewItemsRoutes(): void {
             segment: segment as ReviewSegment | undefined,
             kind: kind as (typeof KINDS)[number] | undefined,
             sessionId: sessionId ?? undefined,
+            agents,
             limit,
             after,
           },
@@ -190,8 +263,11 @@ export function registerReviewItemsRoutes(): void {
         // Every page, not only this one: "Low risk N" and Merge all count from it.
         lowRiskReadyTotal(projectId, view).catch(() => null),
       ]);
-      if (page.items.some((item) => item.metadata?.work)) {
-        await presentWork(
+      await labelReviewItems(loaded.row, view, page.items);
+      if (page.items.some((item) => item.metadata?.work || item.kind === 'decision')) {
+        await presentWorkTo(
+          c,
+          loaded,
           page.items,
           caller,
           await projectCapabilityAllowed(
@@ -225,7 +301,7 @@ export function registerReviewItemsRoutes(): void {
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string(), reviewItemId: z.string() }),
-        query: z.object({ reviewer_ids: queryText('Check up to 20 comma-separated member IDs for reassignment.') }).passthrough(),
+        query: z.object({ reviewer_ids: queryText('Check up to 20 comma-separated member IDs for reassignment. Also lists the agents that can review; empty lists only those.') }).passthrough(),
       },
       responses: {
         200: json(z.object({ review_item: AnyObject }), 'Review item'),
@@ -255,9 +331,14 @@ export function registerReviewItemsRoutes(): void {
         view,
       );
       if (!item) return c.json({ error: 'Review item not found' }, 404);
+      await labelReviewItems(loaded.row, view, [item]);
+      // A decision carries no versions, only the reader's own snooze.
+      if (item.kind === 'decision') await presentWorkTo(c, loaded, [item], await approvalCallerOf(c, loaded, projectId), false);
       if (item.metadata?.work) {
         const promptable = await promptableWorkSessions(loaded, view, [item]);
-        await presentWork(
+        await presentWorkTo(
+          c,
+          loaded,
           [item],
           await approvalCallerOf(c, loaded, projectId),
           await projectCapabilityAllowed(
@@ -270,11 +351,15 @@ export function registerReviewItemsRoutes(): void {
           promptable,
         );
         const candidates = c.req.query('reviewer_ids');
-        const work = item.metadata.work as ReviewWork & { can_act?: boolean; eligible_reviewer_ids?: string[] };
+        const work = item.metadata.work as ReviewWork & { can_act?: boolean; eligible_reviewer_ids?: string[]; eligible_reviewer_agents?: { id: string; name: string }[] };
         if (candidates !== undefined && work.can_act && item.origin_session_id && promptable.has(item.origin_session_id)) {
-          const ids = candidates.split(',');
+          const ids = candidates.split(',').filter(Boolean);
           if (ids.length > 20 || !ids.every((id) => isUuid(id))) return c.json({ error: 'Invalid reviewers' }, 400);
-          work.eligible_reviewer_ids = await eligibleReviewers(loaded, item.origin_session_id, work, ids);
+          const { eligibleReviewerAgents } = await import('../review-automation');
+          [work.eligible_reviewer_ids, work.eligible_reviewer_agents] = await Promise.all([
+            eligibleReviewers(c, loaded, item.origin_session_id, work, ids),
+            eligibleReviewerAgents(loaded.row, loaded.userId, item.agent ?? ''),
+          ]);
         }
       }
       return c.json({ review_item: item });
@@ -345,12 +430,13 @@ export function registerReviewItemsRoutes(): void {
       // against another member's private session would surface there.
       const originSessionId: string | null = normalizeString(body.session_id ?? body.sessionId);
       if (body.work !== undefined) {
-        const off = requireFeatureFlag(c, loaded.row.metadata, 'review_outcome');
-        if (off) return off;
         const parsed = workSubmission.safeParse(body.work);
+        // Off, nothing new enters Review. A new version still answers a request for changes on an output that is in it.
+        const off = parsed.success && parsed.data.review_item_id ? null : requireFeatureFlag(c, loaded.row.metadata, 'review_outcome');
+        if (off) return off;
         const origin = originSessionId ?? callerKortixSessionId(c);
         if (!parsed.success || !origin || kind !== 'output' || title.length > 500) {
-          return c.json({ error: 'Provide an output, session and files pinned to full commit IDs.' }, 400);
+          return c.json({ error: 'Provide an output, its session, and each file as an artifact ID or as a path with a full commit ID.' }, 400);
         }
         try {
           const work = parsed.data;
@@ -364,15 +450,22 @@ export function registerReviewItemsRoutes(): void {
             throw new WorkError(404, 'Review not found.');
           }
           const prior = previous?.metadata?.work as ReviewWork | undefined;
-          const { reviewerId, agent } = await reviewOrigin(
+          const files = await resolveReviewFiles(c, loaded, work.files);
+          const { reviewerId, agent, shareArtifactIds } = await reviewOrigin(
             c,
             loaded,
             origin,
-            prior ? [...evidenceOf(prior), ...work.files] : work.files,
+            prior ? [...evidenceOf(prior), ...files] : files,
             prior?.reviewer_id ?? work.reviewer_id,
             !!prior,
           );
-          const measuredRisk = await verifyReviewFiles(c, loaded, work.files);
+          const agentReviewer = work.reviewer_agent
+            ? await (await import('../review-automation')).namedReviewer(loaded.row, reviewerId, work.reviewer_agent, agent ?? '')
+            : null;
+          if (work.reviewer_agent && !agentReviewer) {
+            throw new WorkError(400, 'Choose another agent to check this. It must be on in this workspace, and not you.');
+          }
+          const measuredRisk = await verifyReviewFiles(c, loaded, files);
           const { row, created } = await submitWork({
             accountId: loaded.row.accountId,
             projectId,
@@ -386,14 +479,30 @@ export function registerReviewItemsRoutes(): void {
             createdBy: loaded.userId,
             reviewerId,
             work,
+            files,
+            shareArtifactIds,
+            oneReviewPerWork: resolveFeatureFlag(loaded.row.metadata, 'review_outcome'),
+            // It checks first. The person still decides: an agent never picks who approves its own work.
+            ...(agentReviewer && { agentReviewer: { ...agentReviewer, decides: false } }),
           });
           // The idempotency key may replay an item that has since acquired new evidence.
-          if (!created && !await getReviewItemById(row.reviewItemId, projectId, await reviewReadView(c, loaded, row.reviewItemId))) {
+          const view = await reviewReadView(c, loaded, row.reviewItemId);
+          if (!created && !await getReviewItemById(row.reviewItemId, projectId, view)) {
             throw new WorkError(404, 'Review not found.');
           }
-          if (created) void import('../review-automation').then((m) => m.runWorkReview(row)).catch((error) => logger.error('[review-items] agent review failed', { error: String(error) }));
+          // With the flag off a new version still arrives, and only a person decides it.
+          if (created && resolveFeatureFlag(loaded.row.metadata, 'review_outcome')) {
+            startAgentReview(row);
+          }
+          if (created) {
+            // A person who works in Slack or Teams sees it there, with a link: an output is decided in Kortix, next to its files.
+            void relayReviewCard(origin, { ...cardOf(row), review_path: `/workspaces/${projectId}/review?id=${row.reviewItemId}` }).catch(() => {});
+          }
           const item = serializeReviewItem(row);
-          await presentWork(
+          await labelReviewItems(loaded.row, view, [item]);
+          await presentWorkTo(
+          c,
+          loaded,
             [item],
             await approvalCallerOf(c, loaded, projectId),
             await projectCapabilityAllowed(
@@ -434,15 +543,11 @@ export function registerReviewItemsRoutes(): void {
       // a no-op for web sessions (postReviewCard returns early when there's no live
       // Slack turn). Fire-and-forget so a slow Slack API never delays the 201.
       if (row.originSessionId) {
-        void relayReviewCard(row.originSessionId, {
-          review_item_id: row.reviewItemId,
-          kind: row.kind,
-          risk: row.risk,
-          title: row.title,
-          summary: row.summary,
-        }).catch(() => {});
+        void relayReviewCard(row.originSessionId, cardOf(row)).catch(() => {});
       }
-      return c.json(serializeReviewItem(row), 201);
+      const item = serializeReviewItem(row);
+      await labelReviewItems(loaded.row, await reviewReadView(c, loaded, row.reviewItemId), [item]);
+      return c.json(item, 201);
     },
   );
 
@@ -463,6 +568,7 @@ export function registerReviewItemsRoutes(): void {
             verdict: z.enum(ACT_VERDICTS).openapi({ description: 'Decision on the item.' }),
             revision: z.number().int().positive().optional(),
             reviewer_id: z.string().uuid().optional(),
+            reviewer_agent: z.string().optional().openapi({ description: '`assign_agent`: the agent that decides for you.' }),
             key: z.string().optional(),
             anchor: workAnchor.optional(),
             feedback: z.string().optional().openapi({ description: 'Comment or answer text.' }),
@@ -498,10 +604,14 @@ export function registerReviewItemsRoutes(): void {
         return c.json({ error: 'Act on this item from its source view' }, 409);
       }
       const view = await reviewReadView(c, loaded, reviewItemId);
-      const existing = await getReviewItemById(reviewItemId, projectId, view);
+      const closing = verdict === 'approve' || verdict === 'reject' ? { userId: loaded.userId } : undefined;
+      const existing = await getReviewItemById(reviewItemId, projectId, view, closing);
       if (!existing) return c.json({ error: 'Review item not found' }, 404);
 
+      // An output with no session left passed its own check in the read above.
+      const orphan = !!existing.metadata?.work && !existing.originSessionId;
       if (
+        !orphan &&
         !(await view.allows({
           sessionId: existing.originSessionId,
           createdBy: existing.metadata?.work ? null : existing.createdBy,
@@ -510,8 +620,6 @@ export function registerReviewItemsRoutes(): void {
         return c.json({ error: 'Review item not found' }, 404);
       }
       if (existing.metadata?.work) {
-        const off = requireFeatureFlag(c, loaded.row.metadata, 'review_outcome');
-        if (off) return off;
         const caller = await approvalCallerOf(c, loaded, projectId);
         const reply =
           verdict === 'comment' && !!caller.callerSessionId && caller.callerSessionId === existing.originSessionId;
@@ -524,36 +632,48 @@ export function registerReviewItemsRoutes(): void {
             400,
           );
         try {
-          const origin = existing.originSessionId;
-          if (!origin) return c.json({ error: 'Review session unavailable' }, 409);
+          const origin = existing.originSessionId ?? '';
+          const live = await workSessionLive(projectId, origin);
+          if (!live && !closing) return c.json({ error: SESSION_GONE }, 409);
+          const work = existing.metadata.work as ReviewWork;
           const canPrompt =
-            !reply && (await view.openableSessionIds([origin])).has(origin) && (await mayPromptSession(c, loaded, origin));
+            !reply && live && (await view.openableSessionIds([origin])).has(origin) && (await mayPromptSession(c, loaded, origin));
           // Comments can also reach the agent in a later request for changes.
-          if (!reply && parsed.data.verdict !== 'reject' && !canPrompt) {
+          if (!reply && live && parsed.data.verdict !== 'reject' && !canPrompt) {
             return c.json({ error: 'You cannot send a response to this session.' }, 403);
           }
-          if (parsed.data.verdict === 'approve' || parsed.data.verdict === 'takeover') {
-            await verifyReviewFiles(c, loaded, (existing.metadata.work as ReviewWork).files);
+          if (parsed.data.verdict === 'assign_agent' && !resolveFeatureFlag(loaded.row.metadata, 'review_outcome')) {
+            throw new WorkError(403, 'Agent reviews are off in this workspace.');
           }
-          if (['approve', 'changes', 'ask'].includes(parsed.data.verdict)) {
+          if (parsed.data.verdict === 'takeover') await assertTakeoverSight(loaded, work, actorId);
+          if (parsed.data.verdict === 'approve' || parsed.data.verdict === 'takeover') await verifyReviewFiles(c, loaded, work.files);
+          if (live && ['approve', 'changes', 'ask', 'assign_agent', 'resend'].includes(parsed.data.verdict)) {
             await assertMayRunSessionAgent(c, loaded, projectId, origin);
           }
           const skipRejectionDelivery =
-            parsed.data.verdict === 'reject' && (!canPrompt || !(await mayRunSessionAgent(c, loaded, projectId, origin)));
+            live && parsed.data.verdict === 'reject' && (!canPrompt || !(await mayRunSessionAgent(c, loaded, projectId, origin)));
           const [eligibleReviewerId] = parsed.data.reviewer_id
-            ? await eligibleReviewers(loaded, origin, existing.metadata.work as ReviewWork, [parsed.data.reviewer_id])
+            ? await eligibleReviewers(c, loaded, origin, work, [parsed.data.reviewer_id])
             : [];
-          const row = await actOnWork({
+          const eligibleAgent = parsed.data.reviewer_agent
+            ? await (await import('../review-automation')).namedReviewer(loaded.row, actorId, parsed.data.reviewer_agent, existing.agent)
+            : null;
+          const { verdict: asked, ...rest } = parsed.data;
+          const row = asked === 'resend' ? await resendAnswer(existing, actorId, rest.revision) : await actOnWork({
+            eligibleAgent,
             eligibleReviewerId,
+            shareArtifactIds: eligibleReviewerId ? await handoffShares(c, loaded, work, eligibleReviewerId) : [],
             row: existing,
             actorId,
-            input: parsed.data,
+            input: { ...rest, verdict: asked },
             canTakeOver: caller.isManager && canPrompt,
             skipRejectionDelivery,
             ...(reply && { agentId: existing.agent || 'author', agentName: existing.agent || 'Author' }),
           });
+          if (asked === 'assign_agent' || asked === 'reassign') startAgentReview(row);
           const item = serializeReviewItem(row);
-          await presentWork([item], caller, true);
+          await labelReviewItems(loaded.row, view, [item]);
+          await presentWorkTo(c, loaded, [item], caller, true);
           return c.json(item);
         } catch (error) {
           if (error instanceof WorkError) return c.json({ error: error.message }, error.status);
@@ -575,8 +695,54 @@ export function registerReviewItemsRoutes(): void {
       });
       // Null after the read above: another reviewer decided it first.
       if (!row) return c.json({ error: 'Review item is already decided' }, 409);
-      return c.json(serializeReviewItem(row));
+      const item = serializeReviewItem(row);
+      await labelReviewItems(loaded.row, view, [item]);
+      return c.json(item);
     },
+  );
+
+  // PUT and DELETE /v1/projects/:projectId/review/items/:reviewItemId/snooze
+  const snoozeParams = z.object({ workspaceId: z.string(), reviewItemId: z.string() });
+  projectsApp.openapi(
+    createRoute({
+      method: 'put',
+      path: '/{workspaceId}/review/items/{reviewItemId}/snooze',
+      operationId: 'review.items.snooze',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
+      'x-kortix-exposure': 'human',
+      tags: ['review'],
+      summary: 'Put a review item off for later',
+      description:
+        "An output or a decision waits instead of needing the caller until `until`, or until they bring it back when `until` is null. Only the caller's own list changes. A new version ends it. A person's own credential only.",
+      ...auth,
+      request: {
+        params: snoozeParams,
+        body: { content: { 'application/json': { schema: z.object({
+          until: z.string().nullable().openapi({ description: 'A future ISO 8601 time, at most a year ahead. Null: no end.' }),
+        }) } } },
+      },
+      responses: { 200: json(AnyObject, 'The review item'), ...errors(400, 403, 404, 409) },
+    }),
+    async (c) => {
+      const until = snoozeUntil((await readJsonObject(c)).until);
+      if (until === undefined) return c.json({ error: 'until must be a future time within a year, or null' }, 400);
+      return snoozeRoute(c, (id, userId, revision) => snoozeReview(id, userId, revision, until));
+    },
+  );
+  projectsApp.openapi(
+    createRoute({
+      method: 'delete',
+      path: '/{workspaceId}/review/items/{reviewItemId}/snooze',
+      operationId: 'review.items.unsnooze',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
+      'x-kortix-exposure': 'human',
+      tags: ['review'],
+      summary: 'Bring a snoozed review item back',
+      ...auth,
+      request: { params: snoozeParams },
+      responses: { 200: json(AnyObject, 'The review item'), ...errors(403, 404, 409) },
+    }),
+    async (c) => snoozeRoute(c, (id, userId) => unsnoozeReview(id, userId)),
   );
 
   // POST /v1/projects/:projectId/review/bulk  ({ ids, verdict })
@@ -647,8 +813,9 @@ export function registerReviewItemsRoutes(): void {
         );
       }
 
+      const view = await reviewReadView(c, loaded);
       const { rows, results } = await bulkActReview(ids, projectId, {
-        view: await reviewReadView(c, loaded),
+        view,
         verdict,
         accountId: loaded.row.accountId,
         caller: await approvalCallerOf(c, loaded, projectId),
@@ -656,7 +823,9 @@ export function registerReviewItemsRoutes(): void {
         updateStaleCard: (row, decision) =>
           markApprovalCardDecided({ projectId, row, decision, note: '', actorUserId: loaded.userId }),
       });
-      return c.json({ updated: rows.length, review_items: rows.map(serializeReviewItem), results });
+      const items = rows.map(serializeReviewItem);
+      await labelReviewItems(loaded.row, view, items);
+      return c.json({ updated: rows.length, review_items: items, results });
     },
   );
 }

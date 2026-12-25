@@ -13,6 +13,7 @@
  * make sessions unbootable nor read as up to date.
  */
 
+import { failureText } from '../shared/error-cause';
 import { createHash } from 'node:crypto';
 import { COMPILED_AGENT_CONFIG_ENV, COMPILED_AGENT_CONFIG_GZ_CAPABILITY, fitsInEnvString } from '@kortix/api-contract/compiled-agent-config-env';
 import { readMirrorCommitSha, resolveCommitSha } from '../projects/git/commits';
@@ -371,7 +372,7 @@ export async function resolveDesiredRelease(
     }
   } catch (error) {
     // The ledger is bookkeeping. Without it the base release is assigned.
-    console.warn(`[config-releases] quarantine lookup failed for ${projectId}: ${error instanceof Error ? error.message : String(error)}`);
+    console.warn(`[config-releases] quarantine lookup failed for ${projectId}: ${failureText(error)}`);
   }
 
   // A volume release records its version id: the ledger's fallback rebuilds from it (`deps.build`).
@@ -385,7 +386,7 @@ export async function resolveDesiredRelease(
         sourceCommit: source,
       })
       .catch((error: Error) =>
-        console.warn(`[config-releases] recording assignment failed for ${projectId}: ${error.message}`),
+        console.warn(`[config-releases] recording assignment failed for ${projectId}: ${failureText(error)}`),
       );
   }
   return { baseSha, descriptor, quarantinedReleaseId, fallbackReason, variant, view };

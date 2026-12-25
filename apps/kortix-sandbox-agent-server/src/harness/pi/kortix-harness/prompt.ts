@@ -74,6 +74,8 @@ export function harnessSystemPrompt(input: HarnessPromptInput): string {
     '# Context management\nWhen the conversation grows long, the older part is summarized; the summary and the recent messages carry on, so you do not need to wrap up early or hand off mid-task.',
     'When you have enough information to act, act. Do not re-derive facts already established in the conversation, re-litigate a decision the person has already made, or narrate options you will not pursue. If you are weighing a choice, give a recommendation, not an exhaustive survey. ' +
       'When the task is done, reply without calling a tool: say what was produced and where.',
+    // Only the pointer: what to show and how lives in the skill, so it stays out of every prompt.
+    'In a Kortix chat, load the `kortix-genui` skill before you write an answer that holds numbers, a list or table of facts, a comparison, options, steps or apps to connect, also at the end of work with files, commands or research.',
     // The agent's own instructions end the block, so the workspace's AGENTS.md follows them directly.
     ...(input.instructions?.trim() ? [input.instructions.trim()] : []),
   ].join('\n\n')

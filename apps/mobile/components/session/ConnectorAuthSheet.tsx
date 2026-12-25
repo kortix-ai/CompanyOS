@@ -22,6 +22,9 @@
  * start (the connector has no hosted sign-in for this project, or the request
  * itself fails).
  *
+ * A connect card the agent wrote (`ConnectApps`) has no link: its fallback is
+ * the connector's own web page, where a key is entered.
+ *
  * One instance lives in `SessionPage`, shared by every `ConnectorConnectRow`
  * in the transcript via `ConnectorHandoffContext` — exactly like
  * `ConnectProviderSheet` is shared by every "Connect provider" entry point.
@@ -32,12 +35,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { finalizeConnectorSetupLink } from '@kortix/sdk';
 
 import { API_URL } from '@/api/config';
+import { KORTIX_WEB_URL } from '@/lib/kortix-web';
 
 import { Sheet, type SheetRef } from '@/components/kortix/sheet';
 import { useToast } from '@/components/kortix/toast-provider';
 import { parseSetupLinkHref } from '@/lib/markdown/setup-links';
 import { projectKeys } from '@/lib/projects/hooks';
 import { connectorConnect, connectorFinalize } from '@/lib/projects/projects-client';
+import { projectConnectorWebUrl } from '@/lib/projects/web-project-links';
 import { openBrowserUntilClosed } from '@/lib/utils/open-browser';
 import { connectorHandoffCopy, connectorHandoffToast } from '@/lib/session/connector-handoff';
 import { HandoffSheetBody } from './connector-handshake';
@@ -66,7 +71,10 @@ export const ConnectorAuthSheet = React.forwardRef<SheetRef, ConnectorAuthSheetP
 
     const { requestContinue, handleDismiss } = useHandoffDismiss(async () => {
       if (!request) return;
-      const { projectId, slug, label, fallbackConnectUrl, onSettled } = request;
+      const { projectId, slug, label, onSettled, owner, sessionId } = request;
+      const fallbackConnectUrl =
+        request.fallbackConnectUrl ?? projectConnectorWebUrl(KORTIX_WEB_URL, projectId, slug, { add: true });
+      let connectionId: string | undefined;
       let connected = false;
       // The project's own connect returned through the `kortix://` redirect.
       let authorized = false;
@@ -75,7 +83,10 @@ export const ConnectorAuthSheet = React.forwardRef<SheetRef, ConnectorAuthSheetP
         const started = await connectorConnect(projectId, slug, {
           successRedirectUri: CONNECT_SUCCESS_URI,
           errorRedirectUri: CONNECT_ERROR_URI,
+          ...(owner ? { owner } : {}),
+          ...(sessionId ? { sessionId } : {}),
         });
+        connectionId = started.connectionId;
         if (started.connectUrl) {
           // `openAuthSessionAsync` auto-dismisses once the provider redirects
           // to our scheme.
@@ -112,8 +123,13 @@ export const ConnectorAuthSheet = React.forwardRef<SheetRef, ConnectorAuthSheetP
         );
         connected = finalized?.connected ?? false;
       }
-      if (!connected && authorized) {
-        const finalized = await connectorFinalize(projectId, slug).catch(() => null);
+      // A card with no link asks about the exact account this attempt started, so
+      // a browser closed by hand still counts and an older sign-in never does.
+      if (!connected && (authorized || (!setupLink && connectionId))) {
+        const finalized = await connectorFinalize(projectId, slug, {
+          ...(owner ? { owner } : {}),
+          ...(setupLink ? {} : { connectionId }),
+        }).catch(() => null);
         connected = finalized?.connected ?? false;
       }
 

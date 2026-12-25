@@ -93,6 +93,17 @@ let userMetadata: Record<string, unknown> = {};
 mock.module('@/features/providers/auth-provider', () => ({
   useAuth: () => ({ user: { id: 'user-1', email: 'pr-demo@example.test', user_metadata: userMetadata }, isLoading: false, signOut: async () => {} }),
 }));
+/** The person's arm of the `signup-chat` experiment; `undefined` while it is decided. */
+let arm: 'chat' | null | undefined = null;
+const armReads: boolean[] = [];
+const realExperiments = await import('@/lib/analytics/experiments');
+mock.module('@/lib/analytics/experiments', () => ({
+  ...realExperiments,
+  useExperimentVariant: (_key: string, { enabled }: { enabled: boolean }) => {
+    armReads.push(enabled);
+    return enabled ? { variant: arm ?? null, deciding: arm === undefined } : { variant: null, deciding: false };
+  },
+}));
 mock.module('@kortix/ui/workspace/sidebar/use-workspace-directory', () => ({
   useWorkspaceDirectory: () => ({
     accounts: [],
@@ -135,6 +146,7 @@ mock.module('@kortix/ui/dialog', () => ({
   DialogPopup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 
+const { useSignupChatStore } = await import('../signup-chat/signup-chat-store');
 const { WorkspaceCreateForm } = await import('./workspace-create-form');
 
 async function settle(): Promise<void> {
@@ -177,6 +189,9 @@ beforeEach(() => {
   createFails = false;
   createEnded = Promise.resolve();
   userMetadata = {};
+  arm = null;
+  armReads.length = 0;
+  useSignupChatStore.getState().stop();
 });
 
 test('nothing is created until the first answer; the workspace then opens once both questions are done', async () => {
@@ -274,5 +289,51 @@ test.each([
   storage.set('kortix:signup-answers', JSON.stringify(ANSWERED));
   const renderer = (await mountFirst())!;
   expect(JSON.parse(creates()[0]?.body ?? '{}').name).toBe(name);
+  await act(async () => renderer.unmount());
+});
+
+test('while the arm is decided no question shows, so control never flashes before the chat', async () => {
+  arm = undefined;
+  const renderer = (await mountFirst())!;
+  expect(renderer.root.findAllByType('h1')).toEqual([]);
+  expect(creates()).toEqual([]);
+  await act(async () => renderer.unmount());
+});
+
+test('the chat arm: no questions here, one create behind the first chat answer, and the workspace opens under the chat', async () => {
+  arm = 'chat';
+  const renderer = (await mountFirst())!;
+  const chat = useSignupChatStore.getState;
+  expect(chat().userId).toBe('user-1');
+  expect(renderer.root.findAllByType('h1')).toEqual([]);
+  expect(creates()).toEqual([]);
+  await act(async () => chat().answer('work', { useCase: 'sales', label: 'Sales' }));
+  await settle();
+  expect(creates()).toHaveLength(1);
+  expect(chat()).toMatchObject({ projectId: 'proj-new', accountId: 'acct-new' });
+  expect(replaced).toEqual(['/workspaces/proj-new']);
+  await act(async () => renderer.unmount());
+
+  // A reload with the workspace there creates no second one, and reads no arm again.
+  armReads.length = 0;
+  const again = (await mountFirst())!;
+  expect(creates()).toHaveLength(1);
+  expect(armReads).not.toContain(true);
+  await act(async () => again.unmount());
+});
+
+test('the chat arm: a failed create is the chat\'s to show, with its retry', async () => {
+  arm = 'chat';
+  createFails = true;
+  const renderer = (await mountFirst())!;
+  await act(async () => useSignupChatStore.getState().answer('work', { useCase: 'sales', label: 'Sales' }));
+  await settle();
+  const problem = useSignupChatStore.getState().createProblem;
+  expect(problem?.message).toBeTruthy();
+  expect(problem?.retry).toBeFunction();
+  createFails = false;
+  await act(async () => problem!.retry!());
+  await settle();
+  expect(useSignupChatStore.getState()).toMatchObject({ createProblem: null, projectId: 'proj-new' });
   await act(async () => renderer.unmount());
 });

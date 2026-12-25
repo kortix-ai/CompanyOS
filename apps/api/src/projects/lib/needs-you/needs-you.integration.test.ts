@@ -8,13 +8,13 @@
  * and lists the creator's answer under resolved today.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { connectorCalls, projectGoalEvents, projectGoals, projectSessions, reviewItems, schema, sessionPendingQuestions } from '@kortix/db';
+import { connectorCalls, projectAccessRequests, projectGoalEvents, projectGoals, projectSessions, reviewItems, schema, sessionPendingQuestions } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { db } from '../../../shared/db';
 import { removeSeeded, seedProject, seedSession, type SeededProject } from '../../../__tests__/helpers/integration-fixtures';
 import { ATTRIBUTION_MAX_DEPTH, attributeChains, loadSessionChains, rosterOf } from './attribution';
 import type { NeedsYouCaller } from './stores';
-import { openAskSessionsPage, readOpenGoals, readOpenReview, readResolvedAsks, readResolvedGoals, readResolvedReview } from './stores';
+import { openAskSessionsPage, readOpenGoals, readOpenJoinRequests, readOpenReview, readResolvedAsks, readResolvedGoals, readResolvedReview } from './stores';
 import { surfaceSessionIdOf, surfaceSessionIds } from '../session-asks';
 import type { ProjectReadView } from '../project-read-view';
 
@@ -72,6 +72,33 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await removeSeeded([project, other]);
+});
+
+describe('requests to join the workspace', () => {
+  test('wait on whoever manages members, and on nobody once decided', async () => {
+    const ask = (email: string, status: 'pending' | 'approved', target = project) =>
+      db
+        .insert(projectAccessRequests)
+        .values({ accountId: target.account_id, projectId: target.project_id, requesterUserId: crypto.randomUUID(), requesterEmail: email, message: 'I run the shop', status })
+        .returning({ id: projectAccessRequests.requestId });
+    const [open] = await ask('sam@example.com', 'pending');
+    await ask('done@example.com', 'approved');
+    await ask('elsewhere@example.com', 'pending', other);
+    const manager = { ...caller(null), mayManageMembers: true };
+    const items = await readOpenJoinRequests(manager);
+    expect(items).toEqual([
+      expect.objectContaining({
+        id: `join:${open!.id}`,
+        kind: 'join',
+        title: 'sam@example.com asks to join',
+        detail: 'I run the shop',
+        session_id: null,
+        href: `/review?id=${encodeURIComponent(`join:${open!.id}`)}`,
+      }),
+    ]);
+    expect(await readOpenJoinRequests(caller(null))).toEqual([]);
+    expect(await readOpenJoinRequests({ ...manager, boundSessionId: crypto.randomUUID() })).toEqual([]);
+  });
 });
 
 describe('attribution: one recursive read for the batch', () => {

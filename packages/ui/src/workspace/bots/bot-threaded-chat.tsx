@@ -513,7 +513,7 @@ export function BotThreadedChat({
       composer: (props) => (
         // The Agent's model sits inside the card, before the voice button.
         <>
-          <ReviewSettings suggest projectId={projectId} bot={bot} />
+          <ReviewSettings suggest waiting={asks.work.length > 0} projectId={projectId} bot={bot} />
         <AgentMessageComposer
           projectId={projectId}
           agentName={bot.bot_id}
@@ -524,7 +524,7 @@ export function BotThreadedChat({
         </>
       ),
     }),
-    [bot, chat.workers, waitingRoots, decided, chat.member_count, t, history, projectId, agentFolder, background],
+    [bot, chat.workers, waitingRoots, decided, chat.member_count, t, history, projectId, agentFolder, background, asks.work.length],
   );
 
   const main = (

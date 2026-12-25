@@ -10,6 +10,7 @@
  *   service), which applies `projectReadView`, `changeRequestRowsVisible` and
  *   the per-call verdict. Native items and change requests also need
  *   `project.review.act`, the right the act route asks for.
+ * - Requests to join the workspace: whoever holds `project.members.manage`.
  * - Goals: the creator answers a goal (`answerGoal`), and only while it is not
  *   paused and its owner session is not lost.
  *
@@ -34,8 +35,9 @@ import { db } from '../../../shared/db';
 import { hiddenSpaceIds } from '../../../shared/space-access';
 import { qualifiedColumn } from '../../../shared/sql-qualified-column';
 import { changeRequestRowsVisible } from '../../change-requests';
-import { changeRequestToReviewItem } from '../../review-adapters';
+import { callRisk, changeRequestToReviewItem } from '../../review-adapters';
 import { openReviewSummaries, reviewRowsVisible, serializeReviewItem, statusesForSegment } from '../../review-items';
+import { listPendingJoinRequests } from '../access-requests';
 import { type ApprovalCaller, approvalTargetOf, mayResolveApproval } from '../approval-authority';
 import { type AskVisibilityCaller, visibleAskSessionIds } from '../ask-visibility';
 import { describeColleagueAccess } from '../colleague-access';
@@ -44,8 +46,8 @@ import { mayDecideAsk } from '../question-answer';
 import { readAskSessions } from '../session-ask-sessions';
 import { type SessionAsk, listOpenAsks, permissionTitle, surfaceSessionIds } from '../session-asks';
 import { grantRequestNames, listOpenGrantRequests } from '../grant-requests';
-import { type AskSessionPair, askListable, inboxItem, openAskItem, patternsText, questionHeadline, sessionlessGrantItem } from './items';
-import { NEEDS_YOU_HREF, NEEDS_YOU_ID, type SourceItem, isoOf, itemDetail, itemTitle } from './map';
+import { type AskSessionPair, askListable, inboxItem, joinRequestItem, openAskItem, patternsText, questionHeadline, sessionlessGrantItem } from './items';
+import { NEEDS_YOU_HREF, NEEDS_YOU_ID, type SourceItem, approvalTitle, isoOf, itemDetail, itemTitle } from './map';
 
 /** Rows read per table for `resolved_today`, before the caller's filter. */
 const RESOLVED_READ_LIMIT = 200;
@@ -77,6 +79,8 @@ export interface NeedsYouCaller {
   reviewView: ProjectReadView | null;
   /** The caller holds `project.review.act`: may decide native review items and change requests. */
   reviewAct: boolean;
+  /** The caller holds `project.members.manage`: may let a person join the workspace. Absent: may not. */
+  mayManageMembers?: boolean;
   /** The person who may answer goals; null when goals are off or the caller is a session. */
   goalUserId: string | null;
   /** The request's actor, for the agent gate of the Bots; absent: the person's own JWT actor. */
@@ -95,14 +99,15 @@ async function decidableAsks<T extends AskLike>(caller: NeedsYouCaller, rows: re
   if (rows.length === 0) return [];
   const ids = rows.flatMap((row) => [row.session_id, row.surface_session_id]);
   const approvalIds = rows.flatMap((row) => (row.kind === 'approval' ? [row.session_id] : []));
-  const [approval, sessions, hidden, openable, reviewVisible] = await Promise.all([
+  // Who may decide an access request depends on none of the other reads: it is asked next to them, not after.
+  const [approval, sessions, hidden, openable, reviewVisible, grantable] = await Promise.all([
     caller.approvalCaller(),
     readAskSessions(caller.projectId, ids),
     hiddenSpaceIds(caller.projectId, caller.userId, caller.boundSessionId),
     visibleAskSessionIds(caller.loaded, ids, caller.visibility),
     caller.reviewView && approvalIds.length > 0 ? caller.reviewView.visibleSessionIds(approvalIds) : new Set<string>(),
+    grantDecisions(caller, rows),
   ]);
-  const grantable = await grantDecisions(caller, rows, approval.isManager);
   return rows.filter((row, index) => {
     const surfaceRow = sessions.get(row.surface_session_id) ?? sessions.get(row.session_id);
     if (surfaceRow?.spaceId && hidden.has(surfaceRow.spaceId)) return false;
@@ -111,12 +116,12 @@ async function decidableAsks<T extends AskLike>(caller: NeedsYouCaller, rows: re
 }
 
 /** Per row: may the caller decide it, if it is an access request (the rule of `grantDecisionCheck`). */
-async function grantDecisions(caller: NeedsYouCaller, rows: readonly AskLike[], isManager: boolean): Promise<boolean[]> {
+async function grantDecisions(caller: NeedsYouCaller, rows: readonly AskLike[]): Promise<boolean[]> {
   return Promise.all(
     rows.map(async (row) => {
       const grant = (row as { grant?: { requester_type: string; resource_type: string; resource_id: string } }).grant;
       if (row.kind !== 'grant' || !grant) return false;
-      if (!caller.mayDecideGrant) return isManager;
+      if (!caller.mayDecideGrant) return (await caller.approvalCaller()).isManager;
       return caller.mayDecideGrant({ requesterType: grant.requester_type, resourceType: grant.resource_type, resourceId: grant.resource_id });
     }),
   );
@@ -206,19 +211,21 @@ export async function readOpenAsks(caller: NeedsYouCaller): Promise<SourceItem[]
 /**
  * Access requests made outside a session (`kortix access ask`, the SDK, a
  * refusal's "Request access"): no session carries them, so they are listed
- * here for whoever may decide them, and open in Settings › Access.
+ * here for whoever may decide them, and open in Review.
  */
 export async function readOpenSessionlessGrants(caller: NeedsYouCaller): Promise<SourceItem[]> {
   if (caller.boundSessionId) return [];
   const rows = (await listOpenGrantRequests({ projectId: caller.projectId, limit: OPEN_ASKS_READ_LIMIT })).filter((row) => !row.sessionId);
-  const approval = rows.length > 0 ? await caller.approvalCaller() : null;
-  const decidable: typeof rows = [];
-  for (const row of rows) {
-    const may = caller.mayDecideGrant ? await caller.mayDecideGrant(row) : !!approval?.isManager;
-    if (may) decidable.push(row);
-  }
+  const may = await Promise.all(rows.map(async (row) => (caller.mayDecideGrant ? caller.mayDecideGrant(row) : (await caller.approvalCaller()).isManager)));
+  const decidable = rows.filter((_, index) => may[index]);
   const names = await grantRequestNames(decidable);
   return decidable.map((row) => sessionlessGrantItem(row, names.get(row.id)));
+}
+
+/** People who ask to join the workspace, for whoever may let them in. A session never decides one here. */
+export async function readOpenJoinRequests(caller: NeedsYouCaller): Promise<SourceItem[]> {
+  if (caller.boundSessionId || !caller.mayManageMembers) return [];
+  return (await listPendingJoinRequests(caller.projectId, OPEN_ASKS_READ_LIMIT)).map(joinRequestItem);
 }
 
 type ResolvedAsk = AskLike & { item: SourceItem };
@@ -295,9 +302,9 @@ export async function readResolvedAsks(caller: NeedsYouCaller, since: Date): Pro
       .orderBy(desc(sessionColleagueAccess.decidedAt))
       .limit(RESOLVED_READ_LIMIT),
   ]);
-  const resolved = (sessionId: string, surface: string | null, item: Omit<SourceItem, 'session_id' | 'href'>): ResolvedAsk => {
+  const resolved = (sessionId: string, surface: string | null, item: Omit<SourceItem, 'session_id' | 'surface_session_id' | 'href'>): ResolvedAsk => {
     const surfaceSessionId = surface ?? sessionId;
-    return { session_id: sessionId, surface_session_id: surfaceSessionId, item: { ...item, session_id: sessionId, href: NEEDS_YOU_HREF.session(surfaceSessionId), answer_session_id: surfaceSessionId } };
+    return { session_id: sessionId, surface_session_id: surfaceSessionId, item: { ...item, session_id: sessionId, surface_session_id: surfaceSessionId, href: NEEDS_YOU_HREF.session(surfaceSessionId), answer_session_id: surfaceSessionId } };
   };
   const rows: ResolvedAsk[] = [
     ...questions.map((q) =>
@@ -418,8 +425,10 @@ export async function readResolvedReview(caller: NeedsYouCaller, since: Date): P
     ...decidableCalls.map((call): SourceItem => ({
       id: NEEDS_YOU_ID.call(call.executionId),
       kind: 'approval',
-      title: itemTitle(`Approve: ${call.actionPath}`, 'Approve a connector call'),
+      title: approvalTitle(call.actionPath),
       detail: null,
+      risk: callRisk(call.risk),
+      reviewer_id: null,
       session_id: call.sessionId ?? null,
       created_at: call.createdAt.toISOString(),
       resolved_at: call.resolvedAt?.toISOString() ?? null,

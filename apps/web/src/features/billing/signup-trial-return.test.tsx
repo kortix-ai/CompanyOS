@@ -54,12 +54,18 @@ mock.module('next/navigation', () => ({
   useParams: () => ({ id: 'w1' }),
   useRouter: () => ({ replace: (url: string) => void calls.replaced.push(url) }),
 }));
+// The question an onboarding chat left for after the card, without its options.
+mock.module('next/dynamic', () => ({
+  default: () => ({ onDone }: { onDone: () => void }) => <button type="button" data-slot="heard-from" onClick={onDone} />,
+}));
 mock.module('@/i18n/use-translations', () => ({ useTranslations: (ns: string) => (key: string) => `${ns}.${key}` }));
 let signedOut = 0;
 mock.module('@/features/providers/auth-provider', () => ({ useAuth: () => ({ signOut: async () => void (signedOut += 1) }) }));
+const tracked: Array<[string, unknown]> = [];
+mock.module('@/lib/track', () => ({ track: (event: string, properties: unknown) => void tracked.push([event, properties]) }));
 mock.module('@/lib/confetti', () => ({ fireConfetti: () => void (calls.confetti += 1) }));
 mock.module('@kortix/ui/toast', () => ({ infoToast: toast('info'), errorToast: toast('error'), successToast: toast('success') }));
-mock.module('@kortix/ui/internal/billing/index', () => ({ invalidateAccountState: () => undefined }));
+mock.module('@kortix/ui/internal/billing/index', () => ({ invalidateAccountState: () => undefined, accountStateKeys: { state: (id: string) => ['account-state', id] } }));
 mock.module('@/features/billing/billing-return', () => ({
   refreshModelAvailability: async () => undefined,
   stripParam: (param: string) => {
@@ -70,6 +76,7 @@ mock.module('@/features/billing/billing-return', () => ({
 const sdk = await import('@kortix/sdk');
 mock.module('@kortix/sdk', () => ({
   ...sdk,
+  getAccountState: async () => ({ subscription: { status: 'trialing' } }),
   // A copy, as a fetch answers: a later stamp does not change a read already made.
   listWorkspaces: async () => structuredClone(staleRows ?? rows),
   inviteWorkspaceMember: async (projectId: string, input: { email: string }) => {
@@ -93,6 +100,8 @@ const realTrial = { ...(await import('./signup-trial')) };
 mock.module('./signup-trial', () => ({
   SIGNUP_TRIAL_PARAM: 'signup_trial',
   SIGNUP_TRIAL_CANCELED_PARAM: 'signup_trial_canceled',
+  SIGNUP_TRIAL_RESUME_PARAM: 'signup_trial_resume',
+  TRIAL_REMINDER_PARAM: 'trial_reminder',
   openSignupTrialCheckout: async (projectId: string, accountId: string) => {
     calls.checkout.push([projectId, accountId]);
     return true;
@@ -113,6 +122,7 @@ Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, con
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { SignupTrialReturnWatcher } = await import('./signup-trial-return');
 const { firstChatHref, useFirstChatStore } = await import('@kortix/ui/internal/stores/first-chat-store');
+const { useSignupChatStore } = await import('@/features/workspace/signup-chat/signup-chat-store');
 const { useComposerPrefillStore } = await import('@kortix/ui/internal/stores/composer-prefill-store');
 
 /** The workspaces whose first chat is open, and the prompt queued for one. */
@@ -162,6 +172,7 @@ beforeEach(() => {
   invited.length = 0;
   stored.clear();
   signedOut = 0;
+  tracked.length = 0;
   useFirstChatStore.setState(useFirstChatStore.getInitialState(), true);
   useComposerPrefillStore.setState({ prefillByProject: {} });
 });
@@ -329,6 +340,30 @@ test('paid: the teammates named in the setup are invited once, and a refused one
   expect(invited).toHaveLength(2);
 });
 
+test('a trial link opens the Checkout at once; only a reminder email\'s link counts as its click', async () => {
+  search = new URLSearchParams({ signup_trial_resume: 'acc-1' });
+  expect(screenOf(await mount())).toBe('resuming');
+  expect(calls.checkout).toEqual([['w1', 'acc-1']]);
+  expect(tracked).toEqual([]);
+
+  search = new URLSearchParams({ signup_trial_resume: 'acc-1', trial_reminder: '2' });
+  await mount();
+  expect(calls.checkout).toHaveLength(2);
+  expect(tracked).toEqual([['trial_reminder_clicked', { step: 2, account_id: 'acc-1' }]]);
+});
+
+test('a trial link after a left Checkout opens the Checkout again, with no page load between', async () => {
+  search = new URLSearchParams({ signup_trial_canceled: 'acc-1' });
+  rows = [{ account_id: 'acc-1', project_id: 'w1', state: 'active' }];
+  const view = await mount();
+  expect(calls.checkout).toEqual([]);
+  search = new URLSearchParams();
+  await act(async () => view.update(page()));
+  search = new URLSearchParams({ signup_trial_resume: 'acc-1' });
+  await act(async () => view.update(page()));
+  expect(calls.checkout).toEqual([['w1', 'acc-1']]);
+});
+
 test('no marker: nothing happens, and no onboarding chat starts', async () => {
   search = new URLSearchParams();
   const view = await mount();
@@ -338,4 +373,43 @@ test('no marker: nothing happens, and no onboarding chat starts', async () => {
   expect(calls.replaced).toEqual([]);
   expect(firstChats()).toEqual([]);
   expect(queued('w1')).toBeUndefined();
+});
+
+test('after the onboarding chat the first message is its job, with part one attached, and the chat is over', async () => {
+  const chat = useSignupChatStore.getState();
+  chat.start('user-1', 'contoso.example');
+  chat.setWorkspace('w1', 'acc-1');
+  chat.answer('work', { useCase: 'sales', label: 'Sales' });
+  chat.answer('job', { text: 'Research rivals', suggested: true });
+  chat.setDraft({ state: 'done', text: '# Rivals\n1. Who\n2. Why\n\n## Who\nTwo.' });
+  const view = await mount();
+  expect(queued('w1')).toMatchObject({ submit: 'when-ready' });
+  expect(queued('w1')?.text).toStartWith('signupChat.kickoff.job');
+  expect(queued('w1')?.files).toHaveLength(1);
+  // The page never sees the account from before the card.
+  expect(client.getQueryData<unknown>(['account-state', 'acc-1'])).toEqual({ subscription: { status: 'trialing' } });
+  expect(useSignupChatStore.getState().userId).toBeNull();
+  await act(async () => view.unmount());
+});
+
+test('a person who went straight to the card answers one question first, then the first chat starts', async () => {
+  const chat = useSignupChatStore.getState();
+  chat.start('user-1', 'contoso.example');
+  chat.setWorkspace('w1', 'acc-1');
+  chat.answer('work', { useCase: 'sales', label: 'Sales' });
+  chat.answer('job', { text: 'Research rivals', suggested: true });
+  chat.setDraft({ state: 'done', text: '# Rivals\n1. Who\n2. Why\n\n## Who\nTwo.' });
+  chat.goToCard();
+  const view = await mount();
+  const question = view.root.findAll((node) => node.type === 'button' && node.props['data-slot'] === 'heard-from');
+  expect(question).toHaveLength(1);
+  // The trial is waited for meanwhile; the workspace opens after the answer.
+  expect(calls.wait).toEqual(['acc-1']);
+  expect(calls.ready).toEqual([]);
+  expect(queued('w1')).toBeUndefined();
+  await act(async () => question[0]!.props.onClick());
+  expect(calls.ready).toEqual(['acc-1']);
+  expect(queued('w1')?.text).toContain('signupChat.kickoff.askTools');
+  expect(calls.replaced).toEqual([firstChatHref('w1')]);
+  await act(async () => view.unmount());
 });

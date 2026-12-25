@@ -27,6 +27,9 @@ It manages:
   `kortix-betterstack-cloudwatch-webhook` (eu-central-1). The thresholds and
   the 7 days of data behind them are in the file's header.
   `tests/prod_outage_alarms.tftest.hcl` checks them with mocked AWS reads.
+- The onboarding chat's daily AI limit (`onboarding-chat-alarm.tf`): one log
+  line of the prod API opens a Better Stack incident through the same topic. A
+  person resolves it.
 - Config watch alarms for the config volume rollout
   (`config-watch-alarms.tf`): 11 prod alarms named
   `kortix-prod-euc1-config-watch-*` that notify nobody (no alarm, OK or

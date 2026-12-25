@@ -8,6 +8,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { useTranslations } from '../../i18n';
 import { AgentMark } from '../../internal/components/agent-mark';
 import { BotMarkTile } from '../../internal/components/bot-mark';
+import { isReviewNeed, useReviewNeeds } from '../../internal/hooks/use-review-session-summary';
 import { useCapabilityAccess } from '../../internal/layout/project-settings-nav';
 import { CountBadge } from '../../primitives/count-badge';
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '../../primitives/sidebar';
@@ -70,9 +71,8 @@ export function SidebarSpaces({ projectId }: { projectId: string }) {
     setChosen(next);
     writeTab(next);
   };
-  // The badge counts the rows the Review tab lists: one source, one number.
-  const feed = useNeedsYou(review ? projectId : null);
-  const reviewCount = (feed.data?.items ?? []).filter((item) => needsYouHref(projectId, item)).length;
+  // The one count every Review surface shows, not the length of the first page.
+  const reviewCount = useReviewNeeds(review ? projectId : '').total;
 
   return (
     <Tabs value={tab} onValueChange={(value) => selectTab(value as SpacesTab)} className="min-h-0 flex-1 gap-0">
@@ -138,14 +138,17 @@ function NeedsYouRows({ projectId }: { projectId: string }) {
   const t = useTranslations('sidebar');
   const tRail = useTranslations('sidebar.iconRail');
   const { isMobile, setOpenMobile } = useSidebar();
+  const tPage = useTranslations('hardcodedUi.reviewPage');
   const feed = useNeedsYou(projectId);
+  const { incomplete } = useReviewNeeds(projectId);
   // The Agents block's cache entry: no request of its own.
   const bots = useBots(projectId, { archived: true }).data ?? [];
 
   if (feed.isLoading) return null;
   if (feed.isError) return <QuietLine>{tRail('loadError')}</QuietLine>;
-  const items = feed.data?.items ?? [];
-  if (items.length === 0) return <QuietLine>{t('spacesTabs.reviewEmpty')}</QuietLine>;
+  // Goals and tasks have their own pages; the count beside this list leaves them out too.
+  const items = (feed.data?.items ?? []).filter(isReviewNeed);
+  if (items.length === 0) return <QuietLine>{incomplete ? tPage('incomplete.title') : t('spacesTabs.reviewEmpty')}</QuietLine>;
   return (
     <>
       {items.map((item) => {

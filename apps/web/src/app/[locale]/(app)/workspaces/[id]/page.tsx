@@ -12,6 +12,7 @@ import {
 import { useFreeGrantUnspent } from '@kortix/ui/internal/billing/index';
 import { openSignupTrialCheckout } from '@/features/billing/signup-trial';
 import { useAuth } from '@/features/providers/auth-provider';
+import { useSignupChatActive } from '@/features/workspace/signup-chat/signup-chat-store';
 import { useProjectSendGate } from '@/hooks/projects/use-project-send-gate';
 import { isBillingEnabled } from '@/lib/config';
 import { useComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
@@ -49,7 +50,8 @@ export default function ProjectIndexPage() {
   // while the account state is unknown too, so the steps hold still and a
   // failed read never skips the card: the API has the last word, and with no
   // trial the setup ends as usual.
-  const { signOut } = useAuth();
+  const { signOut, user } = useAuth();
+  const signupChat = useSignupChatActive(projectId, user?.id);
   const trialOffered = isBillingEnabled() && (!accountState || Boolean(accountState.signup_trial));
   const onboardingCheckout = useMemo(
     () =>
@@ -140,5 +142,7 @@ export default function ProjectIndexPage() {
   // flash and consume the `?q=` prefill before the redirect. Accepted cost:
   // one blank frame for a flag-off project on a cold detail load.
   if (landing.kind !== 'home') return null;
+  // The onboarding chat over this page is the setup.
+  if (signupChat) return null;
   return <ProjectHome projectId={projectId} beforeSend={beforeSend} onboarding onboardingCheckout={onboardingCheckout} />;
 }

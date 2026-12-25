@@ -42,7 +42,11 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message.toLowerCase() : String(error ?? '').toLowerCase();
 }
 
+/** The session's computer stops or starts and still saves its last writes: the same read works in a moment. */
+const SYNC_PENDING_CODE = 'workspace_volume_sync_pending';
+
 function isPermanentFileReadFailure(error: unknown): boolean {
+  if ((error as { code?: unknown } | null)?.code === SYNC_PENDING_CODE) return false;
   // Prefer a numeric HTTP status when the thrown error carries one: any 4xx
   // except 408/429 is a client error that won't fix itself on retry.
   const status = (error as { status?: unknown } | null)?.status;

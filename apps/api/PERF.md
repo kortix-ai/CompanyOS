@@ -194,6 +194,43 @@ Not changed: the gate's workspace read also compares the stored record with a co
 
 **Session log, one session with 318 threads** (`apps/cli/src/commands/sessions-chat.ts`). In 24 h of prod, 42,612 of 95,204 reads were one CLI on one log: about 318 requests at once, about every 10 minutes, p50 351 ms on 0.18.27 against about 90 ms for all other logs. `kortix sessions log` asked for every thread of the session, one request each, and the text view printed only the root thread. It now asks for the root thread alone; `--json` prints every thread and still asks for each. Local, 319 threads, 4 runs: 319 requests and 30 MB to 1 request and 0.3 MB, 1.9-2.5 s to 0.25-0.28 s, same output. One such page costs the server the same as a page of a 2-thread session (16-19 ms against 13-18), so the route itself is unchanged. Whether that prod client reads text or `--json` is not known.
 
+**Needs-you and the Agents list with open folder requests** (`lib/http-grant-decider.ts`, `needs-you/stores.ts`, `drives/routes.ts`). For each open request for a folder, both lists ran `GET /v1/drives/:id/access` inside the process, with its own sign-in and the person's whole Drive access, after their other reads. Prod, from 2026-12-24 21:48 UTC: 3 such reads a list, 100 to 125 statements in the slow ones, needs-you p50 782 ms with them against about 90 without in the same period. Now one folder is asked once a request, the reads of one drive share the lookup, and the ask runs next to the other reads. One more folder adds 1 statement, not 21. Base `535cc55112`, 3 open requests (93 statements, 4 sign-ins on the old code), 5/s, 4 alternating rounds of 180 s, no errors, ranges in ms:
+
+| Read | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| `needs-you` | 4.2 ms away | 336-340 to 300-303 | 380-400 to 336-342 | 10% |
+| | same machine | 58-59 to 43-45 | 80-96 to 68-73 | not claimed |
+| `bots` | 4.2 ms away | 120-123 to 121-122 | 369-376 to 343-353 | not claimed |
+| | same machine | 19-20 to 19-21 | 70-80 to 57-63 | not claimed |
+
+A first run with 90 s rounds had no verdict on `needs-you` (7.0%, inside the spread); one repeat with longer rounds was fixed in advance. What is left is the Drive lookup itself, about 200 ms here with the database away.
+
+**Not kept by the p99 rule: one fetch less in a config release check** (`config-releases/base-tip.ts`, `projects/git/mirror.ts`). A running box asks once a minute. When the proof of the base tip has expired, the ask fetches the branch twice: for its agent's grant, then for the release. Prod, 24 h: about 7% of 52,510 asks take over 1 s and hold half of the time; 1,290 of the timed ones on 0.18.27 ran exactly 12 Git commands with 2 refreshes. The trial let the second check use the proof the first had just shared, through the same database row and its fence against base moves. 672 of 672 answers equal, 24 of 24 sessions saw a direct push. Base `ffd35b3c1e`, Git host 400 ms, 20 workspaces with one box each, 10/s, 4 alternating rounds, no errors, ranges in ms:
+
+| Database | Round | p50 | p99 | Base spread | Verdict |
+|---|---|---|---|---:|---|
+| 4.2 ms away | 120 s | 1026-1042 to 561-569 | 1400-2276 to 653-754 | 876 | none |
+| same machine | 120 s | 849-854 to 431-435 | 908-1439 to 543-1932 | 530 | none |
+| 4.2 ms away | 300 s | 1011-1017 to 557-561 | 1084-1610 to 598-676 | 526 | none |
+| same machine | 300 s | 851-853 to 431-433 | 922-1407 to 477-670 | 485 | none |
+
+The median halves in every round and the Git host gets half the fetches. The base's own p99 moves more between rounds than the gain, so the rule gives no win. The 300 s run was fixed in advance as the last. The patch is kept with the evidence.
+
+**Needs a decision, not changed: billing status** (`billing/services/usage-breakdown.ts`). Prod, 24 h to 2026-12-25 01:40 UTC: one account made 692 of the reads; 122 took over 1 s and 19 ended as 503 at the 25 s limit, almost all of it database time in 7 statements. The one statement that grows with the account sums every debit of the billing period from `credit_ledger`; no index covers it, so it reads each row. That it is the slow one is read from the code, not from a prod query plan. A fix that keeps the answer exact needs a migration: a covering index, or a stored running total.
+
+**Waits for a decision: the first view of a workspace after a quiet spell** (`projects/config-summary/service.ts`). `GET /detail` serves a saved summary while a proof under 5 minutes old names its commit. After a quiet spell the proof is older, so the page is built from Git again, even when nothing moved. Prod, 24 h: 135 of 1,101 views took over 1 s and held 391 of 489 s; the slow ones came a median of 46 minutes after the workspace's last view and most ran 60 to 157 Git commands. The trial waits for the tip check that the read already starts (at most 5 s) and asks the same gate again; a moved or unreachable upstream goes live as before.
+
+Base `8d7b8a741b`, Git host 400 ms, 80 repositories with 8 imports and 45 skills (81 commands on the old code), 300 first views a round on a new process, 1 a second, 4 alternating rounds, no errors, ranges in ms:
+
+| Git store | Database | p50 | p99 | Gain, base spread | Verdict |
+|---|---|---|---|---|---|
+| kept | 4.2 ms away | 858-885 to 620-632 | 918-1017 to 651-670 | 248, 98 | 27% |
+| kept | same machine | 774-804 to 482-484 | 834-884 to 506-522 | 312, 51 | 37% |
+| empty | same machine | 2481-2523 to 896-897 | 2629-2694 to 909-929 | 1700, 65 | 65% |
+| empty | 4.2 ms away | 2675-2743 to 1070-1072 | 2849-13590 to 1093-1113 | 1736, 10741 | none: one base round stalled |
+
+The terms fixed before this run asked for a win in both rows with the distant database. One has none, so it was not merged on the author's own decision. Two earlier runs do not count: light repositories (5 to 25 commands) gave no verdict, and there a kept store with the distant database had a WORSE median, 575-613 to 631-642; a run at 4 a second overloaded the old code and is void.
+
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
 
 **Looked at, not changed: bots list.** 19 to 22 statements, 39 to 48 when it renews the per-Bot counts it keeps for 15 s. Every read is already one query for all Bots.

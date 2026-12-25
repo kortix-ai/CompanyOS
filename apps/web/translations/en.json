@@ -31916,10 +31916,8 @@
     "send": "Send",
     "skip": "Skip",
     "placeholder": {
-      "work": "Or describe the job in your own words",
-      "job": "Or type the job in your own words",
-      "tools": "Or type the names of your tools",
-      "heard_from": "Or type where"
+      "work": "Describe the job in your own words",
+      "job": "Or type the job in your own words"
     },
     "work": {
       "ask": "Give me one job and I’ll start on it right now. What kind of work is it?"

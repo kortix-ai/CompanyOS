@@ -31916,10 +31916,8 @@
     "send": "Enviar",
     "skip": "Omitir",
     "placeholder": {
-      "work": "O describe la tarea con tus palabras",
-      "job": "O escribe la tarea con tus palabras",
-      "tools": "O escribe los nombres de tus herramientas",
-      "heard_from": "O escribe dónde"
+      "work": "Describe la tarea con tus palabras",
+      "job": "O escribe la tarea con tus palabras"
     },
     "work": {
       "ask": "Dame una tarea y empiezo ahora mismo. ¿Qué tipo de trabajo es?"

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { draftFileName, parseDraft } from './draft-document';
 import { signupChatKickoff } from './kickoff';
 import { answersBefore, companyAnswer, currentStep, useSignupChatStore } from './signup-chat-store';
-import { toolsFor, toolsIn } from './tools';
+import { toolsFor } from './tools';
 
 const chat = () => useSignupChatStore.getState();
 const WORK = { useCase: 'sales', label: 'Sales' } as const;
@@ -64,12 +64,11 @@ describe('the steps', () => {
 });
 
 describe('the tools', () => {
-  test('six for every kind of work, and typed names are found', () => {
+  test('six for every kind of work', () => {
     for (const useCase of ['founder', 'engineering', 'product_design', 'sales', 'marketing', 'support', 'finance_ops', 'hr_recruiting', 'other', undefined] as const) {
       expect(toolsFor(useCase, false)).toHaveLength(6);
     }
     expect(toolsFor('sales', true)[0]!.slug).toBe('gmail');
-    expect(toolsIn('we use github and our own CRM')).toEqual(['github']);
   });
 });
 

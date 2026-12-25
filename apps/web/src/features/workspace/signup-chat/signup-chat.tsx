@@ -26,7 +26,7 @@ import { Activity, Answer, ChatInput, Options, rememberPressed, Say, useFollowEn
 import { parseDraft } from './draft-document';
 import { DraftPanel, useDraftStatus } from './draft-panel';
 import { CHAT_STEPS, companyAnswer, currentStep, type SignupChatAnswers, useSignupChatStore } from './signup-chat-store';
-import { onboardingTools, toolsFor, toolsIn } from './tools';
+import { onboardingTools, toolsFor } from './tools';
 import { TrialCard, useTrialEnd } from './trial-card';
 import { loadTrialStripe } from './trial-payment';
 
@@ -80,6 +80,8 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
   const followAgain = useFollowEnd(scroller, content);
   const [docOpen, setDocOpen] = useState(false);
   const [naming, setNaming] = useState(false);
+  // "Something else": the person writes the job.
+  const [describing, setDescribing] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
 
   const fullName = String(user?.user_metadata?.full_name ?? user?.user_metadata?.name ?? '').trim();
@@ -111,6 +113,7 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
   const change = (name: keyof SignupChatAnswers) => {
     event('changed', name);
     setNaming(false);
+    setDescribing(false);
     setPicked([]);
     setDocOpen(false);
     chat.rewind(name);
@@ -252,19 +255,14 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
       if (known) pickWork(known.id, known.label);
       else pickWork('other', text, isJob(text) ? text : undefined);
     } else if (step === 'job') answer('job', { text, suggested: false });
-    else if (step === 'tools') pickTools([...new Set([...picked, ...toolsIn(text)])], text);
-    else if (step === 'heard_from') {
-      const known = heardOptions.find((option) => sameText(option.label, text));
-      pickHeard(known?.id ?? 'other', known?.label ?? text);
-    }
   };
-  const canType = step === 'work' || step === 'tools' || step === 'heard_from' || (step === 'job' && Boolean(suggestion) && !ownJob);
-  const placeholder = t(`placeholder.${step === 'company' || step === 'pay' ? 'work' : step}`);
+  // The message box shows only where an answer can need typing: the buttons keep the focus.
+  const typed = step === 'work' && describing ? 'work' : step === 'job' && suggestion && !ownJob ? 'job' : null;
 
-  // The next question takes the keyboard. Not on touch: it would raise the on-screen one.
+  // The box takes the keyboard. On touch only when the person asked to write: it raises the on-screen one.
   useEffect(() => {
-    if (canType && window.matchMedia('(pointer: fine)').matches) input.current?.focus({ preventScroll: true });
-  }, [step, canType]);
+    if (typed === 'work' || (typed && window.matchMedia('(pointer: fine)').matches)) input.current?.focus({ preventScroll: true });
+  }, [typed]);
 
   // --- What the person sees ----------------------------------------------
 
@@ -303,7 +301,13 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
                 <Answer text={answers.work.label} onChange={() => change('work')} />
               ) : (
                 <div className="flex flex-col gap-3">
-                  <Options label={t('work.ask')} columns={3} options={workOptions} onPick={({ id, label }) => pickWork(id, label)} />
+                  <Options
+                    label={t('work.ask')}
+                    columns={3}
+                    picked={describing ? ['other'] : undefined}
+                    options={workOptions}
+                    onPick={({ id, label }) => (id === 'other' ? setDescribing(!describing) : pickWork(id, label))}
+                  />
                   <SkipLink label={t('skip')} onSkip={() => pickWork('skipped', t('skip'))} />
                 </div>
               )}
@@ -450,7 +454,7 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
             ) : null}
           </main>
         </div>
-        {step === 'pay' ? null : (
+        {step === 'company' || typed ? (
           <div className="mx-auto w-full max-w-3xl shrink-0 px-5 pb-5">
             {step === 'company' ? (
               <QuestionPrompt
@@ -482,11 +486,11 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
                 }}
                 onReject={skipCompany}
               />
-            ) : (
-              <ChatInput placeholder={placeholder} onSend={canType ? send : null} inputRef={input} />
-            )}
+            ) : typed ? (
+              <ChatInput key={typed} placeholder={t(`placeholder.${typed}`)} onSend={send} inputRef={input} />
+            ) : null}
           </div>
-        )}
+        ) : null}
       </div>
       {showDoc && draft ? (
         <aside

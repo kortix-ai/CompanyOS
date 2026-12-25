@@ -31916,10 +31916,8 @@
     "send": "Invia",
     "skip": "Salta",
     "placeholder": {
-      "work": "Oppure descrivi il compito con parole tue",
-      "job": "Oppure scrivi il compito con parole tue",
-      "tools": "Oppure scrivi i nomi dei tuoi strumenti",
-      "heard_from": "Oppure scrivi dove"
+      "work": "Descrivi il compito con parole tue",
+      "job": "Oppure scrivi il compito con parole tue"
     },
     "work": {
       "ask": "Dammi un compito e comincio subito. Che tipo di lavoro è?"

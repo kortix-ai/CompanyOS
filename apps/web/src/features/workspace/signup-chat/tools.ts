@@ -50,9 +50,3 @@ export function toolsFor(useCase: OnboardingUseCase | undefined, personal: boole
   const own = onboardingTools(onboardingAppIds(useCase).map((id) => id.replace(/^kortix:/, '')));
   return own.length > 0 ? own : onboardingTools(ANYONE);
 }
-
-/** The known apps a typed answer names. */
-export function toolsIn(text: string): string[] {
-  const typed = text.toLowerCase();
-  return Object.keys(TOOL_NAMES).filter((slug) => typed.includes(TOOL_NAMES[slug]!.toLowerCase()));
-}

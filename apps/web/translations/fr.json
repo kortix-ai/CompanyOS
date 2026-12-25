@@ -31916,10 +31916,8 @@
     "send": "Envoyer",
     "skip": "Passer",
     "placeholder": {
-      "work": "Ou décrivez la tâche avec vos mots",
-      "job": "Ou écrivez la tâche avec vos mots",
-      "tools": "Ou écrivez les noms de vos outils",
-      "heard_from": "Ou écrivez où"
+      "work": "Décrivez la tâche avec vos mots",
+      "job": "Ou écrivez la tâche avec vos mots"
     },
     "work": {
       "ask": "Donnez-moi une tâche et je commence tout de suite. De quel type de travail s’agit-il ?"

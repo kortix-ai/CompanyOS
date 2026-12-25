@@ -153,7 +153,7 @@ export function Options<Id extends string>({
             type="button"
             aria-pressed={picked ? on : undefined}
             onClick={(event) => {
-              if (!picked) rememberPressed(event.currentTarget);
+              rememberPressed(event.currentTarget);
               onPick(option);
             }}
             className={cn(
@@ -172,28 +172,28 @@ export function Options<Id extends string>({
   );
 }
 
-/** The message box. It takes text only while a question waits (`onSend`). */
+/** The message box of a question the person can answer in their own words. */
 export function ChatInput({
   placeholder,
   onSend,
   inputRef,
 }: {
   placeholder: string;
-  onSend: ((text: string) => void) | null;
+  onSend: (text: string) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
 }) {
   const t = useTranslations('signupChat');
   const [text, setText] = useState('');
   const send = () => {
     const value = text.trim();
-    if (!value || !onSend) return;
+    if (!value) return;
     rememberPressed(inputRef.current);
     onSend(value);
     setText('');
   };
   return (
     <form
-      className="bg-popover ring-border/60 dark:ring-foreground/15 flex items-end gap-2 rounded-2xl p-2 shadow-xs ring-1"
+      className="animate-in fade-in-0 bg-popover ring-border/60 dark:ring-foreground/15 flex items-end gap-2 rounded-2xl p-2 shadow-xs ring-1"
       onSubmit={(event) => {
         event.preventDefault();
         send();
@@ -214,7 +214,7 @@ export function ChatInput({
         }}
         className="placeholder:text-muted-foreground field-sizing-content max-h-32 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-base outline-none md:text-sm"
       />
-      <Button type="submit" size="icon" disabled={!onSend || !text.trim()} aria-label={t('send')}>
+      <Button type="submit" size="icon" disabled={!text.trim()} aria-label={t('send')}>
         <ArrowUpIcon />
       </Button>
     </form>

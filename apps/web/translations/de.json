@@ -31916,10 +31916,8 @@
     "send": "Senden",
     "skip": "Überspringen",
     "placeholder": {
-      "work": "Oder beschreibe die Aufgabe in eigenen Worten",
-      "job": "Oder schreib die Aufgabe in eigenen Worten",
-      "tools": "Oder schreib die Namen deiner Tools",
-      "heard_from": "Oder schreib, wo"
+      "work": "Beschreibe die Aufgabe in eigenen Worten",
+      "job": "Oder schreib die Aufgabe in eigenen Worten"
     },
     "work": {
       "ask": "Gib mir eine Aufgabe und ich fange sofort an. Um welche Art von Arbeit geht es?"

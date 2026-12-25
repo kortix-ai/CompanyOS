@@ -31916,10 +31916,8 @@
     "send": "Enviar",
     "skip": "Pular",
     "placeholder": {
-      "work": "Ou descreva a tarefa com suas palavras",
-      "job": "Ou escreva a tarefa com suas palavras",
-      "tools": "Ou escreva os nomes das suas ferramentas",
-      "heard_from": "Ou escreva onde"
+      "work": "Descreva a tarefa com suas palavras",
+      "job": "Ou escreva a tarefa com suas palavras"
     },
     "work": {
       "ask": "Me dê uma tarefa e eu começo agora mesmo. Que tipo de trabalho é?"

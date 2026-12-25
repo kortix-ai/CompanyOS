@@ -39,7 +39,7 @@ const SHELL: Omit<SessionLog, 'threads'> = {
   pending: { questions: [], permissions: [] },
 };
 
-/** One array for every thread with no messages, so the merge cache below can hold it. */
+/** One array for every thread with no messages. */
 const NO_MESSAGES: SessionLogMessage[] = [];
 
 /** The `fromV1` mark: the thread carries an ext entry of version `kortix.transcript.v1`. */
@@ -200,7 +200,7 @@ function ownRowsOf(head: SessionLogThreadHead, list: SessionLogMessage[], native
 }
 
 const merged = new WeakMap<
-  SessionLogMessage[],
+  SessionLogMessage[] | SessionLogThreadHead,
   { v1Rows: readonly V1MessageRow[]; native: string | null; revs: SessionLogState['revs']; own: V1MessageRow[]; extra: V1MessageRow[]; result: V1MessageRow[] }
 >();
 
@@ -257,7 +257,11 @@ export function sessionLogRowsFor<R extends V1MessageRow>(
   const found = findThread(logs, runtimeSessionId);
   if (!found) return v1Rows;
   const { state, head, list } = found;
-  const cached = merged.get(list);
+  // Every empty thread shares `NO_MESSAGES`, so it caches under its head. In one shared entry, two
+  // empty threads on screen evict each other: each read is a new array, and their subscriptions
+  // re-render until React throws (KRTX-6089).
+  const key = list === NO_MESSAGES ? head : list;
+  const cached = merged.get(key);
   const native = nativeOf(head);
   const own = cached && cached.v1Rows === v1Rows && cached.native === native && cached.revs === state.revs ? cached.own : ownRowsOf(head, list, native);
   const extra: R[] = [];
@@ -274,7 +278,7 @@ export function sessionLogRowsFor<R extends V1MessageRow>(
   if (cached && cached.own === own && cached.extra.length === extra.length && cached.extra.every((r, i) => r === extra[i])) return cached.result as R[];
   const result = [...own];
   for (const row of extra) result.splice(insertAt(result, row), 0, row);
-  merged.set(list, { v1Rows, native, revs: state.revs, own, extra, result });
+  merged.set(key, { v1Rows, native, revs: state.revs, own, extra, result });
   return result as R[];
 }
 

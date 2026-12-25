@@ -1746,22 +1746,6 @@
     "referralShareTitle": "Parrainer des Amis",
     "referralShareSubtitle": "Gagnez 400 crédits",
     "new": "Nouveau",
-    "mcpPromo": {
-      "title": "Utilisez Kortix dans ChatGPT et Claude",
-      "description": "Ajoutez Kortix au chat IA que vous utilisez déjà. Lancez des agents, suivez leur travail et utilisez vos connecteurs depuis là.",
-      "cta": "Connecter"
-    },
-    "desktopPromo": {
-      "title": "Installez l’app de bureau",
-      "description": "Confiez une tâche à Kortix depuis n’importe quelle app avec Quick Entry, et connectez cet ordinateur en un clic.",
-      "cta": "Télécharger"
-    },
-    "phonePromo": {
-      "title": "Kortix sur votre téléphone",
-      "description": "Chaque session dans votre poche. Une notification vous prévient quand une session se termine ou attend votre réponse.",
-      "cta": "Obtenir l’app"
-    },
-    "promos": "Façons d’utiliser Kortix",
     "upgrade": "Améliorer",
     "chats": "Discussions",
     "library": "Fichiers",
@@ -23947,7 +23931,6 @@
     "connectTitle": "Ajouter Kortix à Chrome",
     "connectDescription": "Laissez vos sessions utiliser Chrome, avec vos connexions. Vous voyez ce qu’elles font et pouvez les arrêter à tout moment.",
     "promoLabel": "Kortix dans Chrome",
-    "dismissPromo": "Fermer",
     "steps": {
       "install": {
         "title": "Ajouter l’extension",
@@ -24089,14 +24072,6 @@
     "onlyYouDescription": "Vous seul, dans chaque espace de travail, dans vos sessions privées.",
     "everyoneDescription": "Tout le monde dans l'espace de travail peut l'utiliser, y compris les automatisations.",
     "promoLine": "Laissez Kortix travailler avec vos fichiers locaux et prendre le contrôle de votre ordinateur.",
-    "promo": {
-      "title": "Connectez votre ordinateur de travail",
-      "titleThis": "Connecter cet ordinateur",
-      "description": "Les agents utilisent vos fichiers locaux, lancent des programmes et se servent des apps de votre écran. Vous décidez de ce qu'ils peuvent faire.",
-      "cta": "Connecter",
-      "ctaOneClick": "Connecter en un clic"
-    },
-    "dismissPromo": "Masquer",
     "useCliInstead": "Utiliser la CLI à la place",
     "cliHint": "La commande affiche un code et ouvre une page où vous approuvez cet appareil. Elle s'exécute ensuite en arrière-plan.",
     "localComputerTitle": "Votre ordinateur",
@@ -32358,5 +32333,50 @@
     "soc2TypeII": "SOC 2 Type II vérifié",
     "gdpr": "RGPD mis en pratique",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Façons d’utiliser Kortix",
+    "close": "Masquer",
+    "desktop": {
+      "title": "Téléchargez l’app de bureau",
+      "description": "Appuyez sur {shortcut} dans n’importe quelle app pour confier une tâche à Kortix.",
+      "cta": "Télécharger l’app"
+    },
+    "phone": {
+      "title": "Téléchargez l’app mobile",
+      "description": "Voyez quand une session se termine ou a besoin de vous, et répondez depuis votre téléphone.",
+      "cta": "Obtenir l’app mobile"
+    },
+    "mcp": {
+      "title": "Connectez Claude et ChatGPT",
+      "description": "Lancez des agents Kortix et lisez leurs résultats dans l’une ou l’autre app.",
+      "cta": "Connecter une app"
+    },
+    "chrome": {
+      "title": "Installez l’extension Chrome",
+      "description": "Kortix travaille dans votre propre navigateur, sur les sites où vous êtes connecté.",
+      "cta": "Installer l’extension"
+    },
+    "computer": {
+      "title": "Connectez cet ordinateur",
+      "description": "Les agents Kortix utilisent ses fichiers et ses apps. Vous décidez de ce qu’ils peuvent faire.",
+      "cta": "Connecter l’ordinateur",
+      "ctaOneClick": "Connecter en un clic"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Téléchargez l’app de bureau Kortix",
+        "description": "Appuyez sur {shortcut} dans n’importe quelle app pour interroger Kortix et joindre votre écran."
+      },
+      "phone": {
+        "title": "Téléchargez l’app mobile Kortix",
+        "description": "Scannez le code avec votre téléphone. L’app vous prévient quand une session se termine."
+      },
+      "backup": {
+        "title": "Choisissez votre modèle de secours",
+        "description": "Un modèle de secours a donné cette réponse. Vous pouvez choisir celui que Kortix utilise.",
+        "cta": "Choisir un modèle de secours"
+      }
+    }
   }
 }

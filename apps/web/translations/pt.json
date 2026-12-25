@@ -1746,22 +1746,6 @@
     "referralShareTitle": "Indicar Amigos",
     "referralShareSubtitle": "Ganhe 400 créditos",
     "new": "Novo",
-    "mcpPromo": {
-      "title": "Use o Kortix no ChatGPT e no Claude",
-      "description": "Adicione o Kortix ao chat de IA que você já usa. Inicie agentes, acompanhe o trabalho e use seus conectores de lá.",
-      "cta": "Conectar"
-    },
-    "desktopPromo": {
-      "title": "Baixe o app para desktop",
-      "description": "Passe uma tarefa ao Kortix de qualquer app com o Quick Entry e conecte este computador com um clique.",
-      "cta": "Baixar"
-    },
-    "phonePromo": {
-      "title": "Kortix no seu celular",
-      "description": "Todas as sessões no seu bolso. Uma notificação avisa quando uma termina ou precisa da sua resposta.",
-      "cta": "Baixar o app"
-    },
-    "promos": "Formas de usar o Kortix",
     "upgrade": "Melhorar",
     "chats": "Chats",
     "library": "Arquivos",
@@ -23947,7 +23931,6 @@
     "connectTitle": "Adicionar o Kortix ao Chrome",
     "connectDescription": "Deixe suas sessões usarem o Chrome, com seus logins. Você vê o que elas fazem e pode pará-las a qualquer momento.",
     "promoLabel": "Kortix no Chrome",
-    "dismissPromo": "Dispensar",
     "steps": {
       "install": {
         "title": "Adicione a extensão",
@@ -24089,14 +24072,6 @@
     "onlyYouDescription": "Só você, em todos os espaços de trabalho, nas suas sessões privadas.",
     "everyoneDescription": "Todos no espaço de trabalho podem usá-lo, incluindo automações.",
     "promoLine": "Deixe o Kortix trabalhar com seus arquivos locais e controlar seu computador.",
-    "promo": {
-      "title": "Conecte seu computador de trabalho",
-      "titleThis": "Conectar este computador",
-      "description": "Os agentes trabalham com seus arquivos locais, executam programas e usam os apps da sua tela. Você decide o que eles podem fazer.",
-      "cta": "Conectar",
-      "ctaOneClick": "Conectar com um clique"
-    },
-    "dismissPromo": "Dispensar",
     "useCliInstead": "Usar a CLI em vez disso",
     "cliHint": "O comando mostra um código e abre uma página onde você aprova este dispositivo. Depois ele roda em segundo plano.",
     "localComputerTitle": "Seu computador",
@@ -32358,5 +32333,50 @@
     "soc2TypeII": "SOC 2 Tipo II verificado",
     "gdpr": "GDPR aplicado nas operações",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Formas de usar o Kortix",
+    "close": "Ocultar",
+    "desktop": {
+      "title": "Baixe o app para desktop",
+      "description": "Pressione {shortcut} em qualquer app para passar uma tarefa ao Kortix.",
+      "cta": "Baixar app"
+    },
+    "phone": {
+      "title": "Baixe o app para celular",
+      "description": "Veja quando uma sessão termina ou precisa de você, e responda pelo celular.",
+      "cta": "Baixar app para celular"
+    },
+    "mcp": {
+      "title": "Conecte o Claude e o ChatGPT",
+      "description": "Inicie agentes do Kortix e leia os resultados em qualquer um dos dois apps.",
+      "cta": "Conectar um app"
+    },
+    "chrome": {
+      "title": "Instale a extensão do Chrome",
+      "description": "O Kortix trabalha no seu próprio navegador, nos sites em que você já entrou.",
+      "cta": "Instalar extensão"
+    },
+    "computer": {
+      "title": "Conecte este computador",
+      "description": "Os agentes do Kortix usam os arquivos e apps dele. Você decide o que eles podem fazer.",
+      "cta": "Conectar computador",
+      "ctaOneClick": "Conectar com um clique"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Baixe o app do Kortix para desktop",
+        "description": "Pressione {shortcut} em qualquer app para perguntar ao Kortix e anexar sua tela."
+      },
+      "phone": {
+        "title": "Baixe o app do Kortix para celular",
+        "description": "Escaneie o código com o celular. O app avisa quando uma sessão termina."
+      },
+      "backup": {
+        "title": "Escolha seu modelo reserva",
+        "description": "Um modelo reserva deu esta resposta. Você pode escolher qual o Kortix usa.",
+        "cta": "Escolher modelo reserva"
+      }
+    }
   }
 }

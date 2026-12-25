@@ -128,8 +128,6 @@ export function SystemFaultView({
         <dl className="[&_dt]:text-muted-foreground grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs [&_dd]:font-mono [&_dd]:break-all">
           <dt>{tI18nHardcoded.raw('i18nComplete.text28e5ebabd9d8')}</dt>
           <dd>{diag?.url || EMPTY}</dd>
-          <dt>{tI18nHardcoded.raw('i18nComplete.text0bf474896363')}</dt>
-          <dd>{error.digest || EMPTY}</dd>
           <dt>{tI18nHardcoded.raw('i18nComplete.textb8e1f80bd70a')}</dt>
           <dd>{diag?.sentryEventId || EMPTY}</dd>
           <dt>{tI18nHardcoded.raw('i18nComplete.textb77349bf1fa9')}</dt>
@@ -159,7 +157,7 @@ export function SystemFaultView({
         </Button>
       </div>
 
-      <p className="text-muted-foreground text-xs">
+      <p className="text-muted-foreground text-center text-xs">
         {tI18nHardcoded.raw('autoComponentsCommonSystemFaultJsxTextIfThisPersistsContact38b14ac8')}{' '}
         <a className="text-foreground underline" href="mailto:support@kortix.ai">
           {tI18nHardcoded.raw('autoComponentsCommonSystemFaultJsxTextSupportKortixAi314bf854')}

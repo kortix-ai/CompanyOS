@@ -10,7 +10,8 @@ import './globals.css';
 
 /**
  * The language of the page that crashed. A crash while the server renders
- * leaves Next's error document, which has no `lang`: the path has the prefix.
+ * leaves Next's error document, which has no `lang`: then the path prefix
+ * decides, and a path without one shows English.
  */
 function crashedLocale() {
   const prefix = window.location.pathname.split('/')[1];

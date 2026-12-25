@@ -1655,7 +1655,7 @@
       "pasteTitle": "Füge die Adresse in deine App ein",
       "toolsTitle": "Coding-Tools",
       "paste": {
-        "claude": "Settings → Connectors → Add custom connector",
+        "claude": "Einstellungen → Connectoren → Eigenen Connector hinzufügen",
         "chatgpt": "Entwicklermodus einschalten, dann einen eigenen Connector hinzufügen",
         "other": "Dort einfügen, wo die App nach einer Server-URL fragt"
       }
@@ -3567,7 +3567,8 @@
     "routeErrors": {
       "crossSite": "Websiteübergreifende Anfrage abgelehnt",
       "invalidRequest": "Ungültige Anfrage",
-      "missingSession": "Keine Sitzung nach der Verifizierung"
+      "missingSession": "Keine Sitzung nach der Verifizierung",
+      "mobileHandoffFailed": "Die Übergabe an die mobile App konnte nicht abgeschlossen werden"
     }
   },
   "onboarding": {

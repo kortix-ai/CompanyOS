@@ -1655,7 +1655,7 @@
       "pasteTitle": "Incolla l’indirizzo nella tua app",
       "toolsTitle": "Strumenti di sviluppo",
       "paste": {
-        "claude": "Settings → Connectors → Add custom connector",
+        "claude": "Impostazioni → Connettori → Aggiungi connettore personalizzato",
         "chatgpt": "Attiva la modalità sviluppatore, poi aggiungi un connettore personalizzato",
         "other": "Incollalo dove l’app chiede l’URL del server"
       }
@@ -3567,7 +3567,8 @@
     "routeErrors": {
       "crossSite": "Richiesta da un altro sito rifiutata",
       "invalidRequest": "Richiesta non valida",
-      "missingSession": "Nessuna sessione dopo la verifica"
+      "missingSession": "Nessuna sessione dopo la verifica",
+      "mobileHandoffFailed": "Impossibile completare il passaggio all'app mobile"
     }
   },
   "onboarding": {

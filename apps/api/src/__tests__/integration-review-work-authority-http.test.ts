@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { projectSessions, reviewItems, sessionLifecycleCommands } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
@@ -23,6 +23,10 @@ beforeAll(async () => {
     'app.ts': 'export const status = true;',
     'private.txt': FAKE_GITHUB_TOKEN,
   });
+});
+// One review per piece of work: the next test submits the same files as new work.
+afterEach(async () => {
+  await db.update(reviewItems).set({ status: 'rejected' }).where(eq(reviewItems.originSessionId, sessionId));
 });
 afterAll(async () => {
   await db.delete(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, sessionId));

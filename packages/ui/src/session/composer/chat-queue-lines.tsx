@@ -43,7 +43,7 @@ export function ChatQueueLines({
   return (
     <div className="space-y-1.5">
       {failed.map((row) => (
-        <div key={row.id} role="status" className="flex min-w-0 flex-wrap items-center gap-x-1.5 px-1 text-xs">
+        <div key={row.id} role="status" className="duration-normal flex min-w-0 flex-wrap items-center gap-x-1.5 px-1 text-xs transition-opacity ease-out starting:opacity-0">
           <span className={cn('text-foreground min-w-0 truncate', reasons && 'w-full')} title={row.text}>
             {row.text}
           </span>

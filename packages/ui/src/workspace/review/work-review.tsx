@@ -285,24 +285,26 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
       <div className="mx-auto w-full max-w-5xl space-y-5 px-4 pt-6 pb-6 sm:px-6">
         <div className="space-y-2">
           {titled ? <h1 className="text-xl font-medium tracking-tight text-balance wrap-anywhere">{item.title}</h1> : null}
-          <InlineMeta className="min-h-[29px] text-sm">
-            <span className="text-foreground flex items-center gap-1.5 font-medium">
+          {/* One line from tablet up: long names shorten, so no separator is left at the end of a line. */}
+          <InlineMeta className="min-h-[29px] text-sm sm:flex-nowrap sm:*:last:shrink-0">
+            <span className="text-foreground flex min-w-0 items-center gap-1.5 font-medium">
               <AgentMark slug={item.agent} hint />
-              <span className="wrap-anywhere">{agentDisplayName(item.agent)}</span>
+              <span className="max-sm:wrap-anywhere sm:truncate" title={agentDisplayName(item.agent)}>{agentDisplayName(item.agent)}</span>
               {item.source === 'slack' && <SlackLogoIcon aria-label="Slack" />}
             </span>
-            <span>{timeAgo(item.createdAt, locale)}</span>
+            <span className="whitespace-nowrap">{timeAgo(item.createdAt, locale)}</span>
             {!sessionTitle ? null : onOpenSession ? (
               <button
                 type="button"
                 data-testid="review-session"
                 onClick={onOpenSession}
+                title={sessionTitle}
                 className="hover:text-foreground focus-visible:ring-ring duration-fast max-w-64 truncate rounded-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
               >
                 {sessionTitle}
               </button>
             ) : (
-              <span className="max-w-64 truncate">{sessionTitle}</span>
+              <span className="max-w-64 truncate" title={sessionTitle}>{sessionTitle}</span>
             )}
             <ReassignReview
               projectId={projectId}

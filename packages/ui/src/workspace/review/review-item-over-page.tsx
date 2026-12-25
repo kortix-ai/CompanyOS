@@ -45,6 +45,8 @@ const ReviewDetail = lazy(() => import('./review-detail').then((m) => ({ default
 /** Room for the work and its conversation side by side; below it an output is a card. */
 const SIDE_BY_SIDE = '(min-width: 1024px)';
 
+const CHAT_COLUMN = 'w-[26rem] shrink-0 border-s xl:w-[29rem]';
+
 const KindBody = lazy(() => import('./review-detail').then((m) => ({ default: m.KindBody })));
 
 /**
@@ -74,7 +76,7 @@ export function ReviewItemOverPage({
   const close = () => onChange(null);
   const content = useRef<HTMLDivElement>(null);
   const router = useUiRouter();
-  const queue = useReviewQueue(projectId, itemId, row?.agent ?? null);
+  const { queue, besideChat } = useReviewQueue(projectId, itemId, row?.agent ?? null);
   const place = itemId ? queue.indexOf(itemId) : -1;
   const [autoAdvance, setAutoAdvance] = useAutoAdvance();
   /** Answered: the next one that waits, or back to the page. */
@@ -92,6 +94,8 @@ export function ReviewItemOverPage({
   const roomy = useMediaQuery(SIDE_BY_SIDE);
   const chatId = roomy && row?.kind === 'output' && !connectorCallId(row.review_item_id) ? row.origin_session_id : null;
   const [chatShown, setChatShown] = useState(true);
+  // The window opens at its final size: it never grows once the item has loaded.
+  const wide = row ? !!chatId : roomy && besideChat && !isError;
   const ownBar = !!row && !chatId && drawsOwnBar(row);
   /** A note or a reply is typed and not sent: Escape and a click outside must not discard it. */
   const noteTyped = () =>
@@ -149,7 +153,10 @@ export function ReviewItemOverPage({
           }}
           className={cn(
             'flex max-h-[90dvh] min-h-0 w-full flex-col gap-0 space-y-0 overflow-hidden p-0 outline-none',
-            chatId ? 'h-[92dvh] max-h-[92dvh] lg:max-w-[min(96vw,100rem)]' : ownBar ? 'lg:max-w-3xl' : 'lg:max-w-xl',
+            wide
+              ? // Nearly the whole screen: a smaller zoom, or its edges travel too far.
+                'h-[92dvh] max-h-[92dvh] lg:h-[92dvh] lg:max-w-[min(96vw,100rem)] lg:data-[state=closed]:zoom-out-[0.98] lg:data-[state=open]:zoom-in-[0.98]'
+              : ownBar ? 'lg:max-w-3xl' : 'lg:max-w-xl',
           )}
           showCloseButton={!chatId}
           closeButtonChildren={chatId ? null : menu}
@@ -185,6 +192,11 @@ export function ReviewItemOverPage({
                   </>
                 }
               />
+            </>
+          ) : wide ? (
+            <>
+              <ModalTitle className="sr-only">{t('title')}</ModalTitle>
+              <BesideChatSkeleton />
             </>
           ) : (
             <>
@@ -252,6 +264,32 @@ function isCard(row: ApiReviewItem): boolean {
 const toItem = (row: ApiReviewItem, projectName: string): ReviewItem =>
   mapApiReviewItem(row, projectName, row.origin_session_id && row.origin_session_title ? { [row.origin_session_id]: row.origin_session_title } : {});
 
+/** The window's own shape while the item loads. */
+function BesideChatSkeleton() {
+  return (
+    <div aria-busy className="flex min-h-0 flex-1" data-testid="review-beside-chat-loading">
+      <div className="min-w-0 flex-1">
+        <div className="flex h-12 items-center border-b px-5">
+          <Skeleton className="h-4 w-56" />
+        </div>
+        <div className="mx-auto max-w-5xl space-y-6 px-6 pt-6">
+          <Skeleton className="h-4 w-64" />
+          <Skeleton className="aspect-video w-full rounded-lg" />
+        </div>
+      </div>
+      <div className={cn(CHAT_COLUMN, 'space-y-4')}>
+        <div className="flex h-12 items-center border-b px-4">
+          <Skeleton className="h-4 w-24" />
+        </div>
+        <div className="space-y-3 px-4">
+          <Skeleton className="h-4 w-4/5" />
+          <Skeleton className="h-4 w-3/5" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** The work with the Review page's own pane and bar, and `chat` beside it. */
 function ReviewBesideChat({
   projectId,
@@ -307,7 +345,7 @@ function ReviewBesideChat({
           />
         </Suspense>
       </div>
-      <aside hidden={!chatShown} className="w-[26rem] shrink-0 border-s xl:w-[29rem]">{chat}</aside>
+      <aside hidden={!chatShown} className={cn(CHAT_COLUMN, 'duration-normal transition-opacity ease-out starting:opacity-0')}>{chat}</aside>
     </div>
   );
 }

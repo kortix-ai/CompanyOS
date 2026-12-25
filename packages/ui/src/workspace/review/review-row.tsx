@@ -250,6 +250,7 @@ export const ReviewListRow = memo(function ReviewListRow({
           />
         ) : null}
         <span
+          title={row.title}
           className={cn(
             'min-w-0 flex-1 truncate text-sm',
             pending || fresh ? 'text-foreground font-medium' : 'text-muted-foreground',
@@ -273,7 +274,7 @@ export const ReviewListRow = memo(function ReviewListRow({
             {agent ? (
               <span className="flex min-w-0 items-center gap-1">
                 <AgentMark slug={agent} hint={false} />
-                <span className="truncate">{agentDisplayName(agent)}</span>
+                <span className="truncate" title={agentDisplayName(agent)}>{agentDisplayName(agent)}</span>
               </span>
             ) : null}
             {expires ? (
@@ -286,7 +287,7 @@ export const ReviewListRow = memo(function ReviewListRow({
             ) : null}
             {snooze ? <span className="shrink-0">{snoozeLabel(snooze.until)}</span> : null}
             {doneNote ? <span className="truncate">{doneNote}</span> : null}
-            {session ? <span className="truncate">{session}</span> : null}
+            {session ? <span className="truncate" title={session}>{session}</span> : null}
           </InlineMeta>
         )}
       </span>

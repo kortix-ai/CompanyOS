@@ -269,6 +269,24 @@ describe('revision-bound review', () => {
     ).toHaveLength(2);
   });
 
+  test('a version still open for review is replaced by the next one, and only a decision closes it', async () => {
+    const { row } = await submitWork({ ...submission, work: { ...submission.work, key: 'open-1' } });
+    const id = row.reviewItemId;
+    const next = (key: string, expected_revision: number) =>
+      submitWork({ ...submission, work: { ...submission.work, key, expected_revision, review_item_id: id } });
+    // Asked for in the chat, with no verdict: the work comes back to the same review.
+    const second = await next('open-2', 1);
+    expect(second.row).toMatchObject({ reviewItemId: id, status: 'needs_you' });
+    expect((second.row.metadata!.work as ReviewWork).revision).toBe(2);
+    await expect(next('stale', 1)).rejects.toMatchObject({ status: 409 });
+    // The decision names the version the person saw, so version 2 is never approved unseen.
+    const action = { row, actorId: reviewerId, canTakeOver: false };
+    await expect(actOnWork({ ...action, input: { revision: 1, verdict: 'approve', key: 'saw-1' } })).rejects.toMatchObject({ status: 409 });
+    const approved = await actOnWork({ ...action, row: second.row, input: { revision: 2, verdict: 'approve', key: 'saw-2' } });
+    expect(approved.status).toBe('approved');
+    await expect(next('after', 2)).rejects.toMatchObject({ status: 409 });
+  });
+
   test('bulk excludes private work, distinguishes visible versioned work, and never changes it', async () => {
     const { row } = await submitWork({ ...submission, work: { ...submission.work, key: 'bulk' } });
     const id = row.reviewItemId;

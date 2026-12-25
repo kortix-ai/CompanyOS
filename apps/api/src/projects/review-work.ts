@@ -314,12 +314,13 @@ export async function submitWork(input: Submit): Promise<{ row: ReviewWorkRow; c
         .for('update');
       if (!row?.metadata?.work) throw new WorkError(404, 'Review not found.');
       previous = row.metadata.work as ReviewWork;
+      // Sent back with a verdict, or asked for in the chat while it still waits: both take the next version.
       if (
-        row.status !== 'waiting' ||
+        (row.status !== 'waiting' && row.status !== 'needs_you') ||
         previous.revision !== work.expected_revision ||
         (work.reviewer_id && work.reviewer_id !== previous.reviewer_id)
       ) {
-        throw new WorkError(409, 'This version is not waiting for a revision.');
+        throw new WorkError(409, 'This review is already decided, or it has a newer version. Read it again with `kortix review show`.');
       }
     }
     const revision = (previous?.revision ?? 0) + 1;

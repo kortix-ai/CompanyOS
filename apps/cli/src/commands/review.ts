@@ -121,7 +121,7 @@ Submit options:
                      first one shows first. Takes --next. The key, the kind and
                      the session fill themselves in.
   --next <text>      What you do once it is approved, in one sentence.
-  --replaces <item>  A new version of that review item, after "changes".
+  --replaces <item>  A new version of that review item, until it is decided.
   --reviewer <user>  Who decides. Default: the person who asked for the work.
   --kind <k>         ${SUBMIT_KINDS.join(' | ')} (required).
   --title <text>     One-line title (required).

@@ -59,7 +59,20 @@ export function afterAnswer(ids: readonly string[], itemId: string): string | nu
   return rest[Math.max(0, ids.indexOf(itemId))] ?? rest[0] ?? null;
 }
 
+/**
+ * Before the item loads: does it open beside its chat? The waiting list says what kind it is.
+ * One that no longer waits is taken for an output, the kind people come back to.
+ */
+export function opensBesideChat(items: readonly NeedsYouItem[] | undefined, itemId: string): boolean {
+  if (itemId.startsWith('call:')) return false;
+  const known = items?.find((item) => openableId(item) === itemId);
+  return !known || (known.review_kind === 'output' && !!known.session_id);
+}
+
 export function useReviewQueue(projectId: string, itemId: string | null, agent: string | null) {
   const { data } = useNeedsYou(projectId, { enabled: !!itemId });
-  return itemId && data?.items ? reviewQueue(data.items, itemId, agent) : [];
+  return {
+    queue: itemId && data?.items ? reviewQueue(data.items, itemId, agent) : [],
+    besideChat: !!itemId && opensBesideChat(data?.items, itemId),
+  };
 }

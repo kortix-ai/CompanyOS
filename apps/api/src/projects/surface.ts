@@ -225,6 +225,7 @@ export async function stampHeldRevisions(projectId: string): Promise<number> {
 // A person's pins and archive (consumed by account erasure and offboarding).
 export { deleteMemberSessionStates, deleteUserSessionStates } from './lib/session-user-state';
 // A person's sections and pins of the Agents list (consumed by the same two).
+export { deleteUserReviewSnoozes } from './review-snooze';
 export { deleteMemberAgentListLayouts, deleteUserAgentListLayouts } from './lib/agent-bots/layout';
 
 // Bots (`kortix_v2_ux`): a Bot's two memory layers (consumed by memory/layers.ts) a Bot turn's memory list (memory/turn-context.ts), and a Bot session's folder mount (drives/service.ts).
@@ -619,3 +620,5 @@ export {
 export { runReviewRemindersTick, runReviewStaleDismissTick } from './review-waiting-tick';
 
 export { activeTurnAuthorityPredicate } from './reaping/box-queries';
+// Agent checks of submitted outputs that a restart cut off (consumed by worker/jobs/review-agent-checks).
+export { runReviewAgentChecksTick } from './review-automation';

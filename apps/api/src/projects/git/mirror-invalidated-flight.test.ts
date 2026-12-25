@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { reloadSessionConfig, type SessionReloadDeps } from '../lib/session-reload';
-import { invalidateProjectMirror, refreshMirror, transientGitMirrorCause } from './mirror';
+import { expireProjectMirror, invalidateProjectMirror, refreshMirror, transientGitMirrorCause } from './mirror';
 
 const exec = promisify(execFile);
 const previousCache = process.env.KORTIX_GIT_CACHE_DIR;
@@ -88,6 +88,85 @@ test('continuous invalidation fails a fresh read instead of fetching indefinitel
   }
 });
 
+test('sessions reloading their config never fail another read, and their own next read is fresh', async () => {
+  root = await fs.mkdtemp(join(tmpdir(), 'kortix-mirror-reload-'));
+  process.env.KORTIX_GIT_CACHE_DIR = join(root, 'cache');
+  const remote = join(root, 'remote.git');
+  const work = join(root, 'work');
+  const git = async (...args: string[]) => (await exec('git', args)).stdout.trim();
+  const commit = async (message: string) => {
+    await git('-C', work, '-c', 'user.name=Test', '-c', 'user.email=agent@kortix.ai', 'commit', '--allow-empty', '-m', message);
+    await git('-C', work, 'push', remote, 'main');
+  };
+  await git('init', '--bare', '--initial-branch=main', remote);
+  await git('init', '--initial-branch=main', work);
+  await commit('seed');
+  const project = { projectId: crypto.randomUUID(), repoUrl: remote, defaultBranch: 'main', manifestPath: 'kortix.yaml', gitAuthToken: 'synthetic' };
+  const original = fs.utimes;
+  // A merge makes every running session reload, each at its own moment.
+  const touch = spyOn(fs, 'utimes').mockImplementation(async (...args) => {
+    expireProjectMirror(project.projectId);
+    return original(...args);
+  });
+  try {
+    await refreshMirror(project, true);
+  } finally {
+    touch.mockRestore();
+  }
+  await commit('merged');
+  expireProjectMirror(project.projectId);
+  const mirror = await refreshMirror(project, 'tip-proof', { freshRef: 'main' });
+  expect(await git('-C', mirror, 'log', '-1', '--format=%s', 'main')).toBe('merged');
+});
+
+for (const [name, force, opts] of [
+  ['an unforced read', false, undefined],
+  ['a forced read', true, undefined],
+  ['a tip-proof read', 'tip-proof', { freshRef: 'main' }],
+] as const) {
+  test(`${name} that asked for a fresh mirror never shares a fetch that began before it`, async () => {
+    root = await fs.mkdtemp(join(tmpdir(), 'kortix-mirror-expired-'));
+    process.env.KORTIX_GIT_CACHE_DIR = join(root, 'cache');
+    const remote = join(root, 'remote.git');
+    const work = join(root, 'work');
+    const git = async (...args: string[]) => (await exec('git', args)).stdout.trim();
+    const commit = async (message: string) => {
+      await git('-C', work, '-c', 'user.name=Test', '-c', 'user.email=agent@kortix.ai', 'commit', '--allow-empty', '-m', message);
+      await git('-C', work, 'push', remote, 'main');
+    };
+    await git('init', '--bare', '--initial-branch=main', remote);
+    await git('init', '--initial-branch=main', work);
+    await commit('seed');
+    const project = { projectId: crypto.randomUUID(), repoUrl: remote, defaultBranch: 'main', manifestPath: 'kortix.yaml', gitAuthToken: 'synthetic' };
+    const mirror = await refreshMirror(project, true);
+    const entered = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const original = fs.utimes;
+    let first = true;
+    const touch = spyOn(fs, 'utimes').mockImplementation(async (...args) => {
+      if (first && args[0] === mirror) {
+        first = false;
+        entered.resolve();
+        await resume.promise;
+      }
+      return original(...args);
+    });
+    try {
+      const inFlight = refreshMirror(project, true);
+      await entered.promise;
+      await commit('merged');
+      expireProjectMirror(project.projectId);
+      const mine = refreshMirror(project, force, opts);
+      resume.resolve();
+      await inFlight;
+      expect(await git('-C', await mine, 'log', '-1', '--format=%s', 'main')).toBe('merged');
+    } finally {
+      resume.resolve();
+      touch.mockRestore();
+    }
+  });
+}
+
 test('the reloads of a base move leave a config read in flight alone: it fetches once', async () => {
   root = await fs.mkdtemp(join(tmpdir(), 'kortix-mirror-reloads-'));
   process.env.KORTIX_GIT_CACHE_DIR = join(root, 'cache');
@@ -112,7 +191,9 @@ test('the reloads of a base move leave a config read in flight alone: it fetches
     expect(fetches).toBe(1);
     fetches = 0;
     base = false;
-    expect(await refreshMirror(project, true).catch((error: Error) => error.message)).toContain('changed repeatedly');
+    // A reload a person asks for moves no base either: it needs its own next read fresh, and cancels no other.
+    await refreshMirror(project, true);
+    expect(fetches).toBe(1);
   } finally {
     touch.mockRestore();
   }

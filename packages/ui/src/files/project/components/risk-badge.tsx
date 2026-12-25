@@ -43,9 +43,12 @@ export function RiskGlyph({ level, className }: { level: ReviewRisk; className?:
   if (level === 'high') {
     return (
       <svg viewBox="0 0 16 16" aria-hidden className={className}>
-        <rect x="1" y="1" width="14" height="14" rx="3.5" fill="currentColor" />
-        <rect x="7.1" y="3.75" width="1.8" height="5.5" rx="0.9" fill="var(--destructive-foreground)" />
-        <circle cx="8" cy="11.6" r="1.05" fill="var(--destructive-foreground)" />
+        {/* The "!" is cut out of the square, so it reads on any tone and theme. */}
+        <path
+          fill="currentColor"
+          fillRule="evenodd"
+          d="M4.5 1h7A3.5 3.5 0 0 1 15 4.5v7a3.5 3.5 0 0 1-3.5 3.5h-7A3.5 3.5 0 0 1 1 11.5v-7A3.5 3.5 0 0 1 4.5 1Zm3.5 2.75a.9.9 0 0 0-.9.9v3.7a.9.9 0 0 0 1.8 0v-3.7a.9.9 0 0 0-.9-.9Zm0 6.8a1.05 1.05 0 1 0 0 2.1 1.05 1.05 0 0 0 0-2.1Z"
+        />
       </svg>
     );
   }

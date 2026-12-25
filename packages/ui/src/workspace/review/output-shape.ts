@@ -32,7 +32,7 @@ export type OutputShape =
 export const MANY = 40;
 /** A code change this small shows its diff inline. */
 const SMALL_FILES = 3;
-const SMALL_LINES = 400;
+export const SMALL_LINES = 400;
 
 const VIDEO = /\.(mp4|mov|webm|m4v|mkv|avi)$/i;
 const AUDIO = /\.(mp3|wav|m4a|ogg|flac|aac)$/i;

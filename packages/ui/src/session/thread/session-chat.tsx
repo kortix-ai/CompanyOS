@@ -10,6 +10,8 @@ import { SessionApprovalPrompt } from '../prompts/session-approval-prompt';
 import { UndoMergeHost } from '../prompts/session-change-request-prompt';
 import { SessionReviewPrompt } from '../prompts/session-review-prompt';
 import { useWaitingOutputs } from '../prompts/use-waiting-outputs';
+import { askPreview } from '../prompts/ask-preview';
+import { AskFiles } from '../prompts/ask-files';
 import { SessionConnectRequestsProvider } from '../prompts/session-connect-card';
 import { childSessionHref } from '../tool/tools/session-spawn-urls';
 import { SessionPermissionPrompt } from '../prompts/session-permission-prompt';
@@ -434,6 +436,8 @@ function classifySessionError(err: unknown): KortixSendError {
  *  pressed the button for, and a stalled request must never hold it hostage
  *  with the agent still running. One round-trip's worth, no more. */
 const STOP_HOLD_DEADLINE_MS = 1500;
+/** One empty list, so a chat with no waiting change request keeps its card. */
+const NO_REQUESTS: ChangeRequest[] = [];
 
 
 // ============================================================================
@@ -924,9 +928,6 @@ function sameAuthor(a: SessionMessageAuthor, b: SessionMessageAuthor): boolean {
 }
 /** A turn the control plane recorded no ending for. One object, so its rows never re-render for it. */
 const NO_TURN_OUTCOME: SessionTurnOutcome = {};
-
-/** One empty list, so a chat with no waiting change request keeps its card. */
-const NO_REQUESTS: ChangeRequest[] = [];
 
 /** The composer notice in the host's words (`TranscriptRows.notices`), else the SDK's. */
 function hostNotice(notice: string | null, notices: TranscriptRows['notices']): string | null {
@@ -2462,14 +2463,12 @@ export function SessionChat({
   // end comes into view once when one arrives.
   const [approvalShown, setApprovalShown] = useState(false);
   const [accessShown, setAccessShown] = useState(false);
-  // The change requests that wait on a person, in their own card at the
+  // The change requests that wait on a person, in the review card at the
   // transcript's end. The read lives in `SessionOutcomesProvider`; a session switch clears it.
   const [awaitingCrs, setAwaitingCrs] = useState<{ sessionId: string | undefined; requests: ChangeRequest[] }>(
     { sessionId: undefined, requests: [] },
   );
   const waitingCrs = !readOnly && awaitingCrs.sessionId === projectSessionId ? awaitingCrs.requests : NO_REQUESTS;
-  // The outputs it submitted for review wait in the same card, before them.
-  const waitingOutputs = useWaitingOutputs(projectId, projectSessionId, { enabled: !readOnly, busy: isBusy });
   const decisionShown = approvalShown || accessShown || pendingPermissions.length > 0;
   useEffect(() => {
     if (decisionShown) smoothScrollToAbsoluteBottom();
@@ -2503,7 +2502,7 @@ export function SessionChat({
       }
     };
   }, []);
-  // The composer locks into answer mode exactly while the docked question can
+  // The composer locks into answer mode exactly while the open question can
   // still be answered: a LIVE question (the runtime holds the turn on it) or a
   // PARKED ask (decided here through the asks API). The old gate was
   // `renderedQuestion && isBusy`, and it dropped the lock exactly when it
@@ -2990,6 +2989,8 @@ export function SessionChat({
   /** Any of the four asks holds the turn: its card stands where the busy line was. */
   const waitsOnPerson = awaitingUserInput || heldByAsk !== null;
   // What the scroll-to-latest button says while the reader is scrolled up.
+  // The outputs it submitted for review wait in the same card, before them.
+  const waitingOutputs = useWaitingOutputs(projectId, projectSessionId, { enabled: !readOnly, busy: isBusy });
   // A live ask (the run is blocked on it) outranks the work streaming below;
   // a parked question only shows once nothing else is going on.
   const scrollToLatestQuestion = liveQuestions[0] ?? (lastTurnWorking ? null : activePendingQuestion);
@@ -6013,6 +6014,8 @@ export function SessionChat({
                               onDiscuss={(text) => handleSend(text, undefined, undefined, undefined, { delivery: 'steer' })}
                               onReject={handleQuestionReject}
                               onActionChange={handleQuestionActionChange}
+                              renderPreview={(file) => askPreview(projectId, file)}
+                              renderFiles={(files) => <AskFiles projectId={projectId} files={files} />}
                             />
                           </div>
                         ) : null}
@@ -6246,7 +6249,7 @@ export function SessionChat({
                 onCompactClick={runtimeCanCompact ? handleCompactClick : undefined}
                 quoteRequests={quoteRequests}
                 onQuoteRequestsApplied={handleQuoteRequestsApplied}
-                // Locks while the docked question is answerable — a live
+                // Locks while the open question is answerable — a live
                 // question or a parked ask — see `questionLock` above.
                 lockForQuestion={questionLock}
                 // Same dead-prompt guard as questions: only lock while the agent is
@@ -6255,7 +6258,7 @@ export function SessionChat({
                 lockForApproval={runtimePermissionLocksComposer(livePermissions.length, isBusy)}
                 onCustomAnswer={handleCustomAnswer}
                 questionButtonLabel={renderedQuestion ? questionAction.label : null}
-                // A docked question's answers are given in its card; the
+                // An open question's answers are given in its card; the
                 // composer asks the agent about it (`QuestionPrompt` `onDiscuss`).
                 questionPlaceholder={questionLock ? tQuestionPrompt('clarifyPlaceholder') : null}
                 questionCanAct={questionAction.canAct}

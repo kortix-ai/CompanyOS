@@ -33,7 +33,8 @@ describe('botAskPlan', () => {
         item('ask:question:4', 'question', { session_id: 'worker', href: '/bot/ledger' }),
         item('ask:permission:5', 'permission', { session_id: 'worker', href: '/bot/ledger' }),
         item('review:6', 'review', { href: '/review?id=6' }),
-        item('cr:10', 'change_request', { href: '/review?id=cr%3A10' }),
+        item('review:10', 'review', { href: '/review?id=10', review_kind: 'output' }),
+        item('cr:11', 'change_request', { href: '/review?id=cr:11' }),
         item('ask:grant:7', 'grant', { session_id: null, href: '/settings/access' }),
         item('task:8', 'task_ready'),
         item('ask:question:9', 'question', { bot_id: 'someone-else' }),
@@ -44,9 +45,8 @@ describe('botAskPlan', () => {
       ['task', null, 'call:3'],
     ]);
     expect(plan.access.map((a) => a.id)).toEqual(['grant:1', 'access:2']);
-    expect(plan.work.map((p) => p.id)).toEqual(['review:6', 'cr:10']);
-    expect(finishedWork(plan.work)).toEqual({ outputs: [{ id: '6', title: 'review:6' }], requests: [{ cr_id: '10', title: 'cr:10' }] });
-    expect(plan.pages.map((p) => p.id)).toEqual(['ask:grant:7']);
+    expect(plan.pages.map((p) => p.id)).toEqual(['review:6', 'ask:grant:7']);
+    expect(finishedWork(plan.work)).toEqual({ outputs: [{ id: '10', title: 'review:10' }], requests: [{ cr_id: '11', title: 'cr:11' }] });
     expect(plan.missing).toEqual([]);
   });
 

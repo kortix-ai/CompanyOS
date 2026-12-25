@@ -147,7 +147,7 @@ import {
 } from './agent-editor-parts';
 import { AgentBrowser } from './agent-browser';
 import { AgentFolderRows, AgentIdentity, useAvailableCapabilities } from './agent-identity';
-import { AgentInstructions } from './agent-instructions';
+import { AgentInstructions } from './lazy-agent-instructions';
 import { AgentKortixView } from './agent-kortix-view';
 import { AgentMemory } from './agent-memory';
 import { AgentModelView } from './agent-model-view';

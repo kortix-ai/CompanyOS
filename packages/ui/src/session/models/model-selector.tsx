@@ -496,7 +496,7 @@ export function ModelSelector({
     isSelectableModel,
     showUpgradeOption,
     trialOffer,
-  } = useModelConnectionGate(models);
+  } = useModelConnectionGate(models, { offerTrial: true });
   const tTrial = useTranslations('signupTrial');
 
   const projectId = useSessionIds().projectId ?? null;

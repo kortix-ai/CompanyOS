@@ -31,7 +31,7 @@ async function signupTrialHint(client: ApiClient, projectId: string): Promise<st
     let project = await client.get<KortixProject>(`/workspaces/${projectId}`);
     let state = await accountState(project.account_id);
     const first = state.credits?.free_grant?.claimed_workspace_id;
-    if (!state.signup_trial && first) {
+    if (!state.signup_trial && state.model_access?.requires_provider_key && first) {
       [project, state] = await Promise.all([client.get<KortixProject>(`/workspaces/${first}`), accountState(first)]);
     }
     if (!state.signup_trial) return '';

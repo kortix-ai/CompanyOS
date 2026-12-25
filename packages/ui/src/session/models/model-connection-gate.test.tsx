@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { configureKortix } from '@kortix/sdk';
 import { qk } from '@kortix/sdk/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { accountStateKeys } from '../../internal/billing';
@@ -9,6 +10,7 @@ import { useUpgradeDialogStore } from '../../internal/stores/upgrade-dialog-stor
 import { SessionIdsProvider } from '../../providers/session-ids';
 import { defaultUiNavigation, UiProvider } from '../../providers/ui-provider';
 import { ModelConnectionBar } from './model-connection-gate';
+import { useModelConnectionGate } from './use-model-connection-gate';
 
 /**
  * KRTX-6076: the composer's no-model row on a workspace whose owner still has
@@ -27,10 +29,11 @@ let view: ReactTestRenderer | undefined;
 
 const state = (trial: typeof TRIAL | null, claimed: string | null = null) => ({
   signup_trial: trial,
+  model_access: { managed: false, requires_provider_key: true },
   credits: { free_grant: { eligible: false, claimed_workspace_id: claimed } },
 });
 
-function mount(own: ReturnType<typeof state>, first?: ReturnType<typeof state>) {
+function mount(own: ReturnType<typeof state>, first?: ReturnType<typeof state>, node: ReactNode = <ModelConnectionBar show />) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(qk.project.summary(PROJECT), { project_id: PROJECT, account_id: ACCOUNT });
   client.setQueryData(accountStateKeys.state(ACCOUNT), own);
@@ -43,12 +46,13 @@ function mount(own: ReturnType<typeof state>, first?: ReturnType<typeof state>) 
       <UiProvider navigation={{ ...defaultUiNavigation, useRouter: () => ({ ...defaultUiNavigation.useRouter(), push }) }}>
         <QueryClientProvider client={client}>
           <SessionIdsProvider projectId={PROJECT}>
-            <ModelConnectionBar show />
+            {node}
           </SessionIdsProvider>
         </QueryClientProvider>
       </UiProvider>,
     );
   });
+  return client;
 }
 
 const text = () => JSON.stringify(view?.toJSON());
@@ -86,4 +90,15 @@ test('no trial left: the row still offers the paid plan', () => {
   expect(text()).not.toContain('free trial');
   click('Upgrade plan');
   expect(useUpgradeDialogStore.getState().isOpen).toBe(true);
+});
+
+test('a caller that only routes to the provider dialog never reads the first workspace', () => {
+  function RoutingOnly() {
+    useModelConnectionGate();
+    return null;
+  }
+  const reads = (client: QueryClient) => client.getQueryCache().findAll({ predicate: (query) => query.isActive() && JSON.stringify(query.queryKey).includes(FIRST) });
+  expect(reads(mount(state(null, FIRST), undefined, <RoutingOnly />))).toEqual([]);
+  act(() => view?.unmount());
+  expect(reads(mount(state(null, FIRST), state(TRIAL)))).not.toEqual([]);
 });

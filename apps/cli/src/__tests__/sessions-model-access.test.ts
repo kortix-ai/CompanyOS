@@ -104,7 +104,7 @@ test('an account that can start the signup trial is told where, in this workspac
   expect(here.stderr).toContain(`7-day free trial of Kortix models (a card is required): https://app.example.test/workspaces/${project}?signup_trial_resume=${account}\n`);
 
   accountStates = {
-    [account]: { signup_trial: null, credits: { free_grant: { eligible: false, claimed_workspace_id: firstWorkspace } } },
+    [account]: { signup_trial: null, model_access: { managed: false, requires_provider_key: true }, credits: { free_grant: { eligible: false, claimed_workspace_id: firstWorkspace } } },
     [firstWorkspace]: { signup_trial: trial },
   };
   const elsewhere = await run(['chat', '--new', '--prompt', 'Reply pong']);

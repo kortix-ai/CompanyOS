@@ -11,8 +11,9 @@ const FIRST = '11111111-1111-4111-8111-111111111111';
 const ACCOUNT = '22222222-2222-4222-8222-222222222222';
 const TRIAL = { days: 7, credits: 500, monthly_usd: 50 };
 
-const state = (trial: typeof TRIAL | null, claimed: string | null = null) => ({
+const state = (trial: typeof TRIAL | null, claimed: string | null = null, managed = false) => ({
   signup_trial: trial,
+  model_access: { managed, requires_provider_key: !managed },
   credits: { free_grant: { eligible: false, claimed_workspace_id: claimed } },
 });
 type State = ReturnType<typeof state>;
@@ -48,6 +49,10 @@ test('a further workspace names the first workspace, where the trial starts', ()
     href: `/workspaces/${FIRST}?signup_trial_resume=${ACCOUNT}`,
     line: 'Try Kortix models free for 7 days in My workspace. A card is required.',
   });
+});
+
+test('a workspace whose plan has Kortix models is not sent to another workspace for a trial', () => {
+  expect(offer(state(null, FIRST, true), { state: state(TRIAL), name: 'My workspace' })).toBeNull();
 });
 
 test('no trial to start offers nothing', () => {

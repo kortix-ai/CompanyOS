@@ -602,7 +602,7 @@ function ManagedUpgradeRow({ projectId, row }: { projectId: string; row: Accordi
   const t = useTranslations('sessionUi.modelGate');
   const tAccess = useTranslations('modelAccess');
   const tTrial = useTranslations('signupTrial');
-  const { openUpgrade, trialOffer } = useModelConnectionGate(undefined, { projectId });
+  const { openUpgrade, trialOffer } = useModelConnectionGate(undefined, { projectId, offerTrial: true });
   return (
     <div className="flex items-center gap-3">
       <ProviderLogoStatus providerId={row.id} label={row.label} status={row.status} size="medium" />

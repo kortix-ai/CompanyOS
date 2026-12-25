@@ -72,8 +72,9 @@ function NamedFreeGrantLine({
       </p>
     );
   }
-  if (claimedState?.credits.free_grant?.eligible === false) return <FreeGrantLine here className={className} />;
-  return <FreeGrantLine name={claimed.data?.name?.trim() || null} className={className} />;
+  const eligible = claimedState?.credits.free_grant?.eligible;
+  if (eligible === false) return <FreeGrantLine here className={className} />;
+  return <FreeGrantLine name={eligible ? claimed.data?.name?.trim() : null} className={className} />;
 }
 
 function FreeGrantLine({ name, here, className }: { name?: string | null; here?: boolean; className?: string }) {

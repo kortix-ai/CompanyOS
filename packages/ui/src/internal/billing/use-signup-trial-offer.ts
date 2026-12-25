@@ -17,10 +17,14 @@ import { useAccountState } from './use-account-state';
  * until the first workspace's state and record are loaded.
  */
 export function useSignupTrialOffer(
-  state: (Pick<AccountState, 'signup_trial'> & { credits: Pick<AccountState['credits'], 'free_grant'> }) | null | undefined,
+  state: (Pick<AccountState, 'signup_trial' | 'model_access'> & { credits: Pick<AccountState['credits'], 'free_grant'> }) | null | undefined,
 ): { href: string | null; line: string } | null {
   const t = useTranslations('sessionUi.modelGate');
-  const firstId = state?.signup_trial ? null : (state?.credits.free_grant?.claimed_workspace_id ?? null);
+  // A plan with Kortix models has nothing to look for on another workspace.
+  const firstId =
+    !state?.signup_trial && state?.model_access?.requires_provider_key
+      ? (state.credits.free_grant?.claimed_workspace_id ?? null)
+      : null;
   const { data: firstState } = useAccountState({ accountId: firstId, enabled: !!firstId });
   const { data: first } = useWorkspace(firstId);
 

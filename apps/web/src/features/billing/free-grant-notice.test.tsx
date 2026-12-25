@@ -37,6 +37,7 @@ function freeState(overrides: Partial<AccountState> & { eligible?: boolean; clai
     billing_state: 'no_subscription',
     credits: { total: 0, monthly: 0, extra: 0, can_run: false, free_grant: { eligible, claimed_workspace_id: claimed } },
     tier: { monthly_credits: 0, can_purchase_credits: true },
+    model_access: { managed: false, requires_provider_key: true },
     plan_comp: null,
     ...rest,
   } as unknown as AccountState;

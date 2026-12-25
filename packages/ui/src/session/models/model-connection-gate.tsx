@@ -62,7 +62,7 @@ function NoModelReason() {
   const t = useTranslations('sessionUi.modelGate');
   const tTrial = useTranslations('signupTrial');
   const { canConnectProvider, openConnectProvider, openUpgrade, showUpgradeOption, trialOffer, modal } =
-    useModelConnectionGate();
+    useModelConnectionGate(undefined, { offerTrial: true });
   return (
     <>
       {modal}

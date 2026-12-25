@@ -65,10 +65,13 @@ export function resolveGateProjectId(
  * `options.projectId` names the project explicitly, for callers that render
  * outside `/workspaces/[id]`. Omitting it keeps the original route-inferred
  * behaviour verbatim — see `resolveGateProjectId`.
+ *
+ * `options.offerTrial`: the caller names the signup trial beside `openUpgrade`
+ * when there is one (`trialOffer`). Others do not pay for the reads.
  */
 export function useModelConnectionGate(
   models: FlatModel[] = [],
-  options?: { projectId?: string | null },
+  options?: { projectId?: string | null; offerTrial?: boolean },
 ) {
   // The host's project provider modal (Customize → Models). Without it, or
   // without a project, `canConnectProvider` is false and callers hide Connect.
@@ -145,10 +148,11 @@ export function useModelConnectionGate(
     [canConnectProvider],
   );
 
-  // A caller with a runnable model never needs the trial, so it does not read
-  // the account. Until the read answers, callers show the plain upgrade.
+  // Read only for a caller that renders `trialOffer` and has no model to run.
+  // Until the account answers, it shows the plain upgrade.
   const accountId = projectRowQuery.data?.account_id;
-  const mayOfferTrial = !!accountId && !hasSelectableModels && !!platformConfig().billingEnabled;
+  const mayOfferTrial =
+    !!options?.offerTrial && !!accountId && !hasSelectableModels && !!platformConfig().billingEnabled;
   const { data: accountState } = useAccountState({ accountId, enabled: mayOfferTrial });
   const trialOffer = useSignupTrialOffer(mayOfferTrial ? accountState : null);
   const trialHref = trialOffer?.href;

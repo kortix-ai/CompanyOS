@@ -34,6 +34,7 @@ import {
   type SessionLogReferencedText,
   sessionLogActivityText,
   sessionLogAnsweredQuestionCall,
+  sessionLogBurstRunning,
   sessionLogBurstSteps,
   sessionLogOpenCall,
   sessionLogTurnSegments,
@@ -1268,53 +1269,46 @@ const commandOutput = useMemo(() => {
   return { sessionReport, noticeBatch, subagentNotice, peerMessage, parkedAnswer, systemMessages, hasVisibleUserContent, userMessageText, commandForTurn, commandOutput };
 }
 
-/** The throttled working status of the working turn: one status change per
- *  2.5 s, keyed on the turn's parts. */
+/**
+ * What the agent does right now, in words: the thought it is writing, or the call the turn is on.
+ * Empty otherwise: while the reply has not started, while the answer's words stream, and between a
+ * thought and what follows it. "Thinking" is a claim about the model, so only an open thought makes
+ * it, from its first frame to its last (KRTX-6060). A call's words hold for 2.5 s, so a run of quick
+ * calls does not flicker.
+ */
 function useThrottledTurnStatus({
-  turn,
   blocks,
+  agentWorking,
 }: {
-  turn: SessionLogTurn;
   blocks: TurnModelState['blocks'];
+  agentWorking: boolean;
 }) {
-// ---- Status throttling (2.5s) ----
-const [statusThrottleStart] = useState(() => Date.now());
-const lastStatusChangeRef = useRef(statusThrottleStart);
-const statusTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-// A turn the agent has not started has no status to report, and
-// `sessionLogActivityText` says so with its fallback phrase — "Figuring out what's
-// next…", which is a claim about a turn already under way. On a turn with no
-// assistant message at all it is simply untrue, and the 2.5s throttle below
-// then swaps the waiting row's honest "Thinking" for it while the prompt is
-// still queued at the server (dev, 2026-09-06, on video).
-//
-// Gated at the SOURCE, not at the prop: the throttle ignores an empty status
-// (`if (!newStatus) return`), so `throttledStatus` stays '' — the row keeps
-// the default word AND grows no elapsed clock — until real content arrives,
-// and the first real status then applies immediately.
-const hasAssistantContent = turn.assistant.length > 0;
-const rawStatus = useMemo(
-  () => (hasAssistantContent ? sessionLogActivityText({ blocks }) : ''),
-  [blocks, hasAssistantContent],
-);
-const [throttledStatus, setThrottledStatus] = useState('');
-useEffect(() => {
-  const newStatus = rawStatus;
-  if (newStatus === throttledStatus || !newStatus) return;
-  const elapsed = Date.now() - lastStatusChangeRef.current;
-  if (elapsed >= 2500) {
-    setThrottledStatus(newStatus);
-    lastStatusChangeRef.current = Date.now();
-  } else {
-    clearTimeout(statusTimeoutRef.current);
-    statusTimeoutRef.current = setTimeout(() => {
-      setThrottledStatus(sessionLogActivityText({ blocks }));
-      lastStatusChangeRef.current = Date.now();
-    }, 2500 - elapsed);
-  }
-  return () => clearTimeout(statusTimeoutRef.current);
-}, [blocks, rawStatus, throttledStatus]);
-  return throttledStatus;
+  const newest = useMemo(
+    () => blocks.findLast((b) => b.type === 'text' || b.type === 'reasoning' || b.type === 'tool_call'),
+    [blocks],
+  );
+  const thinking = agentWorking && newest?.type === 'reasoning' && sessionLogBurstRunning([newest], { working: true });
+  // A sub-agent's own card says what it does.
+  const onCall = newest?.type === 'tool_call' && toolKind(newest.name) !== 'task';
+  const activity = useMemo(
+    () => (newest && (thinking || onCall) ? sessionLogActivityText({ blocks: [newest] }) : ''),
+    [newest, thinking, onCall],
+  );
+  const callStatus = onCall ? activity : '';
+  const [heldStatus, setHeldStatus] = useState('');
+  const heldSinceRef = useRef(0);
+  useEffect(() => {
+    if (callStatus === heldStatus) return;
+    const hold = () => {
+      heldSinceRef.current = Date.now();
+      setHeldStatus(callStatus);
+    };
+    // Only one call's words wait for another's. After a thought or a sentence the next call starts anew.
+    const wait = callStatus && heldStatus ? 2500 - (Date.now() - heldSinceRef.current) : 0;
+    const timer = setTimeout(hold, Math.max(0, wait));
+    return () => clearTimeout(timer);
+  }, [callStatus, heldStatus]);
+  return callStatus ? heldStatus || callStatus : activity;
 }
 
 /** How long the throttled status has held, as the busy row's elapsed label. */
@@ -1365,12 +1359,8 @@ const statusPhrase =
   throttledStatus && agentWorking && statusElapsedMs >= STATUS_STALL_AFTER_MS
     ? throttledStatus.replace(/(\.\.\.|…)$/, '')
     : throttledStatus;
-// The clock also covers the silent start of a turn (KRTX-1872). The status
-// phrase stays empty until the turn's first assistant message, and the label
-// used to be gated on it — so the provisioning/queue phase of a fresh
-// account's first turn, which can hold ~5 minutes, kept a bare "Thinking"
-// with no clock and read as frozen. The phrase stays empty (it must not
-// claim content exists); the elapsed label runs on `agentWorking` alone.
+// The clock also covers a silent stretch, with no phrase (KRTX-1872): a
+// messages-only thread's dots say how long the wait is.
 const statusElapsedLabel =
   agentWorking && statusElapsedMs >= STATUS_STALL_AFTER_MS
     ? formatDuration(statusElapsedMs)
@@ -1381,15 +1371,13 @@ const statusElapsedLabel =
 /** The busy row's status line and elapsed clock, composed from the throttle
  *  and the clock. */
 function useTurnLiveStatus({
-  turn,
   blocks,
   agentWorking,
 }: {
-  turn: SessionLogTurn;
   blocks: TurnModelState['blocks'];
   agentWorking: boolean;
 }) {
-  const throttledStatus = useThrottledTurnStatus({ turn, blocks });
+  const throttledStatus = useThrottledTurnStatus({ blocks, agentWorking });
   const { statusPhrase, statusElapsedLabel } = useTurnStatusElapsed({ throttledStatus, agentWorking });
   return { statusPhrase, statusElapsedLabel };
 }
@@ -2384,8 +2372,6 @@ function TurnFooter(
     hideActionBar?: boolean;
     /** The busy line says only that the agent works, never which tool runs (`messagesOnly`). */
     quietBusy?: boolean;
-    /** The turn's live run of steps draws the live line (`LiveStepsContext`): no busy row under it. */
-    liveInSteps?: boolean;
     /** The web pages this response read (`deriveTurnSources`). */
     sources: TurnSource[];
     /** The caller drew the error rows where the turn failed (`TurnErrorRows`). */
@@ -2518,7 +2504,11 @@ function TurnFailedLine({
   );
 }
 
-/** The working turn's waiting row: the retry banner and the busy indicator. */
+/**
+ * The working turn's waiting row: a retry's countdown, or the agent's dots in a messages-only
+ * thread. Nothing else: Stop says that the agent works, and only an open thought says "Thinking",
+ * in its own row (`ActivityBurst`, KRTX-6060).
+ */
 function TurnBusyRow(
   props: Pick<SessionTurnProps, 'sessionId' | 'suppressBusyIndicator' | 'awaitingUser'> & {
     working: boolean;
@@ -2528,8 +2518,6 @@ function TurnBusyRow(
     tHardcodedUi: ReturnType<typeof useTranslations>;
     /** Messages only: the agent's dots and its current step ("Searching the web · 3:19"), no tool rows. */
     quietBusy?: boolean;
-    /** The turn's live run of steps draws the live line: this row stands down, except for a retry. */
-    liveInSteps?: boolean;
     /** The answer already streams text: the dots are gone (the words are the signal). */
     hasText?: boolean;
     /** The open text block's text (`openTextBlock`): while it grows, the row hides. */
@@ -2543,19 +2531,20 @@ function TurnBusyRow(
   const tTurn = useTranslations('sessionUi.turn');
   // The thread's computer is not up yet: the wait is a start, not work.
   const runtimeReady = useRuntimeReady();
-  // The words streaming in are the busy signal: no "Gathering thoughts..." row
-  // glued under them. It returns when the block closes or the text goes quiet.
+  // The words streaming in are the busy signal: no dots under them. They return when the block
+  // closes or the text goes quiet.
   const answerStreaming = useAnswerStreaming(props.openText);
-  return (
-    <>
-    {!(answerStreaming && !quietBusy && !retryInfo) && showTurnBusyIndicator({
-      working: working && !suppressBusyIndicator && !(props.liveInSteps && !retryInfo),
-      hasError: !!turnError,
-      isRetrying: !!retryInfo,
-      awaitingUser,
-    }) && (
+  const shown = showTurnBusyIndicator({
+    working: working && !suppressBusyIndicator,
+    hasError: !!turnError,
+    isRetrying: !!retryInfo,
+    awaitingUser,
+  });
+  if (!shown) return null;
+  if (retryInfo) {
+    return (
       <div className="space-y-2">
-        {retryInfo && retryMessage && (
+        {retryMessage && (
           <SessionRetryDisplay
             message={retryMessage}
             attempt={retryInfo.attempt}
@@ -2563,43 +2552,26 @@ function TurnBusyRow(
             details={retryInfo.details}
           />
         )}
-        {quietBusy && rows && !retryInfo ? (
-          // While new words stream in, the words are the signal. Otherwise the agent's dots and what it
-          // does right now ("Searching the web · 3:19"), so a long turn never reads as finished or frozen.
-          answerStreaming ? null : (
-            <TypingIndicator
-              name={rows.agent}
-              detail={
-                !runtimeReady
-                  ? tTurn('starting')
-                  : statusPhrase && status.statusElapsedLabel
-                    ? `${statusPhrase} · ${status.statusElapsedLabel}`
-                    : statusPhrase
-                      ? statusPhrase
-                      : status.statusElapsedLabel
-                        ? tTurn('workingFor', { time: status.statusElapsedLabel })
-                        : null
-              }
-              detailDelayMs={runtimeReady ? 0 : 2000}
-            />
-          )
-        ) : (
-          <SessionBusyIndicator
-            sessionId={sessionId}
-            statusText={quietBusy ? undefined : statusPhrase || undefined}
-            elapsedLabel={quietBusy ? undefined : statusElapsedLabel}
-            retryLabel={
-              retryInfo
-                ? String(
-                    tHardcodedUi.raw('componentsSessionSessionChat.line3820JsxTextWaitingToRetry'),
-                  )
-                : undefined
-            }
-          />
-        )}
+        <SessionBusyIndicator
+          sessionId={sessionId}
+          retryLabel={String(tHardcodedUi.raw('componentsSessionSessionChat.line3820JsxTextWaitingToRetry'))}
+        />
       </div>
-    )}
-    </>
+    );
+  }
+  if (!quietBusy || !rows || answerStreaming) return null;
+  // The agent's dots and what it does right now ("Searching the web · 3:19"), so a long turn never
+  // reads as finished or frozen.
+  const workingDetail =
+    statusPhrase && statusElapsedLabel
+      ? `${statusPhrase} · ${statusElapsedLabel}`
+      : statusPhrase || (statusElapsedLabel ? tTurn('workingFor', { time: statusElapsedLabel }) : null);
+  return (
+    <TypingIndicator
+      name={rows.agent}
+      detail={runtimeReady ? workingDetail : tTurn('starting')}
+      detailDelayMs={runtimeReady ? 0 : 2000}
+    />
   );
 }
 
@@ -2775,7 +2747,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
     : isAgentNoticeTurn(turn) && (model.working || turn.assistant.length > 0 || !!props.agentRun)
       ? noticeRow
       : undefined;
-  const status = useTurnLiveStatus({ turn, blocks: model.blocks, agentWorking: model.agentWorking });
+  const status = useTurnLiveStatus({ blocks: model.blocks, agentWorking: model.agentWorking });
   const retry = useTurnRetryState({ sessionStatus, isWorkingTurn });
   const meta = useTurnSettledMeta({ working: model.working, turn });
   // The pages this response read, for its Sources button. Only a settled turn shows the bar.
@@ -2804,10 +2776,10 @@ function SessionTurnImpl(props: SessionTurnProps) {
     [inRun, segments, permissions],
   );
   // While a run of steps is the turn's last segment and the agent works, that run's row is the
-  // turn's one live line (`LiveStepsContext`): the busy row under it stands down (KRTX-5238).
+  // turn's one live line (`LiveStepsContext`, KRTX-5238).
   const lastSegment = turnSegments.at(-1);
   const liveLabel = status.statusPhrase.replace(/(\.\.\.|…)$/, '');
-  const liveInSteps = model.agentWorking && !!liveLabel && lastSegment?.kind === 'burst' && burstDrawsRow(lastSegment.blocks);
+  const liveInSteps = model.agentWorking && lastSegment?.kind === 'burst' && burstDrawsRow(lastSegment.blocks);
   // The live line's clock is the turn's, from the server's start time: it agrees with every step
   // under it after a reload, and only the line's own clock ticks (`LiveElapsed`), not the turn.
   const liveStartedAt = model.working ? sessionTurnSpan(turn).startedAt : null;
@@ -2882,7 +2854,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
         </GenuiTelemetryContext.Provider>
         {!errorRow && errorNode}
         {/* One action bar per run: the host's, under the last reply (KRTX-5238). */}
-        <TurnFooter {...props} sources={sources} errorPlaced hideActionBar liveInSteps={liveInSteps} model={model} errors={errors} answered={answered} status={status} retry={retry} meta={meta} tHardcodedUi={tHardcodedUi} connectProviderOpen={connectProviderOpen} onConnectProviderOpenChange={setConnectProviderOpen} />
+        <TurnFooter {...props} sources={sources} errorPlaced hideActionBar model={model} errors={errors} answered={answered} status={status} retry={retry} meta={meta} tHardcodedUi={tHardcodedUi} connectProviderOpen={connectProviderOpen} onConnectProviderOpenChange={setConnectProviderOpen} />
       </div>
     );
   }
@@ -2940,7 +2912,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
         (!model.hasSteps && model.response.trim() !== '') ||
         hasCopyableResponse('', answered.inlineContentParts) ||
         shownSegments.length > 0
-      : turn.assistant.length > 0 || model.working || !!errors.turnErrorRow.text;
+      : turn.assistant.length > 0 || !!retry.retryInfo || !!errors.turnErrorRow.text;
     // Messages only: a person's prompt, never a notice, a report, a peer message or a restore note.
     // An agent's post into this space thread (`SPACE_POST_SUMMARY`) is a message; other peer messages are work.
     const spacePost = userContent.peerMessage?.summary === SPACE_POST_SUMMARY;
@@ -3108,9 +3080,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
         ))}
       </GenuiTelemetryContext.Provider>
       </RunWorkFoldContext.Provider>
-      {/* The busy row says the agent itself works. While only its agents work, their rows say so:
-          a busy row under a finished answer read as the agent still working. */}
-      <TurnFooter {...props} sources={sources} errorPlaced liveInSteps={liveInSteps} model={model} errors={errors} answered={answered} status={status} retry={retry} meta={meta} tHardcodedUi={tHardcodedUi} connectProviderOpen={connectProviderOpen} onConnectProviderOpenChange={setConnectProviderOpen} />
+      <TurnFooter {...props} sources={sources} errorPlaced model={model} errors={errors} answered={answered} status={status} retry={retry} meta={meta} tHardcodedUi={tHardcodedUi} connectProviderOpen={connectProviderOpen} onConnectProviderOpenChange={setConnectProviderOpen} />
     </div>
   );
 }
@@ -3162,12 +3132,6 @@ interface TranscriptTurnRowProps extends SessionTurnProps {
  * settled `SessionTurn` bailed out. Every prop here is a primitive or a
  * reference that holds while another turn streams.
  */
-/** The fallback waiting row: a channel thread's agent row, or the bare line under a bubble. */
-function TurnFallbackBusyRow({ sessionId }: { sessionId: string }) {
-  const rows = useContext(TranscriptRowsContext);
-  return rows ? <AgentBusyRow sessionId={sessionId} /> : <SessionBusyIndicator sessionId={sessionId} className="mt-2.5" />;
-}
-
 export const TranscriptTurnRow = memo(function TranscriptTurnRow({
   turnId,
   viewportClassName,
@@ -3202,7 +3166,7 @@ export const TranscriptTurnRow = memo(function TranscriptTurnRow({
       {/* Queued bubbles follow this turn. The waiting
           row stays above them, where the working turn
           draws its own, so it never jumps. */}
-      {showBusyRow && <TurnFallbackBusyRow sessionId={turnProps.sessionId} />}
+      {showBusyRow && <AgentBusyRow />}
     </TurnViewport>
   );
 });

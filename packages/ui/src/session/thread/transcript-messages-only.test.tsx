@@ -116,6 +116,18 @@ describe('messages-only thread rows', () => {
     expect(rowCount(render(silent, ROWS))).toBe(2);
   });
 
+  test('a turn with no reply yet: the dots in messages only, nothing in a full thread (KRTX-6060)', () => {
+    const sent = turnOf([message('prompt', 'user', [{ type: 'text', id: 'q', text: 'Check the synthetic build' }])]);
+    const dots = render(sent, { ...ROWS, messagesOnly: true }, true);
+    expect(dots).toContain('data-testid="typing-indicator"');
+    expect(rowCount(dots)).toBe(2);
+    // No "Thinking" and no empty agent row standing where a thought may come.
+    const full = render(sent, ROWS, true);
+    expect(full).toContain('Check the synthetic build');
+    expect(full).not.toContain('Thinking');
+    expect(rowCount(full)).toBe(1);
+  });
+
   test('a working turn shows one busy row and no tool rows', () => {
     const live = turnOf([
       message('prompt', 'user', [{ type: 'text', id: 'q', text: 'Check the synthetic build' }]),

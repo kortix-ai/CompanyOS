@@ -24,7 +24,9 @@ function between(source: string, start: string, end: string): string {
 }
 
 /**
- * A busy session always says so somewhere.
+ * A messages-only thread that is busy always says so somewhere: its typing dots.
+ * (Everywhere else the composer's Stop says it, and "Thinking" is only for an open
+ * thought: KRTX-6060, `session-chat.test.tsx`.)
  *
  * `resolveWorkingTurn` declines to name a working turn in two legitimate
  * states — every prompt still held by the server with no answer yet, and a
@@ -42,39 +44,6 @@ describe('the waiting row has a fallback when no turn owns it', () => {
     // An errored working turn hides its own row, so the fallback must draw.
     expect(gate).toContain('workingTurnHasError,');
     expect(gate).toContain('isRetrying: !!getRetryInfo(sessionStatus),');
-  });
-
-  test('Stop and Thinking read one busy value', () => {
-    // The composer's Stop reads `isBusy`. Any extra gate on the row reopened the
-    // Stop-without-Thinking state users kept reporting.
-    const busy = between(chat, 'const lastTurnWorking = resolveLastTurnWorking({', '});');
-    expect(busy).toContain('projectionBusy: isBusy,');
-    expect(chat).toContain('isBusy={isBusy}');
-  });
-});
-
-/**
- * A turn nobody has started reports no status.
- *
- * `getTurnStatus`'s fallback ("Figuring out what's next…") describes a turn
- * already under way. Applied to a turn with zero assistant messages it is a
- * claim about work that has not begun — and the 2.5s throttle then replaced the
- * waiting row's honest "Thinking" with it while the prompt was still queued.
- */
-describe('the status phrase is gated at its source', () => {
-  test('a turn with no assistant content produces no status at all', () => {
-    expect(turn).toContain('const hasAssistantContent = turn.assistant.length > 0;');
-    expect(turn).toContain(
-      '() => (hasAssistantContent ? sessionLogActivityText({ blocks }) : \'\'),',
-    );
-  });
-
-  test('the throttle still ignores an empty status, so the row keeps its default word', () => {
-    // This is what makes gating the SOURCE enough: `throttledStatus` never
-    // becomes the fallback phrase, so neither `statusText` nor the elapsed
-    // clock derived from it is ever emitted for a turn that has not started.
-    const throttle = between(turn, 'const newStatus = rawStatus;', 'const elapsed =');
-    expect(throttle).toContain('if (newStatus === throttledStatus || !newStatus) return;');
   });
 });
 
@@ -148,19 +117,6 @@ describe('waiting on the user is not the agent working', () => {
     expect(chat).toContain(
       'const awaitingUserInput = liveQuestions.length > 0 || livePermissions.length > 0;',
     );
-  });
-
-  test('the working turn stops drawing its own row', () => {
-    const gate = between(chat, 'const someTurnDrawsBusyRow = workingTurnDrawsBusyRow({', '});');
-    expect(gate).toContain('awaitingUser: awaitingUserInput,');
-  });
-
-  test('and the fallback does not catch the row it declined', () => {
-    // Without this the suppression would only MOVE the shimmer: the working
-    // turn yields, `someTurnDrawsBusyRow` goes false, and the trailing row
-    // draws instead — the same claim, one position down.
-    const gate = between(chat, 'const showFallbackBusyRow =', 'const fallbackBusyRowTurnId');
-    expect(gate).toContain('!awaitingUserInput &&');
   });
 
   test('the elapsed clock measures the AGENT, so it stops and restarts from zero', () => {

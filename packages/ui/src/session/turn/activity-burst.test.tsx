@@ -738,8 +738,63 @@ describe('ActivityBurst', () => {
     const html = markup({ sessionId: 'session-1', label: 'Thinking', startedAt: Date.now() - 125_000 });
     expect(html).toMatch(/Ran 2 commands · Thinking/);
     expect(html).toContain('2m 5s');
+    // Between two steps the line names only the work (KRTX-6060).
+    expect(markup({ sessionId: 'session-1', label: '' })).toMatch(/>Ran 2 commands</);
     // No live line: the summary alone, no clock.
     expect(markup(null)).not.toContain('· Thinking');
+  });
+
+  test('one element says "Thinking" from the first frame of a thought, then "Thought": it never moves or blinks (KRTX-6060)', async () => {
+    const { Window } = await import('happy-dom');
+    const page = new Window();
+    const names = ['window', 'document', 'IS_REACT_ACT_ENVIRONMENT'] as const;
+    const before = names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+    Object.assign(globalThis, { window: page, document: page.document, IS_REACT_ACT_ENVIRONMENT: true });
+    const { act } = await import('react');
+    const { createRoot } = await import('react-dom/client');
+    const host = page.document.createElement('div');
+    page.document.body.append(host);
+    const root = createRoot(host as unknown as Element);
+    const client = new QueryClient();
+    const thought = (text: string, end?: number) =>
+      ({ id: 'r', type: 'reasoning', text, time: { start: 1, ...(end ? { end } : {}) } }) as unknown as Part;
+    const draw = (blocks: SessionLogBlock[], live: { sessionId: string; label: string } | null, isTrailing = true) =>
+      act(async () =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <IntlTestProvider locale="en" onError={() => {}}>
+              <LiveStepsContext.Provider value={live}>
+                <ActivityBurst blocks={blocks} sessionId="session-1" working isTrailing={isTrailing} disableNavigation />
+              </LiveStepsContext.Provider>
+            </IntlTestProvider>
+          </QueryClientProvider>,
+        ),
+      );
+    const row = () => host.querySelector('.group\\/step [role="button"]');
+    try {
+      // The block opens before its first word.
+      await draw(blocksOf([thought('')], { live: true }), null);
+      const first = row();
+      expect(first?.textContent).toStartWith('Thinking');
+      expect(host.textContent?.match(/Thinking/g)).toHaveLength(1);
+      // Its words arrive: the same element, still the only one, closed.
+      await draw(blocksOf([thought('Weighing two schemas')], { live: true }), { sessionId: 'session-1', label: 'Thinking' });
+      expect(row()).toBe(first);
+      expect(host.textContent?.match(/Thinking/g)).toHaveLength(1);
+      // It ends, and the answer follows it.
+      await draw(blocksOf([thought('Weighing two schemas', 2)], { live: true }), null, false);
+      expect(row()).toBe(first);
+      expect(host.textContent).toStartWith('Thought');
+      expect(host.textContent).not.toContain('Thinking');
+      expect(host.querySelector('.animate-in')).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      for (const [name, descriptor] of before) {
+        if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+        else Reflect.deleteProperty(globalThis, name);
+      }
+      page.close();
+    }
   });
 
   test('a lone thought is bare too — the thought row labels itself', () => {

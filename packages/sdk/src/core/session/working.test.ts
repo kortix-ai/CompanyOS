@@ -738,6 +738,25 @@ describe('projectWorking — content is evidence', () => {
     ).toBe('idle');
   });
 
+  // KRTX-6060: a chat left and reopened within 45 s of its answer. The tab heard no wire idle
+  // frame, only its own local one, so the answer's last words read as a running turn: Stop came
+  // back under the finished answer until the stream reconnected.
+  test.each([
+    ['no status frame', null],
+    ['a local idle frame', { type: 'idle', origin: 'local', atMs: T0 + 2_500 }],
+    ['the turn\'s own busy frame', { type: 'busy', atMs: T0 }],
+  ] as const)('a server read issued after the last content, with no turn open, ends it: %s', (_name, stream) => {
+    const input = {
+      optimistic: null,
+      server: { turns: [], atMs: T0 + 2_000 },
+      stream,
+      nowMs: T0 + 5_000,
+    };
+    expect(projectWorking({ ...input, activity: { atMs: T0 + 1_000 } }).state).toBe('idle');
+    // Words that arrive after that read are a turn the read could not know.
+    expect(projectWorking({ ...input, activity: { atMs: T0 + 3_000 } }).state).toBe('working');
+  });
+
   test('no activity input at all behaves exactly as before', () => {
     expect(
       projectWorking({

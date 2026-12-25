@@ -528,6 +528,7 @@ adminApp.openapi(
     summary: "Set or clear a project's feature flag (operator)",
     description:
       '`config_volume` to on copies the repository first: its config to the config volume and every other file to `/Project`, both at one commit, and again when git moved during the switch. ' +
+      'A manifest in an old format (`kortix.toml`, `kortix_version` 1 or 2) is converted first, in one config volume version of its own; the switch refuses when the conversion would change the config. ' +
       'A refusal answers 409 or 413 with its `code` (`config_import_*`, `project_folder_*`, `config_switch_*`, `storage_limit_exceeded`; `paths` where it names files, `script` when the workspace needs the operator script), and the flag stays as it was. ' +
       'To off sends git every change made while it was on first: 409 `config_off_not_in_git` when git cannot take one. ' +
       '`path_access` to on first refuses 409 `files_reserved_name_taken` (`folders`) while Files holds a top-level `Agents`, `Skills` or `Config` folder in any case (those names show the config while it is on), ' +

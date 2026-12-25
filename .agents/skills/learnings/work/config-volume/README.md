@@ -94,13 +94,44 @@ It is two steps behind one plan: `/Project` first, then the move that is tested 
 save one copy, but it would write files into a store that nothing guards until the flag is on, and it would need a
 second way to carry access and to recover from a stop.
 
+### A manifest in an old format
+
+`kortix_version: 2`, `kortix_version: 1` and `kortix.toml` need no work by hand. Until the switch, every read converts
+such a manifest in memory. The switch saves that conversion as one config volume version of its own, "Convert the
+config to the current format", before the version that moves the agents into their own files. Both are in the
+config history. Undo of the conversion works while the agents have not moved (`path_access` stored off). After that it
+answers `config_conflict` and changes nothing: go back with [`--off`](#going-back).
+
+The conversion rewrites the manifest as `kortix.yaml`, takes the settings out of the agent and command prompt files,
+and deletes the files that `kortix.yaml` replaces.
+
+- Before it writes, the switch compares the config that serves now with the converted one: agents, prompts, models,
+  tools, skills, connectors, triggers, permissions, secrets and Apps. Any difference refuses.
+- The line says `converted_from 2  converted 8`: the old format, and how many files change. The record has the paths:
+  `converted.rewrites`, `converted.deletes`.
+- `converted.dropped` in the record lists what the current format has no place for. It has no effect today either.
+  Read it before the run: after it, only the history holds those lines. One case to look for: `sandbox.templates`
+  in a `kortix_version: 2` YAML manifest. No reader sees those machines in the manifest today,
+  also in git mode. When the workspace needs one, add it as an `environments` entry after the switch.
+- A workspace that is on already with an old manifest is converted by the next `--switch` (`healed`).
+- After `--off`, git holds the converted `kortix.yaml`, and git mode reads it.
+
+### Symlinks
+
+Files has no symlinks, so the switch copies none and names each in `left_out`. A link such as
+`.claude/skills` -> `../.agents/skills` does not stop the switch when every file it leads to moves: no content is lost,
+and Kortix reads skills at the paths the config names. A script that opens a file through the link must use the real path.
+Any other link stops the switch, because its content would be missing: one that leads out of the repository, to nothing,
+to itself, or to a folder with a file that does not move. `--accept-left-out` accepts those.
+A config path that goes through a link is refused with `config_import_symlink_unsupported`.
+
 ### States
 
 | State | Meaning |
 |---|---|
 | `would_switch`, `would_heal` | Dry run: the run would do it |
 | `switched` | Done |
-| `healed` | The flag was on, and files were missing. They are there now |
+| `healed` | The flag was on, and files were missing or the manifest was in an old format. Both are repaired now |
 | `already_switched` | Nothing to do |
 | `refused` | Nothing changed. The code says why |
 | `failed` | An error that is no refusal (storage, network, database). The flag stays off. Run it again |
@@ -123,7 +154,10 @@ it too.
 | `config_import_content_conflict` | The config names a file of the workspace's own content (`memory/`, `apps/`). Move the file, or the reference |
 | `config_import_…_too_large`, `config_path_check_too_large`, `project_folder_import_too_large` | Over the script's bounds. The files must get smaller, or leave the repository |
 | `config_import_use_script`, `project_folder_import_use_script` | Only the route answers it: use `--switch` |
-| `config_switch_files_left_out` | Files that Files cannot hold (a symlink, a refused path, too large). Change them in git, or `--accept-left-out`: git alone keeps them |
+| `config_switch_files_left_out` | Files that Files cannot hold ([a symlink](#symlinks) whose content does not move, a refused path, too large). Change them in git, or `--accept-left-out`: git alone keeps them |
+| `config_switch_manifest_invalid` | The manifest is in an old format and holds errors. The answer names each entry. Fix them in git |
+| `config_switch_conversion_differs`, `config_switch_conversion_refused` | The conversion would change the named parts of the config, or cannot be saved. Stop, and ask an engineer |
+| `config_switch_config_changed` | Somebody saved the config while the switch converted it. Run it again |
 | `config_switch_folder_conflict` | `/Project` holds a file of a person at the path of a different repository file. Move or rename one of them |
 | `config_switch_folder_changed`, `config_switch_git_moving` | Somebody wrote during the switch. Run it again at a quiet time |
 | `config_switch_stops_syncing` | The named connector or trigger would not be read after the switch. Fix its entry in the manifest |
@@ -131,7 +165,8 @@ it too.
 | `project_folder_taken`, `project_folder_collision` | A folder `Project` that Kortix did not make, or two files that become one path. Rename one |
 | `project_folder_not_shareable` | The workspace's Files are on a volume that cannot be shared. Ask an engineer |
 | `storage_limit_exceeded`, `file_too_large` | The plan's Files limit. Free space, or raise the plan |
-| `agent_file_invalid`, `agent_split_manifest_invalid`, `agent_split_invalid`, `agent_split_legacy_manifest` | The manifest does not read, or an agent's file declares another agent. The message names it. Fix it in git |
+| `agent_file_invalid`, `agent_split_manifest_invalid`, `agent_split_invalid` | The manifest does not read, or an agent's file declares another agent. The message names it. Fix it in git |
+| `agent_split_legacy_manifest` | The agents were about to move while the manifest is in an old format. Run `--switch`: it converts the config first |
 | `agent_name_not_file_stem` | An agent's name cannot be a file name. Rename the agent |
 | `agent_split_path_taken` | A YAML file lies where an agent's or connector's own file goes. Move or import it |
 | `agent_split_access_unexpressible` | An access row names an inactive account or a missing rule set. Fix it in the agent's settings |

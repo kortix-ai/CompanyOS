@@ -1,6 +1,5 @@
 'use client';
 
-import { ArtifactPanelPreview } from '../../artifacts/artifact-session';
 import { useTranslations } from '../../i18n';
 /**
  * `SessionPanelProvider` — the single owner of everything a session's panel
@@ -28,10 +27,6 @@ import { useTranslations } from '../../i18n';
  *     that would drop a live PTY WebSocket. See `PersistentLayer`.
  */
 
-import { SessionAuditPanel } from './session-audit-panel';
-import { SessionRemindersPanel } from './session-reminders-panel';
-import { SessionDesktop } from './session-desktop';
-import { SessionFilesBooting, SessionFilesExplorer } from './session-files-explorer';
 import { SessionBootStatus } from '../status/session-starting-loader';
 import { useSandboxProxy } from '../../internal/hooks/use-sandbox-proxy';
 import { OutputPathsContext } from '../../markdown/code/output-paths-context';
@@ -55,7 +50,9 @@ import { qk } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FileTextIcon as FileText } from '@phosphor-icons/react';
 import {
+  Suspense,
   createContext,
+  lazy,
   type ReactNode,
   useCallback,
   useContext,
@@ -65,8 +62,38 @@ import {
   useRef,
   useState,
 } from 'react';
+
+// Panel bodies mount only when a detail opens; keep their viewers and editors
+// out of the session route's initial JS. Each sits behind Suspense where it is
+// rendered, so opening a detail streams its chunk in.
+const ArtifactPanelPreview = lazy(() =>
+  import('../../artifacts/artifact-session').then((m) => ({ default: m.ArtifactPanelPreview })),
+);
+const SessionAuditPanel = lazy(() =>
+  import('./session-audit-panel').then((m) => ({ default: m.SessionAuditPanel })),
+);
+const SessionRemindersPanel = lazy(() =>
+  import('./session-reminders-panel').then((m) => ({ default: m.SessionRemindersPanel })),
+);
+const SessionDesktop = lazy(() =>
+  import('./session-desktop').then((m) => ({ default: m.SessionDesktop })),
+);
+const SessionFilesBooting = lazy(() =>
+  import('./session-files-explorer').then((m) => ({ default: m.SessionFilesBooting })),
+);
+const SessionFilesExplorer = lazy(() =>
+  import('./session-files-explorer').then((m) => ({ default: m.SessionFilesExplorer })),
+);
+const AppPreview = lazy(() =>
+  import('./easy/app-preview').then((m) => ({ default: m.AppPreview })),
+);
+const AppPreviewBooting = lazy(() =>
+  import('./easy/app-preview').then((m) => ({ default: m.AppPreviewBooting })),
+);
+const FilePreview = lazy(() =>
+  import('./easy/file-preview').then((m) => ({ default: m.FilePreview })),
+);
 import { sessionSlashFiles, type SlashFile } from '../composer/menus/slash-files';
-import { AppPreview, AppPreviewBooting } from './easy/app-preview';
 import type { Detail } from './easy/detail-view';
 import {
   isWideDeliverable,
@@ -74,7 +101,7 @@ import {
   outputKey,
   quickBrowserOutput,
 } from './easy/easy-panel-logic';
-import { FilePreview, reportsIntrinsicSize } from './easy/file-preview';
+import { reportsIntrinsicSize } from '../../files/viewer/file-shape';
 import { forgetFrameHistory, noteBrowserApps, resumableFrameHistory } from './easy/frame-history';
 import type { OutputItem } from './shared/derive-panels';
 import { usePanelDerivations } from './shared/use-panel-derivations';
@@ -497,12 +524,15 @@ export function SessionPanelProvider({
           body: (
             <SessionBootGate
               boot={
-                <AppPreviewBooting onClose={closeDetail}>
-                  <SessionBootStatus projectId={projectId} sessionId={projectSessionId} />
-                </AppPreviewBooting>
+                <Suspense fallback={null}>
+                  <AppPreviewBooting onClose={closeDetail}>
+                    <SessionBootStatus projectId={projectId} sessionId={projectSessionId} />
+                  </AppPreviewBooting>
+                </Suspense>
               }
             >
-              <AppPreview
+              <Suspense fallback={null}>
+                <AppPreview
                 url={output.url ?? ''}
                 name={displayName}
                 sandboxId={output.sandboxId}
@@ -513,9 +543,10 @@ export function SessionPanelProvider({
                     ? { projectId, sessionId: projectSessionId }
                     : undefined
                 }
-                onClose={closeDetail}
-                onSendToAgent={() => sendAppToAgent(output)}
-              />
+                  onClose={closeDetail}
+                  onSendToAgent={() => sendAppToAgent(output)}
+                />
+              </Suspense>
             </SessionBootGate>
           ),
         });
@@ -532,7 +563,9 @@ export function SessionPanelProvider({
           padded: false,
           nav,
           body: (
-            <ArtifactPanelPreview url={output.url} onClose={closeDetail} sessionId={projectSessionId} expandable />
+            <Suspense fallback={null}>
+              <ArtifactPanelPreview url={output.url} onClose={closeDetail} sessionId={projectSessionId} expandable />
+            </Suspense>
           ),
         });
         setPanelSplit(split);
@@ -552,16 +585,18 @@ export function SessionPanelProvider({
         // title carrying no extension, which this predicate reads.
         measures: reportsIntrinsicSize(output.name),
         body: (
-          <FilePreview
-            path={output.path}
-            name={displayName}
-            fileName={output.name}
-            shareContext={
-              projectId && projectSessionId ? { projectId, sessionId: projectSessionId } : undefined
-            }
-            onClose={closeDetail}
-            onPresent={present}
-          />
+          <Suspense fallback={null}>
+            <FilePreview
+              path={output.path}
+              name={displayName}
+              fileName={output.name}
+              shareContext={
+                projectId && projectSessionId ? { projectId, sessionId: projectSessionId } : undefined
+              }
+              onClose={closeDetail}
+              onPresent={present}
+            />
+          </Suspense>
         ),
       });
       setPanelSplit(split);
@@ -587,7 +622,11 @@ export function SessionPanelProvider({
       key: 'audit',
       title: tI18nComplete.raw('textbb6aea287396'),
       padded: false,
-      body: <SessionAuditPanel projectId={projectId} projectSessionId={projectSessionId} />,
+      body: (
+        <Suspense fallback={null}>
+          <SessionAuditPanel projectId={projectId} projectSessionId={projectSessionId} />
+        </Suspense>
+      ),
     });
   }, [openDetail, projectId, projectSessionId, tI18nComplete]);
 
@@ -596,7 +635,11 @@ export function SessionPanelProvider({
     openDetail({
       key: 'reminders',
       title: tReminders('title'),
-      body: <SessionRemindersPanel projectId={projectId} projectSessionId={projectSessionId} />,
+      body: (
+        <Suspense fallback={null}>
+          <SessionRemindersPanel projectId={projectId} projectSessionId={projectSessionId} />
+        </Suspense>
+      ),
     });
   }, [openDetail, projectId, projectSessionId, tReminders]);
 
@@ -610,7 +653,9 @@ export function SessionPanelProvider({
       padded: false,
       body: (
         <SessionBootGate boot={<SessionBootStatus projectId={projectId} sessionId={projectSessionId} />}>
-          <SessionDesktop projectId={projectId} projectSessionId={projectSessionId} onClose={closeDetail} />
+          <Suspense fallback={null}>
+            <SessionDesktop projectId={projectId} projectSessionId={projectSessionId} onClose={closeDetail} />
+          </Suspense>
         </SessionBootGate>
       ),
     });
@@ -639,18 +684,22 @@ export function SessionPanelProvider({
         body: (
           <SessionBootGate
             boot={
-              <SessionFilesBooting mode={changes ? 'changes' : 'files'}>
-                <SessionBootStatus projectId={projectId} sessionId={projectSessionId} />
-              </SessionFilesBooting>
+              <Suspense fallback={null}>
+                <SessionFilesBooting mode={changes ? 'changes' : 'files'}>
+                  <SessionBootStatus projectId={projectId} sessionId={projectSessionId} />
+                </SessionFilesBooting>
+              </Suspense>
             }
           >
-            <SessionFilesExplorer
-              chatSessionId={sessionId}
-              projectId={projectId}
-              projectSessionId={projectSessionId}
-              ephemeral
-              initialMode={changes ? 'changes' : 'files'}
-            />
+            <Suspense fallback={null}>
+              <SessionFilesExplorer
+                chatSessionId={sessionId}
+                projectId={projectId}
+                projectSessionId={projectSessionId}
+                ephemeral
+                initialMode={changes ? 'changes' : 'files'}
+              />
+            </Suspense>
           </SessionBootGate>
         ),
       });

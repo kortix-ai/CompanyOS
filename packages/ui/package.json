@@ -214,6 +214,8 @@
     "./files/project/hooks/use-change-request-recovery": "./src/files/project/hooks/use-change-request-recovery.ts",
     "./files/project/hooks/use-change-requests": "./src/files/project/hooks/use-change-requests.ts",
     "./files/renderers/presentation/presentation-viewer-store": "./src/files/renderers/presentation/presentation-viewer-store.tsx",
+    "./filter-menu": "./src/primitives/filter-menu.tsx",
+    "./filter-menu-since": "./src/primitives/filter-menu-since.ts",
     "./fonts.css": "./src/styles/fonts.css",
     "./genui": "./src/markdown/genui/index.ts",
     "./glyph-face": "./src/primitives/glyph-face.tsx",
@@ -262,6 +264,7 @@
     "./internal/components/bot-mark": "./src/internal/components/bot-mark.tsx",
     "./internal/components/hover-prefetch-link": "./src/internal/components/hover-prefetch-link.tsx",
     "./internal/components/mobile-store-qr": "./src/internal/components/mobile-store-qr.tsx",
+    "./internal/connector-logo/connector-logo": "./src/internal/connector-logo/connector-logo.tsx",
     "./internal/desktop/desktop-back-button": "./src/internal/desktop/desktop-back-button.tsx",
     "./internal/desktop/desktop-history-controls": "./src/internal/desktop/desktop-history-controls.tsx",
     "./internal/desktop/titlebar-control": "./src/internal/desktop/titlebar-control.ts",
@@ -453,6 +456,7 @@
     "./session-panel": "./src/session/panel/index.ts",
     "./session/actions/project-session-list-helpers": "./src/session/actions/project-session-list-helpers.ts",
     "./session/actions/session-actions-menu": "./src/session/actions/session-actions-menu.tsx",
+    "./session/actions/session-delete-modal": "./src/session/actions/session-delete-modal.tsx",
     "./session/actions/session-label": "./src/session/actions/session-label.ts",
     "./session/composer/attachment-tiles": "./src/session/composer/attachment-tiles.tsx",
     "./session/composer/composer-agent-access": "./src/session/composer/composer-agent-access.ts",
@@ -461,17 +465,23 @@
     "./session/composer/menus/slash-actions": "./src/session/composer/menus/slash-actions.ts",
     "./session/composer/queue-projection": "./src/session/composer/queue-projection.ts",
     "./session/composer/session-chat-input": "./src/session/composer/session-chat-input.tsx",
+    "./session/composer/stores/session-composer-handoff-store": "./src/session/composer/stores/session-composer-handoff-store.ts",
+    "./session/composer/stores/session-composer-prefill-store": "./src/session/composer/stores/session-composer-prefill-store.ts",
     "./session/list/session-status-mark": "./src/session/list/session-status-mark.tsx",
     "./session/models/ask-owner-for-credits-button": "./src/session/models/ask-owner-for-credits-button.tsx",
     "./session/models/model-grouping": "./src/session/models/model-grouping.ts",
     "./session/models/model-search-empty": "./src/session/models/model-search-empty.tsx",
     "./session/models/model-selector": "./src/session/models/model-selector.tsx",
+    "./session/models/provider-failure-recovery": "./src/session/models/provider-failure-recovery.tsx",
     "./session/panel/easy/detail-view": "./src/session/panel/easy/detail-view.tsx",
+    "./session/panel/session-audit-shared": "./src/session/panel/session-audit-shared.tsx",
     "./session/participants/session-participants": "./src/session/participants/session-participants.tsx",
+    "./session/prompts/question-prompt": "./src/session/prompts/question-prompt.tsx",
     "./session/prompts/session-approval-review": "./src/session/prompts/session-approval-review.ts",
     "./session/status/agent-git-reconciliation": "./src/session/status/agent-git-reconciliation.ts",
     "./session/status/previous-repository-session": "./src/session/status/previous-repository-session.tsx",
     "./session/status/provisioning-failure": "./src/session/status/provisioning-failure.ts",
+    "./session/status/sandbox-loading-boundary": "./src/session/status/sandbox-loading-boundary.tsx",
     "./session/status/session-error-banner": "./src/session/status/session-error-banner.tsx",
     "./session/status/session-load-state": "./src/session/status/session-load-state.ts",
     "./session/status/session-notice-banner": "./src/session/status/session-notice-banner.tsx",
@@ -526,6 +536,7 @@
     "./tag": "./src/primitives/tag.tsx",
     "./tailwind.css": "./src/styles/tailwind.css",
     "./terminal": "./src/terminal/index.ts",
+    "./terminal/terminal-card-gate": "./src/terminal/terminal-card-gate.ts",
     "./text-shimmer": "./src/primitives/text-shimmer.tsx",
     "./textarea": "./src/primitives/textarea.tsx",
     "./theme": "./src/theme/index.ts",
@@ -560,6 +571,7 @@
     "./workspace/home/welcome-body": "./src/workspace/home/welcome-body.tsx",
     "./workspace/home/workspace-onboarding-steps": "./src/workspace/home/workspace-onboarding-steps.ts",
     "./workspace/inbox/workspace-inbox": "./src/workspace/inbox/workspace-inbox.tsx",
+    "./workspace/instant-session-shell": "./src/workspace/instant-session-shell.tsx",
     "./workspace/layout/drive-skeleton": "./src/workspace/layout/drive-skeleton.tsx",
     "./workspace/layout/project-files-skeleton": "./src/workspace/layout/project-files-skeleton.tsx",
     "./workspace/layout/project-home": "./src/workspace/layout/project-home.tsx",
@@ -581,11 +593,15 @@
     "./workspace/review/map": "./src/workspace/review/map.ts",
     "./workspace/review/mock-data": "./src/workspace/review/mock-data.ts",
     "./workspace/review/review-center": "./src/workspace/review/review-center.tsx",
+    "./workspace/review/review-file-label": "./src/workspace/review/review-file-label.ts",
     "./workspace/review/review-skeleton": "./src/workspace/review/review-skeleton.tsx",
     "./workspace/review/types": "./src/workspace/review/types.ts",
+    "./workspace/review/work-thumb": "./src/workspace/review/work-thumb.tsx",
+    "./workspace/saved-session-skeleton": "./src/workspace/saved-session-skeleton.tsx",
     "./workspace/session-spaces/space-detail-page": "./src/workspace/session-spaces/space-detail-page.tsx",
     "./workspace/session-spaces/space-icon": "./src/workspace/session-spaces/space-icon.tsx",
     "./workspace/session-spaces/spaces-page": "./src/workspace/session-spaces/spaces-page.tsx",
+    "./workspace/session-workspace": "./src/workspace/session-workspace.tsx",
     "./workspace/settings/use-leave-workspace": "./src/workspace/settings/use-leave-workspace.tsx",
     "./workspace/setup/workspace-setup-modal": "./src/workspace/setup/workspace-setup-modal.tsx",
     "./workspace/sidebar/footer/project-apps-nav": "./src/workspace/sidebar/footer/project-apps-nav.tsx",
@@ -1366,6 +1382,14 @@
         "types": "./dist/files/renderers/presentation/presentation-viewer-store.d.ts",
         "import": "./dist/files/renderers/presentation/presentation-viewer-store.js"
       },
+      "./filter-menu": {
+        "types": "./dist/primitives/filter-menu.d.ts",
+        "import": "./dist/primitives/filter-menu.js"
+      },
+      "./filter-menu-since": {
+        "types": "./dist/primitives/filter-menu-since.d.ts",
+        "import": "./dist/primitives/filter-menu-since.js"
+      },
       "./fonts.css": "./dist/styles/fonts.css",
       "./genui": {
         "types": "./dist/markdown/genui/index.d.ts",
@@ -1554,6 +1578,10 @@
       "./internal/components/mobile-store-qr": {
         "types": "./dist/internal/components/mobile-store-qr.d.ts",
         "import": "./dist/internal/components/mobile-store-qr.js"
+      },
+      "./internal/connector-logo/connector-logo": {
+        "types": "./dist/internal/connector-logo/connector-logo.d.ts",
+        "import": "./dist/internal/connector-logo/connector-logo.js"
       },
       "./internal/desktop/desktop-back-button": {
         "types": "./dist/internal/desktop/desktop-back-button.d.ts",
@@ -2313,6 +2341,10 @@
         "types": "./dist/session/actions/session-actions-menu.d.ts",
         "import": "./dist/session/actions/session-actions-menu.js"
       },
+      "./session/actions/session-delete-modal": {
+        "types": "./dist/session/actions/session-delete-modal.d.ts",
+        "import": "./dist/session/actions/session-delete-modal.js"
+      },
       "./session/actions/session-label": {
         "types": "./dist/session/actions/session-label.d.ts",
         "import": "./dist/session/actions/session-label.js"
@@ -2345,6 +2377,14 @@
         "types": "./dist/session/composer/session-chat-input.d.ts",
         "import": "./dist/session/composer/session-chat-input.js"
       },
+      "./session/composer/stores/session-composer-handoff-store": {
+        "types": "./dist/session/composer/stores/session-composer-handoff-store.d.ts",
+        "import": "./dist/session/composer/stores/session-composer-handoff-store.js"
+      },
+      "./session/composer/stores/session-composer-prefill-store": {
+        "types": "./dist/session/composer/stores/session-composer-prefill-store.d.ts",
+        "import": "./dist/session/composer/stores/session-composer-prefill-store.js"
+      },
       "./session/list/session-status-mark": {
         "types": "./dist/session/list/session-status-mark.d.ts",
         "import": "./dist/session/list/session-status-mark.js"
@@ -2365,13 +2405,25 @@
         "types": "./dist/session/models/model-selector.d.ts",
         "import": "./dist/session/models/model-selector.js"
       },
+      "./session/models/provider-failure-recovery": {
+        "types": "./dist/session/models/provider-failure-recovery.d.ts",
+        "import": "./dist/session/models/provider-failure-recovery.js"
+      },
       "./session/panel/easy/detail-view": {
         "types": "./dist/session/panel/easy/detail-view.d.ts",
         "import": "./dist/session/panel/easy/detail-view.js"
       },
+      "./session/panel/session-audit-shared": {
+        "types": "./dist/session/panel/session-audit-shared.d.ts",
+        "import": "./dist/session/panel/session-audit-shared.js"
+      },
       "./session/participants/session-participants": {
         "types": "./dist/session/participants/session-participants.d.ts",
         "import": "./dist/session/participants/session-participants.js"
+      },
+      "./session/prompts/question-prompt": {
+        "types": "./dist/session/prompts/question-prompt.d.ts",
+        "import": "./dist/session/prompts/question-prompt.js"
       },
       "./session/prompts/session-approval-review": {
         "types": "./dist/session/prompts/session-approval-review.d.ts",
@@ -2388,6 +2440,10 @@
       "./session/status/provisioning-failure": {
         "types": "./dist/session/status/provisioning-failure.d.ts",
         "import": "./dist/session/status/provisioning-failure.js"
+      },
+      "./session/status/sandbox-loading-boundary": {
+        "types": "./dist/session/status/sandbox-loading-boundary.d.ts",
+        "import": "./dist/session/status/sandbox-loading-boundary.js"
       },
       "./session/status/session-error-banner": {
         "types": "./dist/session/status/session-error-banner.d.ts",
@@ -2599,6 +2655,10 @@
         "types": "./dist/terminal/index.d.ts",
         "import": "./dist/terminal/index.js"
       },
+      "./terminal/terminal-card-gate": {
+        "types": "./dist/terminal/terminal-card-gate.d.ts",
+        "import": "./dist/terminal/terminal-card-gate.js"
+      },
       "./text-shimmer": {
         "types": "./dist/primitives/text-shimmer.d.ts",
         "import": "./dist/primitives/text-shimmer.js"
@@ -2729,6 +2789,10 @@
         "types": "./dist/workspace/inbox/workspace-inbox.d.ts",
         "import": "./dist/workspace/inbox/workspace-inbox.js"
       },
+      "./workspace/instant-session-shell": {
+        "types": "./dist/workspace/instant-session-shell.d.ts",
+        "import": "./dist/workspace/instant-session-shell.js"
+      },
       "./workspace/layout/drive-skeleton": {
         "types": "./dist/workspace/layout/drive-skeleton.d.ts",
         "import": "./dist/workspace/layout/drive-skeleton.js"
@@ -2813,6 +2877,10 @@
         "types": "./dist/workspace/review/review-center.d.ts",
         "import": "./dist/workspace/review/review-center.js"
       },
+      "./workspace/review/review-file-label": {
+        "types": "./dist/workspace/review/review-file-label.d.ts",
+        "import": "./dist/workspace/review/review-file-label.js"
+      },
       "./workspace/review/review-skeleton": {
         "types": "./dist/workspace/review/review-skeleton.d.ts",
         "import": "./dist/workspace/review/review-skeleton.js"
@@ -2820,6 +2888,14 @@
       "./workspace/review/types": {
         "types": "./dist/workspace/review/types.d.ts",
         "import": "./dist/workspace/review/types.js"
+      },
+      "./workspace/review/work-thumb": {
+        "types": "./dist/workspace/review/work-thumb.d.ts",
+        "import": "./dist/workspace/review/work-thumb.js"
+      },
+      "./workspace/saved-session-skeleton": {
+        "types": "./dist/workspace/saved-session-skeleton.d.ts",
+        "import": "./dist/workspace/saved-session-skeleton.js"
       },
       "./workspace/session-spaces/space-detail-page": {
         "types": "./dist/workspace/session-spaces/space-detail-page.d.ts",
@@ -2832,6 +2908,10 @@
       "./workspace/session-spaces/spaces-page": {
         "types": "./dist/workspace/session-spaces/spaces-page.d.ts",
         "import": "./dist/workspace/session-spaces/spaces-page.js"
+      },
+      "./workspace/session-workspace": {
+        "types": "./dist/workspace/session-workspace.d.ts",
+        "import": "./dist/workspace/session-workspace.js"
       },
       "./workspace/settings/use-leave-workspace": {
         "types": "./dist/workspace/settings/use-leave-workspace.d.ts",

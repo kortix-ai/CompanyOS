@@ -24,6 +24,7 @@ import { resetSessionTokenHealthForTests } from '@/lib/kortix-api/session-token-
 import {
   FEATURE_DISABLED,
   buildRelease,
+  buildVolumeRelease,
   commitAll,
   git,
   governanceEtag,
@@ -1117,6 +1118,32 @@ describe('pi config releases: the session view (A5.2)', () => {
   })
 })
 
+describe('the converge answer waits for a tree that started on it', () => {
+  // The API takes `/drives/project` away after this answer.
+  const answered = async (settled: () => Promise<void> | undefined, waitMs: number) => {
+    const releases = { converge: async () => ({ ok: true, outcome: 'unchanged' }) } as unknown as PiConfigReleases
+    const cfg = { sandboxToken: 't', workspace: tmp, projectTarget: tmp, defaultBranch: 'main' } as unknown as Config
+    const control = createPiControlService(() => null, releases, () => undefined, settled, waitMs).bind({
+      cfg,
+      projectEnv: createProjectEnvStore({} as NodeJS.ProcessEnv),
+      agentEnvFile: join(tmp, 'agent-env.sh'),
+    })
+    return control.convergeConfig!({})
+  }
+
+  test('it comes after the tree landed', async () => {
+    let landed = false
+    const tree = new Promise<void>((resolve) => setTimeout(() => ((landed = true), resolve()), 10))
+    expect(await answered(() => tree, 5_000)).toMatchObject({ ok: true })
+    expect(landed).toBe(true)
+  })
+
+  test('a tree that never lands holds it only up to the bound, and no tree does not hold it', async () => {
+    expect(await answered(() => new Promise<void>(() => {}), 10)).toMatchObject({ ok: true })
+    expect(await answered(() => undefined, 60_000)).toMatchObject({ ok: true })
+  })
+})
+
 describe('pi config releases: the compiled governance belongs to the release', () => {
   const GOV_TOKEN = 'pi-governance-authority-token-32ch'
   const PUSHED = '{"agent":{"build":{"prompt":"from an env push"}}}'
@@ -1189,5 +1216,84 @@ describe('pi config releases: the compiled governance belongs to the release', (
     const body = (await res.json()) as { runtime_env_names: string[] }
     expect(body.runtime_env_names).toEqual(['KORTIX_COMPILED_AGENT_CONFIG', 'KORTIX_COMPILED_AGENT_CONFIG_ETAG'])
     expect(process.env.KORTIX_COMPILED_AGENT_CONFIG).toBe(PUSHED)
+  })
+})
+
+/** The API's answer names how the workspace keeps its files; the box follows it with no restart. */
+describe("the box follows its workspace's config switches", () => {
+  const V1 = `vc_${'1'.padStart(26, '0')}`
+  const VIEW = 'b'.repeat(64)
+  function volume(extra: Record<string, unknown> = {}) {
+    write(repo, 'kortix.yaml', 'agents: {}\n')
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-qm', 'v', '--allow-empty')
+    const built = buildVolumeRelease(repo, git(repo, 'rev-parse', 'HEAD'), V1, { projectId: 'proj-1', governance: governance('volume') })
+    return { ...built, descriptor: { ...built.descriptor, ...extra } } as BuiltRelease
+  }
+  function follower(flags: string | undefined) {
+    const calls: string[] = []
+    let laidOut = false
+    const env: NodeJS.ProcessEnv = { KORTIX_SESSION_ID: 'sess-1', KORTIX_COMPILED_AGENT_CONFIG: PROVISIONED, ...(flags === undefined ? {} : { KORTIX_FEATURE_FLAGS: flags }) }
+    const releases = createPiConfigReleases({
+      cfg: { apiUrl: api.url, projectId: 'proj-1', sandboxToken: TOKEN } as Config,
+      env, root, noticePath, managedSkillsDir: join(tmp, 'managed'),
+      oneTree: () => laidOut,
+      onFlags: () => {
+        calls.push(env.KORTIX_FEATURE_FLAGS ?? '')
+        laidOut = env.KORTIX_FEATURE_FLAGS?.includes('config_one_tree') ?? false
+      },
+    })
+    return { releases, env, calls }
+  }
+
+  test('git to the config volume to one tree while a turn runs: each answer moves the flags at once, and the notice follows the tree', async () => {
+    serveRelease(api, release('deploy', 'git'))
+    const { releases, env, calls } = follower('goals')
+    await releases.boot()
+    expect([env.KORTIX_FEATURE_FLAGS, calls]).toEqual(['goals', []])
+
+    const runtime = fakeRuntime()
+    serveRelease(api, volume())
+    expect((await releases.converge(runtime)).outcome).toBe('applied')
+    expect(calls).toEqual(['goals,config_volume'])
+    expect(releases.notice()).toContain('It holds no copy of the project')
+
+    runtime.state.idle = false
+    serveRelease(api, volume({ view: { key: VIEW }, one_tree: true }))
+    await releases.converge(runtime)
+    expect(calls).toEqual(['goals,config_volume', 'goals,config_volume,path_access,config_one_tree'])
+    // The same release: only the box's own layout changed.
+    releases.refreshNotice()
+    expect(releases.notice()).toContain('Your editable copy of the config is in `/workspace`')
+    await releases.converge(runtime)
+    expect(calls).toHaveLength(2)
+  })
+
+  test('a daemon that starts in an old box without the flags has them before its runtime starts', async () => {
+    serveRelease(api, volume({ view: { key: VIEW }, one_tree: true }))
+    const { releases, calls } = follower(undefined)
+    await releases.boot()
+    expect(calls).toEqual(['config_volume,path_access,config_one_tree'])
+    expect(releases.notice()).toContain('Your editable copy of the config is in `/workspace`')
+  })
+
+  test('an API that does not say it takes no flag away; a git release takes all three', async () => {
+    const all = 'config_volume,path_access,config_one_tree,goals'
+    serveRelease(api, volume({ view: { key: VIEW } }))
+    const { releases, env, calls } = follower(all)
+    await releases.boot()
+    expect([env.KORTIX_FEATURE_FLAGS, calls]).toEqual([all, []])
+    serveRelease(api, release('deploy', 'git'))
+    await releases.converge(fakeRuntime())
+    expect(calls).toEqual(['goals'])
+  })
+
+  test('a failed ask and an answer with no source change nothing', async () => {
+    api.respond({ status: 500, json: { error: 'down' } })
+    const { releases, calls } = follower('goals,config_volume')
+    await releases.boot()
+    api.respond({ status: 200, json: { ...volume().descriptor, release_id: null, source_commit: null, source_version: null, config_tree_id: null, archive: null, files: null, compiled_governance: null, compiled_governance_etag: null, reason: 'no build' } })
+    await releases.converge(fakeRuntime())
+    expect(calls).toEqual([])
   })
 })

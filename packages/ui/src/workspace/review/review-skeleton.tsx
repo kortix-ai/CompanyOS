@@ -1,8 +1,8 @@
 import { cn } from '../../lib/utils';
 
-/** The Review page's top bar: where you are on the left, the item's controls on the right. */
+/** The Review page's top bar: where you are on the left, the item's controls on the right. The sidebar header's height, so their rules are one line. */
 export const REVIEW_BAR =
-  'border-border bg-background sticky top-0 z-10 flex h-12 shrink-0 items-center gap-1 border-b px-3 sm:px-5';
+  'border-border bg-background sticky top-0 z-10 flex h-11 shrink-0 items-center gap-1 border-b px-3 sm:px-5';
 
 /**
  * Review's loading placeholders. Each is drawn in the shape of what replaces
@@ -58,16 +58,17 @@ export function ReviewOutputsSkeleton({ count, grouped = true }: { count: number
  * The change page before its item is known: title, the property chips, the
  * agent line, the question, and one output, in the page's own column.
  */
-export function ReviewPageSkeleton() {
+export function ReviewPageSkeleton({ inSidebar = false }: { inSidebar?: boolean }) {
   return (
     <div
       data-testid="review-page-skeleton"
       role="status"
       aria-busy="true"
-      className="kx-skeleton-group mx-auto w-full max-w-2xl px-6 pt-8 pb-12"
+      className={cn('kx-skeleton-group mx-auto w-full px-4 pt-6 pb-12 sm:px-6', inSidebar ? 'max-w-3xl' : 'max-w-5xl *:max-w-2xl')}
     >
       <div className="space-y-3">
-        <Bone className="h-6 w-3/5" />
+        {/* The title is in the bar when the list is in the sidebar. */}
+        {inSidebar ? null : <Bone className="h-6 w-3/5" />}
         <div className="flex items-center gap-3">
           <Bone className="h-6 w-16 rounded-md" />
           <Bone className="h-4 w-20" />

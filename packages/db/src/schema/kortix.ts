@@ -7858,6 +7858,23 @@ export const reviewItems = kortixSchema.table(
   ],
 );
 
+/**
+ * One person put one review item off for later. Until `until` (null: until they
+ * bring it back) the item waits instead of needing them, for that person only.
+ * It holds for the version they saw (0: an item without versions): a newer
+ * revision needs them again.
+ */
+export const reviewSnoozes = kortixSchema.table('review_snoozes', {
+  reviewItemId: uuid('review_item_id').notNull().references(() => reviewItems.reviewItemId, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull(),
+  revision: integer('revision').notNull(),
+  until: timestamp('until', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.reviewItemId, table.userId] }),
+  index('idx_review_snoozes_user').on(table.userId),
+]).enableRLS();
+
 export const reviewItemsRelations = relations(reviewItems, ({ one }) => ({
   project: one(projects, {
     fields: [reviewItems.projectId],
@@ -11327,6 +11344,8 @@ export const artifacts = kortixSchema.table('artifacts', {
   type: varchar('type', { length: 16 }).notNull(),
   /** What the artifact is for the gallery: slides, sheet, doc, pdf or page. Null: derived from type and entry (`resolveArtifactKind`). */
   kind: varchar('kind', { length: 16 }),
+  /** Why it exists when it is not Library work: `review` = made for a review, listed in its session's review folder. Null: a Library artifact. */
+  purpose: varchar('purpose', { length: 16 }),
   visibility: varchar('visibility', { length: 16 }).default('private').notNull(),
   sharedWithUserIds: uuid('shared_with_user_ids').array().default(sql`'{}'::uuid[]`).notNull(),
   /** The people in `shared_with_user_ids` who may also edit its files through the artifact, whatever Files allows them. */
@@ -11350,6 +11369,7 @@ export const artifacts = kortixSchema.table('artifacts', {
   uniqueIndex('idx_artifacts_drive_path').on(table.driveId, table.root, table.entry),
   check('artifacts_type_check', sql`${table.type} in ('doc', 'html', 'file', 'canvas')`),
   check('artifacts_kind_check', sql`${table.kind} is null or ${table.kind} in ('slides', 'sheet', 'doc', 'pdf', 'page', 'canvas')`),
+  check('artifacts_purpose_check', sql`${table.purpose} is null or ${table.purpose} in ('review')`),
   check('artifacts_visibility_check', sql`${table.visibility} in ('private', 'project', 'public')`),
 ]);
 

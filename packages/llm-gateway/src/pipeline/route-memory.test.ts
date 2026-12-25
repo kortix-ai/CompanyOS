@@ -19,6 +19,7 @@ function gateway(options: {
   policyId: string;
   fallbackOn?: ModelFallbackCondition;
   primary: () => UpstreamDescriptor[];
+  fallbacks?: string[];
   respond: (host: string) => Response;
 }) {
   let clock = 1_000_000;
@@ -33,12 +34,12 @@ function gateway(options: {
         authenticate: async () => principal,
         authorize: async () => ({ ok: true, principal }),
         resolveRoute: async () => ({
-          policyId: options.policyId, primaryModel: 'primary', fallbackModels: ['fallback'],
+          policyId: options.policyId, primaryModel: 'primary', fallbackModels: options.fallbacks ?? ['fallback'],
           fallbackOn: options.fallbackOn ?? 'transient',
         }),
         resolveUpstream: async (_principal, model) => {
           resolved.push(model);
-          return model === 'primary' ? options.primary() : [upstream('fallback', 'credits')];
+          return model === 'primary' ? options.primary() : [upstream(model, 'credits')];
         },
         assertBillingActive: async () => {},
         recordUsage: async () => {},
@@ -154,4 +155,85 @@ test('a request-specific 400 that an any-error chain rescued does not hold the r
   gw.reset();
   await gw.send();
   expect(gw.fetched).toEqual(['primary', 'fallback']);
+});
+
+const REFUSAL = "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.";
+const login = (apiKey: string, poolSecretId = 'login'): UpstreamDescriptor => ({ ...upstream('primary', 'none'), apiKey, poolSecretId });
+const refuse = (host: string) => (host === 'primary' ? new Response(JSON.stringify({ detail: REFUSAL }), { status: 400 }) : ok());
+
+test('a ChatGPT login that does not run the model is asked once per hold, for every session it serves', async () => {
+  const gw = gateway({ policyId: 'project:default', fallbackOn: 'any-error', primary: () => [login('key')], respond: refuse });
+  await gw.send();
+  expect(gw.fetched).toEqual(['primary', 'fallback']);
+  gw.reset();
+
+  const held = await gw.send('session-2');
+  expect(held.status).toBe(200);
+  expect(gw.fetched).toEqual(['fallback']);
+  expect(held.trace).toMatchObject({ servedModel: 'fallback', fallbackFrom: 'primary' });
+  expect(held.trace.attemptFailures?.[0]).toMatchObject({ stage: 'held', code: 'model_refused', status: 400, message: REFUSAL });
+
+  gw.advance(601);
+  gw.reset();
+  await gw.send();
+  expect(gw.fetched).toEqual(['primary', 'fallback']);
+});
+
+test('a reconnected or added ChatGPT login is asked at once', async () => {
+  let logins = [login('old')];
+  const gw = gateway({ policyId: 'project:default', fallbackOn: 'any-error', primary: () => logins, respond: refuse });
+  await gw.send();
+  for (const next of [[login('new')], [login('old'), login('other', 'login-2')]]) {
+    logins = next;
+    gw.reset();
+    await gw.send();
+    expect(gw.fetched).toContain('primary');
+  }
+});
+
+test('a login that refused for one reason and failed for another is not held', async () => {
+  const answers = [new Response(JSON.stringify({ detail: REFUSAL }), { status: 400 }), new Response('bad request', { status: 400 })];
+  const gw = gateway({
+    policyId: 'project:default', fallbackOn: 'any-error',
+    primary: () => [login('a'), login('b', 'login-2')],
+    respond: (host) => (host === 'primary' ? answers.shift() ?? ok() : ok()),
+  });
+  await gw.send();
+  expect(gw.fetched).toEqual(['primary', 'primary', 'fallback']);
+  gw.reset();
+  await gw.send();
+  expect(gw.fetched).toEqual(['primary']);
+});
+
+test('a held login keeps the error of a failed fallback, and is asked again on the next request', async () => {
+  let fallbackUp = true;
+  const gw = gateway({
+    policyId: 'project:default', fallbackOn: 'any-error', primary: () => [login('key')],
+    respond: (host) => (host === 'fallback' && !fallbackUp ? new Response(JSON.stringify({ error: { message: 'prompt is too long' } }), { status: 400 }) : refuse(host)),
+  });
+  await gw.send();
+  fallbackUp = false;
+  gw.reset();
+  const failed = await gw.send();
+  expect(gw.fetched).toEqual(['fallback']);
+  expect(failed.status).toBe(400);
+  expect(failed.trace.errorMessage).toContain('prompt is too long');
+
+  gw.reset();
+  await gw.send();
+  expect(gw.fetched).toEqual(['primary', 'fallback']);
+});
+
+test('a busy first fallback is tried again behind a held login', async () => {
+  let busy = true;
+  const gw = gateway({
+    policyId: 'project:default', fallbackOn: 'any-error', primary: () => [login('key')], fallbacks: ['first', 'second'],
+    respond: (host) => (host === 'first' && busy ? new Response('busy', { status: 503 }) : refuse(host)),
+  });
+  await gw.send();
+  expect(gw.fetched).toEqual(['primary', 'first', 'second']);
+  busy = false;
+  gw.reset();
+  await gw.send();
+  expect(gw.fetched).toEqual(['first']);
 });

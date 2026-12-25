@@ -29,6 +29,7 @@ import {
   sessionLogBurstSummary,
   sessionLogBurstWorkLabel,
   type SessionLogBlock,
+  type SessionLogBurstStep,
 } from '@kortix/sdk';
 import { createContext, memo, useContext, useMemo, useState } from 'react';
 import { getChildSessionId } from '../../internal/session-types';
@@ -42,9 +43,10 @@ export { ActivityGroupStep, sameActivityGroupStepProps } from './activity-group-
 
 /**
  * What the working turn does right now, for its live run of steps: the step's words ("Searching
- * the web") and, past a stall, how long it has taken. While a run of steps is the turn's last
- * segment and the agent works, that run's row is the turn's one live line, the way Claude.ai
- * shows it: the dots, the current step and its time, over the steps it opens to (KRTX-5238).
+ * the web", "Thinking" only while a thought is open, empty between two steps) and when it started.
+ * While a run of steps is the turn's last segment and the agent works, that run's row is the turn's
+ * one live line, the way Claude.ai shows it: the dots, the current step and its time, over the
+ * steps it opens to (KRTX-5238).
  */
 export const LiveStepsContext = createContext<{ sessionId: string; label: string; startedAt?: number | null } | null>(null);
 
@@ -72,7 +74,9 @@ export function burstDrawsRow(blocks: SessionLogBlock[]): boolean {
  * A lone thought qualifies too, now that `ThoughtChainStep` gives reasoning a
  * label and a caret of its own. It did not while the thought was unlabelled
  * prose: unwrapping THAT would have pinned the model's reasoning open with
- * nothing left to close it.
+ * nothing left to close it. It is its row even while the model still thinks,
+ * from the frame before it has words: one element says "Thinking" and then
+ * "Thought", and nothing moves or blinks between the two (KRTX-6060).
  *
  * `bare` drops the summary line, and with it the row's leading glyph. It
  * does not, on its own, decide that a row has no thread — a lone sub-agent is
@@ -133,7 +137,13 @@ function ActivityBurstImpl({
   // 'minimal' keeps it one line.
   const [chosen, setChosen] = useState<boolean | null>(defaultOpen ? true : null);
 
-  const steps = useMemo(() => sessionLogBurstSteps(blocks), [blocks]);
+  const steps = useMemo((): SessionLogBurstStep[] => {
+    const rows = sessionLogBurstSteps(blocks);
+    const newest = blocks.at(-1);
+    const wordless = rows.length === 0 && newest?.type === 'reasoning' && sessionLogBurstRunning([newest], { working });
+    return wordless ? [{ kind: 'thought', key: `thought-${newest.id}`, texts: [], running: true }] : rows;
+  }, [blocks, working]);
+  const loneThought = steps.length === 1 && steps[0]?.kind === 'thought';
   const summary = useMemo(() => sessionLogBurstSummary(blocks), [blocks]);
   // Under an opened "Worked for" row the burst sits between two sentences of
   // the agent's narration, so its closed line names the work ("Ran 9 commands,
@@ -157,20 +167,25 @@ function ActivityBurstImpl({
     return agentsOut ? `${label} · ${agentsOut} working` : label;
   }, [inFold, blocks, summary, running, agentsOut]);
 
-  // The live run is the turn's live line, one step or many: its summary line stands, with the
+  // The live run is the turn's live line, one call or many: its summary line stands, with the
   // dots, the current step and its time. It settles into the bare row of its one step, the same
   // one line high.
   const liveSteps = useContext(LiveStepsContext);
   // The live line names the work so far, then the current step ("Ran 2 commands, searched 15
-  // sources · Thinking"): the step alone read "Thinking" over a long run of work.
+  // sources · Thinking"): the step alone read "Thinking" over a long run of work. Between two
+  // steps it names only the work.
   const live = useMemo(() => {
-    if (!(running && isTrailing && liveSteps?.label)) return undefined;
+    if (!(running && isTrailing && liveSteps) || loneThought) return undefined;
+    const now = liveSteps.label;
+    // No call yet (a compaction alone): the run's one row says what it is.
+    if (!now && !blocks.some((block) => block.type === 'tool_call')) return undefined;
     const done = sessionLogBurstWorkLabel(blocks);
-    const label = summary.total > 1 && done && done !== liveSteps.label ? `${done} · ${liveSteps.label}` : liveSteps.label;
+    const afterWork = summary.total > 1 || blocks.at(-1)?.type === 'reasoning';
+    const label = now && afterWork && done !== now ? `${done} · ${now}` : now || done;
     return { ...liveSteps, label };
-  }, [running, isTrailing, liveSteps, summary, blocks]);
+  }, [running, isTrailing, liveSteps, loneThought, summary, blocks]);
   // A run whose agents still work keeps its summary line: it is how the person sees them working.
-  const bare = !live && !agentsOut && steps.length === 1 && summary.total === 1;
+  const bare = loneThought || (!live && !agentsOut && steps.length === 1 && summary.total === 1);
   if (steps.length === 0) return null;
 
   return (

@@ -31,6 +31,7 @@
  * or referenced folder or as a root file, is read as that file's bytes and
  * mode.
  */
+import { failureText } from '../../shared/error-cause';
 import { posix } from 'node:path';
 import {
   legacyOpencodeConfigDir,
@@ -77,7 +78,7 @@ export const CONFIG_IMPORT_FILE_MAX_BYTES = 5 * 1024 * 1024;
 /** One config tree's bytes at most (plan decision D4). */
 export const CONFIG_IMPORT_TREE_MAX_BYTES = 100 * 1024 * 1024;
 /** Links one symlink chain follows at most. */
-const MAX_LINK_HOPS = 8;
+export const MAX_LINK_HOPS = 8;
 /** Git file reads in flight per import. */
 const READ_CONCURRENCY = 8;
 /** Paths a refusal carries at most. */
@@ -86,6 +87,8 @@ const MAX_REFUSAL_PATHS = 200;
 export type ConfigImportRefusal =
   | 'project_not_found'
   | 'config_import_no_repository'
+  /** The repository answers, and its default branch has no commit. */
+  | 'config_import_no_commits'
   /** The flag is on (or stored on) and the volume holds a version git does not have yet (`importWorkspaceConfigFromGit`). */
   | 'config_volume_unexported'
   | 'config_import_use_script'
@@ -188,6 +191,8 @@ export interface GitConfigTip {
 
 export interface GitConfigImportReader {
   tip(): Promise<GitConfigTip>;
+  /** The commit `tip()` reads and the paths of its config, whatever the volume could hold of them: for a workspace whose config no longer comes from git. */
+  paths(): Promise<{ sha: string; config: Set<string> }>;
   /** The exact bytes of every file of `tip`, in its order. */
   read(tip: GitConfigTip): Promise<Array<{ path: string; bytes: Uint8Array; mode: 0o644 | 0o755 }>>;
 }
@@ -436,7 +441,7 @@ function storePathOk(path: string): boolean {
 }
 
 /** The text of each blob of `oids` (link targets: a few bytes each). */
-async function readSmallBlobs(repoPath: string, oids: readonly string[]): Promise<Map<string, string>> {
+export async function readSmallBlobs(repoPath: string, oids: readonly string[]): Promise<Map<string, string>> {
   await ensureStoreObjects(repoPath, oids, { maxBytes: 1024 * 1024 });
   const out = new Map<string, string>();
   await mapWithConcurrency([...new Set(oids)], READ_CONCURRENCY, async (oid) => {
@@ -526,21 +531,36 @@ const emptyCounts = (): ConfigClassCounts => Object.fromEntries(CONFIG_PATH_CLAS
 
 export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConfigImportOptions = {}): GitConfigImportReader {
   const git = lazyGitProject(project, opts.resolveAuth ?? withProjectGitAuth);
+  /** The tree of the commit, and the rules that say which of its paths are config. `strict` refuses a path a reader opens by name through a symlink. */
+  const treeAndRules = async (strict: boolean) => {
+    const authed = await git();
+    // A forced refresh: the import copies the remote's tip, not this replica's last fetch.
+    const sha =
+      opts.at ??
+      (await resolveCommitSha(authed, undefined, true).catch((err: unknown) => {
+        // The refresh worked and the branch names no commit: an empty repository, not a git failure.
+        if (!isGitOperationError(err) || !err.message.includes('Needed a single revision')) throw err;
+        throw new ConfigImportRefusedError('config_import_no_commits', 409, `The default branch ${authed.defaultBranch} of the repository has no commit. Commit a kortix.yaml to it, then import again.`);
+      }));
+    const repoPath = await refreshMirror(authed, false, { freshRef: sha });
+    const entries = await treeEntries(repoPath, sha);
+    // Before the manifest read: a manifest under a symlinked folder reads as "no manifest" in git.
+    if (strict) refuseLinkedPaths(sha, entries, fixedConfigPaths(authed.manifestPath));
+    const manifest = await manifestAt(authed, sha);
+    const references = await referencesAt(authed, sha, manifest, opts.templateDockerfiles ?? []);
+    if (strict) refuseLinkedPaths(sha, entries, [...references.files, ...references.folders]);
+    const closure = await closureAt(authed, repoPath, sha);
+    const oneTree = await configOneTreeFlag(project);
+    const rules: ConfigPathRules = { manifestPath: authed.manifestPath, references, closure, ...(oneTree ? { oneTree } : {}) };
+    return { authed, sha, repoPath, entries, manifest, rules };
+  };
   return {
+    async paths() {
+      const { sha, entries, rules } = await treeAndRules(false);
+      return { sha, config: new Set([...entries.keys()].filter((path) => configPathClass(path, rules) && !isContentPath(path, rules))) };
+    },
     async tip() {
-      const authed = await git();
-      // A forced refresh: the import copies the remote's tip, not this replica's last fetch.
-      const sha = opts.at ?? (await resolveCommitSha(authed, undefined, true));
-      const repoPath = await refreshMirror(authed, false, { freshRef: sha });
-      const entries = await treeEntries(repoPath, sha);
-      // Before the manifest read: a manifest under a symlinked folder reads as "no manifest" in git.
-      refuseLinkedPaths(sha, entries, fixedConfigPaths(authed.manifestPath));
-      const manifest = await manifestAt(authed, sha);
-      const references = await referencesAt(authed, sha, manifest, opts.templateDockerfiles ?? []);
-      refuseLinkedPaths(sha, entries, [...references.files, ...references.folders]);
-      const closure = await closureAt(authed, repoPath, sha);
-      const oneTree = await configOneTreeFlag(project);
-      const rules: ConfigPathRules = { manifestPath: authed.manifestPath, references, closure, ...(oneTree ? { oneTree } : {}) };
+      const { authed, sha, repoPath, entries, manifest, rules } = await treeAndRules(true);
       const skipped: string[] = [];
 
       const picked: Array<{ path: string; entry: TreeEntry; class: ConfigPathClass }> = [];
@@ -587,7 +607,7 @@ export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConf
             limit_bytes: treeMax,
           });
         }
-        logger.warn(`[config-import] fetching ${oids.length} config blobs of project ${authed.projectId} at ${sha} failed`, { error: err instanceof Error ? err.message : String(err) });
+        logger.warn(`[config-import] fetching ${oids.length} config blobs of project ${authed.projectId} at ${sha} failed`, { error: failureText(err) });
         throw new ConfigImportRefusedError('config_import_fetch_failed', 502, `The git store could not fetch the ${oids.length} config files at ${sha}; run the import again.`, { git_sha: sha });
       }
       const sizes = await blobSizes(repoPath, oids);

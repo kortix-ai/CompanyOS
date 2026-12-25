@@ -106,6 +106,47 @@ export async function markProjectFolderMade(projectId: string, gitSha: string): 
 }
 
 /**
+ * How far the copy of the repository into the project folder got.
+ * `copied`: the commit the folder was last equal to, or the first one its copy started from.
+ * `copying`: the commits a copy started from and did not finish; empty: the folder is complete.
+ */
+export interface ProjectFolderCopy {
+  copied: string;
+  copying: string[];
+}
+
+/** {@link ProjectFolderCopy} of a project's metadata; null while Kortix never made the folder. */
+export function projectFolderCopyOf(metadata: unknown): ProjectFolderCopy | null {
+  if (!projectFolderMade(metadata)) return null;
+  const made = (metadata as Record<string, Record<string, unknown>>)[PROJECT_FOLDER_METADATA_KEY]!;
+  const copying = Array.isArray(made.copying) ? made.copying.filter((sha): sha is string => typeof sha === 'string') : [];
+  return { copied: typeof made.git_sha === 'string' ? made.git_sha : '', copying };
+}
+
+/**
+ * A copy of the repository at `gitSha` into the project folder starts: written
+ * before its first file, so a copy that stops half way is never taken for a
+ * whole one. The commits of earlier unfinished copies stay named: their files
+ * are git's, not a person's.
+ */
+export async function startProjectFolderCopy(projectId: string, gitSha: string): Promise<void> {
+  const key = sql`${PROJECT_FOLDER_METADATA_KEY}::text`;
+  const made = sql`coalesce(${projectsView.metadata} -> ${key}, ${JSON.stringify({ made_at: new Date().toISOString(), git_sha: gitSha })}::jsonb)`;
+  await updateProjectRows(eq(projectsView.projectId, projectId), {
+    metadata: sql`coalesce(${projectsView.metadata}, '{}'::jsonb) || jsonb_build_object(${key}, ${made} || jsonb_build_object('copying', (coalesce(${made} -> 'copying', '[]'::jsonb) - ${gitSha}::text) || to_jsonb(${gitSha}::text)))`,
+  });
+}
+
+/** The copy is whole. `gitSha`: the commit the folder now equals; null: a copy that left other bytes in place, so the record of the commit stays. */
+export async function finishProjectFolderCopy(projectId: string, gitSha: string | null): Promise<void> {
+  const key = sql`${PROJECT_FOLDER_METADATA_KEY}::text`;
+  const done = sql`(${projectsView.metadata} -> ${key}) - 'copying'`;
+  await updateProjectRows(and(eq(projectsView.projectId, projectId), sql`${projectsView.metadata} -> ${key} is not null`), {
+    metadata: sql`${projectsView.metadata} || jsonb_build_object(${key}, ${gitSha === null ? done : sql`${done} || jsonb_build_object('git_sha', ${gitSha}::text)`})`,
+  });
+}
+
+/**
  * Where the project folder sorts in a session's mount plan: after the
  * person's own folder (always first), before the folders granted to the
  * agent and the thread's folder (0) and the person's own grants (2).

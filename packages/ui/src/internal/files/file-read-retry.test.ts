@@ -283,3 +283,9 @@ describe('a file in a session drive mount', () => {
     expect(shouldRetryFileRead('/workspace/a.pdf', 1, missing)).toBe(false);
   });
 });
+
+test('a volume that still saves the last writes of a stopping box is read again; another 409 is not', () => {
+  expect(shouldRetryFileRead('notes.md', 0, { status: 409, code: 'workspace_volume_sync_pending' })).toBe(true);
+  expect(shouldRetryFileRead('notes.md', 3, { status: 409, code: 'workspace_volume_sync_pending' })).toBe(false);
+  expect(shouldRetryFileRead('notes.md', 0, { status: 409, code: 'file_changed' })).toBe(false);
+});

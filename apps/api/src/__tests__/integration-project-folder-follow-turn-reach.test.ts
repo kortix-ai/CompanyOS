@@ -65,7 +65,6 @@ mock.module('../sandbox-proxy/backend', () => ({
   buildSandboxUpstreamHeaders: async () => ({}),
   invalidatePreviewLink: () => {},
   markSandboxUsed: () => {},
-  markSandboxErrored: async () => {},
   wakeSandbox: async () => {},
 }));
 // Imported after the stubs above: its graph evaluates the proxy's turn path.

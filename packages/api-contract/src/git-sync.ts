@@ -67,7 +67,10 @@ export type GitSyncConflict = z.infer<typeof GitSyncConflictSchema>;
  * A file the sync leaves where it is. `reason`: `secret` (it looks like it
  * holds one), `too_large`, `workflow` (a GitHub Actions file changed in
  * Kortix), `config_path` (a file in `/Project` at a path of the config),
- * `no_repo_path`, `symlink`, `submodule`, `path_rejected` or `collision`.
+ * `no_repo_path`, `symlink`, `submodule`, `path_rejected` (its name does not
+ * work on both sides), `path_blocked` (a file or folder with the same name is
+ * in the way; it syncs once that is gone), `storage_refused` (Files does not
+ * take it as it is) or `collision`.
  */
 export const GitSyncLeftOutSchema = z.object({ path: z.string(), reason: z.string() });
 export type GitSyncLeftOut = z.infer<typeof GitSyncLeftOutSchema>;

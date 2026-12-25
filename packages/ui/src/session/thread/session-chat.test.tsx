@@ -8,6 +8,7 @@ import { SidebarProvider } from '../../primitives/sidebar';
 import type { ChangeRequest, CreateSessionPromptInput, SessionLogMessage, SessionLogPage, SessionLogThread, SessionPrompt, SessionSentPrompt, SessionTurnOutcome } from '@kortix/sdk';
 import { defaultUiMessages as enMessages } from '../../i18n';
 import { TestUiHost } from '../../test-utils/ui-host';
+import { TranscriptRowsContext, type TranscriptRows } from './transcript-rows';
 import { sessionAuditKey } from '../panel/session-audit-shared';
 
 const ROUTE = { id: 'project-fixture', sessionId: 'project-session-fixture' };
@@ -35,6 +36,8 @@ const baseFixtureMessages = [
   },
 ];
 let fixtureMessages: any[] = baseFixtureMessages;
+const OPEN_THOUGHT = { id: 'thought-fixture', type: 'reasoning', text: 'synthetic thought', time: { start: 2 } };
+const RUNNING_CALL = { id: 'call-fixture', type: 'tool', tool: 'bash', callID: 'call_1', state: { status: 'running', input: { command: 'ls' }, time: { start: 3 } } };
 const userFixture = (id: string, text: string) => ({
   info: { id, role: 'user', time: { created: 1 } },
   parts: [{ id: `${id}-text`, type: 'text', text }],
@@ -56,6 +59,8 @@ mock.module('@kortix/sdk', () => ({
   listSessionPrompts: () => readInboxPrompts(),
 }));
 let busy = false;
+/** With `busy`: the prompt is only on its way to the runtime. */
+let pendingDelivery = false;
 let persistedOutcome: SessionTurnOutcome = {};
 let auditPending = false;
 /** The `useRuntimeCommands` query's `data`: `undefined` while it loads, the list once it has answered. */
@@ -103,11 +108,14 @@ mock.module('@kortix/sdk/react', () => ({
       ? realUseSessionPrompts(projectId, sessionId)
       : { prompts: inboxPrompts, refetch: async () => {}, enqueue: (input: CreateSessionPromptInput) => enqueuePrompt(input) },
   useSessionMessageAuthors: () => ({ data: undefined }),
+  // The session tip asks for the person's paired machines; the stubbed fetch answers one object for every route.
+  useTunnelConnections: () => ({ data: [], isSuccess: true, isPending: false }),
   useFeatureFlag: () => ({ enabled: true, isLoading: false }),
   useSessionWorking: () => ({
     state: busy ? 'working' : 'idle',
     turnId: busy ? 'user-fixture' : null,
     serverOpenTurnToken: null,
+    ...(pendingDelivery ? { pendingDelivery: true } : {}),
   }),
 }));
 // The viewer and the route come from TestUiHost.
@@ -274,22 +282,58 @@ describe('SessionChat turn error presentation', () => {
 });
 
 describe('SessionChat transcript rows', () => {
-  const renderChat = (client = new QueryClient()) =>
+  const renderChat = (client = new QueryClient(), rows: TranscriptRows | null = null) =>
     renderToStaticMarkup(
       <QueryClientProvider client={client}>
         <IntlTestProvider locale="en" messages={enMessages} onError={() => {}}>
           <TestUiHost params={ROUTE} viewerId="viewer-1">
             <SidebarProvider>
-              <SessionChat
-                sessionId="session-fixture"
-                projectId="project-fixture"
-                projectSessionId="project-session-fixture"
-              />
+              <TranscriptRowsContext.Provider value={rows}>
+                <SessionChat
+                  sessionId="session-fixture"
+                  projectId="project-fixture"
+                  projectSessionId="project-session-fixture"
+                />
+              </TranscriptRowsContext.Provider>
             </SidebarProvider>
           </TestUiHost>
         </IntlTestProvider>
       </QueryClientProvider>,
     );
+  describe('a prompt on its way, then running (KRTX-6061)', () => {
+    const ROWS: TranscriptRows = { agent: 'Kortix', owner: null, unknownAuthor: 'Someone', messagesOnly: true };
+    const markupOf = (messages: typeof fixtureMessages, pending: boolean, rows: TranscriptRows | null = ROWS) => {
+      busy = true;
+      pendingDelivery = pending;
+      fixtureMessages = messages;
+      try {
+        return renderChat(undefined, rows);
+      } finally {
+        busy = false;
+        pendingDelivery = false;
+        fixtureMessages = baseFixtureMessages;
+      }
+    };
+
+    test.each([
+      ['no message in the transcript yet', []],
+      ['an unanswered prompt', [baseFixtureMessages[0]]],
+    ] as const)('%s: the orb of a messages-only thread says it starts, then that the agent types', (_name, messages) => {
+      const waiting = markupOf([...messages], true);
+      expect(waiting).toContain('aria-label="Starting…"');
+      expect(waiting).not.toContain('Kortix is typing…');
+      const running = markupOf([...messages], false);
+      expect(running).toContain('aria-label="Kortix is typing…"');
+      expect(running).not.toContain('Starting…');
+    });
+
+    test('the scroll button says that the agent works only once it does', () => {
+      const LABEL = 'Scroll to the latest. The agent is working';
+      expect(markupOf([baseFixtureMessages[0]], true, null)).not.toContain(LABEL);
+      expect(markupOf([baseFixtureMessages[0]], false, null)).toContain(LABEL);
+    });
+  });
+
   test('persisted failures render without a transcript message and deduplicate last_ended', () => {
     fixtureMessages = [];
     persistedOutcome = {
@@ -375,13 +419,13 @@ describe('SessionChat transcript rows', () => {
 
   describe('a running turn beside a request that waits on the person', () => {
     const { qk } = realSdk;
-    /** The prompt was sent at 1 ms; the reply has no words yet, so only the busy row can say it works. */
+    /** The prompt was sent at 1 ms; the reply runs a call, so its live line says what the agent does. */
     const busyMarkup = (request: { call?: object; ask?: object }) => {
       const client = new QueryClient();
       client.setQueryData(sessionAuditKey('project-fixture', 'project-session-fixture'), { actions: request.call ? [request.call] : [] });
       client.setQueryData(qk.project.asks('project-fixture'), { asks: request.ask ? [request.ask] : [], total: request.ask ? 1 : 0 });
       busy = true;
-      fixtureMessages = [baseFixtureMessages[0], { ...baseFixtureMessages[1], parts: [] }];
+      fixtureMessages = [baseFixtureMessages[0], { ...baseFixtureMessages[1], parts: [RUNNING_CALL] }];
       try {
         return renderChat(client);
       } finally {
@@ -397,10 +441,10 @@ describe('SessionChat transcript rows', () => {
       access: { colleague: 'synthetic task', connectors: [], secrets: ['SYNTHETIC_KEY'] },
     };
     const grant = { ...access, id: 'grant:1', kind: 'grant', access: undefined, grant: { requester_type: 'agent', agent_name: null, resource_type: 'connector', resource_id: 'mail', level: 'use', reason: null } };
-    const BUSY = 'data-testid="session-busy-indicator"';
+    const BUSY = 'Working on the computer';
 
     test.each([['connector approval', { call }], ['colleague access', { ask: access }], ['standing access', { ask: grant }]] as const)(
-      'a pending %s replaces the busy row',
+      'a pending %s replaces the live line',
       (_name, request) => {
         expect(busyMarkup(request)).not.toContain(BUSY);
       },
@@ -412,7 +456,7 @@ describe('SessionChat transcript rows', () => {
       ['an expired approval', { call: { ...call, status: 'expired' } }],
       ['an approval from before this turn', { call: { ...call, at: new Date(0).toISOString() } }],
       ["another session's access request", { ask: { ...access, session_id: 'worker-session' } }],
-    ] as const)('%s keeps the busy row', (_name, request) => {
+    ] as const)('%s keeps the live line', (_name, request) => {
       expect(busyMarkup(request)).toContain(BUSY);
     });
   });
@@ -480,34 +524,32 @@ describe('SessionChat transcript rows', () => {
     expect(markup).not.toContain('data-testid="session-busy-indicator"');
   });
 
-  test('a working session whose answer has no words yet renders the busy row', () => {
-    // The words arriving are the busy signal (no busy row under them,
-    // #12547); a working turn with no open text block still shows it.
+  // KRTX-6060: "Thinking" is a claim about the model. A session that starts, waits, runs a tool or
+  // writes its answer is working (the composer says Stop), not thinking.
+  const answerPart = { id: 'answer-fixture', type: 'text', text: 'synthetic answer' };
+  test.each([
+    ['the prompt has no reply yet', null, 0],
+    ['the reply has not started', [], 0],
+    ['a thought is open, before its first word', [{ ...OPEN_THOUGHT, text: '' }], 1],
+    ['a thought is open', [OPEN_THOUGHT], 1],
+    ['the thought ended', [{ ...OPEN_THOUGHT, time: { start: 2, end: 3 } }], 0],
+    ['the answer streams after the thought', [OPEN_THOUGHT, answerPart], 0],
+    ['the answer streams with no thought', [answerPart], 0],
+    ['a tool runs', [RUNNING_CALL], 0],
+    ['a tool runs after the thought', [OPEN_THOUGHT, RUNNING_CALL], 0],
+  ] as const)('a working session says Thinking only while a thought is open: %s', (_name, parts, rows) => {
     busy = true;
-    fixtureMessages = [
-      baseFixtureMessages[0],
-      {
-        info: {
-          id: 'assistant-fixture',
-          role: 'assistant',
-          parentID: 'user-fixture',
-          agent: 'build',
-          time: { created: 2 },
-        },
-        // No text part: the reply has not started; nothing streams.
-        parts: [],
-      },
-    ];
+    fixtureMessages = parts ? [baseFixtureMessages[0], { ...baseFixtureMessages[1], parts }] : [baseFixtureMessages[0]];
     try {
       const markup = renderChat();
-      expect(markup).toContain('data-testid="session-busy-indicator"');
-      expect(markup).toContain('Thinking');
+      expect(markup).toContain('synthetic prompt');
+      expect(markup.match(/>Thinking/g)?.length ?? 0).toBe(rows);
+      expect(markup).not.toContain('data-testid="session-busy-indicator"');
     } finally {
       busy = false;
       fixtureMessages = baseFixtureMessages;
     }
   });
-
 
   test('a no_reply prompt shows its bubble with no Queued, Sending or Thinking', () => {
     const ask = 'Which region?';
@@ -1386,7 +1428,7 @@ async function mountLikeANavigation(messages: unknown[]) {
         );
       });
     });
-    return { first, after: { turns: turnsInDom(), text: host.textContent ?? '' } };
+    return { first, after: { turns: turnsInDom(), text: host.textContent ?? '', html: host.innerHTML } };
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -1402,6 +1444,32 @@ const exchange = (id: string, at: number, question: string, answer: string, synt
     parts: [{ id: `${id}-a-text`, type: 'text', text: answer }],
   },
 ];
+
+test('the stand-in for the first prompt keeps the gap the real bubble has over its turn (KRTX-6060)', async () => {
+  // The echo of a first prompt lands before its text: the stand-in bubble sits over a turn that
+  // already thinks. Without the turn's own gap the thinking row moved 9px when the text landed.
+  const { useFirstPromptPreviewStore } = await import('../composer/stores/session-composer-handoff-store');
+  const { setFirstPromptPreview, clearFirstPromptPreview } = useFirstPromptPreviewStore.getState();
+  setFirstPromptPreview('project-session-fixture', 'synthetic first prompt', []);
+  busy = true;
+  const standIn = (html: string) => /<div data-turn-id="optimistic" class="([^"]*)"/.exec(html)?.[1]?.split(' ') ?? [];
+  try {
+    const alone = await mountLikeANavigation([]);
+    expect(standIn(alone.after.html)).toContain('mt-0');
+    expect(standIn(alone.after.html)).not.toContain('mb-2.5');
+    const { after } = await mountLikeANavigation([
+      { ...baseFixtureMessages[0], parts: [] },
+      { ...baseFixtureMessages[1], parts: [OPEN_THOUGHT] },
+    ]);
+    expect(after.text).toContain('Thinking');
+    expect(standIn(after.html)).toContain('mb-2.5');
+    // The turn's own gap, the one the stand-in keeps.
+    expect(after.html).toContain('text-factor-[2] space-y-2.5');
+  } finally {
+    busy = false;
+    clearFirstPromptPreview('project-session-fixture');
+  }
+});
 
 test('opening a session commits its newest turns first and renders the older ones right after (KRTX-5779)', async () => {
   const { FIRST_PAINT_SETTLED_TURNS } = await import('./session-chat');

@@ -12,17 +12,15 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { type ComponentProps, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { AppErrorCard, ClientErrorBoundary } from '@/components/common/error-boundary';
+import { isLegacyMigratedSession, sessionDisplayLabel } from '@kortix/ui/session/actions/session-label';
+import { ProviderFailureRecovery } from '@kortix/ui/session/models/provider-failure-recovery';
+import { SandboxLoadingBoundary } from '@kortix/ui/session/status/sandbox-loading-boundary';
 import {
-  isLegacyMigratedSession,
-  sessionDisplayLabel,
-  ProviderFailureRecovery,
-  SandboxLoadingBoundary,
-  SessionChat,
   SessionConnectingBanner,
   SessionStartingLoader,
-  SessionNoticeBanner,
-  SessionDeleteModal,
-} from '@kortix/ui/session';
+} from '@kortix/ui/session/status/session-starting-loader';
+import { SessionNoticeBanner } from '@kortix/ui/session/status/session-notice-banner';
+import { SessionDeleteModal } from '@kortix/ui/session/actions/session-delete-modal';
 import { Button } from '@kortix/ui/button';
 import Loading from '@kortix/ui/loading';
 import { errorToast, successToast } from '@kortix/ui/toast';
@@ -37,12 +35,10 @@ import {
   SessionImageStatus,
   type SessionImageStep,
 } from '@/features/session/session-image-status';
-import {
-  InstantSessionShell,
-  SavedSessionSkeleton,
-  SessionLayout,
-  SidebarToggle,
-} from '@kortix/ui/workspace';
+import { InstantSessionShell } from '@kortix/ui/workspace/instant-session-shell';
+import { SavedSessionSkeleton } from '@kortix/ui/workspace/saved-session-skeleton';
+import { SessionLayout } from '@kortix/ui/workspace/session-workspace';
+import { SidebarToggle } from '@kortix/ui/internal/layout/sidebar-toggle';
 import { resolvePinnedRootSessionId } from '@kortix/ui/session/thread/pinned-root-session';
 import {
   PreviousRepositoryNoticeProvider,
@@ -50,7 +46,7 @@ import {
 } from '@kortix/ui/session/status/previous-repository-session';
 import {
   pendingSessionPromptForRecovery,
-  provisioningFailurePresentation,
+  startFailurePresentation,
   inboxPromptToRequeue,
   recoveryPromptToSendOnRetry,
 } from '@kortix/ui/session/status/provisioning-failure';
@@ -59,8 +55,7 @@ import {
   deleteRuntimeSessionParam,
   readRuntimeSessionParam,
 } from '@kortix/ui/session/tool/tools/session-spawn-urls';
-import { useSessionAudit } from '@kortix/ui/session-panel';
-import '@kortix/ui/session/tool/tools/register';
+import { useSessionAudit } from '@kortix/ui/session/panel/session-audit-shared';
 import {
   canMountSessionChat,
   findInitialSessionPin,
@@ -96,12 +91,14 @@ import {
   isUnmaterializedSessionFailure,
   resolveSessionRouteSurface,
 } from '@kortix/ui/session/status/session-terminal-state';
-import {
-  shouldPaintFatalCard,
-  shouldPaintTerminalCard,
-} from '@kortix/ui/terminal';
+import { shouldPaintFatalCard } from '@kortix/ui/terminal/terminal-card-gate';
 import { useAccountState, useFreeGrantUnspent } from '@kortix/ui/internal/billing/index';
-import { ReconnectGitHubButton, useRepositoryDisconnect } from '@kortix/ui/workspace/repository-disconnected';
+import {
+  gitAccessFailureText,
+  ReconnectGitHubButton,
+  repositoryDisconnectOf,
+  useProjectGitConnection,
+} from '@kortix/ui/workspace/repository-disconnected';
 import { useSandboxConnection } from '@/hooks/platform/use-sandbox-connection';
 import {
   useRecoverLostSession,
@@ -116,7 +113,8 @@ import {
 import { isBillingEnabled } from '@/lib/config';
 import { finishSessionTiming, sessionMark } from '@/lib/session-timing';
 import { cn } from '@kortix/ui';
-import { useFirstPromptPreviewStore, useSessionComposerPrefillStore } from '@kortix/ui/composer';
+import { useFirstPromptPreviewStore } from '@kortix/ui/session/composer/stores/session-composer-handoff-store';
+import { useSessionComposerPrefillStore } from '@kortix/ui/session/composer/stores/session-composer-prefill-store';
 import {
   shouldShowSessionSwitchLoading,
   useSessionSwitchStore,
@@ -497,6 +495,7 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
     stage: session.stage,
     reason: session.reason,
     sandbox,
+    failureCategory: session.failure?.category,
   });
   const wake = useWakeEscalation({
     waking: wakeLadderApplies,
@@ -686,7 +685,8 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
   useEffect(() => {
     if (hasTranscript) markScreenReady();
   }, [hasTranscript]);
-  const repositoryDisconnect = useRepositoryDisconnect(projectId);
+  const gitConnection = useProjectGitConnection(projectId);
+  const repositoryDisconnect = repositoryDisconnectOf(gitConnection);
   // A session whose clone predates a repository replacement still has its
   // transcript. Do not replace a readable conversation with a failure card.
   const previousRepositoryHistoryAvailable = hasTranscript && usesPreviousRepository;
@@ -913,52 +913,15 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
     ? `session ${sandbox.sandbox_id.slice(0, 8)}`
     : undefined;
   const sessionMissing = session.startError?.status === 404 && !sandbox;
-  const recoverableFailure = (() => {
-    if (sessionMissing) return null;
-    const metadata = (sandbox?.metadata as Record<string, unknown>) ?? {};
-    // `session.failure` is the ONE branch here the server can answer while
-    // still retrying — e.g. `{stage:'starting', retriable:true,
-    // failure:{...}}` for a wake cooldown. Gate it on `retriable`/
-    // `activelyStarting`; the other branches below (`sandbox.status ===
-    // 'error'`, `unmaterializedFailure`, `session.startError`) are already
-    // hard-terminal signals (`isUnmaterializedSessionFailure` already reads
-    // `retriable` itself) and stay as they are.
-    if (
-      session.failure &&
-      shouldPaintTerminalCard({
-        hasFailure: true,
-        retriable: session.retriable,
-        activelyStarting: session.activelyStarting,
-      })
-    ) {
-      return provisioningFailurePresentation(
-        {
-          ...metadata,
-          failureCategory: session.failure.category,
-          errorMessage: session.failure.message,
-        },
-        sandboxLabel ?? 'session',
-        tI18nComplete,
-      );
-    }
-    if (sandbox?.status === 'error') {
-      return provisioningFailurePresentation(metadata, sandboxLabel ?? 'session', tI18nComplete);
-    }
-    if (unmaterializedFailure) {
-      return provisioningFailurePresentation({}, sandboxLabel ?? 'session', tI18nComplete);
-    }
-    if (session.startError) {
-      return provisioningFailurePresentation(
-        {
-          failureCategory: 'sandbox-provider',
-          errorMessage: session.startError.message,
-        },
-        sandboxLabel ?? 'session',
-        tI18nComplete,
-      );
-    }
-    return null;
-  })();
+  const recoverableFailure = sessionMissing
+    ? null
+    : startFailurePresentation({
+        session,
+        sandbox,
+        unmaterializedFailure,
+        sandboxLabel,
+        t: tI18nComplete,
+      });
   const repositoryDisconnected = !!session.startError && isRepositoryDisconnectedError(session.startError);
   const legacyMigrated = !!currentProjectSession && isLegacyMigratedSession(currentProjectSession);
   // The one decision: which full-screen surface, or which notice in the
@@ -1015,13 +978,16 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
     // before giving up. It rides in the MESSAGE, not in `detail`: that slot is
     // monospace, for provider ids and raw errors, and a sentence in it wraps
     // mid-word.
+    const failureCause =
+      (recoverableFailure?.gitAccess && gitAccessFailureText(gitConnection, tRepository)) ||
+      (recoverableFailure?.message ?? '');
     const failureMessage =
-      recoverableFailure && wake.summary
-        ? `${recoverableFailure.message} ${wake.summary}`
-        : (recoverableFailure?.message ?? '');
+      recoverableFailure && wake.summary ? `${failureCause} ${wake.summary}` : failureCause;
     const failureRecovery = (
       <ProviderFailureRecovery
         pendingPrompt={pendingPrompt}
+        gitSettingsProjectId={recoverableFailure?.gitAccess && !gitConnection?.managed ? projectId : undefined}
+        established={hasTranscript || Boolean(session.runtimeSessionId ?? initialRuntimeSessionId)}
         isRetrying={restart.isPending}
         onRetry={handleProvisioningRetry}
         onCopy={() => void copyPendingPrompt()}
@@ -1583,6 +1549,23 @@ function InlineSessionError({
 }
 
 /**
+ * SessionChat (the thread, transcript renderers and composer) is the heavy half
+ * of this route: its own graph pulls the markdown/math/diagram renderers, the
+ * editor and every tool row. The route shell paints first and the chat mounts
+ * as it arrives; the boot overlay already covers this layer until it reports
+ * content ready. Built-in tool rows register in the same async graph so they
+ * are in place before the first transcript row renders.
+ */
+const LazySessionChat = dynamic(
+  () =>
+    Promise.all([
+      import('@kortix/ui/session/tool/tools/register'),
+      import('@kortix/ui/session/thread/session-chat'),
+    ]).then(([, chat]) => chat.SessionChat),
+  { ssr: false },
+);
+
+/**
  * Renders SessionLayout + SessionChat against this project session's sandbox.
  * `useSession` owns the canonical runtime session and the optional REST session
  * list used by child-session deep links (`?rs`; pre-W4 links say `?oc`).
@@ -1822,7 +1805,7 @@ function ActiveSessionChat({
           <SessionChatCrashCard error={error} reset={reset} onSettled={onChatReady} />
         )}
       >
-        <SessionChat
+        <LazySessionChat
           key={chatSessionId}
           sessionId={chatSessionId}
           projectSessionId={sessionId}

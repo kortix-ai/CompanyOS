@@ -14,6 +14,7 @@
  * `expires_at` while it works; a row past it belongs to a process that
  * stopped, and holds nothing.
  */
+import { failureText } from '../shared/error-cause';
 import { drivePathLeases } from '@kortix/db';
 import { and, eq, gt, lte, sql } from 'drizzle-orm';
 import { logger } from '../lib/logger';
@@ -73,7 +74,7 @@ export async function withDrivePathLease<T>(driveId: string, paths: string[], ru
     db.update(drivePathLeases)
       .set({ expiresAt: leaseUntil() })
       .where(eq(drivePathLeases.leaseId, leaseId))
-      .catch((err) => logger.warn('[drives] a path lease renewal failed; the next one retries', { driveId, error: String(err) }));
+      .catch((err) => logger.warn('[drives] a path lease renewal failed; the next one retries', { driveId, error: failureText(err) }));
   }, DRIVE_PATH_LEASE_RENEW_MS);
   try {
     return await run();
@@ -82,7 +83,7 @@ export async function withDrivePathLease<T>(driveId: string, paths: string[], ru
     await db
       .delete(drivePathLeases)
       .where(eq(drivePathLeases.leaseId, leaseId))
-      .catch((err) => logger.warn('[drives] a path lease was not removed; it expires by itself', { driveId, error: String(err) }));
+      .catch((err) => logger.info('[drives] a path lease was not removed; it expires by itself', { driveId, error: failureText(err) }));
   }
 }
 

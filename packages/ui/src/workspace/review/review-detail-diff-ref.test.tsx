@@ -23,6 +23,8 @@ globals.navigator = win.navigator;
 globals.location = win.location;
 globals.history = win.history;
 globals.localStorage = win.localStorage;
+// The file list is behind Details; this reader left it open.
+win.localStorage.setItem('kortix:review-details-open', '1');
 globals.customElements = win.customElements;
 globals.getComputedStyle = win.getComputedStyle.bind(win);
 globals.requestAnimationFrame = (cb: () => void) => setTimeout(cb, 0);
@@ -91,6 +93,8 @@ const PREVIEW = { can_merge: true, is_up_to_date: false, conflicts: [], files_ch
 const calls: string[] = [];
 /** What a read of the change request answers. */
 let record = recordOf('session/footer');
+/** Lines the diff route says the file adds. */
+let additions = 2;
 /** What the diff route answers. */
 let diffStatus = 200;
 /** This many more reads of the change request answer 500 (`Infinity`: every read). */
@@ -110,7 +114,7 @@ configureKortix({
     if (method !== 'GET') throw new Error(`unexpected ${method} ${url.pathname}`);
     if (path === 'cr-1/diff') {
       return diffStatus === 200
-        ? Response.json(DIFF)
+        ? Response.json(additions > 2 ? { ...DIFF, files: [{ ...DIFF.files[0], path: 'docs/report.md', additions }] } : DIFF)
         : Response.json({ error: 'Branch not found' }, { status: diffStatus });
     }
     if (path === 'cr-1/merge-preview') return Response.json(PREVIEW);
@@ -147,6 +151,7 @@ beforeEach(() => {
   calls.length = 0;
   record = recordOf('session/footer');
   diffStatus = 200;
+  additions = 2;
   detailFailuresLeft = 0;
   held = new Promise((resolve) => {
     release = resolve;
@@ -351,4 +356,17 @@ describe('a cold Review pane for a change', () => {
     expect(mergeButton()?.textContent).toBe('Merge');
     expect(mergeButton()?.disabled).toBe(false);
   });
+});
+
+test('Details left open does not open a large diff by itself, of any file kind', async () => {
+  additions = 500;
+  await mount('session/footer');
+  release();
+  await settle();
+  const diff = () => host!.querySelector('[data-pane-part="changes"]');
+  expect(host!.querySelector('[data-testid="change-details"]')?.getAttribute('aria-expanded')).toBe('true');
+  expect(diff()?.outerHTML.slice(0, 600)).toBeUndefined();
+  const open = [...host!.querySelectorAll('button')].find((button) => button.textContent === 'Open full diff')!;
+  await act(async () => open.click());
+  expect(diff() !== null).toBe(true);
 });

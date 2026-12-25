@@ -18,13 +18,12 @@ import { useTranslations } from '../../../i18n';
 import { hasOpenFloatingLayer } from '../../../lib/z-stack';
 import { BotMarkTile } from '../../../internal/components/bot-mark';
 import { Button } from '../../../primitives/button';
-import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../../primitives/disclosure';
 import { ErrorState } from '../../../primitives/error-state';
 import Hint from '../../../primitives/hint';
-import { InlineMeta } from '../../../primitives/inline-meta';
 import Loading from '../../../primitives/loading';
 import { Tabs, TabsList, TabsTrigger } from '../../../primitives/tabs';
 import { errorToast, infoToast } from '../../../primitives/toast';
+import { PanelGroup } from '../agent-panel-toolbar';
 import { SuggestionSearch } from './suggestion-search';
 import { TaskDetail } from './task-detail';
 import { groupTasks, newestBotPost, suggestionAnswer } from './task-model';
@@ -156,9 +155,9 @@ export function TasksPanel({ projectId, bot, onConnectApps }: { projectId: strin
       groups.length > 0 ? (
         <div className="flex flex-col gap-2 px-1.5 pb-6">
           {groups.map((group) => (
-            <TaskGroupFold key={group.id} label={t(`groups.${group.id}`)} count={group.tasks.length} open={!folded.includes(group.id)} onOpenChange={(next) => setFolded((ids) => (next ? ids.filter((id) => id !== group.id) : [...ids, group.id]))}>
+            <PanelGroup key={group.id} label={t(`groups.${group.id}`)} count={group.tasks.length} open={!folded.includes(group.id)} onOpenChange={(next) => setFolded((ids) => (next ? ids.filter((id) => id !== group.id) : [...ids, group.id]))}>
               {group.tasks.map(row)}
-            </TaskGroupFold>
+            </PanelGroup>
           ))}
         </div>
       ) : (
@@ -200,27 +199,6 @@ export function TasksPanel({ projectId, bot, onConnectApps }: { projectId: strin
         </>
       )}
     </section>
-  );
-}
-
-/** One group of the All tab: its name and count fold the rows under it. */
-function TaskGroupFold({ label, count, open, onOpenChange, children }: { label: string; count: number; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
-  return (
-    <Disclosure open={open} onOpenChange={onOpenChange}>
-      <div role="heading" aria-level={3}>
-        <DisclosureTrigger>
-          <div className="hover:bg-hover focus-visible:ring-ring flex h-8 cursor-pointer items-center rounded-lg px-3 transition-colors duration-fast outline-none focus-visible:ring-2 focus-visible:ring-inset">
-            <InlineMeta>
-              <span>{label}</span>
-              <span className="tabular-nums">{count}</span>
-            </InlineMeta>
-          </div>
-        </DisclosureTrigger>
-      </div>
-      <DisclosureContent>
-        <ul>{children}</ul>
-      </DisclosureContent>
-    </Disclosure>
   );
 }
 

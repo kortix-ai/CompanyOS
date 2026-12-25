@@ -9,3 +9,5 @@ export { PrincipalPicker } from './access/principal-picker';
 export { RoleSelect } from './access/role-select';
 export { GrantRequestsSection } from './grant-requests/grant-requests-section';
 export { RequestAccess } from './grant-requests/request-access';
+export { JoinRequestsSection } from './join-requests/join-requests-section';
+export { RequestsInReview } from './requests-in-review';

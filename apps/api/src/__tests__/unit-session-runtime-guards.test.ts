@@ -347,6 +347,7 @@ mock.module('../projects/git', () => ({
           candidatePaths: candidates,
           commit: null,
         },
+  expireProjectMirror: () => {},
   invalidateProjectMirror: () => {},
   listBranches: async () => [],
   listCommits: async () => ({ entries: [], nextCursor: null }),

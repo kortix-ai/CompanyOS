@@ -248,7 +248,9 @@ export interface WorkingStreamInput {
  * status frame, a health probe, an inbox read. Each can be dropped, throttled
  * or aged out, and when one is, the projection has historically had to guess.
  * This one is not an observer. Content arriving is not a report that the
- * runtime is working — it IS the runtime working, and no report outranks it.
+ * runtime is working — it IS the runtime working, and no report outranks it,
+ * except word that it ended: a wire idle frame, or a server read issued after
+ * the content that finds no turn open.
  *
  * Reported with a screen recording (sampleco, 2026-08-23): a tool row with a
  * live spinner and text growing on screen, and a composer showing its send

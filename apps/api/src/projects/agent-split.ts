@@ -42,11 +42,13 @@ import { mapWithConcurrency } from '../shared/map-with-concurrency';
 import { AGENT_SPLIT_MESSAGE, planAgentSplit, type AgentSplitAccessSummary, type AgentSplitCode, type AgentSplitPlan, type ResourceMove } from './agent-split-plan';
 import { copyResourceGrants, planResourceGrantCopies } from './resource-split-grants';
 import { agentAccessHash, loadSplitAccess, retireMovedOwnSets } from './agent-split-access-rows';
-import type { AccessRefusalReason } from './agent-split-access';
+import type { AccessRefusalReason, MovedOwnSet } from './agent-split-access';
 import { agentFilesFolder } from './agent-files';
 import { configReaderAt, type ConfigRefReader } from './config-source';
 import { CANONICAL_SPELLING_RULE, contentDeclarations, misspelledReferences } from './config-source/config-paths';
+import { checkConfigChange } from './config-source/apply-change';
 import { boundedRefFiles } from './config-source/bounded-ref-files';
+import type { MemoryVersion } from './config-source/memory';
 import { NESTED_CHECK_TOO_LARGE_CODE, NestedCheckTooLargeError, nestedContentDeclarations } from './config-source/nested-references';
 import { findConfigVolumeRow } from './config-volume/rows';
 import { isRepoFileNotFoundError } from './git/files';
@@ -74,6 +76,14 @@ export class AgentSplitRefusedError extends Error {
     this.name = 'AgentSplitRefusedError';
   }
 }
+
+/** Drive-style access needs a version to split. */
+export const noVolumeHead = (): AgentSplitRefusedError =>
+  new AgentSplitRefusedError(
+    'agent_split_no_volume_head',
+    409,
+    'The config volume of this workspace holds no version yet, so there is no agent to move. Import the config first (turn config_volume on, or run the config import), then turn path_access on.',
+  );
 
 /** The answer of the two `features` routes for an error the split threw; null for any other error (the caller rethrows it). */
 export function agentSplitHttpAnswer(err: unknown): { status: AgentSplitRefusedError['status']; body: Record<string, unknown> } | null {
@@ -154,6 +164,8 @@ export interface AgentSplitAccessResult {
   skipped: number;
   inlined: number;
   hash: string;
+  /** Own sets whose rows still name the old set: the flag write renames them ({@link settleMovedAgentAccess}). */
+  renames: readonly MovedOwnSet[];
 }
 
 /** What a split did: the version it saved, or `unchanged` when the tree already had the layout. `versionId`: the version the switch checked, which the flag write must still find at the head. */
@@ -192,11 +204,18 @@ export async function refuseMovedAgentAccess(projectId: string, expected: string
   if ((await agentAccessHash(projectId, executor)) !== expected) throw accessMovedError();
 }
 
+/** {@link refuseMovedAgentAccess}, then the rows of the own sets the split moved name their new set, with the flag in one transaction. */
+export async function settleMovedAgentAccess(projectId: string, access: Pick<AgentSplitAccessResult, 'hash' | 'renames'>, executor: Parameters<typeof agentAccessHash>[1]): Promise<void> {
+  await refuseMovedAgentAccess(projectId, access.hash, executor);
+  if (access.renames.length) await retireMovedOwnSets(projectId, access.hash, access.renames, executor);
+}
+
 const accessResult = (summary: AgentSplitAccessSummary | undefined, hash: string): AgentSplitAccessResult => ({
   moved: summary?.moved ?? 0,
   skipped: summary?.skipped ?? 0,
   inlined: summary?.inlined.length ?? 0,
   hash,
+  renames: [],
 });
 
 /**
@@ -221,16 +240,14 @@ function refuseRootInFolder(rootPath: string): void {
  * Move every agent of `project` into its own file. `project` is the row as it
  * reads after the flag write (its `metadata`): the switch that turns
  * `config_volume` on in the same breath serves the volume only then.
+ * `rowsWithFlag`: git still serves the workspace, whose YAML knows the old
+ * names of the agents' own sets, so their rows change with the flag write.
  */
-export async function splitAgentsForPathAccess(project: ProjectRow): Promise<AgentSplitResult> {
+export async function splitAgentsForPathAccess(project: ProjectRow, opts: { rowsWithFlag?: boolean } = {}): Promise<AgentSplitResult> {
   for (let attempt = 1; ; attempt++) {
     const head = await servedConfigVolumeHead(project);
     if (!head) {
-      throw new AgentSplitRefusedError(
-        'agent_split_no_volume_head',
-        409,
-        'The config volume of this workspace holds no version yet, so there is no agent to move. Import the config first (turn config_volume on, or run the config import), then turn path_access on.',
-      );
+      throw noVolumeHead();
     }
     const reader = await configReaderAt(project, head, { gitAuth: 'none' });
     await refuseContentDeclarations(reader);
@@ -246,12 +263,13 @@ export async function splitAgentsForPathAccess(project: ProjectRow): Promise<Age
     if (saved.ok) {
       const grantCopies = await copyResourceGrants(project.accountId, project.projectId, copies);
       let hash = input.access.hash;
-      if (plan.access?.inlined.length) {
-        const retired = await retireMovedOwnSets(project.projectId, hash, plan.access.inlined);
+      const inlined = plan.access?.inlined ?? [];
+      if (inlined.length && !opts.rowsWithFlag) {
+        const retired = await retireMovedOwnSets(project.projectId, hash, inlined);
         if (retired.moved) throw accessMovedError();
         hash = retired.hash;
       }
-      const access = accessResult(plan.access, hash);
+      const access = { ...accessResult(plan.access, hash), renames: opts.rowsWithFlag ? inlined : [] };
       logger.info(
         `[agent-split] project ${project.projectId}: moved ${plan.agents.length} agent(s) and ${plan.moves.length} other resource(s) into their own files (${plan.inlined.length} prompt(s) inline, ${plan.permissionRules.length} agent(s) with Kortix permissions as rules, ${plan.removes.length} file(s) removed, ${grantCopies} config grant(s) copied to the new files) in ${saved.versionId}; ${access.moved} access row(s) and ${access.inlined} own rule set(s) into the files; compiled config ${plan.etagUnchanged ? 'byte for byte the same' : 'the same but for agent order'}`,
       );
@@ -262,6 +280,63 @@ export async function splitAgentsForPathAccess(project: ProjectRow): Promise<Age
     }
   }
 }
+
+/** What the split of a version would do ({@link checkAgentSplit}). */
+export interface AgentSplitCheck {
+  /** Every reason the switch would answer, in the order it checks them; empty: it splits. */
+  refusals: AgentSplitRefusedError[];
+  agents: number;
+  /** The files the split writes and removes; empty for a tree in the layout already. */
+  files: Array<{ path: string; content: string }>;
+  removes: string[];
+}
+
+/**
+ * The split of `version` for `project` (the row as it reads after the flag
+ * write), checked and not run: the version may be one no store holds yet
+ * (config-source/memory.ts), as before the import of a switch.
+ */
+export async function checkAgentSplit(project: ProjectRow, version: MemoryVersion): Promise<AgentSplitCheck> {
+  const out: AgentSplitCheck = { refusals: [], agents: 0, files: [], removes: [] };
+  const caught = async (step: () => unknown): Promise<void> => {
+    try {
+      await step();
+    } catch (err) {
+      if (!(err instanceof AgentSplitRefusedError)) throw err;
+      out.refusals.push(err);
+    }
+  };
+  await caught(() => refuseContentDeclarations(version.reader));
+  await caught(async () => {
+    const input = { ...(await readSplitInput(version.reader)), access: await loadSplitAccess(project.projectId) };
+    await caught(() => refuseRootInFolder(input.rootPath));
+    await caught(() => refuseMisfiledAgents(input));
+    const plan = planAgentSplit(input);
+    if (plan.status === 'refused') throw new AgentSplitRefusedError(plan.code, plan.httpStatus, plan.error, plan.detail);
+    if (plan.status === 'unchanged') {
+      out.agents = plan.agents;
+      return;
+    }
+    Object.assign(out, { agents: plan.agents.length, files: plan.files, removes: plan.removes });
+    // The save checks the paths and the content again; a refusal above names the same files more exactly.
+    if (!out.refusals.length) await checkSave(project, version, plan);
+  });
+  return out;
+}
+
+/** Throws what {@link save} would answer for `plan` on `version`. */
+async function checkSave(project: ProjectRow, version: MemoryVersion, plan: { files: AgentSplitCheck['files']; removes: string[]; message: string }): Promise<void> {
+  const writer = await systemConfigWriter(project.accountId)();
+  if (!writer) throw new AgentSplitRefusedError('config_writer_missing', 503, 'No one could be found to save this config change as. Nothing was saved.');
+  const refusal = await checkConfigChange(writer.actor, project, { files: plan.files, removes: plan.removes, message: plan.message }, version.view, { system: true });
+  if (!refusal) return;
+  const { status: _status, http_status: status, code, error, ...detail } = refusal;
+  if (code === 'MANIFEST_INVALID') throw invalidAfterSplit(error, (detail.issues ?? []) as unknown[]);
+  throw new AgentSplitRefusedError(code, status as AgentSplitRefusedError['status'], error, detail);
+}
+
+const invalidAfterSplit = (reason: string, issues: readonly unknown[]) =>
+  new AgentSplitRefusedError('agent_split_invalid', 422, `After the split the manifest would not validate: ${reason}. Nothing was saved.`, { issues: issues.slice(0, 50) });
 
 /** What the switch would do with a project's access rows (M5), in counts only: no name, label or id. */
 export interface AccessMoveDryRun {
@@ -467,7 +542,7 @@ async function save(
     result = await saveConfigChange(systemConfigWriter(project.accountId), project, { files, removes, base: head, message }, rootPath);
   } catch (err) {
     if (err instanceof ManifestWriteRefusedError) {
-      throw new AgentSplitRefusedError('agent_split_invalid', 422, `After the split the manifest would not validate: ${err.message}. Nothing was saved.`, { issues: err.issues.slice(0, 50) });
+      throw invalidAfterSplit(err.message, err.issues);
     }
     throw err;
   }

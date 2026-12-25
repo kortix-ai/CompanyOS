@@ -5,7 +5,9 @@ import {
   CONNECTORS_RETURN_URL,
   WEB_CREATE_RETURN_URL,
   newWorkspaceWebUrl,
+  projectConnectorSearchWebUrl,
   projectConnectorsWebUrl,
+  projectConnectorWebUrl,
   projectCustomizeWebUrl,
 } from './web-project-links';
 import { isBrowserReturnPath } from '@/lib/session/connect-model';
@@ -70,5 +72,21 @@ describe('newWorkspaceWebUrl', () => {
 describe('web create return url', () => {
   test('is a browser return path, so Android never routes it', () => {
     expect(isBrowserReturnPath(WEB_CREATE_RETURN_URL)).toBe(true);
+  });
+});
+
+describe('the pages a connect card opens', () => {
+  test('one connector, with its Add account form', () => {
+    expect(projectConnectorWebUrl('https://kortix.com/', 'proj-1', 'my app')).toBe(
+      'https://kortix.com/workspaces/proj-1/settings/connectors/connected/my%20app',
+    );
+    expect(projectConnectorWebUrl('https://kortix.com', 'proj-1', 'stripe', { add: true })).toBe(
+      'https://kortix.com/workspaces/proj-1/settings/connectors/connected/stripe?add=1',
+    );
+  });
+  test('the catalogue, searching for the app', () => {
+    expect(projectConnectorSearchWebUrl('https://kortix.com', 'proj-1', 'Canva')).toBe(
+      'https://kortix.com/workspaces/proj-1/settings/connectors?scope=all&q=Canva',
+    );
   });
 });

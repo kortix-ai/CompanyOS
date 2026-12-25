@@ -273,14 +273,16 @@ export function chatTimeline({ messages: all, workers, waitingRoots = [], decide
     const goesOn = lastWritten([...answered].filter((id) => !written.has(id) && now - Date.parse(newestOf.get(id)!.created_at) >= WORK_LINE_AFTER_MS));
     const ask = goesOn === null ? undefined : messages.findLast((message) => threadOf(message) === goesOn && message.author === 'person');
     const about = ask ? aboutText(ask) : '';
-    const session = goesOn === null ? null : runningWorker(workers, goesOn);
+    const session = goesOn === null ? null : (runningWorker(workers, goesOn)?.session_id ?? null);
     // An ask on an older page has no words to name the work by: no line.
     if (goesOn === null || !about) return out;
     out.push({ kind: 'working', key: 'working', at: out.at(-1)?.at ?? new Date(now).toISOString(), rootId: goesOn, sessionId: session, about, answered: true, ...(session ? { workSessionId: session } : {}) });
     return out;
   }
   // One key for the row: it stays in place when what it shows changes.
-  const row = { kind: 'working' as const, key: 'working', at, rootId, sessionId: rootId === null ? null : runningWorker(workers, rootId) };
+  const worker = rootId === null ? undefined : runningWorker(workers, rootId);
+  const starting = rootId !== null && (!worker || worker.starting);
+  const row = { kind: 'working' as const, key: 'working', at, rootId, sessionId: worker?.session_id ?? null, ...(starting ? { starting: true as const } : {}) };
   if (started) {
     const steps = started.steps ?? [];
     out.push({ ...row, about: taskTitle(started.title), workSessionId: started.session_id, ...(steps.length > 0 ? { steps } : {}) });
@@ -311,7 +313,7 @@ function startIsSlow(
   return Number.isFinite(asked) && now - asked > START_GRACE_MS;
 }
 
-/** The running worker's session of a thread; null while the chat lists none. */
-function runningWorker(workers: readonly BotChatWorker[] | undefined, rootId: string): string | null {
-  return (workers ?? []).find((worker) => worker.thread_root_id === rootId && worker.status === 'running')?.session_id ?? null;
+/** The running worker of a thread; undefined while the chat lists none. */
+function runningWorker(workers: readonly BotChatWorker[] | undefined, rootId: string): BotChatWorker | undefined {
+  return (workers ?? []).find((worker) => worker.thread_root_id === rootId && worker.status === 'running');
 }

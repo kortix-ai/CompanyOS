@@ -92,6 +92,10 @@ mock.module('../../session-open', () => ({
   },
 }));
 
+// Local dev only: a box left on an old tunnel. Its own imports reach the real reaper.
+mock.module('../stale-tunnel-box', () => ({
+  settleStaleTunnelBox: async () => 'fresh',
+}));
 mock.module('../status-transitions', () => ({
   sessionTransitionLeaves: (_action: string, status: string) => status === 'stopped',
   transitionSession: async (action: string) => {

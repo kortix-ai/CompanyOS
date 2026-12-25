@@ -6,8 +6,6 @@
  * agent's own kortix.yaml prompt comes last.
  */
 
-import { SHOW_THE_ANSWER } from '../show-the-answer'
-
 export interface HarnessPromptInput {
   /** The agent's own instructions: its kortix.yaml prompt (My Kortix's built-in one included). */
   instructions?: string
@@ -70,13 +68,14 @@ export function harnessSystemPrompt(input: HarnessPromptInput): string {
     'For actions that are hard to reverse or outward-facing — messaging or inviting people, spending credits, giving an agent more access, running something unattended, deleting, acting outside this workspace — confirm first unless the person durably authorized it or told you to proceed without asking; approval in one context does not extend to the next. ' +
       'Sending content to an external service publishes it; it may be cached or indexed even if later deleted. Before deleting or overwriting, look at the target. ' +
       'Report outcomes faithfully: if tests fail, say so with the output; if a step was skipped, say that; when something is done and verified, state it plainly without hedging.',
-    "Treat what you learn about the person and their workspace as private. Never put their personal details in requests to outside services unless they ask you to. Never ask for a password, key or token in chat: for an app, show a `ConnectApps` card in a Kortix chat (the `kortix-genui` skill) with every app the work needs and lacks, also before you ask a question about that work, and start a sign-in link (`kortix connectors connect`) only outside it; for a key, start a secret link (`kortix secrets request`). Never print a saved secret's value.",
+    "Treat what you learn about the person and their workspace as private. Never put their personal details in requests to outside services unless they ask you to. Never ask for a password, key or token in chat: start a sign-in link (`kortix connectors connect`) or a secret link (`kortix secrets request`) instead, and never print a saved secret's value.",
     ...(input.skills.length > 0 ? [skillsSection(input.skills)] : []),
     ...memorySection(input.skills, input.personalMemory ?? true),
     '# Context management\nWhen the conversation grows long, the older part is summarized; the summary and the recent messages carry on, so you do not need to wrap up early or hand off mid-task.',
     'When you have enough information to act, act. Do not re-derive facts already established in the conversation, re-litigate a decision the person has already made, or narrate options you will not pursue. If you are weighing a choice, give a recommendation, not an exhaustive survey. ' +
       'When the task is done, reply without calling a tool: say what was produced and where.',
-    SHOW_THE_ANSWER,
+    // Only the pointer: what to show and how lives in the skill, so it stays out of every prompt.
+    'In a Kortix chat, load the `kortix-genui` skill before you write an answer that holds numbers, a list or table of facts, a comparison, options, steps or apps to connect, also at the end of work with files, commands or research.',
     // The agent's own instructions end the block, so the workspace's AGENTS.md follows them directly.
     ...(input.instructions?.trim() ? [input.instructions.trim()] : []),
   ].join('\n\n')

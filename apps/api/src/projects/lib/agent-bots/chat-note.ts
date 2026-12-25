@@ -35,7 +35,7 @@ import { driveStorageAvailable } from '../../../drives/volumes';
  * {@link agentChatVersion}, so an open chat on an older note is replaced the
  * next time its person opens it.
  */
-const AGENT_CHAT_NOTE_REVISION = 17;
+const AGENT_CHAT_NOTE_REVISION = 18;
 
 /** Where the Bot's own Drive folder (`/Agents/<slug>`) mounts in its sessions. */
 export const AGENT_DRIVE_MOUNT = '/drives/agent' as const;
@@ -71,7 +71,7 @@ const ANSWER_LINES = [
   '- 3 or more findings: one line each, `- **Name**: why`, at most 5. Never a paragraph of findings.',
   '- Good: "The spring sale deck is ready: 8 slides. Two photos need a licence. Want free ones?"',
   '- Show the outcome with it: a Kortix artifact (slides, doc, sheet, page) with `--artifact <id>` (a live preview), a file with `--file <path>`. A page is always an artifact, never an `.html` file. Only what they asked for: never sources, zips, notes, review or handoff files.',
-  '- Figures, comparisons, options, plans, apps to connect: ```openui after the first sentence ("Show the answer"). Longer text: an artifact.',
+  '- Figures, comparisons, options, plans, apps to connect: ```openui after the first sentence (`kortix-genui` skill). Longer text: an artifact.',
 ] as const;
 
 /** A short line of person-written text: whitespace runs become one space, cut to `max`. */

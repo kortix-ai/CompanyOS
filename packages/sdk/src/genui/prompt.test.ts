@@ -217,7 +217,7 @@ describe('prompt', () => {
     }
   });
   test('size and version', () => {
-    expect(prompt.length).toBeLessThan(21500);
+    expect(prompt.length).toBeLessThan(23500);
     expect(GENUI_PROMPT_VERSION).toMatch(/^[0-9a-f]{8}$/);
   });
   test('GENUI_BLOCKS lists exactly the specs marked as blocks', () => {
@@ -226,5 +226,11 @@ describe('prompt', () => {
       .map((spec) => spec.name)
       .sort();
     expect([...GENUI_BLOCKS].sort() as string[]).toEqual(blocks);
+  });
+
+  test('every one-line form of a short answer renders as written: a wrong one is copied into every answer', () => {
+    const forms = [...buildGenuiPrompt().matchAll(/`(root = [A-Z][^`]+)`/g)].map((m) => m[1]!);
+    expect(forms.map((form) => /^root = (\w+)/.exec(form)![1])).toEqual(['StatRow', 'Table', 'Table', 'PieChart', 'Compare', 'RankedList']);
+    for (const form of forms) expect(parseGenui(form).issues).toEqual([]);
   });
 });

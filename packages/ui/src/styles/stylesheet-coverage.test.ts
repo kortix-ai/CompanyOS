@@ -21,7 +21,6 @@ const HOST_HOOKS = new Set([
   'kx-desktop-band-row',
   'kx-drive-tree-column',
   'kx-fullscreen-modal',
-  'kx-overlay-sidebar-titlebar',
   'kx-project-sidebar-header',
   'kx-project-sidebar-titlebar',
   'kx-project-sidebar-toolbar',

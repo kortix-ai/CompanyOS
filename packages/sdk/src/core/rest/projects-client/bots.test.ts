@@ -23,6 +23,8 @@ import {
   removeBotImessageHandle,
   removeBotMember,
   resolveBotInboxItem,
+  getBotLayout,
+  setBotLayout,
   setBotTabs,
   unarchiveBot,
   updateBot,
@@ -46,6 +48,7 @@ import {
   type BotImessageHandle,
   type BotImessagePairing,
   type BotInboxItem,
+  type BotLayout,
   type BotMember,
   type BotRun,
   type BotTab,
@@ -346,6 +349,26 @@ describe('bots client', () => {
     expect(errors).toEqual([]);
   });
 
+  test('getBotLayout and setBotLayout read and replace the caller\'s own arrangement', async () => {
+    const layout: BotLayout = { sections: [{ id: 's1', name: 'Work', agents: ['b1'] }], pins: { top: ['b1'], rail: [] } };
+    routes['GET /workspaces/p1/bot-layout'] = { status: 200, body: { layout: null, updated_at: null } };
+    routes['PUT /workspaces/p1/bot-layout'] = { status: 200, body: { layout, updated_at: '2026-12-24T00:00:00.000Z' } };
+    expect(await getBotLayout('p1')).toEqual({ layout: null, updated_at: null });
+    expect(await setBotLayout('p1', layout, { keepalive: true })).toEqual({ layout, updated_at: '2026-12-24T00:00:00.000Z' });
+    expect(calls.map((c) => c.key)).toEqual(['GET /workspaces/p1/bot-layout', 'PUT /workspaces/p1/bot-layout']);
+    expect(calls[1]?.body).toEqual(layout);
+  });
+
+  test('an API without the arrangement route rejects with a 404 and never reaches the host error handler', async () => {
+    const errors: unknown[] = [];
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok', onError: (e: unknown) => errors.push(e) });
+    routes['GET /workspaces/p1/bot-layout'] = { status: 404, body: { error: 'Not found' } };
+    const error = await getBotLayout('p1').catch((e: unknown) => e);
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
+    expect(error).toMatchObject({ status: 404 });
+    expect(errors).toEqual([]);
+  });
+
   test('an API refusal rejects with the ApiError and its code', async () => {
     routes['PATCH /workspaces/p1/bots/b1'] = { status: 403, body: { error: 'bot_forbidden', message: 'Needs configure.' } };
     const error = await updateBot('p1', 'b1', { visibility: 'private' }).catch((e: unknown) => e);
@@ -479,6 +502,8 @@ describe('project(id).bots', () => {
     await bots.create({ name: 'Ops' });
     await bots.get('b1');
     await bots.update('b1', { description: 'x' });
+    routes['DELETE /workspaces/P1/bots/b1'] = { status: 200, body: { bot_id: 'b1', removed_triggers: ['daily'] } };
+    expect(await bots.delete('b1')).toEqual({ bot_id: 'b1', removed_triggers: ['daily'] });
     await bots.archive('b1');
     await bots.unarchive('b1');
     expect((await bots.chat('b1')).session_id).toBe('s1');
@@ -503,6 +528,7 @@ describe('project(id).bots', () => {
       'POST /workspaces/P1/bots',
       'GET /workspaces/P1/bots/b1',
       'PATCH /workspaces/P1/bots/b1',
+      'DELETE /workspaces/P1/bots/b1',
       'POST /workspaces/P1/bots/b1/archive',
       'POST /workspaces/P1/bots/b1/unarchive',
       'POST /workspaces/P1/bots/b1/chat',
@@ -584,7 +610,7 @@ describe('bot tasks', () => {
   });
 
   test('a refusal rejects with an ApiError that keeps the status and the code', async () => {
-    serve({ 'POST /workspaces/P1/bots/b1/tasks': { status: 409, body: { error: 'bot_task_limit', message: 'Too many tasks.', retry_at: '2026-12-11T10:10:00Z' } } }, []);
+    serve({ 'POST /workspaces/P1/bots/b1/tasks': { status: 409, body: { error: 'bot_task_exists', message: 'Another chat holds this task.' } } }, []);
     const error = await createBotTask('P1', 'b1', { task_id: TASK.task_id, title: 'x' }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(409);

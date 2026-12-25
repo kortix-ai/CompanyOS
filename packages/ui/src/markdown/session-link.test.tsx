@@ -76,6 +76,7 @@ test("a bare URL takes the session's title, and the URL stays the destination", 
   expect(text(html)).toBe("Launch plan");
   expect(html).toContain(`href="${path}"`);
   expect(html).toContain('data-slot="hover-card-trigger"');
+  expect(html).toContain('text-ring');
   expect(html).toContain("decoration-dotted");
   expect(html).toContain("<svg");
   client.clear();

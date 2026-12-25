@@ -136,7 +136,7 @@ export function SpacesPage({ projectId }: { projectId: string }) {
     <div className="bg-background relative flex h-svh max-h-svh min-h-0 flex-1 flex-col overflow-hidden">
       {/* No header bar: the page title is the heading, and the sidebar opener floats in the
           page's top-left corner (shown only while the sidebar is hidden), as on Artifacts. */}
-      <div className="absolute start-3 top-2 z-20">
+      <div className="absolute start-3.5 top-1.5 z-20">
         <SidebarToggle />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto" onScroll={(event) => setStuck(event.currentTarget.scrollTop > 64)}>

@@ -47,7 +47,7 @@ const READS: Array<[path: string, statements: number | null, fields: string]> = 
   ['/v1/workspaces/:w/sessions?q=nothing&parent=root', 20, '[]'],
   ['/v1/workspaces/:w/sessions/:s', 33, 'session_id account_id project_id workspace_id branch_name base_ref runtime_session_id name labels agent_name status metadata created_by visibility origin sharing is_owner can_access runtime_status created_at updated_at'],
   ['/v1/workspaces/:w/sessions/:s/audit', 20, 'session_id agent audit_access count events next_cursor actions'],
-  ['/v1/workspaces/:w/sessions/:s/drives', 21, 'drives personal skipped skippedMessage'],
+  ['/v1/workspaces/:w/sessions/:s/drives', 19, 'drives personal skipped skippedMessage'],
   ['/v1/workspaces/:w/sessions/:s/log', 20, 'session generation thread_id threads messages has_more source'],
   ['/v1/workspaces/:w/sessions/:s/message-authors', 20, 'authors initial_author stops'],
   ['/v1/workspaces/:w/sessions/:s/model-usage', 22, 'latest billed_cost turns'],

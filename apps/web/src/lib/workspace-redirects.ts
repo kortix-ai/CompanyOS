@@ -110,12 +110,12 @@ function workspaceRedirectTable(locales: readonly string[]): Redirect[] {
       // `/agent` is an Agent's own page again (2026-12-21, below).
       {
         source: `${prefix}/:id/customize/agents/:path*`,
-        destination: '/workspaces/:id/admin/agents/:path*',
+        destination: '/workspaces/:id/settings/agents/:path*',
         permanent: false,
       },
       {
         source: `${prefix}/:id/customize/agents`,
-        destination: '/workspaces/:id/admin/agents',
+        destination: '/workspaces/:id/settings/agents',
         permanent: false,
       },
       // An Agent's page moved from `/bot` to `/agent` (2026-12-21): the
@@ -138,7 +138,7 @@ function workspaceRedirectTable(locales: readonly string[]): Redirect[] {
       // `?section=` form.
       {
         source: `${prefix}/:id/config`,
-        destination: '/workspaces/:id/admin/general',
+        destination: '/workspaces/:id/settings/general',
         permanent: false,
       },
       {
@@ -153,17 +153,17 @@ function workspaceRedirectTable(locales: readonly string[]): Redirect[] {
       },
       {
         source: `${prefix}/:id/customize/connectors/:path*`,
-        destination: '/workspaces/:id/admin/connectors/:path*',
+        destination: '/workspaces/:id/settings/connectors/:path*',
         permanent: false,
       },
       {
         source: `${prefix}/:id/customize/reminders`,
-        destination: '/workspaces/:id/admin/triggers',
+        destination: '/workspaces/:id/settings/triggers',
         permanent: false,
       },
       {
         source: `${prefix}/:id/customize/repo`,
-        destination: '/workspaces/:id/admin/repo',
+        destination: '/workspaces/:id/settings/code',
         permanent: false,
       },
       {
@@ -174,7 +174,7 @@ function workspaceRedirectTable(locales: readonly string[]): Redirect[] {
       },
       {
         source: `${prefix}/:id/customize/settings`,
-        destination: '/workspaces/:id/admin/general',
+        destination: '/workspaces/:id/settings/general',
         permanent: false,
       },
       {

@@ -595,7 +595,7 @@ export function DetailLayer({
                   // isn't in.
                   <div className={LAYER_BAR_CLASS}>
                     <span className="flex min-w-0 items-center gap-2">
-                      <DetailSidebarToggle />
+                      <DetailSidebarToggle className="ml-0.5" />
                       {detail.icon}
                       <span className="text-foreground truncate text-sm font-semibold">
                         {detail.title}
@@ -643,7 +643,7 @@ export function DetailLayer({
         >
           <div className={LAYER_BAR_CLASS}>
             <span className="flex min-w-0 items-center gap-2">
-              <DetailSidebarToggle />
+              <DetailSidebarToggle className="ml-0.5" />
               {persistentLayer.icon}
               <span className="text-foreground truncate text-sm font-semibold">
                 {persistentLayer.title}

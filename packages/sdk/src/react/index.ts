@@ -222,6 +222,7 @@ export {
   useBots,
   useCreateBot,
   useCreateBotImessagePairing,
+  useDeleteBot,
   useMarkBotRead,
   useNeedsYou,
   usePrefetchBot,
@@ -234,6 +235,7 @@ export {
   useUpdateBot,
 } from './use-bots';
 export { useBotThreadLiveReply } from './use-bot-thread-live-reply';
+export { useBotChatDrafts } from './use-bot-chat-drafts';
 export {
   BOT_SUGGESTIONS_WAIT_MS,
   prefetchBotTask,

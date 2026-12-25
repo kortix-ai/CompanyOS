@@ -1,5 +1,6 @@
 'use client';
 
+
 import { useTranslations } from '../../i18n';
 import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
 import { StatusBadge } from '../../primitives/status';
@@ -31,7 +32,7 @@ export function useNeedsInputLabel(ask: NeedsInputAsk): string {
 export function NeedsInputStatus({ ask = 'question' }: { ask?: NeedsInputAsk } = {}) {
   const label = useNeedsInputLabel(ask);
   return (
-    <div role="status" className="mb-2 flex items-center gap-1.5">
+    <div role="status" className="relative mb-2 flex items-center gap-1.5">
       <span aria-hidden="true" className="text-kortix-orange inline-flex shrink-0">
         <SessionDotMatrix size={12} />
       </span>

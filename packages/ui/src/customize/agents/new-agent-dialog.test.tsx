@@ -31,7 +31,8 @@ const navigation = { ...defaultUiNavigation, useRouter: () => ({ ...defaultUiNav
 
 /** The network boundary. `create` answers each `POST /bots` in turn, once `held` resolves. */
 const requests: string[] = [];
-function serve(create: { status: number; body: unknown }[], held: Promise<void> = Promise.resolve()) {
+let assignmentStatus = 201;
+function serve(create: { status: number; body: unknown }[], held: Promise<void> = Promise.resolve(), allowed: string[] = []) {
   configureKortix({
     backendUrl: 'http://backend.test/v1',
     getToken: async () => 'synthetic-token',
@@ -39,12 +40,20 @@ function serve(create: { status: number; body: unknown }[], held: Promise<void> 
       const url = new URL(input instanceof Request ? input.url : String(input));
       const call = `${(init?.method ?? 'GET').toUpperCase()} ${url.pathname.replace('/v1', '')}`;
       requests.push(init?.body ? `${call} ${String(init.body)}` : call);
-      if (call === `GET /workspaces/${PROJECT}`) return Response.json({ project_id: PROJECT, experimental: { kortix_v2_ux: true } });
+      if (call === `GET /workspaces/${PROJECT}`) return Response.json({ project_id: PROJECT, account_id: 'account', name: 'Northwind', experimental: { kortix_v2_ux: true } });
       if (call === `POST /workspaces/${PROJECT}/bots`) {
         const answer = create.shift() ?? { status: 500, body: { error: 'unexpected' } };
         await held;
         return Response.json(answer.body, { status: answer.status });
       }
+      if (call === 'GET /me') return Response.json({ user_id: 'ana', email: 'ana@example.test' });
+      if (call.endsWith('/effective:batch')) {
+        const { probes } = JSON.parse(String(init?.body)) as { probes: { action: string }[] };
+        return Response.json({ results: probes.map(({ action }) => ({ action, allowed: allowed.includes(action), reason: 'test' })) });
+      }
+      if (call === `GET /workspaces/${PROJECT}/access`)
+        return Response.json({ viewer_user_id: 'ana', members: [{ user_id: 'ana', email: 'ana@example.test' }, { user_id: 'bo', email: 'bo@example.test' }], group_access: [] });
+      if (call === 'POST /accounts/account/iam/assignments') return Response.json({}, { status: assignmentStatus });
       return Response.json({ error: 'not_found' }, { status: 404 });
     },
   });
@@ -58,6 +67,7 @@ afterEach(async () => {
   requests.length = 0;
   pushes.length = 0;
   open = true;
+  assignmentStatus = 201;
 });
 afterAll(() => {
   for (const [key, descriptor] of previous) {
@@ -128,12 +138,12 @@ describe('New agent with kortix_v2_ux on', () => {
     expect(open).toBe(false);
   });
 
-  test('Cancel creates nothing and opens nothing', async () => {
+  test('closing creates nothing and opens nothing', async () => {
     serve([]);
     await mount('new');
     await typeName('Market Scan');
-    const cancel = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cancel');
-    await act(async () => cancel?.click());
+    const close = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Close' || b.getAttribute('aria-label') === 'Close');
+    await act(async () => close?.click());
     expect(open).toBe(false);
     expect(creates()).toEqual([]);
     expect(pushes).toEqual([]);
@@ -163,5 +173,51 @@ describe('New agent with kortix_v2_ux on', () => {
     await typeName('Market Scan');
     await submit();
     expect(pushes).toEqual([`/workspaces/${PROJECT}/agent/market-scan`]);
+  });
+
+  const press = async (element: Element | undefined | null) => {
+    if (!element) throw new Error('Expected a control to press');
+    await act(async () => {
+      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) element.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type, { bubbles: true, cancelable: true, button: 0 }));
+    });
+    await settle();
+  };
+  const byText = (selector: string, text: string) => [...document.querySelectorAll(selector)].find((e) => e.textContent?.includes(text));
+  const grants = () => requests.filter((r) => r.startsWith('POST /accounts/account/iam/assignments'));
+
+  test('without the right to share, Access is a plain word and no person can be added', async () => {
+    serve([{ status: 201, body: BOT }]);
+    await mount('quick');
+    expect(document.querySelector('[role="combobox"][aria-label="Access"]')).toBeNull();
+    expect(document.body.textContent).toContain('Only you');
+    expect(document.body.textContent).not.toContain('Add people or groups');
+  });
+
+  test('a person picked gets the agent once it exists', async () => {
+    serve([{ status: 201, body: BOT }], undefined, ['project.members.manage']);
+    await mount('quick');
+    await typeName('Market Scan');
+    await press(byText('button', 'Add people or groups'));
+    await press(byText('[cmdk-item]', 'bo@example.test'));
+    expect(grants()).toEqual([]);
+    await submit();
+    expect(creates()).toEqual([`POST /workspaces/${PROJECT}/bots {"name":"Market Scan"}`]);
+    expect(grants()).toHaveLength(1);
+    expect(grants()[0]).toContain('"principal_id":"bo"');
+    expect(grants()[0]).toContain('"object_id":"market-scan"');
+    expect(pushes).toEqual([`/workspaces/${PROJECT}/agent/market-scan`]);
+  });
+
+  test('a person who could not be added does not lose the agent: it opens, and is not created again', async () => {
+    assignmentStatus = 500;
+    serve([{ status: 201, body: BOT }], undefined, ['project.members.manage']);
+    await mount('quick');
+    await typeName('Market Scan');
+    await press(byText('button', 'Add people or groups'));
+    await press(byText('[cmdk-item]', 'bo@example.test'));
+    await submit();
+    expect(creates()).toHaveLength(1);
+    expect(pushes).toEqual([`/workspaces/${PROJECT}/agent/market-scan`]);
+    expect(open).toBe(false);
   });
 });

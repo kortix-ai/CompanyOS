@@ -5,12 +5,16 @@
  * one line of fact, then its switches (Properties). Everything else has its
  * own row in the nav: Instructions, People, Channels, Files, Identity. With
  * `kortix_v2_ux` on (`simple`) Properties also holds the sandbox environment
- * (`environment`), and no group has a card around it.
+ * (`environment`).
  *
  *   ┌ ▣  Scout                                   [Edit] ┐
  *   │    Finds leads and drafts the first email.        │
  *   │    Team agent · In sidebar                        │
  *   └ Properties (Enabled, In sidebar, Space) · Source  ┘
+ *
+ * `simple` has no Source group: where the agent is saved is not a setting. Its
+ * Message color row opens the color picker; the color paints the person's own messages
+ * in the agent's chat (`agentBubbleStyle`).
  *
  * Edit turns the name,
  * description and color into fields in place; they write the editor's draft,
@@ -23,12 +27,15 @@ import { PencilSimpleIcon } from '@phosphor-icons/react';
 import { type KeyboardEvent, type ReactNode, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
+import { DitherFade } from '../../internal/components/dither-fade';
 import { cn } from '../../internal/lib/utils';
 import { Input } from '../../primitives/input';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { PixelBotPicker } from '../../internal/components/pixel-bot';
 import { EditorSectionStyleProvider, SettingRow } from '../sections/view/agent-editor-primitives';
 import type { AgentDraft } from '../sections/view/agent-editor';
+import { type AgentLook, agentMessageColor, withAvatar, withMessageColor } from '../../internal/lib/agent-bubble';
+import { AgentColorPicker } from './agent-color-picker';
 import { AgentColorField, OverviewSettings } from './agent-overview';
 import { AgentFileScopeSection } from './agent-file-scope-section';
 import { MyKortixGeneralInfo } from './my-kortix-general-info';
@@ -57,6 +64,7 @@ export function AgentGeneral({
   builtin,
   onAvatarSave,
   onDelete,
+  deleteBlocked,
   showSpace,
   sourcePath,
   simple = false,
@@ -80,11 +88,13 @@ export function AgentGeneral({
   onAvatarSave?: (avatar: BotAvatar | undefined, color: string | undefined) => void;
   /** Ask for the agent to be deleted (a kortix.yaml writer, never a built-in agent). */
   onDelete?: () => void;
+  /** Why the agent cannot be deleted now. */
+  deleteBlocked?: string;
   /** Kept for callers; the General page no longer shows it. */
   meta?: string;
   showSpace: boolean;
   sourcePath: string;
-  /** The editor with `kortix_v2_ux` on: no card around a group. */
+  /** The editor with `kortix_v2_ux` on. */
   simple?: boolean;
   /** The environment rows (`EnvironmentRows`), in Properties. Only a kortix.yaml writer gets them. */
   environment?: ReactNode;
@@ -101,17 +111,14 @@ export function AgentGeneral({
   const color = editor.oc.color ?? undefined;
   const avatar = editor.oc.avatar ?? undefined;
 
-  const handleAvatarChange = (next: BotAvatar) => {
-    editor.setOc('avatar', next);
-    if (next.color) editor.setOc('color', next.color);
-    onAvatarSave?.(next, next.color ?? color);
+  const look = { color, avatar };
+  const setLook = (next: AgentLook) => {
+    editor.setOc('avatar', next.avatar);
+    editor.setOc('color', next.color);
+    onAvatarSave?.(next.avatar, next.color);
   };
-
-  const handleAvatarReset = () => {
-    editor.setOc('avatar', undefined);
-    editor.setOc('color', undefined);
-    onAvatarSave?.(undefined, undefined);
-  };
+  const handleAvatarChange = (next: BotAvatar) => setLook(withAvatar(agent.name, look, next));
+  const handleAvatarReset = () => setLook(withAvatar(agent.name, look, undefined));
 
   const handleColorChange = (nextColor: string | undefined) => {
     editor.setOc('color', nextColor);
@@ -123,9 +130,16 @@ export function AgentGeneral({
     }
   };
 
+  const sections = (
+    <>
+      {review}
+      <AgentFileScopeSection projectId={projectId} agentName={agent.name} agentLabel={name} />
+    </>
+  );
+
   return (
     <EditorSectionStyleProvider value={simple ? 'flush' : 'panel'}>
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-10">
+      <div className={cn('mx-auto flex w-full max-w-3xl flex-col', simple ? 'gap-4' : 'gap-10')}>
         <IdentityHero
           slug={agent.name}
           name={name}
@@ -134,6 +148,7 @@ export function AgentGeneral({
           avatar={avatar}
           builtin={builtin}
           editable={canEditIdentity}
+          compact={simple}
           onName={(next) => editor.set('title' as keyof AgentConfigBlock, next as never)}
           onAvatar={handleAvatarChange}
           onResetAvatar={handleAvatarReset}
@@ -156,8 +171,11 @@ export function AgentGeneral({
             sourcePath={sourcePath}
             projectId={projectId}
             identityElsewhere
+            simple={simple}
             environment={environment}
+            sections={sections}
             onDelete={onDelete}
+            deleteBlocked={deleteBlocked}
             identityRows={
               <>
                 <SettingRow label={t('description')}>
@@ -176,7 +194,16 @@ export function AgentGeneral({
                     </p>
                   )}
                 </SettingRow>
-                {canEditIdentity ? (
+                {canEditIdentity && simple ? (
+                  <SettingRow inline label={tTabs('messageColor')}>
+                    {/* Saves at once, as an avatar pick does. */}
+                    <AgentColorPicker
+                      value={agentMessageColor(agent.name, look)}
+                      avatarColor={agentMessageColor(agent.name, { avatar: withMessageColor(agent.name, look, undefined).avatar })}
+                      onChange={(next) => setLook(withMessageColor(agent.name, look, next))}
+                    />
+                  </SettingRow>
+                ) : canEditIdentity ? (
                   <SettingRow label={tTabs('color')} help={tTabs('colorHelp')}>
                     <AgentColorField value={color} onChange={handleColorChange} />
                   </SettingRow>
@@ -185,8 +212,8 @@ export function AgentGeneral({
             }
           />
         )}
-        {review}
-        <AgentFileScopeSection projectId={projectId} agentName={agent.name} agentLabel={name} />
+        {/* With the simple editor, an agent's own page puts them before its danger zone. */}
+        {simple && !builtin ? null : sections}
       </div>
     </EditorSectionStyleProvider>
   );
@@ -207,6 +234,7 @@ export function IdentityHero({
   avatar,
   builtin,
   editable,
+  compact = false,
   onName,
   onAvatar,
   onResetAvatar,
@@ -220,6 +248,8 @@ export function IdentityHero({
   avatar?: BotAvatar | undefined;
   builtin: boolean;
   editable: boolean;
+  /** The dialog's page: a smaller mark, close to its name. */
+  compact?: boolean;
   onName: (next: string) => void;
   onAvatar?: (next: BotAvatar) => void;
   onResetAvatar?: () => void;
@@ -229,8 +259,8 @@ export function IdentityHero({
   const heroMark = (
     <BotMarkTile
       bot={{ bot_id: slug, color: color ?? null, avatar: avatar ?? null, builtin }}
-      size={42}
-      tile={112}
+      size={compact ? 28 : 42}
+      tile={compact ? 72 : 112}
       interactive={!builtin}
     />
   );
@@ -244,14 +274,15 @@ export function IdentityHero({
   };
 
   return (
-    <div className="bg-secondary flex flex-col items-center gap-4 rounded-xl px-6 pt-10 pb-8" data-testid="agent-identity">
+    <div className={cn('bg-secondary relative isolate flex flex-col items-center overflow-hidden rounded-xl px-6 sm:-mx-4', compact ? 'gap-1 py-10 sm:py-20' : 'gap-4 pt-10 pb-8')} data-testid="agent-identity">
+      <DitherFade />
       {canPickAvatar && onAvatar ? (
         <PixelBotPicker slug={slug} color={color} avatar={avatar} onChange={onAvatar} onReset={onResetAvatar} align="center">
           <button
             type="button"
             aria-label={t('changeAvatar')}
             title={t('changeAvatar')}
-            className="focus-visible:ring-ring cursor-pointer rounded-xl transition-transform duration-fast ease-out focus-visible:outline-none focus-visible:ring-2 active:scale-[0.96]"
+            className="focus-visible:ring-ring flex cursor-pointer rounded-xl transition-transform duration-fast ease-out focus-visible:outline-none focus-visible:ring-2 active:scale-[0.96]"
           >
             {heroMark}
           </button>

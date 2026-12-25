@@ -811,7 +811,7 @@ export function LibraryView({
       ) : (
         // No header bar at the root: the page title is the heading, and the sidebar opener floats
         // in the page's top-left corner (shown only while the sidebar is hidden).
-        <div className="absolute start-3 top-2 z-20">
+        <div className="absolute start-3.5 top-1.5 z-20">
           <SidebarToggle />
         </div>
       )}

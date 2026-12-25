@@ -7,11 +7,13 @@ import { useEffect, useMemo, useRef } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { ProjectScope } from '../../internal/project-scope';
+import { Button } from '../../primitives/button';
 import { UiLink as Link } from '../../providers/ui-provider';
-import { useSessionAudit } from '../../session/panel/session-audit-shared';
-import type { NeedsInputAsk } from '../../session/prompts/needs-input-status';
+import { sessionAuditKey, useSessionAudit } from '../../session/panel/session-audit-shared';
+import { NeedsInputStatus, type NeedsInputAsk } from '../../session/prompts/needs-input-status';
 import { SessionAccessPrompt } from '../../session/prompts/session-access-prompt';
-import { botAskPlan, type BotAskPlan, type BotSessionAsk } from './bot-ask-plan';
+import { askLeft, followDecision } from './bot-ask-follow';
+import { auditMissesApproval, botAskPlan, type BotAskPlan, type BotSessionAsk } from './bot-ask-plan';
 import { BotAsks, useBotAsk } from './bot-asks';
 import { needsYouHref } from './bot-needs-you-section';
 
@@ -41,15 +43,23 @@ export function useBotAskPlan(projectId: string, botId: string, workers: BotChat
     void queryClient.invalidateQueries({ queryKey: qk.project.asks(projectId) });
   }, [loaded, plan.missing, projectId, queryClient]);
   // An ask that left (decided here or elsewhere) leaves the Agent's row and header counts now too.
-  const open = items?.length ?? 0;
-  const lastOpen = useRef(open);
+  // Only this Agent's asks count, and only against a list that was read: moving between Agents decides nothing.
+  const openIds = useMemo(() => items?.map((item) => item.id), [items]);
+  const lastOpen = useRef<{ chat: string; ids: readonly string[] } | null>(null);
+  const stopFollowing = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopFollowing.current?.(), [projectId, botId]);
   useEffect(() => {
-    if (open < lastOpen.current) {
-      void queryClient.invalidateQueries({ queryKey: qk.project.botLists(projectId) });
-      void queryClient.invalidateQueries({ queryKey: [...qk.project.bots(projectId), 'bot'] });
-    }
-    lastOpen.current = open;
-  }, [open, projectId, queryClient]);
+    if (!openIds) return;
+    const chat = `${projectId}/${botId}`;
+    const before = lastOpen.current;
+    lastOpen.current = { chat, ids: openIds };
+    if (before?.chat !== chat || !askLeft(before.ids, openIds)) return;
+    void queryClient.invalidateQueries({ queryKey: qk.project.botLists(projectId) });
+    void queryClient.invalidateQueries({ queryKey: [...qk.project.bots(projectId), 'bot'] });
+    // The Agent goes on from the decision: its words come with no message from the person before them.
+    stopFollowing.current?.();
+    stopFollowing.current = followDecision(queryClient, projectId, botId);
+  }, [openIds, botId, projectId, queryClient]);
   return plan;
 }
 
@@ -92,23 +102,47 @@ function SessionAskCard({ projectId, ask }: { projectId: string; ask: BotSession
   const session = useSession(projectId, ask.sessionId, { enabled: ask.root !== null });
   const state = useBotAsk(session);
   // A reviewer may decide a connector approval without access to its session: the card has nothing to read, Review has.
-  const unreadable = useSessionAudit(projectId, ask.sessionId).isError && ask.item.kind === 'approval';
+  // `poll`: no other part of this page keeps the session's audit fresh.
+  const audit = useSessionAudit(projectId, ask.sessionId, { poll: true, silent: true });
+  const unreadable = audit.isError && ask.item.kind === 'approval';
+  // A session asks more than once: the audit read for its last approval does not hold the next one.
+  const queryClient = useQueryClient();
+  const missesApproval = auditMissesApproval(ask.item, audit.data?.actions);
+  useEffect(() => {
+    if (missesApproval) void queryClient.invalidateQueries({ queryKey: sessionAuditKey(projectId, ask.sessionId) });
+  }, [missesApproval, ask.item.id, ask.sessionId, projectId, queryClient]);
   if (unreadable) return <AsksOnPages projectId={projectId} items={[ask.item]} />;
   return <BotAsks session={session} ask={state} />;
 }
 
-/** One quiet line for what needs its own page: how many, and the first one's page. */
+/** Rows the card shows; the rest wait behind their count. */
+const PAGE_ASKS_MAX = 3;
+
+/** What needs its own page (a goal, an access request with no session): each by its own title, in the card every ask uses. */
 function AsksOnPages({ projectId, items }: { projectId: string; items: readonly NeedsYouItem[] }) {
   const t = useTranslations('botPage');
-  const href = items[0] && !items[0].href.startsWith('/bot/') ? needsYouHref(projectId, items[0]) : null;
-  if (!href) return null;
+  const asks = items.flatMap((item) => {
+    const href = item.href.startsWith('/bot/') ? null : needsYouHref(projectId, item);
+    return href ? [{ id: item.id, title: item.title, href }] : [];
+  });
+  if (asks.length === 0) return null;
+  const more = asks.length - PAGE_ASKS_MAX;
   return (
-    <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-      <span className="text-pretty">{t('chat.waitsElsewhere', { count: items.length })}</span>
-      <span aria-hidden>·</span>
-      <Link href={href} className="text-foreground hover:underline">
-        {t('chat.openAsk')}
-      </Link>
-    </p>
+    <section aria-label={t('chat.waitsElsewhere', { count: asks.length })} className="w-full">
+      <NeedsInputStatus />
+      <ul className="bg-background divide-y overflow-hidden rounded-xl border">
+        {asks.slice(0, PAGE_ASKS_MAX).map((item) => (
+          <li key={item.id} className="flex items-center gap-3 py-2 pr-2 pl-4">
+            <span className="min-w-0 flex-1 truncate text-sm">{item.title}</span>
+            <Button asChild variant="ghost">
+              <Link data-agent-links="waits" href={item.href}>
+                {t('chat.openAsk')}
+              </Link>
+            </Button>
+          </li>
+        ))}
+        {more > 0 ? <li className="text-muted-foreground px-4 py-2 text-xs tabular-nums">+{more}</li> : null}
+      </ul>
+    </section>
   );
 }

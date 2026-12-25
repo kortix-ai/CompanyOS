@@ -179,6 +179,7 @@ function InlineIframePreview({ proxyUrl, port }: { proxyUrl: string; port: numbe
         >
           <button
             type="button"
+            aria-expanded={expanded}
             onClick={() => setExpanded((v) => !v)}
             aria-label={
               expanded

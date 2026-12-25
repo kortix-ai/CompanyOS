@@ -34,10 +34,11 @@ export function ChatSidePanel({ target }: { target: ChatSidePanelTarget }) {
     [],
   );
   const detail = useMemo<Detail>(() => {
-    const shared = { hideHeader: true, padded: false } as const;
+    // `swapIn`: the panel shows what it opened at once. It never slides in from the right.
+    const shared = { hideHeader: true, padded: false, swapIn: true } as const;
     // A session the Agent started: the panel's own header names it, and its close button closes the panel.
     if (target.kind === 'session')
-      return { padded: false, key: `session:${target.sessionId}`, title: target.title, body: <WorkSessionTranscript key={target.sessionId} sessionId={target.sessionId} /> };
+      return { padded: false, swapIn: true, key: `session:${target.sessionId}`, title: target.title, body: <WorkSessionTranscript key={target.sessionId} sessionId={target.sessionId} /> };
     if (target.kind === 'artifact')
       return {
         ...shared,

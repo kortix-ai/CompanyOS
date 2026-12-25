@@ -434,6 +434,8 @@ const feed = await kortix.workspace(workspaceId).needsYou({ bot: 'release-helper
 
 **One chat per person.** Open `chat.session_id` with `useSession`. The API replaces the session when it can no longer continue: `generation` goes up by 1 and the older sessions are in `previous_session_ids`, newest first, at most 20. `create` and `update` also take the agent's `color` and `model`; `update` takes `drive_enabled` (the Bot's Drive folder `drive_path`, mounted at `/drives/agent`) and `capabilities` (`BOT_CAPABILITIES`; each also needs its workspace flag). `bots.setTabs(botId, tabs)` (`setBotTabs`) replaces the tabs after Chat on the Agent page: `{ id, title, kind, ref }`, kind `artifact`, `app`, `goal` or `page`, at most 20, the same for every member. A Bot read carries them as `tabs`. It needs `access.configure`; the agent's own session may too.
 
+**Your arrangement.** `bots.layout.get()` (`getBotLayout`) reads your own sections and pins of the Agents list, `{ layout, updated_at }`, both null when you saved none; `bots.layout.set(layout)` (`setBotLayout`) replaces them. Nobody else reads them. An older API rejects with 404.
+
 **Needs you.** `getNeedsYou(workspaceId, { bot })` lists what waits on the caller across the workspace: session questions and permission asks, connector approvals, review items, change requests and goals (`NeedsYouItem`). Each item names the agent that asked and its Bot, and resolves at its own `href`. `by_bot` counts open items per Bot slug.
 
 React: `useBots`, `useBot`, `useBotChat`, `useBotRuns`, `useAllBotRuns(workspaceId)` (re-reads every 5 s while a run runs, else every 60 s), `useNeedsYou(workspaceId, { bot })` (re-reads every 15 s), `useMarkBotRead(workspaceId)` (optimistic, rolls back on a refusal), `useCreateBot`, `useUpdateBot` and `useSetBotTabs(workspaceId)` (optimistic, rolls back on a refusal).
@@ -448,6 +450,8 @@ const found = await bots.messages('release-helper', { q: 'weekly update' }); // 
 
 The REST function is `listBotMessages(workspaceId, botId, { before, limit, q })`, and it rejects with 404 `bot_not_found` while `kortix_v2_ux` is off. React: `useBotMessages(workspaceId, botId, { sessionId, live })` reads the pages newest first and serves `{ messages, hasOlder, loadOlder, refetch }`, every message once, oldest first. With `sessionId` (the chat's current session), it reads the DM again when that session's log says a prompt landed, a tool call finished or a turn settled; a streamed word never re-reads it. `live: true` adds a read every 5 s (a task's post is not in the chat's log). `botLiveReply(messages, thread, { sessionId, busy })` is the reply the turn writes now, from the session's root thread: its `text`, `streaming`, the turn's `activity` ("Reading files..."), and `postedAs`, the stored message that carries it once one does. Draw the live reply until `postedAs` is set, then draw that message instead.
 
+An agent that answers with `kortix board post` shows its answer while it writes it. `useBotChatDrafts(workspaceId, sessionIds, { messages, onPosted })` returns `{ drafts, adopted }`: each draft is the whole text so far of one post (`draftId`, `sessionId`, `state`, `text`, `startedAt`). Draw it after the stored messages. When its stored message is in `messages`, the draft leaves `drafts` and `adopted` maps that message's id to the `draftId`, so the message keeps the draft's place. `onPosted` runs when a post is on the server: read the messages again. The hook opens one event stream per session, so name only the sessions that run or are about to. An agent whose sandbox is older sends no draft: its message shows once it is stored.
+
 **Tasks.** A task is one unit of Bot work the caller sees, opens, replies to and closes. Each belongs to the caller's chat with one Bot and is private to the caller. The quick-add field starts one (`origin: 'person'`), and every background session the Bot starts from its chat is one too (`origin: 'bot'`). The server derives `status` on every read: `needs_you`, `working`, `scheduled` (`next_at`), `failed`, `ready_for_review`, `done`, `archived`. The task's `session_id` is also its reply thread.
 
 ```ts
@@ -458,7 +462,7 @@ const detail = await tasks.get(task.task_id); // + report, outputs, reminders, o
 await tasks.update(task.task_id, { state: 'done' }); // or 'archived', 'started' (re-open), or { title }
 ```
 
-The REST functions are `listBotTasks`, `getBotTask`, `createBotTask` and `updateBotTask`. Refusals: 404 `bot_task_not_found`, 409 `bot_task_limit` (with `retry_at`), 409 `bot_task_exists`, 400 `bot_invalid`. A task that is ready for review is also a `task_ready` item in Needs you.
+The REST functions are `listBotTasks`, `getBotTask`, `createBotTask` and `updateBotTask`. Refusals: 404 `bot_task_not_found`, 409 `bot_task_exists`, 400 `bot_invalid`. A task that is ready for review is also a `task_ready` item in Needs you.
 
 **Suggestions.** A Bot suggests tasks from what is open in its connected connectors (issues, pull requests, mail, calendar, tickets). A suggestion is a task with `state: 'suggested'`, `origin: 'suggestion'` and no session. Nothing runs until the caller starts it.
 
@@ -471,7 +475,7 @@ await tasks.update(suggested[1].task_id, { state: 'archived' }); // dismisses it
 await tasks.update(suggested[1].task_id, { state: 'suggested' }); // undoes the dismissal
 ```
 
-The REST function is `requestBotSuggestions(workspaceId, botId)`. A repeat within a minute is the same request. Refusals: 409 `bot_suggestion_limit` (the chat already holds 10 suggestions), 409 `bot_task_limit` with `retry_at` on a start (it stays a suggestion), and 400 `bot_invalid` for `{ state: 'done' }` on a suggestion. `{ state: 'suggested' }` undoes a dismissal: only a dismissed suggestion that was never started returns to the list (400 `bot_invalid` for any other task, 409 `bot_suggestion_limit` when the chat is full). `counts.suggested` is absent from an older server: read it as 0.
+The REST function is `requestBotSuggestions(workspaceId, botId)`. A repeat within a minute is the same request. Refusals: 409 `bot_suggestion_limit` (the chat already holds 10 suggestions), and 400 `bot_invalid` for `{ state: 'done' }` on a suggestion. `{ state: 'suggested' }` undoes a dismissal: only a dismissed suggestion that was never started returns to the list (400 `bot_invalid` for any other task, 409 `bot_suggestion_limit` when the chat is full). `counts.suggested` is absent from an older server: read it as 0.
 
 React: `useBotTasks(workspaceId, { view, botId })` (re-reads every 5 s while a task works or needs you, else every 60 s; paused in a background tab), `useBotTaskCounts(workspaceId)` (the same cache, counts only), `useBotTask(workspaceId, taskId)` (never calls `/start`), `usePrefetchBotTask(workspaceId)` / `prefetchBotTask(queryClient, workspaceId, taskId)` (hover intent), `useCreateBotTask(workspaceId, botId)`, `useUpdateBotTask(workspaceId)`, `useBotTaskReply(workspaceId, taskId)` with `useBotTaskReplies(workspaceId, taskId)` (the reply bubbles), and `useCreateSessionReminder(workspaceId, sessionId)`. Every write is optimistic and rolls back on a refusal.
 

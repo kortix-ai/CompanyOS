@@ -65,7 +65,7 @@ describe('the project settings [tab] route resolves legacy segments', () => {
 
   test('and the resolution it delegates to sends computers to Connectors', () => {
     expect(parseSettingsTab('computers')).toBeNull();
-    expect(legacySectionRedirect('p1', 'computers')).toBe('/workspaces/p1/admin/connectors');
+    expect(legacySectionRedirect('p1', 'computers')).toBe('/workspaces/p1/settings/connectors');
   });
 
   test('a genuinely unknown segment still has nowhere to go but the default tab', () => {

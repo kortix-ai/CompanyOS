@@ -3,15 +3,17 @@
 import type { SessionParticipant, SessionParticipants } from '@kortix/sdk';
 import { useState, type ReactNode } from 'react';
 
-import { AvatarGroup, AvatarGroupCount } from '../../primitives/avatar';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import Hint from '../../primitives/hint';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../primitives/hover-card';
+import { MemberFaces } from '../../primitives/member-faces';
 import { UserAvatar } from '../../primitives/user-avatar';
 import { useTranslations } from '../../i18n';
 
 /** Faces shown in the header before the rest collapse into a count. */
 const STACK_LIMIT = 3;
+/** The phone header has room for two. */
+const PHONE_STACK_LIMIT = 2;
 
 /** What an avatar needs: a participant, or a message's member author. */
 type AvatarPerson = Pick<SessionParticipant, 'name' | 'email'> & { avatar_url?: string | null };
@@ -114,17 +116,12 @@ export function SessionParticipantStack({
     <HoverCard open={open} onOpenChange={setOpen}>
       <HoverCardTrigger asChild>
         <span role="img" aria-label={label} className="hover:bg-secondary flex h-7 cursor-pointer items-center rounded-lg p-0.5">
-          <AvatarGroup className="-space-x-1.5">
-            {shown.map((person) => (
-              <ParticipantAvatar key={person.user_id} person={person} size="sm" />
-            ))}
-            {more > 0 && (
-              // `min-w-6 w-auto`: the tile grows with the count (+97), never under 24px.
-              <AvatarGroupCount className="h-6 w-auto min-w-6 px-1.5 text-xs tabular-nums">
-                +{more}
-              </AvatarGroupCount>
-            )}
-          </AvatarGroup>
+          <MemberFaces
+            people={shown.map((person) => ({ id: person.user_id, name: person.name, email: person.email, avatarUrl: person.avatar_url ?? null }))}
+            total={participants.total}
+            max={STACK_LIMIT}
+            phoneMax={PHONE_STACK_LIMIT}
+          />
         </span>
       </HoverCardTrigger>
       {/* Same card as `SubagentHoverCard`: a label and count, then rows in a

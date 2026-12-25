@@ -436,7 +436,7 @@ export function AgentConfigSections({
   section: AgentConfigSectionKey;
   /** `tab` under the agent page's view switcher: the lead title goes, the
    *  switcher names the view. */
-  sectionStyle?: 'panel' | 'tab';
+  sectionStyle?: 'panel' | 'tab' | 'flush';
   editor: AgentDraft;
   options: AgentEditorOptions;
   skillsOptions: GrantOption[];

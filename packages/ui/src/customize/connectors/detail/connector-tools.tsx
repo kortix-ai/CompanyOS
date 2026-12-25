@@ -1,6 +1,7 @@
 'use client';
 import { ConnectorAdvancedTools } from './connector-advanced-tools';
 import { AgentBoundaryRows } from './agent-boundary-rows';
+import { AgentRulesSkeleton } from './agent-rules-skeleton';
 import { ConnectorPolicySetBar } from './connector-policy-sets';
 import { LeaveDialog, SaveBar } from '../../agents/agent-page-chrome';
 import { useUnsavedChangesGuard } from '../../shared/leave-guard';
@@ -601,11 +602,7 @@ export function ConnectorTools({
         listQuery.isError ? (
           listError
         ) : listQuery.isLoading ? (
-          <div className="space-y-2">
-            {[0, 1, 2].map((row) => (
-              <Skeleton key={row} className="h-12 rounded-lg" />
-            ))}
-          </div>
+          <AgentRulesSkeleton agentLabel={agent.label} toolbar={false} />
         ) : null
       ) : null}
 
@@ -639,7 +636,9 @@ export function ConnectorTools({
         </BannerAlertDescription></BannerAlert>
       ) : null}
 
-      {part === 'agents' ? null : listQuery.isPending ? (
+      {part === 'agents' ? null : listQuery.isPending && isKortix && agent?.otherAgents && part !== 'operations' ? (
+        <AgentRulesSkeleton agentLabel={agent.label} />
+      ) : listQuery.isPending ? (
         <div className="space-y-2">
           {[0, 1, 2].map((row) => (
             <Skeleton key={row} className="h-14 rounded-lg" />

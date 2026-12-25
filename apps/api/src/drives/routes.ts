@@ -17,7 +17,7 @@ import { getAgentGrant, isProjectSessionPrincipal } from '../middleware/agent-sc
 import { claimRequestAnswer, requestDeadlineSignal } from '../middleware/request-deadline';
 import { isHumanCaller } from '../connectors/share';
 import { actorFor } from '../middleware/actor';
-import { usableDriveAgents } from './agent-drives';
+import { usableDriveAgents, writableDriveAgents } from './agent-drives';
 import { adminRuleReaches, agentGrantWithoutSession } from './caller-grants';
 import { agentOwnFolder } from './agent-folder';
 import { featureDisabledBody } from '../feature-flags/gate';
@@ -428,8 +428,8 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
       human,
       (opts) => usableDriveAgents(actor ?? null, projectId, opts),
       projectRights,
-      // With `kortix_v2_ux` on, writing agents is the key to write every primary agent's own folder.
-      () => mayWriteConfigPath('agents', (action) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action)),
+      // With `kortix_v2_ux` on, writing agents is the key to write the own folder of each primary agent they may run.
+      (agents) => writableDriveAgents(actor ?? null, projectId, agents, () => mayWriteConfigPath('agents', (action) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action))),
       { state: driveStateOf(project.row.metadata), ...(scoped && scoped.sessionId === bound ? { session: scoped.session } : {}) },
     )),
   };

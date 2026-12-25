@@ -25,6 +25,8 @@ type ToastOptions = {
     | "top-left"
     | "top-center"
     | "bottom-center";
+  /** Drawn in place of the status glyph: a deleted agent's own face, say. */
+  icon?: React.ReactNode;
   /** Text links under the body, joined by a dot. */
   actions?: ToastAction[];
   /**
@@ -326,7 +328,7 @@ export function ToastCard({
           variant={variant}
         />
       ) : (
-        <div className="flex h-5 w-4 shrink-0 items-center justify-center">
+        <div className="flex h-5 min-w-4 shrink-0 items-center justify-center">
           {icon}
         </div>
       )}
@@ -408,7 +410,11 @@ function UndoToastCard({
     <ToastCard
       message={message}
       icon={
-        icon ? <span className="text-muted-foreground flex">{icon}</span> : null
+        icon ? (
+          <span className="text-muted-foreground flex">{icon}</span>
+        ) : (
+          toastIcon("success")
+        )
       }
       options={{ actions: [{ label: undoLabel, onClick: onUndo }] }}
       onDismiss={onDismiss}
@@ -436,7 +442,7 @@ const renderToast = (
     (t) => (
       <ToastCard
         message={message}
-        icon={toastIcon(variant)}
+        icon={options?.icon ?? toastIcon(variant)}
         variant={variant}
         options={options}
         onDismiss={() => toast.dismiss(t)}
@@ -540,7 +546,7 @@ export const warningToast = (message: string, options?: ToastOptions) => {
 
 /**
  * One-line toast with an Undo key. `undoLabel` is the caller's translated
- * "Undo"; `icon` is an optional muted glyph naming what happened.
+ * "Undo"; `icon` is a muted glyph naming what happened, the success disc by default.
  */
 export const undoToast = (
   message: string,

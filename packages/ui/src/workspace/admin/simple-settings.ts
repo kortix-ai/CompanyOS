@@ -3,8 +3,8 @@
  * `/workspaces/<id>/settings/<page>[?tab=<section>]`. Its rail (the Drill
  * Rail) lists a few pages in two groups, Personal and Workspace; each page
  * hosts the person's own settings (the Preferences overlay's panes) or the
- * Workspace settings sections it merges as tabs (`SETTINGS_PAGES`). The deep pages below a section (an agent, a connector,
- * an eval job) stay under `/admin`. Pure: no React, no store.
+ * Workspace settings sections it merges as tabs (`SETTINGS_PAGES`). The pages below a section (an agent, a connector,
+ * an eval job) are `/settings/<section>/<page>`. Pure: no React, no store.
  *
  * A section slug is its Workspace settings key (`general`, `api-keys`,
  * `models`, ...) or a Personal slug. A page key wins over both:
@@ -58,13 +58,28 @@ export const OAUTH_SECTION = 'oauth' as const;
  */
 export const WORKSPACES_SECTION = 'workspaces' as const;
 
+/**
+ * Git's two other jobs, each a tab of the Git page: inviting people to the
+ * repository, and working on it from a laptop. Under `/admin` they are parts
+ * of Git.
+ */
+export const GIT_PEOPLE_SECTION = 'git-people' as const;
+export const GIT_LOCAL_SECTION = 'git-local' as const;
+
 /** The sections only the settings page has: parts of a Workspace settings section, on a page of their own. */
-export type SimpleOnlySection = typeof SIGN_IN_SECTION | typeof OAUTH_SECTION | typeof WORKSPACES_SECTION;
+export type SimpleOnlySection =
+  | typeof SIGN_IN_SECTION
+  | typeof OAUTH_SECTION
+  | typeof WORKSPACES_SECTION
+  | typeof GIT_PEOPLE_SECTION
+  | typeof GIT_LOCAL_SECTION;
 
 const SIMPLE_ONLY_SECTIONS: ReadonlySet<string> = new Set<SimpleOnlySection>([
   SIGN_IN_SECTION,
   OAUTH_SECTION,
   WORKSPACES_SECTION,
+  GIT_PEOPLE_SECTION,
+  GIT_LOCAL_SECTION,
 ]);
 
 export function isSimpleOnlySection(key: string | null | undefined): key is SimpleOnlySection {
@@ -106,6 +121,8 @@ const SIMPLE_ONLY_ALIASES: Readonly<Record<string, SimpleOnlySection>> = {
   [OAUTH_SECTION]: OAUTH_SECTION,
   'oauth-apps': OAUTH_SECTION,
   [WORKSPACES_SECTION]: WORKSPACES_SECTION,
+  [GIT_PEOPLE_SECTION]: GIT_PEOPLE_SECTION,
+  [GIT_LOCAL_SECTION]: GIT_LOCAL_SECTION,
 };
 
 /** `/workspaces/<id>/settings` opens General (else the first row the caller may open). */
@@ -163,7 +180,9 @@ export const SETTINGS_PAGES = [
   { key: 'connect', group: 'personal', tabs: ['chrome', 'computer', 'mcp', 'personal-keys'] },
   // How people and programs reach the workspace from outside: API keys and OAuth apps.
   { key: 'keys', group: 'personal', tabs: ['api-keys', OAUTH_SECTION] },
-  { key: 'agents', group: 'agents', tabs: ['agents', 'skills'] },
+  { key: 'agents', group: 'agents', tabs: ['agents'] },
+  // What the agents can use: a page of its own, never a tab of Agents.
+  { key: 'skills', group: 'agents', tabs: ['skills'] },
   { key: 'connectors', group: 'agents', tabs: ['connectors'] },
   { key: 'triggers', group: 'agents', tabs: ['triggers'] },
   { key: 'events', group: 'agents', tabs: ['events'] },
@@ -175,7 +194,7 @@ export const SETTINGS_PAGES = [
   { key: 'sandbox', group: 'workspace', tabs: ['sandbox'] },
   // The files behind the workspace, and the Git connection that hosts them: a page each.
   { key: 'code', group: 'workspace', tabs: ['repo'] },
-  { key: 'git', group: 'workspace', tabs: ['git', 'versions'] },
+  { key: 'git', group: 'workspace', tabs: ['git', GIT_PEOPLE_SECTION, GIT_LOCAL_SECTION, 'versions'] },
   { key: 'people', group: 'workspace', tabs: ['members', 'groups', 'roles'], wide: true },
   { key: 'workspaces', group: 'workspace', tabs: [WORKSPACES_SECTION], wide: true },
   { key: 'security', group: 'workspace', tabs: [SIGN_IN_SECTION, 'identity'] },
@@ -229,7 +248,7 @@ export const FOLDED_SECTIONS: Readonly<
  */
 const MOVED_TABS: Readonly<Record<string, readonly SettingsSectionKey[]>> = {
   general: ['feature-flags', 'danger-zone'],
-  agents: ['connectors', 'triggers', 'events'],
+  agents: ['skills', 'connectors', 'triggers', 'events'],
   security: ['audit'],
   people: [WORKSPACES_SECTION],
   keys: ['secrets'],
@@ -436,6 +455,16 @@ export function simpleSettingsHrefForAdminSection(
   }
   const extra = Object.fromEntries(new URLSearchParams(query).entries());
   return `${settingsPageHref(projectId, target.page, target.tab ?? key, extra)}${landing}`;
+}
+
+/**
+ * Where an old `/workspaces/<id>/admin/**` address lives now: a section by
+ * `simpleSettingsHrefForAdminSection`, a page below one at the same path under
+ * `/settings`, a retired section at the Agents list. Never null.
+ */
+export function settingsHrefForAdminPath(projectId: string, segments: readonly string[], search = '', hash = ''): string {
+  if (segments.length > 1) return `/workspaces/${projectId}/settings/${segments.map(encodeURIComponent).join('/')}${search}${hash}`;
+  return simpleSettingsHrefForAdminSection(projectId, segments[0], search, hash) ?? `/workspaces/${projectId}/settings/agents`;
 }
 
 /**

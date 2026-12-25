@@ -35,7 +35,7 @@ import { invalidateIamCacheForUser } from '../../iam/cache-invalidation';
 import { accountGroupIds } from '../../iam/group-read';
 import { logger } from '../../lib/logger';
 import { deleteMemberNotificationData } from '../../notifications/cleanup';
-import { deleteMemberSessionStates } from '../../projects/surface';
+import { deleteMemberAgentListLayouts, deleteMemberSessionStates } from '../../projects/surface';
 import { revokeAllAccountTokensForUser } from '../../repositories/account-tokens';
 import { recordAuditEvent } from '../../shared/audit';
 import { db } from '../../shared/db';
@@ -65,6 +65,8 @@ export async function offboardMember(
   await deleteMemberNotificationData(accountId, userId);
   // KRTX-2418: and their pins and archive in the account's sessions.
   await deleteMemberSessionStates(accountId, userId);
+  // And their sections and pins of the Agents list.
+  await deleteMemberAgentListLayouts(accountId, userId);
   // And the file scopes they saved per agent (drives/own-file-defaults.ts).
   await import('../../drives/own-file-defaults').then(({ deleteMemberFileDefaults }) => deleteMemberFileDefaults(accountId, userId));
   await db

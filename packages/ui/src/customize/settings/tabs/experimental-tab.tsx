@@ -642,7 +642,7 @@ function writeShowExperimental(next: boolean) {
 /** Container: owns every hook (React Query, IAM probe, the optimistic
  *  pending map) and renders `ExperimentalTabView` with real data + handlers.
  *  Only ever mounted while this tab is active (`SettingsTabPane` in
- *  `settings-panel.tsx` returns `null` otherwise), so nothing here fetches on
+ *  `settings-tab-pane.tsx` returns `null` otherwise), so nothing here fetches on
  *  panel open. */
 export function ExperimentalTab({ projectId }: { projectId: string }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');

@@ -137,6 +137,7 @@ export function DriveExplorer({
   pathLabel,
   searchInToolbar,
   onOpenFolder,
+  onOpenFile,
   onTeamFolderCreated,
   onShare,
   canShare,
@@ -182,6 +183,8 @@ export function DriveExplorer({
    * once the user has left). Absent: the button only works while mounted.
    */
   onOpenFolder?: (path: string) => void;
+  /** Opens a file in the host's own place (a panel's tab), not in this explorer's preview. */
+  onOpenFile?: (path: string) => void;
   /**
    * Drive: a folder made at the top is a team folder, and the create dialog
    * asks who can open it. Called once it exists.
@@ -415,11 +418,15 @@ export function DriveExplorer({
         setListedTarget(node);
         return;
       }
+      if (onOpenFile) {
+        onOpenFile(node.path);
+        return;
+      }
       const allFiles = fileItems.map((f) => f.path);
       const index = allFiles.indexOf(node.path);
       openFileWithList(node.path, allFiles, Math.max(0, index));
     },
-    [fileItems, openFileWithList, listedAccess],
+    [fileItems, openFileWithList, listedAccess, onOpenFile],
   );
 
   const handlePreviewFile = handleOpenFile;
@@ -1224,6 +1231,8 @@ export function DriveExplorer({
         e.preventDefault();
         selectAll();
       } else if (e.key === 'Escape' && selectionStore.mode()) {
+        // Taken here: a panel around the explorer must not close on it too.
+        e.preventDefault();
         exitSelect();
       }
     };
@@ -1409,7 +1418,7 @@ export function DriveExplorer({
       <DrivePathBar as="row" rootLabel={rootLabel} rootIcon={rootIcon} base={pathBase} labelPath={pathLabel} />
 
       {/* Search overlay */}
-      {capabilities.search && isSearchOpen && <FileSearch pathLabel={pathLabel} />}
+      {capabilities.search && isSearchOpen && <FileSearch pathLabel={pathLabel} onOpenFile={onOpenFile} />}
 
       {/* Hidden file input for uploads */}
       <input

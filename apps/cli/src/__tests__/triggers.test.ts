@@ -167,7 +167,7 @@ const EVENT_APPS = {
 
 const eventTypesQueries: string[] = [];
 
-function startServer(triggers: unknown[]): string {
+function startServer(triggers: unknown[] | Response): string {
   server = Bun.serve({
     port: 0,
     fetch: (req) => {
@@ -177,6 +177,7 @@ function startServer(triggers: unknown[]): string {
       if (pathname.endsWith('/triggers/event-types')) {
         return Response.json(EVENT_TYPES);
       }
+      if (pathname.endsWith('/triggers') && triggers instanceof Response) return triggers.clone();
       if (pathname.endsWith('/triggers')) {
         return Response.json({ triggers, errors: [], triggers_paused: false });
       }
@@ -585,6 +586,14 @@ describe('kortix triggers — events', () => {
     const r = await runCli(['triggers', 'add', 'x', '--type', 'event', '--prompt', 'p', '--connector', 'github', '--event', 'E'], join(tmp, 'absent.json'));
     expect(r.code).toBe(0);
     expect(r.stdout).toContain('not checked against the event catalog');
+  });
+
+  test('ls that a rule holds for approval says so and exits 3', async () => {
+    const held = { ok: false, status: 'pending_approval', operation: 'triggers.list', execution_id: 'exec-held' };
+    const r = await runCli(['triggers', 'ls', '--project', PROJECT], writeConfig(startServer(Response.json(held, { status: 202 }))));
+    expect(r.code).toBe(3);
+    expect(r.stderr).toContain("Held for a person's approval (triggers.list).");
+    expect(r.stderr).not.toContain('undefined');
   });
 
   test('ls and info render the connector, event, status, and error', async () => {

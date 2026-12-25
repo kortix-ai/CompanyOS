@@ -229,7 +229,7 @@ export function BotSidebarList({
  * trailing lane. No second line.
  */
 /** A row's preview as plain words: the markdown marks of a reply (`**`, backticks, `#`, `>`, list dashes) are not text to read. */
-function plainPreview(text: string): string {
+export function plainPreview(text: string): string {
   return text
     .replace(/```[\s\S]*?(```|$)/g, ' ')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -324,10 +324,23 @@ export function BotSidebarRow({
 /**
  * The row's ⋯ menu, on hover or focus: Copy link, Pin to top, Pin to left
  * rail (only with the icon rail, `sidebar_rail`) and Chat settings (the agent editor on General). The
- * pins are this person's, kept in this browser (`bot-pins.ts`). The settings
+ * pins are this person's own (`bot-pins.ts`). The settings
  * rows open the agent editor here, for a viewer who may configure the Agent.
  */
-function BotRowMenu({ projectId, bot, href, compact = false }: { projectId: string; bot: Bot; href: string; compact?: boolean }) {
+export function BotRowMenu({
+  projectId,
+  bot,
+  href,
+  compact = false,
+  extra,
+}: {
+  projectId: string;
+  bot: Bot;
+  href: string;
+  compact?: boolean;
+  /** A host's own rows after the pins (the sidebar's Move to section). */
+  extra?: ReactNode;
+}) {
   const t = useTranslations('botPage.sidebar');
   const pins = useBotPins(projectId);
   const railOn = useFeatureFlag(projectId, 'sidebar_rail').enabled === true;
@@ -375,6 +388,7 @@ function BotRowMenu({ projectId, bot, href, compact = false }: { projectId: stri
               {pinnedRail ? t('unpinRail') : t('pinRail')}
             </DropdownMenuItem>
           ) : null}
+          {extra}
           {canConfigure ? (
             <DropdownMenuItem onSelect={() => setEditorRow('general')}>
               <SlidersHorizontalIcon />

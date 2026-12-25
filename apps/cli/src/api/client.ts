@@ -63,7 +63,7 @@ export class PendingApprovalError extends ApiError {
   }
 }
 
-/** A write's answer, or PendingApprovalError when a rule held it. */
+/** An answer, or PendingApprovalError when a rule held it. */
 function heldOr<T>(data: T): T {
   const body = data as { status?: unknown; execution_id?: unknown } | null;
   if (body && typeof body === 'object' && body.status === 'pending_approval' && typeof body.execution_id === 'string') {
@@ -300,6 +300,8 @@ async function requestOnce<T>(
       switch (method) {
         case 'GET': {
           const data = unwrap<T>(await backendApi.get<T>(endpoint, options));
+          // `ok: false` tells a read a rule held from the record of a held call that a read returns.
+          if ((data as { ok?: unknown } | null)?.ok === false) heldOr(data);
           captureIdentity(endpoint, opts.auth.token, data);
           return data;
         }

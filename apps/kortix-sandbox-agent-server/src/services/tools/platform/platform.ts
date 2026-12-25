@@ -168,7 +168,7 @@ export function sessionHref(env: PlatformToolContext['env'], sessionId: string):
 }
 
 export function agentHref(env: PlatformToolContext['env'], agent: string): string {
-  return projectHref(env, `/admin/agents/${encodeURIComponent(agent)}`)
+  return projectHref(env, `/settings/agents/${encodeURIComponent(agent)}`)
 }
 
 /**
@@ -178,9 +178,9 @@ export function agentHref(env: PlatformToolContext['env'], agent: string): strin
  */
 export type AdminSection = 'members' | 'connectors' | 'triggers' | 'models' | 'feature-flags' | 'secrets' | 'skills'
 
-/** A section of the workspace's one Settings panel (`/workspaces/<id>/admin/<section>`). */
+/** A section of the workspace's one Settings panel (`/workspaces/<id>/settings/<page>`); Members is on the People page. */
 export function adminHref(env: PlatformToolContext['env'], section: AdminSection): string {
-  return projectHref(env, `/admin/${section}`)
+  return projectHref(env, `/settings/${section === 'members' ? 'people' : section}`)
 }
 
 /** The workspace's Members section: where people, roles and invitations live. */

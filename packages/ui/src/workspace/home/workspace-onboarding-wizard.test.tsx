@@ -403,7 +403,7 @@ test("Teams picked on /signup links to the Channels page until its install is li
   await render({ use_case: "founder" });
   expect(heading()).toBe("Add Kortix to Microsoft Teams");
   expect(link("Set up Teams")?.getAttribute("href")).toBe(
-    `/workspaces/${PROJECT}/admin/connectors?scope=channels`,
+    `/workspaces/${PROJECT}/settings/connectors?scope=channels`,
   );
   expect(text()).not.toContain("Connected");
 

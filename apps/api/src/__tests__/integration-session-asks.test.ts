@@ -14,6 +14,8 @@ import type { SessionAsk } from '../projects/lib/session-asks';
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { connectorCalls, projectSessions, sessionColleagueAccess, sessionPendingPermissions, sessionPendingQuestions } from '@kortix/db';
 import { eq } from 'drizzle-orm';
+import { runWithContext } from '../lib/request-context';
+import { stageSnapshot } from '../lib/server-timing';
 
 const { db } = await import('../shared/db');
 const { clearOpenQuestions, recordPendingQuestion } = await import('../projects/lib/pending-questions');
@@ -98,6 +100,32 @@ describe('permission asks', () => {
     expect(await takeApprovedCall(await seedSession(), HASH)).toBeNull();
   });
 
+  test('"Allow for session" on a parked call covers the next call of that kind, reworded or not', async () => {
+    const reworded = 'b'.repeat(64);
+    const sessionId = await seedSession();
+    const ask = await askPermission(sessionId, 'perm_always');
+    await decidePendingPermission({ id: ask.id, decision: 'always', decidedBy: null });
+    // Only the kind the person allowed, in the session they allowed it for.
+    expect(await takeApprovedCall(sessionId, reworded, 'edit')).toBeNull();
+    expect(await takeApprovedCall(await seedSession(), reworded, 'bash')).toBeNull();
+    expect(await takeApprovedCall(sessionId, reworded, 'bash')).toEqual({ decision: 'always', permission: 'bash' });
+    expect(await takeApprovedCall(sessionId, reworded, 'bash')).toBeNull();
+
+    // "Allow once" stays bound to the exact call.
+    const once = await seedSession();
+    await decidePendingPermission({ id: (await askPermission(once, 'perm_once_exact')).id, decision: 'once', decidedBy: null });
+    expect(await takeApprovedCall(once, reworded, 'bash')).toBeNull();
+    expect(await takeApprovedCall(once, HASH, 'bash')).toEqual({ decision: 'once', permission: 'bash' });
+
+    // An old unused one opens nothing but its exact call.
+    const stale = await seedSession();
+    const old = await askPermission(stale, 'perm_always_old');
+    await decidePendingPermission({ id: old.id, decision: 'always', decidedBy: null });
+    await db.update(sessionPendingPermissions).set({ decidedAt: new Date(Date.now() - 2 * 60 * 60_000).toISOString() }).where(eq(sessionPendingPermissions.id, old.id));
+    expect(await takeApprovedCall(stale, reworded, 'bash')).toBeNull();
+    expect(await takeApprovedCall(stale, HASH, 'bash')).toEqual({ decision: 'always', permission: 'bash' });
+  });
+
   test('a denial is never consumed by a re-run', async () => {
     const sessionId = await seedSession();
     const ask = await askPermission(sessionId, 'perm_reject');
@@ -127,6 +155,26 @@ describe('permission asks', () => {
       .set({ askedAt: new Date(Date.now() - ASK_LIVE_WAIT_MS - 1_000).toISOString() })
       .where(eq(sessionPendingPermissions.id, ask.id));
     expect(await sessionHasLiveAsk(worker)).toBe(false);
+  });
+
+  test('connector approvals of any number of workers find their root sessions in one read', async () => {
+    const read = async (workers: number) => {
+      const pairs: [string, string][] = [];
+      for (let i = 0; i < workers; i++) {
+        const root = await seedSession();
+        const worker = await seedSession(await seedSession(root));
+        await db.insert(connectorCalls).values({ accountId: project.account_id, projectId: project.project_id, sessionId: worker, actionPath: 'calendar.list', status: 'pending_approval', expiresAt: null });
+        pairs.push([worker, root]);
+      }
+      return runWithContext('GET', '/asks', async () => {
+        const asks = await listOpenAsks({ projectId: project.project_id, sessionIds: pairs.map(([worker]) => worker) });
+        expect(asks.map((a) => [a.session_id, a.surface_session_id]).sort()).toEqual(pairs.sort());
+        return stageSnapshot().db?.count;
+      });
+    };
+    const one = await read(1);
+    expect(one).toBeGreaterThan(0);
+    expect(await read(4)).toBe(one);
   });
 });
 

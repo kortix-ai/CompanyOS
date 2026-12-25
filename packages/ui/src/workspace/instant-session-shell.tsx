@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 
 import { errorToast } from '../primitives/toast';
+import { COMPOSER_RAISED_CARD_CLASS } from '../session/composer/composer';
 import { ComposerChatInput, type ComposerOptions } from '../session/composer/composer-chat-input';
 import type { DraftScope } from '../session/composer/draft/composer-draft';
 import { QueuedPromptList } from '../session/composer/queued-prompt-list';
@@ -295,9 +296,8 @@ export function InstantSessionShell({
       onArrowUpAtStart={() => queueEdit.takeBack()}
       call={call}
       autoFocus
-      // Hero radius pre-submit (matches the project home); back to the default
-      // card radius once docked so the crossfade into SessionChat doesn't pop.
-      cardClassName={submitted ? undefined : 'rounded-2xl'}
+      // The same card as the project home and SessionChat, so neither crossfade pops.
+      cardClassName={COMPOSER_RAISED_CARD_CLASS}
     />
   );
 

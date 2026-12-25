@@ -5,6 +5,7 @@ import {
   getBrowserSession,
   onBrowserAuthChange,
   type BrowserSession,
+  SessionUnavailableError,
 } from '@/lib/auth/browser-session';
 import { IDENTITY_MARKER_KEY, shouldResetClientState } from '@/lib/auth/identity-marker';
 import { performSignOut } from '@/lib/auth/perform-sign-out';
@@ -164,7 +165,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         if (!active) return;
         console.warn('[AuthProvider] Failed to bootstrap initial session:', error);
         setBootstrapError(
-          error instanceof Error && error.message.startsWith('Authentication did not answer')
+          error instanceof SessionUnavailableError ||
+            (error instanceof Error && error.message.startsWith('Authentication did not answer'))
             ? new Error('Authentication is not responding. Check your connection and retry.')
             : error instanceof Error
               ? error

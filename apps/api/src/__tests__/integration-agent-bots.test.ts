@@ -25,7 +25,7 @@
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { accountMembers, accounts, projectMembers, roleAssignments, projectSessionRuntimeContexts, projectSessions, projects, sessionLifecycleCommands, sessionPendingQuestions } from '@kortix/db';
 import { agentChatRuns, agentChats, agentProfiles } from '@kortix/db/schema';
@@ -44,6 +44,7 @@ import { actorForUser } from '../iam/actor';
 import { deleteResourceGrant, listResourceGrants } from '../iam/resource-grants';
 import { recordAgentChatChildRun } from '../projects/lib/agent-bots/runs';
 import { AGENT_CHAT_VERSION_CONTEXT_KEY } from '../projects/lib/agent-bots/session-hooks';
+import { invalidateProjectMirror } from '../projects/git/mirror';
 import { createAccountToken } from '../repositories/account-tokens';
 import { db } from '../shared/db';
 import { insertIntoView } from './helpers/compat-views';
@@ -172,6 +173,20 @@ describe('the roster and access', () => {
     expect((await req('GET', '/bots/helper', OWNER)).body).toMatchObject({ code: 'bot_not_found' });
   });
 
+  test('a config that cannot be read now is 503, never "gone" or the starter agent; the next read works', async () => {
+    const away = `${upstream.repoUrl}.away`;
+    renameSync(upstream.repoUrl, away);
+    invalidateProjectMirror(PROJECT);
+    try {
+      for (const [method, path] of [['GET', '/bots/ledger'], ['GET', '/bots'], ['POST', '/bots/ledger/chat?threads=1']] as const) {
+        expect(await req(method, path, A)).toMatchObject({ status: 503, body: { code: 'manifest_read' } });
+      }
+    } finally {
+      renameSync(away, upstream.repoUrl);
+    }
+    expect((await req('GET', '/bots', A)).body.bots.map((bot: { bot_id: string }) => bot.bot_id)).toEqual(['ledger']);
+  }, 60_000);
+
   test('a person without a grant on the agent gets bot_not_found', async () => {
     const res = await req('GET', '/bots/ledger', OUTSIDER);
     expect(res.status).toBe(404);
@@ -295,11 +310,12 @@ describe('create', () => {
     expect((await req('GET', '/bots/notes-keeper', B)).status).toBe(404);
   });
 
-  test('a Bot the caller may configure but not use is not listed; its settings still read', async () => {
+  // The agent config route refuses the same caller: the right to edit agents never opens one their scope hides.
+  test('a Bot the scope of an agent writer hides is not listed and does not read', async () => {
     const project = await projectRow();
     const writer = { userId: B, iam: actorForUser(B, ACCOUNT), mayWriteAgents: true, sessionId: null, sessionBound: false };
     expect((await listAgentBots(project, writer, { archived: true })).map((entry) => entry.bot_id)).not.toContain('notes-keeper');
-    expect((await getAgentBot(project, writer, 'notes-keeper')).access).toEqual({ use: false, configure: true, share: true });
+    await expect(getAgentBot(project, writer, 'notes-keeper')).rejects.toMatchObject({ status: 404, code: 'bot_not_found' });
   });
 
   test('a create that stopped after its config write resumes on retry: the same slug, its grant, its owner', async () => {

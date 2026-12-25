@@ -16,6 +16,7 @@ const opened: unknown[] = [];
 // `openGenuiLink` opens through the app's link helper — stub it so the real
 // `expo-web-browser` (and its native modules) never loads in this host-stub run.
 // `openLink` is the tel: path (Call), which `openExternalLink` refuses.
+mock.module('@/lib/haptics', () => ({ haptics: { selection: () => {} } }));
 mock.module('@/lib/utils/open-link', () => ({
   openExternalLink: (href: string) => opened.push(href),
   openLink: async (href: string) => {
@@ -75,6 +76,7 @@ mock.module('@/components/markdown/markdown-text', () => ({
   MarkdownText: host('text'),
   openExternalLink: (href: unknown) => opened.push(href),
 }));
+mock.module('./components/connect-apps', () => ({ GenuiConnectApps: host('connect-apps') }));
 mock.module('./map/map-sheet', () => ({ MapSheet: host('map-sheet'), MapWebView: host('map-webview') }));
 // The chart card's Show data sheet is reachable through the shared genui imports; gorhom does not load under Bun.
 mock.module('@/components/kortix/sheet', () => ({ KortixBottomSheetModal: host('sheet') }));
@@ -220,7 +222,7 @@ b = Marker(19.05, 72.83, "Kiosk", null, null, null, null, "12")`,
     );
     const buttons = all(root, 'button');
     expect(buttons.map((b) => texts(b))).toEqual([['Directions'], ['Website'], ['Call'], ['Directions']]);
-    expect(buttons.map((b) => b.props.variant)).toEqual(['default', 'secondary', 'secondary', 'default']);
+    expect(buttons.map((b) => b.props.variant)).toEqual(['secondary', 'secondary', 'secondary', 'secondary']);
     for (const button of buttons) press(button);
     expect(opened).toEqual([
       'https://www.google.com/maps/dir/?api=1&destination=19.04,72.82',

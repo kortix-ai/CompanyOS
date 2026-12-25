@@ -26,6 +26,7 @@ export function registerConnectRoutes(app: OpenAPIHono, deps: ConnectorRouterDep
           owner: z.enum(['me', 'project']).optional().openapi({ description: 'Whose account is connected: me or project.' }),
           success_redirect_uri: z.string().optional().openapi({ description: 'Where to send the browser after success.' }),
           error_redirect_uri: z.string().optional().openapi({ description: 'Where to send the browser after failure.' }),
+          session_id: z.string().optional().openapi({ description: 'The session whose chat asked for this sign-in: its agent is told when the account lands. Ignored for a session the caller cannot open.' }),
         }) } } } },
       responses: {
         200: json(OpaqueSchema, 'Connect token / overlay info'),
@@ -52,10 +53,13 @@ export function registerConnectRoutes(app: OpenAPIHono, deps: ConnectorRouterDep
       const connect = deps.connectorConnect;
       if (!connect) return featureNotSupportedResponse(c, 'connector_connect');
       // Set by the auth middleware from a scoped session token, so this is
-      // populated exactly when the agent in a sandbox made the call — and null
-      // when a human clicked Connect in project settings, which has no session
-      // waiting on the answer.
-      const requestingSessionId = (c.get('sessionId') as string | undefined) ?? null;
+      // populated exactly when the agent in a sandbox made the call. A person
+      // who clicks a connect card in a chat names that session in the body: it
+      // counts only when they can open it. Connect in project settings has no
+      // session waiting on the answer.
+      const requestingSessionId =
+        (c.get('sessionId') as string | undefined) ??
+        (await sessionOfConnectCard(c, deps, projectId, rawBody?.session_id));
       const result = await connect(
         projectId,
         slug,
@@ -170,6 +174,17 @@ export function registerConnectRoutes(app: OpenAPIHono, deps: ConnectorRouterDep
       return c.json({ connectors: await deps.listSessionConnectRequests(projectId, sessionId, reader.userId) });
     },
   );
+}
+
+/** The session a connect card was clicked in, or null for one the caller cannot open. */
+async function sessionOfConnectCard(
+  c: Context,
+  deps: ConnectorRouterDeps,
+  projectId: string,
+  sessionId: unknown,
+): Promise<string | null> {
+  if (typeof sessionId !== 'string' || !sessionId || !deps.sessionVisibleTo) return null;
+  return (await deps.sessionVisibleTo(c, projectId, sessionId)) ? sessionId : null;
 }
 
 /**

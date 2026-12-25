@@ -44,6 +44,7 @@ mock.module('@/components/ui/tabs', () => ({
 mock.module('expo-router/react-navigation', () => ({ DefaultTheme: {}, DarkTheme: {} }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 mock.module('@/components/markdown/markdown-text', () => ({ MarkdownText: host('text') }));
+mock.module('@/components/ui/button', () => ({ Button: host('button') }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('@/lib/icons', () => ({ StarIcon: 'star' }));
 mock.module('@/components/genui/components/open-link', () => ({ openGenuiLink: () => {} }));

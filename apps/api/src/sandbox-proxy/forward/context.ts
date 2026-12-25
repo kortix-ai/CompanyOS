@@ -45,7 +45,6 @@ export interface ForwardState {
   requestBody: ArrayBuffer | undefined;
   effectiveMessageId: string | null;
   wakeTriggered: boolean;
-  sawDeadSignal: boolean;
   promptDeliveryMayHaveReachedUpstream: boolean;
   sawLongTurnTimeout: boolean;
   promptDeliveryMaybeAccepted: boolean;

@@ -69,6 +69,7 @@ import { TextShimmer } from '@/components/kortix/text-shimmer';
 import { useToast } from '@/components/kortix/toast-provider';
 import { BotThreadMark, useMarkBotReadWhileVisible } from '@/components/bots/bot-chat';
 import { FLOATING_MENU_CLEARANCE, FloatingMenuButton } from '@/components/session/FloatingMenuButton';
+import { ConnectorHandoffProvider, ConnectorHandoffSession } from '@/components/session/ConnectorHandoffProvider';
 import { SessionThreadTitle } from '@/components/session/SessionThreadTitle';
 import { QuestionPrompt } from '@/components/session/QuestionPrompt';
 import { PermissionPromptCard } from '@/components/session/PermissionPromptCard';
@@ -469,7 +470,7 @@ export function AgentChatPage({
   ) : undefined;
   const pageBackground = THEME[isDark ? 'dark' : 'light'].background;
 
-  return (
+  const page = (
     <View className="flex-1 bg-background">
       <View className="flex-1">
         {botMissing && !bot ? (
@@ -583,6 +584,8 @@ export function AgentChatPage({
       </KortixBottomSheetModal>
     </View>
   );
+  // A connect card in a reply opens its sign-in sheet over this chat.
+  return <ConnectorHandoffProvider projectId={projectId}>{page}</ConnectorHandoffProvider>;
 }
 
 /**
@@ -925,7 +928,11 @@ const ChatRow = React.memo(function ChatRow({
   }
   return (
     <View className={`${gap} gap-1.5 px-4`}>
-      {message.text ? <TextPartBlock text={message.text} isDark={isDark} revealKey={message.message_id} /> : null}
+      {message.text ? (
+        <ConnectorHandoffSession sessionId={message.session_id}>
+          <TextPartBlock text={message.text} isDark={isDark} revealKey={message.message_id} />
+        </ConnectorHandoffSession>
+      ) : null}
       {files}
     </View>
   );

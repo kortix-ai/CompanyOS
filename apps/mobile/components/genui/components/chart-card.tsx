@@ -78,6 +78,7 @@ export function LegendItem({
  * row, the series legend, the figure, and the values sheet. */
 export function ChartCard({
   title,
+  source,
   legend,
   palette = [],
   focus,
@@ -87,7 +88,9 @@ export function ChartCard({
   format,
   children,
 }: {
-  title: string;
+  /** What the chart shows, when the model wrote it; the source then moves under the plot. */
+  title?: string;
+  source: string;
   legend: string[];
   /** Legend swatch colors, one per series; a card without a legend (pie) needs none. */
   palette?: string[];
@@ -105,14 +108,14 @@ export function ChartCard({
   const sheet = useRef<BottomSheetModal>(null);
   return (
     <View style={{ minHeight }} className="gap-2 rounded-2xl bg-card p-4">
-      {/* Header row: the source as the title on the left, Show data on the right. */}
-      <View className="flex-row items-center gap-3">
-        <MarkdownText selectable numberOfLines={1} style={[SM_MEDIUM_STYLE, { flex: 1, color: theme.foreground }]}>
-          {title}
+      {/* Header row: the title (or the bare source) on the left, Show data on the right. A written title wraps. */}
+      <View className="flex-row items-start gap-3">
+        <MarkdownText selectable numberOfLines={title ? undefined : 1} style={[SM_MEDIUM_STYLE, { flex: 1, color: theme.foreground }]}>
+          {title ?? source}
         </MarkdownText>
         <Pressable
           accessibilityRole="button"
-          hitSlop={8}
+          hitSlop={12}
           className="py-0.5 active:opacity-70"
           onPress={() => sheet.current?.present()}
         >
@@ -133,11 +136,16 @@ export function ChartCard({
         </View>
       ) : null}
       {children}
+      {title ? (
+        <Text variant="muted" className="text-xs leading-4">
+          {source}
+        </Text>
+      ) : null}
       <KortixBottomSheetModal ref={sheet} title={t('genui.showData', 'Show data')} snapPoints={['60%']} enableDynamicSizing={false}>
         {/* The table scrolls inside the sheet, so a 365-point series keeps the title row in view. */}
         <SheetScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}>
           <MarkdownText selectable style={[SM_STYLE, { paddingBottom: 8, color: theme.mutedForeground }]}>
-            {title}
+            {title ?? source}
           </MarkdownText>
           <DataTable head={head} rows={rows} format={format} />
         </SheetScrollView>

@@ -150,7 +150,9 @@ with `--one-tree` an access list of more than 5,000 rows.
 - **Running sessions.** Nothing in a box is deleted: `/workspace` keeps its clone and all unsaved work. The session can
   no longer fetch or push it (403 `git_needs_manage`). The refusal names `kortix config push` and Files, which save
   the work. For a large workspace, choose a time with few `running_sessions`.
-  With one tree, a session whose `/workspace` is a clone keeps the clone and gets no tree: start a new session.
+  With one tree, a running session gets the workspace's files in `/workspace` within about a minute, without a restart. Its own
+  files there stay. A session whose `/workspace` is a clone keeps the clone and gets no tree; its agent is told to use
+  `kortix config pull <dir>`. A command that runs in `/drives/project` at the switch is ended.
 - **Open change requests** of git branches cannot be merged as they are. Each one says so in its description, with what
   to do: ask an agent to make the change again, then close it. None is closed, and no branch is deleted.
 - **Pushes to the repository.** GitHub sync is off after the switch. A push to the default branch through Kortix, a merge

@@ -2410,7 +2410,9 @@
       "stepBodyUpgrade": "{workspace} 中的智能体需要模型才能回复。请连接你的 ChatGPT 或 Claude 套餐、添加提供商密钥，或升级到 Credits 套餐以使用 Kortix 模型。",
       "stepBodyMember": "{workspace} 中的智能体需要模型才能回复。请连接你自己的 ChatGPT 或 Claude 套餐或提供商密钥，或请管理此工作区的人为所有人连接一个模型。",
       "stepThisWorkspace": "此工作区",
-      "stepBack": "返回工作区"
+      "stepBack": "返回工作区",
+      "trialHere": "免费试用 Kortix 模型 {days} 天。需要绑定银行卡。",
+      "trialElsewhere": "在 {workspace} 中免费试用 Kortix 模型 {days} 天。需要绑定银行卡。"
     },
     "providerRecovery": {
       "savedPrompt": "已保存的提示词",

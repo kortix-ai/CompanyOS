@@ -2410,7 +2410,9 @@
       "stepBodyUpgrade": "Os agentes de {workspace} precisam de um modelo para responder. Conecte seu plano do ChatGPT ou do Claude, adicione uma chave de provedor ou faça upgrade para o plano Credits para usar os modelos da Kortix.",
       "stepBodyMember": "Os agentes de {workspace} precisam de um modelo para responder. Conecte seu próprio plano do ChatGPT ou do Claude ou sua chave de provedor, ou peça a alguém que gerencia este espaço de trabalho para conectar um modelo para todos.",
       "stepThisWorkspace": "este espaço de trabalho",
-      "stepBack": "Voltar aos espaços de trabalho"
+      "stepBack": "Voltar aos espaços de trabalho",
+      "trialHere": "Teste os modelos Kortix grátis por {days} dias. É necessário um cartão.",
+      "trialElsewhere": "Teste os modelos Kortix grátis por {days} dias em {workspace}. É necessário um cartão."
     },
     "providerRecovery": {
       "savedPrompt": "Prompt salvo",

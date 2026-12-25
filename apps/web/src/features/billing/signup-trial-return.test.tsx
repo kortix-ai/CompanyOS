@@ -346,6 +346,18 @@ test('a trial link opens the Checkout at once; only a reminder email\'s link cou
   expect(tracked).toEqual([['trial_reminder_clicked', { step: 2, account_id: 'acc-1' }]]);
 });
 
+test('a trial link after a left Checkout opens the Checkout again, with no page load between', async () => {
+  search = new URLSearchParams({ signup_trial_canceled: 'acc-1' });
+  rows = [{ account_id: 'acc-1', project_id: 'w1', state: 'active' }];
+  const view = await mount();
+  expect(calls.checkout).toEqual([]);
+  search = new URLSearchParams();
+  await act(async () => view.update(page()));
+  search = new URLSearchParams({ signup_trial_resume: 'acc-1' });
+  await act(async () => view.update(page()));
+  expect(calls.checkout).toEqual([['w1', 'acc-1']]);
+});
+
 test('no marker: nothing happens, and no onboarding chat starts', async () => {
   search = new URLSearchParams();
   const view = await mount();

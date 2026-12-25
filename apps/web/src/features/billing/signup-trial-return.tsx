@@ -165,6 +165,8 @@ export function SignupTrialReturnWatcher() {
   );
 
   useEffect(() => {
+    // The marker went: the next one is a new visit, also for the same account (a trial link after a left Checkout).
+    if (!accountId) handled.current = null;
     if (!routeId || !accountId || handled.current === accountId) return;
     handled.current = accountId;
     if (!started && !canceled) {

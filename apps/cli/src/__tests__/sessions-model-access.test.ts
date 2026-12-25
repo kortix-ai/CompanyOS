@@ -110,6 +110,13 @@ test('an account that can start the signup trial is told where, in this workspac
   const elsewhere = await run(['chat', '--new', '--prompt', 'Reply pong']);
   expect(elsewhere.stderr).toContain(`https://app.example.test/workspaces/${firstWorkspace}?signup_trial_resume=${firstAccount}`);
 
+  // A plan with Kortix models is not sent to another workspace for a trial.
+  accountStates[account] = { signup_trial: null, model_access: { managed: true, requires_provider_key: false }, credits: { free_grant: { eligible: false, claimed_workspace_id: firstWorkspace } } };
+  const paid = await run(['new', '--prompt', 'Reply pong']);
+  expect(paid.stderr).toContain('No model connected');
+  expect(paid.stderr).not.toContain('free trial');
+
+  accountStates[account] = { signup_trial: null, model_access: { managed: false, requires_provider_key: true }, credits: { free_grant: { eligible: false, claimed_workspace_id: firstWorkspace } } };
   accountStates[firstWorkspace] = { signup_trial: null };
   const used = await run(['new', '--prompt', 'Reply pong']);
   expect(used.stderr).toContain('No model connected');

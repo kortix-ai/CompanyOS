@@ -145,6 +145,55 @@ The list gains because it asks the same publisher check. Predicted for the page:
 
 The size of the gain is the wait for the Git host, 400 ms here. The first view of a request still downloads its file content. Predicted: a merged request's p50 falls by the whole fetch.
 
+**Needs-input, asks, session drives** (`routes/approvals.ts`, `lib/session-asks.ts`, `routes/session-drives.ts`, `drives/service.ts`). Prod, 24 h: 16,746, 17,738 and 10,308 reads, p50 59, 50 and 61 ms, nearly all of it waiting for the database.
+- `needs-input` read four stores and the caller's role one after another, then the sessions, then the private channels. Now two steps. Still 9 statements.
+- `asks` walked up from each waiting connector call's session to its root, one row at a time. It now uses the one-read walk that Needs you already had: 26 to 16 statements with 11 such sessions, and the same number for any count.
+- Session drives read the sandbox row twice, and the project row again for a flag. 12 to 10 statements, and the personal check runs next to the mounts.
+
+Base `851fcca0d4`, 20/s, 4 alternating rounds a version on the same cores, 1,220 requests a round, no errors, ranges in ms:
+
+| Read | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| `needs-input` | 4.2 ms away | 91-93 to 64-65 | 116-118 to 87-90 | 23% |
+| `asks` | 4.2 ms away | 218-223 to 85-86 | 258-273 to 112-116 | 55% |
+| session drives | 4.2 ms away | 94-96 to 68-69 | 109-120 to 85-88 | 19% |
+| all three | same machine | 12-23 to 12-18 | 29-42 to 28-39 | not claimed |
+
+On one machine `needs-input` p99 went from 32.4-32.9 to 32.6-35.8: the rounds overlap, no verdict. The gain on `asks` depends on how many connector calls wait: with none, nothing changes.
+
+**Connectors list, peer messages** (`connectors/db-deps-catalog.ts`, `lib/session-connector-bindings.ts`, `peer-messages/service.ts`). Prod, 24 h: 26,147 and 17,213 reads, p50 93 and 48 ms.
+- The connectors list read its rows after the check for the caller's own computers, then five batches in a row inside the account lookup, the ownership and the icons. The rows are now read next to the computer check, and again when that check wrote something. Only the audience still waits, for whether the caller is a service account. Still 18 statements.
+- Peer messages marked expired messages first, then listed. Both now start at once; the list is read again when a message expired.
+
+Base `066d917558`, 20/s, 27 connectors with 769 tools, lists of 15 to 100 messages, 4 alternating rounds a version on the same cores, 1,220 requests a round, no errors, ranges in ms:
+
+| Read | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| connectors list | 4.2 ms away | 129-132 to 89-90 | 160-167 to 113-124 | 22% |
+| peer messages | 4.2 ms away | 69-70 to 60-62 | 91-94 to 77-83 | 8% |
+| both | same machine | 11-18 to 11-15 | 29-38 to 28-37 | not claimed |
+
+Not changed: 104 of 27,158 connector lists took over a second in prod in 24 h. 31 of them ran Git commands, once per workspace, which fits the first list making the built-in connector. The other 73 are not explained.
+
+**Looked at, not changed: triggers and review summary.** Triggers (1,010 reads a day, p50 238 ms) waits for a Git fetch that keeps the list true to the manifest. Review summary already makes its counts at once.
+
+**The project row of every workspace GET** (`middleware/workspace-account.ts`, `workspaces/rows.ts`). A GET under `/v1/workspaces/:id/` read the token, the workspace record, the caller's roles and the project row, one after another. The gate now starts the project row read next to its own reads. The row still decides nothing until `loadProjectForUser` judges it, the first load of a request takes it once, and a refused request drops it. The statement count is the same. Prod, 24 h: 372,234 successful workspace reads, p50 73 ms. Base `749e31a826`, 20/s, 4 alternating rounds a version on the same cores, no errors, ranges in ms:
+
+| Read | Database | Round | p50 | p99 | Verdict |
+|---|---|---|---|---|---|
+| session turn | 4.2 ms away | 180 s | 78-80 to 69-71 | 97-102 to 89-91 | 5.7%, spread 5.3 ms |
+| 12 busy reads, mixed | 4.2 ms away | 180 s | 71-72 to 62-64 | 97-100 to 89-94 | not claimed: 2.6% |
+| session turn | 4.2 ms away | 61 s | 81-84 to 71-72 | 102-112 to 90-98 | not claimed |
+| 12 busy reads, mixed | 4.2 ms away | 61 s | 72-73 to 63-65 | 100-104 to 91-100 | not claimed |
+| `needs-input` | 4.2 ms away | 61 s | 64-68 to 56-60 | 83-98 to 74-92 | not claimed |
+| the mix and `needs-input` | same machine | 61 s | 13-15 to 12-13 | 30-37 to 25-34 | not claimed |
+
+The 61 s rounds proved no p99 gain. One repeat with 180 s rounds was fixed in advance as the last one. The p99 win is small; the median is 11 to 13% lower in every run with the database away. Predicted: 4 to 5 ms; measured 8 to 11 at the median.
+
+Not changed: the gate's workspace read also compares the stored record with a computed one (about 5 ms of database time here). It belongs to the workspaces move.
+
+**Session log, one session with 318 threads** (`apps/cli/src/commands/sessions-chat.ts`). In 24 h of prod, 42,612 of 95,204 reads were one CLI on one log: about 318 requests at once, about every 10 minutes, p50 351 ms on 0.18.27 against about 90 ms for all other logs. `kortix sessions log` asked for every thread of the session, one request each, and the text view printed only the root thread. It now asks for the root thread alone; `--json` prints every thread and still asks for each. Local, 319 threads, 4 runs: 319 requests and 30 MB to 1 request and 0.3 MB, 1.9-2.5 s to 0.25-0.28 s, same output. One such page costs the server the same as a page of a 2-thread session (16-19 ms against 13-18), so the route itself is unchanged. Whether that prod client reads text or `--json` is not known.
+
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
 
 **Looked at, not changed: bots list.** 19 to 22 statements, 39 to 48 when it renews the per-Bot counts it keeps for 15 s. Every read is already one query for all Bots.

@@ -123,6 +123,7 @@ mock.module('../prompts/session-permission-prompt', () => ({
 }));
 mock.module('../composer/composer', () => ({
   COMPOSER_SHELL_CLASS: '',
+  COMPOSER_RAISED_CARD_CLASS: '',
   Composer: (props: {
     aboveSlot?: React.ReactNode;
     inputSlot?: React.ReactNode;
@@ -370,6 +371,50 @@ describe('SessionChat transcript rows', () => {
       auditPending = false;
       busy = false;
     }
+  });
+
+  describe('a running turn beside a request that waits on the person', () => {
+    const { qk } = realSdk;
+    /** The prompt was sent at 1 ms; the reply has no words yet, so only the busy row can say it works. */
+    const busyMarkup = (request: { call?: object; ask?: object }) => {
+      const client = new QueryClient();
+      client.setQueryData(sessionAuditKey('project-fixture', 'project-session-fixture'), { actions: request.call ? [request.call] : [] });
+      client.setQueryData(qk.project.asks('project-fixture'), { asks: request.ask ? [request.ask] : [], total: request.ask ? 1 : 0 });
+      busy = true;
+      fixtureMessages = [baseFixtureMessages[0], { ...baseFixtureMessages[1], parts: [] }];
+      try {
+        return renderChat(client);
+      } finally {
+        busy = false;
+        fixtureMessages = baseFixtureMessages;
+      }
+    };
+    const at = new Date(5).toISOString();
+    const call = { execution_id: 'synthetic-execution', action: 'mail.send', status: 'pending_approval', at, resolved_at: null };
+    const access = {
+      id: 'access:1', kind: 'access', session_id: 'project-session-fixture', surface_session_id: 'project-session-fixture',
+      session_title: null, request_id: '1', title: 'Access', asked_at: at, expires_at: null,
+      access: { colleague: 'synthetic task', connectors: [], secrets: ['SYNTHETIC_KEY'] },
+    };
+    const grant = { ...access, id: 'grant:1', kind: 'grant', access: undefined, grant: { requester_type: 'agent', agent_name: null, resource_type: 'connector', resource_id: 'mail', level: 'use', reason: null } };
+    const BUSY = 'data-testid="session-busy-indicator"';
+
+    test.each([['connector approval', { call }], ['colleague access', { ask: access }], ['standing access', { ask: grant }]] as const)(
+      'a pending %s replaces the busy row',
+      (_name, request) => {
+        expect(busyMarkup(request)).not.toContain(BUSY);
+      },
+    );
+
+    test.each([
+      ['no request', {}],
+      ['an answered approval', { call: { ...call, status: 'ok', resolved_at: at } }],
+      ['an expired approval', { call: { ...call, status: 'expired' } }],
+      ['an approval from before this turn', { call: { ...call, at: new Date(0).toISOString() } }],
+      ["another session's access request", { ask: { ...access, session_id: 'worker-session' } }],
+    ] as const)('%s keeps the busy row', (_name, request) => {
+      expect(busyMarkup(request)).toContain(BUSY);
+    });
   });
 
   test.each(['queued', 'failed', 'missing', 'delivered'] as const)('a lost queue ACK waits for the inbox verdict: %s', async (state) => {
@@ -1493,6 +1538,32 @@ test('a running-session reply shown in full before the prompt ACK is reported on
     client.clear();
     globalThis.fetch = originalFetch;
     fixtureMessages = baseFixtureMessages;
+  }
+});
+
+// Idle, the chat still renders: the scroll button flips, a query answers. Each render used to
+// hand the settled list a new empty set of stopped prompts, so every row rendered (KRTX-6049).
+test('an idle chat that renders again renders no settled row again', async () => {
+  const { act, create } = await import('react-test-renderer');
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const turns = Array.from({ length: 4 }, (_, t) => exchange(`user-${t}`, t * 10 + 1, `synthetic question ${t}`, `synthetic answer ${t}`)).flat();
+  fixtureMessages = turns;
+  const client = new QueryClient();
+  const tree = () => <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><SidebarProvider><SessionChat sessionId="session-fixture" projectId="project-fixture" projectSessionId="project-session-fixture" /></SidebarProvider></TestUiHost></IntlTestProvider></QueryClientProvider>;
+  let mounted: ReturnType<typeof create> | undefined;
+  try {
+    await act(async () => { mounted = create(tree()); });
+    rowRenders.clear();
+    // The same rows in a new list, as a store read hands them over.
+    fixtureMessages = [...turns];
+    await act(async () => mounted?.update(tree()));
+    expect(rowRenders.get('user-3')).toBeGreaterThanOrEqual(1);
+    expect([0, 1, 2].map((t) => rowRenders.get(`user-${t}`) ?? 0)).toEqual([0, 0, 0]);
+  } finally {
+    await act(async () => mounted?.unmount());
+    fixtureMessages = baseFixtureMessages;
+    rowRenders.clear();
+    client.clear();
   }
 });
 

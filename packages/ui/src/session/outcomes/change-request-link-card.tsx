@@ -17,7 +17,7 @@ import { CaretDownIcon, GitMergeIcon, GitPullRequestIcon } from '@phosphor-icons
 
 import { useLocale, useTranslations } from '../../i18n';
 import { relativeTime } from '../../internal/lib/relative-time';
-import { changeRequestOutcome, heldMessageKey, shortCommitSha } from '../../files/project/change-request-outcome';
+import { changeRequestOutcome, heldMessageKey, shortCommitSha } from '../../internal/lib/change-request-outcome';
 import { outcomeTint } from '../../internal/outcomes/outcome-vocabulary';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';

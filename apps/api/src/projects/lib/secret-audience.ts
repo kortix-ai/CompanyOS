@@ -55,6 +55,58 @@ interface AudienceGrant {
   principalId: string;
 }
 
+/** What a value's existing grants are, for the audience one write asks for. */
+export type SecretAudienceRelation =
+  /** The existing grants are exactly the audience asked for. */
+  | 'same'
+  /** Anyone in the project may use it (no grant, or a project grant). */
+  | 'open'
+  /** It is kept to someone other than the person asking. */
+  | 'narrowed';
+
+/**
+ * Compare a value's existing grants with the audience a write asks for.
+ * `requesterId` null = everyone in the project; a non-null id = only that
+ * person. Pure: a link may replace a shared value only when it keeps the same
+ * people, so one person's value never reaches another person's sessions and a
+ * private value never turns shared.
+ */
+export function secretAudienceRelation(
+  grants: readonly AudienceGrant[] | undefined,
+  requesterId: string | null,
+): SecretAudienceRelation {
+  const rows = grants ?? [];
+  const open = rows.length === 0 || rows.some((grant) => grant.principalType === 'project');
+  if (requesterId === null) return open ? 'same' : 'narrowed';
+  if (open) return 'open';
+  return rows.every(
+    (grant) =>
+      (grant.principalType === 'user' || grant.principalType === 'member') &&
+      grant.principalId === requesterId,
+  )
+    ? 'same'
+    : 'narrowed';
+}
+
+/** {@link secretAudienceRelation} for the stored grants of one value of a project. */
+export async function secretAudienceRelationOf(
+  projectId: string,
+  secretId: string,
+  requesterId: string | null,
+): Promise<SecretAudienceRelation> {
+  const { loadObjectGrants } = await import('../../iam/authorize');
+  return secretAudienceRelation((await loadObjectGrants(projectId, 'secret')).get(secretId), requesterId);
+}
+
+/** Whether a value's stored grants equal the audience a write asks for. */
+export async function secretAudienceIs(
+  projectId: string,
+  secretId: string,
+  requesterId: string | null,
+): Promise<boolean> {
+  return (await secretAudienceRelationOf(projectId, secretId, requesterId)) === 'same';
+}
+
 /** One value's grants, resolved for one subject. Pure. */
 export function secretReachOf(
   grants: readonly AudienceGrant[] | undefined,

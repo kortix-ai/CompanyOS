@@ -4,7 +4,7 @@ import type { ChangeRequest } from '@kortix/sdk';
 import { ArrowBendUpLeftIcon } from '@phosphor-icons/react';
 import { useLocale, useTranslations } from '../../../i18n';
 import { relativeTime } from '../../../internal/lib/relative-time';
-import { changeRequestOutcome } from '../../../files/project/change-request-outcome';
+import { changeRequestOutcome } from '../../../internal/lib/change-request-outcome';
 import { ChangeRequestStatusBadge } from '../../../files/project/components/change-request-status-badge';
 import { Badge } from '../../../primitives/badge';
 import { Button } from '../../../primitives/button';

@@ -48,6 +48,17 @@ describe('seedTurbopackCache', () => {
     expect(current(wt)).toBe('written');
   });
 
+  test('takes no cache of another Next.js version', async () => {
+    const wt = checkout();
+    mkdirSync(join(wt, 'apps/web'), { recursive: true });
+    const pin = (next: string) => writeFileSync(join(wt, 'apps/web/package.json'), JSON.stringify({ dependencies: { next } }));
+    const source = withCache(10, 'cache');
+    pin('16.5.3');
+    expect(await seedTurbopackCache(wt, [source])).toBeNull();
+    pin('16.4.5');
+    expect(await seedTurbopackCache(wt, [source])).toBe(source);
+  });
+
   test('changes nothing when the worktree already has a cache or no source has one', async () => {
     const wt = withCache(1, 'own');
     expect(await seedTurbopackCache(wt, [withCache(99, 'other')])).toBeNull();

@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2174,
-  "aliases": 872,
+  "count": 2184,
+  "aliases": 876,
   "routes": [
     {
       "method": "GET",
@@ -1372,6 +1372,14 @@
     {
       "method": "POST",
       "path": "/v1/auth/mfa/factors/:factorId/verify"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/auth/mobile-handoff/exchange"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/auth/mobile-handoff/issue"
     },
     {
       "method": "POST",
@@ -3164,6 +3172,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/:workspaceId/bot-layout",
+      "aliasOf": "/v1/workspaces/:workspaceId/bot-layout"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/bot-layout",
+      "aliasOf": "/v1/workspaces/:workspaceId/bot-layout"
+    },
+    {
+      "method": "GET",
       "path": "/v1/projects/:workspaceId/bot-runs",
       "aliasOf": "/v1/workspaces/:workspaceId/bot-runs"
     },
@@ -3191,6 +3209,11 @@
       "method": "POST",
       "path": "/v1/projects/:workspaceId/bots",
       "aliasOf": "/v1/workspaces/:workspaceId/bots"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/bots/:botId",
+      "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId"
     },
     {
       "method": "GET",
@@ -4981,6 +5004,11 @@
       "method": "POST",
       "path": "/v1/projects/:workspaceId/session-browser/launch",
       "aliasOf": "/v1/workspaces/:workspaceId/session-browser/launch"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/session-create-commands/cancel",
+      "aliasOf": "/v1/workspaces/:workspaceId/session-create-commands/cancel"
     },
     {
       "method": "GET",
@@ -6821,6 +6849,14 @@
     },
     {
       "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/bot-layout"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/bot-layout"
+    },
+    {
+      "method": "GET",
       "path": "/v1/workspaces/:workspaceId/bot-runs"
     },
     {
@@ -6842,6 +6878,10 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/bots"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/bots/:botId"
     },
     {
       "method": "GET",
@@ -8758,6 +8798,10 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/session-browser/launch"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/session-create-commands/cancel"
     },
     {
       "method": "GET",

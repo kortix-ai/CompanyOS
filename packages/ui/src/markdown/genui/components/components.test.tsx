@@ -176,6 +176,18 @@ y = CompareItem("Y", ["$20", "$21"])`}
     expect(errors.filter((error) => error.includes('same key'))).toEqual([]);
   });
 
+  test('a table still being written shows its header and the rows it has finished, never a half-written one', () => {
+    const code = 'root = Table(["Step", "Process"], [["1", "Melt the wax"], ["2", "Pour it"]], "Candles")';
+    const at = (written: string) =>
+      renderToStaticMarkup(
+        <GenuiBlock code={code.slice(0, code.indexOf(written) + written.length)} streaming components={webGenuiComponents} renderMarkdown={md} renderPending={GenuiPending} />,
+      ).replace(/<[^>]*>/g, '|').replace(/\|+/g, '|');
+    expect(at('[["1", "Melt')).toBe('|Step|Process|');
+    expect(at('["2", "Pour')).toBe('|Step|Process|1|Melt the wax|');
+    // The caption comes last, and stands above the table: it waits until it is whole.
+    expect(at('"Can')).toBe('|Step|Process|1|Melt the wax|2|Pour it|');
+  });
+
   test('pending heavy nodes reserve height; pending text nodes render nothing', () => {
     const table = renderToStaticMarkup(<>{GenuiPending({ id: 't', type: 'Table', props: {}, partial: true })}</>);
     expect(table).toContain('min-h-[160px]');

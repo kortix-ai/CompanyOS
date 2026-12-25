@@ -101,7 +101,7 @@ describe('a channel health alert', () => {
   test('opens the Channels tab of the workspace connectors, where the failing channel shows its error', () => {
     for (const kind of ['channel_failed', 'channel_recovered']) {
       expect(notificationUrl({ notificationId: 'n-1', projectId: PROJECT, sessionId: null, triggerSlug: null, kind })).toBe(
-        `/projects/${PROJECT}/admin/connectors?scope=channels&notification=n-1`,
+        `/projects/${PROJECT}/settings/connectors?scope=channels&notification=n-1`,
       );
     }
   });

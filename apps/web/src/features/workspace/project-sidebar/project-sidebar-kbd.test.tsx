@@ -137,11 +137,8 @@ mock.module('@kortix/ui/internal/layout/connect-mcp-modal', () => ({
 mock.module('@kortix/ui/workspace/sidebar/footer/project-promo-cards', () => ({
   ProjectPromoCards: () => null,
 }));
-mock.module('@kortix/ui/workspace/sidebar/footer/project-manifest-issues-alert', () => ({
-  ProjectManifestIssuesAlert: () => null,
-}));
-mock.module('@kortix/ui/workspace/sidebar/footer/project-sandbox-alert', () => ({
-  ProjectSandboxAlert: () => null,
+mock.module('@kortix/ui/workspace/sidebar/footer/workspace-alerts', () => ({
+  WorkspaceAlerts: () => null,
 }));
 mock.module('@kortix/ui/workspace/sidebar/footer/project-balance-warning', () => ({
   SidebarBalanceWarning: () => null,
@@ -428,7 +425,7 @@ test('sidebar_rail on: the rail gear replaces Customize', async () => {
   await mountSidebar(1280, seedAppDeployer);
   const rail = document.querySelector('nav[aria-label="navigation"]');
   expect(linkedHrefs(rail)).toContain('/workspaces/synthetic-project/settings/general');
-  expect(linkedHrefs(rail)).not.toContain('/workspaces/synthetic-project/admin');
+  expect(linkedHrefs(rail)).not.toContain('/workspaces/synthetic-project/settings');
 });
 
 test('sidebar_rail on: every page stays reachable, on the rail or in its More menu', async () => {
@@ -533,13 +530,13 @@ test('agent_rail on, desktop: the rail lists My Kortix, the primary agents and t
   // My Kortix is the first place: New session and its sessions, no settings (it has no page).
   const panel = () => document.querySelector('[data-slot="sidebar-inner"]');
   expect(linkedHrefs(panel())).toContain('/workspaces/synthetic-project?new=1');
-  expect(linkedHrefs(panel())).not.toContain('/workspaces/synthetic-project/admin/agents/support?tab=triggers');
+  expect(linkedHrefs(panel())).not.toContain('/workspaces/synthetic-project/settings/agents/support?tab=triggers');
   // Support: four settings rows right under New session; the rest open in the More menu beside the panel.
   await act(async () => rail?.querySelector<HTMLButtonElement>('button[aria-label="Support"]')?.click());
-  expect(linkedHrefs(panel())).toContain('/workspaces/synthetic-project/admin/agents/support?tab=triggers');
-  expect(linkedHrefs(document.body)).not.toContain('/workspaces/synthetic-project/admin/agents/support?tab=basics');
+  expect(linkedHrefs(panel())).toContain('/workspaces/synthetic-project/settings/agents/support?tab=triggers');
+  expect(linkedHrefs(document.body)).not.toContain('/workspaces/synthetic-project/settings/agents/support?tab=basics');
   const more = [...(panel()?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) => b.textContent?.trim() === 'more');
   expect(more).toBeDefined();
   await act(async () => more?.click());
-  expect(linkedHrefs(document.body)).toContain('/workspaces/synthetic-project/admin/agents/support?tab=basics');
+  expect(linkedHrefs(document.body)).toContain('/workspaces/synthetic-project/settings/agents/support?tab=basics');
 });

@@ -48,7 +48,7 @@ export function AgentFileScopeSection({
 
   let control;
   if (saved.isPending) {
-    control = <Skeleton className="h-7 w-full rounded-lg" />;
+    control = <Skeleton className="h-[29px] w-full py-0" />;
   } else if (saved.isError) {
     control = (
       <Button variant="outline" className="w-full" onClick={() => void saved.refetch()}>

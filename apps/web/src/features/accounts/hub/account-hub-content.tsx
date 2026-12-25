@@ -36,7 +36,7 @@ import {
   LinkIcon,
   PencilSimpleIcon as PencilSimple,
   ArrowClockwiseIcon as RefreshCw,
-  PlugsIcon as Unplug,
+  LinkBreakIcon,
   ClockIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -47,6 +47,7 @@ import { ConnectingScreen } from '@/components/dashboard/connecting-screen';
 import { AccessHelp } from '@/components/iam/access-help';
 import { WorkspaceAccessRequests } from '@/components/iam/workspace-access-requests';
 import { GrantRequestsSection } from '@kortix/ui/access';
+import { ProjectListSkeleton } from '@/components/iam/access-projects-tab';
 import { WorkspaceAccessSection } from '@/features/workspace/settings/workspace-access-section';
 import { AddGitHubAccountDialog } from '@kortix/ui/access/iam/add-github-account-dialog';
 import { WorkspaceKeysSection } from '@kortix/ui/customize/settings/tabs/workspace-keys';
@@ -67,6 +68,8 @@ import { EntityAvatar } from '@kortix/ui/entity-avatar';
 import Hint from '@kortix/ui/hint';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '@kortix/ui/alert';
 import { InlineMeta } from '@kortix/ui/inline-meta';
+import { Github as GitHubMark } from '@kortix/ui/internal/icons/github';
+import { ConnectionState } from '@kortix/ui/customize/sections/view/connection-state';
 import { Input } from '@kortix/ui/input';
 import Loading from '@kortix/ui/loading';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
@@ -441,7 +444,7 @@ export function AccountHubContent({
         />
       ) : accountQuery.isLoading ? (
         <div aria-busy>
-          <AccountSectionSkeleton section={activeSection} />
+          {part === 'workspaces' ? <ProjectListSkeleton /> : <AccountSectionSkeleton section={activeSection} />}
         </div>
       ) : account ? (
         /* Keyed remount on section switch, no transition: a settings tab is
@@ -819,7 +822,6 @@ function GitHubConnectionCard({
             </Hint>
           </span>
         }
-        description={tI18nComplete.raw('text5122d0f1db23')}
         action={
           <Button
             type="button"
@@ -852,9 +854,11 @@ function GitHubConnectionCard({
           {installations.map((installation) => {
             const contents = installation.permissions?.contents;
             const contentsPermission =
-              typeof contents === 'string' && contents
-                ? tI18nComplete('text65ef045d1ffa', { value0: contents })
-                : null;
+              contents === 'write'
+                ? tI18nComplete.raw('text5abe9e1fbc5b')
+                : contents === 'read'
+                  ? tI18nComplete.raw('text151dc282a69e')
+                  : null;
             const repoSelection =
               installation.repository_selection === 'selected'
                 ? tI18nComplete.raw('texte0a8d25fe959')
@@ -865,17 +869,26 @@ function GitHubConnectionCard({
             return (
               <li
                 key={installationId || installation.owner_login || 'github'}
-                className="flex items-center gap-3 px-4 py-3"
+                className="flex flex-wrap items-center gap-3 px-4 py-3"
               >
-                <EntityAvatar icon={Github} size="md" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-foreground truncate text-sm font-medium">
-                      {installation.owner_login ?? tI18nComplete.raw('texte53bb01e5503')}
-                    </span>
-                    <Badge variant="success" size="sm">
-                      {tI18nComplete.raw('text22965568d22a')}
-                    </Badge>
+                <span className="bg-muted text-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
+                  <GitHubMark className="size-5" />
+                </span>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {installation.owner_login ? (
+                      <a
+                        href={`https://github.com/${encodeURIComponent(installation.owner_login)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="truncate rounded-sm text-sm font-medium underline-offset-4 hover:underline"
+                      >
+                        @{installation.owner_login}
+                      </a>
+                    ) : (
+                      <span className="truncate text-sm font-medium">{tI18nComplete.raw('texte53bb01e5503')}</span>
+                    )}
+                    <ConnectionState tone="connected">{tI18nComplete.raw('text22965568d22a')}</ConnectionState>
                   </div>
                   <span className="text-muted-foreground text-xs">
                     <InlineMeta>
@@ -885,7 +898,8 @@ function GitHubConnectionCard({
                     </InlineMeta>
                   </span>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                {/* On a phone the actions take their own line, under the name. */}
+                <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:pl-12">
                   {installation.installation_url ? (
                     <Button asChild variant="ghost" className="gap-1.5">
                       <a
@@ -893,15 +907,15 @@ function GitHubConnectionCard({
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        <ExternalLink className="size-3.5" />
                         {tI18nComplete.raw('text6defafa2caa6')}
+                        <ExternalLink />
                       </a>
                     </Button>
                   ) : null}
                   {canManage && installationId ? (
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="outline"
                       className="gap-1.5"
                       onClick={() =>
                         setDisconnectTarget({
@@ -910,7 +924,7 @@ function GitHubConnectionCard({
                         })
                       }
                     >
-                      <Unplug className="size-3.5" />
+                      <LinkBreakIcon />
                       {tI18nComplete.raw('textacfc5be785a9')}
                     </Button>
                   ) : null}

@@ -174,7 +174,7 @@ function SpaceHeader({ projectId, space }: { projectId: string; space: ManifestS
       className="kx-titlebar-row kx-capability-titlebar @container/space-header relative flex shrink-0 items-center gap-1 px-2"
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
-      <SidebarToggle />
+      <SidebarToggle className="ml-1.5" />
       <div className="kx-titlebar-tabs flex h-10 min-w-0 flex-1 items-center gap-2.5 px-3">
         <h1 className="text-foreground flex min-w-0 shrink-0 items-center gap-1 text-sm font-medium">
           <HashIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />

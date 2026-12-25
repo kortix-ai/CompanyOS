@@ -49,8 +49,9 @@ import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { errorToast, successToast } from '../../primitives/toast';
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
-import { CapabilityPageShell } from '../shared/capability-page-shell';
-import { ListRowsSkeleton, useLoadReveal } from '../shared/capability-skeleton';
+import { CapabilityPageShell, useCapabilityShellEmbed } from '../shared/capability-page-shell';
+import { cn } from '../../internal/lib/utils';
+import { useLoadReveal } from '../shared/capability-skeleton';
 import {
   NewEntityMenu,
   RICH_ROW_CLASS,
@@ -118,7 +119,7 @@ import {
   type TriggerSheetTabParam,
   triggersForAgent,
 } from './schedule/trigger-filter';
-import { TriggerList } from './schedule/trigger-list';
+import { TriggerList, TriggerListSkeleton } from './schedule/trigger-list';
 import { RuntimeTriggers, runtimeRowsFor } from './runtime-triggers';
 import { runsInFlight } from './schedule/trigger-runs-logic';
 import { runsOf } from './schedule/trigger-runs-panel';
@@ -366,10 +367,12 @@ export function ScheduleView({
     ...contract('config'),
     refetchInterval: 10_000,
   });
-  const reveal = useLoadReveal(triggersQuery.isLoading);
-
   // Runtime triggers (loops included) list below the kortix.yaml ones (`RuntimeTriggers`).
-  const hasRuntime = runtimeRowsFor(useUnifiedTriggers(projectId).data?.triggers ?? [], agentName).length > 0;
+  const unified = useUnifiedTriggers(projectId);
+  const hasRuntime = runtimeRowsFor(unified.data?.triggers ?? [], agentName).length > 0;
+  // Both lists arrive together: one that lands late would push the other down.
+  const loading = triggersQuery.isLoading || (unified.isLoading && unified.failureCount === 0);
+  const reveal = useLoadReveal(loading);
 
   const [query, setQuery] = useState('');
   // The input shows every keystroke; the list filters 200 ms after the last one.
@@ -389,14 +392,16 @@ export function ScheduleView({
   // `?id=<trigger id>[&tab=runs]` is the open trigger: a link, Back and Forward all open it.
   // On an agent's page `?tab=` is the agent's tab, and on a `/settings/<page>` page it is the
   // page's tab (`?tab=triggers`): the sheet keeps its own tab in `?sheet=` there.
-  const sheetTabParam: TriggerSheetTabParam = agentName || isSimpleSettingsPath(pathname) ? 'sheet' : 'tab';
+  // In a panel beside a chat (`toolbar`) the list stays on its page: no link to the Events page.
+  const inPanel = !!useCapabilityShellEmbed()?.toolbar;
+  const sheetTabParam: TriggerSheetTabParam = agentName || inPanel || isSimpleSettingsPath(pathname) ? 'sheet' : 'tab';
   const sheet = readTriggerSheet(searchParams, sheetTabParam);
   // `?view=events` was the Events tab of this page; the Events page took it over. An old link lands there.
-  const legacyEvents = agentName ? null : legacyEventsRedirect(projectId, searchParams?.toString() ?? '');
+  const legacyEvents = agentName || inPanel ? null : legacyEventsRedirect(projectId, searchParams?.toString() ?? '');
   useEffect(() => {
     if (legacyEvents) router.replace(legacyEvents);
   }, [legacyEvents, router]);
-  const eventsHref = agentName ? null : workspaceEventHref(projectId);
+  const eventsHref = agentName || inPanel ? null : workspaceEventHref(projectId);
   const tEvents = useTranslations('workspaceEvents');
   // App events are a beta feature behind the project flag `event_triggers`. Fail
   // closed: until the flag resolves on, nothing that lists, browses or requests events renders.
@@ -468,7 +473,7 @@ export function ScheduleView({
 
   const isForbidden =
     triggersQuery.isError && /403|forbidden/i.test((triggersQuery.error as Error)?.message ?? '');
-  const showContent = !triggersQuery.isLoading && !isForbidden && !triggersQuery.isError;
+  const showContent = !loading && !isForbidden && !triggersQuery.isError;
 
   // Both kinds, together — the create flow is where a person picks one.
   // `isTriggerKind` also drops `monitor`-type entries: a separate
@@ -726,6 +731,7 @@ export function ScheduleView({
                       onChat={() => configure.compose(triggerChatPrompt(agentName))}
                       manual={{ onSelect: () => openCreate() }}
                       caret={false}
+                      iconOnly={inPanel}
                     />
                     {configure.composer}
                   </>
@@ -734,7 +740,8 @@ export function ScheduleView({
             ) : undefined
           }
         >
-          <div className="space-y-4">
+          {/* What replaces the skeleton fades in as one piece: the alerts, the list and the runtime rows. */}
+          <div className={cn('space-y-4', reveal)}>
             {/* The paused STATE, not the control: it stays at the top of the page
             because a project that runs nothing on its own is something a
             reader has to know before they read the list. The control itself
@@ -770,9 +777,9 @@ export function ScheduleView({
               </Alert>
             )}
 
-            {triggersQuery.isLoading ? (
+            {loading ? (
               <div aria-busy>
-                <ListRowsSkeleton />
+                <TriggerListSkeleton />
               </div>
             ) : isForbidden ? (
               <Alert variant="warning">
@@ -826,7 +833,6 @@ export function ScheduleView({
                 <span className="text-foreground font-medium">{debouncedQuery}</span>.
               </p>
             ) : (
-              <div className={reveal}>
               <TriggerList
                 triggers={filtered}
                 groups={appGroups}
@@ -850,7 +856,6 @@ export function ScheduleView({
                     : null
                 }
               />
-              </div>
             )}
 
 

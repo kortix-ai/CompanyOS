@@ -96,6 +96,20 @@ export interface UiRoutes {
   tasks?: (projectId: string, taskId?: string) => string | null;
 }
 
+/** The settings pages whose name is not the name of the section they open on (`SETTINGS_PAGES`, held equal by its test). */
+export const SETTINGS_PAGE_OF_SECTION: Readonly<Record<string, string>> = {
+  members: 'people',
+  repo: 'code',
+  drives: 'folders',
+  'api-keys': 'keys',
+  plan: 'billing',
+};
+
+/** `members?invite=1` → `people?invite=1`: the page's own address, so opening it never moves again. */
+function settingsPagePath(path: string): string {
+  return path.replace(/^[a-z-]+(?=$|[?#])/, (section) => SETTINGS_PAGE_OF_SECTION[section] ?? section);
+}
+
 const DEFAULT_ROUTES = {
   project: (p: string) => `/workspaces/${p}`,
   session: (p: string, s: string) => `/workspaces/${p}/sessions/${s}`,
@@ -107,9 +121,10 @@ const DEFAULT_ROUTES = {
   artifacts: (p: string) => `/workspaces/${p}/artifacts`,
   space: (p: string, slug: string) => `/workspaces/${p}/spaces/${encodeURIComponent(slug)}`,
   members: (p: string) => `/workspaces/${p}/members`,
-  sandboxSettings: (p: string) => `/workspaces/${p}/admin/sandbox`,
+  sandboxSettings: (p: string) => `/workspaces/${p}/settings/sandbox`,
   customize: (p: string, path?: string) => `/workspaces/${p}/customize${path ? `/${path}` : ''}`,
-  admin: (p: string, path?: string) => `/workspaces/${p}/admin${path ? `/${path}` : ''}`,
+  // Workspace settings. `/workspaces/<id>/admin/**`, its address until 2026-12-24, redirects here.
+  admin: (p: string, path?: string) => `/workspaces/${p}/settings${path ? `/${settingsPagePath(path)}` : ''}`,
   channel: (p: string, slug: string) => `/workspaces/${p}/c/${slug}`,
   dm: (p: string, agentName: string) => `/workspaces/${p}/dm/${encodeURIComponent(agentName)}`,
   memory: (p: string) => `/workspaces/${p}/drive?path=${PROJECT_FOLDER_DIR.slice(1)}/${PROJECT_FOLDER_MEMORY_DIR}`,

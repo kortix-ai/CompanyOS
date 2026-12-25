@@ -590,16 +590,17 @@ export function planDraftSubmission({
 /**
  * Where a pasted string goes: into the editor as typed (`inline`), into a
  * tile (`tile`), or — when the tile would push the inline prompt past
- * `PASTED_INLINE_MAX_BYTES` — out as a `.txt` attachment (`file`).
+ * `maxBytes` — out as a `.txt` attachment (`file`).
  */
 export function classifyPaste(
   text: string,
   typed: string,
   pastes: PastedContent[],
+  maxBytes: number = PASTED_INLINE_MAX_BYTES,
 ): 'inline' | 'tile' | 'file' {
   if (!shouldTilePaste(text)) return 'inline';
   const next = [...pastes, { id: '00000000', text }];
-  return utf8Bytes(serializePromptWithPastes(typed, next)) > PASTED_INLINE_MAX_BYTES
+  return utf8Bytes(serializePromptWithPastes(typed, next)) > maxBytes
     ? 'file'
     : 'tile';
 }

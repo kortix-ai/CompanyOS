@@ -56,7 +56,14 @@ export function connectedAppMetaParts(grant: OAuthGrant, copy: ConnectedAppMetaC
   return parts;
 }
 
-export function ConnectedApps({ relativeTime }: { relativeTime: (iso: string) => string }) {
+export function ConnectedApps({
+  relativeTime,
+  hideEmpty = false,
+}: {
+  relativeTime: (iso: string) => string;
+  /** Draw nothing until an app is approved: a page whose first job is adding one. */
+  hideEmpty?: boolean;
+}) {
   const t = useTranslations('settings.connectedApps');
   const queryClient = useQueryClient();
   const [revokeTarget, setRevokeTarget] = useState<OAuthGrant | null>(null);
@@ -78,6 +85,7 @@ export function ConnectedApps({ relativeTime }: { relativeTime: (iso: string) =>
   });
 
   const grants = grantsQuery.data ?? [];
+  if (hideEmpty && (grantsQuery.isLoading || (grantsQuery.isSuccess && grants.length === 0))) return null;
 
   return (
     <section className="space-y-3">

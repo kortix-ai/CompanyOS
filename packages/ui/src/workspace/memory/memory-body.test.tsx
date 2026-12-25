@@ -72,3 +72,23 @@ test('a body that commits after its fallback shows the page, not the error page'
   expect(errors).toEqual([]);
   expect(host.querySelector('.ProseMirror')?.textContent).toBe('Synthetic page body.');
 });
+
+// The editor also reports an update when it turns read-only: that is no edit, or closing asks to discard a saved page.
+test('opening the editor and leaving it holds no unsaved edit', async () => {
+  const drafts: boolean[] = [];
+  const host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  const draw = (editing: boolean) =>
+    root!.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryBody projectId="project-1" page={page} pages={[]} editing={editing} onSelectPage={noop} onDone={noop} onReload={noop} onDraftChange={(next) => drafts.push(next)} />
+      </QueryClientProvider>,
+    );
+  for (const editing of [false, true, false]) {
+    draw(editing);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  expect(drafts.length).toBeGreaterThan(0);
+  expect(drafts).not.toContain(true);
+});

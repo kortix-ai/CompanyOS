@@ -7,12 +7,14 @@ import { uiRoutes } from '../../lib/routes';
 import { isQuestionTool, type ChangeRequest } from '@kortix/sdk';
 import { SessionAccessPrompt } from '../prompts/session-access-prompt';
 import { SessionApprovalPrompt } from '../prompts/session-approval-prompt';
-import { SessionChangeRequestPrompt, UndoMergeHost } from '../prompts/session-change-request-prompt';
+import { UndoMergeHost } from '../prompts/session-change-request-prompt';
+import { SessionReviewPrompt } from '../prompts/session-review-prompt';
+import { useWaitingOutputs } from '../prompts/use-waiting-outputs';
 import { SessionConnectRequestsProvider } from '../prompts/session-connect-card';
 import { childSessionHref } from '../tool/tools/session-spawn-urls';
 import { SessionPermissionPrompt } from '../prompts/session-permission-prompt';
 import { NeedsInputStatus } from '../prompts/needs-input-status';
-import { ScrollToLatestButton, type ScrollToLatestStatus } from './scroll-to-latest-button';
+import { ScrollToLatestChevron, type ScrollToLatestStatus } from './scroll-to-latest-button';
 import { useSessionWallpaperLayer } from '../panel/session-wallpaper-layer';
 import { useTranslations } from '../../i18n';
 import { errorMessageOf, isDeliveredButDisconnected } from '../../internal/lib/delivered-but-disconnected';
@@ -129,6 +131,7 @@ import {
   useOptionalSessionPanelSlashFiles,
 } from '../panel/session-panel-provider';
 import {
+  COMPOSER_RAISED_CARD_CLASS,
   COMPOSER_SHELL_CLASS,
   Composer as SessionChatInput,
 } from '../composer/composer';
@@ -186,6 +189,8 @@ import {
   type NormalizedAttachment,
 } from '../turn/user-message';
 import { SessionBusyIndicator } from '../status/session-busy-indicator';
+import { turnWaitsOnAsk } from '../status/work-waits-on-ask';
+import { useSessionAudit } from '../panel/session-audit-shared';
 import { useSessionBaseRef } from '../panel/session-changes-shared';
 import { resolveEffectiveBusy } from '../status/session-chat-busy';
 import { MODEL_USAGE_SETTLE_MS, servedModelNotice, sessionBilledCost, turnServedModelResolver } from '../turn/served-model';
@@ -918,6 +923,9 @@ function sameAuthor(a: SessionMessageAuthor, b: SessionMessageAuthor): boolean {
 }
 /** A turn the control plane recorded no ending for. One object, so its rows never re-render for it. */
 const NO_TURN_OUTCOME: SessionTurnOutcome = {};
+
+/** One empty list, so a chat with no waiting change request keeps its card. */
+const NO_REQUESTS: ChangeRequest[] = [];
 
 /** The composer notice in the host's words (`TranscriptRows.notices`), else the SDK's. */
 function hostNotice(notice: string | null, notices: TranscriptRows['notices']): string | null {
@@ -2153,7 +2161,7 @@ export function SessionChat({
     scrollRef,
     contentRef,
     spacerElRef,
-    showScrollButton,
+    chevron,
     scrollToBottom,
     smoothScrollToAbsoluteBottom,
     anchorTurn,
@@ -2453,6 +2461,14 @@ export function SessionChat({
   // end comes into view once when one arrives.
   const [approvalShown, setApprovalShown] = useState(false);
   const [accessShown, setAccessShown] = useState(false);
+  // The change requests that wait on a person, in their own card at the
+  // transcript's end. The read lives in `SessionOutcomesProvider`; a session switch clears it.
+  const [awaitingCrs, setAwaitingCrs] = useState<{ sessionId: string | undefined; requests: ChangeRequest[] }>(
+    { sessionId: undefined, requests: [] },
+  );
+  const waitingCrs = !readOnly && awaitingCrs.sessionId === projectSessionId ? awaitingCrs.requests : NO_REQUESTS;
+  // The outputs it submitted for review wait in the same card, before them.
+  const waitingOutputs = useWaitingOutputs(projectId, projectSessionId, { enabled: !readOnly, busy: isBusy });
   const decisionShown = approvalShown || accessShown || pendingPermissions.length > 0;
   useEffect(() => {
     if (decisionShown) smoothScrollToAbsoluteBottom();
@@ -2564,27 +2580,6 @@ export function SessionChat({
     // The raw SSE slot: any status but idle (busy, retry).
     rawSlotBusy: !!sessionStatus && sessionStatus.type !== 'idle',
   });
-  // What the scroll-to-latest button says while the reader is scrolled up.
-  // A live ask (the run is blocked on it) outranks the work streaming below;
-  // a parked question only shows once nothing else is going on.
-  const scrollToLatestQuestion = liveQuestions[0] ?? (lastTurnWorking ? null : activePendingQuestion);
-  const scrollToLatestStatus: ScrollToLatestStatus = liveQuestions.length
-    ? 'question'
-    : livePermissions.length
-      ? 'permission'
-      : lastTurnWorking
-        ? 'working'
-        : scrollToLatestQuestion
-          ? 'question'
-          : pendingPermissions.length || approvalShown
-            ? 'permission'
-            : accessShown
-              ? 'access'
-              : 'idle';
-  // Every live ask counts toward "Answer # questions", not only the first.
-  const scrollToLatestQuestionCount = liveQuestions.length
-    ? Math.max(1, liveQuestions.reduce((total, ask) => total + ask.questions.length, 0))
-    : (scrollToLatestQuestion?.questions.length ?? 1);
   /**
    * The prompts the server still holds in its inbox, in queue order: their
    * turns render after the transcript and the agent is provably not on them
@@ -2979,22 +2974,62 @@ export function SessionChat({
     const wt = turns.find((t) => t.id === workingTurn.workingTurnId);
     return !!wt && !!resolveTurnError(wt);
   }, [turns, workingTurn.workingTurnId]);
+  // A connector approval or an access request this turn asked for: the runtime
+  // reports no live ask for either, so the turn stays `working` while its card
+  // waits on the person. `null` once it is answered or the turn is a newer one.
+  const { data: audit } = useSessionAudit(projectId, projectSessionId);
+  const heldByAsk = useMemo(() => {
+    const turn = turns.find((t) => t.id === workingTurn.workingTurnId) ?? turns.at(-1);
+    return turnWaitsOnAsk({
+      sessionId: projectSessionId,
+      startedAt: turn?.user.created_at ?? null,
+      approvals: audit?.actions,
+      access: accessAsks,
+    });
+  }, [turns, workingTurn.workingTurnId, projectSessionId, audit?.actions, accessAsks]);
+  /** Any of the four asks holds the turn: its card stands where the busy line was. */
+  const waitsOnPerson = awaitingUserInput || heldByAsk !== null;
+  // What the scroll-to-latest button says while the reader is scrolled up.
+  // A live ask (the run is blocked on it) outranks the work streaming below;
+  // a parked question only shows once nothing else is going on.
+  const scrollToLatestQuestion = liveQuestions[0] ?? (lastTurnWorking ? null : activePendingQuestion);
+  const scrollToLatestStatus: ScrollToLatestStatus = liveQuestions.length
+    ? 'question'
+    : livePermissions.length
+      ? 'permission'
+      : heldByAsk
+        ? heldByAsk === 'approval'
+          ? 'permission'
+          : 'access'
+        : lastTurnWorking
+          ? 'working'
+          : scrollToLatestQuestion
+            ? 'question'
+            : pendingPermissions.length || approvalShown || waitingOutputs.length + waitingCrs.length > 0
+              ? 'permission'
+              : accessShown
+                ? 'access'
+                : 'idle';
+  // Every live ask counts toward "Answer # questions", not only the first.
+  const scrollToLatestQuestionCount = liveQuestions.length
+    ? Math.max(1, liveQuestions.reduce((total, ask) => total + ask.questions.length, 0))
+    : (scrollToLatestQuestion?.questions.length ?? 1);
   const someTurnDrawsBusyRow = workingTurnDrawsBusyRow({
     lastTurnWorking,
     workingTurnId: workingTurn.workingTurnId,
     suppressed: suppressWorkingTurnBusy,
     workingTurnHasError,
     isRetrying: !!getRetryInfo(sessionStatus),
-    awaitingUser: awaitingUserInput,
+    awaitingUser: waitsOnPerson,
   });
   const showFallbackBusyRow =
     lastTurnWorking &&
     !someTurnDrawsBusyRow &&
     // The fallback exists so a busy session never shows zero rows. A session
-    // parked on a question is the one case where zero rows is the right
+    // that waits on the person is the one case where zero rows is the right
     // answer, so it is excluded here rather than catching the row the working
     // turn just declined to draw.
-    !awaitingUserInput &&
+    !waitsOnPerson &&
     !(
       showFirstPromptPreview &&
       firstPromptSource &&
@@ -3151,9 +3186,14 @@ export function SessionChat({
     return keys;
   }, [turns, sessionId, optimisticOriginOf]);
   // User messages a Stop stranded, while the session is idle (`strandedPromptIds`).
-  const interruptedTurnIds = useMemo(
-    () => (lastTurnWorking ? EMPTY_STRING_SET : strandedPromptIds(turns, messages)),
+  // Keyed by its content: a new empty set on each render re-rendered every settled turn.
+  const interruptedKey = useMemo(
+    () => (lastTurnWorking ? '' : [...strandedPromptIds(turns, messages)].join('\n')),
     [turns, messages, lastTurnWorking],
+  );
+  const interruptedTurnIds = useMemo(
+    () => (interruptedKey ? new Set(interruptedKey.split('\n')) : EMPTY_STRING_SET),
+    [interruptedKey],
   );
   // Reference-stabilized historical turns (the turns before `trailingTurnsStart`) and their
   // derived lookup tables so `<SettledTurnsList>` skips reconciling all
@@ -4977,7 +5017,7 @@ export function SessionChat({
         resendHeldSend,
         firstPromptUploadStatus,
         suppressWorkingTurnBusy,
-        awaitingUserInput,
+        awaitingUserInput: waitsOnPerson,
         workingTurn,
         onRetryQueued: stableRetryQueued,
         onRemoveQueued: stableRemoveQueued,
@@ -5343,11 +5383,6 @@ export function SessionChat({
     },
     [readOnly, pathname, searchParams, shallowNavigate],
   );
-  // The change requests that wait on a person, docked on the chat input. The
-  // read lives in `SessionOutcomesProvider`; a session switch clears it.
-  const [awaitingCrs, setAwaitingCrs] = useState<{ sessionId: string | undefined; requests: ChangeRequest[] }>(
-    { sessionId: undefined, requests: [] },
-  );
   const handleAwaitingCrs = useCallback(
     (requests: ChangeRequest[]) =>
       setAwaitingCrs((prev) =>
@@ -5355,17 +5390,18 @@ export function SessionChat({
       ),
     [projectSessionId],
   );
-  const changeRequestDock = useMemo(
+  const reviewCard = useMemo(
     () =>
-      projectId && awaitingCrs.sessionId === projectSessionId && awaitingCrs.requests.length > 0 ? (
-        <SessionChangeRequestPrompt
+      projectId && waitingOutputs.length + waitingCrs.length > 0 ? (
+        <SessionReviewPrompt
           key={projectSessionId}
           projectId={projectId}
-          requests={awaitingCrs.requests}
-          onOpen={setOpenCrId}
+          outputs={waitingOutputs}
+          requests={waitingCrs}
+          onOpenChange={setOpenCrId}
         />
       ) : undefined,
-    [projectId, projectSessionId, awaitingCrs, setOpenCrId],
+    [projectId, projectSessionId, waitingOutputs, waitingCrs, setOpenCrId],
   );
   // A session tab stays mounted, so a later `?cr=` (the turn-done toast's
   // Review) must open the dialog too, not only the one read at mount.
@@ -5891,7 +5927,7 @@ export function SessionChat({
                             resendHeldSend={resendHeldSend}
                             firstPromptUploadStatus={firstPromptUploadStatus}
                             suppressWorkingTurnBusy={suppressWorkingTurnBusy}
-                            awaitingUserInput={awaitingUserInput}
+                            awaitingUserInput={waitsOnPerson}
                             workingTurn={workingTurn}
                             onRetryQueued={stableRetryQueued}
                             onRemoveQueued={stableRemoveQueued}
@@ -5982,6 +6018,10 @@ export function SessionChat({
                             permissions={pendingPermissions}
                             onReply={handlePermissionReply}
                           />
+                        </div>
+                        {/* The host stays mounted: the Undo of a merge opens its confirm after the card left. */}
+                        <div className="mt-6 w-full empty:hidden">
+                          <UndoMergeHost>{reviewCard}</UndoMergeHost>
                         </div>
                       </ToolActivateContext.Provider>
                     </SessionOutcomesProvider>
@@ -6100,8 +6140,8 @@ export function SessionChat({
               )}
 
               <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
-                <ScrollToLatestButton
-                  visible={showScrollButton}
+                <ScrollToLatestChevron
+                  chevron={chevron}
                   status={scrollToLatestStatus}
                   questionCount={scrollToLatestQuestionCount}
                   onClick={smoothScrollToAbsoluteBottom}
@@ -6116,7 +6156,7 @@ export function SessionChat({
 
           {/* Input — hidden in read-only mode (sub-session modal) */}
           {!readOnly && (
-            <UndoMergeHost>
+            <>
               {/* The browser has no network: a send waits for it, and the work
                   timer is not live. One quiet line says so (finding 07). */}
               {!networkOnline && (
@@ -6127,6 +6167,7 @@ export function SessionChat({
                 </div>
               )}
               <SessionChatInput
+                cardClassName={COMPOSER_RAISED_CARD_CLASS}
                 // `undefined`, not `true`, once released: the composer's own
                 // viewport rule (>= 640px) still decides, so this never forces
                 // focus onto a phone keyboard.
@@ -6212,8 +6253,6 @@ export function SessionChat({
                 questionCanAct={questionAction.canAct}
                 onQuestionAction={handleQuestionAction}
                 aboveSlot={chatAboveSlot}
-                inputSlot={changeRequestDock}
-                questionActive={Boolean(changeRequestDock)}
                 cardTab={composerTop}
                 toolbarSlot={chatToolbarSlot}
                 underbarSlot={chatUnderbarSlot}
@@ -6242,7 +6281,7 @@ export function SessionChat({
               <div className={cn(COMPOSER_SHELL_CLASS, 'pb-3 empty:hidden', transcriptRows && 'max-w-none px-5')}>
                 <HeldMessages projectId={projectId} sessionId={projectSessionId} live={isServerBusy} />
               </div>
-            </UndoMergeHost>
+            </>
           )}
         </SessionBodyRow>
       </ComposerDropZone>

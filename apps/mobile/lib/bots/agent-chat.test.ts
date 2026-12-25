@@ -261,3 +261,8 @@ describe('threadNeedingInput', () => {
     expect(threadNeedingInput(new Map(), threads)).toBeNull();
   });
 });
+
+test('what the agent says about its task suggestions is no message of the chat', () => {
+  const said = message({ message_id: 's', author: 'agent', origin: { kind: 'suggestions', id: null, label: null } });
+  expect(agentChatThreads([message({ message_id: 'a' }), said]).map((thread) => thread.rootId)).toEqual(['a']);
+});

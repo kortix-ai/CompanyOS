@@ -62,6 +62,7 @@ data "aws_iam_policy_document" "drata_sns_inspection" {
     resources = [
       data.aws_sns_topic.euw2_alerts.arn,
       aws_sns_topic.use2_alerts.arn,
+      aws_sns_topic.euc1_alerts.arn,
     ]
   }
 

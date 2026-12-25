@@ -6,7 +6,9 @@
  * - `use`: the caller may run the agent: the same agent gate a session create
  *   asks (`filterAccessibleObjects` on object `agent`), and the agent is enabled.
  * - `configure`: the Personal Bot's owner (`agent_profiles.owner_user_id`) or a
- *   person who holds `project.agent.write`. A session-bound credential (a box
+ *   person who holds `project.agent.write` and whose agent scope does not hide
+ *   the agent (`hiddenResourcesForWrite`, the rule of `PUT /agents/:name/config`).
+ *   A session-bound credential (a box
  *   token) never configures, whatever its user may do.
  * - `share`: the same set as `configure`.
  *
@@ -20,6 +22,8 @@ import type { BotAccess } from '@kortix/api-contract';
 export interface BotAccessFacts {
   /** The agent gate lets the caller run this agent. */
   mayRun: boolean;
+  /** The caller's agent scope hides this agent from their writes. */
+  hidden: boolean;
   /** `agents.<slug>.enabled` is not false. */
   enabled: boolean;
   /** My Kortix, the platform's own agent. */
@@ -36,7 +40,7 @@ export interface BotAccessCaller {
 
 export function agentBotAccess(facts: BotAccessFacts, caller: BotAccessCaller): BotAccess {
   const owner = !facts.builtin && facts.ownerUserId !== null && facts.ownerUserId === caller.userId;
-  const configure = !caller.sessionBound && (owner || caller.mayWriteAgents);
+  const configure = !caller.sessionBound && (owner || (caller.mayWriteAgents && !facts.hidden));
   return { use: facts.mayRun && facts.enabled, configure, share: configure };
 }
 

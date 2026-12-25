@@ -16,6 +16,7 @@
  * of an update) reads the access facts only.
  */
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
+import { agentMemoryLayerKey, MY_KORTIX_MEMORY_LAYER_KEY } from '@kortix/api-contract';
 import type {
   Bot,
   BotChat,
@@ -31,17 +32,24 @@ import type {
   PostPersonMessageBody,
 } from '@kortix/api-contract';
 import { agentChatRuns, agentChats, agentProfiles, projectSessions } from '@kortix/db/schema';
-import { canonicalAgentName } from '@kortix/shared';
+import { MY_KORTIX_AGENT_NAME, canonicalAgentName } from '@kortix/shared';
 import { normalizeBotAvatar } from '@kortix/shared/pixel-bot-avatar';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolveAgentCapabilities } from '../../../connectors/kortix-agent/agent-capabilities';
-import { agentFolderNamesOnDrive, onAgentDriveSwitch } from '../../../drives/agent-folder';
-import { filterAccessibleObjects } from '../../../iam/authorize';
+import { agentFolderNamesOnDrive, agentMemoryRoot, onAgentDriveSwitch } from '../../../drives/agent-folder';
+import { driveStorageAvailable } from '../../../drives/volumes';
+import { PROJECT_ACTIONS } from '../../../iam/actions';
+import { authorize, filterAccessibleObjects } from '../../../iam/authorize';
+import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
+import { metadataMerge, projectsView, updateProjectRows } from '../../../workspaces/rows';
 import { personalFolderOf } from '../bots/context';
 import type { ProjectRow } from '../serializers';
+import { hiddenResourcesForWrite } from '../project-resources';
 import { listOpenAsks } from '../session-asks';
 import { agentBotAccess, botVisible, builtinBotRefusedKey } from './access';
+import { removeBotBlock } from './agent-remove';
+import { retireAgentTriggers } from './agent-trigger-retire';
 import { writeBotBlock } from './agent-write';
 import { ensureAgentChat, openThreadedAgentChat, type AgentChatDeps } from './chat';
 import { agentChatStamp } from './session-hooks';
@@ -65,7 +73,7 @@ import {
 import { botPromptScope, botPrompts, loadBotRoster, type BotAgent, type BotRoster } from './roster';
 import { loadChildRunCounts, loadChildRuns, serializeAgentChatRun, setAgentChatRunPlan } from './runs';
 import { botSlugFor } from './slug';
-import { AgentBotError, AgentBotPassthroughError, botForbidden, botInvalid, botNotFound, type BotActor } from './types';
+import { AgentBotError, AgentBotPassthroughError, botForbidden, botInvalid, botNotFound, loggedError, type BotActor } from './types';
 
 /** The instructions of a Bot created with none. */
 const DEFAULT_INSTRUCTIONS = 'You are a helpful colleague. Do the work you are asked to do, and keep the person informed in short messages.';
@@ -87,6 +95,8 @@ interface BotAccessFactSet {
   profiles: Map<string, AgentProfile>;
   grants: Map<string, ObjectGrantPrincipal[]>;
   mayRun: Set<string>;
+  /** The agents the caller's scope hides from their writes; read only for a caller who may write agents. */
+  hidden: Set<string>;
 }
 
 /** What serializing a set of Bots needs, read once for the set: the access facts and the display facts. */
@@ -191,7 +201,10 @@ async function loadBotAccessFacts(project: ProjectRow, actor: BotActor, roster: 
     // The request's own actor: a scoped token or a session credential runs only the agents its credential allows.
     filterAccessibleObjects(actor.iam, project.projectId, 'agent', slugs),
   ]);
-  return { roster, profiles, grants, mayRun: new Set(mayRun) };
+  const usable = new Set(mayRun);
+  const closed = actor.mayWriteAgents ? slugs.filter((slug) => !usable.has(slug)) : [];
+  const scope = closed.length > 0 ? await hiddenResourcesForWrite({ actor: actor.iam, projectId: project.projectId, row: project }, roster.manifest) : null;
+  return { roster, profiles, grants, mayRun: usable, hidden: new Set(scope ? closed.filter((slug) => scope.agent(slug)) : []) };
 }
 
 async function loadBotDisplayFacts(project: ProjectRow, actor: BotActor, access: BotAccessFactSet): Promise<BotFacts> {
@@ -228,9 +241,18 @@ async function loadBotFacts(project: ProjectRow, actor: BotActor, roster: BotRos
 
 function accessOf(bot: BotAgent, actor: BotActor, facts: BotAccessFactSet) {
   return agentBotAccess(
-    { mayRun: facts.mayRun.has(bot.slug), enabled: bot.enabled, builtin: bot.builtin, ownerUserId: profileOf(facts.profiles, bot.slug).ownerUserId },
+    { mayRun: facts.mayRun.has(bot.slug), hidden: facts.hidden.has(bot.slug), enabled: bot.enabled, builtin: bot.builtin, ownerUserId: profileOf(facts.profiles, bot.slug).ownerUserId },
     actor,
   );
+}
+
+function memoryLayerKeysOf(project: ProjectRow, bot: BotAgent, driveEnabled: boolean): Bot['memory_layer_keys'] {
+  if (!bot.enabled || !driveStorageAvailable()) return { bot: '', mine: '' };
+  const v2 = resolveFeatureFlag(project.metadata, 'memory_v2');
+  // Before `memory_v2` the pages are in the agent's own folder: with that switched off, no session of it reads them.
+  if (!bot.builtin) return { bot: v2 || driveEnabled ? agentMemoryLayerKey(bot.slug) : '', mine: '' };
+  // With `memory_v2` a person's pages are their own store in Files, not the `mykortix` folder.
+  return { bot: '', mine: v2 ? '' : MY_KORTIX_MEMORY_LAYER_KEY };
 }
 
 function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts: BotFacts): Bot {
@@ -253,8 +275,9 @@ function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts
     owner_user_id: profile.ownerUserId ?? '',
     visibility: botVisibilityOf(facts.grants.get(bot.slug)),
     status,
-    memory_paths: { bot: `/Agents/${bot.slug}/Memory`, mine: `${facts.personalFolder}/Memory/${bot.slug}` },
-    memory_layer_keys: { bot: '', mine: '' },
+    memory_paths: { bot: agentMemoryRoot(project.metadata, bot.slug), mine: `${facts.personalFolder}/Memory/${bot.slug}` },
+    // Empty where nothing holds the pages: no Drive storage, a disabled agent, or its own folder switched off. My Kortix remembers each person apart.
+    memory_layer_keys: memoryLayerKeysOf(project, bot, profile.driveEnabled),
     blocked_connectors: [],
     open_inbox_count: needsYou,
     access: accessOf(bot, actor, facts),
@@ -282,6 +305,15 @@ function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts
   };
 }
 
+const rosterUnread = () => new AgentBotPassthroughError(503, { error: 'The workspace config could not be read. Try again.', code: 'manifest_read' });
+
+/** The roster, or 503 when its read failed: a Bot that could not be read is never answered as gone. */
+async function knownRoster(project: ProjectRow): Promise<BotRoster> {
+  const roster = await loadBotRoster(project);
+  if (roster.readFailed === 'unavailable') throw rosterUnread();
+  return roster;
+}
+
 /**
  * The Bots the caller sees: an enabled Bot only when the caller may use it
  * (a Bot the caller may only configure opens no chat, so it is not listed).
@@ -290,7 +322,7 @@ function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts
  * caller may configure, for its settings.
  */
 export async function listAgentBots(project: ProjectRow, actor: BotActor, opts: { archived: boolean }): Promise<Bot[]> {
-  const roster = await loadBotRoster(project);
+  const roster = await knownRoster(project);
   const facts = await loadBotFacts(project, actor, roster);
   return roster.bots
     .filter((bot) => {
@@ -303,7 +335,7 @@ export async function listAgentBots(project: ProjectRow, actor: BotActor, opts: 
 
 /** One Bot and its access facts; `bot_not_found` when the caller may neither use nor configure it. */
 async function visibleAgentBot(project: ProjectRow, actor: BotActor, botId: string): Promise<{ bot: BotAgent; facts: BotAccessFactSet }> {
-  const roster = await loadBotRoster(project);
+  const roster = await knownRoster(project);
   const bot = roster.bots.find((entry) => entry.slug === botId);
   if (!bot) throw botNotFound();
   const facts = await loadBotAccessFacts(project, actor, { ...roster, bots: [bot] });
@@ -379,9 +411,9 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
   if (actor.sessionBound) throw botForbidden('A session credential cannot create an agent.');
   const visibility = input.visibility ?? 'private';
   if (visibility === 'workspace' && !actor.mayWriteAgents) throw botForbidden('Only a person who may edit agents creates a Team agent.');
-  const roster = await loadBotRoster(project);
+  const roster = await knownRoster(project);
   // An unknown roster could hide the agent this slug names: never pick a slug, or touch a profile, blind.
-  if (roster.readFailed) throw new AgentBotPassthroughError(503, { error: 'The workspace config could not be read. Try again.', code: 'manifest_read' });
+  if (roster.readFailed) throw rosterUnread();
   const ownerUserId = visibility === 'private' ? actor.userId : null;
   const [state, folders] = await Promise.all([agentSlugState(project.projectId, actor.userId), agentFolderNamesOnDrive(project.projectId).catch(driveUnread)]);
   const instructions = input.instructions?.trim() ? input.instructions : DEFAULT_INSTRUCTIONS;
@@ -474,7 +506,7 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
     const reviewers = new Set(rules.flatMap(rule => rule.mode === 'agent' && rule.reviewer ? [rule.reviewer] : []));
     if (reviewers.size) {
       if (reviewers.has(bot.slug)) throw botInvalid('Choose a different reviewer.');
-      const roster = await loadBotRoster(project);
+      const roster = await knownRoster(project);
       const bots = roster.bots.filter(candidate => candidate.enabled && reviewers.has(candidate.slug));
       const access = await loadBotAccessFacts(project, actor, { ...roster, bots });
       if (bots.length !== reviewers.size || bots.some(candidate => !accessOf(candidate, actor, access).use)) {
@@ -524,6 +556,28 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
 }
 
 /**
+ * Delete a Bot. Needs `configure`. Its block, its triggers and its prompt file
+ * leave kortix.yaml in one save (agent-remove.ts); its reminders pause. Its
+ * chats, sessions and Drive folder stay, and so do its profile and grants: they
+ * keep the slug taken, so a new Bot never inherits them (`agentSlugState`).
+ * Answers the slugs of the triggers that went with it.
+ */
+export async function deleteAgentBot(project: ProjectRow, actor: BotActor, botId: string): Promise<{ bot_id: string; removed_triggers: string[] }> {
+  const { bot, facts } = await visibleAgentBot(project, actor, botId);
+  if (!accessOf(bot, actor, facts).configure) throw botForbidden('Only the agent owner or a person who may edit agents deletes it.');
+  if (bot.builtin) throw botForbidden('My Kortix is built in and cannot be deleted.');
+  const mayRemoveTriggers = (await authorize(actor.iam, PROJECT_ACTIONS.PROJECT_TRIGGER_DELETE, { type: 'project', id: project.projectId })).allowed;
+  const removed = await removeBotBlock({ project, actor: actor.iam, slug: bot.slug, mayWriteAgents: actor.mayWriteAgents, owner: profileOf(facts.profiles, bot.slug).ownerUserId === actor.userId, mayRemoveTriggers });
+  if (removed.wasDefault) {
+    await updateProjectRows(eq(projectsView.projectId, project.projectId), { metadata: metadataMerge({ default_agent: MY_KORTIX_AGENT_NAME }), updatedAt: new Date() });
+  }
+  // The agent is gone from the config: a failed cleanup never answers the delete as failed.
+  await retireAgentTriggers(project, bot.slug, removed.triggers).catch((error: unknown) =>
+    logger.warn('[agent-bots] triggers of a deleted agent not cleaned', { project_id: project.projectId, agent: bot.slug, error: loggedError(error) }));
+  return { bot_id: bot.slug, removed_triggers: removed.triggers };
+}
+
+/**
  * The agent a session runs (`project_sessions.agent_name`), as a Bot slug; null
  * when the session is not one of this workspace's.
  */
@@ -547,7 +601,7 @@ async function sessionAgentSlug(projectId: string, sessionId: string): Promise<s
  */
 async function botTabsAccess(project: ProjectRow, actor: BotActor, botId: string): Promise<{ bot: BotAgent; profile: AgentProfile; canEdit: boolean }> {
   if (actor.sessionId) {
-    const roster = await loadBotRoster(project);
+    const roster = await knownRoster(project);
     const bot = roster.bots.find((entry) => entry.slug === botId);
     if (bot && (await sessionAgentSlug(project.projectId, actor.sessionId)) === bot.slug) {
       const profiles = await loadAgentProfiles(project.projectId, [bot.slug]);
@@ -604,7 +658,7 @@ async function instructionsToWrite(project: ProjectRow, actor: BotActor, roster:
  * grant was taken away, or that left the roster, lists no task.
  */
 export async function usableAgentBotSlugs(project: ProjectRow, actor: BotActor): Promise<Set<string>> {
-  const roster = await loadBotRoster(project);
+  const roster = await knownRoster(project);
   const facts = await loadBotAccessFacts(project, actor, roster);
   return new Set(roster.bots.filter((bot) => accessOf(bot, actor, facts).use).map((bot) => bot.slug));
 }
@@ -680,7 +734,7 @@ export async function listAgentBotRuns(project: ProjectRow, actor: BotActor, bot
  * lists no run.
  */
 export async function listAllAgentBotRuns(project: ProjectRow, actor: BotActor): Promise<BotRun[]> {
-  const [chats, roster] = await Promise.all([loadChats(project.projectId, actor.userId), loadBotRoster(project)]);
+  const [chats, roster] = await Promise.all([loadChats(project.projectId, actor.userId), knownRoster(project)]);
   if (chats.size === 0) return [];
   const facts = await loadBotAccessFacts(project, actor, roster);
   const usable = new Set(roster.bots.filter((bot) => accessOf(bot, actor, facts).use).map((bot) => bot.slug));

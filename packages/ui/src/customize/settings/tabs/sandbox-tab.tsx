@@ -579,7 +579,7 @@ export function SandboxTabView({
  *  form's open/edit state) and renders `SandboxTabView` with real data +
  *  the templates slot, plus `SandboxTemplateForm` as a sibling (it owns its
  *  own mutations — see this file's header comment). Only ever mounted while
- *  this tab is active (`SettingsTabPane` in `settings-panel.tsx` returns
+ *  this tab is active (`SettingsTabPane` in `settings-tab-pane.tsx` returns
  *  `null` otherwise), so nothing here fetches on panel open. */
 export function SandboxTab({ projectId }: { projectId: string }) {
   const t = useTranslations('settings.sandbox');

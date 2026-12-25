@@ -1,7 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
-import type { DateRange } from 'react-day-picker';
+import type { ReactNode } from 'react';
 import {
   ArrowsDownUpIcon, CalendarDotsIcon, CheckCircleIcon, CircleDashedIcon,
   FileCodeIcon, FileDocIcon, FileIcon, FilePdfIcon, FileTextIcon, FilmStripIcon,
@@ -26,11 +25,10 @@ import {
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
 import { Hint } from '../../primitives/hint';
-import { Calendar } from '../../primitives/calendar';
-import { nextRangeDraft } from '../../primitives/date-range-picker';
 import { RiskGlyph } from '../../files/project/components/risk-badge';
+import { ReviewCalendar } from './review-calendar';
 import { outputKind } from './output-shape';
-import { reviewDay, ALL_DATES, REVIEW_ORDERS, type ReviewOrder, type ReviewDates } from './review-order';
+import { ALL_DATES, REVIEW_ORDERS, type ReviewOrder, type ReviewDates } from './review-order';
 import type { ReviewKind, ReviewItem } from './types';
 
 export type ReviewRiskFacet = 'high' | 'medium' | 'low' | 'none';
@@ -126,45 +124,6 @@ function FilterGroup({ icon, label, count, children }: {
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="max-h-80 min-w-48 overflow-y-auto">{children}</DropdownMenuSubContent>
     </DropdownMenuSub>
-  );
-}
-
-function ReviewCalendar({ dates, setDates }: { dates: ReviewDates; setDates: (dates: ReviewDates) => void }) {
-  const common = useTranslations('common');
-  const [draft, setDraft] = useState<DateRange>();
-  const parse = (day: string) => day ? new Date(day + 'T00:00:00') : undefined;
-  const selected = draft ?? { from: parse(dates.from), to: parse(dates.to) };
-  const dayLabel = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-  return (
-    <div onKeyDown={(event) => {
-      if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation();
-    }}>
-      <Calendar
-        mode="range"
-        initialFocus
-        defaultMonth={selected.from}
-        selected={selected}
-        onSelect={(_, day) => {
-          const step = nextRangeDraft(draft, day);
-          if (step.kind === 'pending') return setDraft(step.draft);
-          setDraft(undefined);
-          setDates({ from: reviewDay(step.from), to: reviewDay(step.to) });
-        }}
-      />
-      {selected.from && (
-        <div className="flex items-center justify-between gap-2 border-t px-3 py-1.5">
-          <span aria-live="polite" className="text-muted-foreground text-xs">
-            {selected.to ? dayLabel.formatRange(selected.from, selected.to) : dayLabel.format(selected.from)}
-          </span>
-          <Button size="sm" variant="ghost" onClick={() => {
-            setDraft(undefined);
-            setDates(ALL_DATES);
-          }}>
-            {common('clear')}
-          </Button>
-        </div>
-      )}
-    </div>
   );
 }
 

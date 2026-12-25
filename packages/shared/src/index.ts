@@ -39,3 +39,4 @@ export * from './session-delivery';
 export * from './bot-chat-markers';
 export * from './pixel-bot-avatar';
 export * from './task-report';
+export * from './mobile-handoff';

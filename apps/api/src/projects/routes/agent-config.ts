@@ -1,6 +1,7 @@
 import { ManifestWriteRefusedError } from '../manifest-io';
 import { grantNewlyHolds } from '../agents/automerge-grant';
 import { configCommitMessage } from '../lib/config-commit-message';
+import { retryRevisionConflict } from '../lib/revision-retry';
 import { isVolumeVersion, saveConfigChange } from '../lib/config-save';
 import { requestConfigWriter } from '../../middleware/config-writer';
 // Agent-config CRUD — the dashboard "agent builder" surface.
@@ -635,215 +636,223 @@ export function registerAgentConfigRoutes(): void {
       }
 
       const writer = requestConfigWriter(c, loaded.row.accountId);
-      let manifest;
-      try {
-        // An agent session with an open held config change edits its held copy (P4.4).
-        manifest = await loadManifestForEdit(loaded.row, undefined, { heldFor: writer });
-      } catch (e) {
-        rethrowDatabaseError(e);
-        rethrowConfigVolumeUnavailable(e);
-        const readRefused = manifestReadRefusal(e);
-        if (readRefused) return c.json(readRefused.body, readRefused.status);
-        return c.json(
-          { error: (e as Error).message || 'failed to read manifest', code: 'manifest_read' },
-          400,
-        );
-      }
-
-      // A built-in agent's configuration is platform-owned: a write here would
-      // only add an `agents.meta` block that the platform ignores.
-      const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
-      if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
-
-      // A declared agent outside the caller's agent scope is not written: it answers as an undeclared one, as on GET.
-      // Declared: in the head config or in this manifest. Any other name is created, as for any caller with project.agent.write.
-      // With `path_access` on, a reader without `project.agent.write` suggests (AD2): a read grant opens the name.
-      const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, manifest, {
-        suggestsAtRead: await agentWriteSuggestsAtRead(loaded.actor, loaded.row),
-      });
-      // A person gets that answer for a free name too, when they see nothing at its path: it does not tell that an agent has the name.
-      const closedToPerson = actsAsPerson(loaded.actor) && (await agentSeenBy({ actor: loaded.actor, projectId, row: loaded.row }, agentName)) === 'hidden';
-      if (hidden?.agent(agentName) || closedToPerson) return c.json(agentNotDeclaredError(manifest, agentName, hidden?.agent ?? (() => false)), 404);
-      if (await agentConfigUnread({ actor: loaded.actor, projectId, row: loaded.row }, agentName, manifest)) return c.json(agentConfigNotShared(agentName), 403);
-
-      if (typeof governanceBlock.environment === 'string') {
-        const declared = manifest.raw.environments as Record<string, unknown> | undefined;
-        // Declared in kortix.yaml, `default`, or a sandbox template made in the dashboard.
-        // The store the manifest was read from decides first: the template list of a
-        // workspace served from its config volume reads the volume, with no git credential;
-        // git resolves its credential as before, and a failure of it answers as before.
-        const known =
-          governanceBlock.environment === 'default' ||
-          Boolean(declared && governanceBlock.environment in declared) ||
-          (await resolveTemplateBySlug(
-            isVolumeVersion(manifest.commit) ? loaded.row : await withProjectGitAuth(loaded.row),
-            governanceBlock.environment,
-          ).then(() => true, () => false));
-        if (!known) {
+      // One read, edit and save of kortix.yaml. Another save can land in between (the page saving two things, an
+      // agent, a push): the edit then runs again on the new file, each check included.
+      const save = async () => {
+        let manifest;
+        try {
+          // An agent session with an open held config change edits its held copy (P4.4).
+          manifest = await loadManifestForEdit(loaded.row, undefined, { heldFor: writer });
+        } catch (e) {
+          rethrowDatabaseError(e);
+          rethrowConfigVolumeUnavailable(e);
+          const readRefused = manifestReadRefusal(e);
+          if (readRefused) return c.json(readRefused.body, readRefused.status);
           return c.json(
-            {
-              error: `Unknown environment "${governanceBlock.environment}"`,
-              code: 'invalid_config',
-              ...boundedIssues([
-                {
-                  path: `agents.${agentName}.environment`,
-                  message: `must name an environment declared under \`environments\`, a sandbox template of this workspace, or "default" (the Kortix image).`,
-                  severity: 'error',
-                },
-              ]),
-            },
+            { error: (e as Error).message || 'failed to read manifest', code: 'manifest_read' },
             400,
           );
         }
-      }
 
-      // The caller's file scope: the head config and the commit this manifest was read at, as the agent name check above reads.
-      // A write: a config grant opens a prompt file the scope hides only at write or above.
-      const fileScope = promptFileScope({ actor: loaded.actor, projectId, row: loaded.row, need: 'write' }, manifest.commit ?? loaded.row.defaultBranch);
-      // Behavior, grants and prompt are one YAML block plus its prompt file.
-      const edit = await prepareAgentConfigV3(
-        loaded.row,
-        manifest,
-        agentName,
-        { governance: governanceBlock, requestedFile, behavior: behaviorName },
-        fileScope,
-      );
-      if (!edit.ok) return c.json(edit.body, edit.status);
-      // A prompt file the caller's file scope hides (a closed agent's) is not written or removed: the answer of `PUT files/content` there.
-      for (const promptPath of [edit.extraWrite?.path, edit.promptRemove]) {
-        if (promptPath && (await fileScope())?.isDenied(promptPath)) {
-          return c.json({ error: 'File not found' }, 404);
-        }
-      }
+        // A built-in agent's configuration is platform-owned: a write here would
+        // only add an `agents.meta` block that the platform ignores.
+        const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
+        if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
 
-      // `policy_sets: {}` or `accounts: {}` clears them: write no key at all.
-      const writtenBlock = (edit.raw.agents as Record<string, Record<string, unknown>> | undefined)?.[agentName];
-      if (writtenBlock) dropEmptyPolicySets(writtenBlock);
-      if (writtenBlock?.accounts && typeof writtenBlock.accounts === 'object' && Object.keys(writtenBlock.accounts).length === 0) delete writtenBlock.accounts;
-      // `tools` omitted is every tool, the one grant that defaults open: write
-      // it so the file says what the agent holds.
-      if (writtenBlock && writtenBlock.tools === undefined) writtenBlock.tools = EVERY_GRANT;
-      // Re-parse through the runtime grant reader before committing.
-      const parsedCheck = extractAgents({ ...manifest, raw: edit.raw });
-      const parseProblem = parsedCheck.errors.find((e) => e.name === agentName);
-      if (parseProblem) {
-        return c.json({ error: parseProblem.error, code: 'invalid_config' }, 400);
-      }
-      // The four checks below run here on git. On the config volume the write
-      // path runs each for every writer (check 3: a policy set change needs
-      // `project.connector.write`, an environment change
-      // `project.sandbox.write`, a newly held `project.config.automerge` that
-      // action; check 4: the grant ceiling), with the same 403 for a person,
-      // and holds an agent's change that fails one for a person (202, Config
-      // Volume Plan P4.4).
-      const checkedByStore = isVolumeVersion(manifest.commit);
-      // Changing which policy set an agent runs under is a rule edit: a name, an inline set's content, or its accounts (`changedPolicySet`).
-      const grantBefore = grantsByAgent(extractAgents(manifest)).get(agentName);
-      const grantAfter = grantsByAgent(parsedCheck).get(agentName);
-      // Any caller, a person included, gives the agent only Kortix permissions it holds: the rule of
-      // `POST /agents/:name/grants`. On the config volume the write path asks it of every writer (check 4).
-      const beyond = checkedByStore ? null : await kortixPermissionBeyondCaller(loaded.actor, projectId, grantBefore, grantAfter);
-      if (beyond) {
-        return c.json({ error: `You do not hold ${beyond} yourself, so you cannot give it to an agent.`, code: 'grant_exceeds_own_access', action: beyond }, 403);
-      }
-      if (!checkedByStore && grantAfter && changedPolicySet(grantBefore, grantAfter) !== null) {
-        await assertProjectCapability(
-          c,
-          loaded.userId,
-          loaded.row.accountId,
-          projectId,
-          PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
-        );
-      }
-      // Moving the agent onto another environment can change what its sandbox reaches: the
-      // permission an environment edit needs (`environments` in change-request-policy.ts).
-      const environmentBefore = (manifest.raw.agents as Record<string, Record<string, unknown>> | undefined)?.[agentName]?.environment ?? null;
-      if (!checkedByStore && (writtenBlock?.environment ?? null) !== environmentBefore) {
-        await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE);
-      }
-      // A writer grants only what it holds, to this agent and to the `default` session (iam/agent-grant-ceiling.ts).
-      if (!checkedByStore) await assertNoGrantEscalation(c, loaded.actor, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(parsedCheck));
-      // `project.config.automerge` lets the agent's change requests merge with
-      // no review where the project flag `change_request_automerge` is on.
-      // A save after which the agent newly holds it (an entry, a group
-      // wildcard, or `*` / `all`) needs a caller, person or agent, who holds
-      // it. A save that leaves what it holds unchanged asks nothing. The rule
-      // runs whatever the flag says: the grant outlives the flag's value.
-      if (
-        !checkedByStore &&
-        grantNewlyHolds(new Map(grantBefore ? [[agentName, grantBefore]] : []), new Map(grantAfter ? [[agentName, grantAfter]] : []), PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE)
-      ) {
-        await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE);
-      }
+        // A declared agent outside the caller's agent scope is not written: it answers as an undeclared one, as on GET.
+        // Declared: in the head config or in this manifest. Any other name is created, as for any caller with project.agent.write.
+        // With `path_access` on, a reader without `project.agent.write` suggests (AD2): a read grant opens the name.
+        const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, manifest, {
+          suggestsAtRead: await agentWriteSuggestsAtRead(loaded.actor, loaded.row),
+        });
+        // A person gets that answer for a free name too, when they see nothing at its path: it does not tell that an agent has the name.
+        const closedToPerson = actsAsPerson(loaded.actor) && (await agentSeenBy({ actor: loaded.actor, projectId, row: loaded.row }, agentName)) === 'hidden';
+        if (hidden?.agent(agentName) || closedToPerson) return c.json(agentNotDeclaredError(manifest, agentName, hidden?.agent ?? (() => false)), 404);
+        if (await agentConfigUnread({ actor: loaded.actor, projectId, row: loaded.row }, agentName, manifest)) return c.json(agentConfigNotShared(agentName), 403);
 
-      manifest.raw = edit.raw;
-      const manifestPath = manifest.path || loaded.row.manifestPath || MANIFEST_FILENAME;
-
-      // ONE atomic commit for every file the edit touches. Two sequential
-      // single-file commits would let the second write fail AFTER the first
-      // landed, stranding kortix.yaml and the agent's prompt file out of sync —
-      // commitMultipleFilesToBranch (git/branches.ts) commits every file in one
-      // tree/commit.
-      const writes = manifestWrites(manifest, manifestPath);
-      // The edited prompt file wins over its healed copy (a legacy manifest's first write).
-      const files = [...writes.files.filter((file) => file.path !== edit.extraWrite?.path), ...(edit.extraWrite ? [edit.extraWrite] : [])];
-      if (edit.promptRemove && !writes.deletes.includes(edit.promptRemove)) writes.deletes.push(edit.promptRemove);
-      const message = edit.extraWrite || edit.promptRemove
-        ? `chore: update agent ${agentName} + prompt`
-        : `chore: update agent ${agentName} governance`;
-
-      if (isVolumeVersion(manifest.commit)) {
-        // Read from the config volume: saved there, on the version read.
-        const saved = await saveConfigChange(writer, loaded.row, {
-          files, removes: writes.deletes, base: manifest.commit, message, heldRead: manifest.held ?? null,
-          named: [agentFilePath(manifestPath, agentName)],
-        }, manifestPath);
-        if (saved.held) {
-          // Held for a person (P4.4): the block the change would save, and the change request.
-          return c.json({ ok: true, agent: agentName, schema_version: 3, block: edit.responseBlock(manifest), ...saved.body }, 202);
-        }
-        if (!saved.ok) return c.json(saved.body, saved.status);
-      } else {
-        try {
-          const gitProject = await withProjectGitAuth(loaded.row);
-          await commitMultipleFilesToBranch(gitProject, {
-            files,
-            deletes: writes.deletes,
-            alsoExpect: writes.alsoExpect,
-            message: configCommitMessage(message),
-            branch: loaded.row.defaultBranch,
-            expectedFileRevision:
-              manifest.revision === undefined
-                ? undefined
-                : {
-                    path: manifestPath,
-                    sha: manifest.revision,
-                    candidatePaths: manifest.candidatePaths,
+        if (typeof governanceBlock.environment === 'string') {
+          const declared = manifest.raw.environments as Record<string, unknown> | undefined;
+          // Declared in kortix.yaml, `default`, or a sandbox template made in the dashboard.
+          // The store the manifest was read from decides first: the template list of a
+          // workspace served from its config volume reads the volume, with no git credential;
+          // git resolves its credential as before, and a failure of it answers as before.
+          const known =
+            governanceBlock.environment === 'default' ||
+            Boolean(declared && governanceBlock.environment in declared) ||
+            (await resolveTemplateBySlug(
+              isVolumeVersion(manifest.commit) ? loaded.row : await withProjectGitAuth(loaded.row),
+              governanceBlock.environment,
+            ).then(() => true, () => false));
+          if (!known) {
+            return c.json(
+              {
+                error: `Unknown environment "${governanceBlock.environment}"`,
+                code: 'invalid_config',
+                ...boundedIssues([
+                  {
+                    path: `agents.${agentName}.environment`,
+                    message: `must name an environment declared under \`environments\`, a sandbox template of this workspace, or "default" (the Kortix image).`,
+                    severity: 'error',
                   },
-          });
-        } catch (err) {
-          if (err instanceof ManifestWriteRefusedError) throw err;
-          if (err instanceof GitFileRevisionConflictError) {
-            return c.json({ error: err.message }, 409);
+                ]),
+              },
+              400,
+            );
           }
-          if (isRemotePushPolicyRejection(err)) {
-            return c.json(pushPolicyRejectedBody(loaded.row.defaultBranch), 409);
+        }
+
+        // The caller's file scope: the head config and the commit this manifest was read at, as the agent name check above reads.
+        // A write: a config grant opens a prompt file the scope hides only at write or above.
+        const fileScope = promptFileScope({ actor: loaded.actor, projectId, row: loaded.row, need: 'write' }, manifest.commit ?? loaded.row.defaultBranch);
+        // Behavior, grants and prompt are one YAML block plus its prompt file.
+        const edit = await prepareAgentConfigV3(
+          loaded.row,
+          manifest,
+          agentName,
+          { governance: governanceBlock, requestedFile, behavior: behaviorName },
+          fileScope,
+        );
+        if (!edit.ok) return c.json(edit.body, edit.status);
+        // A prompt file the caller's file scope hides (a closed agent's) is not written or removed: the answer of `PUT files/content` there.
+        for (const promptPath of [edit.extraWrite?.path, edit.promptRemove]) {
+          if (promptPath && (await fileScope())?.isDenied(promptPath)) {
+            return c.json({ error: 'File not found' }, 404);
           }
-          rethrowDatabaseError(err);
-          return c.json(
-            { error: `Failed to commit agent config: ${(err as Error).message || String(err)}` },
-            502,
+        }
+
+        // `policy_sets: {}` or `accounts: {}` clears them: write no key at all.
+        const writtenBlock = (edit.raw.agents as Record<string, Record<string, unknown>> | undefined)?.[agentName];
+        if (writtenBlock) dropEmptyPolicySets(writtenBlock);
+        if (writtenBlock?.accounts && typeof writtenBlock.accounts === 'object' && Object.keys(writtenBlock.accounts).length === 0) delete writtenBlock.accounts;
+        // `tools` omitted is every tool, the one grant that defaults open: write
+        // it so the file says what the agent holds.
+        if (writtenBlock && writtenBlock.tools === undefined) writtenBlock.tools = EVERY_GRANT;
+        // Re-parse through the runtime grant reader before committing.
+        const parsedCheck = extractAgents({ ...manifest, raw: edit.raw });
+        const parseProblem = parsedCheck.errors.find((e) => e.name === agentName);
+        if (parseProblem) {
+          return c.json({ error: parseProblem.error, code: 'invalid_config' }, 400);
+        }
+        // The four checks below run here on git. On the config volume the write
+        // path runs each for every writer (check 3: a policy set change needs
+        // `project.connector.write`, an environment change
+        // `project.sandbox.write`, a newly held `project.config.automerge` that
+        // action; check 4: the grant ceiling), with the same 403 for a person,
+        // and holds an agent's change that fails one for a person (202, Config
+        // Volume Plan P4.4).
+        const checkedByStore = isVolumeVersion(manifest.commit);
+        // Changing which policy set an agent runs under is a rule edit: a name, an inline set's content, or its accounts (`changedPolicySet`).
+        const grantBefore = grantsByAgent(extractAgents(manifest)).get(agentName);
+        const grantAfter = grantsByAgent(parsedCheck).get(agentName);
+        // Any caller, a person included, gives the agent only Kortix permissions it holds: the rule of
+        // `POST /agents/:name/grants`. On the config volume the write path asks it of every writer (check 4).
+        const beyond = checkedByStore ? null : await kortixPermissionBeyondCaller(loaded.actor, projectId, grantBefore, grantAfter);
+        if (beyond) {
+          return c.json({ error: `You do not hold ${beyond} yourself, so you cannot give it to an agent.`, code: 'grant_exceeds_own_access', action: beyond }, 403);
+        }
+        if (!checkedByStore && grantAfter && changedPolicySet(grantBefore, grantAfter) !== null) {
+          await assertProjectCapability(
+            c,
+            loaded.userId,
+            loaded.row.accountId,
+            projectId,
+            PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
           );
         }
-      }
+        // Moving the agent onto another environment can change what its sandbox reaches: the
+        // permission an environment edit needs (`environments` in change-request-policy.ts).
+        const environmentBefore = (manifest.raw.agents as Record<string, Record<string, unknown>> | undefined)?.[agentName]?.environment ?? null;
+        if (!checkedByStore && (writtenBlock?.environment ?? null) !== environmentBefore) {
+          await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE);
+        }
+        // A writer grants only what it holds, to this agent and to the `default` session (iam/agent-grant-ceiling.ts).
+        if (!checkedByStore) await assertNoGrantEscalation(c, loaded.actor, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(parsedCheck));
+        // `project.config.automerge` lets the agent's change requests merge with
+        // no review where the project flag `change_request_automerge` is on.
+        // A save after which the agent newly holds it (an entry, a group
+        // wildcard, or `*` / `all`) needs a caller, person or agent, who holds
+        // it. A save that leaves what it holds unchanged asks nothing. The rule
+        // runs whatever the flag says: the grant outlives the flag's value.
+        if (
+          !checkedByStore &&
+          grantNewlyHolds(new Map(grantBefore ? [[agentName, grantBefore]] : []), new Map(grantAfter ? [[agentName, grantAfter]] : []), PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE)
+        ) {
+          await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE);
+        }
 
-      return c.json({
-        ok: true,
-        agent: agentName,
-        // Wire constant: clients released before the one manifest format read it.
-        schema_version: 3,
-        block: edit.responseBlock(manifest),
-      });
+        manifest.raw = edit.raw;
+        const manifestPath = manifest.path || loaded.row.manifestPath || MANIFEST_FILENAME;
+
+        // ONE atomic commit for every file the edit touches. Two sequential
+        // single-file commits would let the second write fail AFTER the first
+        // landed, stranding kortix.yaml and the agent's prompt file out of sync —
+        // commitMultipleFilesToBranch (git/branches.ts) commits every file in one
+        // tree/commit.
+        const writes = manifestWrites(manifest, manifestPath);
+        // The edited prompt file wins over its healed copy (a legacy manifest's first write).
+        const files = [...writes.files.filter((file) => file.path !== edit.extraWrite?.path), ...(edit.extraWrite ? [edit.extraWrite] : [])];
+        if (edit.promptRemove && !writes.deletes.includes(edit.promptRemove)) writes.deletes.push(edit.promptRemove);
+        const message = edit.extraWrite || edit.promptRemove
+          ? `chore: update agent ${agentName} + prompt`
+          : `chore: update agent ${agentName} governance`;
+
+        if (isVolumeVersion(manifest.commit)) {
+          // Read from the config volume: saved there, on the version read.
+          const saved = await saveConfigChange(writer, loaded.row, {
+            files, removes: writes.deletes, base: manifest.commit, message, heldRead: manifest.held ?? null,
+            named: [agentFilePath(manifestPath, agentName)],
+          }, manifestPath);
+          if (saved.held) {
+            // Held for a person (P4.4): the block the change would save, and the change request.
+            return c.json({ ok: true, agent: agentName, schema_version: 3, block: edit.responseBlock(manifest), ...saved.body }, 202);
+          }
+          if (!saved.ok && saved.conflict) throw new GitFileRevisionConflictError(manifestPath);
+          if (!saved.ok) return c.json(saved.body, saved.status);
+        } else {
+          try {
+            const gitProject = await withProjectGitAuth(loaded.row);
+            await commitMultipleFilesToBranch(gitProject, {
+              files,
+              deletes: writes.deletes,
+              alsoExpect: writes.alsoExpect,
+              message: configCommitMessage(message),
+              branch: loaded.row.defaultBranch,
+              expectedFileRevision:
+                manifest.revision === undefined
+                  ? undefined
+                  : {
+                      path: manifestPath,
+                      sha: manifest.revision,
+                      candidatePaths: manifest.candidatePaths,
+                    },
+            });
+          } catch (err) {
+            if (err instanceof ManifestWriteRefusedError || err instanceof GitFileRevisionConflictError) throw err;
+            if (isRemotePushPolicyRejection(err)) {
+              return c.json(pushPolicyRejectedBody(loaded.row.defaultBranch), 409);
+            }
+            rethrowDatabaseError(err);
+            return c.json(
+              { error: `Failed to commit agent config: ${(err as Error).message || String(err)}` },
+              502,
+            );
+          }
+        }
+
+        return c.json({
+          ok: true,
+          agent: agentName,
+          // Wire constant: clients released before the one manifest format read it.
+          schema_version: 3,
+          block: edit.responseBlock(manifest),
+        }, 200);
+      };
+      try {
+        return await retryRevisionConflict(save);
+      } catch (err) {
+        if (err instanceof GitFileRevisionConflictError) return c.json({ error: err.message }, 409);
+        throw err;
+      }
     },
   );
 }

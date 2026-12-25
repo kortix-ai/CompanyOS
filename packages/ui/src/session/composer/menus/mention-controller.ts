@@ -27,6 +27,8 @@ export interface CreateMentionSuggestionOptions {
   getDriveMentions?: () => DriveMentionSource | null;
   /** Skills the composer can run: the `@` menu's Skills category. */
   getSkills?: () => readonly SkillSource[];
+  /** The agent this message goes to: what it made and uses is listed first. */
+  getAgentName?: () => string | null;
   /** The project whose artifacts and Apps the `@` menu lists. */
   getProjectId?: () => string | null;
   /**
@@ -129,6 +131,7 @@ export function createMentionSuggestion(
         drive: opts.getDriveMentions?.() ?? null,
         skills: opts.getSkills?.(),
         projectId: opts.getProjectId?.() ?? null,
+        agentName: opts.getAgentName?.() ?? null,
         // Fixed for the lifetime of this open menu — see
         // `MentionMenuHostProps.now`'s own doc comment.
         now: Date.now(),
@@ -174,6 +177,7 @@ export function createMentionSuggestion(
         drive: opts.getDriveMentions?.() ?? null,
         skills: opts.getSkills?.(),
         projectId: opts.getProjectId?.() ?? null,
+        agentName: opts.getAgentName?.() ?? null,
         selectedIndex: nav.getSelectedIndex(),
         onSelect,
         onHover,

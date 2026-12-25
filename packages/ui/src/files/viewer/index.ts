@@ -26,5 +26,6 @@ export { SaveAsPdfButton } from './save-as-pdf-button';
 export { framePolicy, getFileCategory, getLanguageFromExt } from './preview-policy';
 export type { FileCategory, FrameContent, FramePolicy } from './preview-policy';
 export { FileViewer } from './file-viewer';
+export { InPanelTabProvider, useInPanelTab } from './in-panel-tab';
 export { DetailSidebarToggle } from './viewer-chrome';
 export { type ShowCarouselItem } from '../renderers/show-content-renderer';

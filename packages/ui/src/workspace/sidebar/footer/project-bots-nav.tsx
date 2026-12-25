@@ -19,9 +19,14 @@ import Hint from '../../../primitives/hint';
 import { Skeleton } from '../../../primitives/skeleton';
 import { SidebarMenuButton, SidebarMenuItem } from '../../../primitives/sidebar';
 import { UiLink as Link, useUiPathname } from '../../../providers/ui-provider';
+import { useAgentLayoutSync } from '../../bots/agent-layout-sync';
+import { pinnedFirst, useBotPins } from '../../bots/bot-pins';
 import { sidebarBotRows } from '../../bots/bot-nav-model';
 import { AgentSectionRows } from '../../bots/agent-section-nav';
 import { BotSidebarRow, botIdFromPath } from '../../bots/bot-sidebar-list';
+import { AgentsSection } from '../../bots/agents-section';
+import { arrangeAgents } from '../../bots/bot-rail-panel';
+import { useBotRailHiddenAgents, useBotRailView } from '../../bots/bot-rail-state';
 import { AgentIcon } from '../../../icons';
 
 const QuickAgentDialog = lazy(() =>
@@ -32,6 +37,8 @@ const BOT_SKELETON_WIDTHS = ['w-24', 'w-20', 'w-28', 'w-16'] as const;
 
 /** The main sidebar lists at most this many Bots; the Bots page lists them all. */
 const SIDEBAR_BOTS = 8;
+/** Where the Agents are the whole sidebar: the block scrolls, so the cap only bounds a huge roster. */
+export const ALL_SIDEBAR_BOTS = 50;
 
 /** How many rows the section drew last time, per workspace: it holds that room while the list loads. */
 const rowsKey = (projectId: string) => `kortix:bots-nav-rows:${projectId}`;
@@ -93,10 +100,19 @@ function writeCollapsed(projectId: string, collapsed: boolean) {
 export function ProjectBotsNavItem({
   projectId,
   headless = false,
+  limit = SIDEBAR_BOTS,
+  filter = false,
+  add = false,
 }: {
   projectId: string;
   /** No "Agents" heading row (a host that already names the block, the Spaces tab): New agent is the last row instead. */
   headless?: boolean;
+  /** At most this many Agents, then an "All agents" row. */
+  limit?: number;
+  /** The Agents are the whole sidebar: their label and the view options on top, then the Agents in the person's sections (`AgentsSection`). */
+  filter?: boolean;
+  /** With `filter`: New agent beside the label, where the sidebar's header cannot hold it. */
+  add?: boolean;
 }) {
   const t = useTranslations('sidebar.iconRail');
   const tBot = useTranslations('botPage');
@@ -119,7 +135,17 @@ export function ProjectBotsNavItem({
 
   const all = (bots.data ?? []).filter((bot) => !bot.archived_at);
   const openBotId = botIdFromPath(projectId, pathname);
-  const { rows, more } = sidebarBotRows(all, openBotId, SIDEBAR_BOTS);
+  const hidden = useBotRailHiddenAgents(projectId);
+  const view = useBotRailView();
+  const pins = useBotPins(projectId);
+  const awaitingLayout = useAgentLayoutSync(projectId);
+  const listed = filter
+    ? pinnedFirst(
+        arrangeAgents(all.filter((bot) => bot.bot_id === openBotId || !hidden.includes(bot.bot_id)), view.sort, view.status, openBotId),
+        pins.top,
+      )
+    : all;
+  const { rows, more } = sidebarBotRows(listed, openBotId, limit);
   const loaded = flag.enabled && !!bots.data;
   // Headless (the Spaces tab) has no heading row to open the Agents page: All agents always shows.
   const showAll = more > 0 || headless;
@@ -133,6 +159,23 @@ export function ProjectBotsNavItem({
   if (!base) return null;
   // The flag answered no, or it is still loading on a workspace that never showed Bots here.
   if (!flag.enabled && (!flag.isLoading || held === 0)) return null;
+
+  if (filter) {
+    return (
+      <AgentsSection
+        projectId={projectId}
+        bots={rows}
+        openBotId={openBotId}
+        base={base}
+        pinned={pins.top}
+        pendingRows={flag.isLoading || bots.isLoading || awaitingLayout ? Math.max(1, held) : 0}
+        failed={bots.isError}
+        onRetry={() => void bots.refetch()}
+        empty={rows.length === 0 && all.length > 0}
+        add={add}
+      />
+    );
+  }
 
   const active = !!pathname && (pathname === base);
   const pending = flag.isLoading || bots.isLoading;

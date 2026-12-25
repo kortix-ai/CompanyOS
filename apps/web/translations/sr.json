@@ -24318,7 +24318,11 @@
   },
   "workingSession": {
     "cta": "Закажите разговор",
-    "solutions": "Rešenja"
+    "solutions": "Rešenja",
+    "email": "Пословна е-адреса",
+    "continue": "Наставите",
+    "errorEmail": "Унесите исправну е-адресу.",
+    "errorWorkEmail": "Унесите е-адресу своје компаније, а не личну као што је Gmail."
   },
   "workingSessionPage": {
     "title": "Закажите разговор са нашим тимом.",

@@ -60,6 +60,15 @@ describe('POST /api/demo-request', () => {
     }
   });
 
+  test('a submission the API refuses answers 400, not a retryable 503', async () => {
+    answer = () =>
+      new Response('{"error":"Company email required"}', { status: 400, headers: { 'content-type': 'application/json' } });
+    const res = await post(JSON.stringify({ email: 'test@gmail.com' }));
+    expect(res.status).toBe(400);
+    expect(res.headers.get('Retry-After')).toBeNull();
+    expect(await res.json()).toEqual({ error: 'Submission refused' });
+  });
+
   test('refuses a body over 8 KB', async () => {
     const res = await post(JSON.stringify({ email: 'a@b.co', goal: 'x'.repeat(9000) }));
     expect(res.status).toBe(413);

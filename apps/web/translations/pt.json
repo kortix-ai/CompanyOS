@@ -24318,7 +24318,11 @@
   },
   "workingSession": {
     "cta": "Agendar uma conversa",
-    "solutions": "Soluções"
+    "solutions": "Soluções",
+    "email": "E-mail de trabalho",
+    "continue": "Continuar",
+    "errorEmail": "Digite um e-mail válido.",
+    "errorWorkEmail": "Use o e-mail da sua empresa, não um pessoal como o Gmail."
   },
   "workingSessionPage": {
     "title": "Agende uma conversa com nossa equipe.",

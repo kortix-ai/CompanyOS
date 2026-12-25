@@ -1,9 +1,16 @@
+import { isWorkEmail } from '@/lib/personal-email';
+
 /** One public sales event, used by the embed and its direct fallback. */
 export const SALES_BOOKING_URL = 'https://cal.com/team/kortix/intro';
 export const SALES_BOOKING_LINK = new URL(SALES_BOOKING_URL).pathname.slice(1);
 
-/** The address check the email step and the intake form share. */
-export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@.]+$/;
+
+/** Why this address cannot book, as a `workingSessionCopy` key. Every booking form asks here. */
+export function bookingEmailError(email: string): 'errorEmail' | 'errorWorkEmail' | null {
+  if (!EMAIL_RE.test(email.trim())) return 'errorEmail';
+  return isWorkEmail(email) ? null : 'errorWorkEmail';
+}
 
 /** The fields of Cal.com's `bookingSuccessfulV2` embed event that we read. */
 export interface CalBooking {

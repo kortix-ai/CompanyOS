@@ -24318,7 +24318,11 @@
   },
   "workingSession": {
     "cta": "Prenota un incontro",
-    "solutions": "Soluzioni"
+    "solutions": "Soluzioni",
+    "email": "Email di lavoro",
+    "continue": "Continua",
+    "errorEmail": "Inserisci un indirizzo email valido.",
+    "errorWorkEmail": "Usa l’email della tua azienda, non una personale come Gmail."
   },
   "workingSessionPage": {
     "title": "Prenota una chiamata con il nostro team.",

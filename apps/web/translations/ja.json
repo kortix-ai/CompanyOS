@@ -24318,7 +24318,11 @@
   },
   "workingSession": {
     "cta": "相談を予約",
-    "solutions": "ソリューション"
+    "solutions": "ソリューション",
+    "email": "勤務先のメールアドレス",
+    "continue": "続ける",
+    "errorEmail": "有効なメールアドレスを入力してください。",
+    "errorWorkEmail": "Gmailなどの個人用ではなく、会社のメールアドレスを入力してください。"
   },
   "workingSessionPage": {
     "title": "チームとの通話を予約。",

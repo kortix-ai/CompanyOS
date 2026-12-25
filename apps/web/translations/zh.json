@@ -24318,7 +24318,11 @@
   },
   "workingSession": {
     "cta": "预约沟通",
-    "solutions": "解决方案"
+    "solutions": "解决方案",
+    "email": "工作邮箱",
+    "continue": "继续",
+    "errorEmail": "请输入有效的邮箱地址。",
+    "errorWorkEmail": "请使用公司邮箱，不要使用 Gmail 等个人邮箱。"
   },
   "workingSessionPage": {
     "title": "预约与我们团队通话。",

@@ -24318,7 +24318,11 @@
   },
   "workingSession": {
     "cta": "Termin vereinbaren",
-    "solutions": "Lösungen"
+    "solutions": "Lösungen",
+    "email": "Geschäftliche E-Mail",
+    "continue": "Weiter",
+    "errorEmail": "Geben Sie eine gültige E-Mail-Adresse ein.",
+    "errorWorkEmail": "Verwenden Sie Ihre geschäftliche E-Mail-Adresse, keine private wie Gmail."
   },
   "workingSessionPage": {
     "title": "Gespräch mit unserem Team buchen.",

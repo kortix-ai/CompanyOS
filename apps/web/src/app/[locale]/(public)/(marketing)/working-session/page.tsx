@@ -1,5 +1,5 @@
 import Link from '@/components/site-link';
-import { WorkingSessionCalendar } from '@/features/contact/working-session-calendar';
+import { WorkingSessionBooking } from '@/features/contact/working-session-calendar';
 import { Band, PageFrame } from '@/features/marketing/kit/page-frame';
 import { getTranslations } from '@/i18n/get-translations';
 import { marketingMetadataLayout } from '@/lib/seo/metadata';
@@ -11,8 +11,8 @@ const LINK_CLASS =
   'text-foreground outline-ring rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2';
 
 /**
- * The booking page: what the call is on the left, the team calendar on the
- * right, both in the first view on a laptop. It names no person: the team event
+ * The booking page: what the call is on the left, the work email and then the
+ * team calendar on the right, both in the first view on a laptop. It names no person: the team event
  * (`SALES_BOOKING_URL`, demo-booking.ts) decides who takes the call.
  */
 export default async function WorkingSessionPage() {
@@ -56,7 +56,7 @@ export default async function WorkingSessionPage() {
               aria-label={t('bookingTitle')}
               className="min-w-0 scroll-mt-20 border-t py-4 min-[87.5rem]:col-start-2 min-[87.5rem]:row-span-2 min-[87.5rem]:row-start-1 min-[87.5rem]:border-t-0 min-[87.5rem]:border-l min-[87.5rem]:px-3"
             >
-              <WorkingSessionCalendar
+              <WorkingSessionBooking
                 title={t('bookingTitle')}
                 loading={t('calendarLoading')}
                 unavailable={t('calendarUnavailable')}

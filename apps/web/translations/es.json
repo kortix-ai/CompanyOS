@@ -24318,7 +24318,11 @@
   },
   "workingSession": {
     "cta": "Concertar una llamada",
-    "solutions": "Soluciones"
+    "solutions": "Soluciones",
+    "email": "Correo de trabajo",
+    "continue": "Continuar",
+    "errorEmail": "Escribe un correo válido.",
+    "errorWorkEmail": "Usa el correo de tu empresa, no uno personal como Gmail."
   },
   "workingSessionPage": {
     "title": "Reserva una llamada con nuestro equipo.",

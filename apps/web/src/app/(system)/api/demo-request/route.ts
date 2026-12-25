@@ -1,4 +1,4 @@
-import { submitDemoRequest } from '@kortix/sdk';
+import { HostBoundaryError, submitDemoRequest } from '@kortix/sdk';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { clientIp, consumeRateLimit } from '@/lib/seo/rate-limit';
@@ -13,7 +13,8 @@ export const revalidate = 0;
 // The API stores the submission (POST /v1/system/demo-request: one row in
 // kortix.contact_forms and its Sales outbox event, in one transaction) and then
 // sends the internal notification email, best effort. Success needs the stored
-// row: anything else answers 503 so the visitor retries.
+// row: a submission the API refuses (400, for example a booking lead on a personal
+// email domain) answers 400, anything else 503 so the visitor retries.
 
 function isValidEmail(value: string): boolean {
   if (value.length === 0 || value.length > 254) return false;
@@ -36,17 +37,21 @@ function backendUrl() {
   ).replace(/\/$/, '');
 }
 
-/** Store the submission through the API. True only when the API confirms the stored row. */
-async function store(body: Record<string, unknown>, userAgent: string | null): Promise<boolean> {
+/** Store the submission through the API: 200 only when the API confirms the stored row. */
+async function store(
+  body: Record<string, unknown>,
+  userAgent: string | null,
+): Promise<200 | 400 | 503> {
   try {
     const result = (await submitDemoRequest(
       { ...body, email: String(body.email ?? '').trim(), user_agent: userAgent ?? undefined },
       { backendUrl: backendUrl(), signal: AbortSignal.timeout(10_000) },
     )) as { persisted?: unknown } | null;
-    return result?.persisted === true;
+    return result?.persisted === true ? 200 : 503;
   } catch (err) {
+    if (err instanceof HostBoundaryError && err.status === 400) return 400;
     console.error('[api/demo-request] not stored:', (err as Error).message);
-    return false;
+    return 503;
   }
 }
 
@@ -105,10 +110,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid email' }, { status: 400 });
   }
 
-  const persisted = await store(body, request.headers.get('user-agent')?.slice(0, 500) ?? null);
-  if (!persisted) {
-    return NextResponse.json({ error: 'Unable to save submission; please retry' },
-      { status: 503, headers: { 'Retry-After': '5' } });
+  const status = await store(body, request.headers.get('user-agent')?.slice(0, 500) ?? null);
+  if (status === 400) {
+    return NextResponse.json({ error: 'Submission refused' }, { status });
   }
-  return NextResponse.json({ ok: true, persisted });
+  if (status === 503) {
+    return NextResponse.json({ error: 'Unable to save submission; please retry' },
+      { status, headers: { 'Retry-After': '5' } });
+  }
+  return NextResponse.json({ ok: true, persisted: true });
 }

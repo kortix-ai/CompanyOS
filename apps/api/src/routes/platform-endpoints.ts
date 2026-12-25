@@ -2,9 +2,10 @@ import { registerSalesReconciliation } from '../accounts/sales-reconciliation';
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { auth, errors, json } from '../openapi';
 import { supabaseAuth } from '../middleware/auth';
+import { isWorkEmail } from '../accounts/personal-email';
 import { sendDemoRequestNotification } from '../lib/demo-request-email';
 import { logger } from '../lib/logger';
-import { CONTACT_FORM_MAX_FIELD_CHARS, saveContactForm } from '../platform/services/contact-forms';
+import { CONTACT_FORM_MAX_FIELD_CHARS, contactFormData, saveContactForm } from '../platform/services/contact-forms';
 import {
   DEFAULT_MAINTENANCE,
   MaintenanceSchema,
@@ -131,7 +132,8 @@ app.openapi(
 // "Book a demo" qualifier and the careers form POST here (via the web server,
 // apps/web /api/demo-request). The submission is stored in kortix.contact_forms
 // first: the row and its Sales outbox event commit together, and a failed write
-// answers 503 so the visitor retries. Then an internal notification goes to
+// answers 503 so the visitor retries. A booking lead on a personal email domain
+// answers 400 and is not stored. Then an internal notification goes to
 // DEMO_LEAD_NOTIFY_EMAIL with the API's email-provider credentials, best effort:
 // lead capture never fails on account of email. IP rate-limited (a relayed call is
 // keyed on the web server's address).
@@ -176,15 +178,20 @@ app.openapi(
   async (c: any) => {
     const body = await c.req.json().catch(() => null);
     const email = String(body?.email ?? '').trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@.]+$/.test(email)) {
       return c.json({ error: 'Invalid email' }, 400);
     }
+    const submission = {
+      fields: { ...body, email },
+      // The web server relays the visitor's user agent; a direct caller's own header otherwise.
+      userAgent: typeof body.user_agent === 'string' ? body.user_agent : (c.req.header('user-agent') ?? null),
+    };
+    // A booking lead needs a company address. A job application may use a personal one.
+    if (contactFormData(submission).form === 'contact' && !isWorkEmail(email)) {
+      return c.json({ error: 'Company email required' }, 400);
+    }
     try {
-      await saveContactForm({
-        fields: { ...body, email },
-        // The web server relays the visitor's user agent; a direct caller's own header otherwise.
-        userAgent: typeof body.user_agent === 'string' ? body.user_agent : (c.req.header('user-agent') ?? null),
-      });
+      await saveContactForm(submission);
     } catch (error) {
       logger.error('[system/demo-request] submission not stored', { error: (error as Error).message });
       return c.json({ error: 'Unable to save submission; please retry' }, 503, { 'Retry-After': '5' });

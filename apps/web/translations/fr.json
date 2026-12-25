@@ -24318,7 +24318,11 @@
   },
   "workingSession": {
     "cta": "Prendre rendez-vous",
-    "solutions": "Solutions"
+    "solutions": "Solutions",
+    "email": "E-mail professionnel",
+    "continue": "Continuer",
+    "errorEmail": "Saisissez une adresse e-mail valide.",
+    "errorWorkEmail": "Utilisez votre adresse e-mail professionnelle, pas une adresse personnelle comme Gmail."
   },
   "workingSessionPage": {
     "title": "Réservez un appel avec notre équipe.",

@@ -11,23 +11,31 @@ import { grantsByAgent, loadProjectAgents } from '../projects/surface';
 import { db } from '../shared/db';
 import { projectsView } from '../workspaces/rows';
 
-/**
- * The project's enabled agents. An unreadable
- * manifest lists none (fails closed: no shared Drive reaches anyone).
- */
-export async function projectDriveAgents(projectId: string): Promise<string[]> {
+type LoadedAgents = Awaited<ReturnType<typeof loadProjectAgents>>;
+
+/** The project's agents as its manifest declares them. Null for no project and for an unreadable manifest. */
+async function declaredAgents(projectId: string): Promise<LoadedAgents | null> {
   const [row] = await db.select().from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
-  if (!row) return [];
+  if (!row) return null;
   try {
-    const { specs } = await loadProjectAgents(row, { rethrowReadErrors: true });
-    return specs.filter((s) => s.enabled).map((s) => s.name);
+    return await loadProjectAgents(row, { rethrowReadErrors: true });
   } catch (err) {
     logger.warn('[drives] agent manifest unreadable; no shared Drive reaches a person through an agent', {
       projectId,
       error: err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
     });
-    return [];
+    return null;
   }
+}
+
+const enabledNames = (loaded: LoadedAgents | null): string[] => (loaded?.specs ?? []).filter((s) => s.enabled).map((s) => s.name);
+
+/**
+ * The project's enabled agents. An unreadable
+ * manifest lists none (fails closed: no shared Drive reaches anyone).
+ */
+export async function projectDriveAgents(projectId: string): Promise<string[]> {
+  return enabledNames(await declaredAgents(projectId));
 }
 
 /**
@@ -63,9 +71,9 @@ export async function projectPrimaryAgents(projectId: string): Promise<Set<strin
 export async function usableDriveAgents(actor: Actor | null, projectId: string, opts: { person?: boolean } = {}): Promise<string[]> {
   if (!actor) return [];
   if (opts.person && !(await actsAsPerson(actor))) return [];
-  const agents = await projectDriveAgents(projectId);
-  const usable = await filterAccessibleObjects(actor, projectId, 'agent', agents);
-  return opts.person ? agentsReadingFiles(projectId, usable) : usable;
+  const loaded = await declaredAgents(projectId);
+  const usable = await filterAccessibleObjects(actor, projectId, 'agent', enabledNames(loaded));
+  return opts.person && loaded ? agentsReadingFiles(projectId, loaded, usable) : usable;
 }
 
 /**
@@ -91,23 +99,12 @@ async function actsAsPerson(actor: Actor): Promise<boolean> {
 /**
  * Of `names`, the agents whose rules (their list, their rule set, the
  * workspace's rules) run a Files read with no one to approve
- * (iam/agent-rules-ahead.ts: Ask and Block both read nothing). An unreadable
- * manifest lists none (fails closed).
+ * (iam/agent-rules-ahead.ts: Ask and Block both read nothing). `loaded`: the
+ * manifest `names` came from.
  */
-async function agentsReadingFiles(projectId: string, names: readonly string[]): Promise<string[]> {
+async function agentsReadingFiles(projectId: string, loaded: LoadedAgents, names: readonly string[]): Promise<string[]> {
   if (names.length === 0) return [];
-  const [row] = await db.select().from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
-  if (!row) return [];
-  let grants: ReturnType<typeof grantsByAgent>;
-  try {
-    grants = grantsByAgent(await loadProjectAgents(row, { rethrowReadErrors: true }));
-  } catch (err) {
-    logger.warn('[drives] agent manifest unreadable; nothing is read through an agent', {
-      projectId,
-      error: err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
-    });
-    return [];
-  }
+  const grants = grantsByAgent(loaded);
   const { DRIVE_FILE_READ, agentOperationsRunAhead } = await import('../iam/agent-rules-ahead');
   // One read of the rules for every agent, never three statements per agent.
   const granted = names.flatMap((name) => {

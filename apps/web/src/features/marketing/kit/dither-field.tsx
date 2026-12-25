@@ -2,6 +2,7 @@
 
 import { cn } from '@kortix/ui';
 import { useEffect, useRef } from 'react';
+import { getUsableWebgl } from './webgl';
 
 const VERTEX = `
   attribute vec2 position;
@@ -143,11 +144,8 @@ export function DitherField({
 
   useEffect(() => {
     const canvas = ref.current;
-    const gl = canvas?.getContext('webgl', { premultipliedAlpha: true, antialias: false });
-    // Anti-fingerprinting extensions and automation browsers can return a
-    // truthy context stub without WebGL methods; require the API before use
-    // (KRTX-4536) so the canvas degrades to empty instead of throwing.
-    if (!canvas || !gl || typeof gl.createProgram !== 'function') return;
+    const gl = canvas && getUsableWebgl(canvas, { premultipliedAlpha: true, antialias: false });
+    if (!gl) return;
 
     const compile = (type: number, source: string) => {
       const shader = gl.createShader(type)!;

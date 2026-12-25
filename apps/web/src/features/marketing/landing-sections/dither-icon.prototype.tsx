@@ -10,6 +10,7 @@
 
 import type { Icon as PhosphorIcon, IconWeight } from '@phosphor-icons/react';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { getUsableWebgl } from '@/features/marketing/kit/webgl';
 
 export type DitherMode = 'users' | 'code' | 'shield' | 'check';
 export type DitherSurface = 'glyph' | 'tile';
@@ -185,10 +186,8 @@ export function DitherIcon({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('webgl', { antialias: false });
-    // Same stub-context guard as DitherField (KRTX-4536): a truthy non-WebGL
-    // context must degrade to an empty canvas, not throw in the effect.
-    if (!canvas || !ctx || typeof ctx.createProgram !== 'function') return;
+    const ctx = canvas && getUsableWebgl(canvas, { antialias: false });
+    if (!ctx) return;
     const compile = (type: number, source: string) => {
       const shader = ctx.createShader(type)!;
       ctx.shaderSource(shader, source);

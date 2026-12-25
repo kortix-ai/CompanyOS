@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { getUsableWebgl } from '@/features/marketing/kit/webgl';
 import { HOOP_PALETTE } from './hoop-palette';
 import { CopyButton } from './parts';
 
@@ -118,9 +119,8 @@ export function StretchFooter({ prompt }: { prompt: string }) {
   useEffect(() => {
     const zone = zoneRef.current;
     const canvas = canvasRef.current;
-    const gl = canvas?.getContext('webgl', { premultipliedAlpha: true, antialias: false });
-    // Automation browsers can hand back a stub without WebGL methods (KRTX-4536).
-    if (!zone || !canvas || !gl || typeof gl.createProgram !== 'function') return;
+    const gl = canvas && getUsableWebgl(canvas, { premultipliedAlpha: true, antialias: false });
+    if (!zone || !gl) return;
 
     const compile = (type: number, source: string) => {
       const shader = gl.createShader(type)!;

@@ -1541,6 +1541,32 @@ test('a running-session reply shown in full before the prompt ACK is reported on
   }
 });
 
+// Idle, the chat still renders: the scroll button flips, a query answers. Each render used to
+// hand the settled list a new empty set of stopped prompts, so every row rendered (KRTX-6049).
+test('an idle chat that renders again renders no settled row again', async () => {
+  const { act, create } = await import('react-test-renderer');
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const turns = Array.from({ length: 4 }, (_, t) => exchange(`user-${t}`, t * 10 + 1, `synthetic question ${t}`, `synthetic answer ${t}`)).flat();
+  fixtureMessages = turns;
+  const client = new QueryClient();
+  const tree = () => <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><SidebarProvider><SessionChat sessionId="session-fixture" projectId="project-fixture" projectSessionId="project-session-fixture" /></SidebarProvider></TestUiHost></IntlTestProvider></QueryClientProvider>;
+  let mounted: ReturnType<typeof create> | undefined;
+  try {
+    await act(async () => { mounted = create(tree()); });
+    rowRenders.clear();
+    // The same rows in a new list, as a store read hands them over.
+    fixtureMessages = [...turns];
+    await act(async () => mounted?.update(tree()));
+    expect(rowRenders.get('user-3')).toBeGreaterThanOrEqual(1);
+    expect([0, 1, 2].map((t) => rowRenders.get(`user-${t}`) ?? 0)).toEqual([0, 0, 0]);
+  } finally {
+    await act(async () => mounted?.unmount());
+    fixtureMessages = baseFixtureMessages;
+    rowRenders.clear();
+    client.clear();
+  }
+});
+
 // While the trailing answer streams, the settled turns above it must not
 // render again: each frame used to hand `SettledTurnsList` a new empty prompt
 // lookup and a new retry sender, so every historical row reconciled per frame.

@@ -1,8 +1,8 @@
 'use client';
 
 import { ApiError, parseArtifactUrl, type Bot, type BotChat as BotChatState } from '@kortix/sdk';
-import { qk, useBot, useBotChat, useFeatureFlag, useSession } from '@kortix/sdk/react';
-import { CaretLeftIcon, CaretRightIcon, GearSixIcon, InfoIcon, ListChecksIcon } from '@phosphor-icons/react';
+import { qk, useBot, useBotChat, useFeatureFlag, useNeedsYou, useSession } from '@kortix/sdk/react';
+import { CaretLeftIcon, CaretRightIcon, GearSixIcon, GitPullRequestIcon, InfoIcon, ListChecksIcon } from '@phosphor-icons/react';
 import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
@@ -24,6 +24,7 @@ import Hint from '../../primitives/hint';
 import { Kbd, KbdGroup } from '../../primitives/kbd';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar';
+import { StatusDot } from '../../primitives/status';
 import { UiLink as Link, useUiPathname, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
 import { SessionPanelProvider, useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { useSessionPanelSessionSync } from '../../session/panel/use-session-panel-state';
@@ -657,9 +658,9 @@ function BotLayout({
  * The Bot's mark and name at the leading edge, and what the Bot does now (only while it works).
  * A DM is one person and the Bot, so there are no faces, no lock and no
  * Share. At the right, in this order: the
- * tasks (flag `kortix_v2_ux`), the gear and the details panel button
- * (⌘I, only when the Bot has a details panel). What waits on the viewer is in
- * the Agents panel's Needs you list, not here.
+ * tasks and Review (flag `kortix_v2_ux`), the gear and the details panel button
+ * (⌘I, only when the Bot has a details panel). Review shows a dot while
+ * something from this Bot waits on the viewer; its tooltip says how much.
  */
 function BotHeader({
   projectId,
@@ -786,6 +787,7 @@ function BotHeader({
             </Button>
           </Hint>
         ) : null}
+        {v2 ? <ReviewButton projectId={projectId} botId={bot.bot_id} on={panelTab === 'review'} onClick={() => onTogglePanelTab({ key: 'review' })} /> : null}
         {onOpenSettings ? (
           <Hint side="bottom" label={t('header.settings')}>
             <Button variant="ghost" size="icon" aria-label={t('header.settings')} aria-haspopup="dialog" onClick={onOpenSettings}>
@@ -820,5 +822,23 @@ function BotHeader({
         )}
       </div>
     </div>
+  );
+}
+
+/** The header's way to what this Agent made and asks: a dot on the glyph while something waits on the viewer, the number in the tooltip. */
+function ReviewButton({ projectId, botId, on, onClick }: { projectId: string; botId: string; on: boolean; onClick: () => void }) {
+  const t = useTranslations('botPage.panel');
+  const tNeeds = useTranslations('artifacts');
+  const feed = useNeedsYou(projectId, { bot: botId }).data;
+  const waiting = feed?.total ?? feed?.items.length ?? 0;
+  const name = t('tab.review');
+  const needs = waiting > 0 ? tNeeds('reviewNeedYou', { count: waiting }) : null;
+  return (
+    <Hint side="bottom" label={needs ? `${name} • ${needs}` : name}>
+      <Button variant="ghost" size="icon" aria-label={needs ? `${name}, ${needs}` : name} aria-pressed={on} className={cn('relative', on && 'bg-active')} onClick={onClick}>
+        <GitPullRequestIcon />
+        {needs ? <StatusDot tone="warning" className="ring-background absolute end-1 top-1 size-2 ring-2" /> : null}
+      </Button>
+    </Hint>
   );
 }

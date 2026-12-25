@@ -1,8 +1,8 @@
 import { cn } from '../../lib/utils';
 
-/** The Review page's top bar: where you are on the left, the item's controls on the right. */
+/** The Review page's top bar: where you are on the left, the item's controls on the right. The sidebar header's height, so their rules are one line. */
 export const REVIEW_BAR =
-  'border-border bg-background sticky top-0 z-10 flex h-12 shrink-0 items-center gap-1 border-b px-3 sm:px-5';
+  'border-border bg-background sticky top-0 z-10 flex h-11 shrink-0 items-center gap-1 border-b px-3 sm:px-5';
 
 /**
  * Review's loading placeholders. Each is drawn in the shape of what replaces

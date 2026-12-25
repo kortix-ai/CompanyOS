@@ -108,6 +108,9 @@ export const AGENT_SPLIT_MESSAGE = 'Move each agent into its own file';
 /** The message of the version the split saves when it moves any other resource (AD91). */
 export const RESOURCE_SPLIT_MESSAGE = 'Move each agent, connector, trigger and other resource into its own file';
 
+/** The message of the version the switch converts an old manifest format in, before the split (config-switch/convert.ts). */
+export const CONFIG_CONVERSION_MESSAGE = 'Convert the config to the current format';
+
 /** One entry the split moves out of the file that declared it (AD91): the switch copies that file's config grants to its new file. */
 export interface ResourceMove {
   key: ResourceCollection;
@@ -210,7 +213,7 @@ function resolveTree(rootPath: string, rootText: string, files: ReadonlyMap<stri
 function readBefore(input: AgentSplitInput): { resolved: ResolvedManifest; names: string[] } | AgentSplitRefusal {
   const text = input.files.get(input.rootPath);
   if (text === undefined) return refused(409, 'agent_split_no_manifest', `The config has no ${input.rootPath}: there is no agent to move.`);
-  const legacy = `${input.rootPath} is in a legacy format. Save any change to the config first: Kortix then writes the current format. Then turn path_access on again.`;
+  const legacy = `${input.rootPath} is in a legacy format. Turn config_volume on again (or run the script with --switch): it converts the config first.`;
   if (/\.toml$/i.test(input.rootPath)) return refused(409, 'agent_split_legacy_manifest', legacy);
   let resolved: ResolvedManifest;
   try {
@@ -509,7 +512,7 @@ function importedChars(rootPath: string, before: ResolvedManifest, after: Readon
 }
 
 /** The compiled agent set of a manifest (its text, or a merged document), as the release compile builds it (`applyManifest`, compile-agent-config.ts). */
-function compiledAgentSet(source: string | Record<string, unknown>, prompts: ReadonlyMap<string, string>): string {
+export function compiledAgentSet(source: string | Record<string, unknown>, prompts: ReadonlyMap<string, string>): string {
   const { parsed, issues } = validateManifest(source);
   return JSON.stringify(compileAgentConfig(usableManifest(parsed, issues), Object.fromEntries(prompts), [...issues]));
 }
@@ -519,7 +522,7 @@ function compiledAgentSet(source: string | Record<string, unknown>, prompts: Rea
  * differences a split may make: the order of agents (and so of each
  * command's runner list) and the `line`/`column` of manifest issues.
  */
-function changedParts(beforeSet: string, afterSet: string): { agents: string[]; keys: string[] } {
+export function changedParts(beforeSet: string, afterSet: string): { agents: string[]; keys: string[] } {
   if (beforeSet === afterSet) return { agents: [], keys: [] };
   const canonical = (json: string) => {
     const set = JSON.parse(json) as Record<string, unknown>;

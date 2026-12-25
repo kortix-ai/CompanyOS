@@ -92,7 +92,7 @@ import {
   whileIndexPending,
   type ConfigVolume,
 } from './index';
-import { AGENT_SPLIT_MESSAGE, RESOURCE_SPLIT_MESSAGE } from '../agent-split-plan';
+import { AGENT_SPLIT_MESSAGE, CONFIG_CONVERSION_MESSAGE, RESOURCE_SPLIT_MESSAGE } from '../agent-split-plan';
 import { recordVersionPaths, versionRecords } from './paths';
 
 export { CONFIG_SAVE_MAY_HAVE_LANDED, ConfigBaseUnsupportedError, ConfigFileTooLargeError, ConfigRemovesUnsupportedError } from './index';
@@ -546,7 +546,7 @@ const KEPT_LOOKBACK = 50;
  * Null: git holds everything, so the switch makes the volume git's tree. Read
  * from storage, since a switch that stopped half way can have left versions
  * the Postgres head and the path index miss. Those hold nothing of anyone's:
- * the import, Kortix's own split and, while `unfinished` (a switch started
+ * the import, Kortix's own conversion and split and, while `unfinished` (a switch started
  * and wrote no flag), a version nobody is named for.
  */
 export async function keptVolumeHead(projectId: string, unfinished: boolean): Promise<string | null> {
@@ -564,8 +564,8 @@ export async function keptVolumeHead(projectId: string, unfinished: boolean): Pr
     const author = record?.author ?? commit.on_behalf_of ?? null;
     if (author?.kind === CONFIG_IMPORT_AUTHOR.kind && author.id === CONFIG_IMPORT_AUTHOR.id) return null;
     const message = record?.message ?? commit.message ?? '';
-    // What Kortix saves its split of a tree as (projects/agent-split.ts); no person writes as `system`.
-    if (author?.kind === 'system' && [AGENT_SPLIT_MESSAGE, RESOURCE_SPLIT_MESSAGE].includes(message)) continue;
+    // What Kortix saves its conversion and its split of a tree as (config-switch/convert.ts, agent-split.ts); no person writes as `system`.
+    if (author?.kind === 'system' && [CONFIG_CONVERSION_MESSAGE, AGENT_SPLIT_MESSAGE, RESOURCE_SPLIT_MESSAGE].includes(message)) continue;
     if (unfinished && (!author || (author.kind === 'system' && author.id === null && message === ''))) continue;
     return head;
   }

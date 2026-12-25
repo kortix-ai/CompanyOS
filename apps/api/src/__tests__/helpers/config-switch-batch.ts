@@ -58,6 +58,8 @@ const same = (record: Record_) => ({
   project_folder: record.project_folder,
   left_out: record.left_out,
   agents: record.agents,
+  converted_from: record.converted_from,
+  converted: record.converted,
   one_tree: record.one_tree,
 });
 

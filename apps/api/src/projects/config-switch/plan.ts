@@ -5,13 +5,14 @@
  * same plan and stops at its first refusal, so what a dry run says is what
  * the switch does.
  */
+import { ManifestImportError, ManifestSyntaxError } from '@kortix/manifest-schema';
 import { refuseReservedDriveNames } from '../../drives/reserved-names';
 import { projectFolderCopyOf } from '../../drives/project-folder';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { templateDockerfilePaths } from '../../snapshots/templates';
 import { type AgentSplitCheck, checkAgentSplit, noVolumeHead } from '../agent-split';
-import { gitConfigImportReader, type GitConfigImportReader, type GitConfigTip } from '../config-source';
+import { configReaderAt, gitConfigImportReader, type GitConfigImportReader, type GitConfigTip } from '../config-source';
 import { lazyGitProject } from '../config-source/git';
 import { memoryVersion, type MemoryFile, type MemoryVersion } from '../config-source/memory';
 import { servableVolumeHead } from '../config-source/types';
@@ -23,6 +24,7 @@ import { withProjectGitAuth } from '../lib/git';
 import { extractConnectors } from '../connectors';
 import type { ProjectRow } from '../lib/serializers';
 import { extractTriggers } from '../trigger-entry';
+import { type ConfigConversion, planConversion, withWrites } from './convert';
 import { type FolderCopyPlan, planFolderCopy } from './folder';
 import { CONFIG_SWITCH_SCRIPT, ConfigSwitchRefusedError, switchRefusalOf } from './errors';
 import { type OneTreeAhead, oneTreeAhead } from './one-tree-ahead';
@@ -51,9 +53,13 @@ export interface ConfigSwitchPlan {
   adopts: boolean;
   /** Null: the folder is complete already. */
   folder: FolderCopyPlan | null;
+  /** Null: the manifest is in the current format, or a refusal above leaves nothing to look at. */
+  conversion: ConfigConversion | null;
+  /** The volume version `configFiles` come from; null for git's tree. */
+  version: string | null;
   /** Null: `path_access` does not turn on with the write. */
   split: AgentSplitCheck | null;
-  /** The config files the workspace has before the split: path and size. */
+  /** The config files the workspace has before the conversion and the split. */
   configFiles: MemoryFile[];
   /** Null: not asked for, or a refusal above leaves nothing to look at. */
   oneTree: OneTreeAhead | null;
@@ -76,8 +82,10 @@ export async function planConfigSwitch(project: ProjectRow, after: Record<string
   const splits = !resolveFeatureFlag(project.metadata, 'path_access') && resolveFeatureFlag(after, 'path_access');
   const folderDone = !repository || (heal && copyIsWhole(project.metadata));
   const reader = gitConfigImportReader(project, { templateDockerfiles: await templateDockerfilePaths(project.projectId) });
-  const plan: ConfigSwitchPlan = { project, after, tip: null, reader, heal, config, adopts: heal && copy === null, folder: null, split: null, configFiles: [], oneTree: null, refusals: [] };
-  if (folderDone && !splits && !opts.oneTree) return plan;
+  const plan: ConfigSwitchPlan = { project, after, tip: null, reader, heal, config, adopts: heal && copy === null, folder: null, conversion: null, version: kept ?? (config === 'import' ? null : (cv?.head ?? null)), split: null, configFiles: [], oneTree: null, refusals: [] };
+  // On already with a manifest nobody converted: one more read, of the served version.
+  const old = heal && Boolean((await (await configReaderAt(project, cv!.head!)).readManifestFile().catch(ignoreUnreadable))?.legacy);
+  if (folderDone && !splits && !old && !opts.oneTree) return plan;
   /** Runs a step; its refusal goes on the list and the plan goes on. A failure that is no refusal throws. */
   const step = async (run: () => Promise<void>): Promise<void> => {
     try {
@@ -88,21 +96,23 @@ export async function planConfigSwitch(project: ProjectRow, after: Record<string
     }
   };
 
-  const versionId = () => plan.tip?.sha ?? kept ?? cv?.head ?? '';
+  const versionId = () => plan.version ?? plan.tip?.sha ?? '';
   const planSplit = async (bounded: boolean): Promise<void> => {
     if (splits) await step(() => refuseReservedDriveNames(project.projectId));
     // Past the request's bound the files are not read here either: the script answers the rest.
     if (!bounded) {
       await step(async () => {
         const { tip } = plan;
-        const head = kept ?? cv?.head ?? null;
-        if (config === 'no_repository' && !head && splits) throw noVolumeHead();
-        const files = config === 'import' ? (tip?.manifestPath ? await reader.read(tip) : null) : head ? await volumeFiles(cv!, head) : null;
+        if (config === 'no_repository' && !plan.version && splits) throw noVolumeHead();
+        const files = config === 'import' ? (tip?.manifestPath ? await reader.read(tip) : null) : plan.version ? await volumeFiles(cv!, plan.version) : null;
         if (!files) return;
         plan.configFiles = files;
+        const row = { ...project, metadata: after } as ProjectRow;
+        // A conversion that refuses ends this step: every check after it is of the converted config.
+        plan.conversion = await planConversion({ project: row, files, version: versionId(), ...(config === 'import' ? { served: await configReaderAt(project, tip!.sha) } : {}) });
         if (!splits) return;
         const version = memoryVersion(versionId(), files, project.manifestPath ?? null);
-        plan.split = await checkAgentSplit({ ...project, metadata: after } as ProjectRow, version);
+        plan.split = await checkAgentSplit(row, memoryVersion(versionId(), convertedFiles(plan), project.manifestPath ?? null));
         plan.refusals.push(...plan.split.refusals);
         if (!plan.split.refusals.length) await refuseStoppedSyncing(version, memoryVersion(versionId(), splitFiles(plan), project.manifestPath ?? null));
       });
@@ -144,7 +154,7 @@ export async function planConfigSwitch(project: ProjectRow, after: Record<string
       plan.refusals.push(...refusals);
     });
   }
-  if (splits || opts.oneTree) await planSplit(bounded);
+  if (splits || old || config === 'import' || config === 'keep' || opts.oneTree) await planSplit(bounded);
   // The files of both stores after the switch: known once git answered for each.
   if (opts.oneTree && plan.configFiles.length && (folderDone || plan.folder)) {
     plan.oneTree = await oneTreeAhead({ project, after, version: versionId(), config: splitFiles(plan), folder: plan.folder, acceptLeftOut: opts.acceptLeftOut });
@@ -152,14 +162,17 @@ export async function planConfigSwitch(project: ProjectRow, after: Record<string
   return plan;
 }
 
-/** The config files once the agents are in their own files. */
-function splitFiles({ configFiles, split }: ConfigSwitchPlan): MemoryFile[] {
-  if (!split) return configFiles;
-  const files = new Map(configFiles.map((file) => [file.path, file]));
-  for (const path of split.removes) files.delete(path);
-  for (const { path, content } of split.files) files.set(path, { path, bytes: new Uint8Array(Buffer.from(content)), mode: files.get(path)?.mode ?? 0o644 });
-  return [...files.values()];
-}
+/** The config files in the current format. */
+const convertedFiles = ({ configFiles, conversion }: ConfigSwitchPlan): MemoryFile[] => (conversion ? withWrites(configFiles, conversion) : configFiles);
+
+/** {@link convertedFiles} once the agents are in their own files. */
+const splitFiles = (plan: ConfigSwitchPlan): MemoryFile[] => (plan.split ? withWrites(convertedFiles(plan), plan.split) : convertedFiles(plan));
+
+/** A manifest that does not read is no old format: what reads it next says so. */
+const ignoreUnreadable = (err: unknown): null => {
+  if (err instanceof ManifestSyntaxError || err instanceof ManifestImportError) return null;
+  throw err;
+};
 
 /** Throws when a connector or a trigger that git's config defines would not be read from the split one: it would stop syncing. */
 async function refuseStoppedSyncing(before: MemoryVersion, after: MemoryVersion): Promise<void> {

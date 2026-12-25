@@ -256,7 +256,9 @@ runs and new workspaces stay on Free.
   with `onboardingCheckout`: every step can be skipped, no step asks for a
   model (the trial's credits run Kortix models, and the first chat offers the
   ChatGPT and Claude plans), and the last button is "Start free trial", which
-  opens this Checkout instead of stamping the workspace onboarded.
+  opens this Checkout instead of stamping the workspace onboarded. "Skip for
+  now" under it stamps the workspace and opens it without the trial: it stays
+  on Free with 0 credits, and the billing modal keeps offering the trial.
 - Before the card nothing costs money or leaves the workspace: an unpaid
   workspace has 0 credits, so no session starts, and teammates named on the
   invite step wait in the browser (`onboarding-draft.ts`) until the trial

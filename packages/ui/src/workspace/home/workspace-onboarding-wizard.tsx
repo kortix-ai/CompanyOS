@@ -96,12 +96,13 @@ import {
  * `onFinished(started, skipped)`: `started` is false when another tab or
  * member finished first, and the onboarding chat started there (KRTX-5732).
  * `skipped`: the person left through "Skip setup" before the last step
- * (KRTX-5545), so the first chat waits for them to send. A setup that ends on
- * a checkout offers no Skip setup: its last step is the trial card.
+ * (KRTX-5545), or past the trial card (KRTX-6078), so the first chat waits for
+ * them to send.
  *
- * With `checkout` the workspace opens only after the host's own checkout (the
- * signup trial): the last action goes there instead of stamping, invites wait
- * for it, and the host stamps the workspace when the person comes back paid.
+ * With `checkout` the last action goes to the host's own checkout (the signup
+ * trial) instead of stamping, invites wait for it, and the host stamps the
+ * workspace when the person comes back paid. "Skip for now" under it opens the
+ * workspace without the trial; the invites keep waiting.
  *
  * Completion is workspace-wide: the stamp ends the wizard for every member.
  * Answers already saved resume the wizard on any device; this browser also
@@ -144,7 +145,6 @@ function WorkspaceOnboardingWizardState({
   const canInvite = invitePermission.allowed === true || invitePermission.isLoading;
 
   const apps = useWorkspaceApps(projectId);
-  const finish = useFinish(projectId, onFinished, checkout);
   // The profile answer being saved. Held here: Skip setup waits for it, or its
   // reply would land after the stamp and put the unstamped row back in the cache.
   const [savingProfile, setSavingProfile] = useState<OnboardingUseCase | null>(null);
@@ -180,6 +180,7 @@ function WorkspaceOnboardingWizardState({
   const asked = checkout ? ASKED_BEFORE : askedHere;
   const position = index + asked + 1;
   const total = steps.length + asked;
+  const finish = useFinish(projectId, onFinished, checkout, { step, position, total });
   useEffect(() => {
     track("onboarding_step_viewed", { step, position, total });
     // `position` and `total` settle as reads land; the step is what was viewed.
@@ -233,7 +234,7 @@ function WorkspaceOnboardingWizardState({
           <SkipButton
             label={t("skipSetup")}
             disabled={finish.busy || connecting !== null || savingProfile !== null}
-            onClick={() => void finish.run({ step, position, total })}
+            onClick={() => void finish.skip()}
           />
         )
       }
@@ -313,10 +314,11 @@ const notSolo = () => false;
 type FinishView = {
   /** What the last action says: open the workspace, or start its trial. */
   label: string;
-  /** What the trial asks for, under that action. */
+  /** What the trial asks for, under that action, above the way past it. */
   note: string | null;
-  /** With the step it was pressed on: "Skip setup", reported once the stamp holds. */
-  run: (skippedFrom?: UiTrackProperties) => Promise<void>;
+  run: () => Promise<void>;
+  /** Opens the workspace without the last action: "Skip setup", or past the trial card. */
+  skip: () => Promise<void>;
   busy: boolean;
   error: string | null;
 };
@@ -324,13 +326,15 @@ type FinishView = {
 /**
  * Stamps the workspace onboarded, then opens it. Waited for: the wizard leaves
  * only once the server holds the stamp, so a refused write keeps the person on
- * the step with the reason. With a checkout, the person goes there first and
- * nothing is stamped here.
+ * the step with the reason. With a checkout, `run` goes there first and
+ * nothing is stamped here; `skip` stamps without it. `at` is the step on
+ * screen, reported with a skip once the stamp holds.
  */
 function useFinish(
   projectId: string,
   onFinished: (started: boolean, skipped: boolean) => void,
   checkout: OnboardingCheckout | undefined,
+  at: UiTrackProperties,
 ): FinishView {
   const t = useTranslations("workspaceOnboarding");
   const queryClient = useQueryClient();
@@ -345,13 +349,14 @@ function useFinish(
     window.addEventListener("pageshow", restored);
     return () => window.removeEventListener("pageshow", restored);
   }, []);
-  const run = async (skippedFrom?: UiTrackProperties) => {
+  const end = async (skipped: boolean) => {
     if (busy) return;
+    const toCheckout = skipped ? undefined : checkout;
     setBusy(true);
     setError(null);
     try {
       // The page is leaving: it stays busy until it is gone.
-      if (checkout && (await checkout.open())) return;
+      if (toCheckout && (await toCheckout.open())) return;
       const { onboarding_completed_now: started, ...updated } =
         await setWorkspaceOnboardingComplete(projectId, true);
       await queryClient.cancelQueries({
@@ -360,15 +365,18 @@ function useFinish(
       // Before the new row closes this screen: `OnboardingCover` stands behind it.
       forgetDraftStep(projectId);
       queryClient.setQueryData(qk.project.summary(projectId), updated);
-      // No checkout after all: the invites that waited for it go out now.
-      await sendHeldInvites(projectId);
       forgetSignupChannel();
-      forgetOnboardingDraft(projectId);
-      if (skippedFrom) track("onboarding_setup_skipped", skippedFrom);
-      onFinished(started === true, skippedFrom !== undefined);
+      // Past the trial card, the held invites still wait for the trial: its
+      // return sends them. With no checkout after all, they go out now.
+      if (!(skipped && checkout)) {
+        await sendHeldInvites(projectId);
+        forgetOnboardingDraft(projectId);
+      }
+      if (skipped) track("onboarding_setup_skipped", at);
+      onFinished(started === true, skipped);
     } catch (cause) {
       setError(
-        checkout ? t("finish.checkoutFailed") : t("finish.failed", { reason: errorText(cause) }),
+        toCheckout ? t("finish.checkoutFailed") : t("finish.failed", { reason: errorText(cause) }),
       );
       setBusy(false);
     }
@@ -376,7 +384,8 @@ function useFinish(
   return {
     label: checkout ? t("finish.startTrial") : t("finish.cta"),
     note: checkout ? t("finish.trialNote") : null,
-    run,
+    run: () => end(false),
+    skip: () => end(true),
     busy,
     error,
   };
@@ -1021,7 +1030,7 @@ function ConnectStep({
   );
 }
 
-/** The last step's one forward action: open the workspace or start its trial. The wizard shows the reason when that fails. */
+/** The last step's one forward action: open the workspace, or start its trial with a way past it. The wizard shows the reason when that fails. */
 function FinishActions({ finish, disabled = false }: { finish: FinishView; disabled?: boolean }) {
   return (
     <StepActions>
@@ -1037,7 +1046,12 @@ function FinishActions({ finish, disabled = false }: { finish: FinishView; disab
         {finish.label}
         {finish.busy ? null : <ArrowRightIcon className="size-4 shrink-0" />}
       </Button>
-      {finish.note ? <p className="text-muted-foreground text-center text-xs">{finish.note}</p> : null}
+      {finish.note ? (
+        <>
+          <p className="text-muted-foreground text-center text-xs">{finish.note}</p>
+          <SkipButton disabled={finish.busy || disabled} onClick={() => void finish.skip()} />
+        </>
+      ) : null}
     </StepActions>
   );
 }

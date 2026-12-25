@@ -2097,12 +2097,12 @@ flow(
         const own = await ctx.client.as(asker).get('/v1/workspaces/:projectId/grant-requests', { params });
         if (!own.text().includes(requestId)) throw new Error(`the asker does not see their own request: ${own.text()}`);
       });
-      await ctx.step("with Needs you on (kortix_v2_ux), the owner's list holds the request no session carries, linked to Settings › Access", async () => {
+      await ctx.step("with Needs you on (kortix_v2_ux), the owner's list holds the request no session carries, linked to Review", async () => {
         await world.setFeature('kortix_v2_ux', true);
         const needs = await world.owner.get('/v1/workspaces/:projectId/needs-you', { params });
         needs.status(200);
         const item = needs.json<{ items: Array<{ id: string; kind: string; href: string; session_id: string | null }> }>().items.find((i) => i.id === `ask:grant:${requestId}`);
-        if (!item || item.kind !== 'grant' || item.session_id !== null || !item.href.includes(`request=${requestId}`)) throw new Error(`needs-you ${needs.text().slice(0, 800)}`);
+        if (!item || item.kind !== 'grant' || item.session_id !== null || !item.href.includes(`/review?id=${encodeURIComponent(`request:${requestId}`)}`)) throw new Error(`needs-you ${needs.text().slice(0, 800)}`);
         const bystanderNeeds = await ctx.client.as(bystander).get('/v1/workspaces/:projectId/needs-you', { params });
         if (bystanderNeeds.text().includes(requestId)) throw new Error("a member who may not decide sees it in Needs you");
       });

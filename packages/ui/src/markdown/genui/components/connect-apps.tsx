@@ -20,7 +20,6 @@ import {
   type AdminConnector,
 } from '@kortix/sdk';
 import { contract, FRESHNESS, qk, useWorkspaceModels } from '@kortix/sdk/react';
-import type { GenuiNode } from '@kortix/sdk/genui';
 import { CheckIcon } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useContext, useState, type ReactNode } from 'react';
@@ -45,7 +44,7 @@ import { useSessionIds } from '../../../providers/session-ids';
 import { UiLink as Link, useUiRouter } from '../../../providers/ui-provider';
 import { isRunnableModel } from '../../../session/models/model-availability';
 import { useModelConnectionGate } from '../../../session/models/use-model-connection-gate';
-import type { GenuiComponentProps } from '../sdk';
+import type { GenuiComponentProps, GenuiNode } from '../sdk';
 
 interface App {
   app: string;

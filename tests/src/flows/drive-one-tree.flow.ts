@@ -187,19 +187,21 @@ flow(
     const id = { params: { id: project.id } };
     try {
       let driveId = '';
-      await ctx.step('a workspace on its config volume whose other files were never copied to Files', async () => {
+      await ctx.step('a workspace whose config is imported and whose other files were never copied by hand; config_volume on → 200, and /Project holds them', async () => {
         await world.commitToMain(REPO, 'ke2e: a repository for one tree');
         (await operator.post(IMPORT, undefined, id)).status(200);
         await setFeatureAsOperator(ctx, project.id, 'config_volume', true);
         await setFeatureAsOperator(ctx, project.id, 'path_access', true);
         driveId = (await owner.get(DRIVES, { query: { projectId: project.id } })).status(200).json<{ drives: Array<{ driveId: string }> }>().drives[0]!.driveId;
+        const copied = await owner.get(FILE, { params: { driveId }, query: { path: '/Project/docs/plan.md' } });
+        if (copied.status(200).text() !== REPO['docs/plan.md']) fail('/Project holds the file of git', copied.text());
         await makeFilesFolder(owner, driveId, '/Sales');
       });
 
-      await ctx.step('config_one_tree on → 409 one_tree_project_folder_missing; the flag stays off: /Config lists no docs, /Sales still opens', async () => {
-        (await operator.put(FEATURES, { feature: 'config_one_tree', enabled: true }, id)).status(409).body().has('$.code', 'one_tree_project_folder_missing');
+      await ctx.step('config_one_tree on → 200: /Config lists docs, /Sales still opens', async () => {
+        (await operator.put(FEATURES, { feature: 'config_one_tree', enabled: true }, id)).status(200).body().has('$.enabled', true);
         const listed = (await owner.get(FILES, { params: { driveId }, query: { path: '/Config' } })).status(200).json<{ entries: Entry[] }>().entries.map((e) => e.path);
-        if (listed.includes('/Config/docs')) fail('no docs on the volume', listed);
+        if (!listed.includes('/Config/docs')) fail('docs is in /Config', listed);
         (await owner.get(FILE, { params: { driveId }, query: { path: '/Sales/notes.md' } })).status(200);
       });
     } finally {

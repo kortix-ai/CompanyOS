@@ -1,3 +1,5 @@
+import { stripePublishableKey } from '@/lib/env-config';
+
 /**
  * The trial's card form on our own page: Stripe Checkout with our own layout
  * (`ui_mode: custom`). Stripe.js mounts its iframes for the card and the
@@ -49,7 +51,7 @@ export function loadTrialStripe(): Promise<StripeFactory> {
 }
 
 export async function openTrialCheckout(clientSecret: string): Promise<TrialCheckout> {
-  const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+  const key = stripePublishableKey();
   if (!key) throw new Error('No Stripe key');
   const factory = await loadTrialStripe();
   return factory(key).initCheckout({ fetchClientSecret: async () => clientSecret, elementsOptions: { appearance: trialAppearance() } });

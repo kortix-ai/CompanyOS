@@ -46,7 +46,7 @@ import {
 } from '@kortix/ui/session/status/previous-repository-session';
 import {
   pendingSessionPromptForRecovery,
-  provisioningFailurePresentation,
+  startFailurePresentation,
   inboxPromptToRequeue,
   recoveryPromptToSendOnRetry,
 } from '@kortix/ui/session/status/provisioning-failure';
@@ -91,12 +91,14 @@ import {
   isUnmaterializedSessionFailure,
   resolveSessionRouteSurface,
 } from '@kortix/ui/session/status/session-terminal-state';
-import {
-  shouldPaintFatalCard,
-  shouldPaintTerminalCard,
-} from '@kortix/ui/terminal/terminal-card-gate';
+import { shouldPaintFatalCard } from '@kortix/ui/terminal/terminal-card-gate';
 import { useAccountState, useFreeGrantUnspent } from '@kortix/ui/internal/billing/index';
-import { ReconnectGitHubButton, useRepositoryDisconnect } from '@kortix/ui/workspace/repository-disconnected';
+import {
+  gitAccessFailureText,
+  ReconnectGitHubButton,
+  repositoryDisconnectOf,
+  useProjectGitConnection,
+} from '@kortix/ui/workspace/repository-disconnected';
 import { useSandboxConnection } from '@/hooks/platform/use-sandbox-connection';
 import {
   useRecoverLostSession,
@@ -683,7 +685,8 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
   useEffect(() => {
     if (hasTranscript) markScreenReady();
   }, [hasTranscript]);
-  const repositoryDisconnect = useRepositoryDisconnect(projectId);
+  const gitConnection = useProjectGitConnection(projectId);
+  const repositoryDisconnect = repositoryDisconnectOf(gitConnection);
   // A session whose clone predates a repository replacement still has its
   // transcript. Do not replace a readable conversation with a failure card.
   const previousRepositoryHistoryAvailable = hasTranscript && usesPreviousRepository;
@@ -910,52 +913,15 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
     ? `session ${sandbox.sandbox_id.slice(0, 8)}`
     : undefined;
   const sessionMissing = session.startError?.status === 404 && !sandbox;
-  const recoverableFailure = (() => {
-    if (sessionMissing) return null;
-    const metadata = (sandbox?.metadata as Record<string, unknown>) ?? {};
-    // `session.failure` is the ONE branch here the server can answer while
-    // still retrying — e.g. `{stage:'starting', retriable:true,
-    // failure:{...}}` for a wake cooldown. Gate it on `retriable`/
-    // `activelyStarting`; the other branches below (`sandbox.status ===
-    // 'error'`, `unmaterializedFailure`, `session.startError`) are already
-    // hard-terminal signals (`isUnmaterializedSessionFailure` already reads
-    // `retriable` itself) and stay as they are.
-    if (
-      session.failure &&
-      shouldPaintTerminalCard({
-        hasFailure: true,
-        retriable: session.retriable,
-        activelyStarting: session.activelyStarting,
-      })
-    ) {
-      return provisioningFailurePresentation(
-        {
-          ...metadata,
-          failureCategory: session.failure.category,
-          errorMessage: session.failure.message,
-        },
-        sandboxLabel ?? 'session',
-        tI18nComplete,
-      );
-    }
-    if (sandbox?.status === 'error') {
-      return provisioningFailurePresentation(metadata, sandboxLabel ?? 'session', tI18nComplete);
-    }
-    if (unmaterializedFailure) {
-      return provisioningFailurePresentation({}, sandboxLabel ?? 'session', tI18nComplete);
-    }
-    if (session.startError) {
-      return provisioningFailurePresentation(
-        {
-          failureCategory: 'sandbox-provider',
-          errorMessage: session.startError.message,
-        },
-        sandboxLabel ?? 'session',
-        tI18nComplete,
-      );
-    }
-    return null;
-  })();
+  const recoverableFailure = sessionMissing
+    ? null
+    : startFailurePresentation({
+        session,
+        sandbox,
+        unmaterializedFailure,
+        sandboxLabel,
+        t: tI18nComplete,
+      });
   const repositoryDisconnected = !!session.startError && isRepositoryDisconnectedError(session.startError);
   const legacyMigrated = !!currentProjectSession && isLegacyMigratedSession(currentProjectSession);
   // The one decision: which full-screen surface, or which notice in the
@@ -1012,13 +978,15 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
     // before giving up. It rides in the MESSAGE, not in `detail`: that slot is
     // monospace, for provider ids and raw errors, and a sentence in it wraps
     // mid-word.
+    const failureCause =
+      (recoverableFailure?.gitAccess && gitAccessFailureText(gitConnection, tRepository)) ||
+      (recoverableFailure?.message ?? '');
     const failureMessage =
-      recoverableFailure && wake.summary
-        ? `${recoverableFailure.message} ${wake.summary}`
-        : (recoverableFailure?.message ?? '');
+      recoverableFailure && wake.summary ? `${failureCause} ${wake.summary}` : failureCause;
     const failureRecovery = (
       <ProviderFailureRecovery
         pendingPrompt={pendingPrompt}
+        gitSettingsProjectId={recoverableFailure?.gitAccess && !gitConnection?.managed ? projectId : undefined}
         established={hasTranscript || Boolean(session.runtimeSessionId ?? initialRuntimeSessionId)}
         isRetrying={restart.isPending}
         onRetry={handleProvisioningRetry}

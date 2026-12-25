@@ -1231,9 +1231,9 @@ async function createAttemptSandbox(
       return null;
     }
     // S1: Platinum already used this attempt's key for another create body: an
-    // earlier box of this session (a row inserted fresh after a recover or a
-    // restart counts from 1 again). That create is not this one, so the next
-    // attempt gets a fresh key. Bounded: a session has few earlier creates.
+    // earlier box of this session (a row inserted fresh after a recover counts
+    // from 1 again). That create is not this one, so the next attempt gets a
+    // fresh key. Bounded: a session has few earlier creates.
     if (isStaleCreateKey(createErr) && state.staleCreateKeySkips < 5) {
       state.staleCreateKeySkips += 1;
       state.platinumCreateAttempt += 1;

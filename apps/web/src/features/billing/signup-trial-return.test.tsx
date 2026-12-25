@@ -57,6 +57,8 @@ mock.module('next/navigation', () => ({
 mock.module('@/i18n/use-translations', () => ({ useTranslations: (ns: string) => (key: string) => `${ns}.${key}` }));
 let signedOut = 0;
 mock.module('@/features/providers/auth-provider', () => ({ useAuth: () => ({ signOut: async () => void (signedOut += 1) }) }));
+const tracked: Array<[string, unknown]> = [];
+mock.module('@/lib/track', () => ({ track: (event: string, properties: unknown) => void tracked.push([event, properties]) }));
 mock.module('@/lib/confetti', () => ({ fireConfetti: () => void (calls.confetti += 1) }));
 mock.module('@kortix/ui/toast', () => ({ infoToast: toast('info'), errorToast: toast('error'), successToast: toast('success') }));
 mock.module('@kortix/ui/internal/billing/index', () => ({ invalidateAccountState: () => undefined }));
@@ -93,6 +95,8 @@ const realTrial = { ...(await import('./signup-trial')) };
 mock.module('./signup-trial', () => ({
   SIGNUP_TRIAL_PARAM: 'signup_trial',
   SIGNUP_TRIAL_CANCELED_PARAM: 'signup_trial_canceled',
+  SIGNUP_TRIAL_RESUME_PARAM: 'signup_trial_resume',
+  TRIAL_REMINDER_PARAM: 'trial_reminder',
   openSignupTrialCheckout: async (projectId: string, accountId: string) => {
     calls.checkout.push([projectId, accountId]);
     return true;
@@ -162,6 +166,7 @@ beforeEach(() => {
   invited.length = 0;
   stored.clear();
   signedOut = 0;
+  tracked.length = 0;
   useFirstChatStore.setState(useFirstChatStore.getInitialState(), true);
   useComposerPrefillStore.setState({ prefillByProject: {} });
 });
@@ -327,6 +332,30 @@ test('paid: the teammates named in the setup are invited once, and a refused one
   await act(async () => view.unmount());
   await mount();
   expect(invited).toHaveLength(2);
+});
+
+test('a trial link opens the Checkout at once; only a reminder email\'s link counts as its click', async () => {
+  search = new URLSearchParams({ signup_trial_resume: 'acc-1' });
+  expect(screenOf(await mount())).toBe('resuming');
+  expect(calls.checkout).toEqual([['w1', 'acc-1']]);
+  expect(tracked).toEqual([]);
+
+  search = new URLSearchParams({ signup_trial_resume: 'acc-1', trial_reminder: '2' });
+  await mount();
+  expect(calls.checkout).toHaveLength(2);
+  expect(tracked).toEqual([['trial_reminder_clicked', { step: 2, account_id: 'acc-1' }]]);
+});
+
+test('a trial link after a left Checkout opens the Checkout again, with no page load between', async () => {
+  search = new URLSearchParams({ signup_trial_canceled: 'acc-1' });
+  rows = [{ account_id: 'acc-1', project_id: 'w1', state: 'active' }];
+  const view = await mount();
+  expect(calls.checkout).toEqual([]);
+  search = new URLSearchParams();
+  await act(async () => view.update(page()));
+  search = new URLSearchParams({ signup_trial_resume: 'acc-1' });
+  await act(async () => view.update(page()));
+  expect(calls.checkout).toEqual([['w1', 'acc-1']]);
 });
 
 test('no marker: nothing happens, and no onboarding chat starts', async () => {

@@ -12,7 +12,7 @@ import Loading from '../../../primitives/loading';
 
 /** One card of the stack. */
 export interface PromoCard {
-  id: PromoId;
+  id: Exclude<PromoId, 'backup'>;
   title: string;
   description: string;
   cta: string;
@@ -70,10 +70,11 @@ export function PromoStack({ cards, onClose }: { cards: readonly PromoCard[]; on
               <div className="flex flex-1 flex-col p-3.5">
                 <p className="pr-7 text-sm font-medium text-balance">{card.title}</p>
                 <p className="text-muted-foreground mt-1 mb-3 text-sm text-pretty">{card.description}</p>
-                <div className="mt-auto flex">
-                  <Button variant="secondary" disabled={card.pending} aria-busy={card.pending || undefined} onClick={card.onClick}>
+                {/* The arrow stands at the right: a long label stops before it. */}
+                <div className="mt-auto flex pr-8">
+                  <Button variant="secondary" disabled={card.pending} aria-busy={card.pending || undefined} onClick={card.onClick} className="min-w-0">
                     {card.pending ? <Loading /> : null}
-                    {card.cta}
+                    <span className="truncate">{card.cta}</span>
                   </Button>
                 </div>
               </div>

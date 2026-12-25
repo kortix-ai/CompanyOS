@@ -7,10 +7,10 @@ import { useEffect, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { MobileStoreQr } from '../../internal/components/mobile-store-qr';
-import { isChromiumBrowser } from '../../internal/chrome/extension';
 import { useCapabilityAccess } from '../../internal/layout/project-settings-nav';
 import { desktopDownloadUrl, isDesktop, startDownload } from '../../internal/lib/desktop';
-import { PromoScene } from '../../internal/promo/promo-scene';
+import { PromoMark } from '../../internal/promo/promo-scene';
+import { canOfferChrome } from '../../internal/promo/can-offer-chrome';
 import { useOwnsPairedComputer } from '../../internal/tunnel/computer-connect';
 import { tipAllowed, usePromoStore, type PromoId } from '../../internal/promo/promo-store';
 import { quickEntryShortcut } from '../../internal/promo/quick-entry-shortcut';
@@ -83,8 +83,8 @@ function useNowAfter(at: number | null): number {
  * while a long turn runs, the backup model after one answered, the desktop app
  * after a screenshot was attached. Any other finished turn offers the next
  * thing the person has not set up: the Chrome extension (in a browser that can
- * run it), the phone app, Claude and ChatGPT, this computer. Each shows once
- * per browser, one a day at most, and never beside something the session waits on (the caller unmounts it).
+ * run it, and in the desktop app), the phone app, Claude and ChatGPT, this
+ * computer. Each shows once per browser, one a day at most, and never beside something the session waits on (the caller unmounts it).
  */
 export function SessionTip({
   projectId,
@@ -132,7 +132,7 @@ function NextTip({ projectId, sessionId }: { projectId: string; sessionId: strin
     (id) =>
       tipAllowed({ tips, lastTip }, id, sessionId, Date.now()) &&
       (id === 'phone' || canSetUp) &&
-      (id !== 'chrome' || (chromeFlag && isChromiumBrowser(navigator.userAgent))),
+      (id !== 'chrome' || (chromeFlag && canOfferChrome())),
   );
   return candidates.length > 0 ? (
     <FirstNotSetUp candidates={candidates} projectId={projectId} sessionId={sessionId} />
@@ -195,7 +195,7 @@ function TipRow({ id, projectId, sessionId }: { id: PromoId; projectId: string; 
           <MobileStoreQr />
         ) : (
           <div className="hidden @lg:block">
-            <PromoScene id={id} thumbnail />
+            <PromoMark id={id} />
           </div>
         )}
         <div className="min-w-0 flex-1">

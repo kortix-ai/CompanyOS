@@ -311,7 +311,7 @@ test('left Checkout during the setup: the setup shows again, unstamped, and noth
   rows = [{ account_id: 'acc-1', project_id: 'w1', metadata: {} }];
   stored.set(DRAFT, JSON.stringify({ step: 'invite', invites: ['ada@example.test'] }));
   const view = await mount();
-  // The card is required: no stamp, so the wizard is still in front of the workspace.
+  // Leaving is not a skip: no stamp, so the wizard is still in front of the workspace.
   expect(calls.onboarded).toEqual([]);
   expect(calls.stripped).toEqual(['signup_trial_canceled']);
   expect(firstChats()).toEqual([]);

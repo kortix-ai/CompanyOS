@@ -300,8 +300,30 @@ b = RankedItem("Option B", "Quietest")`);
     expect(opened).toEqual(['https://example.com/a']);
   });
 
-  test('a ranked list shows each rank as a mono number in a fixed right-aligned lane; #1 leads with the larger title and ink', () => {
+  test('long lists and tables fold, and one press shows the rest', () => {
     const ids = Array.from({ length: 10 }, (_, i) => `r${i + 1}`);
+    const root = render([`root = RankedList([${ids.join(', ')}])`, ...ids.map((id, i) => `${id} = RankedItem("Option ${i + 1}", "Reason")`)].join('\n'));
+    expect(texts(root)).toContain('Option 5');
+    expect(texts(root)).not.toContain('Option 6');
+    const more = root.findAll((n) => typeof n.type === 'string' && typeof n.props.onPress === 'function' && texts(n).join('') === 'Show all 10')[0]!;
+    act(() => more.props.onPress());
+    expect(texts(root)).toContain('Option 10');
+    expect(texts(root)).toContain('Show less');
+  });
+
+  test('a Stat color says good or bad and its arrow says up or down', () => {
+    const root = render('root = Stat("Open bugs", "12", "-9", "down", null, "good")');
+    const delta = all(root, 'text').find((n) => texts(n).join('') === '-9')!;
+    expect(className(delta)).toContain('text-kortix-green');
+  });
+
+  test('a table cell that is only an address reads as the site name', () => {
+    const root = render('root = Table(["Page"], [["https://www.example.com/a/long/path"]])');
+    expect(texts(root)).toContain('example.com');
+  });
+
+  test('a ranked list shows each rank as a mono number in a fixed right-aligned lane; #1 leads with the larger title and ink', () => {
+    const ids = Array.from({ length: 7 }, (_, i) => `r${i + 1}`);
     const root = render(
       [`root = Stack([list])`, `list = RankedList([${ids.join(', ')}])`, ...ids.map((id, i) => `${id} = RankedItem("Option ${i + 1}", "Reason")`)].join('\n'),
     );
@@ -312,12 +334,12 @@ b = RankedItem("Option B", "Quietest")`);
     expect(className(ranks[0]!)).toContain('text-foreground font-medium leading-6');
     expect(className(ranks[1]!)).toContain('text-muted-foreground leading-5');
     const titles = all(root, 'text').filter((n) => texts(n).join('').startsWith('Option '));
-    expect(titles).toHaveLength(10);
+    expect(titles).toHaveLength(7);
     expect(className(titles[0]!)).toContain('text-lg');
     expect(className(titles[1]!)).not.toContain('text-lg');
     // Each rank is its own card, with a gap between: no hairlines.
     expect(all(root, 'separator')).toHaveLength(0);
-    expect(all(root, 'view').filter((n) => className(n).includes('rounded-2xl bg-card'))).toHaveLength(10);
+    expect(all(root, 'view').filter((n) => className(n).includes('rounded-2xl bg-card'))).toHaveLength(7);
   });
 
   test('a ranked item photo fills its 40pt box, with no outline, in compact mode', () => {
@@ -610,11 +632,10 @@ b = Card("Go", null, null, "https://example.com/go.png")`);
       [96, true],
       [96, true],
     ]);
-    // No onError: MarkdownImage draws its compact placeholder inside the same box instead of dropping it.
-    expect(all(root, 'markdown-image').map((n) => [n.props.look.onError, n.props.look.compact])).toEqual([
-      [undefined, true],
-      [undefined, true],
-    ]);
+    // While it loads the well holds its size; once it fails the photo leaves the card, so no empty box stays.
+    expect(all(root, 'markdown-image').map((n) => n.props.look.compact)).toEqual([true, true]);
+    act(() => all(root, 'markdown-image')[0]!.props.look.onError());
+    expect(all(root, 'markdown-image')).toHaveLength(1);
   });
 
   test('a badge goes beside the title only when it fits; a long one takes its own line; large text moves it too', () => {

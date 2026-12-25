@@ -9241,6 +9241,8 @@ const catalog = {
   },
   "genui": {
     "showData": "Show data",
+    "showAll": "Show all {count}",
+    "showLess": "Show less",
     "openImage": "Open image",
     "viewAllImages": "View all {count}",
     "pieFocus": "{label} is {percent}% of the total",

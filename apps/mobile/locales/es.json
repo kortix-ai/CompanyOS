@@ -1244,6 +1244,8 @@
     "pieOfTotal": "{{value}} de {{total}}",
     "showAllPlaces": "Mostrar todos los lugares",
     "showData": "Mostrar datos",
+    "showAll": "Mostrar los {{count}}",
+    "showLess": "Mostrar menos",
     "showOnMap": "Mostrar en el mapa",
     "unavailable": "No se pudo mostrar este contenido.",
     "website": "Sitio web"

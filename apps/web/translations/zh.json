@@ -24666,6 +24666,8 @@
   },
   "genui": {
     "showData": "显示数据",
+    "showAll": "显示全部 {count} 项",
+    "showLess": "收起",
     "openImage": "打开图片",
     "viewAllImages": "查看全部 {count} 张",
     "pieFocus": "{label} 占总数的 {percent}%",

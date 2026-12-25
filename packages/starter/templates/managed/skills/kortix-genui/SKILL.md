@@ -82,7 +82,7 @@ Badge(label: string, tone?: "neutral" | "good" | "warn" | "bad") — Short statu
 Link(label: string, href: string) — A link to a source, booking page, or document
 Image(src: string, alt: string, caption?: string, text?: string) — A picture. Use only URLs from tool results or files. With text, the picture sits beside 1 to 3 sentences
 Callout(tone: "info" | "warn" | "success", body: string, title?: string) — A key takeaway or warning. tone: info, warn, success
-Stat(label: string, value: string, delta?: string, trend?: "up" | "down" | "flat", unit?: string) — One key number. trend: up, down, flat
+Stat(label: string, value: string, delta?: string, trend?: "up" | "down" | "flat", unit?: string, tone?: "good" | "bad" | "neutral") — One key number. trend is the direction: up, down, flat. tone is what the change means: good, bad, neutral
 StatRow(stats: Stat[]) — 2 to 4 Stats in a row, for the key numbers of an answer
 Table(columns: string[], rows: (string | number)[][], caption?: string) — Rows a user scans or sorts. Up to 8 columns and 50 rows
 CompareItem(name: string, values: string[], pros?: string[], cons?: string[]) — One option inside Compare. values line up with Compare specs
@@ -90,10 +90,10 @@ Compare(items: CompareItem[], specs?: string[], winner?: string) — Side-by-sid
 RankedItem(title: string, reason: string, meta?: string, image?: string, href?: string) — One entry inside RankedList. Leave image empty: options with photos are Cards
 RankedList(items: RankedItem[]) — A ranked recommendation, best first. Up to 10 items
 Series(name: string, values: number[]) — One named series of numbers inside a chart
-BarChart(categories: string[], series: Series[], source: string, unit?: string) — Amounts across up to 24 categories, up to 4 series. source names where the data came from
-LineChart(x: string[], series: Series[], source: string, unit?: string) — A trend over time: x labels, up to 4 series. source names where the data came from
+BarChart(categories: string[], series: Series[], source: string, unit?: string, title?: string) — Amounts across up to 24 categories, up to 4 series. source names where the data came from. title says what it shows
+LineChart(x: string[], series: Series[], source: string, unit?: string, title?: string) — A trend over time: x labels, up to 4 series. source names where the data came from. title says what it shows
 Slice(label: string, value: number) — One part of a PieChart
-PieChart(slices: Slice[], source: string, unit?: string, variant?: "donut" | "focus" | "ring" | "treemap" | "gauge" | "stack") — Shares of a whole, 2 to 6 slices. source names where the data came from. variant picks the layout: donut: the total and every share (default). focus: the answer is about the first slice. ring: one share dominates and is the headline. treemap: 4 to 6 slices, sizes matter more than the total. gauge: 2 or 3 slices, like used against left. stack: a receipt, exact values to read
+PieChart(slices: Slice[], source: string, unit?: string, variant?: "donut" | "focus" | "ring" | "treemap" | "gauge" | "stack", title?: string) — Shares of a whole, 2 to 6 slices. source names where the data came from. variant picks the layout: donut: the total and every share (default). focus: the answer is about the first slice. ring: one share dominates and is the headline. treemap: 4 to 6 slices, sizes matter more than the total. gauge: 2 or 3 slices, like used against left. stack: a receipt, exact values to read. title says what it shows
 Marker(lat: number, lng: number, label: string, description?: string, value?: string, href?: string, image?: string, phone?: string, kind?: string) — One place on a Map. Coordinates only from tool results or files. description is its address or a short note. value is the short figure in its map pin: a rating, a price, a population. href is its own page, image its photo, phone its phone number, kind what it is (Hotel, Cafe, Museum)
 Map(markers: Marker[], source: string, zoom?: number, route?: number[][]) — Up to 25 places, zoom 1-18, then an optional route as [lat, lng] pairs. source names where the coordinates came from
 Card(title: string, body?: string, subtitle?: string, image?: string, href?: string, badges?: Badge[], rating?: number, reviews?: number, price?: string) — One item: a hotel, product, place, or person. subtitle is a short location or kind line. rating is 0 to 5, reviews is how many, price is a short text. 2 or more Cards in a Stack show as a grid or a list
@@ -113,6 +113,9 @@ Stack(children: any[], direction?: "col" | "row", layout?: "list" | "grid") — 
 - Children of Stack, Tab, and AccordionItem are component references, never plain strings. Prose goes between blocks, never inside a Callout or a Card.
 - Respect argument order and limits: Map(markers, source, zoom?, route?). Step(title, text?, image?, meta?). Image(src, alt, caption?, text?). Checklist(title, items). Stat delta and Badge label are at most 24 characters. Checklist items and Table caption are at most 120 characters. Table takes exactly columns, rows, caption?.
 - Write at least one sentence of prose before the first block and between two blocks, except when the second block continues the first. The prose never repeats the block.
+- Give every chart a title that states the finding in under 60 characters (Search brings the most visits), never the source or "Bar chart". Put bars in order of size unless the categories have their own order (months, stages).
+- A Stat label is 1 to 3 words and its value one number, never a sentence. When down is good news (bugs, cost, churn, response time) set tone to good: Stat("Open bugs", "12", "-9 this week", "down", null, "good").
+- A Table shows facts to look up: at most 5 columns, short cells, the name first, one unit per column. A link cell is the plain URL. Long tables and lists fold in the chat: write every row, never "and 20 more".
 - Show the same data once: never a chart and a table, or two charts, of the same numbers.
 - Images, links, numbers, prices, times, and coordinates come only from tool results, files, or the user. Never invent them. Charts and maps always fill source with the origin in 2 to 5 words (web_search, the billing export), never "provided" or "supplied". Mention a fact the tool results lack only when the user must act on it, once, as an instruction.
 - Get every photo for the reply in ONE image_search call before you write: one query per Step, Card, and Image, joined with |||, and num_results 3. For each item, use the first fitting result of its own query. A Step photo may show the kind of place or action (a check-in hall). Without image_search, use a web_search result image whose description matches. Never fetch pages for images. Never use one photo for two items: leave the image empty rather than use a wrong one.
@@ -240,6 +243,6 @@ Example: a short data answer (placeholders).
 Revenue grew every quarter, by 50 USD in total.
 
 ```openui
-root = BarChart(["Q1", "Q2", "Q3"], [revenue], "billing export from the tool result", "USD")
+root = BarChart(["Q1", "Q2", "Q3"], [revenue], "billing export", "USD", "Revenue grew every quarter")
 revenue = Series("Revenue", [120, 150, 170])
 ```

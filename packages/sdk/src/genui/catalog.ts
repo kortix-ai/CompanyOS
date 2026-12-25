@@ -197,13 +197,14 @@ component({
 
 component({
   name: 'Stat',
-  description: 'One key number. trend: up, down, flat',
+  description: 'One key number. trend is the direction: up, down, flat. tone is what the change means: good, bad, neutral',
   fields: {
     label: text(40),
     value: text(24),
     delta: optText(24),
     trend: z.enum(['up', 'down', 'flat']).optional(),
     unit: optText(12),
+    tone: z.enum(['good', 'bad', 'neutral']).optional(),
   },
   toMarkdown: (p) => `**${inline(p.label)}:** ${withUnit(inline(p.value), p.unit)}${p.delta ? ` (${inline(p.delta)})` : ''}`,
 });
@@ -300,35 +301,40 @@ component({
   toMarkdown: (p) => `${inline(p.name)}: ${(p.values as number[]).map(formatNumber).join(', ')}`,
 });
 
+/** A chart's title, as a bold line above its values. */
+const chartTitle = (title: unknown): string => (title ? `**${inline(title)}**\n\n` : '');
+
 const chartA11y = (kind: string) => (p: Record<string, any>) =>
-  `${kind}: ${nodes(p.series)
+  `${kind}: ${p.title ? `${p.title}. ` : ''}${nodes(p.series)
     .map((s) => s.props.name)
     .join(', ')}. Source: ${p.source}`;
 
 component({
   name: 'BarChart',
-  description: 'Amounts across up to 24 categories, up to 4 series. source names where the data came from',
+  description: 'Amounts across up to 24 categories, up to 4 series. source names where the data came from. title says what it shows',
   fields: {
     categories: z.array(text(40)).min(1).max(24),
     series: { accepts: ['Series'], min: 1, max: 4 },
     source: text(200),
     unit: optText(12),
+    title: optText(80),
   },
   toMarkdown: (p) =>
-    `${seriesTable(p.categories as string[], nodes(p.series), p.unit)}\n\n${sourceLine(p.source)}`,
+    `${chartTitle(p.title)}${seriesTable(p.categories as string[], nodes(p.series), p.unit)}\n\n${sourceLine(p.source)}`,
   a11y: chartA11y('Bar chart'),
 });
 
 component({
   name: 'LineChart',
-  description: 'A trend over time: x labels, up to 4 series. source names where the data came from',
+  description: 'A trend over time: x labels, up to 4 series. source names where the data came from. title says what it shows',
   fields: {
     x: z.array(text(40)).min(2).max(365),
     series: { accepts: ['Series'], min: 1, max: 4 },
     source: text(200),
     unit: optText(12),
+    title: optText(80),
   },
-  toMarkdown: (p) => `${seriesTable(p.x as string[], nodes(p.series), p.unit)}\n\n${sourceLine(p.source)}`,
+  toMarkdown: (p) => `${chartTitle(p.title)}${seriesTable(p.x as string[], nodes(p.series), p.unit)}\n\n${sourceLine(p.source)}`,
   a11y: chartA11y('Line chart'),
 });
 
@@ -346,12 +352,13 @@ component({
     'Shares of a whole, 2 to 6 slices. source names where the data came from. variant picks the layout: ' +
     'donut: the total and every share (default). focus: the answer is about the first slice. ' +
     'ring: one share dominates and is the headline. treemap: 4 to 6 slices, sizes matter more than the total. ' +
-    'gauge: 2 or 3 slices, like used against left. stack: a receipt, exact values to read',
+    'gauge: 2 or 3 slices, like used against left. stack: a receipt, exact values to read. title says what it shows',
   fields: {
     slices: { accepts: ['Slice'], min: 2, max: 6 },
     source: text(200),
     unit: optText(12),
     variant: z.enum(['donut', 'focus', 'ring', 'treemap', 'gauge', 'stack']).optional(),
+    title: optText(80),
   },
   toMarkdown: (p) => {
     const slices = nodes(p.slices);
@@ -361,10 +368,10 @@ component({
       const percent = total > 0 ? Math.round((value / total) * 100) : 0;
       return `- ${inline(s.props.label)}: ${withUnit(formatNumber(value), p.unit)} (${percent}%)`;
     });
-    return `${lines.join('\n')}\n\n${sourceLine(p.source)}`;
+    return `${chartTitle(p.title)}${lines.join('\n')}\n\n${sourceLine(p.source)}`;
   },
   a11y: (p) =>
-    `Pie chart: ${nodes(p.slices)
+    `Pie chart: ${p.title ? `${p.title}. ` : ''}${nodes(p.slices)
       .map((s) => `${s.props.label} ${formatNumber(s.props.value)}`)
       .join(', ')}. Source: ${p.source}`,
 });

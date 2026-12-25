@@ -1,7 +1,9 @@
-import { createContext, Fragment, useContext, useState } from 'react';
+import { createContext, Fragment, useContext, useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Pressable, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { GenuiComponentProps } from '@kortix/sdk/genui/react';
+import { cellLink, checklistKey, numericColumns, RANKED_ITEMS_SHOWN, statTone, TABLE_ROWS_SHOWN } from '@kortix/shared/genui-layout';
 
 import { Icon } from '@/components/ui/icon';
 import { Progress } from '@/components/ui/progress';
@@ -11,34 +13,25 @@ import { CheckCircleIcon, CircleIcon, MinusIcon, TrendDownIcon, TrendUpIcon } fr
 import { TYPE } from '@/lib/markdown/markdown-layout';
 import { tableColumnWidths } from '@/lib/markdown/table-layout';
 
+import { FoldToggle, useFold } from './fold';
 import { GenuiImageView } from './inline';
 import { kids, THUMB, TRANSCRIPT_EDGE } from './layout';
 import { openGenuiLink } from './open-link';
 
-// As on web: the glyph and the color follow the trend; with no trend, the delta's leading sign. The sign and
-// the glyph repeat the meaning, so color is never its only carrier.
-const TREND = {
-  up: { icon: TrendUpIcon, tone: 'text-kortix-green' },
-  down: { icon: TrendDownIcon, tone: 'text-kortix-red' },
-  flat: { icon: MinusIcon, tone: 'text-muted-foreground' },
-} as const;
+// As on web (`statTone`, shared): the glyph follows the direction, the color follows what it means, so fewer
+// open bugs is a down arrow in green. The delta's text repeats it, so color is never the only carrier.
+const TREND_ICON = { up: TrendUpIcon, down: TrendDownIcon, flat: MinusIcon } as const;
+const TONE_TEXT = { good: 'text-kortix-green', bad: 'text-kortix-red', neutral: 'text-muted-foreground' } as const;
 const CELL = 'px-3 py-2';
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? (value as string[]) : []);
-
-function trendOf(props: Record<string, unknown>): keyof typeof TREND | null {
-  if (props.trend === 'up' || props.trend === 'down' || props.trend === 'flat') return props.trend;
-  const sign = /^\s*([+\-−])\s?\S?\d/.exec(String(props.delta ?? ''))?.[1];
-  return sign === '+' ? 'up' : sign ? 'down' : null;
-}
 
 /** True for a Stat inside a StatRow: it renders as one cell of the row's card. On its own it is set larger. */
 const InStatRow = createContext(false);
 
 export function GenuiStat({ props }: GenuiComponentProps) {
   const inRow = useContext(InStatRow);
-  const trend = trendOf(props);
-  const tone = trend ? TREND[trend] : null;
+  const { trend, tone } = statTone(props);
   return (
     <View className={inRow ? 'flex-1 gap-0.5 px-4 py-3' : 'gap-0.5 rounded-2xl bg-card px-4 py-3'}>
       <Text variant="muted">{props.label}</Text>
@@ -52,8 +45,8 @@ export function GenuiStat({ props }: GenuiComponentProps) {
       </View>
       {props.delta ? (
         <View className="flex-row items-center gap-1">
-          {tone ? <Icon as={tone.icon} size={14} className={tone.tone} /> : null}
-          <Text variant="small" className={`leading-5 tabular-nums ${tone?.tone ?? 'text-muted-foreground'}`}>
+          {trend ? <Icon as={TREND_ICON[trend]} size={14} className={TONE_TEXT[tone]} /> : null}
+          <Text variant="small" className={`leading-5 tabular-nums ${TONE_TEXT[tone]}`}>
             {props.delta}
           </Text>
         </View>
@@ -90,12 +83,6 @@ export function GenuiStatRow({ props, renderChild }: GenuiComponentProps) {
   );
 }
 
-/** A column reads as numbers when every filled cell is one: it aligns right, header included. */
-const numericColumns = (columns: string[], rows: unknown[][]): boolean[] =>
-  columns.map(
-    (_, c) => rows.some((row) => typeof row[c] === 'number') && rows.every((row) => row[c] == null || typeof row[c] === 'number'),
-  );
-
 /**
  * Each row is its own flex row, so columns line up only when every row gives a column the same basis:
  * the markdown table's estimate from the longest cell. Rows grow together to fill a wide screen.
@@ -112,7 +99,17 @@ function columnBases(columns: string[], rows: unknown[][]): number[] {
 }
 
 /** A blank cell reads as a dash, as in a markdown table, so its header never labels nothing. */
-const cellText = (value: unknown) => (value == null || value === '' ? '—' : String(value));
+function cellText(value: unknown) {
+  if (value == null || value === '') return '—';
+  // A cell that is only an address reads as the site's name and opens it, as on web.
+  const link = cellLink(value);
+  if (!link) return String(value);
+  return (
+    <Text accessibilityRole="link" className="underline" onPress={() => openGenuiLink(link.href)}>
+      {link.label}
+    </Text>
+  );
+}
 
 /**
  * The transcript never scrolls sideways (KRTX-5792). Columns that fit the text column stay aligned; past it,
@@ -124,8 +121,9 @@ export function GenuiTable({ props }: GenuiComponentProps) {
   const rows = props.rows as unknown[][];
   const screen = useWindowDimensions();
   const [width, setWidth] = useState(0);
+  const fold = useFold(rows.length, TABLE_ROWS_SHOWN);
   const numeric = numericColumns(columns, rows);
-  const bases = columnBases(columns, rows);
+  const bases = columnBases(columns, rows.map((row) => row.map((cell) => cellLink(cell)?.label ?? cell)));
   // Before the card is measured: the window less the transcript's edges. The estimate grows with the text size.
   // With no rows there is nothing to stack, so the header row stays and its cells wrap to the card.
   const fits =
@@ -135,7 +133,7 @@ export function GenuiTable({ props }: GenuiComponentProps) {
   // A cell may still shrink and wrap: the bases are an estimate.
   const cellStyle = (c: number) => ({ flexBasis: bases[c], flexGrow: 1, flexShrink: 1, minWidth: 0, ...TYPE.sm });
   const align = (c: number) => (numeric[c] ? 'text-right' : '');
-  const body = rows.map((row, r) => (
+  const body = rows.slice(0, fold.shown).map((row, r) => (
     <Fragment key={r}>
       {r > 0 ? <Separator /> : null}
       {fits ? (
@@ -176,14 +174,17 @@ export function GenuiTable({ props }: GenuiComponentProps) {
       {body}
     </View>
   );
-  if (!props.caption) return table;
+  if (!props.caption && !fold.folds) return table;
   // The caption is the table's title, as on web: above it, on the left, outside the card.
   return (
     <View className="gap-2">
-      <Text style={TYPE.sm} className="font-medium">
-        {props.caption}
-      </Text>
+      {props.caption ? (
+        <Text style={TYPE.sm} className="font-medium">
+          {props.caption}
+        </Text>
+      ) : null}
       {table}
+      <FoldToggle fold={fold} />
     </View>
   );
 }
@@ -237,13 +238,16 @@ export function GenuiCompare({ props }: GenuiComponentProps) {
 /** A ranked list, as on web: one row per item, best first, its rank in a mono lane. #1 takes the larger title. */
 export function GenuiRankedList({ props }: GenuiComponentProps) {
   const items = kids(props.items);
+  const fold = useFold(items.length, RANKED_ITEMS_SHOWN);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   return (
     // Each rank is its own card with a gap between, so the rows read apart.
     <View className="gap-2">
-      {items.map((item, index) => {
+      {items.slice(0, fold.shown).map((item, index) => {
         const href = item.props.href;
         const first = index === 0;
-        const image = item.props.image ? String(item.props.image) : null;
+        // A photo that fails leaves the row: the title says it all, and an empty box says nothing.
+        const image = item.props.image && !failed.has(String(item.props.image)) ? String(item.props.image) : null;
         // The rank is a mono number in a fixed right-aligned lane, so "10" lines up with "9". The lane's line box
         // matches the title's, so the number sits on the title's baseline. #1 takes ink.
         const row = (
@@ -255,7 +259,7 @@ export function GenuiRankedList({ props }: GenuiComponentProps) {
             </Text>
             {image ? (
               <View className="size-10 overflow-hidden rounded-md bg-secondary">
-                <GenuiImageView src={image} alt="" fixedHeight={40} look={{ bare: true, resizeMode: 'cover', compact: true }} />
+                <GenuiImageView src={image} alt="" fixedHeight={40} look={{ bare: true, resizeMode: 'cover', compact: true, onError: () => setFailed((known) => new Set(known).add(image)) }} />
               </View>
             ) : null}
             <View className="flex-1 gap-0.5">
@@ -284,6 +288,7 @@ export function GenuiRankedList({ props }: GenuiComponentProps) {
           </View>
         );
       })}
+      <FoldToggle fold={fold} />
     </View>
   );
 }
@@ -351,17 +356,34 @@ export function GenuiSteps({ props }: GenuiComponentProps) {
   );
 }
 
-/** Things to tick off, with a "3/9 ready" count and a bar. Ticks live in this component only: no store, no request. */
-export function GenuiChecklist({ props }: GenuiComponentProps) {
+/** Things to tick off, with a "3/9 ready" count and a bar. Ticks stay on this device (AsyncStorage): no request. */
+export function GenuiChecklist({ node, props, streaming }: GenuiComponentProps) {
   const { t } = useTranslation();
   const items = strings(props.items);
   const [done, setDone] = useState<ReadonlySet<number>>(new Set());
-  const toggle = (index: number) =>
-    setDone((known) => {
-      const next = new Set(known);
-      if (!next.delete(index)) next.add(index);
-      return next;
-    });
+  const total = items.length;
+  // Half a list has another key, so ticks are read and written only once the block is finished.
+  const key = streaming || node.partial ? null : checklistKey(String(props.title), items);
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    AsyncStorage.getItem(key)
+      .then((raw) => {
+        const saved: unknown = raw ? JSON.parse(raw) : null;
+        // A tick made before the read finished wins over the saved ones.
+        if (live && Array.isArray(saved)) setDone((known) => (known.size > 0 ? known : new Set(saved.filter((i) => Number.isInteger(i) && i >= 0 && i < total))));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [key, total]);
+  const toggle = (index: number) => {
+    const next = new Set(done);
+    if (!next.delete(index)) next.add(index);
+    setDone(next);
+    if (key) AsyncStorage.setItem(key, JSON.stringify([...next])).catch(() => {});
+  };
   return (
     <View className="gap-3 rounded-2xl bg-card px-4 py-3">
       <View className="flex-row items-baseline justify-between gap-3">

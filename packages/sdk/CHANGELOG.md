@@ -5,6 +5,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (generative UI: connect cards, chart titles, metric tone)
+- `ConnectApps` and `ConnectApp` in the `openui` catalog: one row per app to connect. The default component lists the names.
+- `BarChart`, `LineChart` and `PieChart` take a last argument `title`, what the chart shows. Without it the source stays the title.
+- `Stat` takes a last argument `tone` (`good`, `bad`, `neutral`): the color, apart from the arrow. Without it the color follows the trend.
+
 ### Added (a config save whose caller shows the failure)
 - `updateAgentConfig(id, agent, block, { showErrors: false })`: a refused save rejects with the `ApiError` and
   does not reach `onError`. Without the option nothing changes.

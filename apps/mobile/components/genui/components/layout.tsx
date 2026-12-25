@@ -3,7 +3,7 @@ import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
 import type { GenuiNode } from '@kortix/sdk/genui';
 import type { GenuiComponentProps } from '@kortix/sdk/genui/react';
-import { CARD_TEXT_RATIO, cardImageShape, cardListLayout, type CardShape, masonryColumns, UNKNOWN_RATIO } from '@kortix/shared/genui-layout';
+import { CARD_TEXT_RATIO, CARDS_SHOWN, cardImageShape, cardListLayout, type CardShape, masonryColumns, UNKNOWN_RATIO } from '@kortix/shared/genui-layout';
 import { useTranslation } from 'react-i18next';
 
 import { PagedGallery } from '@/components/kortix/paged-gallery';
@@ -13,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Text } from '@/components/ui/text';
 import { StarIcon } from '@/lib/icons';
 
+import { FoldToggle, useFold } from './fold';
 import { cardBadgePlacement } from './card-badges';
 import { badgeTone, GenuiImageGridContext, GenuiImageView } from './inline';
 import { openGenuiLink } from './open-link';
@@ -42,6 +43,10 @@ export function GenuiStack({ props, renderChild }: GenuiComponentProps) {
   // Two or more Cards and nothing else read as one list or grid, as on web.
   if (children.length > 1 && children.every((child) => child.type === 'Card')) {
     return <GenuiCardList cards={children} layout={props.layout === 'list' || props.layout === 'grid' ? props.layout : undefined} />;
+  }
+  // Badges and links are short: side by side, not one line each, as on web.
+  if (children.length > 1 && children.every((child) => child.type === 'Badge' || child.type === 'Link')) {
+    return <View className="flex-row flex-wrap items-center gap-2">{children.map(renderChild)}</View>;
   }
   return <View className="gap-3">{children.map(renderChild)}</View>;
 }
@@ -147,10 +152,14 @@ function GenuiCardList({ cards, layout }: { cards: GenuiNode[]; layout?: 'list' 
   const [shapes, setShapes] = useState<Record<string, CardShape>>({});
   // Before the list is measured: the window less the transcript's 16pt edges.
   const listWidth = width || screen.width - 2 * TRANSCRIPT_EDGE;
+  const fold = useFold(cards.length, CARDS_SHOWN);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const mode = cardListLayout(layout, Object.values(shapes));
   const look = (id: string, extra: MarkdownImageLook = {}): MarkdownImageLook => ({
     ...extra,
     bare: true,
+    // A photo that fails leaves the card, as on web: the title and the facts still stand.
+    onError: () => setFailed((known) => new Set(known).add(id)),
     onSize: (w, h) => {
       const shape = cardImageShape(w, h);
       setShapes((known) => (known[id]?.ratio === shape.ratio && known[id]?.fit === shape.fit ? known : { ...known, [id]: shape }));
@@ -162,9 +171,9 @@ function GenuiCardList({ cards, layout }: { cards: GenuiNode[]; layout?: 'list' 
     return (
       // Each option is its own card with a gap between, so the list reads as separate choices, not one block of text.
       <View className="gap-2" onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-        {cards.map(({ id, props }) => {
+        {cards.slice(0, fold.shown).map(({ id, props }) => {
           const shape = shapes[id] ?? cardImageShape(0, 0);
-          const image = props.image ? String(props.image) : null;
+          const image = props.image && !failed.has(id) ? String(props.image) : null;
           return (
             <View key={id}>
               <Pressable
@@ -174,7 +183,7 @@ function GenuiCardList({ cards, layout }: { cards: GenuiNode[]; layout?: 'list' 
                 className="flex-row gap-3 rounded-2xl bg-card px-4 py-3.5 active:opacity-70"
               >
                 {image ? (
-                  // The box keeps its size while the image loads and after it fails: the well, then the image icon.
+                  // The box keeps its size while the image loads.
                   <View style={{ width: THUMB, height: THUMB }} className={`overflow-hidden rounded-lg bg-secondary ${shape.inset ? 'p-1.5' : ''}`}>
                     <GenuiImageView
                       src={image}
@@ -189,13 +198,14 @@ function GenuiCardList({ cards, layout }: { cards: GenuiNode[]; layout?: 'list' 
             </View>
           );
         })}
+        <FoldToggle fold={fold} />
       </View>
     );
   }
 
   const columns = width >= CARD_TWO_COLUMNS_MIN ? 2 : 1;
   const columnWidth = width > 0 ? (width - GRID_GAP * (columns - 1)) / columns : 0;
-  const heights = cards.map(({ id, props }) => (props.image ? (shapes[id]?.ratio ?? UNKNOWN_RATIO) : 0) + CARD_TEXT_RATIO);
+  const heights = cards.map(({ id, props }) => (props.image && !failed.has(id) ? (shapes[id]?.ratio ?? UNKNOWN_RATIO) : 0) + CARD_TEXT_RATIO);
   return (
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} className="flex-row items-start" style={{ gap: GRID_GAP }}>
       {columnWidth > 0
@@ -207,7 +217,7 @@ function GenuiCardList({ cards, layout }: { cards: GenuiNode[]; layout?: 'list' 
                 const tile = Math.round(columnWidth * shape.ratio);
                 return (
                   <Pressable key={id} accessibilityRole={props.href ? 'link' : undefined} disabled={!props.href} onPress={open(props.href)} className="gap-3 active:opacity-70">
-                    {props.image ? (
+                    {props.image && !failed.has(id) ? (
                       <View style={{ height: tile, padding: shape.inset ? INSET_PAD : 0 }} className="overflow-hidden rounded-xl bg-secondary">
                         <GenuiImageView
                           src={String(props.image)}
@@ -248,7 +258,8 @@ export function GenuiCard({ props }: GenuiComponentProps) {
   const { fontScale, width: windowWidth } = useWindowDimensions();
   const [textWidth, setTextWidth] = useState(0);
   const badges = kids(props.badges);
-  const image = Boolean(props.image);
+  const [failed, setFailed] = useState<string | null>(null);
+  const image = Boolean(props.image) && failed !== String(props.image);
   const subtitle = props.subtitle ? String(props.subtitle) : '';
   // The mono subtitle sits top right when it fits beside the title, as on web; a long one ("Colaba, South Mumbai")
   // takes its own line under the title instead of squeezing it (the badge rule, `cardBadgePlacement`).
@@ -265,10 +276,10 @@ export function GenuiCard({ props }: GenuiComponentProps) {
     // Paper Card 06, inset image well: a 6pt inset, so the image's radius nests inside the card's.
     <View className={`gap-3 rounded-2xl bg-card ${image ? 'p-1.5 pb-3.5' : 'px-4 py-3'}`}>
       {image ? (
-        // A fixed box on the neutral well: the card keeps its height while the photo loads, and after it fails.
+        // A fixed box on the neutral well: the card keeps its height while the photo loads.
         <View style={{ height: CARD_IMAGE_HEIGHT }} className="overflow-hidden rounded-xl bg-secondary">
           {/* Decorative: the title below names the item. The photo fills the well, which is its frame: no outline. */}
-          <GenuiImageView src={props.image} alt="" fixedHeight={CARD_IMAGE_HEIGHT} look={{ resizeMode: 'cover', bare: true, compact: true }} />
+          <GenuiImageView src={props.image} alt="" fixedHeight={CARD_IMAGE_HEIGHT} look={{ resizeMode: 'cover', bare: true, compact: true, onError: () => setFailed(String(props.image)) }} />
           {/* Both insets: the pills wrap inside the photo, never past its right edge. */}
           {badges.length > 0 ? <View className="absolute inset-x-2.5 top-2.5 flex-row flex-wrap gap-1.5">{pills('bg-background')}</View> : null}
         </View>

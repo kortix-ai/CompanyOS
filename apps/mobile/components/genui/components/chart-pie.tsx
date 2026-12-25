@@ -47,8 +47,7 @@ export function PieChartCard({ node, props }: { node: GenuiNode; props: Record<s
   const ink = (alpha: number) => withAlpha(theme.foreground, alpha);
   const format = (value: Cell) => (typeof value === 'number' ? value.toLocaleString(i18n.language) : (value ?? '—'));
   const unit = props.unit ? String(props.unit) : '';
-  // The source is the chart's title, as a Table caption is; the screen-reader text still says "Source: …".
-  const title = unit ? `${String(props.source ?? '')} · ${unit}` : String(props.source ?? '');
+  const source = unit ? `${String(props.source ?? '')} · ${unit}` : String(props.source ?? '');
 
   // Shares clamp a negative to 0, as `pieArcs` does, so every label matches its slice.
   const total = raw.reduce((sum, slice) => sum + Math.max(0, slice.value), 0);
@@ -64,7 +63,7 @@ export function PieChartCard({ node, props }: { node: GenuiNode; props: Record<s
   const rows = slices.map((slice) => [slice.label, slice.value, `${slice.percent}%`]);
 
   return (
-    <ChartCard title={title} legend={[]} minHeight={PIE_CARD_HEIGHT} head={head} rows={rows} format={format}>
+    <ChartCard title={props.title ? String(props.title) : undefined} source={source} legend={[]} minHeight={PIE_CARD_HEIGHT} head={head} rows={rows} format={format}>
       <PieFigure
         variant={variant}
         slices={slices}
@@ -279,7 +278,7 @@ function PieFigure({
   // A tap on a slice or its row reads that slice in the center and dims the others.
   const ring = variant === 'ring';
   return (
-    <View testID="pie-block" style={{ height: PIE_BLOCK }} className="flex-row items-center gap-3">
+    <View testID="pie-block" style={{ minHeight: PIE_BLOCK }} className="flex-row items-center gap-3">
       <View accessible accessibilityRole="image" accessibilityLabel={a11y} style={{ width: SMALL_DISC, height: SMALL_DISC }}>
         {disc(SMALL_DISC, ring ? SMALL_DISC * 0.46 : SMALL_DISC * 0.34)}
         <View pointerEvents="none" className="absolute inset-0 items-center justify-center px-3">
@@ -311,7 +310,7 @@ function PieFigure({
               {ring && i > 0 ? <Separator /> : null}
               <LegendItem focus={focus} index={i} label={`${slice.label}: ${withUnit(slice.value)} (${slice.percent}%)`} className="gap-2 px-1.5 py-1.5">
                 {ring ? null : swatch(slice.fill)}
-                <Text variant="small" numberOfLines={1} className={`flex-1 leading-5 ${quiet ? 'text-muted-foreground' : ''}`}>
+                <Text variant="small" numberOfLines={2} className={`flex-1 leading-5 ${quiet ? 'text-muted-foreground' : ''}`}>
                   {slice.label}
                 </Text>
                 <Text variant="muted" className={`font-mono text-xs tabular-nums ${quiet ? 'text-muted-foreground' : 'text-foreground'}`}>

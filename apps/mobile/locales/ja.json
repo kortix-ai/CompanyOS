@@ -1244,6 +1244,8 @@
     "pieOfTotal": "{{total}}のうち{{value}}",
     "showAllPlaces": "すべての場所を表示",
     "showData": "データを表示",
+    "showAll": "{{count}}件すべて表示",
+    "showLess": "折りたたむ",
     "showOnMap": "地図で表示",
     "unavailable": "このコンテンツを表示できませんでした。",
     "website": "ウェブサイト"

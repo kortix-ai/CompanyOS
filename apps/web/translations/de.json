@@ -24666,6 +24666,8 @@
   },
   "genui": {
     "showData": "Daten anzeigen",
+    "showAll": "Alle {count} anzeigen",
+    "showLess": "Weniger anzeigen",
     "openImage": "Bild öffnen",
     "viewAllImages": "Alle {count} anzeigen",
     "pieFocus": "{label} macht {percent} % der Summe aus",

@@ -54,6 +54,22 @@ describe('parse + validate', () => {
     expect(map.props.route).toEqual([[1, 2], [3, 4]]);
   });
 
+  test('Stat takes a tone after unit, and drops an unknown one but keeps the number', () => {
+    const stat = (tone: string) => parseGenui(`root = Stat("Open bugs", "12", "-9 this week", "down", null, "${tone}")`);
+    const props = (tone: string) => (stat(tone).root!.props.children as { props: Record<string, unknown> }[])[0]!.props;
+    expect(props('good').tone).toBe('good');
+    expect(props('great')).toMatchObject({ value: '12', delta: '-9 this week' });
+    expect(props('great').tone).toBeUndefined();
+  });
+
+  test('every chart takes a title as its last argument', () => {
+    const chart = (code: string) =>
+      (parseGenui(code).root!.props.children as { props: Record<string, unknown> }[])[0]!.props.title;
+    expect(chart('root = BarChart(["Q1"], [s], "billing", "USD", "Revenue by quarter")\ns = Series("Revenue", [1])')).toBe('Revenue by quarter');
+    expect(chart('root = LineChart(["Q1", "Q2"], [s], "billing", null, "Revenue by quarter")\ns = Series("Revenue", [1, 2])')).toBe('Revenue by quarter');
+    expect(chart('root = PieChart([a, b], "billing", null, null, "Cost by service")\na = Slice("A", 1)\nb = Slice("B", 2)')).toBe('Cost by service');
+  });
+
   test('Stat delta allows 24 characters and rejects 25', () => {
     const stat = (delta: string) => parseGenui(`root = Stack([s])\ns = Stat("Open rate", "31%", "${delta}")`);
     expect(stat('x'.repeat(24)).issues).toEqual([]);

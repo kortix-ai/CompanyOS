@@ -78,7 +78,7 @@ const Stat = ({ props }: GenuiComponentProps) => (
       {props.value}
       {props.unit ? <span style={muted}> {props.unit}</span> : null}
     </div>
-    {props.delta ? <div style={{ color: TONE[props.trend === 'down' ? 'bad' : props.trend === 'up' ? 'good' : 'neutral'] }}>{props.delta}</div> : null}
+    {props.delta ? <div style={{ color: TONE[(props.tone ?? (props.trend === 'down' ? 'bad' : props.trend === 'up' ? 'good' : 'neutral')) as keyof typeof TONE] }}>{props.delta}</div> : null}
   </div>
 );
 
@@ -175,6 +175,7 @@ const SeriesChart = ({ node, props }: GenuiComponentProps) => {
   const series = kids(props.series);
   return (
     <figure style={{ ...box, margin: 0 }} aria-label={genuiA11yText(node) ?? undefined}>
+      {props.title ? <div style={{ fontWeight: 600 }}>{props.title}</div> : null}
       <DataTable head={['', ...series.map((s) => String(s.props.name))]} rows={seriesRows(labels, series)} caption={`Source: ${props.source}`} />
     </figure>
   );
@@ -182,6 +183,7 @@ const SeriesChart = ({ node, props }: GenuiComponentProps) => {
 
 const PieChart = ({ node, props }: GenuiComponentProps) => (
   <figure style={{ ...box, margin: 0 }} aria-label={genuiA11yText(node) ?? undefined}>
+    {props.title ? <div style={{ fontWeight: 600 }}>{props.title}</div> : null}
     <DataTable head={['', props.unit ?? '']} rows={kids(props.slices).map((s) => [s.props.label, s.props.value])} caption={`Source: ${props.source}`} />
   </figure>
 );

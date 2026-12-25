@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { genuiToMarkdown } from './markdown';
+import { genuiA11yText, genuiToMarkdown } from './markdown';
+import { parseGenui } from './parse';
 import { BROKEN_TABS, HOTEL } from './test-fixtures';
 
 describe('markdown fallback', () => {
@@ -31,6 +32,13 @@ describe('markdown fallback', () => {
     expect(md).toContain('Source: billing export');
     expect(md).toContain('https://www.openstreetmap.org/?mlat=48.85&mlon=2.35');
     expect(md).toContain('Source: places tool');
+  });
+
+  test('a chart title stands above its values and in the screen-reader text', () => {
+    const code = 'root = BarChart(["Q1"], [s], "billing export", "USD", "Revenue by quarter")\ns = Series("Revenue", [1200])';
+    expect(genuiToMarkdown(`\`\`\`openui\n${code}\n\`\`\``)).toStartWith('**Revenue by quarter**\n\n| ');
+    const chart = (parseGenui(code).root!.props.children as Parameters<typeof genuiA11yText>[0][])[0]!;
+    expect(genuiA11yText(chart)).toBe('Bar chart: Revenue by quarter. Revenue. Source: billing export');
   });
 
   test('a Marker links to its OpenStreetMap pin', () => {

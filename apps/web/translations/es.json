@@ -24666,6 +24666,8 @@
   },
   "genui": {
     "showData": "Mostrar datos",
+    "showAll": "Mostrar los {count}",
+    "showLess": "Mostrar menos",
     "openImage": "Abrir imagen",
     "viewAllImages": "Ver las {count}",
     "pieFocus": "{label} es el {percent} % del total",

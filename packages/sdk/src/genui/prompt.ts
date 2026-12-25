@@ -75,6 +75,9 @@ const RULES = [
   'Children of Stack, Tab, and AccordionItem are component references, never plain strings. Prose goes between blocks, never inside a Callout or a Card.',
   'Respect argument order and limits: Map(markers, source, zoom?, route?). Step(title, text?, image?, meta?). Image(src, alt, caption?, text?). Checklist(title, items). Stat delta and Badge label are at most 24 characters. Checklist items and Table caption are at most 120 characters. Table takes exactly columns, rows, caption?.',
   'Write at least one sentence of prose before the first block and between two blocks, except when the second block continues the first. The prose never repeats the block.',
+  'Give every chart a title that states the finding in under 60 characters (Search brings the most visits), never the source or "Bar chart". Put bars in order of size unless the categories have their own order (months, stages).',
+  'A Stat label is 1 to 3 words and its value one number, never a sentence. When down is good news (bugs, cost, churn, response time) set tone to good: Stat("Open bugs", "12", "-9 this week", "down", null, "good").',
+  'A Table shows facts to look up: at most 5 columns, short cells, the name first, one unit per column. A link cell is the plain URL. Long tables and lists fold in the chat: write every row, never "and 20 more".',
   'Show the same data once: never a chart and a table, or two charts, of the same numbers.',
   'Images, links, numbers, prices, times, and coordinates come only from tool results, files, or the user. Never invent them. Charts and maps always fill source with the origin in 2 to 5 words (web_search, the billing export), never "provided" or "supplied". Mention a fact the tool results lack only when the user must act on it, once, as an instruction.',
   'Get every photo for the reply in ONE image_search call before you write: one query per Step, Card, and Image, joined with |||, and num_results 3. For each item, use the first fitting result of its own query. A Step photo may show the kind of place or action (a check-in hall). Without image_search, use a web_search result image whose description matches. Never fetch pages for images. Never use one photo for two items: leave the image empty rather than use a wrong one.',
@@ -200,7 +203,7 @@ plan = ConnectApp("claude", "Claude", "Run agents on your plan")
 Revenue grew every quarter, by 50 USD in total.
 
 \`\`\`openui
-root = BarChart(["Q1", "Q2", "Q3"], [revenue], "billing export from the tool result", "USD")
+root = BarChart(["Q1", "Q2", "Q3"], [revenue], "billing export", "USD", "Revenue grew every quarter")
 revenue = Series("Revenue", [120, 150, 170])
 \`\`\``,
 ];

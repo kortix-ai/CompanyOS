@@ -24666,6 +24666,8 @@
   },
   "genui": {
     "showData": "データを表示",
+    "showAll": "{count}件すべて表示",
+    "showLess": "折りたたむ",
     "openImage": "画像を開く",
     "viewAllImages": "{count}件をすべて表示",
     "pieFocus": "{label}は合計の{percent}%",

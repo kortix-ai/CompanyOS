@@ -77,3 +77,6 @@ Phase 0 (provisional, local stand-in models): GO (2026-10-09, prompt 00a9030e). 
     install Node.js on macOS? Step by step." stays prose with code fences). `scripts/eval.ts` puts the skill
     in the system message, so it measures the reply shape, not whether the agent loads the skill: measure
     the trigger in a real session.
+15. Decisions both renderers share live in `packages/shared/src/genui-layout.ts` (metric color, numeric columns, folds, bar rows,
+    link cells, the checklist key). Web and mobile import them; never decide one in a renderer. A long list folds in the
+    renderer, so the model writes every row. A new optional argument goes last: an older client drops it and still renders.

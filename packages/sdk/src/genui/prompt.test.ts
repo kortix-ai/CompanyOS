@@ -217,7 +217,7 @@ describe('prompt', () => {
     }
   });
   test('size and version', () => {
-    expect(prompt.length).toBeLessThan(20600);
+    expect(prompt.length).toBeLessThan(21500);
     expect(GENUI_PROMPT_VERSION).toMatch(/^[0-9a-f]{8}$/);
   });
   test('GENUI_BLOCKS lists exactly the specs marked as blocks', () => {

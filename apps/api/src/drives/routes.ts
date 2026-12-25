@@ -6,6 +6,7 @@
 import { failureText } from '../shared/error-cause';
 import { SESSION_GROUPS_DIR } from '@kortix/shared';
 import { logger } from '../lib/logger';
+import { requestMemo } from '../lib/request-context';
 import { createRoute, z } from '@hono/zod-openapi';
 import { ConfigChangeHeldResultSchema } from '@kortix/api-contract';
 import type { Context } from 'hono';
@@ -515,6 +516,19 @@ async function loadDrive(c: DriveContext): Promise<Caller> {
   const tokenProjectId = c.get('tokenProjectId');
   if (tokenProjectId && tokenProjectId !== drive.projectId) fail(404, 'Files not found');
   return callerOn(c, drive);
+}
+
+/**
+ * {@link loadDrive} for a read that may run several times inside one request:
+ * a list asks `GET /:driveId/access` in this process once per open folder
+ * request (`folderGrantable`), each time as the same person on the same drive.
+ * Shared only inside that request, and only between calls that carry the very
+ * same credential; a call with none (an in-process caller) shares nothing.
+ */
+function loadDriveOnce(c: DriveContext): Promise<Caller> {
+  const credential = ['authorization', 'cookie', 'x-api-key'].map((name) => c.req.header(name) ?? null);
+  if (credential.every((value) => value === null)) return loadDrive(c);
+  return requestMemo(`drive-caller:${JSON.stringify([c.req.param('driveId'), c.get('userId') ?? null, ...credential])}`, () => loadDrive(c));
 }
 
 /** The caller's access at `path`; 404 for a path they may not see, 403 when they see it but need more. */
@@ -2220,7 +2234,7 @@ drivesApp.openapi(
     },
   }),
   async (c) => {
-    const caller = await loadDrive(c);
+    const caller = await loadDriveOnce(c);
     const path = drivePath(c.req.query('path'), { allowRoot: true });
     if (configSharePath(caller, path)) return c.json(await configAccessOf(c, caller, path));
     const access = path === '/' ? folderAccess('/', caller.grants, caller.subject) : need(caller, path, 'read');

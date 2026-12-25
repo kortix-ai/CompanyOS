@@ -81,7 +81,9 @@ describe('genui reading rules', () => {
 
   test('a cell that is only a web address links by its site name', () => {
     expect(cellLink('https://www.example.com/a/long/path')).toEqual({ href: 'https://www.example.com/a/long/path', label: 'example.com' });
+    expect(cellLink('https://example.com?q=1')).toEqual({ href: 'https://example.com?q=1', label: 'example.com' });
     expect(cellLink('see https://example.com')).toBeNull();
+    expect(cellLink(`https://${'!'.repeat(20000)} x`)).toBeNull();
     expect(cellLink('javascript:alert(1)')).toBeNull();
     expect(cellLink(12)).toBeNull();
   });

@@ -114,8 +114,10 @@ export function barRowsFit(labels: readonly string[], values: readonly (readonly
 /** A table cell that holds only a web address: the link, and the site's name to show instead of the raw address. */
 export function cellLink(value: unknown): { href: string; label: string } | null {
   if (typeof value !== 'string') return null;
-  const match = /^https?:\/\/(?:www\.)?([^\s/?#@]+)\S*$/i.exec(value.trim());
-  return match ? { href: value.trim(), label: match[1]! } : null;
+  const href = value.trim();
+  if (/\s/.test(href)) return null;
+  const match = /^https?:\/\/(?:www\.)?([^\s/?#@]+)/i.exec(href);
+  return match ? { href, label: match[1]! } : null;
 }
 
 /** One storage key per checklist content (FNV-1a), so its ticks come back when the chat is opened again. */

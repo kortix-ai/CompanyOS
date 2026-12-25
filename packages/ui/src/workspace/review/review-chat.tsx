@@ -3,7 +3,7 @@
 import { agentDisplayName } from '@kortix/shared';
 import { useSessionPrompts } from '@kortix/sdk/react';
 import { FileTextIcon } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { AgentMark } from '../../internal/components/agent-mark';
@@ -48,14 +48,17 @@ export function ReviewChat({ projectId, sessionId, item, onClose }: { projectId:
   const inbox = useSessionPrompts(projectId, sessionId);
   const { rows, heldCount } = projectQueueRows({ prompts: inbox.prompts });
   const [busy, setBusy] = useState(false);
+  const column = useRef<HTMLElement>(null);
   const change = (run: () => Promise<unknown>) => {
+    // The pressed button leaves with its line: the keyboard goes to the reply box, not into the previewed page.
+    column.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
     setBusy(true);
     run()
       .catch((error: unknown) => errorToast(tSub('sendFailed'), { description: error instanceof Error ? error.message : undefined }))
       .finally(() => setBusy(false));
   };
   return (
-    <section aria-label={t('chatWith', { agent })} data-testid="review-chat" className="flex h-full min-h-0 min-w-0 flex-col">
+    <section ref={column} aria-label={t('chatWith', { agent })} data-testid="review-chat" className="flex h-full min-h-0 min-w-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b ps-4 pe-2">
         <AgentMark slug={item.agent} hint={false} />
         <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{agent}</h2>

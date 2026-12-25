@@ -160,7 +160,10 @@ describe('chatTimeline', () => {
       expect(items.length).toBeLessThanOrEqual(1);
       return items[0];
     };
-    expect(row({ now: T0 + 4_000 })).toEqual({ kind: 'working', key: 'working', at: at(3), rootId: 'c', sessionId: null });
+    expect(row({ now: T0 + 4_000 })).toEqual({ kind: 'working', key: 'working', at: at(3), rootId: 'c', sessionId: null, starting: true });
+    // Its computer still boots: the row says that, and drops it once a model works.
+    expect(row({ now: T0 + 4_000, workers: [{ ...worker('c', 'running', 's-c'), starting: true }] })).toMatchObject({ sessionId: 's-c', starting: true });
+    expect(row({ now: T0 + 4_000, workers: [worker('c', 'running', 's-c')] })).not.toHaveProperty('starting');
     // A running worker says what it does, so it wins over a message that still waits for one.
     expect(row({ now: T0 + 4_000, workers: [worker('a', 'running', 's-a'), worker('b', 'running', 's-b')] })).toMatchObject({ rootId: 'b', sessionId: 's-b' });
     const followUp = [...messages, msg('f', 9, 'person', { thread_root_id: 'a' })];
@@ -215,7 +218,7 @@ describe('chatTimeline', () => {
     expect(last({ now: T0 + 1_001 + START_GRACE_MS })).toMatchObject({ rootId: 'a', slowStart: true });
     // A plain message that continued a thread whose worker finished: that worker takes it, so the line stays neutral.
     const continued = [msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a' }), msg('b', 3, 'person', { thread_root_id: 'a' })];
-    expect(chatTimeline({ messages: continued, workers: [worker('a', 'done')], now: T0 + 60_000 }).at(-1)).toEqual({ kind: 'working', key: 'working', at: at(3), rootId: 'a', sessionId: null });
+    expect(chatTimeline({ messages: continued, workers: [worker('a', 'done')], now: T0 + 60_000 }).at(-1)).toEqual({ kind: 'working', key: 'working', at: at(3), rootId: 'a', sessionId: null, starting: true });
     // Measured from the newest ask of the thread, not from its root.
     expect(chatTimeline({ messages: [...messages, msg('f', 20, 'person', { thread_root_id: 'a' })], now: T0 + 30_000 }).at(-1)).not.toHaveProperty('slowStart');
   });

@@ -1655,7 +1655,7 @@
       "pasteTitle": "Collez l’adresse dans votre application",
       "toolsTitle": "Outils de code",
       "paste": {
-        "claude": "Settings → Connectors → Add custom connector",
+        "claude": "Paramètres → Connecteurs → Ajouter un connecteur personnalisé",
         "chatgpt": "Activez le mode développeur, puis ajoutez un connecteur personnalisé",
         "other": "Collez-la là où l’application demande l’URL du serveur"
       }
@@ -1746,22 +1746,6 @@
     "referralShareTitle": "Parrainer des Amis",
     "referralShareSubtitle": "Gagnez 400 crédits",
     "new": "Nouveau",
-    "mcpPromo": {
-      "title": "Utilisez Kortix dans ChatGPT et Claude",
-      "description": "Ajoutez Kortix au chat IA que vous utilisez déjà. Lancez des agents, suivez leur travail et utilisez vos connecteurs depuis là.",
-      "cta": "Connecter"
-    },
-    "desktopPromo": {
-      "title": "Installez l’app de bureau",
-      "description": "Confiez une tâche à Kortix depuis n’importe quelle app avec Quick Entry, et connectez cet ordinateur en un clic.",
-      "cta": "Télécharger"
-    },
-    "phonePromo": {
-      "title": "Kortix sur votre téléphone",
-      "description": "Chaque session dans votre poche. Une notification vous prévient quand une session se termine ou attend votre réponse.",
-      "cta": "Obtenir l’app"
-    },
-    "promos": "Façons d’utiliser Kortix",
     "upgrade": "Améliorer",
     "chats": "Discussions",
     "library": "Fichiers",
@@ -2410,7 +2394,9 @@
       "stepBodyUpgrade": "Les agents de {workspace} ont besoin d’un modèle pour répondre. Connectez votre abonnement ChatGPT ou Claude, ajoutez une clé de fournisseur, ou passez au plan Credits pour les modèles Kortix.",
       "stepBodyMember": "Les agents de {workspace} ont besoin d’un modèle pour répondre. Connectez votre propre abonnement ChatGPT ou Claude ou votre clé de fournisseur, ou demandez à une personne qui gère cet espace de travail de connecter un modèle pour tout le monde.",
       "stepThisWorkspace": "cet espace de travail",
-      "stepBack": "Retour aux espaces de travail"
+      "stepBack": "Retour aux espaces de travail",
+      "trialHere": "Essayez les modèles Kortix gratuitement pendant {days} jours. Une carte est requise.",
+      "trialElsewhere": "Essayez les modèles Kortix gratuitement pendant {days} jours dans {workspace}. Une carte est requise."
     },
     "providerRecovery": {
       "savedPrompt": "Prompt enregistré",
@@ -3567,7 +3553,8 @@
     "routeErrors": {
       "crossSite": "Requête intersite refusée",
       "invalidRequest": "Requête non valide",
-      "missingSession": "Aucune session après la vérification"
+      "missingSession": "Aucune session après la vérification",
+      "mobileHandoffFailed": "Impossible de terminer le transfert vers l’application mobile"
     }
   },
   "onboarding": {
@@ -11267,7 +11254,6 @@
       "text06f5a933a39f": "comment cette entreprise pilote un navigateur",
       "text0704475d6978": "Membre supprimé",
       "text070855f4fe8d": "Laissez les agents utiliser votre Mac, PC Windows ou machine Linux. Chaque membre connecte son propre ordinateur.",
-      "text070fdf5c95ab": "Fait défiler les lignes de remplissage toutes les ~3,2 s lorsqu’il n’y a pas de statusText.",
       "text0711a8d636e4": "Risque",
       "text0713dbee5126": "Essayez d'ajuster les filtres ou d'effacer la recherche.",
       "text071c0f5e8495": "votre valeur par défaut",
@@ -12669,7 +12655,6 @@
       "text31c48dd4f15a": "Mettez une équipe d’agents IA au travail sur vos propres systèmes — connectés, protégés et contrôlés.",
       "text31cba4f6e839": "/guides/bank-feed",
       "text31d11513a187": "Fermer la question",
-      "text31d18c0defdc": "ambiant",
       "text31d70af6b303": "Des règles qui lisent les arguments, pas seulement le nom de l’outil",
       "text31e392d1c037": "Appliquer",
       "text31e3ed0f6798": "Un agent l’échafaude et ouvre une demande de modification.",
@@ -12864,7 +12849,6 @@
       "text37d715d202ea": "Aucune modification détectée",
       "text37d870749610": "Un déclencheur cron ouvre la session le premier jour et suit la checklist : comptes demandés, lectures rassemblées, plan de première semaine rédigé, message au buddy envoyé. Date fixe, liste fixe, aucun jugement.",
       "text37e3f6c2697b": "Grille — proximité 2D",
-      "text37fa6abce246": "Passe à la rotation ambiante.",
       "text380c0b05bcfc": "Règles de motif",
       "text380efe8cc760": "Effacez un filtre ou sélectionnez une période plus large.",
       "text381195b0a9b3": "Plus de 3 000 applications en un clic, avec MCP, OpenAPI, Postman, GraphQL et HTTP brut",
@@ -13969,7 +13953,6 @@
       "text5766126e8727": "inset(0 0 0 0)",
       "text5775c8f9216d": "Panneau Entra Users and groups avec Add user/group ouvert et un utilisateur sélectionné pour l’affectation",
       "text5776b0d8f73f": "La plateforme",
-      "text5782690044e2": "Libellé par défaut, rotation ambiante, état verrouillé, nouvelle tentative, temps écoulé.",
       "text5784993eec98": "$ kortix channels manifest > slack-app.json",
       "text5796178ec4f5": "Que fait cette modification ?",
       "text57a524b52549": "Arrêté, mais la file d’attente n’a pas pu être mise en pause",
@@ -17621,7 +17604,6 @@
       "textc23cc1f72afe": "E-mail connecté",
       "textc23e4af50ca4": "titrePointDeCode4",
       "textc24d4a79738f": "Impossible de copier dans le presse-papiers.",
-      "textc24df1950343": "Les statuts concrets sont prioritaires ; l’ambiance reste désactivée.",
       "textc25337055464": "Rôles",
       "textc253f451bdd5": "Répondre",
       "textc25bdcabc47d": "Échec de la mise à jour du référentiel",
@@ -18107,7 +18089,6 @@
       "textd04fc7d7e197": "Recherche Web",
       "textd0599d5b807f": "Le bilan de campagne",
       "textd05e07b7c14e": "Solde",
-      "textd05e451f4d44": "ambient + statusText avec espaces",
       "textd060b29cf17b": "L’API répond",
       "textd06d32440b8d": "Valeur du claim",
       "textd06f4fee6209": "Contenu et design",
@@ -23950,7 +23931,6 @@
     "connectTitle": "Ajouter Kortix à Chrome",
     "connectDescription": "Laissez vos sessions utiliser Chrome, avec vos connexions. Vous voyez ce qu’elles font et pouvez les arrêter à tout moment.",
     "promoLabel": "Kortix dans Chrome",
-    "dismissPromo": "Fermer",
     "steps": {
       "install": {
         "title": "Ajouter l’extension",
@@ -24092,14 +24072,6 @@
     "onlyYouDescription": "Vous seul, dans chaque espace de travail, dans vos sessions privées.",
     "everyoneDescription": "Tout le monde dans l'espace de travail peut l'utiliser, y compris les automatisations.",
     "promoLine": "Laissez Kortix travailler avec vos fichiers locaux et prendre le contrôle de votre ordinateur.",
-    "promo": {
-      "title": "Connectez votre ordinateur de travail",
-      "titleThis": "Connecter cet ordinateur",
-      "description": "Les agents utilisent vos fichiers locaux, lancent des programmes et se servent des apps de votre écran. Vous décidez de ce qu'ils peuvent faire.",
-      "cta": "Connecter",
-      "ctaOneClick": "Connecter en un clic"
-    },
-    "dismissPromo": "Masquer",
     "useCliInstead": "Utiliser la CLI à la place",
     "cliHint": "La commande affiche un code et ouvre une page où vous approuvez cet appareil. Elle s'exécute ensuite en arrière-plan.",
     "localComputerTitle": "Votre ordinateur",
@@ -29641,40 +29613,43 @@
     "notReported": "Non signalé"
   },
   "gatewayRouting": {
-    "exceptions": "Exceptions",
     "modeLabel": "Quand un modèle échoue",
     "modeCustom": "Utiliser mes secours",
     "modeInherit": "Laisser Kortix choisir",
     "modeDisabled": "Afficher l’erreur",
-    "stopNote": "L’erreur s’affiche immédiatement.",
-    "addBackups": "Ajouter des secours",
-    "add": "Ajouter",
-    "noBackups": "Aucun secours · l’erreur s’affiche",
-    "sendImages": "Envoyer les images à <model></model>",
     "autoModel": "Auto ({model})",
     "sameModels": "Les mêmes modèles",
-    "chooseModel": "Choisir un modèle",
     "addException": "Ajouter une exception",
-    "removeException": "Retirer l’exception",
-    "noExceptions": "Aucune exception.",
     "modelDefaults": "Réglages du modèle",
     "searchModels": "Rechercher des modèles",
     "noModels": "Aucun modèle trouvé",
-    "notConnected": "Fournisseur non connecté",
-    "removeModel": "Retirer {model}",
-    "unsaved": "Modifications non enregistrées",
-    "discard": "Annuler",
-    "save": "Enregistrer",
-    "ifThisFails": "Si cela échoue",
-    "tryInOrder": "Essayer dans l’ordre",
-    "onlyOnHeader": "Seulement en cas de",
-    "projectDefault": "Défaut de l’espace de travail · chaque requête",
-    "kortixPicks": "Kortix choisit",
-    "useMyOwn": "Utiliser les miens",
+    "notConnected": "Non connecté",
     "agentTitle": "Si le modèle échoue",
-    "agentInherits": "Suit le routage de l’espace de travail.",
-    "agentOwn": "Défini pour cet agent.",
-    "agentReset": "Utiliser celui de l’espace"
+    "agentReset": "Utiliser celui de l’espace",
+    "workspace": "Espace de travail",
+    "agents": "Agents",
+    "filterAll": "Tous",
+    "agentsEmpty": "Tous les agents suivent l’espace de travail.",
+    "agentsFailed": "Impossible de charger les agents.",
+    "sourceOwn": "Secours propres",
+    "sourceNone": "Aucun secours",
+    "sourceWorkspace": "Suit l’espace de travail",
+    "sourceException": "Exception pour {model}",
+    "pickedByKortix": "Choisi par Kortix",
+    "errorShown": "L’erreur est affichée",
+    "noBackups": "Aucun secours",
+    "addBackup": "Ajouter un secours",
+    "tryEarlier": "Essayer plus tôt",
+    "tryLater": "Essayer plus tard",
+    "remove": "Retirer",
+    "useOwn": "Utiliser ses propres secours",
+    "openAgent": "Ouvrir l’agent",
+    "special": "Requêtes spéciales",
+    "imageRequests": "Requêtes avec images",
+    "undo": "Annuler",
+    "saved": "Routage enregistré",
+    "agentSaved": "{agent} : secours enregistrés",
+    "agentFollows": "{agent} suit l’espace de travail"
   },
   "sessionModelSwitch": {
     "agentSession": "Session d'agent · {id}",
@@ -31809,7 +31784,9 @@
       "workflow": "Les fichiers GitHub Actions se modifient uniquement dans GitHub.",
       "configPath": "La configuration a déjà un fichier à ce chemin.",
       "link": "Les liens et les sous-modules ne sont pas copiés.",
-      "name": "Son nom ou son dossier ne fonctionne pas des deux côtés."
+      "name": "Son nom ou son dossier ne fonctionne pas des deux côtés.",
+      "blocked": "Un fichier ou un dossier du même nom occupe la place.",
+      "notTaken": "L'espace Fichiers n'accepte pas ce fichier."
     },
     "more": "{count, plural, one {# autre fichier} other {# autres fichiers}}",
     "oneTree": {
@@ -32466,5 +32443,50 @@
     "soc2TypeII": "SOC 2 Type II vérifié",
     "gdpr": "RGPD mis en pratique",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Façons d’utiliser Kortix",
+    "close": "Masquer",
+    "desktop": {
+      "title": "Téléchargez l’app de bureau",
+      "description": "Appuyez sur {shortcut} dans n’importe quelle app pour confier une tâche à Kortix.",
+      "cta": "Télécharger l’app"
+    },
+    "phone": {
+      "title": "Téléchargez l’app mobile",
+      "description": "Voyez quand une session se termine ou a besoin de vous, et répondez depuis votre téléphone.",
+      "cta": "Obtenir l’app mobile"
+    },
+    "mcp": {
+      "title": "Connectez Claude et ChatGPT",
+      "description": "Lancez des agents Kortix et lisez leurs résultats dans l’une ou l’autre app.",
+      "cta": "Connecter une app"
+    },
+    "chrome": {
+      "title": "Installez l’extension Chrome",
+      "description": "Kortix travaille dans votre propre navigateur, sur les sites où vous êtes connecté.",
+      "cta": "Installer l’extension"
+    },
+    "computer": {
+      "title": "Connectez cet ordinateur",
+      "description": "Les agents Kortix utilisent ses fichiers et ses apps. Vous décidez de ce qu’ils peuvent faire.",
+      "cta": "Connecter l’ordinateur",
+      "ctaOneClick": "Connecter en un clic"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Téléchargez l’app de bureau Kortix",
+        "description": "Appuyez sur {shortcut} dans n’importe quelle app pour interroger Kortix et joindre votre écran."
+      },
+      "phone": {
+        "title": "Téléchargez l’app mobile Kortix",
+        "description": "Scannez le code avec votre téléphone. L’app vous prévient quand une session se termine."
+      },
+      "backup": {
+        "title": "Choisissez votre modèle de secours",
+        "description": "Un modèle de secours a donné cette réponse. Vous pouvez choisir celui que Kortix utilise.",
+        "cta": "Choisir un modèle de secours"
+      }
+    }
   }
 }

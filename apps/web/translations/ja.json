@@ -1655,7 +1655,7 @@
       "pasteTitle": "アドレスをアプリに貼り付ける",
       "toolsTitle": "コーディングツール",
       "paste": {
-        "claude": "Settings → Connectors → Add custom connector",
+        "claude": "設定 → コネクタ → カスタムコネクタを追加",
         "chatgpt": "開発者モードをオンにして、カスタムコネクタを追加します",
         "other": "アプリがサーバー URL を求める場所に貼り付けます"
       }
@@ -1746,22 +1746,6 @@
     "referralShareTitle": "友達を紹介",
     "referralShareSubtitle": "400クレジット獲得",
     "new": "新規",
-    "mcpPromo": {
-      "title": "ChatGPT や Claude から Kortix を使う",
-      "description": "いつもの AI チャットに Kortix を追加しましょう。エージェントの起動、作業の確認、コネクタの利用がそこからできます。",
-      "cta": "接続"
-    },
-    "desktopPromo": {
-      "title": "デスクトップアプリを入手",
-      "description": "Quick Entry でどのアプリからでも Kortix にタスクを渡せます。このコンピューターもワンクリックで接続できます。",
-      "cta": "ダウンロード"
-    },
-    "phonePromo": {
-      "title": "スマートフォンで Kortix",
-      "description": "すべてのセッションをポケットに。終わったときや回答が必要なときはプッシュ通知でお知らせします。",
-      "cta": "アプリを入手"
-    },
-    "promos": "Kortix の使い方",
     "upgrade": "アップグレード",
     "chats": "チャット",
     "library": "ファイル",
@@ -2410,7 +2394,9 @@
       "stepBodyUpgrade": "{workspace} のエージェントが応答するにはモデルが必要です。ChatGPT または Claude のプランを接続するか、プロバイダーキーを追加するか、Kortix モデルを使える Credits プランにアップグレードしてください。",
       "stepBodyMember": "{workspace} のエージェントが応答するにはモデルが必要です。自分の ChatGPT または Claude のプランかプロバイダーキーを接続するか、このワークスペースの管理者に全員用のモデルの接続を依頼してください。",
       "stepThisWorkspace": "このワークスペース",
-      "stepBack": "ワークスペースに戻る"
+      "stepBack": "ワークスペースに戻る",
+      "trialHere": "Kortix モデルを {days} 日間無料で試せます。カードが必要です。",
+      "trialElsewhere": "{workspace} で Kortix モデルを {days} 日間無料で試せます。カードが必要です。"
     },
     "providerRecovery": {
       "savedPrompt": "保存済みプロンプト",
@@ -3567,7 +3553,8 @@
     "routeErrors": {
       "crossSite": "クロスサイトリクエストが拒否されました",
       "invalidRequest": "無効なリクエスト",
-      "missingSession": "認証後のセッションがありません"
+      "missingSession": "認証後のセッションがありません",
+      "mobileHandoffFailed": "モバイルアプリへの引き継ぎを完了できませんでした"
     }
   },
   "onboarding": {
@@ -11267,7 +11254,6 @@
       "text06f5a933a39f": "この会社がブラウザを操作する方法",
       "text0704475d6978": "メンバーを削除しました",
       "text070855f4fe8d": "エージェントが Mac、Windows PC、Linux マシンを使えるようにします。各メンバーが自分のコンピューターを接続します。",
-      "text070fdf5c95ab": "statusText がない場合、約 3.2 秒ごとに補足文を切り替えます。",
       "text0711a8d636e4": "リスク",
       "text0713dbee5126": "フィルターを調整するか、検索をクリアしてみてください。",
       "text071c0f5e8495": "自分のデフォルト",
@@ -12669,7 +12655,6 @@
       "text31c48dd4f15a": "AIエージェントのワークフォースを自社システムで稼働させましょう。接続、保護、レビューまで一元管理できます。",
       "text31cba4f6e839": "/guides/bank-feed",
       "text31d11513a187": "質問を閉じる",
-      "text31d18c0defdc": "アンビエント",
       "text31d70af6b303": "ツール名だけでなく引数を読むルール",
       "text31e392d1c037": "適用",
       "text31e3ed0f6798": "エージェントがそれをスキャフォールディングし、変更リクエストをオープンします。",
@@ -12864,7 +12849,6 @@
       "text37d715d202ea": "変更は検出されませんでした",
       "text37d870749610": "cronトリガーが初日にセッションを開始し、チェックリストを進めます。アカウント申請、読書リスト作成、初週の計画、バディへの連絡。固定日・固定リストで、評価は含みません。",
       "text37e3f6c2697b": "グリッド — 2次元の近接判定",
-      "text37fa6abce246": "ambient のローテーションに切り替わります。",
       "text380c0b05bcfc": "パターンルール",
       "text380efe8cc760": "フィルターを解除するか、より広い期間を選択してください。",
       "text381195b0a9b3": "3,000以上のアプリをワンクリックで、さらにMCP、OpenAPI、Postman、GraphQL、raw HTTP",
@@ -13969,7 +13953,6 @@
       "text5766126e8727": "inset(0 0 0 0)",
       "text5775c8f9216d": "Add user/group を開き、ユーザーを割り当て用に選択した Entra Users and groups パネル",
       "text5776b0d8f73f": "プラットフォーム",
-      "text5782690044e2": "デフォルトラベル、環境回転、ロック状態、再試行、経過時間。",
       "text5784993eec98": "$ kortix channels manifest > slack-app.json",
       "text5796178ec4f5": "この変更の内容は？",
       "text57a524b52549": "停止しましたが、キューを一時停止できませんでした",
@@ -17621,7 +17604,6 @@
       "textc23cc1f72afe": "メールを接続しました",
       "textc23e4af50ca4": "コードポイント4のタイトル",
       "textc24d4a79738f": "クリップボードにコピーできませんでした。",
-      "textc24df1950343": "具体的なステータスを固定し、ambient はオフにします。",
       "textc25337055464": "ロール",
       "textc253f451bdd5": "返信",
       "textc25bdcabc47d": "リポジトリの更新に失敗しました",
@@ -18107,7 +18089,6 @@
       "textd04fc7d7e197": "Web検索",
       "textd0599d5b807f": "キャンペーンの振り返り",
       "textd05e07b7c14e": "残高",
-      "textd05e451f4d44": "ambient + 空白の statusText",
       "textd060b29cf17b": "APIが応答",
       "textd06d32440b8d": "クレーム値",
       "textd06f4fee6209": "コンテンツとデザイン",
@@ -23950,7 +23931,6 @@
     "connectTitle": "Kortix を Chrome に追加",
     "connectDescription": "セッションがあなたのログイン状態のまま Chrome を使えるようにします。操作は画面で確認でき、いつでも止められます。",
     "promoLabel": "Chrome の Kortix",
-    "dismissPromo": "閉じる",
     "steps": {
       "install": {
         "title": "拡張機能を追加",
@@ -24092,14 +24072,6 @@
     "onlyYouDescription": "あなただけ。すべてのワークスペースの、あなたのプライベートセッションで使えます。",
     "everyoneDescription": "ワークスペースの全員が使えます。自動化も含みます。",
     "promoLine": "Kortix がローカルファイルを扱い、コンピューターを操作できるようにします。",
-    "promo": {
-      "title": "仕事用のコンピューターを接続",
-      "titleThis": "このコンピューターを接続",
-      "description": "エージェントがローカルファイルを扱い、プログラムを実行し、画面上のアプリを操作します。何を許可するかはあなたが決めます。",
-      "cta": "接続",
-      "ctaOneClick": "ワンクリックで接続"
-    },
-    "dismissPromo": "閉じる",
     "useCliInstead": "代わりに CLI を使う",
     "cliHint": "コマンドはコードを表示し、このデバイスを承認するページを開きます。その後はバックグラウンドで動作します。",
     "localComputerTitle": "あなたのコンピューター",
@@ -29641,40 +29613,43 @@
     "notReported": "未報告"
   },
   "gatewayRouting": {
-    "exceptions": "例外",
     "modeLabel": "モデルが失敗したとき",
     "modeCustom": "自分の予備を使う",
     "modeInherit": "Kortix に任せる",
     "modeDisabled": "エラーを表示",
-    "stopNote": "エラーはすぐに表示されます。",
-    "addBackups": "予備を追加",
-    "add": "追加",
-    "noBackups": "予備なし · エラーが表示されます",
-    "sendImages": "画像は <model></model> に送る",
     "autoModel": "自動（{model}）",
     "sameModels": "同じモデル",
-    "chooseModel": "モデルを選択",
     "addException": "例外を追加",
-    "removeException": "例外を削除",
-    "noExceptions": "例外はありません。",
     "modelDefaults": "モデルの既定値",
     "searchModels": "モデルを検索",
     "noModels": "モデルが見つかりません",
-    "notConnected": "プロバイダー未接続",
-    "removeModel": "{model} を削除",
-    "unsaved": "未保存の変更",
-    "discard": "破棄",
-    "save": "保存",
-    "ifThisFails": "失敗したとき",
-    "tryInOrder": "順番に試す",
-    "onlyOnHeader": "対象",
-    "projectDefault": "ワークスペースの既定 · すべてのリクエスト",
-    "kortixPicks": "Kortix が選択",
-    "useMyOwn": "自分で選ぶ",
+    "notConnected": "未接続",
     "agentTitle": "モデルが失敗したとき",
-    "agentInherits": "ワークスペースのルーティングに従います。",
-    "agentOwn": "このエージェント専用の設定です。",
-    "agentReset": "ワークスペースの設定を使う"
+    "agentReset": "ワークスペースの設定を使う",
+    "workspace": "ワークスペース",
+    "agents": "エージェント",
+    "filterAll": "すべて",
+    "agentsEmpty": "すべてのエージェントがワークスペースに従います。",
+    "agentsFailed": "エージェントを読み込めませんでした。",
+    "sourceOwn": "専用の予備",
+    "sourceNone": "予備なし",
+    "sourceWorkspace": "ワークスペースに従う",
+    "sourceException": "{model} の例外",
+    "pickedByKortix": "Kortix が選択",
+    "errorShown": "エラーを表示",
+    "noBackups": "予備なし",
+    "addBackup": "予備を追加",
+    "tryEarlier": "先に試す",
+    "tryLater": "後で試す",
+    "remove": "削除",
+    "useOwn": "専用の予備を使う",
+    "openAgent": "エージェントを開く",
+    "special": "特別なリクエスト",
+    "imageRequests": "画像付きのリクエスト",
+    "undo": "元に戻す",
+    "saved": "ルーティングを保存しました",
+    "agentSaved": "{agent}：予備を保存しました",
+    "agentFollows": "{agent} はワークスペースに従います"
   },
   "sessionModelSwitch": {
     "agentSession": "エージェントセッション · {id}",
@@ -31366,8 +31341,8 @@
       "topOfList": "リストの一番上",
       "noMessages": "まだメッセージはありません",
       "stateReply": "新しい返信",
-      "stateWaiting": "{count, plural, one {あなたの対応待ち} other {#件があなたの対応待ち}}",
-      "stateWorking": "{count, plural, one {作業中} other {#件のタスクを作業中}}",
+      "stateWaiting": "{count, plural, other {#件があなたの対応待ち}}",
+      "stateWorking": "{count, plural, other {#件のタスクを作業中}}",
       "copyLink": "リンクをコピー",
       "linkCopied": "リンクをコピーしました",
       "pinTop": "上部に固定",
@@ -31809,7 +31784,9 @@
       "workflow": "GitHub Actions のファイルは GitHub でのみ変更できます。",
       "configPath": "設定のこのパスには既にファイルがあります。",
       "link": "リンクとサブモジュールはコピーされません。",
-      "name": "名前またはフォルダーが両側で使えません。"
+      "name": "名前またはフォルダーが両側で使えません。",
+      "blocked": "同じ名前のファイルまたはフォルダーがあります。",
+      "notTaken": "ファイルではこのファイルを保存できません。"
     },
     "more": "{count, plural, other {他 # 件のファイル}}",
     "oneTree": {
@@ -32466,5 +32443,50 @@
     "soc2TypeII": "SOC 2 Type II 検証済み",
     "gdpr": "GDPRに沿った運用",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Kortix の使い方",
+    "close": "しまう",
+    "desktop": {
+      "title": "デスクトップアプリを入手",
+      "description": "どのアプリからでも {shortcut} を押すと、Kortix にタスクを依頼できます。",
+      "cta": "ダウンロード"
+    },
+    "phone": {
+      "title": "モバイルアプリを入手",
+      "description": "セッションの完了や確認の依頼がわかり、スマートフォンから返信できます。",
+      "cta": "モバイルアプリを入手"
+    },
+    "mcp": {
+      "title": "Claude と ChatGPT を接続",
+      "description": "どちらのアプリからでも Kortix エージェントを開始し、結果を読めます。",
+      "cta": "アプリを接続"
+    },
+    "chrome": {
+      "title": "Chrome 拡張機能をインストール",
+      "description": "Kortix があなたのブラウザで、ログイン済みのサイトを使って作業します。",
+      "cta": "拡張機能をインストール"
+    },
+    "computer": {
+      "title": "このコンピューターを接続",
+      "description": "Kortix エージェントがファイルやアプリを使います。何を許可するかはあなたが決めます。",
+      "cta": "コンピューターを接続",
+      "ctaOneClick": "ワンクリックで接続"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Kortix デスクトップアプリを入手",
+        "description": "どのアプリからでも {shortcut} を押すと、画面を添付して Kortix に質問できます。"
+      },
+      "phone": {
+        "title": "Kortix モバイルアプリを入手",
+        "description": "スマートフォンでコードを読み取ってください。セッションが完了するとアプリが通知します。"
+      },
+      "backup": {
+        "title": "バックアップモデルを選ぶ",
+        "description": "この回答はバックアップモデルによるものです。Kortix が使うモデルを選べます。",
+        "cta": "バックアップモデルを選ぶ"
+      }
+    }
   }
 }

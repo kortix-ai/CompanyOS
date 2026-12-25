@@ -87,6 +87,14 @@ let dbReadDelayMs = 0;
 const afterReadDelay = <T>(value: () => T): Promise<T> =>
   new Promise((resolve) => setTimeout(() => resolve(value()), dbReadDelayMs));
 
+// Drizzle tables stringify to `[object Object]`; the handler's SELECT/UPDATE
+// targets are told apart by drizzle's name symbol.
+const tableName = (table: unknown): string | undefined => {
+  if (typeof table !== 'object' || table === null) return undefined;
+  const name = (table as Record<symbol, unknown>)[Symbol.for('drizzle:Name')];
+  return typeof name === 'string' ? name : undefined;
+};
+
 const queryMock = {
   select: () => ({
     from: (table: unknown) => ({
@@ -96,7 +104,7 @@ const queryMock = {
           for: () => stage,
           limit: (n: number) => afterReadDelay(() => stage.rows().slice(0, n)),
           rows: () => {
-            if (String(table) === 'project_sessions') {
+            if (tableName(table) === 'project_sessions') {
               return [{ metadata: sessionMetadata, accountId: ACCOUNT_ID }];
             }
             return commandTable.filter((r) => predicateOf(predicate)(r));
@@ -109,21 +117,36 @@ const queryMock = {
       },
     }),
   }),
-  update: () => ({
+  update: (table?: unknown) => ({
     set: (values: Record<string, unknown>) => ({
-      where: (predicate: unknown) => ({
-        returning: async () => {
-          const hit = commandTable.filter((r) => predicateOf(predicate)(r));
-          for (const r of hit) applyValues(r, values);
-          return hit;
-        },
-        // biome-ignore lint/suspicious/noThenProperty: awaitable query builder.
-        then: (resolve: (v: unknown) => unknown) => {
-          const hit = commandTable.filter((r) => predicateOf(predicate)(r));
-          for (const r of hit) applyValues(r, values);
-          return Promise.resolve(hit).then(resolve);
-        },
-      }),
+      where: (predicate: unknown) => {
+        if (tableName(table) === 'project_sessions') {
+          return {
+            returning: async () => {
+              sessionMetadata = (values.metadata as Record<string, unknown> | undefined) ?? sessionMetadata;
+              return [{ sessionId: SESSION_ID }];
+            },
+            // biome-ignore lint/suspicious/noThenProperty: awaitable query builder.
+            then: (resolve: (v: unknown) => unknown) => {
+              sessionMetadata = (values.metadata as Record<string, unknown> | undefined) ?? sessionMetadata;
+              return Promise.resolve([{ sessionId: SESSION_ID }]).then(resolve);
+            },
+          };
+        }
+        return {
+          returning: async () => {
+            const hit = commandTable.filter((r) => predicateOf(predicate)(r));
+            for (const r of hit) applyValues(r, values);
+            return hit;
+          },
+          // biome-ignore lint/suspicious/noThenProperty: awaitable query builder.
+          then: (resolve: (v: unknown) => unknown) => {
+            const hit = commandTable.filter((r) => predicateOf(predicate)(r));
+            for (const r of hit) applyValues(r, values);
+            return Promise.resolve(hit).then(resolve);
+          },
+        };
+      },
     }),
   }),
   delete: () => ({
@@ -463,6 +486,18 @@ mock.module('../../notifications/watchers', () => ({
   },
 }));
 
+// KRTX-5987: the prompt route's model-admission gate on `save_model`.
+const realModelKeys = await import('../lib/session-model-keys');
+let modelAdmitted = true;
+const modelAdmissionCalls: Array<Record<string, unknown>> = [];
+mock.module('../lib/session-model-keys', () => ({
+  ...realModelKeys,
+  admitSessionModelChange: async (input: Record<string, unknown>) => {
+    modelAdmissionCalls.push(input);
+    return modelAdmitted;
+  },
+}));
+
 const { projectsApp } = await import('../lib/app');
 (await import('./session-prompts')).registerSessionPromptsRoutes();
 
@@ -528,6 +563,8 @@ beforeEach(() => {
   autoWatches = [];
   callerAuthType = 'pat';
   callerSessionId = undefined;
+  modelAdmitted = true;
+  modelAdmissionCalls.length = 0;
   turnRunning = false;
   turnPrompter = null;
   stopChecks = [];
@@ -600,6 +637,65 @@ describe('POST .../prompts', () => {
     // The legacy text field still carries the flattened prompt: the title
     // generator and every pre-inbox reader read it.
     expect(enqueued[0].text).toBe('say hi');
+  });
+
+  test('save_model: true stores the prompt model on the session pin', async () => {
+    visibleSession = { row: { sessionId: SESSION_ID, metadata: {}, createdBy: USER_ID }, canManageLifecycle: true };
+    const response = await post({
+      ...validBody,
+      overrides: { model: { providerID: 'kortix', modelID: 'glm-5.3' } },
+      save_model: true,
+    });
+    expect(response.status).toBe(202);
+    expect(enqueued[0].overrides).toMatchObject({ model: { providerID: 'kortix', modelID: 'glm-5.3' } });
+    expect(modelAdmissionCalls).toHaveLength(1);
+    expect(sessionMetadata).toMatchObject({ model: 'kortix/glm-5.3', model_source: 'explicit' });
+    // No acceptance-time stamp may outrank a newer local pick.
+    expect(sessionMetadata).not.toHaveProperty('model_picked_at');
+  });
+
+  test('a prompt without save_model: true leaves the session pin unchanged', async () => {
+    const metadata = { model: 'kortix/old-model', model_source: 'explicit' };
+    visibleSession = { row: { sessionId: SESSION_ID, metadata, createdBy: USER_ID }, canManageLifecycle: true };
+    sessionMetadata = { ...metadata };
+    const response = await post({
+      ...validBody,
+      overrides: { model: { providerID: 'kortix', modelID: 'glm-5.3' } },
+    });
+    expect(response.status).toBe(202);
+    expect(enqueued[0].overrides).toMatchObject({ model: { providerID: 'kortix', modelID: 'glm-5.3' } });
+    expect(modelAdmissionCalls).toHaveLength(0);
+    expect(sessionMetadata).toEqual(metadata);
+  });
+
+  test('a member who may not change the session model keeps the pin on save_model: true', async () => {
+    const metadata = { model: 'kortix/old-model', model_source: 'explicit' };
+    visibleSession = { row: { sessionId: SESSION_ID, metadata, createdBy: OTHER_MEMBER }, canManageLifecycle: false };
+    sessionMetadata = { ...metadata };
+    const response = await post({
+      ...validBody,
+      overrides: { model: { providerID: 'kortix', modelID: 'glm-5.3' } },
+      save_model: true,
+    });
+    expect(response.status).toBe(202);
+    expect(modelAdmissionCalls).toHaveLength(0);
+    expect(sessionMetadata).toEqual(metadata);
+  });
+
+  test('an unadmitted model is not saved, though the prompt still carries the override', async () => {
+    const metadata = { model: 'kortix/old-model', model_source: 'explicit' };
+    visibleSession = { row: { sessionId: SESSION_ID, metadata, createdBy: USER_ID }, canManageLifecycle: true };
+    sessionMetadata = { ...metadata };
+    modelAdmitted = false;
+    const response = await post({
+      ...validBody,
+      overrides: { model: { providerID: 'kortix', modelID: 'retired-model' } },
+      save_model: true,
+    });
+    expect(response.status).toBe(202);
+    expect(enqueued[0].overrides).toMatchObject({ model: { providerID: 'kortix', modelID: 'retired-model' } });
+    expect(modelAdmissionCalls).toHaveLength(1);
+    expect(sessionMetadata).toEqual(metadata);
   });
 
   // A producer that KNOWS its client-minted id is stale asks for the re-mint.

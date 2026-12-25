@@ -15,6 +15,7 @@ import { type DriveRow, driveVolume, enforceProjectMounts, listFolderGrants, lis
 import {
   DriveStorageError,
   driveVolumeHead,
+  knownVolumeType,
   listVolumeFilesPage,
   readVolumeFile,
   removeVolumeFile,
@@ -138,25 +139,45 @@ async function unchangedVersion(drive: DriveRow, file: FolderFile): Promise<stri
 
 /**
  * `changed`: somebody wrote the path since the sync read it, so nothing happened.
- * `refused`: storage refuses the path itself, so the same write never lands.
+ * `blocked`: a folder is at the path, or a file above it; it lands once that is gone.
+ * `refused`: storage does not take this file at all, so the same write never lands.
  * `busy`: storage turned the write away for now; the next pass sends it again.
  */
-export type FolderWrite = 'done' | 'changed' | 'full' | 'refused' | 'busy';
+export type FolderWrite = 'done' | 'changed' | 'full' | 'blocked' | 'refused' | 'busy';
 
-/** The 409s that refuse the path itself: a folder at it, or a file above it. */
-const PATH_REFUSALS: ReadonlySet<string> = new Set(['is_a_directory', 'not_a_directory']);
+const PATH_BLOCKED: ReadonlySet<string> = new Set(['is_a_directory', 'not_a_directory']);
 
 const outcome = (err: unknown): FolderWrite => {
   if (!(err instanceof DriveStorageError)) throw err;
   if (err.code === 'file_changed' || err.code === 'path_exists') return 'changed';
   if (err.code === 'storage_limit_exceeded') return 'full';
-  if (err.status === 400 || (err.status === 409 && PATH_REFUSALS.has(err.code ?? ''))) return 'refused';
-  // A file the sync leaves out stays out until it changes, so any other 409
-  // (a moving head, every writer slot taken, a code this API does not know
-  // yet) waits for the next pass instead.
+  if (err.status === 400) return 'refused';
+  if (err.status === 409 && PATH_BLOCKED.has(err.code ?? '')) return 'blocked';
+  // Any other 409 (a moving head, every writer slot taken, a code this API
+  // does not know yet) can land later: the file waits for the next pass.
   if (err.status === 409) return 'busy';
   throw err;
 };
+
+/**
+ * A create on a block volume lands only on the exact head storage read for
+ * it, so any commit in between answers `head_moved`, whoever made it. The
+ * same write goes again on the new head, after these waits (halved to full,
+ * at random, so two writers do not meet again).
+ */
+const MOVED_HEAD_WAITS_MS = [100, 200, 400, 800, 1_600];
+
+async function onMovedHead<T>(send: () => Promise<T>): Promise<T> {
+  for (const wait of MOVED_HEAD_WAITS_MS) {
+    try {
+      return await send();
+    } catch (err) {
+      if (!(err instanceof DriveStorageError && err.code === 'head_moved')) throw err;
+      await Bun.sleep(wait * (0.5 + Math.random() / 2));
+    }
+  }
+  return send();
+}
 
 type FolderWriteResult = { result: FolderWrite; version: string | null; code?: string };
 
@@ -165,7 +186,7 @@ async function writeFolderFile(drive: DriveRow, drivePath: string, bytes: Uint8A
   try {
     const ifMatch = replaces ? (replaces.version ?? (await unchangedVersion(drive, replaces))) : undefined;
     if (ifMatch === null) return { result: 'changed', version: null };
-    const written = await writeVolumeFile(driveVolume(drive), drivePath, bytes, { overwrite: replaces !== null, mode, ...(ifMatch ? { ifMatch } : {}) });
+    const written = await onMovedHead(() => writeVolumeFile(driveVolume(drive), drivePath, bytes, { overwrite: replaces !== null, mode, ...(ifMatch ? { ifMatch } : {}) }));
     return { result: 'done', version: written.version ?? null };
   } catch (err) {
     return { result: outcome(err), version: null, ...(err instanceof DriveStorageError && err.code ? { code: err.code } : {}) };
@@ -232,6 +253,31 @@ export async function removeFolderFiles(drive: DriveRow, files: readonly FolderF
 /** Files one lease renewal covers. */
 const WRITE_CHUNK = 100;
 const WRITE_CONCURRENCY = 8;
+/** On a block volume every write is a commit, and writes at once refuse each other's creates: one at a time, and the lease is renewed more often. */
+const BLOCK_WRITE_CHUNK = 10;
+
+// replica-local: since when storage turns writes to a drive away, and when it last did. Only the log level depends on it.
+const turnedAway = new Map<string, { since: number; last: number }>();
+/** Files that wait this long are no longer a busy moment. */
+const STARVED_MS = 15 * 60_000;
+/** With no write turned away for this long, the wait is over. */
+const TURNED_AWAY_GAP_MS = 5 * 60_000;
+
+/** Log the writes storage turned away: they go again with the next pass, so it is a warning only once that did not help for {@link STARVED_MS}. */
+export function noteTurnedAway(driveId: string, codes: Readonly<Record<string, number>>, now = Date.now()): 'none' | 'waiting' | 'starved' {
+  for (const [id, seen] of turnedAway) if (now - seen.last > TURNED_AWAY_GAP_MS) turnedAway.delete(id);
+  if (!Object.keys(codes).length) {
+    turnedAway.delete(driveId);
+    return 'none';
+  }
+  const since = turnedAway.get(driveId)?.since ?? now;
+  turnedAway.set(driveId, { since, last: now });
+  const starved = now - since >= STARVED_MS;
+  const meta = { codes, waiting_s: Math.round((now - since) / 1000) };
+  if (starved) logger.warn(`[repo-sync] drive ${driveId}: storage keeps turning folder writes away; the files are not synced`, meta);
+  else logger.info(`[repo-sync] drive ${driveId}: storage turned folder writes away; they wait for the next pass`, meta);
+  return starved ? 'starved' : 'waiting';
+}
 
 export function chunksOf<T>(items: readonly T[], size = WRITE_CHUNK): T[][] {
   return Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
@@ -275,16 +321,18 @@ export async function writeFolderFiles(
 ): Promise<Map<string, FolderWriteResult>> {
   const results = new Map<string, FolderWriteResult>();
   if (writes.length && !drive.platinumVolumeId) await openVolumeFor(drive);
-  for (const chunk of chunksOf(writes)) {
+  // Unknown counts as block: one at a time is slower, never wrong.
+  const live = knownVolumeType(driveVolume(drive).name) === 'sharedfs';
+  for (const chunk of chunksOf(writes, live ? WRITE_CHUNK : BLOCK_WRITE_CHUNK)) {
     if (Date.now() > until) break;
     await alive();
-    await mapWithConcurrency(chunk, WRITE_CONCURRENCY, async (write) => {
+    await mapWithConcurrency(chunk, live ? WRITE_CONCURRENCY : 1, async (write) => {
       const bytes = await write.bytes();
       if (bytes) results.set(write.drivePath, await writeFolderFile(drive, write.drivePath, bytes, write.mode, write.replaces));
     });
   }
   const busy: Record<string, number> = {};
   for (const { result, code } of results.values()) if (result === 'busy') busy[code ?? 'none'] = (busy[code ?? 'none'] ?? 0) + 1;
-  if (Object.keys(busy).length) logger.warn(`[repo-sync] drive ${drive.driveId}: storage turned folder writes away; they wait for the next pass`, { codes: busy });
+  if (writes.length) noteTurnedAway(drive.driveId, busy);
   return results;
 }

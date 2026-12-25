@@ -51,8 +51,13 @@ function runtimeActivity(
 ): WorkingProjection | null {
   const { activity, server } = inputs;
   const { serverFresh, abortFloor, activityFresh } = evidence;
-  // Runtime content outranks observer frames only while fresh and after any wire idle.
-  const activityAfterIdle = activityFresh && (!idleFrame || activity!.atMs > idleFrame.atMs);
+  // Runtime content outranks observer frames only while fresh and after any wire idle. A server
+  // read issued after it that finds no turn open has seen its turn end: a tab that left before the
+  // idle frame has no other word of that end (KRTX-6060). A stamp ahead of this tab's clock is the
+  // server's (the open bundle's `observed_at`), and cannot be ranked against the content.
+  const endedOnServer =
+    serverFresh && server?.turns.length === 0 && server.atMs > (activity?.atMs ?? 0) && server.atMs <= inputs.nowMs;
+  const activityAfterIdle = activityFresh && !endedOnServer && (!idleFrame || activity!.atMs > idleFrame.atMs);
   if (activityAfterIdle && activity!.atMs >= abortFloor) {
     return {
       state: 'working',

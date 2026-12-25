@@ -1655,7 +1655,7 @@
       "pasteTitle": "Cole o endereço no seu app",
       "toolsTitle": "Ferramentas de código",
       "paste": {
-        "claude": "Settings → Connectors → Add custom connector",
+        "claude": "Configurações → Conectores → Adicionar conector personalizado",
         "chatgpt": "Ative o modo desenvolvedor e adicione um conector personalizado",
         "other": "Cole onde o app pedir a URL do servidor"
       }
@@ -1746,22 +1746,6 @@
     "referralShareTitle": "Indicar Amigos",
     "referralShareSubtitle": "Ganhe 400 créditos",
     "new": "Novo",
-    "mcpPromo": {
-      "title": "Use o Kortix no ChatGPT e no Claude",
-      "description": "Adicione o Kortix ao chat de IA que você já usa. Inicie agentes, acompanhe o trabalho e use seus conectores de lá.",
-      "cta": "Conectar"
-    },
-    "desktopPromo": {
-      "title": "Baixe o app para desktop",
-      "description": "Passe uma tarefa ao Kortix de qualquer app com o Quick Entry e conecte este computador com um clique.",
-      "cta": "Baixar"
-    },
-    "phonePromo": {
-      "title": "Kortix no seu celular",
-      "description": "Todas as sessões no seu bolso. Uma notificação avisa quando uma termina ou precisa da sua resposta.",
-      "cta": "Baixar o app"
-    },
-    "promos": "Formas de usar o Kortix",
     "upgrade": "Melhorar",
     "chats": "Chats",
     "library": "Arquivos",
@@ -2410,7 +2394,9 @@
       "stepBodyUpgrade": "Os agentes de {workspace} precisam de um modelo para responder. Conecte seu plano do ChatGPT ou do Claude, adicione uma chave de provedor ou faça upgrade para o plano Credits para usar os modelos da Kortix.",
       "stepBodyMember": "Os agentes de {workspace} precisam de um modelo para responder. Conecte seu próprio plano do ChatGPT ou do Claude ou sua chave de provedor, ou peça a alguém que gerencia este espaço de trabalho para conectar um modelo para todos.",
       "stepThisWorkspace": "este espaço de trabalho",
-      "stepBack": "Voltar aos espaços de trabalho"
+      "stepBack": "Voltar aos espaços de trabalho",
+      "trialHere": "Teste os modelos Kortix grátis por {days} dias. É necessário um cartão.",
+      "trialElsewhere": "Teste os modelos Kortix grátis por {days} dias em {workspace}. É necessário um cartão."
     },
     "providerRecovery": {
       "savedPrompt": "Prompt salvo",
@@ -3567,7 +3553,8 @@
     "routeErrors": {
       "crossSite": "Solicitação entre sites recusada",
       "invalidRequest": "Solicitação inválida",
-      "missingSession": "Nenhuma sessão após a verificação"
+      "missingSession": "Nenhuma sessão após a verificação",
+      "mobileHandoffFailed": "Não foi possível concluir a transferência para o app móvel"
     }
   },
   "onboarding": {
@@ -11267,7 +11254,6 @@
       "text06f5a933a39f": "como esta empresa opera um navegador",
       "text0704475d6978": "Membro removido",
       "text070855f4fe8d": "Permita que os agentes usem seu Mac, PC Windows ou máquina Linux. Cada membro conecta o próprio computador.",
-      "text070fdf5c95ab": "Alterna linhas de preenchimento a cada ~3,2 s quando não há statusText.",
       "text0711a8d636e4": "Risco",
       "text0713dbee5126": "Tente ajustar os filtros ou limpar a pesquisa.",
       "text071c0f5e8495": "seu padrão",
@@ -12669,7 +12655,6 @@
       "text31c48dd4f15a": "Coloque uma força de trabalho de agentes de IA para operar nos seus próprios sistemas — conectada, protegida e revisada.",
       "text31cba4f6e839": "/guides/bank-feed",
       "text31d11513a187": "Dispensar pergunta",
-      "text31d18c0defdc": "ambiente",
       "text31d70af6b303": "Regras que leem os argumentos, não apenas o nome da ferramenta",
       "text31e392d1c037": "Aplicar",
       "text31e3ed0f6798": "Um agente o estrutura e abre uma solicitação de mudança.",
@@ -12864,7 +12849,6 @@
       "text37d715d202ea": "Nenhuma alteração detectada",
       "text37d870749610": "Um gatilho cron abre a sessão no primeiro dia e segue o checklist: contas solicitadas, lista de leitura montada, plano da primeira semana elaborado, buddy avisado. Data fixa, lista fixa, nenhum julgamento envolvido.",
       "text37e3f6c2697b": "Grade — proximidade 2D",
-      "text37fa6abce246": "Recorre à rotação ambiente.",
       "text380c0b05bcfc": "Regras de padrão",
       "text380efe8cc760": "Limpe um filtro ou selecione um intervalo de tempo maior.",
       "text381195b0a9b3": "Mais de 3.000 apps em um clique, além de MCP, OpenAPI, Postman, GraphQL e HTTP bruto",
@@ -13969,7 +13953,6 @@
       "text5766126e8727": "inserido(0 0 0 0)",
       "text5775c8f9216d": "Painel Entra Users and groups com Add user/group aberto e um usuário selecionado para atribuição",
       "text5776b0d8f73f": "A plataforma",
-      "text5782690044e2": "Rótulo padrão, rotação ambiente, status bloqueado, nova tentativa, tempo decorrido.",
       "text5784993eec98": "$ kortix channels manifest > slack-app.json",
       "text5796178ec4f5": "O que esta alteração faz?",
       "text57a524b52549": "Interrompido, mas não foi possível pausar a fila",
@@ -17621,7 +17604,6 @@
       "textc23cc1f72afe": "Email conectado",
       "textc23e4af50ca4": "título do ponto de código 4",
       "textc24d4a79738f": "Não foi possível copiar para a área de transferência.",
-      "textc24df1950343": "Status concreto bloqueia; o ambiente permanece desativado.",
       "textc25337055464": "Funções",
       "textc253f451bdd5": "Responder",
       "textc25bdcabc47d": "Falha ao atualizar o repositório",
@@ -18107,7 +18089,6 @@
       "textd04fc7d7e197": "Pesquisa na web",
       "textd0599d5b807f": "O relatório da campanha",
       "textd05e07b7c14e": "Saldo",
-      "textd05e451f4d44": "ambiente + whitespace statusText",
       "textd060b29cf17b": "A API responde",
       "textd06d32440b8d": "Valor da declaração",
       "textd06f4fee6209": "Conteúdo e design",
@@ -23950,7 +23931,6 @@
     "connectTitle": "Adicionar o Kortix ao Chrome",
     "connectDescription": "Deixe suas sessões usarem o Chrome, com seus logins. Você vê o que elas fazem e pode pará-las a qualquer momento.",
     "promoLabel": "Kortix no Chrome",
-    "dismissPromo": "Dispensar",
     "steps": {
       "install": {
         "title": "Adicione a extensão",
@@ -24092,14 +24072,6 @@
     "onlyYouDescription": "Só você, em todos os espaços de trabalho, nas suas sessões privadas.",
     "everyoneDescription": "Todos no espaço de trabalho podem usá-lo, incluindo automações.",
     "promoLine": "Deixe o Kortix trabalhar com seus arquivos locais e controlar seu computador.",
-    "promo": {
-      "title": "Conecte seu computador de trabalho",
-      "titleThis": "Conectar este computador",
-      "description": "Os agentes trabalham com seus arquivos locais, executam programas e usam os apps da sua tela. Você decide o que eles podem fazer.",
-      "cta": "Conectar",
-      "ctaOneClick": "Conectar com um clique"
-    },
-    "dismissPromo": "Dispensar",
     "useCliInstead": "Usar a CLI em vez disso",
     "cliHint": "O comando mostra um código e abre uma página onde você aprova este dispositivo. Depois ele roda em segundo plano.",
     "localComputerTitle": "Seu computador",
@@ -29641,40 +29613,43 @@
     "notReported": "Sem dados"
   },
   "gatewayRouting": {
-    "exceptions": "Exceções",
     "modeLabel": "Quando um modelo falha",
     "modeCustom": "Usar meus reservas",
     "modeInherit": "Deixar o Kortix escolher",
     "modeDisabled": "Mostrar o erro",
-    "stopNote": "O erro é mostrado na hora.",
-    "addBackups": "Adicionar reservas",
-    "add": "Adicionar",
-    "noBackups": "Sem reservas · o erro é mostrado",
-    "sendImages": "Enviar imagens para <model></model>",
     "autoModel": "Auto ({model})",
     "sameModels": "Os mesmos modelos",
-    "chooseModel": "Escolher modelo",
     "addException": "Adicionar exceção",
-    "removeException": "Remover exceção",
-    "noExceptions": "Nenhuma exceção.",
     "modelDefaults": "Padrões do modelo",
     "searchModels": "Buscar modelos",
     "noModels": "Nenhum modelo encontrado",
-    "notConnected": "Provedor não conectado",
-    "removeModel": "Remover {model}",
-    "unsaved": "Alterações não salvas",
-    "discard": "Descartar",
-    "save": "Salvar",
-    "ifThisFails": "Se isto falhar",
-    "tryInOrder": "Tentar em ordem",
-    "onlyOnHeader": "Somente em",
-    "projectDefault": "Padrão do espaço de trabalho · toda solicitação",
-    "kortixPicks": "O Kortix escolhe",
-    "useMyOwn": "Usar os meus",
+    "notConnected": "Não conectado",
     "agentTitle": "Se o modelo falhar",
-    "agentInherits": "Segue o roteamento do espaço de trabalho.",
-    "agentOwn": "Definido para este agente.",
-    "agentReset": "Usar o do espaço de trabalho"
+    "agentReset": "Usar o do espaço de trabalho",
+    "workspace": "Espaço de trabalho",
+    "agents": "Agentes",
+    "filterAll": "Todos",
+    "agentsEmpty": "Todos os agentes seguem o espaço de trabalho.",
+    "agentsFailed": "Não foi possível carregar os agentes.",
+    "sourceOwn": "Reservas próprios",
+    "sourceNone": "Sem reservas",
+    "sourceWorkspace": "Segue o espaço de trabalho",
+    "sourceException": "Exceção de {model}",
+    "pickedByKortix": "Escolhido pelo Kortix",
+    "errorShown": "O erro é exibido",
+    "noBackups": "Sem reservas",
+    "addBackup": "Adicionar um reserva",
+    "tryEarlier": "Tentar antes",
+    "tryLater": "Tentar depois",
+    "remove": "Remover",
+    "useOwn": "Usar reservas próprios",
+    "openAgent": "Abrir agente",
+    "special": "Solicitações especiais",
+    "imageRequests": "Solicitações com imagens",
+    "undo": "Desfazer",
+    "saved": "Roteamento salvo",
+    "agentSaved": "{agent}: reservas salvos",
+    "agentFollows": "{agent} segue o espaço de trabalho"
   },
   "sessionModelSwitch": {
     "agentSession": "Sessão do agente · {id}",
@@ -31809,7 +31784,9 @@
       "workflow": "Os arquivos do GitHub Actions só mudam no GitHub.",
       "configPath": "A configuração já tem um arquivo neste caminho.",
       "link": "Links e submódulos não são copiados.",
-      "name": "O nome ou a pasta não funciona nos dois lados."
+      "name": "O nome ou a pasta não funciona nos dois lados.",
+      "blocked": "Um arquivo ou uma pasta com o mesmo nome está no caminho.",
+      "notTaken": "A área Arquivos não aceita este arquivo."
     },
     "more": "{count, plural, one {Mais # arquivo} other {Mais # arquivos}}",
     "oneTree": {
@@ -32466,5 +32443,50 @@
     "soc2TypeII": "SOC 2 Tipo II verificado",
     "gdpr": "GDPR aplicado nas operações",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Formas de usar o Kortix",
+    "close": "Ocultar",
+    "desktop": {
+      "title": "Baixe o app para desktop",
+      "description": "Pressione {shortcut} em qualquer app para passar uma tarefa ao Kortix.",
+      "cta": "Baixar app"
+    },
+    "phone": {
+      "title": "Baixe o app para celular",
+      "description": "Veja quando uma sessão termina ou precisa de você, e responda pelo celular.",
+      "cta": "Baixar app para celular"
+    },
+    "mcp": {
+      "title": "Conecte o Claude e o ChatGPT",
+      "description": "Inicie agentes do Kortix e leia os resultados em qualquer um dos dois apps.",
+      "cta": "Conectar um app"
+    },
+    "chrome": {
+      "title": "Instale a extensão do Chrome",
+      "description": "O Kortix trabalha no seu próprio navegador, nos sites em que você já entrou.",
+      "cta": "Instalar extensão"
+    },
+    "computer": {
+      "title": "Conecte este computador",
+      "description": "Os agentes do Kortix usam os arquivos e apps dele. Você decide o que eles podem fazer.",
+      "cta": "Conectar computador",
+      "ctaOneClick": "Conectar com um clique"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Baixe o app do Kortix para desktop",
+        "description": "Pressione {shortcut} em qualquer app para perguntar ao Kortix e anexar sua tela."
+      },
+      "phone": {
+        "title": "Baixe o app do Kortix para celular",
+        "description": "Escaneie o código com o celular. O app avisa quando uma sessão termina."
+      },
+      "backup": {
+        "title": "Escolha seu modelo reserva",
+        "description": "Um modelo reserva deu esta resposta. Você pode escolher qual o Kortix usa.",
+        "cta": "Escolher modelo reserva"
+      }
+    }
   }
 }

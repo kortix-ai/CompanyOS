@@ -4,11 +4,16 @@ import { narrationToolName, normalizeActivityToolName } from '@kortix/sdk';
 import { useClearFocusedToolCall, useFocusedAgent, useFocusedToolCallId, useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { SubagentPanel } from '../../agents/subagent-view';
 import { SessionCloudBrowser } from '../session-cloud-browser';
-import { DetailSidebarToggle, ToolParts } from '../easy/detail-view';
+import { DetailSidebarToggle } from '../../../files/viewer/viewer-chrome';
+import { lazyClient } from '../../../lib/lazy-client';
 import { useSessionBrowserStore } from '../../../internal/stores/session-browser-store';
 import { pathOutput, shouldAutoOpenPayoff, shownArtifactToOpenWhileRunning, stepForCallId } from '../easy/easy-panel-logic';
-import { StepDetailBody } from '../easy/step-detail-body';
 import { StepIcon } from '../easy/step-icon';
+
+// The tool renderers and their markdown stack are only mounted once a tool
+// call is clicked open; keep them out of the session route entry.
+const ToolParts = lazyClient(() => import('../easy/detail-view').then((m) => m.ToolParts));
+const StepDetailBody = lazyClient(() => import('../easy/step-detail-body').then((m) => m.StepDetailBody));
 import { selectPrimaryDeliverable } from './output-priority';
 import type { SessionPanelValue } from '../session-panel-provider';
 import type { usePanelDerivations } from './use-panel-derivations';

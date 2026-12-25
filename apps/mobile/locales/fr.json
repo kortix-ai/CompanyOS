@@ -1690,6 +1690,7 @@
       "loadFailed": "Impossible de charger ce chat.",
       "tryAgain": "Réessayer",
       "earlierConversation": "Conversation précédente",
+      "starting": "Démarrage…",
       "viewWork": "Voir le travail",
       "notFoundTitle": "Cet agent n’existe plus",
       "notFoundDescription": "Il a été supprimé, ou vous ne pouvez pas l’utiliser.",

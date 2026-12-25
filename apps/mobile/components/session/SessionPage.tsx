@@ -34,6 +34,7 @@ import {
   useReanimatedKeyboardAnimation,
 } from 'react-native-keyboard-controller';
 import { sessionWebUrl } from '@/lib/kortix-web';
+import { BUSY_WORKING_LABEL } from '@/lib/session/busy-status';
 import { nextKeyboardInset } from '@/lib/session/keyboard-inset';
 import Reanimated, {
   Easing as ReanimatedEasing,
@@ -1278,9 +1279,17 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // A turn whose messages did not change keeps its object, so memoized
   // SessionTurn rows skip stream renders; an unchanged list keeps its array.
   const prevTurnsRef = useRef<SessionLogTurn[]>(EMPTY_TURNS);
+  // A prompt waiting in the inbox/wake queue (pendingDelivery) is not a model
+  // turn: it draws no busy/thinking row until the agent really runs. A turn the
+  // server holds whose newest reply is open does run, although the word that
+  // the runtime accepted it was lost.
+  const working = runtime && !isSubThread ? runtime.working : null;
+  const newestReply = thread?.messages.findLast((message) => message.role === 'assistant');
+  const writes = !!working?.serverOpenTurnToken && newestReply?.completed_at === null && !newestReply.error;
+  const turnBusy = isBusy && (!working?.pendingDelivery || writes);
   const turns = useMemo(
-    () => reuseStableTurns(prevTurnsRef.current, thread ? sessionLogTurns(thread, { busy: isBusy }) : EMPTY_TURNS),
-    [thread, isBusy],
+    () => reuseStableTurns(prevTurnsRef.current, thread ? sessionLogTurns(thread, { busy: turnBusy }) : EMPTY_TURNS),
+    [thread, turnBusy],
   );
   // A person's agents report back as one unit: the turns of a run fold into the turn that answers it.
   const agentRunLayout = useAgentRunLayout(turns);
@@ -1580,7 +1589,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // the busy row, the transcript end draws it.
   const suppressWorkingBusy = useMemo(() => findSuppressWorkingTurnBusy(turns), [turns]);
   const showTranscriptBusyRow = transcriptBusyRowVisible({
-    isBusy,
+    isBusy: turnBusy,
     workingTurnId,
     suppressWorkingTurnBusy: suppressWorkingBusy,
   });
@@ -1596,11 +1605,11 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     (list: readonly SessionLogTurn[], index: number) =>
       turnTopGap({
         index,
-        working: isBusy,
+        working: turnBusy,
         pending: pendingTurnIds.has(list[index].id),
         previousPending: index > 0 && pendingTurnIds.has(list[index - 1].id),
       }),
-    [isBusy, pendingTurnIds],
+    [turnBusy, pendingTurnIds],
   );
 
   // Read by the layout callbacks, which must not re-create on every delta.
@@ -2393,7 +2402,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           {showTranscriptBusyRow ? (
             <SessionBusyIndicator
               sessionId={sessionId}
-              style={hasTurns ? { marginTop: webSpace(6) } : undefined}
+              statusText={BUSY_WORKING_LABEL}
+              style={hasTurns ? { marginTop: webSpace(2.5) } : undefined}
             />
           ) : null}
           {/* Web `HeldMessageList` above the composer: messages another agent sent that wait on the person. */}

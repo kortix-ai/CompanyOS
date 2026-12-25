@@ -9,7 +9,7 @@ import { finishAgentChatRun, loadChildRunCounts, recordAgentChatSessionRun, reop
 import { enqueueContinueSessionCommand } from '../projects/session-lifecycle/enqueue-commands';
 import { holdInboxPrompts } from '../projects/session-lifecycle/inbox-rows';
 import { transitionRuntime } from '../projects/session-lifecycle/status-transitions';
-import { beginSandboxTurn, completeSandboxTurn } from '../projects/sandbox-turn-lifecycle';
+import { acceptSandboxTurn, beginSandboxTurn, completeSandboxTurn } from '../projects/sandbox-turn-lifecycle';
 import { settleThreadWorkerTurn } from '../projects/lib/agent-bots/threads';
 import { readSessionsWorking } from '../projects/lib/session-working-read';
 import { db } from '../shared/db';
@@ -73,8 +73,13 @@ describe('My Kortix chat working lifecycle', () => {
     await finishAgentChatRun(DECIDED, 'done');
     expect(await stateOf(DECIDED)).toBe('done');
     const turn = { token: 'decided', runtimeSessionId: 'runtime-decided', messageId: 'message-decided' };
+    const starting = async () => (await openThreadedAgentChat(PROJECT, PERSON, 'mykortix')).workers?.find((worker) => worker.session_id === DECIDED)?.starting;
     expect(await beginSandboxTurn({ sandboxId: DECIDED }, turn)).toBe('granted');
     expect(await stateOf(DECIDED)).toBe('running');
+    // On its way to the runtime: no model works yet. Accepted: it does.
+    expect(await starting()).toBe(true);
+    expect(await acceptSandboxTurn({ sandboxId: DECIDED }, turn.token)).toBe(true);
+    expect(await starting()).toBeUndefined();
     expect((await completeSandboxTurn(DECIDED, 'idle', turn)).closedTurnCount).toBe(1);
     expect(await stateOf(DECIDED)).toBe('done');
   });

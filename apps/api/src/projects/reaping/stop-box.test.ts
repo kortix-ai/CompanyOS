@@ -40,6 +40,7 @@ mock.module('./box-queries', () => ({
     stopClaimCalls.push({ sandboxId, token });
     return stopClaimGranted;
   },
+  claimManualSandboxStop: async () => stopClaimGranted,
   releaseSandboxStopClaim: async (sandboxId: string, token: string) => {
     stopClaimReleaseCalls.push({ sandboxId, token });
   },

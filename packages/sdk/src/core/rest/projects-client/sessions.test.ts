@@ -1329,6 +1329,31 @@ test('createSessionPrompt POSTs the submission name, the wire id, the parts and 
   });
 });
 
+test('createSessionPrompt sends save_model only when the caller opts in', async () => {
+  nextResponse = {
+    status: 202,
+    body: { prompt_id: 'cmd-1', state: 'queued', message_id: 'msg_a', deduped: false },
+  };
+  await createSessionPrompt('P1', 'S1', {
+    clientMessageId: 'q_1',
+    messageId: 'msg_a',
+    parts: [{ type: 'text', text: 'say hi' }],
+    overrides: { model: { providerID: 'kortix', modelID: 'glm-5.3' } },
+    saveModel: true,
+  });
+  expect(last().body).toMatchObject({
+    overrides: { model: { providerID: 'kortix', modelID: 'glm-5.3' } },
+    save_model: true,
+  });
+  await createSessionPrompt('P1', 'S1', {
+    clientMessageId: 'q_2',
+    messageId: 'msg_a',
+    parts: [{ type: 'text', text: 'say hi' }],
+    overrides: { model: { providerID: 'kortix', modelID: 'glm-5.3' } },
+  });
+  expect(last().body).not.toHaveProperty('save_model');
+});
+
 test('createSessionPrompt preserves explicit queue placement on the wire', async () => {
   for (const placement of ['transcript', 'composer'] as const) {
     nextResponse = {

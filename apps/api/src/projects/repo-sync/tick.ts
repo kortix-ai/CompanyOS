@@ -3,6 +3,7 @@
  * on is asked whether anything moved (one `ls-remote`, two indexed reads, one
  * storage call), and a pass runs only when something did.
  */
+import { failureText } from '../../shared/error-cause';
 import { findProjectDrive } from '../../drives/service';
 import { logger } from '../../lib/logger';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
@@ -12,7 +13,7 @@ import { configVolumeFlag } from '../config-source';
 import { withProjectGitAuth } from '../lib/git';
 import { loadProjectRow } from '../lib/project-access';
 import type { ProjectRow } from '../lib/serializers';
-import { NEEDS_PERSON, RepoSyncError, SyncAgainError } from './errors';
+import { NEEDS_PERSON, RepoSyncError, type RepoSyncErrorCode, SyncAgainError } from './errors';
 import { folderToken } from './folder-side';
 import { remoteTip } from './git';
 import { type PassOptions, runPass } from './pass';
@@ -31,7 +32,7 @@ export async function runRepoSyncTick(opts: PassOptions = {}): Promise<number> {
   const ran = await mapWithConcurrency(links, LINK_CONCURRENCY, (link) =>
     syncLink(link, opts).catch((err) => {
       // One workspace's failure never stops another's.
-      logger.error(`[repo-sync] project ${link.projectId}: the sync could not record its result`, { error: err instanceof Error ? err.message : String(err) });
+      logger.error(`[repo-sync] project ${link.projectId}: the sync could not record its result`, { error: failureText(err) });
       return false;
     }),
   );
@@ -70,6 +71,19 @@ async function somethingMoved(link: SyncLink, project: ProjectRow): Promise<bool
   return tip !== link.seenCommitSha || token !== link.seenFolderToken;
 }
 
+/** Passes a store that does not answer may stop before it counts as a failure: about 3 minutes with the growing wait. */
+const PASSES_BEFORE_WARN = 3;
+
+/**
+ * A store that did not answer once heals on its own, and a stop a person has
+ * to clear shows in the workspace: neither is a failure of Kortix. An error
+ * nobody expected is one the first time.
+ */
+export function failureLevel(code: RepoSyncErrorCode, attempts: number): 'info' | 'warn' {
+  if (code === 'unexpected') return 'warn';
+  return NEEDS_PERSON.has(code) || attempts < PASSES_BEFORE_WARN ? 'info' : 'warn';
+}
+
 /** What a stopped pass writes: the state both sides are in stays as it is, and the next pass starts over. */
 function failure(link: SyncLink, err: unknown): SyncLinkWrite {
   if (err instanceof SyncAgainError) return { pending: true, retryInMs: null };
@@ -78,20 +92,19 @@ function failure(link: SyncLink, err: unknown): SyncLinkWrite {
     : err instanceof DriveStorageError ? new RepoSyncError('storage_unavailable', 'Files did not answer; the sync tries again.')
     : new RepoSyncError('unexpected', 'The sync stopped; it tries again.');
   const attempts = link.attempts + 1;
-  const person = NEEDS_PERSON.has(known.code);
   const cause = known === err ? known.cause : err;
-  logger[person ? 'info' : 'warn'](`[repo-sync] project ${link.projectId}: ${known.code}`, {
+  logger[failureLevel(known.code, attempts)](`[repo-sync] project ${link.projectId}: ${known.code}`, {
     attempts,
     said: known.message,
     ...(cause instanceof Error ? { error: cause.name, code: (cause as { code?: unknown }).code ?? null, at: cause.stack?.split('\n').slice(1, 4).join(' ') } : {}),
   });
   return {
-    status: person ? 'blocked' : 'retrying',
+    status: NEEDS_PERSON.has(known.code) ? 'blocked' : 'retrying',
     lastErrorCode: known.code,
     lastErrorMessage: known.message,
     lastErrorPaths: known.paths.length ? [...known.paths] : null,
     pending: true,
     attempts,
-    retryInMs: person ? REFUSED_RETRY_MS : backoffMs(attempts),
+    retryInMs: NEEDS_PERSON.has(known.code) ? REFUSED_RETRY_MS : backoffMs(attempts),
   };
 }

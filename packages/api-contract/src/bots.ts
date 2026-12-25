@@ -436,6 +436,8 @@ export const BotChatWorkerSchema = z.object({
   /** The thread it works on: its root message. */
   thread_root_id: z.string().uuid(),
   status: z.enum(['running', 'done', 'failed']),
+  /** `running`, and no model works yet: its computer boots or its prompt is on the way. Absent otherwise and from an older server. */
+  starting: z.boolean().optional(),
   /** ISO 8601. */
   created_at: z.string(),
 });

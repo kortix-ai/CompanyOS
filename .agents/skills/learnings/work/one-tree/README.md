@@ -213,23 +213,22 @@ A person's file wins at each of these points: what is not as the row names it st
 
 From `apps/api`, `src/scripts/config-volume-import.ts`, one environment at a time:
 
-1. No option: the config import.
-2. `--project-folder`: the other files of the repository to `/Project`. **Run it before
-   `config_volume` and `path_access` go on:** `path_access` splits the agents into files, the
-   config then differs from git, and this import refuses `config_import_stale`. A
-   workspace past that point turns GitHub sync on instead: its first pass makes `/Project`.
-3. `config_volume` and `path_access` on.
-4. `--one-tree --dry-run`: counts, sizes, and every refusal at once.
-5. `--one-tree`. Files that cannot move (over 5 MiB, a refused path) refuse the switch;
+1. `--switch --one-tree --dry-run`: counts, sizes, and every refusal at once, for a workspace that
+   git still serves and for one that has `/Project`.
+2. `--switch --one-tree`. Files that cannot move (over 5 MiB, a refused path) refuse the switch;
    `--accept-left-out` moves the rest and leaves those in the backup.
 
-The operator route (`PUT /v1/admin/api/projects/:id/features`) does step 5 for at most
+The runbook for one workspace and for many, the states and the refusals of the first step are in
+`../config-volume/README.md`, "Operator runbook: the switch". `--one-tree` alone does the last
+step for a workspace that has `config_volume`, `path_access` and `/Project`.
+
+The operator route (`PUT /v1/admin/api/projects/:id/features`) does the last step for at most
 500 files and 25 MB, else 413 `one_tree_use_script`.
 
 | Code | What to do |
 |---|---|
 | `one_tree_not_ready` | Import the config; turn `path_access` on |
-| `one_tree_project_folder_missing` | Step 2 |
+| `one_tree_project_folder_missing` | Run `--switch`: it makes the folder |
 | `one_tree_path_collision` | Two files claim one path, or a person made `/Memory`: move or rename one |
 | `one_tree_files_left_out` | Shrink or move the files, or `--accept-left-out` |
 | `one_tree_files_moving`, `one_tree_sync_busy` | Run it again |

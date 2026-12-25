@@ -1655,7 +1655,7 @@
       "pasteTitle": "把地址粘贴到你的应用",
       "toolsTitle": "编码工具",
       "paste": {
-        "claude": "Settings → Connectors → Add custom connector",
+        "claude": "设置 → 连接器 → 添加自定义连接器",
         "chatgpt": "开启开发者模式，然后添加自定义连接器",
         "other": "粘贴到应用要求填写服务器 URL 的位置"
       }
@@ -1746,22 +1746,6 @@
     "referralShareTitle": "推荐好友",
     "referralShareSubtitle": "获得 400 积分",
     "new": "新",
-    "mcpPromo": {
-      "title": "在 ChatGPT 和 Claude 中使用 Kortix",
-      "description": "把 Kortix 添加到你已在用的 AI 聊天中。在那里启动智能体、跟进它们的工作并使用你的连接器。",
-      "cta": "连接"
-    },
-    "desktopPromo": {
-      "title": "获取桌面应用",
-      "description": "用 Quick Entry 在任意应用中把任务交给 Kortix，并一键连接这台电脑。",
-      "cta": "下载"
-    },
-    "phonePromo": {
-      "title": "手机上的 Kortix",
-      "description": "每个会话都在你的口袋里。会话完成或需要你回答时，推送会告诉你。",
-      "cta": "获取应用"
-    },
-    "promos": "Kortix 的更多用法",
     "upgrade": "升级",
     "chats": "聊天",
     "library": "文件",
@@ -2410,7 +2394,9 @@
       "stepBodyUpgrade": "{workspace} 中的智能体需要模型才能回复。请连接你的 ChatGPT 或 Claude 套餐、添加提供商密钥，或升级到 Credits 套餐以使用 Kortix 模型。",
       "stepBodyMember": "{workspace} 中的智能体需要模型才能回复。请连接你自己的 ChatGPT 或 Claude 套餐或提供商密钥，或请管理此工作区的人为所有人连接一个模型。",
       "stepThisWorkspace": "此工作区",
-      "stepBack": "返回工作区"
+      "stepBack": "返回工作区",
+      "trialHere": "免费试用 Kortix 模型 {days} 天。需要绑定银行卡。",
+      "trialElsewhere": "在 {workspace} 中免费试用 Kortix 模型 {days} 天。需要绑定银行卡。"
     },
     "providerRecovery": {
       "savedPrompt": "已保存的提示词",
@@ -3567,7 +3553,8 @@
     "routeErrors": {
       "crossSite": "已拒绝跨站请求",
       "invalidRequest": "请求无效",
-      "missingSession": "验证后没有会话"
+      "missingSession": "验证后没有会话",
+      "mobileHandoffFailed": "无法完成向移动应用的交接"
     }
   },
   "onboarding": {
@@ -11267,7 +11254,6 @@
       "text06f5a933a39f": "这家公司如何驱动浏览器",
       "text0704475d6978": "已移除成员",
       "text070855f4fe8d": "让代理使用你的 Mac、Windows PC 或 Linux 机器。每位成员连接自己的电脑。",
-      "text070fdf5c95ab": "没有 statusText 时，每约 3.2 秒循环显示填充文本行。",
       "text0711a8d636e4": "风险",
       "text0713dbee5126": "尝试调整过滤器或清除搜索。",
       "text071c0f5e8495": "你的默认模型",
@@ -12669,7 +12655,6 @@
       "text31c48dd4f15a": "让一支 AI 代理团队在你自己的系统上工作——互联、受保护且经过审核。",
       "text31cba4f6e839": "/guides/bank-feed",
       "text31d11513a187": "关闭问题",
-      "text31d18c0defdc": "环境",
       "text31d70af6b303": "读取参数而不只是工具名称的规则",
       "text31e392d1c037": "应用",
       "text31e3ed0f6798": "代理搭建它并打开变更请求。",
@@ -12864,7 +12849,6 @@
       "text37d715d202ea": "未检测到更改",
       "text37d870749610": "cron 触发器在第一天打开会话并执行清单：申请账户、整理阅读清单、起草第一周计划、提醒导师。固定日期、固定清单，不包含任何判断。",
       "text37e3f6c2697b": "网格——二维邻近",
-      "text37fa6abce246": "回退到环境旋转。",
       "text380c0b05bcfc": "模式规则",
       "text380efe8cc760": "清除筛选条件，或选择更大的时间范围。",
       "text381195b0a9b3": "点击即可连接 3,000+ 个应用，另支持 MCP、OpenAPI、Postman、GraphQL 和原始 HTTP",
@@ -13969,7 +13953,6 @@
       "text5766126e8727": "内嵌(0 0 0 0)",
       "text5775c8f9216d": "Entra Users and groups 面板，已打开 Add user/group 并选中用户以进行分配",
       "text5776b0d8f73f": "平台",
-      "text5782690044e2": "默认标签、环境旋转、锁定状态、重试、已用时间。",
       "text5784993eec98": "$ kortix channels manifest > slack-app.json",
       "text5796178ec4f5": "这项更改有什么作用？",
       "text57a524b52549": "已停止，但无法暂停队列",
@@ -17621,7 +17604,6 @@
       "textc23cc1f72afe": "电子邮件已连接",
       "textc23e4af50ca4": "代码点 4 标题",
       "textc24d4a79738f": "无法复制到剪贴板。",
-      "textc24df1950343": "具体状态会锁定显示；ambient 保持关闭。",
       "textc25337055464": "角色",
       "textc253f451bdd5": "回复",
       "textc25bdcabc47d": "更新存储库失败",
@@ -18107,7 +18089,6 @@
       "textd04fc7d7e197": "网页搜索",
       "textd0599d5b807f": "活动复盘",
       "textd05e07b7c14e": "余额",
-      "textd05e451f4d44": "ambient + 空白 statusText",
       "textd060b29cf17b": "API 返回结果",
       "textd06d32440b8d": "声明值",
       "textd06f4fee6209": "内容与设计",
@@ -23950,7 +23931,6 @@
     "connectTitle": "将 Kortix 添加到 Chrome",
     "connectDescription": "让你的会话使用 Chrome，并沿用你的登录状态。你可以看到它们的操作，并随时停止。",
     "promoLabel": "Chrome 中的 Kortix",
-    "dismissPromo": "关闭",
     "steps": {
       "install": {
         "title": "添加扩展程序",
@@ -24092,14 +24072,6 @@
     "onlyYouDescription": "只有你，在每个工作区的私人会话中。",
     "everyoneDescription": "工作区中的所有人都可以使用，包括自动化。",
     "promoLine": "让 Kortix 处理你的本地文件并控制你的电脑。",
-    "promo": {
-      "title": "连接你的工作电脑",
-      "titleThis": "连接这台电脑",
-      "description": "智能体可以处理你的本地文件、运行程序并操作屏幕上的应用。由你决定它们能做什么。",
-      "cta": "连接",
-      "ctaOneClick": "一键连接"
-    },
-    "dismissPromo": "关闭",
     "useCliInstead": "改用 CLI",
     "cliHint": "该命令会显示一个代码，并打开一个页面供你批准此设备。之后它会在后台运行。",
     "localComputerTitle": "你的电脑",
@@ -29641,40 +29613,43 @@
     "notReported": "未报告"
   },
   "gatewayRouting": {
-    "exceptions": "例外",
     "modeLabel": "模型失败时",
     "modeCustom": "使用我的备用模型",
     "modeInherit": "让 Kortix 选择",
     "modeDisabled": "显示错误",
-    "stopNote": "错误会立即显示。",
-    "addBackups": "添加备用模型",
-    "add": "添加",
-    "noBackups": "没有备用模型 · 将显示错误",
-    "sendImages": "图片发送到 <model></model>",
     "autoModel": "自动（{model}）",
     "sameModels": "相同的模型",
-    "chooseModel": "选择模型",
     "addException": "添加例外",
-    "removeException": "移除例外",
-    "noExceptions": "没有例外。",
     "modelDefaults": "模型默认值",
     "searchModels": "搜索模型",
     "noModels": "未找到模型",
-    "notConnected": "提供商未连接",
-    "removeModel": "移除 {model}",
-    "unsaved": "未保存的更改",
-    "discard": "放弃",
-    "save": "保存",
-    "ifThisFails": "如果失败",
-    "tryInOrder": "依次尝试",
-    "onlyOnHeader": "仅在",
-    "projectDefault": "工作区默认 · 所有请求",
-    "kortixPicks": "Kortix 选择",
-    "useMyOwn": "使用我的",
+    "notConnected": "未连接",
     "agentTitle": "模型失败时",
-    "agentInherits": "沿用工作区的路由。",
-    "agentOwn": "已为此智能体单独设置。",
-    "agentReset": "使用工作区路由"
+    "agentReset": "使用工作区路由",
+    "workspace": "工作区",
+    "agents": "智能体",
+    "filterAll": "全部",
+    "agentsEmpty": "所有智能体都沿用工作区路由。",
+    "agentsFailed": "无法加载智能体。",
+    "sourceOwn": "自有备用模型",
+    "sourceNone": "无备用模型",
+    "sourceWorkspace": "沿用工作区",
+    "sourceException": "{model} 的例外",
+    "pickedByKortix": "由 Kortix 选择",
+    "errorShown": "直接显示错误",
+    "noBackups": "无备用模型",
+    "addBackup": "添加备用模型",
+    "tryEarlier": "提前尝试",
+    "tryLater": "延后尝试",
+    "remove": "移除",
+    "useOwn": "使用自己的备用模型",
+    "openAgent": "打开智能体",
+    "special": "特殊请求",
+    "imageRequests": "带图片的请求",
+    "undo": "撤销",
+    "saved": "路由已保存",
+    "agentSaved": "{agent}：备用模型已保存",
+    "agentFollows": "{agent} 沿用工作区路由"
   },
   "sessionModelSwitch": {
     "agentSession": "智能体会话 · {id}",
@@ -31809,7 +31784,9 @@
       "workflow": "GitHub Actions 文件只能在 GitHub 中更改。",
       "configPath": "配置中此路径已有文件。",
       "link": "链接和子模块不会被复制。",
-      "name": "文件名或文件夹无法在双方使用。"
+      "name": "文件名或文件夹无法在双方使用。",
+      "blocked": "已有同名的文件或文件夹。",
+      "notTaken": "“文件”不接受此文件。"
     },
     "more": "{count, plural, other {另外 # 个文件}}",
     "oneTree": {
@@ -32466,5 +32443,50 @@
     "soc2TypeII": "SOC 2 Type II 已验证",
     "gdpr": "按 GDPR 要求开展运营",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Kortix 的更多用法",
+    "close": "收起",
+    "desktop": {
+      "title": "获取桌面应用",
+      "description": "在任意应用中按 {shortcut}，即可把任务交给 Kortix。",
+      "cta": "下载应用"
+    },
+    "phone": {
+      "title": "获取手机应用",
+      "description": "会话完成或需要你时及时知道，并用手机回复。",
+      "cta": "获取手机应用"
+    },
+    "mcp": {
+      "title": "连接 Claude 和 ChatGPT",
+      "description": "在这两个应用中启动 Kortix 智能体并查看结果。",
+      "cta": "连接应用"
+    },
+    "chrome": {
+      "title": "安装 Chrome 扩展程序",
+      "description": "Kortix 在你自己的浏览器中工作，可使用你已登录的网站。",
+      "cta": "安装扩展程序"
+    },
+    "computer": {
+      "title": "连接这台电脑",
+      "description": "Kortix 智能体会使用其中的文件和应用。由你决定允许它们做什么。",
+      "cta": "连接电脑",
+      "ctaOneClick": "一键连接"
+    },
+    "tip": {
+      "desktop": {
+        "title": "获取 Kortix 桌面应用",
+        "description": "在任意应用中按 {shortcut}，即可向 Kortix 提问并附上屏幕画面。"
+      },
+      "phone": {
+        "title": "获取 Kortix 手机应用",
+        "description": "用手机扫描二维码。会话完成时，应用会通知你。"
+      },
+      "backup": {
+        "title": "选择备用模型",
+        "description": "这条回答来自备用模型。你可以选择 Kortix 使用哪一个。",
+        "cta": "选择备用模型"
+      }
+    }
   }
 }

@@ -1746,22 +1746,6 @@
     "referralShareTitle": "Refer Friends",
     "referralShareSubtitle": "Get 400 credits",
     "new": "New",
-    "mcpPromo": {
-      "title": "Use Kortix in ChatGPT and Claude",
-      "description": "Add Kortix to the AI chat you already use. Start agents, follow their work and use your connectors from there.",
-      "cta": "Connect"
-    },
-    "desktopPromo": {
-      "title": "Get the desktop app",
-      "description": "Hand Kortix a task from any app with Quick Entry, and connect this computer in one click.",
-      "cta": "Download"
-    },
-    "phonePromo": {
-      "title": "Kortix on your phone",
-      "description": "Every session in your pocket. A push tells you when one finishes or needs your answer.",
-      "cta": "Get the app"
-    },
-    "promos": "Ways to use Kortix",
     "upgrade": "Upgrade",
     "chats": "Chats",
     "library": "Files",
@@ -2410,7 +2394,9 @@
       "stepBodyUpgrade": "Agents in {workspace} need a model to answer. Connect your ChatGPT or Claude plan, add a provider key, or upgrade to the Credits plan for Kortix models.",
       "stepBodyMember": "Agents in {workspace} need a model to answer. Connect your own ChatGPT or Claude plan or provider key, or ask someone who manages this workspace to connect a model for everyone.",
       "stepThisWorkspace": "this workspace",
-      "stepBack": "Back to workspaces"
+      "stepBack": "Back to workspaces",
+      "trialHere": "Try Kortix models free for {days} days. A card is required.",
+      "trialElsewhere": "Try Kortix models free for {days} days in {workspace}. A card is required."
     },
     "providerRecovery": {
       "savedPrompt": "Saved prompt",
@@ -3567,7 +3553,8 @@
     "routeErrors": {
       "crossSite": "Cross-site request refused",
       "invalidRequest": "Invalid request",
-      "missingSession": "No session after verification"
+      "missingSession": "No session after verification",
+      "mobileHandoffFailed": "Could not complete the mobile handoff"
     }
   },
   "onboarding": {
@@ -11314,7 +11301,6 @@
       "text06f5a933a39f": "how this company drives a browser",
       "text0704475d6978": "Removed member",
       "text070855f4fe8d": "Let agents use your Mac, Windows PC, or Linux machine. Each member connects their own computer.",
-      "text070fdf5c95ab": "Cycles filler lines every ~3.2s when there is no statusText.",
       "text0711a8d636e4": "Risk",
       "text0713dbee5126": "Try adjusting the filters or clearing the search.",
       "text071c0f5e8495": "your default",
@@ -12716,7 +12702,6 @@
       "text31c48dd4f15a": "Put a workforce of AI agents to work on your own systems — connected, guarded, and reviewed.",
       "text31cba4f6e839": "/guides/bank-feed",
       "text31d11513a187": "Dismiss question",
-      "text31d18c0defdc": "ambient",
       "text31d70af6b303": "Rules that read the arguments, not just the tool name",
       "text31e392d1c037": "Apply",
       "text31e3ed0f6798": "An agent scaffolds it and opens a change request.",
@@ -12911,7 +12896,6 @@
       "text37d715d202ea": "No changes detected",
       "text37d870749610": "A cron trigger opens the session on day one and works the checklist: accounts requested, reading list assembled, first-week plan drafted, buddy pinged. Fixed date, fixed list, no judgement in it.",
       "text37e3f6c2697b": "Grid — 2-D proximity",
-      "text37fa6abce246": "Falls through to ambient rotation.",
       "text380c0b05bcfc": "Pattern rules",
       "text380efe8cc760": "Clear a filter or select a wider time range.",
       "text381195b0a9b3": "3,000+ apps in a click, plus MCP, OpenAPI, Postman, GraphQL and raw HTTP",
@@ -14016,7 +14000,6 @@
       "text5766126e8727": "inset(0 0 0 0)",
       "text5775c8f9216d": "Entra Users and groups panel with Add user/group open and a user selected for assignment",
       "text5776b0d8f73f": "The platform",
-      "text5782690044e2": "Default label, ambient rotation, locked status, retry, elapsed.",
       "text5784993eec98": "$ kortix channels manifest > slack-app.json",
       "text5796178ec4f5": "What does this change do?",
       "text57a524b52549": "Stopped, but the queue could not be paused",
@@ -17668,7 +17651,6 @@
       "textc23cc1f72afe": "Email connected",
       "textc23e4af50ca4": "codePoint4Title",
       "textc24d4a79738f": "Could not copy to clipboard.",
-      "textc24df1950343": "Concrete status locks; ambient stays off.",
       "textc25337055464": "Roles",
       "textc253f451bdd5": "Reply",
       "textc25bdcabc47d": "Failed to update repository",
@@ -18154,7 +18136,6 @@
       "textd04fc7d7e197": "Web Search",
       "textd0599d5b807f": "The campaign read-out",
       "textd05e07b7c14e": "Balance",
-      "textd05e451f4d44": "ambient + whitespace statusText",
       "textd060b29cf17b": "The API answers",
       "textd06d32440b8d": "Claim value",
       "textd06f4fee6209": "Content & design",
@@ -23950,7 +23931,6 @@
     "connectTitle": "Add Kortix to Chrome",
     "connectDescription": "Let your sessions use Chrome, with your logins. You see what they do and can stop them at any time.",
     "promoLabel": "Kortix in Chrome",
-    "dismissPromo": "Dismiss",
     "steps": {
       "install": {
         "title": "Add the extension",
@@ -24092,14 +24072,6 @@
     "onlyYouDescription": "Only you, in every workspace, in your private sessions.",
     "everyoneDescription": "Everyone in the workspace can use it, including automations.",
     "promoLine": "Let Kortix work with your local files and take control of your computer.",
-    "promo": {
-      "title": "Connect your work computer",
-      "titleThis": "Connect this computer",
-      "description": "Agents work with your local files, run programs and use the apps on your screen. You decide what they may do.",
-      "cta": "Connect",
-      "ctaOneClick": "Connect in one click"
-    },
-    "dismissPromo": "Dismiss",
     "useCliInstead": "Use the CLI instead",
     "cliHint": "The command shows a code and opens a page where you approve this device. It then runs in the background.",
     "localComputerTitle": "Your computer",
@@ -29641,40 +29613,43 @@
     "notReported": "Not reported"
   },
   "gatewayRouting": {
-    "exceptions": "Exceptions",
     "modeLabel": "When a model fails",
     "modeCustom": "Use my backups",
     "modeInherit": "Let Kortix pick",
     "modeDisabled": "Show the error",
-    "stopNote": "The error is shown right away.",
-    "addBackups": "Add backups",
-    "add": "Add",
-    "noBackups": "No backups · the error is shown",
-    "sendImages": "Send images to <model></model>",
     "autoModel": "Auto ({model})",
     "sameModels": "The same models",
-    "chooseModel": "Choose model",
     "addException": "Add an exception",
-    "removeException": "Remove exception",
-    "noExceptions": "No exceptions.",
     "modelDefaults": "Model defaults",
     "searchModels": "Search models",
     "noModels": "No models found",
-    "notConnected": "Provider not connected",
-    "removeModel": "Remove {model}",
-    "unsaved": "Unsaved changes",
-    "discard": "Discard",
-    "save": "Save",
-    "ifThisFails": "If this fails",
-    "tryInOrder": "Try in order",
-    "onlyOnHeader": "Only on",
-    "projectDefault": "Workspace default · every request",
-    "kortixPicks": "Kortix picks",
-    "useMyOwn": "Use my own",
+    "notConnected": "Not connected",
     "agentTitle": "If the model fails",
-    "agentInherits": "Follows the workspace routing.",
-    "agentOwn": "Set for this agent.",
-    "agentReset": "Use workspace routing"
+    "agentReset": "Use workspace routing",
+    "workspace": "Workspace",
+    "agents": "Agents",
+    "filterAll": "All",
+    "agentsEmpty": "Every agent follows the workspace.",
+    "agentsFailed": "Could not load the agents.",
+    "sourceOwn": "Own backups",
+    "sourceNone": "No backups",
+    "sourceWorkspace": "Follows the workspace",
+    "sourceException": "{model} exception",
+    "pickedByKortix": "Picked by Kortix",
+    "errorShown": "The error is shown",
+    "noBackups": "No backups",
+    "addBackup": "Add a backup",
+    "tryEarlier": "Try earlier",
+    "tryLater": "Try later",
+    "remove": "Remove",
+    "useOwn": "Use its own backups",
+    "openAgent": "Open agent",
+    "special": "Special requests",
+    "imageRequests": "Requests with images",
+    "undo": "Undo",
+    "saved": "Routing saved",
+    "agentSaved": "{agent}: backups saved",
+    "agentFollows": "{agent} follows the workspace"
   },
   "sessionModelSwitch": {
     "agentSession": "Agent session · {id}",
@@ -31809,7 +31784,9 @@
       "workflow": "GitHub Actions files change only in GitHub.",
       "configPath": "The config already has a file at this path.",
       "link": "Links and submodules are not copied.",
-      "name": "Its name or folder does not work on both sides."
+      "name": "Its name or folder does not work on both sides.",
+      "blocked": "A file or folder with the same name is in the way.",
+      "notTaken": "Files does not take this file."
     },
     "more": "{count, plural, one {# more file} other {# more files}}",
     "oneTree": {
@@ -32466,5 +32443,50 @@
     "soc2TypeII": "SOC 2 Type II verified",
     "gdpr": "GDPR operated",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Ways to use Kortix",
+    "close": "Put away",
+    "desktop": {
+      "title": "Get the desktop app",
+      "description": "Press {shortcut} in any app to give Kortix a task.",
+      "cta": "Download app"
+    },
+    "phone": {
+      "title": "Get the mobile app",
+      "description": "See when a session finishes or needs you, and reply from your phone.",
+      "cta": "Get mobile app"
+    },
+    "mcp": {
+      "title": "Connect Claude and ChatGPT",
+      "description": "Start Kortix agents and read their results in either app.",
+      "cta": "Connect an app"
+    },
+    "chrome": {
+      "title": "Install the Chrome extension",
+      "description": "Kortix works in your own browser, on the sites you are signed in to.",
+      "cta": "Install extension"
+    },
+    "computer": {
+      "title": "Connect this computer",
+      "description": "Kortix agents use its files and apps. You decide what they may do.",
+      "cta": "Connect computer",
+      "ctaOneClick": "Connect in one click"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Get the Kortix desktop app",
+        "description": "Press {shortcut} in any app to ask Kortix and attach your screen."
+      },
+      "phone": {
+        "title": "Get the Kortix mobile app",
+        "description": "Scan the code with your phone. The app notifies you when a session finishes."
+      },
+      "backup": {
+        "title": "Choose your backup model",
+        "description": "A backup model gave this answer. You can pick which one Kortix uses.",
+        "cta": "Choose backup model"
+      }
+    }
   }
 }

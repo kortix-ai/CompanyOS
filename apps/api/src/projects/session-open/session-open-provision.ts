@@ -14,7 +14,10 @@ import { db } from '../../shared/db';
 import { logger } from '../../lib/logger';
 import { exponentialBackoffMs } from '../../shared/backoff';
 import { endComputeSession } from '../../billing/services/compute-metering';
-import { classifySandboxProvisioningFailure } from '../../platform/services/sandbox-provisioning-error';
+import {
+  REPOSITORY_NOT_FOUND_PATTERN,
+  classifySandboxProvisioningFailure,
+} from '../../platform/services/sandbox-provisioning-error';
 import { accountDataBoundary } from '../../accounts/data-boundary';
 import { withProjectGitAuth } from '../lib/git';
 import { EU_BOUNDARY_SANDBOX_PROVIDER } from '../lib/provider-precedence';
@@ -413,10 +416,19 @@ export async function replaceRefusedRuntimeOnOpen(
 
 /** Automatic re-attempts of a transient provision failure before `/start` gives up. */
 export const TRANSIENT_PROVISION_MAX_RETRIES = 6;
-/** Fewer for a refused Git credential (35 s of backoff): a revoked one needs a person, who must hear it soon. */
-const GIT_ACCESS_MAX_RETRIES = 3;
 const TRANSIENT_PROVISION_RETRY_BASE_MS = 5_000;
 const TRANSIENT_PROVISION_RETRY_CAP_MS = 60_000;
+
+/**
+ * Fewer for a refused Git credential (35 s of backoff): a revoked one needs a
+ * person, who must hear it soon. Every git read of one attempt already repeats
+ * "not found" (projects/git/mirror.ts), so that attempt costs over a minute:
+ * one more, with a new credential, decides it.
+ */
+function maxProvisionRetries(category: string, providerError: unknown): number {
+  if (category !== 'git-auth') return TRANSIENT_PROVISION_MAX_RETRIES;
+  return REPOSITORY_NOT_FOUND_PATTERN.test(String(providerError)) ? 1 : 3;
+}
 
 /** A provision that failed with nothing to preserve, and that a later attempt may clear. */
 export function transientProvisionFailure(row: typeof sessionSandboxes.$inferSelect): boolean {
@@ -458,9 +470,9 @@ async function claimFailedProvisionRow(row: typeof sessionSandboxes.$inferSelect
 /**
  * A provision (a new session, or a retired row's wake) that failed for a reason a
  * later attempt can clear — the provider at capacity, rate limited, a transient
- * 5xx, a refused Git credential — is re-attempted by `/start` itself, with backoff, instead of replaying
- * the failure until someone presses Restart. Nothing is lost: the failed row
- * never had a box.
+ * 5xx, a refused Git credential — is re-attempted by `/start` itself, with
+ * backoff, instead of replaying the failure until someone presses Restart.
+ * Nothing is lost: the failed row never had a box.
  *
  * Three answers, each with a `retriable` its message agrees with: waiting
  * (`starting`, retriable, "retrying automatically"), re-provisioning
@@ -498,8 +510,7 @@ export async function retryTransientProvisionFailure(
     attempts: retries + 1,
   };
 
-  const gitRefused = category === 'git-auth';
-  if (retries >= (gitRefused ? GIT_ACCESS_MAX_RETRIES : TRANSIENT_PROVISION_MAX_RETRIES) || !canAllocate()) {
+  if (retries >= maxProvisionRetries(category, metadata.lastProvisioningError) || !canAllocate()) {
     return {
       stage: 'failed',
       agent_name: visible.row.agentName ?? 'default',
@@ -509,7 +520,7 @@ export async function retryTransientProvisionFailure(
       reason: 'provider_transient_retries_exhausted',
       failure: {
         category,
-        message: gitRefused
+        message: category === 'git-auth'
           ? `Kortix could not access this workspace's Git repository after ${retries + 1} attempts. Check its connection in Git settings, then restart the session.`
           : `The sandbox provider could not start this session after ${retries + 1} attempts. Restart the session to try again.`,
         retryable: true,

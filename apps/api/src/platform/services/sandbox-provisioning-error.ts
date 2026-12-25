@@ -101,10 +101,11 @@ const CAPACITY_PATTERN =
 const TRANSIENT_HTTP_PATTERN = /(?:->|\bstatus(?: code)?:?|\bHTTP(?:\/[\d.]+)?)\s*(?:429|500|502|503|504)\b/i;
 
 /** git's answer when the credential cannot see the repository, or it is gone. */
-const REPOSITORY_NOT_FOUND_PATTERN = /repository '[^']*' not found/i;
+export const REPOSITORY_NOT_FOUND_PATTERN = /repository '[^']*' not found/i;
 
+/** git's own words only: another host's "access denied" or 403 (a registry, the provider) is not a Git failure. */
 const GIT_AUTH_PATTERN =
-  /could not read Username|terminal prompts disabled|Authentication failed|fatal: could not read|Invalid username or password|remote: Repository not found|unable to access '[^']*': The requested URL returned error: 40[13]|HTTP 401|HTTP 403|access denied|Permission denied \(publickey\)/i;
+  /could not read Username|terminal prompts disabled|Authentication failed|fatal: could not read|Invalid username or password|remote: Repository not found|unable to access '[^']*': The requested URL returned error: 40[13]|RPC failed; HTTP 40[13]|HTTP Basic: Access denied|Permission denied \(publickey\)/i;
 
 /**
  * The project's own network-boundary config is unusable, so `resolveNetworkBoundaryBindings`
@@ -139,12 +140,11 @@ const CATEGORY_POLICY: Record<
   'provider-capacity': { userMessage: SANDBOX_PROVIDER_CAPACITY_MESSAGE, transient: true },
   // Transient: a GitHub outage fails the token mint, and git then reports a
   // missing credential exactly as it reports a revoked one. The next attempt
-  // resolves the credential again, which tells the two apart. "not found" is
-  // settled: every git read already retried it (projects/git/mirror.ts).
+  // resolves the credential again, which tells the two apart.
   'git-auth': {
     userMessage:
       "Kortix could not access this workspace's Git repository. If this continues, check its connection in Git settings. Try again.",
-    transient: (raw) => !REPOSITORY_NOT_FOUND_PATTERN.test(raw),
+    transient: true,
   },
   'invalid-secret-boundary-policy': { userMessage: INVALID_SECRET_BOUNDARY_POLICY_MESSAGE, transient: false },
   'snapshot-too-large': { userMessage: SNAPSHOT_TOO_LARGE_MESSAGE, transient: false },

@@ -80,20 +80,26 @@ describe('classifySandboxProvisioningFailure', () => {
 
   // What git prints when the credential lost access to the repository, or the
   // repository was deleted. Unrecognized, these blamed the sandbox provider.
-  test('names a repository the credential cannot read as the cause', () => {
-    const denied = "fatal: unable to access 'https://github.com/acme/app.git/': The requested URL returned error: 403";
-    expect(classifySandboxProvisioningFailure(new Error(denied))).toMatchObject({ category: 'git-auth', transient: true });
-    // Every git read retries "not found" itself (projects/git/mirror.ts), so it
-    // is the settled answer: another start only delays it by a minute.
-    const lost =
-      "could not resolve the secrets grant for agent 'worker': fatal: repository 'https://github.com/acme/app.git/' not found";
-    expect(classifySessionSetupFailure(new Error(lost))).toMatchObject({ category: 'git-auth', transient: false });
+  // What git prints when the credential lost access to the repository, or the
+  // repository is gone. Each start resolves the credential again, so it retries.
+  test.each([
+    "could not resolve the secrets grant for agent 'worker': fatal: repository 'https://github.com/acme/app.git/' not found",
+    "fatal: unable to access 'https://github.com/acme/app.git/': The requested URL returned error: 403",
+    'error: RPC failed; HTTP 401 curl 22 The requested URL returned error: 401',
+  ])('names a repository the credential cannot read as the cause: %s', (message) => {
+    expect(classifySessionSetupFailure(new Error(message))).toMatchObject({ category: 'git-auth', transient: true });
   });
 
-  test('a refused download inside an image build is not a Git failure', () => {
-    expect(
-      classifySandboxProvisioningFailure(new Error('curl: (22) The requested URL returned error: 403')).category,
-    ).toBe('sandbox-provider');
+  // Not git: a retry would not help, and Git settings would not fix it.
+  test.each([
+    'curl: (22) The requested URL returned error: 403',
+    "pull access denied for acme/private, repository does not exist or may require 'docker login'",
+    'platinum POST /v1/templates failed: HTTP 403',
+  ])('a refusal by another host is not a Git failure: %s', (message) => {
+    expect(classifySandboxProvisioningFailure(new Error(message))).toMatchObject({
+      category: 'sandbox-provider',
+      transient: false,
+    });
   });
 
   test('does not expose an unknown provider error to the user', () => {

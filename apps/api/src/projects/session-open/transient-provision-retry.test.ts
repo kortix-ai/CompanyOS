@@ -154,6 +154,19 @@ describe('a transient provision failure on wake', () => {
     expect(allocations).toHaveLength(2);
   });
 
+  // Every git read inside one start already repeats "not found" for about 10 s
+  // with the same credential, so an attempt costs over a minute. One more start,
+  // with a new credential, decides it.
+  test('a repository that is not found gets one more start, then its answer', async () => {
+    const deps = { claim: async () => true, allocate: async () => {}, canAllocate: () => true };
+    const lost = "fatal: repository 'https://github.com/acme/app.git/' not found";
+    const again = await retryTransientProvisionFailure(ARGS, failedWakeRow(lost), at(5_000), deps);
+    expect(again?.stage).toBe('provisioning');
+    const settled = await retryTransientProvisionFailure(ARGS, failedWakeRow(lost, { transientRetryCount: 1 }), at(3_600_000), deps);
+    expect(settled).toMatchObject({ stage: 'failed', retriable: false, failure: { category: 'git-auth' } });
+    expect(settled?.failure?.message).toContain('after 2 attempts');
+  });
+
   // v0.18.17 closed a failed configuration read with no reason at all: 11 prod
   // rows in 7 days that every later /start replayed as terminal. A row with no
   // box and no recorded reason has nothing that proves the failure permanent.

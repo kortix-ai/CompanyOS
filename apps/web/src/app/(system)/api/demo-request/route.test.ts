@@ -69,6 +69,15 @@ describe('POST /api/demo-request', () => {
     expect(await res.json()).toEqual({ error: 'Submission refused' });
   });
 
+  test('refuses a malformed email domain before calling the API', async () => {
+    for (const email of ['test@acme-example', 'test@acme..com', 'test@-acme.com']) {
+      const res = await post(JSON.stringify({ email }), '203.0.113.30');
+      expect(res.status, email).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Invalid email' });
+    }
+    expect(sent).toEqual([]);
+  });
+
   test('refuses a body over 8 KB', async () => {
     const res = await post(JSON.stringify({ email: 'a@b.co', goal: 'x'.repeat(9000) }));
     expect(res.status).toBe(413);

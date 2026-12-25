@@ -2,7 +2,7 @@ import { registerSalesReconciliation } from '../accounts/sales-reconciliation';
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { auth, errors, json } from '../openapi';
 import { supabaseAuth } from '../middleware/auth';
-import { isWorkEmail } from '../accounts/personal-email';
+import { companyEmailError } from '../accounts/personal-email';
 import { sendDemoRequestNotification } from '../lib/demo-request-email';
 import { logger } from '../lib/logger';
 import { CONTACT_FORM_MAX_FIELD_CHARS, contactFormData, saveContactForm } from '../platform/services/contact-forms';
@@ -178,7 +178,8 @@ app.openapi(
   async (c: any) => {
     const body = await c.req.json().catch(() => null);
     const email = String(body?.email ?? '').trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@.]+$/.test(email)) {
+    const emailProblem = companyEmailError(email);
+    if (emailProblem === 'invalid') {
       return c.json({ error: 'Invalid email' }, 400);
     }
     const submission = {
@@ -187,7 +188,7 @@ app.openapi(
       userAgent: typeof body.user_agent === 'string' ? body.user_agent : (c.req.header('user-agent') ?? null),
     };
     // A booking lead needs a company address. A job application may use a personal one.
-    if (contactFormData(submission).form === 'contact' && !isWorkEmail(email)) {
+    if (emailProblem === 'personal' && contactFormData(submission).form === 'contact') {
       return c.json({ error: 'Company email required' }, 400);
     }
     try {

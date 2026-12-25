@@ -58,8 +58,11 @@ async function submit(email: string) {
 for (const [email, message] of [
   ['test@gmail.com', 'Use your company email, not a personal one like Gmail.'],
   ['TEST@Outlook.com', 'Use your company email, not a personal one like Gmail.'],
+  ['test@yahoo.es', 'Use your company email, not a personal one like Gmail.'],
+  ['test@privaterelay.appleid.com', 'Use your company email, not a personal one like Gmail.'],
   ['test@', 'Enter a valid email address.'],
   ['test@acme-example', 'Enter a valid email address.'],
+  ['test@acme..com', 'Enter a valid email address.'],
 ]) {
   test(`${email} shows the error on the field and never opens the calendar`, async () => {
     const { host, input } = await submit(email);

@@ -1655,7 +1655,7 @@
       "pasteTitle": "把地址粘贴到你的应用",
       "toolsTitle": "编码工具",
       "paste": {
-        "claude": "Settings → Connectors → Add custom connector",
+        "claude": "设置 → 连接器 → 添加自定义连接器",
         "chatgpt": "开启开发者模式，然后添加自定义连接器",
         "other": "粘贴到应用要求填写服务器 URL 的位置"
       }
@@ -3567,7 +3567,8 @@
     "routeErrors": {
       "crossSite": "已拒绝跨站请求",
       "invalidRequest": "请求无效",
-      "missingSession": "验证后没有会话"
+      "missingSession": "验证后没有会话",
+      "mobileHandoffFailed": "无法完成向移动应用的交接"
     }
   },
   "onboarding": {

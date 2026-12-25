@@ -1655,7 +1655,7 @@
       "pasteTitle": "Nalepi adresu u svoju aplikaciju",
       "toolsTitle": "Alati za kod",
       "paste": {
-        "claude": "Settings → Connectors → Add custom connector",
+        "claude": "Podešavanja → Konektori → Dodaj sopstveni konektor",
         "chatgpt": "Uključi režim za programere, pa dodaj sopstveni konektor",
         "other": "Nalepi gde aplikacija traži URL servera"
       }
@@ -3567,7 +3567,8 @@
     "routeErrors": {
       "crossSite": "Zahtev sa drugog sajta je odbijen",
       "invalidRequest": "Nevažeći zahtev",
-      "missingSession": "Nema sesije nakon verifikacije"
+      "missingSession": "Nema sesije nakon verifikacije",
+      "mobileHandoffFailed": "Prelazak na mobilnu aplikaciju nije uspeo"
     }
   },
   "onboarding": {

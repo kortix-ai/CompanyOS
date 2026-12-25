@@ -10,10 +10,10 @@
 //
 // KRTX-6059: a stub can also implement only SOME of the API. One had
 // `createProgram` but no `uniform3f`, passed a check of `createProgram` alone and
-// replaced the landing page with the error page. A lost context does the same: its
-// `createShader` returns null. The partial-context tests record every method a
-// canvas calls and then remove them one at a time, so a new WebGL call in a
-// component fails here until `getUsableWebgl` checks for it.
+// replaced the landing page with the error page. A context lost before or during
+// setup does the same: its create calls return null. The partial-context tests record
+// the methods a canvas calls to mount, draw and unmount, then remove them one at a
+// time, so a new WebGL call on that path fails here until `openWebgl` checks for it.
 //
 // Harness: happy-dom globals, then the components via dynamic import, then createRoot
 // under `act`, with a boundary that stands in for `app/[locale]/error.tsx`.
@@ -81,24 +81,17 @@ async function mount(children: React.ReactNode) {
   await act(async () => root.render(<RouteBoundary>{children}</RouteBoundary>));
 }
 
-/** A working WebGL context, minus the `missing` method. Records every method called. */
-function fakeWebgl({ missing, lost = false }: { missing?: string; lost?: boolean } = {}) {
+/** A working WebGL context, minus the `missing` method; `nullOn` returns null. Records every method called. */
+function fakeWebgl({ missing, nullOn }: { missing?: string; nullOn?: string } = {}) {
   const called = new Set<string>();
-  const returns: Record<string, unknown> = {
-    isContextLost: lost,
-    createShader: lost ? null : {},
-    createProgram: lost ? null : {},
-    getProgramParameter: true,
-    getShaderParameter: true,
-  };
   const context = new Proxy({} as HappyContext, {
     get(_target, name) {
       if (typeof name !== 'string' || name === missing) return undefined;
       if (name === name.toUpperCase()) return 1; // gl.TRIANGLES and the other constants
       return (first: unknown) => {
         called.add(name);
-        if (name === 'shaderSource' && !first) throw new TypeError('shaderSource must be given a WebGLShader');
-        return returns[name];
+        if (!first && (name === 'shaderSource' || name === 'attachShader')) throw new TypeError(`${name}: argument 1 is null`);
+        return name === nullOn ? null : {};
       };
     },
   });
@@ -171,7 +164,7 @@ describe.each(CANVASES)('%s with a partial WebGL context', (_name, canvas) => {
   test('a context that lacks any one of the methods it calls leaves the page up', async () => {
     const complete = fakeWebgl();
     expect(await lifecycleError(canvas, complete.context)).toBe(false);
-    // The complete context really drew, so `called` is the component's whole API use.
+    // The complete context really drew, so `called` holds what it needs.
     expect(complete.called).toContain('drawArrays');
 
     const crashedWithout: string[] = [];
@@ -181,7 +174,7 @@ describe.each(CANVASES)('%s with a partial WebGL context', (_name, canvas) => {
     expect(crashedWithout).toEqual([]);
   });
 
-  test('a lost context leaves the page up', async () => {
-    expect(await lifecycleError(canvas, fakeWebgl({ lost: true }).context)).toBe(false);
+  test.each(['createProgram', 'createShader'])('a context lost during setup, null from %s, leaves the page up', async (call) => {
+    expect(await lifecycleError(canvas, fakeWebgl({ nullOn: call }).context)).toBe(false);
   });
 });

@@ -2,7 +2,7 @@
 
 import { cn } from '@kortix/ui';
 import { useEffect, useRef } from 'react';
-import { getUsableWebgl } from './webgl';
+import { openWebgl } from './webgl';
 
 const VERTEX = `
   attribute vec2 position;
@@ -144,20 +144,9 @@ export function DitherField({
 
   useEffect(() => {
     const canvas = ref.current;
-    const gl = canvas && getUsableWebgl(canvas, { premultipliedAlpha: true, antialias: false });
-    if (!gl) return;
-
-    const compile = (type: number, source: string) => {
-      const shader = gl.createShader(type)!;
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      return shader;
-    };
-    const program = gl.createProgram()!;
-    gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX));
-    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAGMENT));
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+    const webgl = canvas && openWebgl(canvas, { premultipliedAlpha: true, antialias: false }, VERTEX, FRAGMENT);
+    if (!webgl) return;
+    const { gl, program } = webgl;
     gl.useProgram(program);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());

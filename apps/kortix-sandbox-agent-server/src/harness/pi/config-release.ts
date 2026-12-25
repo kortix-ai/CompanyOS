@@ -69,6 +69,7 @@ import {
   manifestFromDescriptor,
 } from '@/services/config-provider/release'
 import { sessionTokenPresumedDead } from '@/lib/kortix-api/session-token-health'
+import { FEATURE_FLAGS_ENV_NAME, followConfigFlags } from '@/lib/config/feature-flags'
 import { logger } from '@/lib/log/logger'
 import type { Config } from '@/lib/config/config'
 import type { ConfigReleaseReport } from '@/types/config-release'
@@ -108,8 +109,10 @@ const WORKSPACE: RunningConfig = {
 const MAX_FALLBACK_REASON = 1_000
 
 export interface PiConfigReleasesOptions {
-  /** This box lays the workspace's files out in `/workspace` (services/workspace-tree). */
-  oneTree?: boolean
+  /** This box lays the workspace's files out in `/workspace` now (services/workspace-tree). */
+  oneTree?: () => boolean
+  /** An answer of the API changed the config store's flags in `env` (`followConfigFlags`). */
+  onFlags?: () => void
   cfg: Config
   /** The env the runtime reads its governance from; `process.env` in production. */
   env: NodeJS.ProcessEnv
@@ -135,6 +138,8 @@ export interface PiConfigReleases {
   projectRoot(): string | null | undefined
   /** The notice text for the system prompt, or null when no release runs. */
   notice(): string | null
+  /** Write the notice of the running release again: what `oneTree` answers changed. */
+  refreshNotice(): void
   /** True once a release owns the compiled governance: a `/kortix/env` push of it is dropped. */
   governanceOwned(): boolean
   inFlight(): boolean
@@ -244,10 +249,10 @@ export function createPiConfigReleases(options: PiConfigReleasesOptions): PiConf
     reason,
   })
 
-  const writeNotice = (
-    manifest: Pick<ReleaseManifest, 'source_commit' | 'source_version' | 'compiled_governance' | 'agent_repoint_reason'>,
-    dir: string,
-  ) => {
+  type Noticed = Pick<ReleaseManifest, 'source_commit' | 'source_version' | 'compiled_governance' | 'agent_repoint_reason'>
+  let noticed: { manifest: Noticed; dir: string } | null = null
+  const writeNotice = (manifest: Noticed, dir: string) => {
+    noticed = { manifest, dir }
     try {
       writeConfigReleaseNotice(
         {
@@ -257,7 +262,7 @@ export function createPiConfigReleases(options: PiConfigReleasesOptions): PiConf
           releaseDir: dir,
           sessionId: env.KORTIX_SESSION_ID ?? null,
           agentRepoint: manifest.agent_repoint_reason ?? null,
-          oneTree: options.oneTree === true,
+          oneTree: options.oneTree?.() === true,
           manifestIssues: manifestIssuesOf(parseCompiledAgentConfig(manifest.compiled_governance ?? undefined)),
         },
         noticePath,
@@ -267,11 +272,22 @@ export function createPiConfigReleases(options: PiConfigReleasesOptions): PiConf
     }
   }
   const clearNotice = () => {
+    noticed = null
     try {
       clearConfigReleaseNotice(noticePath)
     } catch (err) {
       logger.warn('[pi-config] could not clear the session config notice', { err: String(err) })
     }
+  }
+
+  /** Ask the API for this session's release. What the answer says of the config store is followed first, also while a turn runs. */
+  const ask = async (asked: ConfigReleaseApi, opts?: Parameters<typeof fetchConfigReleaseDescriptor>[1]): Promise<ConfigReleaseDescriptor> => {
+    const descriptor = await fetchConfigReleaseDescriptor(asked, opts)
+    if (followConfigFlags(env, descriptor)) {
+      logger.info("[pi-config] the workspace's config store changed", { flags: env[FEATURE_FLAGS_ENV_NAME] })
+      options.onFlags?.()
+    }
+    return descriptor
   }
 
   /** Put a release on this box from the first source that holds it (obtain.ts). */
@@ -362,7 +378,7 @@ export function createPiConfigReleases(options: PiConfigReleasesOptions): PiConf
     const reasons: string[] = []
     if (api && !published) {
       try {
-        descriptor = await fetchConfigReleaseDescriptor(api, { timeoutMs: options.descriptorTimeoutMs, baseSha: cfg.baseSha })
+        descriptor = await ask(api, { timeoutMs: options.descriptorTimeoutMs, baseSha: cfg.baseSha })
         mark?.('config-release-fetched')
       } catch (err) {
         if (isFeatureDisabledError(err)) disabled = 'config releases are disabled for this project'
@@ -588,7 +604,7 @@ export function createPiConfigReleases(options: PiConfigReleasesOptions): PiConf
 
     let descriptor: ConfigReleaseDescriptor
     try {
-      descriptor = await fetchConfigReleaseDescriptor(api)
+      descriptor = await ask(api)
     } catch (err) {
       if (isFeatureDisabledError(err)) return revert(runtime, err.message)
       return respond('failed', (err as Error).message)
@@ -727,6 +743,7 @@ export function createPiConfigReleases(options: PiConfigReleasesOptions): PiConf
     report,
     sourceCommit: () => (current.source === 'release' ? current.source_commit : null),
     projectRoot: () => (current.source === 'workspace' ? undefined : current.dir),
+    refreshNotice: () => noticed && writeNotice(noticed.manifest, noticed.dir),
     notice: () => {
       if (current.source !== 'release') return null
       try {

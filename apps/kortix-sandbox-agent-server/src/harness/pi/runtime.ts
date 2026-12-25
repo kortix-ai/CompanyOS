@@ -72,7 +72,7 @@ import { listCheckout } from './extensions/workflow-store'
 import { promptOrigin, TRIGGER_EVENT_TAG, ULTRACODE_SYSTEM_LINE, ultracodeRequested, type PromptOrigin } from './prompt-origin'
 import { modelPromptText, PROMPT_AUTHOR_SECTION, type PromptAuthor } from './prompt-author'
 import { unsavedChanges } from './extensions/unsaved-changes'
-import { enabledFeatureFlags } from '@/lib/config/feature-flags'
+import { CONFIG_VOLUME_FLAG, enabledFeatureFlags, PATH_ACCESS_FLAG } from '@/lib/config/feature-flags'
 import type { WorkspaceTree } from '@/services/workspace-tree'
 import { PROGRAM_AGENTS_FLAG, PROGRAM_PROVIDER_ID, programProvider, programSelectedModel, programStep, type ProgramRun } from './program'
 import type { WorkflowRunMetadata } from '@kortix/api-contract/kortix-tool-card'
@@ -232,9 +232,6 @@ export const TEMPORARY_COMPUTER = [
   '- Keep every file that must last in /workspace.',
 ].join('\n')
 
-/** The project flag that serves a workspace's config from its config volume (apps/api feature-flags/registry.ts). */
-export const CONFIG_VOLUME_FLAG = 'config_volume'
-
 /**
  * The section every agent's prompt gets, root and subagent, while the project flag `config_volume` is in
  * KORTIX_FEATURE_FLAGS: Kortix serves kortix.yaml and the files it names from the workspace's config volume,
@@ -251,6 +248,15 @@ export const CONFIG_ON_VOLUME = [
   '- A clone of the repository can hold an older copy of these files. Read the current config with `kortix config pull`, never from a clone.',
   '- Every other file of the repository (scripts, docs, app source) still changes through Git as before.',
 ].join('\n')
+
+/** {@link CONFIG_ON_VOLUME} with Drive-style access (`path_access`): no session pushes to the repository any more. */
+export const CONFIG_ON_VOLUME_NO_GIT = CONFIG_ON_VOLUME.replace(/\n- Every other file .*$/, () =>
+  [
+    '',
+    '- Every other file of the repository (scripts, docs, app source) is in the `/Project` folder of Files, mounted at `/drives/project` when this session may open it. Change it there.',
+    '- A clone in this computer can no longer push: Git is for workspace admins only. Nothing in the clone is lost. To keep work you did in it, copy the changed files to the two places above.',
+  ].join('\n'),
+)
 
 /** Added to {@link TEMPORARY_COMPUTER} when this box's boot restored the conversation onto a new computer. */
 export const NEW_COMPUTER_NOTE =
@@ -502,7 +508,7 @@ export interface PiRuntimeOptions {
   env?: NodeJS.ProcessEnv
   /** The config release the runtime reads skills, project tools, the root AGENTS.md and the session notice from (config-release.ts). */
   releases?: Pick<PiConfigReleases, 'projectRoot' | 'notice'>
-  /** The workspace's files in `/workspace` (services/workspace-tree); null with `config_one_tree` off. */
+  /** The workspace's files in `/workspace` (services/workspace-tree); without `config_one_tree` it says nothing. */
   tree?: Pick<WorkspaceTree, 'note' | 'refresh' | 'unsaved'> | null
 }
 
@@ -3175,7 +3181,8 @@ export class PiRuntime {
     if (network) parts.push(network)
     if (this.cfg.workspaceVolume) parts.push(this.newComputer ? `${TEMPORARY_COMPUTER}\n${NEW_COMPUTER_NOTE}` : TEMPORARY_COMPUTER)
     // The session tree's note says how every file is saved, config included.
-    if (enabledFeatureFlags(this.env).has(CONFIG_VOLUME_FLAG) && !this.tree?.note()) parts.push(CONFIG_ON_VOLUME)
+    const flags = enabledFeatureFlags(this.env)
+    if (flags.has(CONFIG_VOLUME_FLAG) && !this.tree?.note()) parts.push(flags.has(PATH_ACCESS_FLAG) ? CONFIG_ON_VOLUME_NO_GIT : CONFIG_ON_VOLUME)
     const ids = sessionIdsSection({
       sessionId: this.env.KORTIX_SESSION_ID,
       projectId: this.env.KORTIX_PROJECT_ID,

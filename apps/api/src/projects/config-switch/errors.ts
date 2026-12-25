@@ -24,6 +24,14 @@ export type ConfigSwitchRefusal =
   | 'config_switch_folder_changed'
   /** A connector or a trigger would not be read from its own file. */
   | 'config_switch_stops_syncing'
+  /** An old manifest format that holds errors once converted. */
+  | 'config_switch_manifest_invalid'
+  /** The conversion of an old manifest format would change the config. */
+  | 'config_switch_conversion_differs'
+  /** The converted config is not accepted as a version. */
+  | 'config_switch_conversion_refused'
+  /** Somebody saved the config while the switch converted it. */
+  | 'config_switch_config_changed'
   /** The default branch kept moving. */
   | 'config_switch_git_moving'
   /** Changes made while the flag was on that the repository does not have. */

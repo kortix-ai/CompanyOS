@@ -20,6 +20,9 @@
  *                         and the workspace as it was. The admin route does the same for at most 500
  *                         config files and its folder bounds. `--dry-run` writes nothing and names
  *                         every refusal at once; a run makes the same plan first and answers the same.
+ *                         A manifest in an old format is converted in a version of its own first: a
+ *                         record names `converted_from` (1 or 2) and `converted` (the paths it rewrites
+ *                         and deletes, and what the current format has no place for).
  *                         On already: what is missing is copied (`healed`). A record names
  *                         `step: "switch"`, its state (`would_switch`, `would_heal`, `switched`,
  *                         `healed`, `already_switched`, `refused`, `failed`), its refusals with paths,
@@ -69,7 +72,8 @@
  *                         `would_move`, `refused`, `failed`), its counts, collisions and left-out
  *                         files. `/Project` stays in storage, hidden, as the backup.
  *   --accept-left-out     with `--switch` or `--one-tree`: switch although some files cannot move (over the
- *                         size limit, a symlink, a path the store refuses). Git, or the backup, keeps them.
+ *                         size limit, a symlink whose content does not move, a path the store refuses).
+ *                         Git, or the backup, keeps them.
  *
  * Standard output: one line per workspace with only its id, state, code and
  * counts (no repository URL, no file path, no error text), then the totals

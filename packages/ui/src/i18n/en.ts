@@ -19,6 +19,8 @@ const catalog = {
     "reconnect": "Reconnect GitHub",
     "openSettings": "Open Git settings",
     "reconnectError": "Could not open the GitHub install page. Try again.",
+    "accessRefused": "Kortix cannot access {repository}. Its saved access may have expired or been revoked, or the repository was moved or deleted.",
+    "accessRefusedManaged": "Kortix hosts this workspace’s repository and could not open it. Retry in a few minutes. If it keeps failing, contact support.",
     "reasons": {
       "app_uninstalled": "The Kortix GitHub App was uninstalled from {owner}, so Kortix cannot reach {repository}. A GitHub owner of {owner} must reinstall it.",
       "app_suspended": "The Kortix GitHub App is suspended on {owner}, so Kortix cannot reach {repository}. A GitHub owner of {owner} must unsuspend it in GitHub settings.",

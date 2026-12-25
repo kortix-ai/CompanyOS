@@ -1,5 +1,5 @@
-import { advanceWakeEscalation, initialWakeEscalationState } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
+import { advanceWakeEscalation, initialWakeEscalationState } from '@kortix/sdk';
 
 import {
   AUTO_RESUME_WINDOW_MS,
@@ -268,6 +268,17 @@ describe('isWakeClassFailure', () => {
         },
       }),
     ).toBe(false);
+  });
+
+  test('a provider error on an existing box is wake-class: recover or restart, never the dead-end card', () => {
+    expect(
+      isWakeClassFailure({
+        stage: 'stopped',
+        reason: null,
+        failureCategory: 'sandbox-provider',
+        sandbox: { status: 'error', external_id: 'sbx_1', metadata: {} },
+      }),
+    ).toBe(true);
   });
 
   test('a non-wake terminal failure stays a dead end at once', () => {

@@ -502,14 +502,13 @@ describe('forwardToSandbox — an upstream 400 passes through and releases the c
   });
 });
 
-describe('forwardToSandbox — the provider-confirmed not-running error marks the sandbox errored (KRTX-4751)', () => {
+describe('forwardToSandbox — a Platinum not-running verdict never errors the sandbox row', () => {
   // Platinum's CP answers the expose inside resolveIngress with
-  // `409 {"code":"sandbox_not_running"}` when the box is stopped. Every
-  // attempt throws the typed error; the give-up must flip the row to 'error'
-  // so the NEXT request fast-fails with a
-  // retryable `sandbox not ready` instead of burning the same 50 s retry
-  // budget against a box the provider has already confirmed dead.
-  test('a Platinum 409 sandbox_not_running from the ingress resolve errors the row at give-up', async () => {
+  // `409 {"code":"sandbox_not_running"}` for a STOPPED box (idle-stopped or
+  // parked); the box and its workspace volume remain resumable. Marking the
+  // row `error` used to strand the session on the dead-end start-failure card
+  // even though Retry woke the same box.
+  test('a Platinum 409 sandbox_not_running from the ingress resolve leaves the row alone at give-up', async () => {
     ingressError = new PlatinumSandboxNotRunningError(
       'platinum POST /v1/sandboxes/ext-1/expose -> 409 {"code":"sandbox_not_running"}',
     );
@@ -526,8 +525,8 @@ describe('forwardToSandbox — the provider-confirmed not-running error marks th
     );
     // Every attempt threw; the give-up answers the honest 502...
     expect(res.status).toBe(502);
-    // ...and marks the sandbox errored, so later requests fast-fail.
-    expect(erroredSandboxIds).toEqual(['ext-1']);
+    // ...and never marks the row errored: the stopped box stays resumable.
+    expect(erroredSandboxIds).toEqual([]);
   });
 
   test('a generic ingress failure (no confirmed-dead signal) leaves the row alone', async () => {

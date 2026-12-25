@@ -1,15 +1,14 @@
-// Real-PostgreSQL tests for the preview proxy's lifecycle writes
-// (`sandbox-proxy/backend.ts`: `markSandboxUsed`, `markSandboxErrored`).
+// Real-PostgreSQL tests for the preview proxy's lifecycle write
+// (`sandbox-proxy/backend.ts`: `markSandboxUsed`).
 //
-// Both writers read the sandbox row, then write it. They used to write
+// The writer reads the sandbox row, then writes it. It used to write
 // `WHERE sandbox_id = ?` / `WHERE session_id = ?` only, so:
 //   - a delete that archived the row between the read and the heal got
 //     `archived -> active` (a deleted session's box revived);
 //   - every proxied request flipped the session to `running`, over a
-//     `parkTurnError` park, a `failed` dead-letter, or a restart claim;
-//   - `markSandboxErrored` overwrote a restart owner's `provisioning` row.
-// Each writer is now a named transition (status-transitions.ts). The races
-// are reproduced with a second connection that holds the row lock.
+//     `parkTurnError` park, a `failed` dead-letter, or a restart claim.
+// It is now a named transition (status-transitions.ts). The races are
+// reproduced with a second connection that holds the row lock.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { PgClient } from './helpers/pg-client';
 import { interleave } from './helpers/interleave';
@@ -137,21 +136,4 @@ describe('preview proxy lifecycle writes are guarded transitions (real PostgreSQ
     expect(row.rows[0]).toEqual({ status: 'running', fresh: true });
   });
 
-  test('markSandboxErrored never overwrites a restart claim that landed after its read', async () => {
-    const externalId = await seed({ sandbox: 'active', session: 'running' });
-    const { markSandboxErrored } = await import('../sandbox-proxy/backend');
-    await interleave(
-      (tx) => tx.query(`UPDATE kortix.session_sandboxes SET status = 'provisioning' WHERE sandbox_id = $1`, [SANDBOX_ID]),
-      () => markSandboxErrored(externalId),
-      'session_sandboxes',
-    );
-    expect((await statuses()).sandbox).toBe('provisioning');
-  });
-
-  test('markSandboxErrored still marks an active box error', async () => {
-    const externalId = await seed({ sandbox: 'active', session: 'running' });
-    const { markSandboxErrored } = await import('../sandbox-proxy/backend');
-    await markSandboxErrored(externalId);
-    expect((await statuses()).sandbox).toBe('error');
-  });
 });

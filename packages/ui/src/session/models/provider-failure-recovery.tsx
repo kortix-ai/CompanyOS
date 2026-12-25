@@ -3,13 +3,15 @@
 import { ArrowCounterClockwiseIcon, TrashIcon } from '@phosphor-icons/react';
 import { Copy } from '../../icons/copy';
 
-import { Button } from '../../primitives/button';
-import Loading from '../../primitives/loading';
 import type { PendingSessionPrompt } from '@kortix/sdk';
 import { useTranslations } from '../../i18n';
+import { Button } from '../../primitives/button';
+import Loading from '../../primitives/loading';
 
 interface ProviderFailureRecoveryProps {
   pendingPrompt: PendingSessionPrompt | null;
+  /** An existing session has its own transcript; saved-prompt copy only applies to a session that never ran. */
+  established?: boolean;
   isRetrying: boolean;
   onRetry: () => void;
   onCopy: () => void;
@@ -19,6 +21,7 @@ interface ProviderFailureRecoveryProps {
 /** One recovery surface for every terminal sandbox-provider failure. */
 export function ProviderFailureRecovery({
   pendingPrompt,
+  established = false,
   isRetrying,
   onRetry,
   onCopy,
@@ -29,7 +32,7 @@ export function ProviderFailureRecovery({
 
   return (
     <div className="flex w-full max-w-md flex-col items-center gap-3">
-      {pendingPrompt ? (
+      {established ? null : pendingPrompt ? (
         <div className="border-border bg-muted/40 w-full rounded-lg border px-3 py-2.5 text-left">
           <p className="text-muted-foreground mb-1 text-xs font-medium">{t('savedPrompt')}</p>
           {pendingPrompt.text ? (
@@ -74,15 +77,12 @@ export function ProviderFailureRecovery({
           )}
           {isRetrying ? t('retrying') : t('retry')}
         </Button>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onCopy}
-          disabled={!pendingPrompt?.text}
-        >
-          <Copy className="size-3.5 shrink-0" />
-          {t('copy')}
-        </Button>
+        {established ? null : (
+          <Button type="button" variant="outline" onClick={onCopy} disabled={!pendingPrompt?.text}>
+            <Copy className="size-3.5 shrink-0" />
+            {t('copy')}
+          </Button>
+        )}
         <Button type="button" variant="destructive" onClick={onDelete}>
           <TrashIcon className="size-3.5 shrink-0" />
           {t('delete')}

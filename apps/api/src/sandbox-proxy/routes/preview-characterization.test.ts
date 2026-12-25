@@ -14,7 +14,7 @@
 //     JSON, auto-resume on user intent)
 //   - the retry/wake machinery (502/503 invalidate+retry, connection-refused
 //     wake-once, a 400 passed through untouched, the Platinum not-running
-//     verdict erroring the row)
+//     verdict leaving the row resumable)
 //   - redirect rewriting and CORS/cookie handling for originMode vs path form
 //   - resolvePreviewWsUpstream end to end (it is only ever mocked elsewhere)
 //   - public-share delegation: {kind:'public_share'} vs the path form
@@ -840,15 +840,15 @@ describe('forwardToSandbox retry and wake', () => {
     expect(counts.markSandboxErrored).toBe(0);
   });
 
-  test('a Platinum not-running verdict followed by an unreachable network errors the row before the 502', async () => {
+  test('a Platinum not-running verdict followed by an unreachable network leaves the row resumable', async () => {
     ingressFailures = [platinumNotRunning()];
     queueFetch(refused(), refused(), refused());
     const res = await forward({ port: 3000, path: '/' });
     expect(res.status).toBe(502);
-    // The first attempt never dialled: its expose refused the box.
+    // The first attempt never dialled: its expose answered for a stopped box.
     expect(fetchCalls).toBe(3);
     expect(counts.wakeSandbox).toBe(1);
-    expect(counts.markSandboxErrored).toBe(1);
+    expect(counts.markSandboxErrored).toBe(0);
   });
 });
 

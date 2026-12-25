@@ -341,6 +341,44 @@ describe('openSession response envelope — one pin per orchestration branch', (
     expect(result.action).toBe('resumed');
   });
 
+  test('an errored row with an existing box reopens and resumes instead of returning the failure card', async () => {
+    // An established session whose sandbox row was left `error` (legacy proxy
+    // traffic marked a stopped box dead): its box and workspace volume are
+    // intact, so opening it must resume in place, never answer the terminal
+    // start-failure card with "No saved prompt is available".
+    const nowMs = NOW_MS();
+    selectQueue = [
+      [row('error', {})],
+      // The post-resume re-read: the claim was won, the row is waking.
+      [
+        row('stopped', {
+          runtimeWakeId: 'wake-claimed',
+          runtimeWakeStartedAt: new Date(nowMs - 1_000).toISOString(),
+          runtimeWakeLeaseExpiresAt: new Date(nowMs + 200_000).toISOString(),
+        }),
+      ],
+    ];
+    updateQueue = [
+      [row('stopped', {})], // reopenErrored: error -> stopped
+      [{ sandboxId: 'sess-1' }], // the wake claim CAS won
+    ];
+    providerStatuses = ['stopped'];
+
+    const result = await openSession({
+      ...args(),
+      visible: { ...VISIBLE, row: { ...VISIBLE.row, status: 'stopped' } },
+    });
+
+    expect(result.stage).toBe('starting');
+    expect(result.reason).toBe('runtime_waking');
+    expect(result.retriable).toBe(true);
+    expect(result.failure ?? null).toBeNull();
+    expect(result.sandbox?.status).toBe('stopped');
+    expect(result.action).toBe('resumed');
+    expect(updateCalls).toBe(2);
+    expect(wakeStarted).toBe(1);
+  });
+
   test('a removed box recovers in place when the claim is won and the provider restores', async () => {
     const removedAt = new Date(NOW_MS() - 10 * 60_000).toISOString();
     const recovered = row('provisioning', { runtimeIdentityState: 'recovering' });

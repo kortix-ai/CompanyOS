@@ -112,10 +112,7 @@
     "./customize/settings/settings-tabs": "./src/customize/settings/settings-tabs.ts",
     "./customize/settings/tabs/chrome-connections-tab": "./src/customize/settings/tabs/chrome-connections-tab.tsx",
     "./customize/settings/tabs/connected-apps": "./src/customize/settings/tabs/connected-apps.tsx",
-    "./customize/settings/tabs/experimental-tab": "./src/customize/settings/tabs/experimental-tab.tsx",
     "./customize/settings/tabs/general-tab": "./src/customize/settings/tabs/general-tab.tsx",
-    "./customize/settings/tabs/sandbox-tab": "./src/customize/settings/tabs/sandbox-tab.tsx",
-    "./customize/settings/tabs/snapshots-tab": "./src/customize/settings/tabs/snapshots-tab.tsx",
     "./customize/settings/tabs/tokens-tab": "./src/customize/settings/tabs/tokens-tab.tsx",
     "./customize/settings/tabs/workspace-keys": "./src/customize/settings/tabs/workspace-keys.tsx",
     "./customize/settings/type": "./src/customize/settings/type.ts",
@@ -265,7 +262,6 @@
     "./internal/components/bot-mark": "./src/internal/components/bot-mark.tsx",
     "./internal/components/hover-prefetch-link": "./src/internal/components/hover-prefetch-link.tsx",
     "./internal/components/mobile-store-qr": "./src/internal/components/mobile-store-qr.tsx",
-    "./internal/components/nav-rail": "./src/internal/components/nav-rail.tsx",
     "./internal/desktop/desktop-back-button": "./src/internal/desktop/desktop-back-button.tsx",
     "./internal/desktop/desktop-history-controls": "./src/internal/desktop/desktop-history-controls.tsx",
     "./internal/desktop/titlebar-control": "./src/internal/desktop/titlebar-control.ts",
@@ -307,7 +303,6 @@
     "./internal/layout/connect-mcp-modal": "./src/internal/layout/connect-mcp-modal.tsx",
     "./internal/layout/open-command-palette": "./src/internal/layout/open-command-palette.ts",
     "./internal/layout/project-settings-nav": "./src/internal/layout/project-settings-nav.tsx",
-    "./internal/layout/settings-nav-context": "./src/internal/layout/settings-nav-context.tsx",
     "./internal/layout/sidebar-opener": "./src/internal/layout/sidebar-opener.ts",
     "./internal/layout/sidebar-toggle": "./src/internal/layout/sidebar-toggle.tsx",
     "./internal/lib/billing/billing-gate-state": "./src/internal/lib/billing/billing-gate-state.ts",
@@ -321,7 +316,6 @@
     "./internal/lib/desktop": "./src/internal/lib/desktop.ts",
     "./internal/lib/detect-os": "./src/internal/lib/detect-os.ts",
     "./internal/lib/error-handler": "./src/internal/lib/error-handler.tsx",
-    "./internal/lib/github-installations": "./src/internal/lib/github-installations.ts",
     "./internal/lib/github-user-proof": "./src/internal/lib/github-user-proof.ts",
     "./internal/lib/held-write-toast": "./src/internal/lib/held-write-toast.ts",
     "./internal/lib/interface-theme-defaults": "./src/internal/lib/interface-theme-defaults.ts",
@@ -608,7 +602,6 @@
     "./workspace/sidebar/session-source-icons": "./src/workspace/sidebar/session-source-icons.ts",
     "./workspace/sidebar/use-workspace-directory": "./src/workspace/sidebar/use-workspace-directory.ts",
     "./workspace/sidebar/use-workspace-list": "./src/workspace/sidebar/use-workspace-list.ts",
-    "./workspace/sidebar/workspace-grouping": "./src/workspace/sidebar/workspace-grouping.ts",
     "./workspace/sidebar/workspace-menu-model": "./src/workspace/sidebar/workspace-menu-model.ts",
     "./workspace/sidebar/workspace-menu-section": "./src/workspace/sidebar/workspace-menu-section.tsx",
     "./workspace/space/space-page": "./src/workspace/space/space-page.tsx"
@@ -968,21 +961,9 @@
         "types": "./dist/customize/settings/tabs/connected-apps.d.ts",
         "import": "./dist/customize/settings/tabs/connected-apps.js"
       },
-      "./customize/settings/tabs/experimental-tab": {
-        "types": "./dist/customize/settings/tabs/experimental-tab.d.ts",
-        "import": "./dist/customize/settings/tabs/experimental-tab.js"
-      },
       "./customize/settings/tabs/general-tab": {
         "types": "./dist/customize/settings/tabs/general-tab.d.ts",
         "import": "./dist/customize/settings/tabs/general-tab.js"
-      },
-      "./customize/settings/tabs/sandbox-tab": {
-        "types": "./dist/customize/settings/tabs/sandbox-tab.d.ts",
-        "import": "./dist/customize/settings/tabs/sandbox-tab.js"
-      },
-      "./customize/settings/tabs/snapshots-tab": {
-        "types": "./dist/customize/settings/tabs/snapshots-tab.d.ts",
-        "import": "./dist/customize/settings/tabs/snapshots-tab.js"
       },
       "./customize/settings/tabs/tokens-tab": {
         "types": "./dist/customize/settings/tabs/tokens-tab.d.ts",
@@ -1574,10 +1555,6 @@
         "types": "./dist/internal/components/mobile-store-qr.d.ts",
         "import": "./dist/internal/components/mobile-store-qr.js"
       },
-      "./internal/components/nav-rail": {
-        "types": "./dist/internal/components/nav-rail.d.ts",
-        "import": "./dist/internal/components/nav-rail.js"
-      },
       "./internal/desktop/desktop-back-button": {
         "types": "./dist/internal/desktop/desktop-back-button.d.ts",
         "import": "./dist/internal/desktop/desktop-back-button.js"
@@ -1742,10 +1719,6 @@
         "types": "./dist/internal/layout/project-settings-nav.d.ts",
         "import": "./dist/internal/layout/project-settings-nav.js"
       },
-      "./internal/layout/settings-nav-context": {
-        "types": "./dist/internal/layout/settings-nav-context.d.ts",
-        "import": "./dist/internal/layout/settings-nav-context.js"
-      },
       "./internal/layout/sidebar-opener": {
         "types": "./dist/internal/layout/sidebar-opener.d.ts",
         "import": "./dist/internal/layout/sidebar-opener.js"
@@ -1797,10 +1770,6 @@
       "./internal/lib/error-handler": {
         "types": "./dist/internal/lib/error-handler.d.ts",
         "import": "./dist/internal/lib/error-handler.js"
-      },
-      "./internal/lib/github-installations": {
-        "types": "./dist/internal/lib/github-installations.d.ts",
-        "import": "./dist/internal/lib/github-installations.js"
       },
       "./internal/lib/github-user-proof": {
         "types": "./dist/internal/lib/github-user-proof.d.ts",
@@ -2927,10 +2896,6 @@
       "./workspace/sidebar/use-workspace-list": {
         "types": "./dist/workspace/sidebar/use-workspace-list.d.ts",
         "import": "./dist/workspace/sidebar/use-workspace-list.js"
-      },
-      "./workspace/sidebar/workspace-grouping": {
-        "types": "./dist/workspace/sidebar/workspace-grouping.d.ts",
-        "import": "./dist/workspace/sidebar/workspace-grouping.js"
       },
       "./workspace/sidebar/workspace-menu-model": {
         "types": "./dist/workspace/sidebar/workspace-menu-model.d.ts",

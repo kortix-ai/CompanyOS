@@ -99,11 +99,12 @@ export function agentConfigSaveOptions(projectId: string) {
   return { scope: { id: `agent-config:${projectId}` }, onError: () => {} };
 }
 
-export function useUpdateAgentConfig(projectId: string, agentName: string) {
+/** `options.showErrors: false`: the caller shows the server's reason itself, so the app does not show it too. */
+export function useUpdateAgentConfig(projectId: string, agentName: string, options?: { showErrors?: boolean }) {
   const qc = useQueryClient();
   return useMutation({
     ...agentConfigSaveOptions(projectId),
-    mutationFn: (block: AgentConfigBlock) => updateAgentConfig(projectId, agentName, block),
+    mutationFn: (block: AgentConfigBlock) => updateAgentConfig(projectId, agentName, block, options),
     onSuccess: (response) => {
       // The save response is the committed block, so the cache takes it as is.
       // A refetch would repeat the forced Git read for data already in hand.

@@ -331,7 +331,7 @@ export function DebugStreamHarness() {
           <div data-testid="stream-replay" className="min-w-0 text-sm">
             {shown ? <ThrottledMarkdown content={shown} isStreaming={working} /> : null}
           </div>
-          {working ? <SessionBusyIndicator className="mt-3" /> : null}
+          {working ? <SessionBusyIndicator statusText="Working…" className="mt-3" /> : null}
         </div>
       </div>
     </QueryClientProvider>

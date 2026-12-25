@@ -187,6 +187,14 @@ export function resolveLastTurnWorking(input: {
   isChildSession: boolean;
   projectionBusy: boolean;
   rawSlotBusy: boolean;
+  /**
+   * The projection is busy only because a prompt is still being delivered
+   * (held in the durable inbox / wake queue, or a local send receipt before a
+   * turn exists). No model turn is running yet, so no busy/thinking row may
+   * draw — the queued bubble + honest starting state own that phase.
+   */
+  pendingDelivery?: boolean;
 }): boolean {
-  return input.isChildSession ? input.rawSlotBusy : input.projectionBusy;
+  if (input.isChildSession) return input.rawSlotBusy;
+  return input.projectionBusy && !input.pendingDelivery;
 }

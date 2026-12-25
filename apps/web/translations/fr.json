@@ -2483,6 +2483,7 @@
       "autoRetried": "Kortix a automatiquement réessayé le modèle {count, plural, one {une fois} other {# fois}} avant cet échec.",
       "typing": "{name} écrit…",
       "starting": "Démarrage…",
+      "working": "En cours…",
       "workingFor": "En cours · {time}",
       "agentWorking": "travaille",
       "agentWorkingFor": "travaille · {time}",

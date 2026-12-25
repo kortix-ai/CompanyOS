@@ -5,6 +5,7 @@ import { type OrbState, ThinkingOrb } from 'thinking-orbs';
 
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
+import { SESSION_BUSY_ROW_CLASS } from '../status/session-busy-indicator';
 import { useReduceMotionActive } from '../../internal/hooks/use-reduced-motion';
 
 /** The clock of a wait since `sinceIso` ("0:42"), ticking each second; null without a start. */
@@ -64,12 +65,12 @@ export function TypingIndicator({
       aria-live="polite"
       aria-label={label}
       data-testid="typing-indicator"
-      className={cn('flex h-6 items-center', className)}
+      className={cn(SESSION_BUSY_ROW_CLASS, className)}
     >
       <ThinkingOrb aria-hidden state={state} size={20} paused={reduceMotion} className="shrink-0" />
       {shownDetail ? (
         // Plain text, no motion: it changes once a second while the clock runs.
-        <span className="text-muted-foreground ml-2 text-xs tabular-nums">{shownDetail}</span>
+        <span className="text-muted-foreground min-w-0 truncate text-sm leading-5 tabular-nums">{shownDetail}</span>
       ) : null}
     </div>
   );

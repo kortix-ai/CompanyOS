@@ -326,6 +326,17 @@ describe('resolveLastTurnWorking', () => {
     ).toBe(true);
   });
 
+  test('a prompt still waiting for delivery is not a running turn', () => {
+    expect(
+      resolveLastTurnWorking({
+        isChildSession: false,
+        projectionBusy: true,
+        rawSlotBusy: false,
+        pendingDelivery: true,
+      }),
+    ).toBe(false);
+  });
+
   test('a child session has no Kortix row for /turn to answer about, so it keeps the raw slot', () => {
     // Same split `session-layout.tsx` makes for its busy indicator: a transient
     // sub-session's projection is disabled (no projectSessionId), so its

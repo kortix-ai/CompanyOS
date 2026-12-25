@@ -174,7 +174,7 @@ import {
   type TurnEndNotice,
 } from '@kortix/sdk';
 import type { ProviderListResponse } from '@kortix/sdk/react';
-import { isOptimisticSessionPrompt, useRuntimeReady, useSessionPrompts, useSessionUnsentPrompts, useSessionWorking } from '@kortix/sdk/react';
+import { isOptimisticSessionPrompt, useSessionPrompts, useSessionUnsentPrompts, useSessionWorking } from '@kortix/sdk/react';
 import { CodeBlockEndpoints, SandboxUrlDetector } from '../media/sandbox-url-detector';
 import { resolveLastTurnWorking } from '../composer/session-composer-readiness';
 import { HarnessSwitchMarker, RestoreNoteMarker, TurnFullText, type FullTextState } from './session-history';
@@ -2541,8 +2541,6 @@ function TurnBusyRow(
   const { statusPhrase, statusElapsedLabel } = status;
   const rows = useContext(TranscriptRowsContext);
   const tTurn = useTranslations('sessionUi.turn');
-  // The thread's computer is not up yet: the wait is a start, not work.
-  const runtimeReady = useRuntimeReady();
   // The words streaming in are the busy signal: no "Gathering thoughts..." row
   // glued under them. It returns when the block closes or the text goes quiet.
   const answerStreaming = useAnswerStreaming(props.openText);
@@ -2570,23 +2568,20 @@ function TurnBusyRow(
             <TypingIndicator
               name={rows.agent}
               detail={
-                !runtimeReady
-                  ? tTurn('starting')
-                  : statusPhrase && status.statusElapsedLabel
-                    ? `${statusPhrase} · ${status.statusElapsedLabel}`
-                    : statusPhrase
-                      ? statusPhrase
-                      : status.statusElapsedLabel
-                        ? tTurn('workingFor', { time: status.statusElapsedLabel })
-                        : null
+                statusPhrase && status.statusElapsedLabel
+                  ? `${statusPhrase} · ${status.statusElapsedLabel}`
+                  : statusPhrase
+                    ? statusPhrase
+                    : status.statusElapsedLabel
+                      ? tTurn('workingFor', { time: status.statusElapsedLabel })
+                      : null
               }
-              detailDelayMs={runtimeReady ? 0 : 2000}
             />
           )
         ) : (
           <SessionBusyIndicator
             sessionId={sessionId}
-            statusText={quietBusy ? undefined : statusPhrase || undefined}
+            statusText={statusPhrase || tTurn('working')}
             elapsedLabel={quietBusy ? undefined : statusElapsedLabel}
             retryLabel={
               retryInfo
@@ -3165,7 +3160,12 @@ interface TranscriptTurnRowProps extends SessionTurnProps {
 /** The fallback waiting row: a channel thread's agent row, or the bare line under a bubble. */
 function TurnFallbackBusyRow({ sessionId }: { sessionId: string }) {
   const rows = useContext(TranscriptRowsContext);
-  return rows ? <AgentBusyRow sessionId={sessionId} /> : <SessionBusyIndicator sessionId={sessionId} className="mt-2.5" />;
+  const tTurn = useTranslations('sessionUi.turn');
+  return rows ? (
+    <AgentBusyRow sessionId={sessionId} />
+  ) : (
+    <SessionBusyIndicator sessionId={sessionId} statusText={tTurn('working')} className="mt-2.5" />
+  );
 }
 
 export const TranscriptTurnRow = memo(function TranscriptTurnRow({

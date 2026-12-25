@@ -16,7 +16,7 @@ import {
   splitAtQuoteMarkers,
 } from './message-parsing';
 import type { SentAttachment } from '../composer/sent-attachment-previews';
-import { SessionBusyIndicator } from '../status/session-busy-indicator';
+import { SessionStartingIndicator } from '../status/session-starting-indicator';
 import {
   BUBBLE_SURFACE,
   BUBBLE_TEXT,
@@ -56,12 +56,12 @@ import { viewerAuthor } from '../turn/message-author';
  * mid-handover. Sharing the render makes the contract structural instead of
  * aspirational: there is nothing left to keep in sync.
  *
- * The waiting row is {@link SessionBusyIndicator} — the SAME component a live
- * turn shows while working. So the whole arc (boot → runtime ready → first real
- * turn) is one row that never unmounts its shape: only its label changes, and
- * that change is already blur-bridged. No logomark that appears and then
- * vanishes when the real turn lands, no boot checklist, no rotating filler
- * copy — just "Thinking" until the agent has something truer to say.
+ * This component is a LOCAL optimistic bubble: no agent turn exists yet, so it
+ * never draws the working animation (no dot matrix, orb, shimmer or "Thinking").
+ * While the computer is still booting it draws the honest starting row
+ * ({@link SessionStartingIndicator}) in the same geometry the live turn's busy
+ * row uses, so the handover to a real turn is pixel-still. Once the runtime is
+ * ready and no turn has landed yet, the bubble waits without a fake sphere.
  */
 export function OptimisticTurn({
   /** The prompt text, already carrying any upload refs
@@ -90,18 +90,11 @@ export function OptimisticTurn({
    * {@link AttachmentUploadStatus}.
    */
   uploadStatus,
-  /** Keys the busy indicator's dot-matrix glyph — see `SessionDotMatrix`. */
-  sessionId,
   /**
-   * Draw the waiting row under the bubble. Default true — the whole point of
-   * this component is that the bubble and its "Thinking" row arrive together.
-   *
-   * `SessionChat` turns it off in one case: the transcript has already produced
-   * a turn (with its own busy row) whose user message carries no text yet, so
-   * this stands in for the missing bubble ABOVE it. Two waiting rows would be a
-   * lie about how much is running.
+   * The computer is still starting: draw the honest boot row under the bubble.
+   * Never draws the agent's busy animation — only a real working turn does.
    */
-  busy = true,
+  starting = false,
   deliveryStatus,
   className,
 }: {
@@ -111,8 +104,7 @@ export function OptimisticTurn({
   deferPreview?: boolean;
   attachments?: ReadonlyArray<SentAttachment>;
   uploadStatus?: AttachmentUploadStatus;
-  sessionId?: string;
-  busy?: boolean;
+  starting?: boolean;
   deliveryStatus?: ReactNode;
   className?: string;
 }) {
@@ -129,7 +121,7 @@ export function OptimisticTurn({
           deliveryStatus={deliveryStatus}
         />
       </div>
-      {busy && <SessionBusyIndicator sessionId={sessionId} className="mt-6" />}
+      {starting && <SessionStartingIndicator className="mt-2.5" />}
     </div>
   );
 }

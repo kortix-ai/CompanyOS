@@ -1895,6 +1895,7 @@ const catalog = {
       "autoRetried": "Kortix automatically retried the model {count, plural, one {once} other {# times}} before this failure.",
       "typing": "{name} is typing…",
       "starting": "Starting…",
+      "working": "Working…",
       "workingFor": "Working · {time}",
       "agentWorking": "is working",
       "agentWorkingFor": "is working · {time}",

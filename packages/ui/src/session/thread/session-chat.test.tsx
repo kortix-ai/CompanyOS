@@ -56,6 +56,7 @@ mock.module('@kortix/sdk', () => ({
   listSessionPrompts: () => readInboxPrompts(),
 }));
 let busy = false;
+let busyPendingDelivery = false;
 let persistedOutcome: SessionTurnOutcome = {};
 let auditPending = false;
 /** The `useRuntimeCommands` query's `data`: `undefined` while it loads, the list once it has answered. */
@@ -106,6 +107,7 @@ mock.module('@kortix/sdk/react', () => ({
   useFeatureFlag: () => ({ enabled: true, isLoading: false }),
   useSessionWorking: () => ({
     state: busy ? 'working' : 'idle',
+    ...(busyPendingDelivery ? { pendingDelivery: true as const } : {}),
     turnId: busy ? 'user-fixture' : null,
     serverOpenTurnToken: null,
   }),
@@ -501,9 +503,31 @@ describe('SessionChat transcript rows', () => {
     try {
       const markup = renderChat();
       expect(markup).toContain('data-testid="session-busy-indicator"');
-      expect(markup).toContain('Thinking');
+      expect(markup).toContain('Working…');
+      expect(markup).not.toContain('Thinking');
     } finally {
       busy = false;
+      fixtureMessages = baseFixtureMessages;
+    }
+  });
+
+  test('a prompt only waiting for delivery (sandbox boot/wake) shows no busy row', () => {
+    busy = true;
+    busyPendingDelivery = true;
+    fixtureMessages = [
+      baseFixtureMessages[0],
+      {
+        info: { id: 'assistant-fixture', role: 'assistant', parentID: 'user-fixture', agent: 'build', time: { created: 2 } },
+        parts: [],
+      },
+    ];
+    try {
+      const markup = renderChat();
+      expect(markup).not.toContain('data-testid="session-busy-indicator"');
+      expect(markup).not.toContain('Thinking');
+    } finally {
+      busy = false;
+      busyPendingDelivery = false;
       fixtureMessages = baseFixtureMessages;
     }
   });

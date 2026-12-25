@@ -366,9 +366,10 @@ export function InstantSessionShell({
                   className="flex min-w-0 flex-col"
                   data-queue-tone={firstPromptRow?.state === 'failed' ? 'failed' : 'pending'}
                 >
-                  {/* The composer shows Stop from this send on, so the one
-                      Thinking row sits here, above any queued bubbles. A failed
-                      delivery shows its cause instead. */}
+                  {/* While the computer boots, the one honest starting row
+                      sits here, above any queued bubbles. Once ready, the real
+                      turn/chat owns the agent state. A failed delivery shows its
+                      cause instead. */}
                   <OptimisticTurn
                     text={buildOptimisticPromptTextWithUploads(
                       effectiveSubmission.text,
@@ -379,8 +380,7 @@ export function InstantSessionShell({
                     agentNames={agentNames}
                     onFileClick={openFileInComputer}
                     deferPreview
-                    sessionId={sessionId}
-                    busy={firstPromptRow?.state !== 'failed'}
+                    starting={firstPromptRow?.state !== 'failed'}
                     deliveryStatus={
                       firstPromptRow?.state === 'failed' ? (
                         <QueuedPromptFailure
@@ -408,7 +408,7 @@ export function InstantSessionShell({
                       attachments={entry.attachments}
                       agentNames={agentNames}
                       deferPreview
-                      busy={false}
+                      starting={false}
                       className={QUEUED_BUBBLE_OPACITY_CLASS}
                       deliveryStatus={
                         entry.prompt?.state === 'failed' ? (

@@ -64,13 +64,16 @@ describe('OptimisticTurn', () => {
     expect(markup).toContain('aria-label="Copy"');
   });
 
-  test('waits with a Thinking shimmer — no logomark, no boot copy', () => {
+  test('never draws a fake Thinking/busy row before a real turn exists', () => {
     const markup = render(<OptimisticTurn text="d" />);
-    expect(markup).toContain('Thinking');
+    expect(markup).not.toContain('Thinking');
+    expect(markup).not.toContain('session-busy-indicator');
+    expect(markup).not.toContain('session-starting-indicator');
+    expect(markup).not.toContain('bg-clip-text');
+    expect(markup).not.toContain('data-slot="session-dot-matrix"');
     // The Kortix logomark used to sit above this row and then vanish the moment
     // a real turn landed. It is gone for good.
     expect(markup).not.toContain('kortix-logomark');
-    // None of the boot checklist's step labels may reach the thread.
     for (const label of [
       'Reserving your computer',
       'Loading your workspace',
@@ -81,14 +84,16 @@ describe('OptimisticTurn', () => {
     }
   });
 
-  test('the waiting row shimmers rather than counting up', () => {
-    const markup = render(<OptimisticTurn text="d" />);
-    // bg-clip-text is TextShimmer's fingerprint.
-    expect(markup).toContain('bg-clip-text');
-    // No elapsed timer before a turn exists — the boot clock and the turn clock
-    // are different clocks, and swapping one for the other ran the number
-    // backwards across the crossfade.
-    expect(markup).not.toContain('tabular-nums');
+  test('while the computer boots it shows only the honest starting row', () => {
+    const markup = render(<OptimisticTurn text="d" starting />);
+    expect(markup).toContain('session-starting-indicator');
+    expect(markup).toContain('Starting…');
+    expect(markup).not.toContain('Thinking');
+    expect(markup).not.toContain('session-busy-indicator');
+    expect(markup).not.toContain('bg-clip-text');
+    // Same row gap the real turn column uses (`space-y-2.5`), not a different `mt-6`.
+    expect(markup).toContain('mt-2.5');
+    expect(markup).not.toContain('mt-6');
   });
 
   test('unfolds upload refs into file cards, never raw XML', () => {
@@ -184,12 +189,12 @@ describe('OptimisticTurn', () => {
       expect(shell).toContain(box);
       expect(chat).toContain(box);
     }
-    // Both still open with the same bubble and close with the same waiting row.
+    // Both still open with the same bubble; neither invents a waiting row without a real turn.
     expect(shell.slice(0, shell.indexOf('size-28'))).toBe(
       chat.slice(0, chat.indexOf('size-28')),
     );
-    expect(shell).toContain('Thinking');
-    expect(chat).toContain('Thinking');
+    expect(shell).not.toContain('Thinking');
+    expect(chat).not.toContain('Thinking');
   });
 
   test('an agent mention renders the same with or without a click target', () => {

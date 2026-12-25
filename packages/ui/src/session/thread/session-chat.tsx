@@ -189,6 +189,7 @@ import {
   type NormalizedAttachment,
 } from '../turn/user-message';
 import { SessionBusyIndicator } from '../status/session-busy-indicator';
+import { SessionStartingIndicator } from '../status/session-starting-indicator';
 import { turnWaitsOnAsk } from '../status/work-waits-on-ask';
 import { useSessionAudit } from '../panel/session-audit-shared';
 import { useSessionBaseRef } from '../panel/session-changes-shared';
@@ -2573,10 +2574,11 @@ export function SessionChat({
   // see `resolveLastTurnWorking` for the split and the defect it removes.
   const lastTurnWorking = resolveLastTurnWorking({
     isChildSession,
-    // The delay-hidden projection, so the card and the composer settle on the
-    // same frame instead of the card flickering 300ms earlier. It is the SAME
-    // value the composer's Stop reads: while Stop shows, a Thinking row shows.
-    projectionBusy: isBusy,
+    // Only real turn activity draws a busy row. A prompt still being delivered
+    // (inbox/wake queue or an unconfirmed local receipt) is NOT a running model
+    // turn, so the projection's `pendingDelivery` suppresses the row entirely.
+    projectionBusy: isServerBusy,
+    pendingDelivery: !!working.pendingDelivery,
     // The raw SSE slot: any status but idle (busy, retry).
     rawSlotBusy: !!sessionStatus && sessionStatus.type !== 'idle',
   });
@@ -3029,13 +3031,14 @@ export function SessionChat({
     // that waits on the person is the one case where zero rows is the right
     // answer, so it is excluded here rather than catching the row the working
     // turn just declined to draw.
-    !waitsOnPerson &&
-    !(
-      showFirstPromptPreview &&
-      firstPromptSource &&
-      queuedSyntheticMessages.length === 0 &&
-      turns.length === 0
-    );
+    !waitsOnPerson;
+  const showStartingRow =
+    !runtimeReady &&
+    !lastTurnWorking &&
+    turns.length === 0 &&
+    !showFirstPromptPreview &&
+    !rowsContext &&
+    promptInbox.prompts.some((prompt) => prompt.state !== 'failed');
   const fallbackBusyRowTurnId = useMemo(
     () =>
       fallbackBusyRowAfterTurnId({
@@ -3509,6 +3512,7 @@ export function SessionChat({
   }, [targetMessageId, clearJumpTarget, contentRef, scrollRef, allTurnsRendered]);
 
   const tChangeRequests = useTranslations('sessionChangeRequests');
+  const tTurn = useTranslations('sessionUi.turn');
   const mobileChangeRequests = useIsMobile();
   const [jumpingToOutcome, setJumpingToOutcome] = useState(false);
   const outcomeJumpRef = useRef({ sessionId, hasOlder, isLoadingOlder, loadOlder });
@@ -5840,7 +5844,12 @@ export function SessionChat({
                               )}
                               author={rowsContext.owner}
                               sessionId={sessionId}
-                              busy={turns.length === 0 && (lastTurnWorking || promptInbox.prompts.some(isFirstPromptRow))}
+                              starting={
+                                !runtimeReady &&
+                                turns.length === 0 &&
+                                !lastTurnWorking &&
+                                promptInbox.prompts.some(isFirstPromptRow)
+                              }
                             />
                           )}
                         {showFirstPromptPreview &&
@@ -5858,16 +5867,20 @@ export function SessionChat({
                               uploadStatus={firstPromptSource.uploadStatus ?? firstPromptUploadStatus}
                               agentNames={agentNames}
                               onFileClick={openFileInComputer}
-                              sessionId={sessionId}
                               // The first item of the conversation, like turn 0, which has no
                               // top margin. `first:mt-0` misses here: the list opens with a
                               // zero-height <header>, so the stand-in sat 44px lower than turn 0
                               // and every swap between the two jumped the bubble (KRTX-2931).
                               className="mt-0"
-                              // An undelivered first prompt is a turn about to start, as the
-                              // shell above this chat shows it: busy from the first frame,
-                              // before the working projection has read the inbox (KRTX-2931).
-                              busy={turns.length === 0 && (lastTurnWorking || promptInbox.prompts.some(isFirstPromptRow))}
+                              starting={
+                                !runtimeReady &&
+                                turns.length === 0 &&
+                                !lastTurnWorking &&
+                                promptInbox.prompts.some(isFirstPromptRow)
+                              }
+                              // Only the honest boot row while the computer starts; once the
+                              // runtime is ready and a real turn runs, the fallback busy row
+                              // below draws the agent's state (no fake "Thinking" here).
                             />
                           )}
                         <AgentsWorkingContext.Provider value={workingAgents}>
@@ -6083,6 +6096,7 @@ export function SessionChat({
                     )}
                     {/* Active runtime work can precede its transcript turn. Pending
                         delivery already has a queued status and shows no thinking row. */}
+                    {showStartingRow ? <SessionStartingIndicator /> : null}
                     {showFallbackBusyRow && fallbackBusyRowTurnId === null && (
                       rowsContext ? (
                         // A channel thread waits in the agent's answer row.
@@ -6090,11 +6104,11 @@ export function SessionChat({
                       ) : (
                         <SessionBusyIndicator
                           sessionId={sessionId}
-                          // Matches the stand-in's row spacing under a bubble
-                          // (`OptimisticTurn`), so the crossfade into the real
-                          // transcript does not move it. Nothing above it when
-                          // the transcript is empty, so no margin there.
-                          className={turns.length === 0 ? undefined : 'mt-6'}
+                          statusText={tTurn('working')}
+                          // One row gap everywhere (`mt-2.5`, the turn column's
+                          // `space-y-2.5`): optimistic bubble, fallback row and a
+                          // real turn busy row all sit at the same offset.
+                          className={turns.length === 0 && !showFirstPromptPreview ? undefined : 'mt-2.5'}
                         />
                       )
                     )}

@@ -2483,6 +2483,7 @@
       "autoRetried": "Kortix је аутоматски поново покушао са моделом {count, plural, one {једном} other {# пута}} пре ове грешке.",
       "typing": "{name} kuca…",
       "starting": "Покреће се…",
+      "working": "Ради…",
       "workingFor": "Ради · {time}",
       "agentWorking": "ради",
       "agentWorkingFor": "ради · {time}",

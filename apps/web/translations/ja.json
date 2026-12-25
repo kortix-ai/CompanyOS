@@ -2483,6 +2483,7 @@
       "autoRetried": "Kortix はこの失敗の前にモデルを自動で {count, plural, other {# 回}}再試行しました。",
       "typing": "{name} が入力中…",
       "starting": "起動中…",
+      "working": "作業中…",
       "workingFor": "作業中 · {time}",
       "agentWorking": "が作業中",
       "agentWorkingFor": "が作業中 · {time}",

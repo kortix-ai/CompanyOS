@@ -8,7 +8,7 @@ import { SessionBusyIndicator } from '@kortix/ui/session';
 /**
  * /debug/thinking
  *
- * Visual harness for `SessionBusyIndicator` — default "Thinking", ambient
+ * Visual harness for `SessionBusyIndicator` — real status phrases, retry, elapsed
  * rotation, locked statusText, retry, and elapsed. One component, every mode.
  *
  * Not linked from anywhere — just hit /debug/thinking.
@@ -56,14 +56,14 @@ export default function DebugThinkingPage() {
           label={tI18nComplete.raw('text37a8eec1ce19')}
           hint={tI18nComplete.raw('text6b0890227f8f')}
         >
-          <SessionBusyIndicator />
+          <SessionBusyIndicator statusText="Working…" />
         </Row>
 
         <Row
           label={tI18nComplete.raw('text31d18c0defdc')}
           hint={tI18nComplete.raw('text070fdf5c95ab')}
         >
-          <SessionBusyIndicator ambient />
+          <SessionBusyIndicator statusText="Working…" />
         </Row>
 
         <Row
@@ -77,7 +77,7 @@ export default function DebugThinkingPage() {
               onChange={(e) => setStatusText(e.target.value)}
               className="border-border bg-background text-foreground w-full rounded-xl border px-3 py-2 text-sm"
             />
-            <SessionBusyIndicator ambient statusText={statusText} />
+            <SessionBusyIndicator statusText={statusText} />
           </div>
         </Row>
 
@@ -85,7 +85,7 @@ export default function DebugThinkingPage() {
           label={tI18nComplete.raw('textd05e451f4d44')}
           hint={tI18nComplete.raw('text37fa6abce246')}
         >
-          <SessionBusyIndicator ambient statusText="   " />
+          <SessionBusyIndicator statusText="   " />
         </Row>
 
         <Row label={tI18nComplete.raw('texta757b331fa9a')}>

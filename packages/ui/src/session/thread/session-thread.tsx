@@ -125,7 +125,7 @@ export function SessionThread({
               transcript={
                 bootPrompt ? (
                   <div className={SESSION_TRANSCRIPT_CLASS}>
-                    <OptimisticTurn text={bootPrompt} deferPreview sessionId={sessionId} />
+                    <OptimisticTurn text={bootPrompt} deferPreview starting />
                   </div>
                 ) : (
                   <SessionStartingLoader projectId={projectId} sessionId={sessionId} />

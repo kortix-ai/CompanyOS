@@ -16,6 +16,7 @@ import { QueuedPromptList } from '../composer/queued-prompt-list';
 import { useInstantSessionSend } from '../composer/use-instant-session-send';
 import { participantLabel } from '../participants/session-participants';
 import { SessionBusyIndicator } from '../status/session-busy-indicator';
+import { SessionStartingIndicator } from '../status/session-starting-indicator';
 import { MESSAGE_TEXT_CLASS, MessageRow } from '../turn/message-row';
 import {
   parseAgentMentionReferences,
@@ -47,12 +48,12 @@ export function PendingPromptRows({
   text,
   author,
   sessionId,
-  busy = true,
+  starting = false,
 }: {
   text: string;
   author: TranscriptRows['owner'];
   sessionId: string;
-  busy?: boolean;
+  starting?: boolean;
 }) {
   const rows = useContext(TranscriptRowsContext);
   const name = author ? participantLabel(author) : '';
@@ -64,7 +65,7 @@ export function PendingPromptRows({
       >
         <p className={cn(MESSAGE_TEXT_CLASS, 'text-pretty whitespace-pre-wrap wrap-anywhere')}>{promptSentence(text)}</p>
       </MessageRow>
-      {busy ? <AgentBusyRow sessionId={sessionId} /> : null}
+      {starting ? <AgentBusyRow sessionId={sessionId} starting /> : null}
     </>
   );
 }
@@ -77,7 +78,7 @@ export function PendingPromptRows({
  * a channel thread is this row, so none sits outside the row grid. Null
  * outside a channel thread.
  */
-export function AgentBusyRow({ sessionId }: { sessionId: string }) {
+export function AgentBusyRow({ sessionId, starting = false }: { sessionId: string; starting?: boolean }) {
   const rows = useContext(TranscriptRowsContext);
   const tTurn = useTranslations('sessionUi.turn');
   if (!rows) return null;
@@ -87,11 +88,13 @@ export function AgentBusyRow({ sessionId }: { sessionId: string }) {
       name={rows.agent}
     >
       <div className="mt-0.5">
-        {/* The thread's computer is still coming up: after 2 s the dots say so. */}
-        {rows.messagesOnly ? (
-          <TypingIndicator name={rows.agent} detail={tTurn('starting')} detailDelayMs={2000} />
+        {starting ? (
+          // The computer is still coming up: an honest starting row, never the agent's busy animation.
+          <SessionStartingIndicator />
+        ) : rows.messagesOnly ? (
+          <TypingIndicator name={rows.agent} />
         ) : (
-          <SessionBusyIndicator sessionId={sessionId} />
+          <SessionBusyIndicator sessionId={sessionId} statusText={tTurn('working')} />
         )}
       </div>
     </MessageRow>
@@ -168,7 +171,7 @@ export function ThreadBootRows({
         </>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto pt-4">
-          {text ? <PendingPromptRows text={text} author={rows?.owner ?? null} sessionId={sessionId} /> : null}
+          {text ? <PendingPromptRows text={text} author={rows?.owner ?? null} sessionId={sessionId} starting /> : null}
         </div>
       )}
       {readOnly ? null : (

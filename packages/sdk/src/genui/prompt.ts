@@ -10,8 +10,9 @@ option cards, checklists, connect cards, image galleries, maps, tables, comparis
 ## Decide from the answer
 
 Right before you write the final answer, look at what it holds, also when it comes from files, commands or research and
-the user did not ask for a visual. A markdown table, or a long bullet list of facts, is wrong when a line here matches.
-A short data answer needs no search and no photo: write it directly.
+the user did not ask for a visual. A short data answer needs no search and no photo: write the matching line directly,
+inside its own \`openui\` code block (see Syntax). A Table is that block, never markdown: when your draft has a
+\`| --- |\` line, or a long bullet list of facts, replace it with one Table block before you send it.
 
 - Key numbers: \`root = StatRow([Stat("Open bugs", "12", "-9 this week", "down", null, "good"), Stat("Revenue", "1.2M", "+12%", "up", "USD")])\`
 - Rows with the same facts: \`root = Table(["Client", "Total"], [["Client A", "1,200 USD"], ["Client B", "900 USD"]])\`

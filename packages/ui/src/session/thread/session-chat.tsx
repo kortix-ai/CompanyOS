@@ -2574,10 +2574,11 @@ export function SessionChat({
   // see `resolveLastTurnWorking` for the split and the defect it removes.
   const lastTurnWorking = resolveLastTurnWorking({
     isChildSession,
-    // Only real turn activity draws a busy row. A prompt still being delivered
+    // Ride the same delay-hidden projection the composer's Stop reads, so the
+    // row and Stop settle together; a prompt still being delivered
     // (inbox/wake queue or an unconfirmed local receipt) is NOT a running model
-    // turn, so the projection's `pendingDelivery` suppresses the row entirely.
-    projectionBusy: isServerBusy,
+    // turn, so `pendingDelivery` suppresses the row entirely.
+    projectionBusy: isBusy,
     pendingDelivery: !!working.pendingDelivery,
     // The raw SSE slot: any status but idle (busy, retry).
     rawSlotBusy: !!sessionStatus && sessionStatus.type !== 'idle',

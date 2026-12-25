@@ -40,7 +40,15 @@ export function reviewContext(item: ReviewItem): string {
  * here. It is read from the API (`SessionPeek`), so opening a review wakes no
  * computer, and it can stand over the page that shows the same session.
  */
-export function ReviewChat({ projectId, sessionId, item, onClose }: { projectId: string; sessionId: string; item: ReviewItem; onClose: () => void }) {
+export function ReviewChat({ projectId, sessionId, item, onClose, onLeave }: {
+  projectId: string;
+  sessionId: string;
+  item: ReviewItem;
+  /** Draws the ×. Absent: the panel closes from its own button. */
+  onClose?: () => void;
+  /** The person opens the session's page. */
+  onLeave?: () => void;
+}) {
   const t = useTranslations('hardcodedUi.reviewWork');
   const tSub = useTranslations('multiAgent.subagent');
   const sub = useSubagent(projectId, sessionId, undefined, true);
@@ -64,8 +72,8 @@ export function ReviewChat({ projectId, sessionId, item, onClose }: { projectId:
       <header className="flex h-12 shrink-0 items-center gap-2 border-b ps-4 pe-2">
         <AgentMark slug={item.agent} hint={false} />
         <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{agent}</h2>
-        <SubagentActions sub={sub} projectId={projectId} sessionId={sessionId} onLeave={onClose}>
-          <CloseAction onClose={onClose} />
+        <SubagentActions sub={sub} projectId={projectId} sessionId={sessionId} onLeave={() => onLeave?.()}>
+          {onClose ? <CloseAction onClose={onClose} /> : null}
         </SubagentActions>
       </header>
       <div className="flex min-h-0 flex-1 flex-col">

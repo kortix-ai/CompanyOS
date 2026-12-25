@@ -67,7 +67,6 @@ import { Kbd } from '../../primitives/kbd';
 import { useLoadReveal } from '../../primitives/load-reveal';
 import Loading from '../../primitives/loading';
 import { Modal, ModalBody, ModalContent, ModalHeader, ModalTitle } from '../../primitives/modal';
-import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar-context';
 import { Skeleton } from '../../primitives/skeleton';
@@ -113,6 +112,9 @@ import {
 import { BOT_SIGNAL_TONE } from '../bots/bot-status';
 import { FoldButton } from '../sidebar/fold-button';
 import { ReviewFilterMenu } from './review-filter-menu';
+import { useProjectContext } from '../../files/project/context';
+import { ReviewChat } from './review-chat';
+import { ActivitySide, ReviewSideButtons, useReviewSide } from './review-side';
 import { REVIEW_PEEK_SEARCH_ID, ReviewListPane, ReviewListToggle, ReviewSidebarTools } from './review-list-peek';
 import type { ReviewOrder } from './review-order';
 import {
@@ -599,7 +601,10 @@ export function ReviewCenter({
   const wide = useContainerWide(rootRef, TWO_PANE_PX);
   const roomForActivity = useContainerWide(rootRef, ACTIVITY_PANE_PX);
   const roomForThree = useContainerWide(rootRef, THREE_PANE_PX);
-  const [activityEl, setActivityEl] = useState<HTMLDivElement | null>(null);
+  const [activityEl, setActivityEl] = useState<HTMLElement | null>(null);
+  const [sideChoice, setSideChoice] = useReviewSide();
+  const [chatOpened, setChatOpened] = useState<string | null>(null);
+  const projectId = useProjectContext()?.projectId ?? '';
   const sidebar = useOptionalSidebar();
   // The sidebar holds the list: the page is the open item alone.
   const panel = sidebar?.pagePanel ?? null;
@@ -1930,8 +1935,17 @@ export function ReviewCenter({
         ) : null}
       </header>,
     );
-  // An output with versions has a history: it stands beside the work, not under it.
-  const activityPane = (listPaneShown ? roomForThree : roomForActivity) && selected?.kind === 'output' && !!selected.detail.work;
+  // What happened to the work and the session it came from: panels beside it, where there is room for one.
+  const roomForSide = (listPaneShown ? roomForThree : roomForActivity) && !!selected && !approval;
+  const hasSide = {
+    activity: roomForSide && selected.kind === 'output' && !!selected.detail.work,
+    session: roomForSide && connected && !!selected.sessionId && !!onOpenSession,
+  };
+  const side = sideChoice && hasSide[sideChoice] ? sideChoice : null;
+  // Once opened, the chat stays mounted behind the other panel or the closed one: a typed reply is not lost.
+  const sideSession = hasSide.session ? (selected?.sessionId ?? null) : null;
+  if (side === 'session' && chatOpened !== sideSession) setChatOpened(sideSession);
+  const keepsChat = !!sideSession && (side === 'session' || chatOpened === sideSession);
   const detail = selected ? (
     approval ? (
       <div className="flex min-h-full flex-col">
@@ -1987,7 +2001,8 @@ export function ReviewCenter({
         tools={barTools}
         pageMenu={pageMenuInItem}
         barTarget={barEl}
-        activityTarget={activityPane ? activityEl : undefined}
+        activityTarget={!hasSide.activity ? undefined : side === 'activity' ? activityEl : null}
+        sideTools={hasSide.activity || hasSide.session ? <ReviewSideButtons side={side} has={hasSide} onSide={setSideChoice} /> : undefined}
         closable={focusCards}
       />
     )
@@ -2211,13 +2226,16 @@ export function ReviewCenter({
               {column}
               {listAlone ? null : selectionBar}
             </ResizablePanel>
-            {activityPane ? (
+            {selected && (side || keepsChat) ? (
               <>
-                <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3" />
-                <ResizablePanel id="review-activity" order={3} minSize={22} maxSize={45} defaultSize={30} className="flex min-w-0 flex-col" data-testid="review-activity-pane">
-                  <FadedScrollArea key={openId} rootClassName="min-h-0 flex-1" className="px-4 pt-4 pb-6">
-                    <div ref={setActivityEl} />
-                  </FadedScrollArea>
+                <ResizableHandle className={cn('w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3', !side && 'hidden')} />
+                <ResizablePanel id="review-side" order={3} minSize={26} maxSize={50} defaultSize={32} className={cn('flex min-w-0 flex-col', !side && 'hidden')} data-testid="review-side-pane">
+                  {side === 'activity' ? <ActivitySide key={selected.id} target={setActivityEl} /> : null}
+                  {keepsChat ? (
+                    <div hidden={side !== 'session'} className="h-full">
+                      <ReviewChat key={sideSession} projectId={projectId} sessionId={sideSession} item={selected} />
+                    </div>
+                  ) : null}
                 </ResizablePanel>
               </>
             ) : null}

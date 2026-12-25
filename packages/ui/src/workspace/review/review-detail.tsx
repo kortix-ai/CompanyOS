@@ -1677,6 +1677,7 @@ export function ReviewDetail({
   lead,
   barTarget,
   activityTarget,
+  sideTools,
   closable = true,
 }: {
   item: ReviewItem;
@@ -1704,7 +1705,9 @@ export function ReviewDetail({
   /** Where the bar renders instead of the top of the item: the Review page's
    *  full-width bar row, above the resizable list split. */
   barTarget?: HTMLElement | null;
-  /** Where a versioned output's activity shows: the Review page's side panel. Absent: under the work. */
+  /** The side panels' buttons, last in the bar. With them, no "Open session" link stands by the work. */
+  sideTools?: React.ReactNode;
+  /** Where a versioned output's activity shows: a side panel, or `null` while that is closed. Absent: under the work. */
   activityTarget?: HTMLElement | null;
   /** The inbox's keys (`a`, `e`, `d`, `1`–`3`) act on the open pane through this. */
   paneRef?: React.Ref<PaneHandle>;
@@ -2009,6 +2012,12 @@ export function ReviewDetail({
             {!inSidebar && (item.kind === 'change' || item.kind === 'output') ? (
               <ReviewOverflowMenu item={item} actions={actions} embedded={!!artifactUrl} pageMenu={pageMenu} />
             ) : null}
+            {sideTools ? (
+              <>
+                {stepper ? <span aria-hidden className="bg-border mx-1 h-4 w-px" /> : null}
+                {sideTools}
+              </>
+            ) : null}
             {closable ? (
               <>
                 <span aria-hidden className="bg-border mx-1 hidden h-4 w-px @3xl/inbox:block" />
@@ -2030,7 +2039,7 @@ export function ReviewDetail({
           titled={!inSidebar}
           sessionTitle={sessionTitle}
           activityTarget={activityTarget}
-          onOpenSession={item.sessionId && actions.openSession ? () => actions.openSession?.(item.sessionId as string) : undefined}
+          onOpenSession={!sideTools && item.sessionId && actions.openSession ? () => actions.openSession?.(item.sessionId as string) : undefined}
         />
       ) : (
         <ReviewArtifact
@@ -2054,7 +2063,7 @@ export function ReviewDetail({
                     <span className="text-foreground truncate font-medium">{agentDisplayName(item.agent)}</span>
                   </span>
                 ) : null}
-                {item.sessionId && actions.openSession ? (
+                {!sideTools && item.sessionId && actions.openSession ? (
                   <OpenSession label={tPage('openSession')} name={sessionTitle} onClick={() => actions.openSession?.(item.sessionId as string)} />
                 ) : null}
                 {round > 1 ? tPage('round', { count: round }) : null}

@@ -67,7 +67,7 @@ interface WorkReviewProps {
   /** The session the work came from, by name. */
   sessionTitle?: string;
   onOpenSession?: () => void;
-  /** Where the activity shows instead of under the work: the Review page's side panel. */
+  /** Where the activity shows instead of under the work: a side panel, or `null` while that is closed. */
   activityTarget?: HTMLElement | null;
   /** This version was approved, sent back or rejected. */
   onAnswered?: () => void;
@@ -286,7 +286,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
         ? t('waitingForChanges')
         : t('waitingForReviewer');
   if (!file) return <p role="alert">{t('unavailable')}</p>;
-  const activity = <WorkActivity work={work} agent={item.agent} now={now} describe={describePlace} onOpen={(event) => show(event.revision, event.anchor)} />;
+  const activity = <WorkActivity work={work} agent={item.agent} now={now} viewing={revision} titled={activityTarget === undefined} describe={describePlace} onOpen={(event) => show(event.revision, event.anchor)} />;
   return (
     <div className="@container flex min-w-0 flex-1 flex-col" data-testid="work-review">
       <div className="mx-auto w-full max-w-5xl space-y-5 px-4 pt-6 pb-6 sm:px-6">
@@ -458,7 +458,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
               : actionEvent && actionEvent.revision === revision && t(`receipt.${actionEvent.kind}`)}
           </p>
         </div>
-        {activityTarget ? createPortal(activity, activityTarget) : activity}
+        {activityTarget === undefined ? activity : activityTarget ? createPortal(activity, activityTarget) : null}
       </div>
       <ReviewActionPill
         onPrev={onPrev}

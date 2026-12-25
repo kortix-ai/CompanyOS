@@ -22418,10 +22418,21 @@
       "copyFailed": "Kopieren fehlgeschlagen"
     },
     "reviewWork": {
+      "did": {
+        "submitted": "hat eingereicht",
+        "comment": "hat kommentiert",
+        "ask": "hat gefragt",
+        "changes": "hat Änderungen angefordert",
+        "approve": "hat genehmigt",
+        "reject": "hat abgelehnt",
+        "takeover": "hat übernommen",
+        "reassign": "hat neu zugewiesen",
+        "assign_agent": "hat übergeben",
+        "escalate": "hat menschliche Prüfung angefordert"
+      },
+      "viewVersion": "Version {number} ansehen",
       "chatWith": "Chat mit {agent}",
       "chatPlaceholder": "Antworten oder nächste Aufgabe geben …",
-      "hideChat": "Chat ausblenden",
-      "showChat": "Chat anzeigen",
       "closeActivity": "Aktivität schließen",
       "reassign": "Neu zuweisen",
       "reassignFailed": "Diese Prüfung konnte nicht neu zugewiesen werden. Versuche es erneut.",
@@ -22464,18 +22475,6 @@
         "changes": "Änderungen anfordern",
         "reject": "Version ablehnen",
         "comment": "Kommentar posten"
-      },
-      "event": {
-        "reassign": "hat neu zugewiesen",
-        "submitted": "hat eingereicht",
-        "ask": "hat gefragt zu",
-        "comment": "hat kommentiert",
-        "changes": "hat Änderungen angefordert für",
-        "approve": "hat genehmigt",
-        "reject": "hat abgelehnt",
-        "takeover": "hat die Prüfung übernommen für",
-        "escalate": "hat menschliche Prüfung angefordert für",
-        "assign_agent": "hat zur Prüfung übergeben"
       },
       "delivery": {
         "pending": "Warte auf den Agenten.",

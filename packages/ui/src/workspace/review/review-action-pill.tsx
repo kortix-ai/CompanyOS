@@ -13,6 +13,8 @@ import {
   ChatCircleIcon as ChatCircle,
 } from '@phosphor-icons/react';
 import { useTranslations } from '../../i18n';
+import { RAISED_SURFACE_CLASS } from '../../lib/raised-surface';
+import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { Hint } from '../../primitives/hint';
 import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
@@ -90,7 +92,7 @@ export function ReviewActionPill({
           aria-keyshortcuts={side === 'prev' ? 'ArrowLeft' : 'ArrowRight'}
           disabled={!onClick}
           onClick={onClick}
-          className="bg-popover text-muted-foreground hover:text-foreground hit-area-2 pointer-events-auto shadow-lg"
+          className={cn(RAISED_SURFACE_CLASS, 'text-muted-foreground hover:text-foreground hit-area-2 pointer-events-auto')}
         >
           <Icon className="size-3.5" />
         </Button>
@@ -140,7 +142,7 @@ export function ReviewActionPill({
             {primary || onReply || dismiss || extra || end ? (
               <div
                 data-testid="action-pill"
-                className="bg-popover pointer-events-auto flex items-center gap-1 rounded-xl border p-1 shadow-lg"
+                className={cn(RAISED_SURFACE_CLASS, 'pointer-events-auto flex items-center gap-1 rounded-xl border p-1')}
               >
                 {primary?.hint && primary.disabled ? (
                   <Hint label={primary.hint} side="top">
@@ -174,7 +176,7 @@ export function ReviewActionPill({
             ) : outcome ? (
               <div
                 data-testid="pill-outcome"
-                className="bg-popover pointer-events-auto flex h-[37px] items-center gap-2 rounded-xl border px-3 text-sm shadow-lg"
+                className={cn(RAISED_SURFACE_CLASS, 'pointer-events-auto flex h-[37px] items-center gap-2 rounded-xl border px-3 text-sm')}
               >
                 {outcome}
               </div>

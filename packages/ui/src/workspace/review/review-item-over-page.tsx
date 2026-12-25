@@ -3,7 +3,6 @@
 import { getProject, type ApiReviewItem, REVIEW_CONTROL_ACTIONS, reviewVerdictAllowed } from '@kortix/sdk';
 import { contract, qk } from '@kortix/sdk/react';
 import { ArrowDownIcon, ArrowSquareOutIcon, ArrowUpIcon, DotsThreeIcon, FastForwardIcon } from '@phosphor-icons/react';
-import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react';
 
@@ -39,6 +38,7 @@ import { ReviewCard, ReviewNote } from './review-card';
 import { reviewStatusLabel } from './review-meta';
 import { CloseAction } from '../../session/agents/subagent-dialog-content';
 import { ReviewChat } from './review-chat';
+import { ActivitySide, ReviewSideButtons, type ReviewSide } from './review-side';
 import { SnoozeMenu, useSnoozeLabel } from './snooze-menu';
 import { WorkCard } from './work-card';
 
@@ -94,7 +94,8 @@ export function ReviewItemOverPage({
   // An output with a conversation behind it: the work, and the chat it came from beside it.
   const roomy = useMediaQuery(SIDE_BY_SIDE);
   const chatId = roomy && row?.kind === 'output' && !connectorCallId(row.review_item_id) ? row.origin_session_id : null;
-  const [chatShown, setChatShown] = useState(true);
+  const [side, setSide] = useState<ReviewSide | null>('session');
+  const [activity, setActivity] = useState<HTMLElement | null>(null);
   // The window opens at its final size: it never grows once the item has loaded.
   const wide = row ? !!chatId : roomy && besideChat && !isError;
   const ownBar = !!row && !chatId && drawsOwnBar(row);
@@ -170,8 +171,10 @@ export function ReviewItemOverPage({
                 projectId={projectId}
                 projectName={project.data?.name ?? ''}
                 row={row}
-                chat={<ReviewChat key={chatId} projectId={projectId} sessionId={chatId} item={toItem(row, project.data?.name ?? '')} onClose={close} />}
-                chatShown={chatShown}
+                chat={<ReviewChat key={chatId} projectId={projectId} sessionId={chatId} item={toItem(row, project.data?.name ?? '')} onClose={close} onLeave={close} />}
+                side={side}
+                activityTarget={side === 'activity' ? activity : null}
+                activity={<ActivitySide target={setActivity} end={<CloseAction onClose={close} />} />}
                 position={place >= 0 ? `${place + 1}/${queue.length}` : undefined}
                 onPrev={place > 0 ? () => step(-1) : undefined}
                 onNext={place >= 0 && place < queue.length - 1 ? () => step(1) : undefined}
@@ -181,15 +184,11 @@ export function ReviewItemOverPage({
                   const next = autoAdvance && itemId ? afterAnswer(queue, itemId) : null;
                   if (next) onChange(next);
                 }}
-                tools={
+                sideTools={
                   <>
-                    <Hint label={t(chatShown ? 'hideChat' : 'showChat')} side="bottom">
-                      <Button variant="ghost" size="icon" aria-label={t(chatShown ? 'hideChat' : 'showChat')} onClick={() => setChatShown(!chatShown)} className="text-muted-foreground hover:text-foreground">
-                        <SidebarGlyph mirrored />
-                      </Button>
-                    </Hint>
                     {menu}
-                    {chatShown ? null : <CloseAction onClose={close} />}
+                    <ReviewSideButtons side={side} has={{ activity: !!row.metadata.work, session: true }} onSide={setSide} />
+                    {side ? null : <CloseAction onClose={close} />}
                   </>
                 }
               />
@@ -297,8 +296,10 @@ function ReviewBesideChat({
   projectName,
   row,
   chat,
-  chatShown,
-  tools,
+  side,
+  activity,
+  activityTarget,
+  sideTools,
   position,
   onPrev,
   onNext,
@@ -310,8 +311,10 @@ function ReviewBesideChat({
   row: ApiReviewItem;
   chat: ReactNode;
   /** Hidden, the conversation keeps its place and a typed reply. */
-  chatShown: boolean;
-  tools: ReactNode;
+  side: ReviewSide | null;
+  activity: ReactNode;
+  activityTarget: HTMLElement | null;
+  sideTools: ReactNode;
   position?: string;
   onPrev?: () => void;
   onNext?: () => void;
@@ -336,12 +339,9 @@ function ReviewBesideChat({
               onNext={onNext}
               // ← → stand in the bar with the verdicts.
               stepper={false}
-              tools={
-                <>
-                  {position ? <span className="text-muted-foreground me-1 text-xs tabular-nums" data-testid="review-position">{position}</span> : null}
-                  {tools}
-                </>
-              }
+              tools={position ? <span className="text-muted-foreground me-1 text-xs tabular-nums" data-testid="review-position">{position}</span> : null}
+              sideTools={sideTools}
+              activityTarget={activityTarget}
               closable={false}
               overPage
               inSidebar
@@ -349,7 +349,10 @@ function ReviewBesideChat({
           </Suspense>
         )}
       </BarAndBody>
-      <aside hidden={!chatShown} className={cn(CHAT_COLUMN, 'duration-normal transition-opacity ease-out starting:opacity-0')}>{chat}</aside>
+      <aside hidden={!side} className={cn(CHAT_COLUMN, 'duration-normal transition-opacity ease-out starting:opacity-0')}>
+        <div hidden={side !== 'session'} className="h-full">{chat}</div>
+        {side === 'activity' ? activity : null}
+      </aside>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { type UiSlashAction, useUiHostConfig, useUiViewerId } from '../../provid
 import { attachmentMime } from '../../internal/lib/attachment-mime';
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
+import { RAISED_SURFACE_CLASS } from '../../lib/raised-surface';
 import { isImageFile } from '../../internal/lib/utils/file-utils';
 import type {
   Agent,
@@ -629,7 +630,7 @@ export const COMPOSER_DOCK_TRAY_BOTTOM_CLASS =
  * strip) the ring gives way to the global border, so the stack keeps one edge.
  */
 export const COMPOSER_RAISED_CARD_CLASS =
-  'bg-popover border-transparent ring-1 ring-border/60 shadow-xs dark:ring-foreground/15 dark:shadow-[0_0_4px_rgb(0_0_0/0.4)] [[data-smooth-height]:has([data-composer-stack]>:not(:empty))~*>&]:border-border [[data-smooth-height]:has([data-composer-stack]>:not(:empty))~*>&]:ring-0';
+  `${RAISED_SURFACE_CLASS} [[data-smooth-height]:has([data-composer-stack]>:not(:empty))~*>&]:border-border [[data-smooth-height]:has([data-composer-stack]>:not(:empty))~*>&]:ring-0`;
 
 /** Stable empty defaults so a fresh `[]` per render never breaks memoization. */
 export const EMPTY_AGENTS: Agent[] = [];

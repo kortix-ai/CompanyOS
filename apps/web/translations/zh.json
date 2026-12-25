@@ -22418,10 +22418,21 @@
       "copyFailed": "无法复制"
     },
     "reviewWork": {
+      "did": {
+        "submitted": "提交了",
+        "comment": "发表了评论",
+        "ask": "提出了问题",
+        "changes": "请求更改",
+        "approve": "批准了",
+        "reject": "拒绝了",
+        "takeover": "接管了",
+        "reassign": "重新分配了",
+        "assign_agent": "移交了",
+        "escalate": "请求人工审查"
+      },
+      "viewVersion": "查看版本 {number}",
       "chatWith": "与 {agent} 的对话",
       "chatPlaceholder": "回复或交代下一个任务…",
-      "hideChat": "隐藏对话",
-      "showChat": "显示对话",
       "closeActivity": "关闭活动",
       "reassign": "重新分配",
       "reassignFailed": "无法重新分配此审查。请重试。",
@@ -22464,18 +22475,6 @@
         "changes": "请求更改",
         "reject": "拒绝版本",
         "comment": "发布评论"
-      },
-      "event": {
-        "reassign": "重新分配了",
-        "submitted": "提交了",
-        "ask": "询问了",
-        "comment": "评论了",
-        "changes": "请求更改",
-        "approve": "批准了",
-        "reject": "拒绝了",
-        "takeover": "接管了审查",
-        "escalate": "请求人工审查",
-        "assign_agent": "移交了"
       },
       "delivery": {
         "pending": "正在等待智能体。",

@@ -22418,10 +22418,21 @@
       "copyFailed": "Não foi possível copiar"
     },
     "reviewWork": {
+      "did": {
+        "submitted": "enviou",
+        "comment": "comentou",
+        "ask": "perguntou",
+        "changes": "solicitou alterações",
+        "approve": "aprovou",
+        "reject": "rejeitou",
+        "takeover": "assumiu a revisão",
+        "reassign": "reatribuiu",
+        "assign_agent": "passou",
+        "escalate": "solicitou revisão humana"
+      },
+      "viewVersion": "Ver a versão {number}",
       "chatWith": "Chat com {agent}",
       "chatPlaceholder": "Responda ou passe a próxima tarefa…",
-      "hideChat": "Ocultar chat",
-      "showChat": "Mostrar chat",
       "closeActivity": "Fechar atividade",
       "reassign": "Reatribuir",
       "reassignFailed": "Não foi possível reatribuir esta revisão. Tente novamente.",
@@ -22464,18 +22475,6 @@
         "changes": "Solicitar alterações",
         "reject": "Rejeitar versão",
         "comment": "Publicar comentário"
-      },
-      "event": {
-        "reassign": "reatribuiu",
-        "submitted": "enviou",
-        "ask": "perguntou sobre",
-        "comment": "comentou",
-        "changes": "solicitou alterações em",
-        "approve": "aprovou",
-        "reject": "rejeitou",
-        "takeover": "assumiu a revisão de",
-        "escalate": "solicitou revisão humana de",
-        "assign_agent": "passou"
       },
       "delivery": {
         "pending": "Aguardando o agente.",

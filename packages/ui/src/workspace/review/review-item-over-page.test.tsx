@@ -173,7 +173,7 @@ test('the last item closes the dialog, and so does any answer once auto-advance 
   localStorage.clear();
 });
 
-test('an output from a session opens beside its conversation; hiding the chat keeps it, and a message that failed says so', async () => {
+test('an output from a session opens beside its conversation; the activity takes its place without losing it, and a message that failed says so', async () => {
   waiting = [];
   origin = 's1';
   inbox = [{ prompt_id: 'pr0', client_message_id: 'c0', message_id: 'm0', state: 'failed', reason: null, text: 'Make it blue', attempts: 1, last_error: 'The computer is gone', created_at: item.created_at, available_at: item.created_at }];
@@ -196,10 +196,18 @@ test('an output from a session opens beside its conversation; hiding the chat ke
     // One close control while the chat shows, one while it is hidden.
     const closes = () => [...document.querySelectorAll<HTMLElement>('[data-testid="review-item-over-page"] button[aria-label="Close"]')].filter((el) => !el.closest('[hidden]'));
     expect(closes()).toHaveLength(1);
-    await press('Hide chat');
+    await press('Session');
     expect(chat.isConnected).toBe(true);
     expect(chat.closest('[hidden]')).not.toBeNull();
     expect(closes()).toHaveLength(1);
+    // The activity takes the same place, and the conversation waits behind it.
+    await press('Activity');
+    expect(document.querySelector('[data-testid="review-activity"] [data-testid="work-activity"]')).not.toBeNull();
+    expect(chat.isConnected).toBe(true);
+    expect(closes()).toHaveLength(1);
+    await press('Session');
+    expect(chat.closest('[hidden]')).toBeNull();
+    expect(document.querySelector('[data-testid="work-activity"]')).toBeNull();
   } finally {
     origin = null;
     inbox = [];

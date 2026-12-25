@@ -7132,10 +7132,21 @@ const catalog = {
       "copyFailed": "Could not copy"
     },
     "reviewWork": {
+      "did": {
+        "submitted": "submitted",
+        "comment": "commented",
+        "ask": "asked",
+        "changes": "requested changes",
+        "approve": "approved",
+        "reject": "rejected",
+        "takeover": "took over",
+        "reassign": "reassigned",
+        "assign_agent": "handed over",
+        "escalate": "requested human review"
+      },
+      "viewVersion": "View version {number}",
       "chatWith": "Chat with {agent}",
       "chatPlaceholder": "Reply or give the next task…",
-      "hideChat": "Hide chat",
-      "showChat": "Show chat",
       "closeActivity": "Close activity",
       "reassign": "Reassign",
       "reassignFailed": "Could not reassign this review. Try again.",
@@ -7178,18 +7189,6 @@ const catalog = {
         "changes": "Request changes",
         "reject": "Reject version",
         "comment": "Post comment"
-      },
-      "event": {
-        "reassign": "reassigned",
-        "submitted": "submitted",
-        "ask": "asked about",
-        "comment": "commented on",
-        "changes": "requested changes to",
-        "approve": "approved",
-        "reject": "rejected",
-        "takeover": "took over the review of",
-        "escalate": "requested human review of",
-        "assign_agent": "handed over"
       },
       "delivery": {
         "pending": "Waiting for the agent.",
@@ -9511,8 +9510,6 @@ const catalog = {
     },
     "updated": "updated {time}",
     "properties": "Properties",
-    "showMore": "Show more",
-    "showLess": "Show less",
     "blocked": {
       "credits": "It ran out of credits, so no wake can start.",
       "wake_cap": "It used all {max} wakes for today.",

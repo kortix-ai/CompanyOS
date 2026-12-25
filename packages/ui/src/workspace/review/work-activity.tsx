@@ -1,10 +1,7 @@
 'use client';
 
 import type { ApiReviewWork, ApiReviewWorkEvent } from '@kortix/sdk';
-import {
-  ArrowCounterClockwiseIcon, ArrowUpIcon, ChatCircleIcon, CheckIcon,
-  HourglassIcon, QuestionIcon, UserIcon, UsersIcon, XIcon,
-} from '@phosphor-icons/react';
+import { EyeIcon, HourglassIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from '../../i18n';
 import { useAccountMembers } from '../../internal/account-hub/use-account-members';
@@ -12,25 +9,14 @@ import { agentDisplayName } from '@kortix/shared';
 import { timeAgo } from '../../internal/lib/relative-time';
 import { AgentMark } from '../../internal/components/agent-mark';
 import { useBillingAccountId } from '../../internal/stores/billing-account-context';
+import { CaretRightSolidIcon } from '../../icons/caret-right-solid';
 import { cn } from '../../lib/utils';
 import { Avatar, AvatarFallback, AvatarImage } from '../../primitives/avatar';
 import { Button } from '../../primitives/button';
+import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
 import { Hint } from '../../primitives/hint';
 import { useUiViewerId } from '../../providers/ui-provider';
 import { ReviewFile } from './review-file';
-
-const icons = {
-  submitted: ArrowUpIcon,
-  comment: ChatCircleIcon,
-  ask: QuestionIcon,
-  changes: ArrowCounterClockwiseIcon,
-  approve: CheckIcon,
-  reject: XIcon,
-  takeover: UserIcon,
-  reassign: UsersIcon,
-  assign_agent: UsersIcon,
-  escalate: UsersIcon,
-};
 
 /** The output a note is on, as its version called it. */
 function fileOf(work: ApiReviewWork, event: ApiReviewWorkEvent, path: string) {
@@ -38,55 +24,43 @@ function fileOf(work: ApiReviewWork, event: ApiReviewWorkEvent, path: string) {
   return version?.files?.find((file) => file.path === path) ?? { path };
 }
 
-/** One entry: who on the left, a line down to the entry before it. */
-const ENTRY =
-  'relative flex gap-3 pb-5 text-sm last:pb-0 before:absolute before:inset-s-3 before:top-8 before:bottom-1 before:w-px before:bg-border last:before:hidden';
+const ROW = 'flex min-h-[29px] items-center gap-2 text-sm';
+const FOLD =
+  'focus-visible:ring-ring hover:text-foreground duration-fast min-w-0 cursor-pointer rounded-sm text-start outline-none select-none transition-colors focus-visible:ring-2';
 
-/** Actions are written to follow a name; here they start their line. */
-const sentence = (words: string) => words.charAt(0).toLocaleUpperCase() + words.slice(1);
-
-/** What someone wrote. A long note folds to its first lines. */
-function Note({ text }: { text: string }) {
-  const t = useTranslations('goals');
-  const [open, setOpen] = useState(false);
-  const long = text.length > 160 || text.split('\n').length > 3;
-  return (
-    <div className="pt-0.5">
-      <p className={cn('text-pretty whitespace-pre-wrap', long && !open && 'line-clamp-3')}>{text}</p>
-      {long ? (
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring duration-fast cursor-pointer rounded-sm text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
-        >
-          {t(open ? 'showLess' : 'showMore')}
-        </button>
-      ) : null}
-    </div>
-  );
+function Caret({ open }: { open: boolean }) {
+  return <CaretRightSolidIcon aria-hidden className={cn('text-muted-foreground size-3.5 shrink-0', open && 'rotate-90')} />;
 }
 
-/** The newest entries that show before "more". */
-const SHOWN = 5;
-
-/** What has happened to this work, newest first, with what it waits for on top. */
-export function WorkActivity({ work, agent, now: waitingFor, onOpen, describe }: {
+/**
+ * What has happened to this work, newest first, with what it waits for on top.
+ * Each version folds, and so does each line that carries a note.
+ */
+export function WorkActivity({ work, agent, now: waitingFor, viewing, titled = true, onOpen, describe }: {
   work: ApiReviewWork;
   agent: string;
   /** What the work waits for now. Absent: it is decided. */
   now?: string;
-  onOpen: (event: ApiReviewWorkEvent) => void;
+  /** The version on screen. */
+  viewing: number;
+  /** False in a side panel, which has its name on top already. */
+  titled?: boolean;
+  onOpen: (event: Pick<ApiReviewWorkEvent, 'revision' | 'anchor'>) => void;
   describe: (anchor: NonNullable<ApiReviewWorkEvent['anchor']>) => string;
 }) {
   const t = useTranslations('hardcodedUi.reviewWork');
-  const tPage = useTranslations('hardcodedUi.reviewPage');
-  const [all, setAll] = useState(false);
-  const events = work.events.slice().reverse();
-  const shown = all ? events : events.slice(0, SHOWN);
   const locale = useLocale();
   const viewer = useUiViewerId();
   const { emailByUserId, avatarByUserId } = useAccountMembers(useBillingAccountId());
+  const events = work.events.slice().reverse();
+  const versions = [...new Set(events.map((event) => event.revision))].sort((a, b) => b - a);
+  // What the person folded or opened, by version and by event. The rest keeps its default: the latest version, and the latest note with the version it is on.
+  const [folds, setFolds] = useState<Record<string, boolean>>({});
+  const latestNote = events.find((event) => event.feedback);
+  const fold = (key: string, start: boolean) => ({
+    open: folds[key] ?? start,
+    onOpenChange: (open: boolean) => setFolds((prev) => ({ ...prev, [key]: open })),
+  });
   // The ages move on by themselves while the page stays open.
   const [, tick] = useState(0);
   useEffect(() => {
@@ -94,76 +68,110 @@ export function WorkActivity({ work, agent, now: waitingFor, onOpen, describe }:
     return () => clearInterval(timer);
   }, []);
   const name = (id: string) => emailByUserId.get(id)?.split('@')[0] || (viewer === id ? t('you') : t('reviewer'));
-  return (
-    <section aria-label={t('history')} data-testid="work-activity" className="max-w-2xl space-y-3 pt-3">
-    <h2 className="text-sm font-medium">{t('history')}</h2>
-    <ol>
-      {waitingFor ? (
-        <li data-testid="work-activity-now" className={ENTRY}>
-          <span className="text-muted-foreground flex size-6 shrink-0 items-center justify-center"><HourglassIcon className="size-4" /></span>
-          <span className="text-muted-foreground min-w-0 flex-1 pt-0.5">{waitingFor}</span>
-        </li>
-      ) : null}
-      {shown.map((event) => {
-        const bot = event.agent_name || (event.kind === 'submitted' ? agent : undefined);
-        const actor = bot ? agentDisplayName(bot) : name(event.actor_id);
-        const identity = bot ? actor : emailByUserId.get(event.actor_id) || actor;
-        const avatar = !bot && avatarByUserId.get(event.actor_id);
-        const action = t(`event.${event.kind}`);
-        const Icon = icons[event.kind];
-        const time = new Date(event.at);
-        const age = timeAgo(event.at, locale);
-        const place = event.anchor && describe(event.anchor);
-        return (
-          <li key={event.id} className={ENTRY}>
-            <Hint label={identity + ' · ' + action + ' ' + t('version', { number: event.revision })} side="top">
-              <span tabIndex={0} className="relative flex size-6 shrink-0 items-center justify-center rounded-md">
-                {bot ? <AgentMark slug={bot} hint={false} /> : (
-                  <Avatar size="sm">
-                    {avatar && <AvatarImage src={avatar} alt="" />}
-                    <AvatarFallback className="text-xs">{actor.slice(0, 1).toUpperCase()}</AvatarFallback>
-                  </Avatar>
-                )}
-                <span className="bg-background text-muted-foreground absolute -end-1 -bottom-1 rounded-full p-0.5">
-                  <Icon weight="bold" className="size-3" />
-                </span>
-              </span>
-            </Hint>
-            <div className="min-w-0 flex-1 space-y-0.5 wrap-anywhere">
-              <p className="text-muted-foreground flex items-baseline justify-between gap-3 pt-0.5">
-                <span className="text-foreground min-w-0 truncate font-medium" title={identity}>{actor}</span>
-                <time className="shrink-0 text-xs tabular-nums" dateTime={event.at} title={time.toLocaleString(locale)}>{age}</time>
-              </p>
-              <p className="text-muted-foreground">
-                {sentence(action)}{' '}
-                <button type="button" onClick={() => onOpen(event)} className="text-foreground cursor-pointer underline-offset-2 hover:underline">
-                  {t('version', { number: event.revision })}
-                </button>
-                {event.kind === 'reassign' && event.reviewer_id && ' → ' + name(event.reviewer_id)}
-                {event.kind === 'assign_agent' && event.reviewer_agent && ' → ' + agentDisplayName(event.reviewer_agent)}
-              </p>
-              {event.feedback && <Note text={event.feedback} />}
-              {event.anchor && (
+
+  const line = (event: ApiReviewWorkEvent) => {
+    const bot = event.agent_name || (event.kind === 'submitted' ? agent : undefined);
+    const actor = bot ? agentDisplayName(bot) : name(event.actor_id);
+    const avatar = !bot && avatarByUserId.get(event.actor_id);
+    const to =
+      event.kind === 'reassign' && event.reviewer_id ? name(event.reviewer_id)
+      : event.kind === 'assign_agent' && event.reviewer_agent ? agentDisplayName(event.reviewer_agent)
+      : null;
+    const did = t(`did.${event.kind}`) + (to ? ` → ${to}` : '');
+    const place = event.anchor && describe(event.anchor);
+    const opens = !!(event.feedback || event.anchor);
+    const state = fold(event.id, event.id === latestNote?.id);
+    const words = (
+      <>
+        <span className="min-w-0 text-pretty wrap-anywhere" title={`${(!bot && emailByUserId.get(event.actor_id)) || actor} ${did}`}>
+          <span className="text-foreground">{actor}</span> {did}
+        </span>
+        {opens ? <Caret open={state.open} /> : null}
+      </>
+    );
+    return (
+      <li key={event.id} className="text-muted-foreground">
+        <Disclosure {...state}>
+          <div className={ROW}>
+            <span className="flex size-6 shrink-0 items-center justify-center">
+              {bot ? <AgentMark slug={bot} hint={false} /> : (
+                <Avatar size="sm">
+                  {avatar && <AvatarImage src={avatar} alt="" />}
+                  <AvatarFallback className="text-xs">{actor.slice(0, 1).toUpperCase()}</AvatarFallback>
+                </Avatar>
+              )}
+            </span>
+            {opens ? (
+              <DisclosureTrigger>
+                <button type="button" className={cn(FOLD, 'flex flex-1 items-center gap-1')}>{words}</button>
+              </DisclosureTrigger>
+            ) : (
+              <span className="flex min-w-0 flex-1">{words}</span>
+            )}
+            <time className="shrink-0 text-xs tabular-nums" dateTime={event.at} title={new Date(event.at).toLocaleString(locale)}>{timeAgo(event.at, locale)}</time>
+          </div>
+          <DisclosureContent>
+            <div className="text-foreground space-y-2 ps-8 pt-0.5 pb-3 text-sm wrap-anywhere">
+              {event.feedback ? <p className="text-pretty whitespace-pre-wrap">{event.feedback}</p> : null}
+              {event.anchor ? (
                 <Button variant="secondary" size="sm" className="max-w-full text-xs" onClick={() => onOpen(event)}>
                   <ReviewFile file={fileOf(work, event, event.anchor.path)} />
                   {place && <span className="max-w-1/2 truncate">{place}</span>}
                 </Button>
-              )}
-              {/* A note that arrived needs no line; one that waits or failed does. */}
-              {event.delivery && event.delivery !== 'sent' && !(event.delivery === 'pending' && event.revision < work.revision) && (
-                <p className="text-muted-foreground text-xs">{t(`delivery.${event.delivery}`)}</p>
+              ) : null}
+            </div>
+          </DisclosureContent>
+        </Disclosure>
+        {/* A note that arrived needs no line; one that waits or failed does, folded or not. */}
+        {event.delivery && event.delivery !== 'sent' && !(event.delivery === 'pending' && event.revision < work.revision) ? (
+          <p className="ps-8 pb-2 text-xs">{t(`delivery.${event.delivery}`)}</p>
+        ) : null}
+      </li>
+    );
+  };
+
+  return (
+    <section aria-label={t('history')} data-testid="work-activity" className={cn('max-w-2xl', titled && 'pt-3')}>
+      {titled ? <h2 className="pb-1 text-sm font-medium">{t('history')}</h2> : null}
+      {waitingFor ? (
+        <p data-testid="work-activity-now" className={cn(ROW, 'text-muted-foreground')}>
+          <span className="flex size-6 shrink-0 items-center justify-center"><HourglassIcon className="size-4" /></span>
+          {waitingFor}
+        </p>
+      ) : null}
+      {versions.map((number) => {
+        const state = fold(`v${number}`, number === work.revision || number === latestNote?.revision);
+        const label = t('version', { number });
+        const view = t('viewVersion', { number });
+        return (
+          <Disclosure key={number} {...state} className="group/version pt-2">
+            <div className={cn(ROW, 'justify-between')}>
+              <DisclosureTrigger>
+                <button type="button" className={cn(FOLD, 'text-foreground flex items-center gap-1 font-medium')}>
+                  {label}
+                  <Caret open={state.open} />
+                </button>
+              </DisclosureTrigger>
+              {number === viewing ? null : (
+                <Hint label={view} side="top">
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={view}
+                    onClick={() => onOpen({ revision: number })}
+                    className="text-muted-foreground md:opacity-0 md:group-hover/version:opacity-100 md:focus-visible:opacity-100"
+                  >
+                    <EyeIcon />
+                  </Button>
+                </Hint>
               )}
             </div>
-          </li>
+            <DisclosureContent>
+              <ol className="pt-0.5">{events.filter((event) => event.revision === number).map(line)}</ol>
+            </DisclosureContent>
+          </Disclosure>
         );
       })}
-    </ol>
-    {events.length > shown.length ? (
-      <Button variant="ghost" className="text-muted-foreground -ms-1.5" onClick={() => setAll(true)}>
-        {tPage('more', { count: events.length - shown.length })}
-      </Button>
-    ) : null}
     </section>
   );
 }
-

@@ -19,6 +19,7 @@ export const workingSessionCopy = {
   email: 'Work email',
   continue: 'Continue',
   errorEmail: 'Enter a valid email address.',
+  errorWorkEmail: 'Use your company email, not a personal one like Gmail.',
   formTitle: 'Tell us about the workflow',
   formDescription: 'Share the process you want to improve. We’ll use it to tailor your session.',
   goal: 'What would you like an agent to do?',

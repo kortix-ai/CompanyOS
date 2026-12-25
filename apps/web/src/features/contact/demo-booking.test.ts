@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  bookingEmailError,
   formatBookedSlot,
   SALES_BOOKING_LINK,
   SALES_BOOKING_URL,
@@ -28,6 +29,72 @@ test('calendar load events report ready or unavailable and are removed on close'
   expect(changes).toEqual(['unavailable', 'ready']);
   unsubscribe();
   expect(listeners.size).toBe(0);
+});
+
+describe('bookingEmailError', () => {
+  test('accepts company domains and their subdomains, in any case and with spaces around', () => {
+    for (const email of [
+      'test@acme-example.com',
+      'test@mail.acme-example.com',
+      '  Test@ACME-Example.COM  ',
+      'test+calls@acme-example.co.uk',
+    ]) {
+      expect(bookingEmailError(email), email).toBeNull();
+    }
+  });
+
+  test('refuses global, regional, disposable and alias domains', () => {
+    for (const domain of [
+      'gmail.com',
+      'googlemail.com',
+      'yahoo.com',
+      'outlook.com',
+      'hotmail.com',
+      'icloud.com',
+      'yahoo.es',
+      'yahoo.co.jp',
+      'outlook.fr',
+      'hotmail.it',
+      'qq.com',
+      'seznam.cz',
+      'hey.com',
+      'mailinator.com',
+      '10minutemail.com',
+      'mozmail.com',
+      'privaterelay.appleid.com',
+      'simplelogin.com',
+      'sub.mailinator.com',
+    ]) {
+      expect(bookingEmailError(`test@${domain}`), domain).toBe('errorWorkEmail');
+    }
+    expect(bookingEmailError('  Test@GMAIL.com ')).toBe('errorWorkEmail');
+  });
+
+  test('accepts custom company domains even when their name resembles a provider', () => {
+    for (const domain of ['my-gmail-consulting.com', 'gmail-corp.com', 'mailinator-corp.com']) {
+      expect(bookingEmailError(`test@${domain}`), domain).toBeNull();
+    }
+  });
+
+  test('refuses malformed addresses as malformed, not as personal', () => {
+    for (const email of [
+      '',
+      'test',
+      'test.acme-example.com',
+      '@acme-example.com',
+      'test@',
+      'test@acme-example',
+      'test@.com',
+      'test@gmail.com.',
+      'test@acme..com',
+      'test@-acme.com',
+      'test@acme_example.com',
+      'a b@acme-example.com',
+      'test@one@acme-example.com',
+    ]) {
+      expect(bookingEmailError(email), email).toBe('errorEmail');
+    }
+  });
 });
 
 function fakeCal() {

@@ -415,6 +415,15 @@ export interface DriveVersion {
   changes: { changed: number; deleted: number };
 }
 
+/** One version of a file ({@link listDriveFileVersions}). */
+export interface DriveFileVersion {
+  id: string;
+  /** The file did not exist then. */
+  deleted: boolean;
+  size: number;
+  mtime: number;
+}
+
 /**
  * One grant on a path, or on a folder above it (`inherited`). On a config
  * path (`path_access` on) the grants are its config grants.
@@ -791,9 +800,10 @@ export async function listDriveFolder(driveId: string, path = '/'): Promise<{ en
  * The URL of a file's bytes. It needs the caller's bearer token, so a browser
  * link cannot open it directly: use {@link downloadDriveFile} for that.
  */
-export function getDriveFileUrl(driveId: string, path: string, options?: { download?: boolean }): string {
+export function getDriveFileUrl(driveId: string, path: string, options?: { download?: boolean; at?: string }): string {
   const base = stripTrailingSlashes(platformConfig().backendUrl);
   const query: Record<string, string> = { path };
+  if (options?.at) query.at = options.at;
   if (options?.download) query.download = '1';
   return `${base}${drivePath(driveId)}/files/content?${new URLSearchParams(query)}`;
 }
@@ -807,13 +817,17 @@ export async function downloadDriveFile(driveId: string, path: string, signal?: 
   return response.blob();
 }
 
-/** A file's bytes and the version they are (the ETag), for a later conditional save. */
+/**
+ * A file's bytes and the version they are (the ETag), for a later conditional
+ * save. `at` (an id of {@link listDriveFileVersions}) reads an earlier version.
+ */
 export async function readDriveFile(
   driveId: string,
   path: string,
   signal?: AbortSignal,
+  options?: { at?: string },
 ): Promise<{ blob: Blob; version: string | null }> {
-  const response = await authenticatedFetch(getDriveFileUrl(driveId, path), { signal });
+  const response = await authenticatedFetch(getDriveFileUrl(driveId, path, options?.at ? { at: options.at } : undefined), { signal });
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { message?: string; code?: unknown } | null;
     // The body rides along: a refusal a grant can fix ("Can list", AD82)
@@ -1128,6 +1142,31 @@ export async function deleteDriveFile(driveId: string, path: string, options?: {
       await backendApi.delete(`${drivePath(driveId)}/files?${new URLSearchParams(query)}`, { showErrors: false }),
       'Failed to delete',
     ),
+  );
+}
+
+/**
+ * The versions of one file of a live Drive, newest first, the current one
+ * included: every write storage still holds (about 7 days), also one another
+ * session replaced a moment later through a mounted folder. Read one with
+ * `readDriveFile(driveId, path, signal, { at: id })`; upload it to restore it.
+ *
+ * `complete: false`: there are older ones. Go on with `before: <the last id>`,
+ * whose version is answered again first. In `/Project` and workspace memory it
+ * takes write on the file, elsewhere manage (403 `file_history_needs_manage`).
+ * A Drive that is not live answers 409 `file_history_not_kept`.
+ */
+export async function listDriveFileVersions(
+  driveId: string,
+  path: string,
+  options?: { before?: string; limit?: number },
+): Promise<{ versions: DriveFileVersion[]; complete: boolean }> {
+  const query = new URLSearchParams({ path });
+  if (options?.before) query.set('before', options.before);
+  if (options?.limit !== undefined) query.set('limit', String(options.limit));
+  return unwrap(
+    await backendApi.get<{ versions: DriveFileVersion[]; complete: boolean }>(`${drivePath(driveId)}/files/history?${query}`, { showErrors: false }),
+    'Failed to load the versions of this file',
   );
 }
 

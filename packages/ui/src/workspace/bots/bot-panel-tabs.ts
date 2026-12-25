@@ -7,8 +7,8 @@ import type { ChatSidePanelTarget } from '../../internal/stores/chat-side-panel-
 /** The sections of the Agent page's right panel, in the order the new-tab page lists them. */
 export const PANEL_SECTIONS = ['artifacts', 'apps', 'tasks', 'browser', 'review', 'drive', 'goals', 'triggers', 'skills', 'connectors', 'terminal'] as const;
 export type PanelSection = (typeof PANEL_SECTIONS)[number];
-/** The tabs an Agent starts with; the new-tab page adds the rest. */
-const START_SECTIONS: readonly PanelSection[] = ['artifacts', 'apps', 'tasks', 'review'];
+/** The tabs an Agent starts with; the new-tab page adds the rest. Review opens from its own button in the Agent's header. */
+const START_SECTIONS: readonly PanelSection[] = ['artifacts', 'apps', 'tasks'];
 /** The key of the new-tab page: at most one is open. */
 export const NEW_TAB = 'new';
 
@@ -80,10 +80,18 @@ export function knownTabs(stored: unknown): PanelTabs {
 /** The Agent a panel belongs to, as the store's key. */
 export const panelKey = (projectId: string, botId: string) => `${projectId}:${botId}`;
 
+/** Before version 1 every panel started with a Review tab, now a button in the header: it leaves the kept tabs once (pure). */
+export function withoutKeptReview(stored: unknown): { agents: Readonly<Record<string, PanelTabs>> } {
+  const agents = (stored as { agents?: Record<string, unknown> } | undefined)?.agents ?? {};
+  return { agents: Object.fromEntries(Object.entries(agents).map(([key, tabs]) => [key, withoutTab(knownTabs(tabs), 'review')])) };
+}
+
 /** Each Agent's open tabs, kept in this browser. */
 export const useBotPanelTabs = create<{ agents: Readonly<Record<string, PanelTabs>> }>()(
   persist(() => ({ agents: {} as Readonly<Record<string, PanelTabs>> }), {
     name: 'kortix:agent-panel-tabs:v2',
+    version: 1,
+    migrate: withoutKeptReview,
     merge: (stored, current) => {
       const agents = (stored as { agents?: Record<string, unknown> } | undefined)?.agents;
       return agents && typeof agents === 'object' ? { agents: Object.fromEntries(Object.entries(agents).map(([key, tabs]) => [key, knownTabs(tabs)])) } : current;

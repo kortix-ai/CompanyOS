@@ -3,7 +3,7 @@ import { extractGatewayErrorDetails, parseNoticeBatch, parseSubagentNotice, tool
 import type { KortixSendError } from '@kortix/sdk/react';
 import { fileTagBlocks, isBotHandoff, parseApprovalNotice, parseBotSender, parsePeerMessagePrompt, parseReminderPrompt, parseSessionAttachmentRef, removeSpans, reportFiles, stripReferenceBlocks, type ApprovalNotice } from '@kortix/shared';
 
-import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
+import { stripKortixSystemTags, withoutReviewMark } from '../../internal/lib/utils/kortix-system-tags';
 import { separateGenuiClosers, splitGenui } from '../../markdown/code/genui-fence';
 import { shownResults } from './bot-media';
 import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '../../session/thread/reply-context';
@@ -106,6 +106,8 @@ export type ConversationItem =
       answered?: true;
       /** The thread has no worker `START_GRACE_MS` after its last ask: the line says its start takes longer than usual. */
       slowStart?: true;
+      /** No model works on the thread yet: it has no worker, or its worker's computer boots. */
+      starting?: true;
       /** The plan of the session the Agent started (`BotRun.steps`), drawn under the line. Absent: it wrote none. */
       steps?: readonly BotRunStep[];
       /** The session the Agent started, when the line is about one (`about`): a click on the line can open it. */
@@ -255,7 +257,7 @@ export function personMessage(message: SessionLogMessage): { sender: BotSender |
   if (raw === null) return null;
   const visible = stripKortixSystemTags(raw);
   const { sender, body } = parseBotSender(removeSpans(visible, fileTagBlocks(visible)).trim());
-  const text = body.trim();
+  const text = withoutReviewMark(body.trim());
   const files = carriesFiles(message, visible);
   if (isBotHandoff(text) || text.startsWith(INBOX_ANSWER_PREFIX)) return null;
   if (!text && !files) return null;

@@ -88,10 +88,10 @@ export function repositoryPath(drivePath: string, { oneTree }: { oneTree: boolea
   return projectFolderPath(path).drivePath === drivePath ? path : null;
 }
 
-/** The folders a path lies in, outermost first. */
+/** The folders a path lies in, outermost first: of a repository path, or of a Drive path (`/a/b/c`: `/a`, `/a/b`). */
 export function foldersAbove(path: string): string[] {
   const out: string[] = [];
-  for (let at = path.indexOf('/'); at > 0; at = path.indexOf('/', at + 1)) out.push(path.slice(0, at));
+  for (let at = path.indexOf('/', 1); at > 0; at = path.indexOf('/', at + 1)) out.push(path.slice(0, at));
   return out;
 }
 

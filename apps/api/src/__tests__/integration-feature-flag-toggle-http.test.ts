@@ -350,8 +350,8 @@ describe('PATCH /v1/projects/:projectId/features', () => {
 describe('operator-only flags: config_volume, change_request_automerge and change_request_lifecycle', () => {
   // `config_volume` is available only with a Platinum key and without the kill
   // switch: pin both so a developer's apps/api/.env.local does not change the result.
-  // Turning it on imports the git config first; this project's repository is a
-  // placeholder no git can read, so the import is stubbed here
+  // Turning it on copies the repository first; this project's repository is a
+  // placeholder no git can read, so the copy is stubbed here
   // (integration-config-import-http.test.ts runs it through the same route).
   // Turning `path_access` on moves the agents into their own files first, then
   // seeds their config grants; this project has no config volume, so the split
@@ -366,11 +366,11 @@ describe('operator-only flags: config_volume, change_request_automerge and chang
     config.PLATINUM_API_KEY = 'pt_synthetic_feature_flag_toggle';
     config.KORTIX_CONFIG_VOLUMES = '';
     config.KORTIX_PATH_ACCESS = '';
-    const configImport = await import('../projects/config-volume/import');
-    switchImport = spyOn(configImport, 'importConfigForSwitch').mockResolvedValue(null);
+    const configSwitch = await import('../projects/config-switch/switch');
+    switchImport = spyOn(configSwitch, 'prepareConfigSwitch').mockResolvedValue(null);
     const split = await import('../projects/agent-split');
     const { NO_AGENT_ACCESS_HASH } = await import('../projects/agent-split-access-rows');
-    agentSplit = spyOn(split, 'splitAgentsForPathAccess').mockResolvedValue({ status: 'unchanged', versionId: 'synthetic', agents: 0, access: { moved: 0, skipped: 0, inlined: 0, hash: NO_AGENT_ACCESS_HASH } });
+    agentSplit = spyOn(split, 'splitAgentsForPathAccess').mockResolvedValue({ status: 'unchanged', versionId: 'synthetic', agents: 0, access: { moved: 0, skipped: 0, inlined: 0, hash: NO_AGENT_ACCESS_HASH, renames: [] } });
     // This project has no config volume row: the guard has its own test (integration-path-access-general-content).
     configHead = spyOn(split, 'refuseMovedConfigHead').mockResolvedValue(undefined);
     const seeding = await import('../projects/path-access-seed');

@@ -44,6 +44,7 @@ import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { capturePersonEvent } from './product-events';
 import { workspaceIdParam } from '../../shared/route-params';
+import { logger } from '../../lib/logger';
 
 export function registerSessionScopeRoutes(): void {
   projectsApp.openapi(
@@ -96,11 +97,14 @@ export function registerSessionScopeRoutes(): void {
         });
       } catch (err) {
         rethrowDatabaseError(err);
+        logger.warn('[projects] session scope read could not resolve the agent grant', {
+          projectId,
+          sessionId,
+          error: err instanceof Error ? err.message : String(err),
+        });
         return c.json(
           {
-            error: `could not resolve this agent's grant, so the current scope cannot be determined: ${
-            err instanceof Error ? err.message : String(err)
-          }`,
+            error: 'This repository could not be read, so the session scope cannot be determined.',
             code: 'AGENT_GRANT_UNRESOLVED',
           },
           409,

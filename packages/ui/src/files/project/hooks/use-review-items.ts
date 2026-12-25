@@ -111,6 +111,9 @@ export function useActReviewItem() {
   >({
     mutationFn: ({ id, verdict, feedback }) => actReviewItem(projectId, id, { verdict, feedback }),
     onSuccess: invalidate,
+    // Every caller toasts the error itself; the no-op keeps the client's default
+    // mutation toast from adding a second one (see `useResolveReviewApproval`).
+    onError: () => {},
   });
 }
 

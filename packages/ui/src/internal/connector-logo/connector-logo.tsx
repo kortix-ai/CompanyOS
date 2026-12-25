@@ -46,7 +46,7 @@ export type ConnectorLogoSize = keyof typeof TILE;
  * so this is a list, not a measurement: add a slug when a new dark mark shows up.
  */
 const DARK_MONO_LOGOS: ReadonlySet<string> = new Set([
-  'github', 'notion', 'vercel', 'cursor', 'cal', 'calcom', 'render', 'wordpress', 'threads', 'nextjs', 'railway',
+  'github', 'notion', 'vercel', 'cursor', 'cal', 'calcom', 'render', 'wordpress', 'threads', 'nextjs', 'railway', 'unsplash',
 ]);
 
 function isDarkMonoLogo(slug: string | null | undefined, src: string): boolean {

@@ -45,8 +45,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ConnectingScreen } from '@/components/dashboard/connecting-screen';
 import { AccessHelp } from '@/components/iam/access-help';
-import { WorkspaceAccessRequests } from '@/components/iam/workspace-access-requests';
-import { GrantRequestsSection } from '@kortix/ui/access';
+import { GrantRequestsSection, RequestsInReview } from '@kortix/ui/access';
 import { ProjectListSkeleton } from '@/components/iam/access-projects-tab';
 import { WorkspaceAccessSection } from '@/features/workspace/settings/workspace-access-section';
 import { AddGitHubAccountDialog } from '@kortix/ui/access/iam/add-github-account-dialog';
@@ -505,28 +504,16 @@ export function AccountHubContent({
             ) : (
               <>
               {workspaceId ? (
-                <GrantRequestsSection
-                  className="mb-8"
-                  workspaceId={workspaceId}
-                  currentUserId={user.id}
-                  personEmail={(userId) => members.find((member) => member.user_id === userId)?.email}
-                  highlightId={pageSearchParams?.get('request')}
-                />
-              ) : null}
-              {workspaceId && account.project_count <= 1 ? (
-                // `empty:hidden`: with no request the wrapper keeps no margin, so the
-                // toolbar sits where Groups and Roles put theirs.
-                <div className="mb-8 empty:hidden">
-                  <WorkspaceAccessRequests
+                <>
+                  <RequestsInReview className="mb-8" workspaceId={workspaceId} />
+                  <GrantRequestsSection
+                    className="mb-8"
+                    ownOnly
                     workspaceId={workspaceId}
-                    canManage={canInviteMember}
-                    onDecided={() => {
-                      for (const key of ['account-members', 'account-invites']) {
-                        void queryClient.invalidateQueries({ queryKey: [key, account.account_id] });
-                      }
-                    }}
+                    currentUserId={user.id}
+                    highlightId={pageSearchParams?.get('request')}
                   />
-                </div>
+                </>
               ) : null}
               <MembersCard
                 workspaceId={account.project_count <= 1 ? workspaceId : undefined}

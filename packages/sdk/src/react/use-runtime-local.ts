@@ -118,6 +118,12 @@ export interface RuntimeLocalModel {
    * last ran on. An agent switch keeps it. False for a default, which belongs to the agent.
    */
   fromSession: boolean;
+  /**
+   * True while a model picked in this composer for this session has not been
+   * carried by a prompt yet. The prompt that carries it saves it to the session
+   * (`save_model`), so every surface reads the same model (KRTX-5987).
+   */
+  pickUnsent: boolean;
   /** Recent models (enriched) */
   recent: FlatModel[];
   /** All available models */
@@ -776,6 +782,7 @@ export function useRuntimeLocal({
       // resolved default.
       onDefault: onDefaultModel,
       fromSession: [personPick, ...sessionModels].some((own) => sameModel(own, currentModelKey)),
+      pickUnsent,
       recent: recentModels,
       list: flatModels,
       set: setModel,

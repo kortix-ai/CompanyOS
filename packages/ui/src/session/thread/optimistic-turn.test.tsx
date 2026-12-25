@@ -64,12 +64,14 @@ describe('OptimisticTurn', () => {
     expect(markup).toContain('aria-label="Copy"');
   });
 
-  test('waits with a Thinking shimmer — no logomark, no boot copy', () => {
+  test('is the bubble alone: no waiting row, no logomark, no boot copy', () => {
+    // No model thinks while the computer boots, and the row this drew sat 13px below the
+    // turn's own, so it jumped at the handover (KRTX-6060).
     const markup = render(<OptimisticTurn text="d" />);
-    expect(markup).toContain('Thinking');
-    // The Kortix logomark used to sit above this row and then vanish the moment
-    // a real turn landed. It is gone for good.
-    expect(markup).not.toContain('kortix-logomark');
+    // bg-clip-text is TextShimmer's fingerprint.
+    for (const mark of ['Thinking', 'bg-clip-text', 'session-busy-indicator', 'kortix-logomark']) {
+      expect(markup).not.toContain(mark);
+    }
     // None of the boot checklist's step labels may reach the thread.
     for (const label of [
       'Reserving your computer',
@@ -79,16 +81,6 @@ describe('OptimisticTurn', () => {
     ]) {
       expect(markup).not.toContain(label);
     }
-  });
-
-  test('the waiting row shimmers rather than counting up', () => {
-    const markup = render(<OptimisticTurn text="d" />);
-    // bg-clip-text is TextShimmer's fingerprint.
-    expect(markup).toContain('bg-clip-text');
-    // No elapsed timer before a turn exists — the boot clock and the turn clock
-    // are different clocks, and swapping one for the other ran the number
-    // backwards across the crossfade.
-    expect(markup).not.toContain('tabular-nums');
   });
 
   test('unfolds upload refs into file cards, never raw XML', () => {
@@ -184,12 +176,10 @@ describe('OptimisticTurn', () => {
       expect(shell).toContain(box);
       expect(chat).toContain(box);
     }
-    // Both still open with the same bubble and close with the same waiting row.
+    // Both still open with the same bubble.
     expect(shell.slice(0, shell.indexOf('size-28'))).toBe(
       chat.slice(0, chat.indexOf('size-28')),
     );
-    expect(shell).toContain('Thinking');
-    expect(chat).toContain('Thinking');
   });
 
   test('an agent mention renders the same with or without a click target', () => {

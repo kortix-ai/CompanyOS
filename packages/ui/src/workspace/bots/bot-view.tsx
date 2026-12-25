@@ -658,8 +658,8 @@ function BotLayout({
  * A DM is one person and the Bot, so there are no faces, no lock and no
  * Share. At the right, in this order: the
  * tasks (flag `kortix_v2_ux`), the gear and the details panel button
- * (⌘I, only when the Bot has a details panel). What waits on the viewer is in
- * the Agents panel's Needs you list, not here.
+ * (⌘I, only when the Bot has a details panel). Review is in the sidebar's
+ * bottom bar, not here.
  */
 function BotHeader({
   projectId,

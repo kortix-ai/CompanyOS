@@ -75,7 +75,7 @@ import {
 import { logger } from '../../lib/logger';
 import { resolveProjectSandboxRegion } from '../../platform/services/sandbox-region';
 import { db } from '../../shared/db';
-import { errorSqlstate } from '../../shared/error-cause';
+import { errorSqlstate, failureText, failureNames } from '../../shared/error-cause';
 import { canonicalTreePath } from '../../shared/config-folders';
 import { compareUtf8, sortUtf8By } from '../../shared/utf8-order';
 import { projectsView } from '../../workspaces/rows';
@@ -348,14 +348,14 @@ async function openUnqueuedConfigVolume(projectId: string, region: string | null
   try {
     await deleteDriveVolume({ name: opened.volume.name, region: queued.region, unfenced: true });
   } catch (cause) {
-    logger.warn(`[config-volume] deleting the queued volume ${opened.volume.name} before a new first use failed`, { projectId, error: String(cause) });
+    logger.warn(`[config-volume] deleting the queued volume ${opened.volume.name} before a new first use failed`, { projectId, error: failureText(cause) });
     throw deleting('and deleting it failed now');
   }
   const fresh = await openBlockVolume(name, region);
   if (fresh.volume.name === opened.volume.name) throw deleting('and Platinum opened it again');
   // The volume is gone: a queue row left by a failed drop only makes the drain send one more delete (`missing_ok`).
   await dropQueuedVolumeDeletion(opened.volume.name).catch((cause: unknown) => {
-    logger.warn(`[config-volume] dropping the queued deletion of ${opened.volume.name} failed; the drain deletes it again`, { error: String(cause) });
+    logger.warn(`[config-volume] dropping the queued deletion of ${opened.volume.name} failed; the drain deletes it again`, { error: failureText(cause) });
   });
   logger.info(`[config-volume] deleted the queued volume ${opened.volume.name} of project ${projectId}; opened ${fresh.volume.name} in its place`);
   return fresh;
@@ -388,7 +388,7 @@ export async function ensureConfigVolume(projectId: string): Promise<ConfigVolum
   } catch (err) {
     if (errorSqlstate(err) === '23503' && !(await findConfigVolumeRow(projectId)) && (await holdsNoVersion(volume))) {
       await deleteDriveVolume(volume).catch((cause: unknown) => {
-        logger.warn(`[config-volume] removing the volume of a vanished workspace failed: ${volume.name}`, { error: String(cause) });
+        logger.warn(`[config-volume] removing the volume of a vanished workspace failed: ${volume.name}`, { error: failureText(cause) });
       });
     }
     throw err;
@@ -483,7 +483,7 @@ async function fillPathIndex(cv: ConfigVolume, projectId: string, head: string, 
     }
   } catch (err) {
     logger.warn(`[config-volume] filling the path index of ${cv.volume.name} failed; the next reconcile tries again`, {
-      error: err instanceof Error ? err.name : typeof err,
+      error: failureNames(err),
       code: (err as { code?: unknown } | null)?.code ?? null,
     });
   }
@@ -916,7 +916,7 @@ async function recordHead(cv: ConfigVolume, from: string | null, to: string): Pr
           CONFIG_SAVE_MAY_HAVE_LANDED.headNotRecorded,
         );
       }
-      logger.warn(`[config-volume] recording head ${to} of ${cv.volume.name} failed; trying again`, { error: err instanceof Error ? err.message : String(err) });
+      logger.warn(`[config-volume] recording head ${to} of ${cv.volume.name} failed; trying again`, { error: failureText(err) });
     }
   }
 }

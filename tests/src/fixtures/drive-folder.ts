@@ -15,12 +15,16 @@ const FILE = '/v1/drives/:driveId/files/content';
 /** A drive's volume name, as apps/api/src/drives/access.ts `driveVolumeName` makes it. */
 const driveVolumeName = (driveId: string) => `kd-${driveId.replace(/-/g, '').slice(0, 20)}`;
 
+/** Hold the drive's volume in the local profile's fake Platinum; a deployed target has a real one. */
+export async function holdDriveVolume(driveId: string): Promise<void> {
+  const fake = process.env.KE2E_FAKE_PLATINUM_URL;
+  if (!fake) return;
+  const held = await fetch(`${fake}/__fake/drive-volumes/${driveVolumeName(driveId)}`, { method: 'PUT', signal: AbortSignal.timeout(10_000) });
+  if (!held.ok) throw new Error(`the fake Platinum did not hold the drive volume: ${held.status}`);
+}
+
 /** OWNER saves `<folder>/notes.md`, so `folder` exists in the drive; on the local profile, after holding its volume. */
 export async function makeFilesFolder(owner: Client, driveId: string, folder: string): Promise<void> {
-  const fake = process.env.KE2E_FAKE_PLATINUM_URL;
-  if (fake) {
-    const held = await fetch(`${fake}/__fake/drive-volumes/${driveVolumeName(driveId)}`, { method: 'PUT', signal: AbortSignal.timeout(10_000) });
-    if (!held.ok) throw new Error(`the fake Platinum did not hold the drive volume: ${held.status}`);
-  }
+  await holdDriveVolume(driveId);
   (await owner.put(FILE, 'synthetic\n', { params: { driveId }, query: { path: `${folder}/notes.md` }, raw: true })).status(200);
 }

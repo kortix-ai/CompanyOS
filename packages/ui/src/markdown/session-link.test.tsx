@@ -77,9 +77,36 @@ test("a bare URL takes the session's title, and the URL stays the destination", 
   expect(html).toContain(`href="${path}"`);
   expect(html).toContain('data-slot="hover-card-trigger"');
   expect(html).toContain('text-ring');
-  expect(html).toContain("decoration-dotted");
+  expect(html).not.toContain("decoration-dotted");
   expect(html).toContain("<svg");
   client.clear();
+});
+
+test("the glyph says when the session works or waits for a person", () => {
+  const glyph = (session: object) => {
+    const client = clientWith({ session: { ...row, ...session } });
+    const html = render(<MarkdownLink href={path}>{path}</MarkdownLink>, client);
+    client.clear();
+    return /<path d="[^"]+"/.exec(html)?.[0];
+  };
+  const working = glyph({ work_state: "running" });
+  const done = glyph({ work_state: "completed" });
+  expect(done).toBeTruthy();
+  expect(working).not.toBe(done);
+  expect(glyph({ work_state: "completed", attention: "question" })).toBe(working);
+  expect(glyph({ work_state: "failed" })).toBe(done);
+});
+
+test("a pull request is drawn as a request, and with the flag off as its host's link", () => {
+  const pull = "https://github.com/acme/site/pull/12";
+  const on = clientWith();
+  const html = render(<MarkdownLink href={pull}>{pull}</MarkdownLink>, on);
+  expect(text(html)).toBe("GitHub: PR #12");
+  expect(html).toContain("text-foreground");
+  const off = clientWith({ flag: false });
+  expect(render(<MarkdownLink href={pull}>{pull}</MarkdownLink>, off)).toBe(render(<MarkdownLink href={pull}>{pull}</MarkdownLink>));
+  on.clear();
+  off.clear();
 });
 
 test("the author's label stays", () => {
@@ -108,8 +135,8 @@ test("while the session loads, the glyph slot is kept and the label shows", () =
   const client = clientWith();
   const html = render(<MarkdownLink href={path}>{path}</MarkdownLink>, client);
   expect(text(html)).toBe(path);
-  expect(html).toContain("size-[0.9em]");
-  expect(html).toContain("decoration-dotted");
+  expect(html).toContain("size-[1.1em]");
+  expect(html).not.toContain("decoration-dotted");
   expect(html).not.toContain("hover-card-trigger");
   client.clear();
 });
@@ -126,7 +153,7 @@ test("a full stop sits right after the link, and document markdown keeps the URL
   const client = clientWith({ session: row });
   const reply = render(<UnifiedMarkdown trust="agent" content={`Done: [the session](${path}).`} />, client);
   expect(reply).toContain("</a>.</div>");
-  expect(reply).toContain("decoration-dotted");
+  expect(reply).not.toContain("decoration-dotted");
   const doc = render(<UnifiedMarkdown trust="agent" variant="document" content={`https://kortix.com${path}`} />, client);
   expect(doc).not.toContain("Launch plan");
   expect(doc).not.toContain("hover-card-trigger");

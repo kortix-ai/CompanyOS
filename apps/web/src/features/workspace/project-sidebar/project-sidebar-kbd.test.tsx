@@ -98,6 +98,8 @@ mock.module('@kortix/sdk/react', () => ({
     data: { notifications: [{ id: 'n1', kind: 'question', read: false }], unread_count: 3 },
     unreadCount: 3,
   }),
+  // A server with no needs-you list: Review counts the summary and the open asks.
+  useNeedsYou: () => ({ data: undefined, isError: true }),
   // Review waits on the viewer: 2 change requests, 1 agent question and 1
   // connector approval (approvals are already in the summary): the count is 3.
   useReviewSummary: () => ({ data: { needs_you_total: 2, needs_you_by_session: {} } }),

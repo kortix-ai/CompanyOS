@@ -14,7 +14,8 @@
  * access card is Yes / No; Skip moves it to the back.
  *
  * Keyboard: S moves the card to the back; on a Yes / No card → or Y yes, ← or
- * N no (the inbox list below owns j/k, the arrows up and down, and 1–3).
+ * N no. An ask opened from the Review list leaves ← → to that list, which
+ * steps through its items with them: there only Y and N decide.
  * Touch, on a Yes / No card: swipe right yes, left no. A decision waits
  * `UNDO_MS` before it is sent, so Undo takes it back; leaving the page sends
  * what waits.
@@ -24,7 +25,7 @@ import { resolveApproval, type SessionAsk } from '@kortix/sdk';
 import { qk, useAnswerSessionAsk, useSessionAsks } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CheckIcon, LinkBreakIcon, ShieldWarningIcon } from '@phosphor-icons/react';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { agentDisplayName } from '@kortix/shared';
 import { useLocale, useTranslations } from '../../i18n';
 import { AgentMark } from '../../internal/components/agent-mark';
@@ -32,22 +33,20 @@ import { timeAgo } from '../../internal/lib/relative-time';
 import { reviewItemLink, uiRoutes } from '../../lib/routes';
 import { CopyButton } from '../../markdown/copy-button';
 import { cn } from '../../internal/lib/utils';
-import { getFileCategory } from '../../files/viewer/preview-policy';
+import { foreignDialogOpen, hasOpenFloatingLayer } from '../../lib/z-stack';
 import { Button } from '../../primitives/button';
 import { EmptyState } from '../../primitives/empty-state';
 import { Kbd } from '../../primitives/kbd';
 import { Skeleton } from '../../primitives/skeleton';
 import { errorToast, undoToast } from '../../primitives/toast';
 import type { PermissionRequest, QuestionRequest } from '../../internal/session-types';
+import { askPreview } from './ask-preview';
+import { AskFiles } from './ask-files';
 import { ASK_DECK_TRAY_CLASS, DECK_KINDS, deckOrder } from './ask-deck-model';
 import { QuestionPrompt } from '../../session/prompts/question-prompt';
 import { SessionPermissionPrompt } from '../../session/prompts/session-permission-prompt';
 import { SessionAccessNotice, SessionGrantNotice } from '../../session/prompts/session-access-prompt';
 export { DECK_KINDS, deckOrder } from './ask-deck-model';
-
-const WorkPreview = lazy(async () => ({
-  default: (await import('../../workspace/review/work-preview')).WorkPreview,
-}));
 
 /** How long a decision waits for Undo before it is sent. */
 const UNDO_MS = 5_000;
@@ -68,6 +67,7 @@ export function AskDeck({
   onOpenSession,
   empty,
   paused = false,
+  keysOff = false,
   selectedAskId,
   visibleAskIds,
   onClearSelection,
@@ -84,6 +84,8 @@ export function AskDeck({
   /** The host shows something else over the deck: it draws nothing and its
    *  keys answer nothing, but stays mounted so staged answers keep Undo. */
   paused?: boolean;
+  /** The host's own keys are in charge (its list is in select mode): the card stays, its keys answer nothing. */
+  keysOff?: boolean;
   onOpenSession?: (sessionId: string) => void;
   /** Drawn once no card is left, in place of the deck's own "Nothing waits on
    *  you" (a host that shows other waiting items beside the deck). */
@@ -243,13 +245,15 @@ export function AskDeck({
     if (empty !== undefined) return empty;
     return <EmptyState icon={CheckIcon} title={t('emptyTitle')} description={t('emptyDescription')} />;
   }
+  // Opened from the host's list: ← → step through that list, so they never decide here.
+  const arrows = !selectedAskId;
   return (
     <section aria-label={t('label')} className="flex w-full flex-col gap-3">
       <div className="text-muted-foreground flex items-center justify-between text-xs">
         <span>{t('remaining', { count: deck.length })}</span>
         {current.kind === 'question' ? null : (
           <span className="hidden items-center gap-2 sm:flex">
-            <Kbd>←</Kbd> {t('no')} <Kbd>→</Kbd> {t('yes')} <Kbd>S</Kbd> {t('skip')}
+            <Kbd>{arrows ? '←' : 'N'}</Kbd> {t('no')} <Kbd>{arrows ? '→' : 'Y'}</Kbd> {t('yes')} <Kbd>S</Kbd> {t('skip')}
           </span>
         )}
       </div>
@@ -257,6 +261,8 @@ export function AskDeck({
         key={current.id}
         projectId={projectId}
         ask={current}
+        arrows={arrows}
+        keysOff={keysOff}
         onDecide={(verdict, answers) => {
           if (onClearSelection && current.id === selectedAskId) setLeaving(current.id);
           onClearSelection?.();
@@ -283,6 +289,8 @@ export function AskDeck({
 function AskCard({
   projectId,
   ask,
+  arrows,
+  keysOff,
   onDecide,
   onSkip,
   onOpenSession,
@@ -290,6 +298,9 @@ function AskCard({
 }: {
   projectId: string;
   ask: SessionAsk;
+  /** ← → decide too, beside Y and N. */
+  arrows: boolean;
+  keysOff: boolean;
   onDecide: (verdict: Verdict, answers?: string[][]) => void;
   onSkip: () => void;
   onOpenSession?: (sessionId: string) => void;
@@ -301,6 +312,7 @@ function AskCard({
   const tCommon = useTranslations('common');
   const [drag, setDrag] = useState(0);
   const dragStart = useRef<number | null>(null);
+  const card = useRef<HTMLElement>(null);
 
   const question = useMemo<QuestionRequest | null>(
     () =>
@@ -329,21 +341,26 @@ function AskCard({
   const yesNo = Boolean(permission || access || grant);
 
   useEffect(() => {
+    if (keysOff) return;
     const onKey = (event: KeyboardEvent) => {
+      // A held key decides one card, never the ones behind it.
+      if (event.repeat || event.defaultPrevented) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'VIDEO' || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      // An open menu or dialog owns its keys.
+      if (hasOpenFloatingLayer() || foreignDialogOpen(card.current)) return;
       const key = event.key.toLowerCase();
       if (key === 's') onSkip();
       else if (!yesNo) return;
-      else if (key === 'arrowright' || key === 'y') onDecide('yes');
-      else if (key === 'arrowleft' || key === 'n') onDecide('no');
+      else if ((arrows && key === 'arrowright') || key === 'y') onDecide('yes');
+      else if ((arrows && key === 'arrowleft') || key === 'n') onDecide('no');
       else return;
       event.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [yesNo, onDecide, onSkip]);
+  }, [yesNo, arrows, keysOff, onDecide, onSkip]);
 
   const onPointerDown = (event: ReactPointerEvent) => {
     if (yesNo && event.pointerType === 'touch') dragStart.current = event.clientX;
@@ -363,6 +380,7 @@ function AskCard({
 
   return (
     <article
+      ref={card}
       className={cn(ASK_DECK_TRAY_CLASS, 'touch-pan-y transition-transform duration-fast ease-out')}
       style={drag ? { transform: `translateX(${drag}px) rotate(${drag / 40}deg)` } : undefined}
       onPointerDown={onPointerDown}
@@ -379,15 +397,8 @@ function AskCard({
           <QuestionPrompt
             key={question.id}
             request={question}
-            renderPreview={(file) => {
-              const kind = getFileCategory(file.path);
-              if (kind !== 'image' && kind !== 'video') return null;
-              return (
-                <Suspense fallback={<Skeleton className="aspect-video w-full rounded-lg" />}>
-                  <WorkPreview projectId={projectId} file={file} />
-                </Suspense>
-              );
-            }}
+            renderPreview={(file) => askPreview(projectId, file)}
+            renderFiles={(files) => <AskFiles projectId={projectId} files={files} />}
             onReply={(_id, answers) => onDecide('yes', answers)}
             onReject={() => onDecide('no')}
           />

@@ -1568,6 +1568,12 @@ export interface CreateSessionPromptInput {
    * their POSTs finish in either order). Milliseconds since epoch.
    */
   clientSentAtMs?: number;
+  /**
+   * Also save `overrides.model` as the session model when the prompt is
+   * accepted (`metadata.model`, source explicit). Opt-in: a `model` override
+   * stays one prompt unless the caller (the web composer) asks to save it.
+   */
+  saveModel?: boolean;
 }
 
 /** Put one prompt in the session's server-side inbox (`POST .../prompts`).
@@ -1589,6 +1595,7 @@ export async function createSessionPrompt(
         ...(placement ? { placement } : {}),
         ...(input.delivery ? { delivery: input.delivery } : {}),
         ...(input.overrides ? { overrides: input.overrides } : {}),
+        ...(input.saveModel ? { save_model: true } : {}),
         ...(input.remintOnDelivery ? { remint_on_delivery: true } : {}),
         ...(typeof input.clientSentAtMs === 'number'
           ? { client_sent_at_ms: Math.trunc(input.clientSentAtMs) }

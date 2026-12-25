@@ -1,5 +1,6 @@
 import { beforeEach, expect, mock, test } from 'bun:test';
 import { configureKortix } from '../../http/config';
+import { getNeedsYou } from './needs-you';
 import { bulkActReviewItems, getReviewSummary, listReviewItems } from './review';
 
 let urls: string[] = [];
@@ -45,6 +46,16 @@ test('listReviewItems sends the page query and returns next_cursor', async () =>
     'http://test.local/workspaces/P1/review/items?segment=done&kind=change&session_id=s1&limit=200&cursor=c1',
   ]);
   expect(page.next_cursor).toBe('c2');
+});
+
+test('the review list and the needs-you list narrow to one agent or one session', async () => {
+  nextBody = { review_items: [], items: [], resolved_today: [], by_bot: {} };
+  await listReviewItems('P1', { kind: 'output', agent: 'product designer' });
+  await getNeedsYou('P1', { session: 's1' });
+  expect(urls).toEqual([
+    'http://test.local/workspaces/P1/review/items?kind=output&agent=product+designer',
+    'http://test.local/workspaces/P1/needs-you?session=s1',
+  ]);
 });
 
 test('listReviewItems with no params stays a bare GET', async () => {
@@ -108,4 +119,24 @@ test('reviewer lookup checks the selected members and reassign binds the target 
   }) as unknown as typeof fetch;
   await actReviewItem('p', 'rv1', action);
   expect(body).toEqual(action);
+});
+
+test('a snooze is set with its end, or none, and taken back', async () => {
+  const { snoozeReviewItem, unsnoozeReviewItem } = await import('./review');
+  const calls: [string, string, unknown][] = [];
+  globalThis.fetch = mock(async (url: unknown, init: RequestInit) => {
+    calls.push([String(init.method), String(url), init.body ? JSON.parse(String(init.body)) : undefined]);
+    return Response.json({ snooze: { until: null } });
+  }) as unknown as typeof fetch;
+  const item = await snoozeReviewItem('P1', 'r1', '2026-12-26T09:00:00.000Z');
+  const until: string | null | undefined = item.snooze?.until;
+  expect(until).toBeNull();
+  await snoozeReviewItem('P1', 'r1', null);
+  await unsnoozeReviewItem('P1', 'r1');
+  const url = 'http://test.local/workspaces/P1/review/items/r1/snooze';
+  expect(calls).toEqual([
+    ['PUT', url, { until: '2026-12-26T09:00:00.000Z' }],
+    ['PUT', url, { until: null }],
+    ['DELETE', url, undefined],
+  ]);
 });

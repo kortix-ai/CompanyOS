@@ -1234,6 +1234,26 @@ test('getProjectSessionScope reads canonical session scope', async () => {
   expect(result.required_connectors).toBeNull();
 });
 
+test('getWorkspaceSessionScope refusal for an unreadable repository raises no error toast', async () => {
+  const onError = mock(() => {});
+  configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok', onError });
+  try {
+    nextResponse = {
+      status: 409,
+      body: {
+        error: 'This repository could not be read, so the session scope cannot be determined.',
+        code: 'AGENT_GRANT_UNRESOLVED',
+      },
+    };
+    await expect(getWorkspaceSessionScope('P1', 'S1')).rejects.toMatchObject({
+      code: 'AGENT_GRANT_UNRESOLVED',
+    });
+    expect(onError).not.toHaveBeenCalled();
+  } finally {
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
+  }
+});
+
 test('setProjectSessionScope clears a connector override with null', async () => {
   nextResponse = {
     status: 200,
@@ -1327,6 +1347,31 @@ test('createSessionPrompt POSTs the submission name, the wire id, the parts and 
     message_id: 'msg_a',
     deduped: false,
   });
+});
+
+test('createSessionPrompt sends save_model only when the caller opts in', async () => {
+  nextResponse = {
+    status: 202,
+    body: { prompt_id: 'cmd-1', state: 'queued', message_id: 'msg_a', deduped: false },
+  };
+  await createSessionPrompt('P1', 'S1', {
+    clientMessageId: 'q_1',
+    messageId: 'msg_a',
+    parts: [{ type: 'text', text: 'say hi' }],
+    overrides: { model: { providerID: 'kortix', modelID: 'glm-5.3' } },
+    saveModel: true,
+  });
+  expect(last().body).toMatchObject({
+    overrides: { model: { providerID: 'kortix', modelID: 'glm-5.3' } },
+    save_model: true,
+  });
+  await createSessionPrompt('P1', 'S1', {
+    clientMessageId: 'q_2',
+    messageId: 'msg_a',
+    parts: [{ type: 'text', text: 'say hi' }],
+    overrides: { model: { providerID: 'kortix', modelID: 'glm-5.3' } },
+  });
+  expect(last().body).not.toHaveProperty('save_model');
 });
 
 test('createSessionPrompt preserves explicit queue placement on the wire', async () => {

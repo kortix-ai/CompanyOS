@@ -11,11 +11,15 @@
  *
  * The workspace that holds the person's free credits is named when the API
  * reports it (`claimed_workspace_id`, set only for a member of it) and its
- * record is readable. Otherwise the line states the rule.
+ * record is readable. Otherwise the line states the rule. A first workspace
+ * made while the signup trial was on holds no free credits: the line names its
+ * unused trial instead, and claims nothing once that is used (KRTX-6076).
  */
 import { type AccountState } from '@kortix/sdk';
 import { useWorkspace } from '@kortix/sdk/react';
 import { cn } from '@kortix/ui';
+import { useAccountState, useSignupTrialOffer } from '@kortix/ui/internal/billing/index';
+import Link from 'next/link';
 
 import { useTranslations } from '@/i18n/use-translations';
 
@@ -38,12 +42,39 @@ export function FreeGrantNotice({ state, className }: { state: AccountState | nu
   const claimedId = state?.credits?.free_grant?.claimed_workspace_id ?? null;
   // The workspace read needs a query client: only a line that names a
   // workspace mounts it, so a presentational view of any other plan does not.
-  return claimedId ? <NamedFreeGrantLine workspaceId={claimedId} className={className} /> : <FreeGrantLine className={className} />;
+  return claimedId ? (
+    <NamedFreeGrantLine state={state} workspaceId={claimedId} className={className} />
+  ) : (
+    <FreeGrantLine className={className} />
+  );
 }
 
-function NamedFreeGrantLine({ workspaceId, className }: { workspaceId: string; className?: string }) {
+function NamedFreeGrantLine({
+  state,
+  workspaceId,
+  className,
+}: {
+  state: AccountState | null | undefined;
+  workspaceId: string;
+  className?: string;
+}) {
+  const t = useTranslations('signupTrial');
   const claimed = useWorkspace(workspaceId);
-  return <FreeGrantLine name={claimed.data?.name?.trim() || null} className={className} />;
+  const { data: claimedState } = useAccountState({ accountId: workspaceId });
+  const trial = useSignupTrialOffer(state);
+  if (trial?.href) {
+    return (
+      <p className={cn('text-muted-foreground text-xs text-pretty', className)} data-testid="free-grant-notice">
+        {trial.line}{' '}
+        <Link href={trial.href} className="text-foreground underline underline-offset-2">
+          {t('startAction')}
+        </Link>
+      </p>
+    );
+  }
+  const eligible = claimedState?.credits.free_grant?.eligible;
+  if (eligible === false) return <FreeGrantLine here className={className} />;
+  return <FreeGrantLine name={eligible ? claimed.data?.name?.trim() : null} className={className} />;
 }
 
 function FreeGrantLine({ name, here, className }: { name?: string | null; here?: boolean; className?: string }) {

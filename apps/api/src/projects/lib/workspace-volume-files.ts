@@ -68,7 +68,10 @@ import {
 } from '../../drives/volumes';
 import { checkWorkspaceIdentity, commitWorkspace } from '../../platform/services/workspace-checkpoint';
 import { recordedWorkspaceVolume, volumeOrigin, WORKSPACE_VOLUME_MOUNT, WORKSPACE_VOLUME_SESSION_KEY, type WorkspaceVolume } from '../../platform/services/workspace-volume';
+import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
+import { logWindowDecision } from '../../shared/log-window';
+import { PlatinumHttpError } from '../../shared/platinum';
 import { assertUploadName, assertUploadType, UPLOAD_SNIFF_BYTES } from '../../shared/upload-type-policy';
 import { PROVIDER_REMOVED_KEY } from '../reaping/archived-box-removal';
 
@@ -94,13 +97,15 @@ interface WorkspaceVolumeView {
 
 /** A refusal the routes answer with: status, stable code, sentence. */
 export class WorkspaceVolumeFilesError extends Error {
+  readonly retryAfterSeconds?: number;
   constructor(
     readonly status: 400 | 404 | 409 | 503,
     readonly code: string,
     message: string,
-    options?: ErrorOptions,
+    options?: ErrorOptions & { retryAfterSeconds?: number },
   ) {
     super(message, options);
+    this.retryAfterSeconds = options?.retryAfterSeconds;
     this.name = 'WorkspaceVolumeFilesError';
   }
 }
@@ -108,8 +113,13 @@ export class WorkspaceVolumeFilesError extends Error {
 const WORKSPACE_VOLUME_MOUNTED_MESSAGE =
   'This session’s computer has its workspace open. Change its files through the computer while it runs.';
 
-function syncPending(cause?: unknown): WorkspaceVolumeFilesError {
-  return new WorkspaceVolumeFilesError(503, 'workspace_volume_sync_pending', 'The workspace volume is not ready to read yet. Try again shortly.', { cause });
+/**
+ * The volume does not hold the box's newest writes yet. 409: a box that stops
+ * or starts, which ends by itself. 503: storage failed, or says the volume is
+ * not well.
+ */
+function syncPending(status: 409 | 503, cause?: unknown): WorkspaceVolumeFilesError {
+  return new WorkspaceVolumeFilesError(status, 'workspace_volume_sync_pending', 'The workspace volume is not ready to read yet. Try again shortly.', { cause, retryAfterSeconds: 2 });
 }
 
 /** The public box state of one `session_sandboxes` row. */
@@ -200,6 +210,7 @@ async function volumeOf(sessionId: string, metadata: unknown): Promise<Workspace
     try {
       await checkWorkspaceIdentity(volume.name, volume.copyId, volumeOrigin(volume), volume.location ?? undefined);
     } catch (error) {
+      logRefusal('identity', { ...storageRefusal(error) });
       throw new WorkspaceVolumeFilesError(503, 'workspace_volume_unavailable', 'This session’s workspace volume could not be verified.', { cause: error });
     }
   }
@@ -217,10 +228,7 @@ function startCommit(volume: WorkspaceVolume): Promise<void> {
   const at = storage(volume);
   const key = commitKey(at);
   const startedAt = performance.now();
-  const running = commitWorkspace(at.name, volumeOrigin(volume)).then(
-    () => undefined,
-    (error: unknown) => { throw syncPending(error); },
-  );
+  const running = commitWorkspace(at.name, volumeOrigin(volume)).then(() => undefined);
   const slot: CommitSlot = { startedAt, running };
   commits.set(key, slot);
   const clear = () => {
@@ -235,28 +243,100 @@ function startCommit(volume: WorkspaceVolume): Promise<void> {
  * commit that started after its request arrived (`requestedAt`, a
  * `performance.now()` time): reads that arrive together share one, and a read
  * that finds an older commit in flight (it may predate the box's newest write)
- * joins the one queued after it, which every such read shares. A commit that
- * fails fails the read with its refusal (a 503): the volume's older snapshot
- * is never answered as the current files.
+ * joins the one queued after it, which every such read shares.
+ *
+ * A box that stops or starts while the read runs makes storage refuse the
+ * commit, or merge the box's last one for a second or two after the stop. The
+ * read looks again for up to {@link freshenWaitMs}. After that it is refused:
+ * the volume's older snapshot is never answered as the current files.
  */
 async function freshen(sessionId: string, volume: WorkspaceVolume, requestedAt: number): Promise<void> {
+  const began = performance.now();
+  for (let look = 0; ; look++) {
+    const behind = await whatIsMissing(sessionId, volume, requestedAt);
+    const waited = Math.round(performance.now() - began);
+    if (!behind) {
+      if (look > 0) logger.info('[workspace-volume] a read waited for the box’s last writes', { session_id: sessionId, waited_ms: waited, looks: look + 1 });
+      return;
+    }
+    const wait = Math.min(FRESHEN_STEP_MS * 2 ** look, 1_000);
+    if (behind.passes && waited + wait <= freshenWaitMs) {
+      await Bun.sleep(wait);
+      continue;
+    }
+    logRefusal(behind.expected ? 'pending' : 'failed', { session_id: sessionId, waited_ms: waited, ...behind.said }, behind.expected ? 'info' : 'warn');
+    throw syncPending(behind.expected ? 409 : 503, behind.cause);
+  }
+}
+
+const FRESHEN_STEP_MS = 250;
+let freshenWaitMs = 8_000;
+/** Tests shorten the wait; null sets the real one. */
+export function setFreshenWaitForTests(ms: number | null): void {
+  freshenWaitMs = ms ?? 8_000;
+}
+/** A stopped box's last commit merges in seconds. One older than this no longer passes by itself. */
+const MERGE_EXPECTED_S = 120;
+
+interface Behind {
+  /** Another look can find the writes there. */
+  passes: boolean;
+  /** The box stops or starts: nothing failed. */
+  expected: boolean;
+  /** What storage said, for the log. */
+  said: Record<string, unknown>;
+  cause?: unknown;
+}
+
+/** One look: commit a running box's writes, or ask whether a stopped box's landed. Null: the volume holds them all. */
+async function whatIsMissing(sessionId: string, volume: WorkspaceVolume, requestedAt: number): Promise<Behind | null> {
   let box = await readBoxState(sessionId);
   const at = storage(volume);
   if (box === 'running') {
-    const slot = commits.get(commitKey(at));
-    if (!slot) await startCommit(volume);
-    else if (slot.startedAt >= requestedAt) await slot.running;
-    else {
-      const next = () => startCommit(volume);
-      await (slot.next ??= slot.running.then(next, next));
+    try {
+      await sharedCommit(volume, at, requestedAt);
+    } catch (cause) {
+      // A definite answer: the next commit covers every write before it. A lost answer or a job nobody can follow is not asked again.
+      if (!(cause instanceof PlatinumHttpError)) return { passes: false, expected: false, said: storageRefusal(cause), cause };
+      const boxMoves = (cause.status === 404 && cause.code === 'mount_not_found') || (cause.status === 409 && cause.code === 'volume_busy');
+      return { passes: boxMoves || cause.status >= 500, expected: boxMoves, said: storageRefusal(cause), cause };
     }
     box = await readBoxState(sessionId);
   }
   // The provider health check is read-only and knows about the final merge
   // even after stop or removal. With no sandbox row there is no final commit.
-  if (box !== null && box !== 'running' && (await volumeHealth(at)).status !== 'ok') {
-    throw syncPending();
-  }
+  if (box === null || box === 'running') return null;
+  const { status, reason, ageSeconds } = await volumeHealth(at);
+  if (status === 'ok') return null;
+  const merging = reason === 'mount_unflushed' && (ageSeconds ?? 0) < MERGE_EXPECTED_S;
+  return { passes: status !== 'stuck', expected: merging, said: { health: status, reason, age_s: ageSeconds } };
+}
+
+/** Wait for a commit that started after `requestedAt`: the one in flight, the one queued after it, or a new one. */
+async function sharedCommit(volume: WorkspaceVolume, at: DriveVolume, requestedAt: number): Promise<void> {
+  const slot = commits.get(commitKey(at));
+  if (!slot) return startCommit(volume);
+  if (slot.startedAt >= requestedAt) return slot.running;
+  const next = () => startCommit(volume);
+  return (slot.next ??= slot.running.then(next, next));
+}
+
+/** What storage answered, without its text: that can name files. */
+function storageRefusal(err: unknown): Record<string, unknown> {
+  if (err instanceof PlatinumHttpError) return { storage_status: err.status, storage_code: err.code ?? null };
+  return { error: err instanceof Error ? `${err.name}: ${err.message}` : String(err) };
+}
+
+/** One line per kind and code in ten minutes; the rest are counted. */
+function logRefusal(kind: 'identity' | 'pending' | 'failed', said: Record<string, unknown>, level: 'info' | 'warn' = 'warn'): void {
+  const code = said.storage_code ?? said.reason ?? said.error ?? 'none';
+  const { log, suppressed } = logWindowDecision(`workspace-volume ${kind} ${String(code)}`, Date.now());
+  if (!log) return;
+  const line =
+    kind === 'identity' ? 'a session’s volume could not be verified'
+    : kind === 'pending' ? 'a read was refused while the box stops or starts'
+    : 'a read was refused: storage does not hold the box’s newest writes';
+  logger[level](`[workspace-volume] ${line}`, { ...said, suppressed });
 }
 
 /** The same identity and control plane that the box uses for its mount. */

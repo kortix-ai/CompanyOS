@@ -192,7 +192,7 @@ export function boardRowOrder(groups: readonly BoardGroup[]): string[] {
   return groups.flatMap((group) => group.sessions.map((session) => session.session_id));
 }
 
-/** The row's age as Claude Code prints it: `now`, `3m`, `2h`, `4d`; in German `jetzt`, `3 Min.`. */
+/** The row's age as Claude Code prints it: `now`, `3m`, `2h`, `4d`, `2y`; in German `jetzt`, `3 Min.`. */
 export function compactAge(fromIso: string, nowMs: number, locale = 'en'): string {
   const then = Date.parse(fromIso);
   if (!Number.isFinite(then)) return '';
@@ -201,5 +201,6 @@ export function compactAge(fromIso: string, nowMs: number, locale = 'en'): strin
   if (minutes < 60) return shortRelative(`${minutes} minutes`, locale);
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return shortRelative(`${hours} hours`, locale);
-  return shortRelative(`${Math.floor(hours / 24)} days`, locale);
+  const days = Math.floor(hours / 24);
+  return shortRelative(days < 365 ? `${days} days` : `${Math.floor(days / 365)} years`, locale);
 }

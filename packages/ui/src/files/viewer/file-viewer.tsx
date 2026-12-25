@@ -31,6 +31,7 @@ import { isMermaidFile } from '../renderers/mermaid/mermaid-utils';
 import { HtmlDocumentFrame, HtmlPreview } from './html-preview';
 import { SaveAsPdfButton } from './save-as-pdf-button';
 import { getFileCategory, getLanguageFromExt } from './preview-policy';
+import { isSvg } from './file-shape';
 import { getFileIcon } from '../project/components/file-icon';
 import { useIsMobile } from '../../internal/hooks';
 import { useSessionIds } from '../../providers/session-ids';
@@ -76,18 +77,7 @@ export function isHtml(fileName: string): boolean {
   return getFileCategory(fileName) === 'html';
 }
 
-/**
- * SVG is the other one. It classifies as an *image* everywhere else in the app
- * (`getFileCategory`), which is true of how it looks and wrong about what it
- * is: the daemon deliberately keeps `.svg` out of its binary-extension set
- * ("svg is XML text", `file-mime.ts`), so the bytes that arrive here are
- * readable markup. `FilePreview` uses this to route SVG down the text path
- * instead of the image one, which is the only reason a source view is possible
- * at all.
- */
-export function isSvg(fileName: string): boolean {
-  return extensionOf(fileName) === 'svg';
-}
+export { isSvg };
 
 export function FileViewer({
   content,

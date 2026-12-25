@@ -47,7 +47,7 @@ import {
   useLocalizedAgentConfigCatalog,
 } from '../sections/view/agent-editor';
 import { AgentFileScopeSection } from './agent-file-scope-section';
-import { AgentInstructions } from './lazy-agent-instructions';
+import { AgentInstructions } from './lazy-agent-panels';
 import { radioStep } from './radio-step';
 
 type Agent = ProjectConfigSummary['agents'][number];

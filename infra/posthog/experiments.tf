@@ -27,9 +27,9 @@ locals {
   }
   # The same trial, ended before a first payment.
   trial_cancelled = {
-    kind       = "EventsNode"
-    event      = "subscription_cancelled"
-    name       = "subscription_cancelled"
+    kind  = "EventsNode"
+    event = "subscription_cancelled"
+    name  = "subscription_cancelled"
     properties = [
       { key = "signup_trial", value = ["true"], operator = "exact", type = "event" },
       { key = "paid", value = ["false"], operator = "exact", type = "event" },

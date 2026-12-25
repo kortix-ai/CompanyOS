@@ -315,7 +315,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
             />
           </InlineMeta>
         </div>
-        <div className="space-y-3" ref={preview} tabIndex={-1}>
+        <div className="space-y-3 outline-none" ref={preview} tabIndex={-1}>
           {files.length > 1 && files.length <= MAX_TABS && (
             <Tabs value={file.path} onValueChange={(value) => show(revision, { path: value })}>
               <TabsList size="sm" className="max-w-full overflow-x-auto">
@@ -440,7 +440,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
           )}
         </div>
         <div className="space-y-3" aria-busy={act.isPending}>
-          {!latest && (
+          {!latest && draft && (
             <Button variant="outline" onClick={() => show(work.revision)}>
               {t('latest', { number: work.revision })}
             </Button>
@@ -466,7 +466,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
       <ReviewActionPill
         onPrev={onPrev}
         onNext={onNext}
-        outcome={outcome && (
+        outcome={latest && outcome && (
           <>
             {outcome.kind === 'approve' ? (
               <CheckCircleIcon weight="fill" className={cn('size-4 shrink-0', STATUS_TEXT.success)} />
@@ -488,6 +488,10 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
           label: t('takeover'),
           disabled: act.isPending,
           onClick: () => void submit('takeover'),
+        } : !draft && !latest ? {
+          // A newer version takes the place of Approve. It never swaps itself in: a click meant for the version on screen must not decide another.
+          label: t('latest', { number: work.revision }),
+          onClick: () => show(work.revision),
         } : null}
         extra={!draft && canAct ? (
           <>

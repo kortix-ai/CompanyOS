@@ -1138,6 +1138,7 @@
     "listDiscoverIntegrations",
     "listDiscoverSections",
     "listDriveConflicts",
+    "listDriveFileVersions",
     "listDriveFiles",
     "listDriveFolder",
     "listDriveVersions",

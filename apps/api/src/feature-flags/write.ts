@@ -8,19 +8,21 @@ import type { FeatureFlagKey } from '@kortix/api-contract';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import {
-  flushConfigExportBeforeOff,
-  importConfigForSwitch,
+  loadConfigOff,
+  loadConfigSwitch,
   loadProjectRow,
   metadataClearSubtreeKey,
   metadataMergeSubtree,
-  refuseMovedAgentAccess,
   refuseMovedConfigHead,
   refuseOneTreeOff,
-  settleConfigImportAfterSwitch,
   seedPathAccess,
+  settleMovedAgentAccess,
   splitAgentsForPathAccess,
   stampHeldRevisions,
   switchToOneTree,
+  type ConfigOffReport,
+  type ConfigSwitchOptions,
+  type ConfigSwitchReport,
   type OneTreeOptions,
   type OneTreeReport,
 } from '../projects/surface';
@@ -42,10 +44,13 @@ import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
  * override drops the `experimental` key. The key name `experimental` is a
  * stable storage detail. Every write preserves the routing pin.
  *
- * `config_volume` to on imports git's tip into the config volume first
- * ({@link importBeforeConfigVolumeOn}); an import that refuses throws its
- * error (projects/config-volume/import.ts `configImportHttpAnswer` maps it),
- * and nothing is written. `actorUserId` names the operator in its audit event.
+ * `config_volume` to on copies the whole repository first: the config to the
+ * config volume, every other file to `/Project` ({@link bringRepository}).
+ * What refuses throws its error (projects/config-switch/errors.ts
+ * `switchRefusalOf` reads each), and the flag stays off. Written again while
+ * on, it copies what is missing. `actorUserId` names the operator in the
+ * audit event. To off, git gets every change made meanwhile first
+ * ({@link leaveBeforeConfigVolumeOff}).
  *
  * A flag that builds on another (registry `requires`: `path_access` on
  * `config_volume`) is refused on while that flag resolves off
@@ -83,17 +88,21 @@ export async function writeProjectFeatureFlag(
     operatorChecked?: boolean;
     /** The move to one tree: its limits, what it may leave behind, and who gets its report. */
     oneTree?: OneTreeOptions & { onReport?: (report: OneTreeReport) => void };
+    /** `config_volume` to on: its limits, whether files Files cannot hold may stay in git alone, and who gets the report. */
+    configOn?: Partial<ConfigSwitchOptions> & { onReport?: (report: ConfigSwitchReport) => void };
+    /** `config_volume` to off: whether it goes off although git does not take every change. */
+    configOff?: { leaveBehind?: boolean; onReport?: (report: ConfigOffReport) => void };
   } = {},
 ) {
   const actorUserId = opts.actorUserId ?? null;
   if (isOperatorOnlyFeatureFlag(feature, enabled) && !opts.operatorChecked) throw new FeatureFlagOperatorOnlyError(feature);
   await refuseWithoutRequiredFlag(projectId, feature, enabled);
   await refuseOneTreeOffBy(projectId, feature, enabled);
-  if (feature === 'config_volume') await flushBeforeConfigVolumeOff(projectId, enabled);
-  const switchImport = feature === 'config_volume' ? await importBeforeConfigVolumeOn(projectId, enabled, actorUserId) : null;
+  const left = feature === 'config_volume' ? await leaveBeforeConfigVolumeOff(projectId, enabled, opts.configOff) : null;
   const folds = feature === 'config_volume' && (await pathAccessFoldsWith(projectId, enabled));
   const writes: FlagWrites = folds ? { [feature]: enabled, path_access: true } : { [feature]: enabled };
-  const split = await splitBeforePathAccessOn(projectId, writes);
+  // `path_access` too: with it on, a session gets no repository, so `/Project` has to hold the files (view mode, M1).
+  const { brought, split } = feature === 'config_volume' || (feature === 'path_access' && enabled) ? await bringRepository(projectId, writes, { ...opts.configOn, actorUserId }) : { brought: null, split: await splitBeforePathAccessOn(projectId, writes) };
   // A flag's earlier keys go with every write, so a reset returns it to its default (registry.ts RENAMED_FROM).
   // A mirrored earlier key is written with the flag's value instead, and cleared only by a reset.
   const mirrored = enabled === null ? [] : (MIRRORED_EARLIER[feature] ?? []);
@@ -121,9 +130,11 @@ export async function writeProjectFeatureFlag(
     // The access rows the split moved into the agents' files are still the rows (M5): else 409, and nothing is written.
     // And the head is still the version the switch checked (A4.9): a save in between ran with the flag off.
     if (split) {
-      await refuseMovedAgentAccess(projectId, split.accessHash, tx);
+      await settleMovedAgentAccess(projectId, split.access, tx);
       await refuseMovedConfigHead(projectId, split.versionId, tx);
     }
+    // To off: a config version saved since git got them all is not in git.
+    if (left?.version) await (await loadConfigOff()).refuseMovedHead(projectId, left.version, tx);
     const [updated] = await updateProjectRowsReturning(eq(projectsView.projectId, projectId), { metadata: metadataExpr, updatedAt: sql`date_trunc('milliseconds', now())` }, tx);
     return updated ? { row: updated, previousMetadata: before.metadata } : null;
   });
@@ -131,8 +142,11 @@ export async function writeProjectFeatureFlag(
   const written = move ? move.written : await writeRow('update');
   if (!written) return null;
   const { row, previousMetadata } = written;
-  // A change merged into git between the switch's import and this write reaches the volume now.
-  if (switchImport) await settleConfigImportAfterSwitch(projectId, switchImport, { actorUserId });
+  // A commit that landed between the switch's last look at git and this write comes in now.
+  if (brought) {
+    await (await loadConfigSwitch()).settleConfigSwitch(projectId, brought);
+    opts.configOn?.onReport?.(brought.report);
+  }
   // Convergence work (connector materialization, sandbox env fan-out) runs
   // behind the response; runFeatureFlagToggleEffects retries once and logs
   // failures at error level. See ./toggle-effects.ts.
@@ -149,6 +163,9 @@ export async function writeProjectFeatureFlag(
       writtenAt: row.updatedAt,
     }));
   }
+  // Until the effects ran, a box still pushed to git, or wrote to `/Project`.
+  if (brought) trackToggleEffect(Promise.allSettled(effects).then(async () => (await loadConfigSwitch()).settleConfigSwitch(projectId, brought)));
+  if (left) trackToggleEffect(Promise.allSettled(effects).then(async () => (await loadConfigOff()).settleConfigOff(left.project)));
   if (move) {
     opts.oneTree?.onReport?.(move.report);
     await move.settle();
@@ -176,34 +193,43 @@ async function refuseOneTreeOffBy(projectId: string, feature: FeatureFlagKey, en
 }
 
 /**
- * A switch of `config_volume` from on to off: git serves the config again, so
- * it first gets every version made while on. The export runs while the flag is
- * still on (a config push stays refused until then), and the switch waits for
- * it, within a bound (projects/config-git-export `flushConfigExportBeforeOff`).
- * A clear returns the flag to its default: off only when the default is off.
+ * A switch of `config_volume` from on to off: git serves the workspace again,
+ * so its default branch first gets every change made while on, of the config
+ * and of `/Project` (projects/config-switch/off.ts). What git does not take
+ * refuses the switch. The files go while the flag is still on. A clear
+ * returns the flag to its default: off only when the default is off.
  */
-async function flushBeforeConfigVolumeOff(projectId: string, enabled: boolean | null): Promise<void> {
-  const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
-  if (!row || !resolveFeatureFlag(row.metadata, 'config_volume')) return;
-  if (enabled ?? resolveFeatureFlag({}, 'config_volume')) return;
-  await flushConfigExportBeforeOff(projectId);
+async function leaveBeforeConfigVolumeOff(projectId: string, enabled: boolean | null, opts: { leaveBehind?: boolean; onReport?: (report: ConfigOffReport) => void } = {}) {
+  const project = await loadProjectRow(projectId);
+  if (!project || !resolveFeatureFlag(project.metadata, 'config_volume') || resolveFeatureFlag(metadataAfterWrite(project.metadata, { config_volume: enabled }), 'config_volume')) return null;
+  const report = await (await loadConfigOff()).leaveConfigVolume(project, { leaveBehind: opts.leaveBehind ?? false });
+  if (!report) return null;
+  opts.onReport?.(report);
+  return { project, version: report.version };
 }
 
 /**
- * A write that leaves `config_volume` on: the config volume first gets git's
- * default-branch tip (projects/config-volume/import.ts `importConfigForSwitch`),
- * so no change merged into git before the switch is lost when the volume
- * becomes the truth. It runs when the flag was off, or was on with no volume
- * yet (the platform default turned it on, nothing imported). "On" is the
- * value the flag resolves to after the write: a clear counts the platform
- * default, and under the kill switch `KORTIX_CONFIG_VOLUMES=off` a stored on
- * stays off, so nothing is imported that could go stale before the switch is
- * lifted (a flag on with no volume reads git).
+ * A write that leaves `config_volume` on: the config volume and `/Project`
+ * first get the repository's files, then the agents move into their own files
+ * ({@link splitBeforePathAccessOn}), and all of it starts again when a commit
+ * landed meanwhile (projects/config-switch/switch.ts). With the flag on
+ * already, only what is missing is copied. "On" is the value the flag
+ * resolves to after the write: a clear counts the platform default, and under
+ * the kill switch `KORTIX_CONFIG_VOLUMES=off` a stored on stays off, so
+ * nothing is copied that could go stale before the switch is lifted.
  */
-async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | null, actorUserId: string | null): Promise<{ gitSha: string } | null> {
-  const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
-  if (!row || !resolveFeatureFlag(metadataAfterWrite(row.metadata, { config_volume: enabled }), 'config_volume')) return null;
-  return importConfigForSwitch(projectId, { wasOn: resolveFeatureFlag(row.metadata, 'config_volume'), actorUserId });
+async function bringRepository(projectId: string, writes: FlagWrites, opts: Partial<ConfigSwitchOptions> & { actorUserId: string | null }) {
+  const project = await loadProjectRow(projectId);
+  const after = project && metadataAfterWrite(project.metadata, writes);
+  if (!after || !resolveFeatureFlag(after, 'config_volume')) return { brought: null, split: await splitBeforePathAccessOn(projectId, writes) };
+  const { prepareConfigSwitch, watchesGit, gitMovedSince, gitKeepsMoving, CONFIG_SWITCH_ROUNDS } = await loadConfigSwitch();
+  for (let round = 1; round <= CONFIG_SWITCH_ROUNDS; round++) {
+    const brought = await prepareConfigSwitch(projectId, after, { limits: opts.limits ?? 'route', acceptLeftOut: opts.acceptLeftOut ?? false, actorUserId: opts.actorUserId });
+    // While git serves, the rows of the agents' own sets carry the names its YAML knows.
+    const split = await splitBeforePathAccessOn(projectId, writes, { rowsWithFlag: brought !== null && brought.config !== 'served', foldersCount: brought?.adopts });
+    if (!watchesGit(brought) || !(await gitMovedSince(projectId, brought.sha))) return { brought, split };
+  }
+  throw gitKeepsMoving();
 }
 
 /**
@@ -240,9 +266,10 @@ async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | 
  * `agent_split_access_moved` when a row changed since, and with 409
  * `agent_split_head_moved` when the config head is no longer the version it
  * checked (null: no switch).
+ * `foldersCount`: this write made `/Project` itself, so every share in it counted until now and stays.
  * A write that turns `path_access` off moves nothing back.
  */
-async function splitBeforePathAccessOn(projectId: string, writes: FlagWrites): Promise<{ accessHash: string; versionId: string } | null> {
+async function splitBeforePathAccessOn(projectId: string, writes: FlagWrites, { foldersCount = false, ...opts }: { rowsWithFlag?: boolean; foldersCount?: boolean } = {}) {
   // Only these two keys decide what `path_access` resolves to (registry `requires`).
   if (!('path_access' in writes) && !('config_volume' in writes)) return null;
   const row = await loadProjectRow(projectId);
@@ -250,7 +277,7 @@ async function splitBeforePathAccessOn(projectId: string, writes: FlagWrites): P
   const metadata = metadataAfterWrite(row.metadata, writes);
   if (!resolveFeatureFlag(metadata, 'path_access')) return null;
   await refuseReservedDriveNames(projectId);
-  const split = await splitAgentsForPathAccess({ ...row, metadata });
+  const split = await splitAgentsForPathAccess({ ...row, metadata }, opts);
   const seed = await seedPathAccess({ ...row, metadata });
   // AD86: with the flag on an agent with no role is a member (fail closed). Each agent with none gets the explicit
   // agent-default row first, the seed having made its service account, so nothing changes at the switch.
@@ -259,11 +286,11 @@ async function splitBeforePathAccessOn(projectId: string, writes: FlagWrites): P
   const stamped = await stampHeldRevisions(projectId);
   const oldPeople = await deleteOldPeopleGrants(projectId);
   // Only what was shared before the first switch: a share made while the flag was on before is the person's choice.
-  const inertProjectFolder = await deleteInertProjectFolderGrants(projectId, projectFolderMade(row.metadata), seed.reseed ? new Date(seed.seededAt) : null);
+  const inertProjectFolder = await deleteInertProjectFolderGrants(projectId, projectFolderMade(row.metadata) && !foldersCount, seed.reseed ? new Date(seed.seededAt) : null);
   logger.info(
     `[path-access-switch] project ${projectId}: ${agentDefaults} agent(s) with no role given agent-default; ${seed.pruned} stale config grant(s), ${oldPeople} Drive share(s) with a person or a team from before 2026-11-03 and ${inertProjectFolder} inert /Project grant(s) deleted; ${stamped} open held change(s) given revision 1; ${split.access.moved} access row(s) in the agents' files, ${split.access.skipped} of agents the config does not declare skipped`,
   );
-  return { accessHash: split.access.hash, versionId: split.versionId };
+  return { access: split.access, versionId: split.versionId };
 }
 
 /**
@@ -272,6 +299,11 @@ async function splitBeforePathAccessOn(projectId: string, writes: FlagWrites): P
  * stays stored with `kortix_v2_ux` until no released API reads it; then delete this entry.
  */
 const MIRRORED_EARLIER: Partial<Record<FeatureFlagKey, readonly string[]>> = { kortix_v2_ux: ['kortix_bot'] };
+
+/** The metadata a write of `config_volume` to on leaves, the fold included: what a dry run of the switch plans for. */
+export async function metadataWithConfigVolume(project: { projectId: string; metadata: unknown }): Promise<Record<string, unknown>> {
+  return metadataAfterWrite(project.metadata, { config_volume: true, ...((await pathAccessFoldsWith(project.projectId, true)) ? { path_access: true } : {}) });
+}
 
 /** The flags one write stores: the one asked for and, by the fold, `path_access` with `config_volume`. */
 type FlagWrites = Partial<Record<FeatureFlagKey, boolean | null>>;

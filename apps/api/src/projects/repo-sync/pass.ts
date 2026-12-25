@@ -35,7 +35,7 @@ import { fileStamp, listProjectFolder, removeFolderFiles, writeFolderFiles } fro
 import { Blobs, commitLanding, landingsBetween, mergeLines, type Landing } from './git';
 import { attribution, buildCommits, changesGit, changesKortix, declaresValidator, sendRefusal, type Change } from './outbound';
 import { blobOid, type Copy, decide, digestOf, foldersAbove, largeDelete, quiet, QUIET_MAX_MS, QUIET_MS, repositoryPath, sameCopy, type SyncSide } from './plan';
-import { type HeldPath, type HoldReason, takeSnapshot, type AuthedProject, type Snapshot, type SyncItem } from './snapshot';
+import { type HeldPath, type HoldReason, staysOut, takeSnapshot, type AuthedProject, type Snapshot, type SyncItem } from './snapshot';
 import {
   type ConflictRecord,
   type FileRecord,
@@ -66,6 +66,32 @@ export interface PassOptions {
   now?: () => Date;
   /** Tests shorten it. */
   quiet?: { quietMs: number; maxMs: number };
+  /**
+   * One direction only (./once.ts), at once: no wait for a quiet folder, and no delete waits for a person.
+   * `inbound`: GitHub's changes, nothing is pushed. `outbound`: Kortix's changes, the config is not saved.
+   */
+  only?: 'inbound' | 'outbound';
+  onReport?: (report: PassReport) => void;
+}
+
+/** What a pass in one direction left undone. */
+export interface PassReport {
+  /** The branch's commit after the pass. */
+  commit: string;
+  /** The config version it read. */
+  version: string;
+  folderToken: string | null;
+  /** Kortix's changes git does not have: repository paths, or Files paths that name no repository path. `key`: `<mode>:<oid>` of git's copy, then `|` and the file's stamp. */
+  unsent: HeldPath[];
+  /** Kortix files the repository ignores. */
+  ignored: string[];
+  /** GitHub's changes Kortix did not take. */
+  unread: string[];
+  /** Files both sides changed where one copy won. */
+  conflicts: ConflictRecord[];
+  problems: SyncProblem[];
+  /** Another pass may finish what is open. */
+  again: boolean;
 }
 
 /** The repository as a person sees it: no credential, no `.git`. */
@@ -115,7 +141,7 @@ export async function runPass(link: SyncLink, project: ProjectRow, opts: PassOpt
     alive,
     agreed: (same) => writeSyncFiles(link.linkId, same),
   });
-  return new Pass(link, project, authed, target, blobs, cv, snapshot, records, folder.token, now, opts.quiet ?? { quietMs: QUIET_MS, maxMs: QUIET_MAX_MS }).run();
+  return new Pass(link, project, authed, target, blobs, cv, snapshot, records, folder.token, now, opts.quiet ?? { quietMs: QUIET_MS, maxMs: QUIET_MAX_MS }, opts.only ?? null, opts.onReport).run();
 }
 
 async function openTarget(authed: AuthedProject, branch: string): Promise<ExportTarget> {
@@ -151,6 +177,8 @@ class Pass {
   private readonly removed = new Set<string>();
   private readonly items = new Map<string, SyncItem>();
   private changes: Change[] = [];
+  /** The paths a pass in one direction set out to bring over. */
+  private readonly oneWayPaths = new Set<string>();
   private landings: Promise<Map<string, Landing>> | null = null;
   private tipLanding: Promise<Landing> | null = null;
   /** The config change that passed the checks, and the files it holds. */
@@ -175,6 +203,8 @@ class Pass {
     private readonly folderToken: string | null,
     private readonly now: () => Date,
     private readonly window: { quietMs: number; maxMs: number },
+    private readonly only: PassOptions['only'] | null,
+    private readonly onReport: PassOptions['onReport'],
   ) {
     this.held = [...snapshot.held];
     this.commit = snapshot.commit;
@@ -184,7 +214,8 @@ class Pass {
 
   async run(): Promise<SyncLinkWrite> {
     const { link } = this;
-    await this.settle(this.withoutLargeDeletes(this.withoutBusyFolder(this.openItems())));
+    const open = this.openItems();
+    await this.settle(this.only ? this.oneWay(open) : this.withoutLargeDeletes(this.withoutBusyFolder(open)));
     await this.dropUnsendable();
     await this.dropUnwritable();
     await this.dropValidator();
@@ -192,14 +223,17 @@ class Pass {
     // Settling a conflict the other way may have added a config file to the push.
     await this.dropValidator();
     await this.rememberStart();
-    await this.push();
-    await this.saveConfig();
+    if (this.only !== 'inbound') await this.push();
+    if (this.only !== 'outbound') await this.saveConfig();
     await this.writeFolder();
     await this.writeRecords();
-    await recordConflicts(link.linkId, await this.conflicts());
+    const conflicts = await this.conflicts();
+    await recordConflicts(link.linkId, conflicts);
+    const report = this.only ? this.report(conflicts) : null;
+    if (report) this.onReport?.(report);
 
     const unresolved = (side?: SyncSide) => [...this.waiting.keys()].some((path) => !side || this.items.get(path)?.side === side);
-    const inGit = !unresolved('config');
+    const inGit = this.only === 'outbound' ? !report!.unsent.some(({ side }) => side === 'config') : !unresolved('config');
     if (inGit) await noteConfigInGit(this.project.projectId, this.version, this.commit);
     const person = this.problems.length > 0;
     return {
@@ -224,12 +258,12 @@ class Pass {
 
   // ─── Deciding ─────────────────────────────────────────────────────────────
 
-  /** The items that differ, with their decision; equal ones are recorded, and files left out before stay out until they move. */
+  /** The items that differ, with their decision; equal ones are recorded, and files left out before stay out while their reason holds. */
   private openItems(): Array<{ item: SyncItem; kind: 'to_git' | 'to_kortix' | 'conflict'; editKept: boolean }> {
     const open = [];
     for (const item of this.snapshot.items) {
       const record = this.records.get(item.path);
-      if (record?.hold && record.hold.key === item.key) {
+      if (record?.hold && staysOut(record.hold, item)) {
         this.held.push({ path: item.path, side: item.side, reason: record.hold.reason as HoldReason, key: record.hold.key });
         continue;
       }
@@ -242,6 +276,43 @@ class Pass {
       else open.push({ item, kind: decision.kind, editKept: 'editKept' in decision });
     }
     return open;
+  }
+
+  /** The changes of the one direction; the others stay as they are, for a pass in both. */
+  private oneWay(open: ReturnType<Pass['openItems']>): ReturnType<Pass['openItems']> {
+    const away = this.only === 'inbound' ? 'to_git' : 'to_kortix';
+    for (const { item, kind } of open) {
+      if (kind === away) this.waiting.set(item.path, 'later');
+      else this.oneWayPaths.add(item.path);
+    }
+    return open.filter(({ kind }) => kind !== away);
+  }
+
+  private report(conflicts: ConflictRecord[]): PassReport {
+    const held = new Map(this.held.map((h) => [h.path, h]));
+    const outbound = this.only === 'outbound';
+    const open = [...this.oneWayPaths].filter((path) => this.waiting.has(path) || held.has(path));
+    const own = outbound ? [...held.values()].filter(({ path, reason }) => !this.oneWayPaths.has(path) && this.onlyInKortix(path, reason)) : [];
+    const asHeld = (path: string): HeldPath => held.get(path) ?? { path, side: this.items.get(path)!.side, reason: 'path_rejected', key: this.items.get(path)!.key };
+    return {
+      commit: this.commit,
+      version: this.snapshot.head,
+      folderToken: this.folderToken,
+      unsent: outbound ? [...open.map(asHeld), ...own] : [],
+      ignored: this.snapshot.ignored,
+      unread: outbound ? [] : open,
+      conflicts,
+      problems: this.problems,
+      again: this.snapshot.items.some((item) => item.unread) || [...this.oneWayPaths].some((path) => this.waiting.get(path) === 'later'),
+    };
+  }
+
+  /** A file left out that Kortix changed: git lacks that change. */
+  private onlyInKortix(path: string, reason: HoldReason): boolean {
+    const item = this.items.get(path);
+    if (item) return !['same', 'to_kortix'].includes(decide(item).kind);
+    // Not compared: the reason says on which side the file is.
+    return reason === 'no_repo_path' || reason === 'config_path' || reason === 'path_rejected' || reason === 'too_large';
   }
 
   /** `/Project` changes wait until nothing changed for a minute: an agent's half-written work is no commit. */
@@ -346,9 +417,16 @@ class Pass {
   // ─── What stays out ───────────────────────────────────────────────────────
 
   private async dropUnsendable(): Promise<void> {
+    if (!this.changes.some(changesGit)) return;
     const kept: Change[] = [];
+    // The branch's paths after the pass, as far as its own removals go.
+    const removed = new Set(this.changes.filter((change) => changesGit(change) && !change.final).map(({ item }) => item.path));
+    const files = new Set([...this.snapshot.gitPaths].filter((path) => !removed.has(path)));
+    const folders = new Set([...files].flatMap(foldersAbove));
     for (const change of this.changes) {
-      const reason = changesGit(change) ? await sendRefusal(this.blobs, change) : null;
+      const adds = changesGit(change) && change.final && !change.item.git;
+      const blocked = adds && inTheWay(change.item.path, files, folders);
+      const reason = blocked ? 'path_blocked' : changesGit(change) ? await sendRefusal(this.blobs, change) : null;
       if (reason) this.hold(change.item, reason);
       else kept.push(change);
     }
@@ -357,19 +435,28 @@ class Pass {
 
   private async dropUnwritable(): Promise<void> {
     const inbound = this.changes.filter((change) => changesKortix(change) && change.final);
+    if (!inbound.length) return;
     const sizes = await this.blobs.load(inbound.flatMap((change) => (change.bytes ? [] : [change.final!.oid])));
     const { fileBytes } = inbound.some(({ item }) => item.side === 'folder') ? await driveLimitsFor(this.project.accountId) : { fileBytes: 0 };
     const removes = new Set(this.changes.filter((change) => !change.final).map(({ item }) => item.path));
     const config = new Set([...this.snapshot.configPaths, ...inbound.filter(({ item }) => item.side === 'config').map(({ item }) => item.path)].filter((path) => !removes.has(path)));
     const folders = new Set([...config].flatMap(foldersAbove));
+    // `/Project` as this pass leaves it. A folder it takes files out of may go with them: storage decides that one.
+    const { folder } = this.snapshot;
+    const driveRemoves = new Set(this.changes.filter((change) => !change.final && changesKortix(change)).flatMap(({ item }) => item.drivePath ?? []));
+    const emptied = new Set([...driveRemoves].flatMap(foldersAbove));
+    const driveFiles = new Set([...folder.files.keys(), ...folder.links].filter((path) => !driveRemoves.has(path)));
+    const driveFolders = new Set([...folder.folders, ...folder.links, ...[...driveFiles].flatMap(foldersAbove)].filter((path) => !emptied.has(path)));
     const refusal = ({ item, final, bytes }: Change): HoldReason | null => {
       const size = bytes?.byteLength ?? sizes.get(final!.oid) ?? Infinity;
       if (item.side === 'config') {
         if (size > CONFIG_FILE_MAX_BYTES) return 'too_large';
-        return storePathOk(item.path) && !folders.has(item.path) && !foldersAbove(item.path).some((path) => config.has(path)) ? null : 'path_rejected';
+        if (!storePathOk(item.path)) return 'path_rejected';
+        return inTheWay(item.path, config, folders) ? 'path_blocked' : null;
       }
       if (size > fileBytes) return 'too_large';
-      return normalizeDrivePath(item.drivePath) === item.drivePath && !drivePathOverLimit(item.drivePath!) ? null : 'path_rejected';
+      if (normalizeDrivePath(item.drivePath) !== item.drivePath || drivePathOverLimit(item.drivePath!)) return 'path_rejected';
+      return !item.file && inTheWay(item.drivePath!, driveFiles, driveFolders) ? 'path_blocked' : null;
     };
     const out = new Set<Change>();
     for (const change of inbound) {
@@ -558,7 +645,8 @@ class Pass {
       const write = landed.get(item.drivePath!);
       const result = final ? write?.result : gone.get(item.drivePath!);
       if (result === 'done') this.agree(item, final, write?.version ? fileStamp(write.version, final?.mode === '100755') : null);
-      else if (result === 'refused') this.hold(item, 'path_rejected');
+      else if (result === 'blocked') this.hold(item, 'path_blocked');
+      else if (result === 'refused') this.hold(item, 'storage_refused');
       else {
         if (result === 'full') full = true;
         this.waiting.set(item.path, result === 'full' ? 'person' : 'later');
@@ -605,6 +693,8 @@ class Pass {
       else if (item?.side === 'config' && record.side === 'config' && record.stamp && this.waiting.has(record.path) && !sameCopy(item.kortix, record.copy)) {
         this.writes.set(record.path, { ...record, stamp: null });
       }
+      // Tried again and it waits now: no longer left out.
+      else if (record.hold && item && !held.has(record.path) && !this.writes.has(record.path)) this.writes.set(record.path, { ...record, hold: null });
     }
     await removeSyncFiles(link.linkId, [...this.removed]);
     await writeSyncFiles(link.linkId, [...this.writes.values()]);
@@ -635,6 +725,10 @@ class Pass {
     logger.info(`[repo-sync] project ${this.project.projectId}: ${code}`, { paths: paths.length });
   }
 }
+
+/** A folder is at `path`, or a file above it. */
+const inTheWay = (path: string, files: ReadonlySet<string>, folders: ReadonlySet<string>): boolean =>
+  folders.has(path) || foldersAbove(path).some((above) => files.has(above));
 
 /** A path the config volume takes as it is. */
 function storePathOk(path: string): boolean {

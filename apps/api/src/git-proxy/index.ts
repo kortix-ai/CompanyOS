@@ -38,7 +38,7 @@ import {
   wantsSideband,
   type RefUpdate,
 } from './receive-pack';
-import { duplicateRefDenials, evaluateRefUpdates, principalLabel, servedConfigPushDenials, type RefDenial } from './ref-policy';
+import { duplicateRefDenials, evaluateRefUpdates, principalLabel, servedConfigPushDenials, type RefDenial, unreadDefaultBranchDenials } from './ref-policy';
 import { isRepositoryDisconnectedError } from '../shared/repository-health';
 import { annotateGitTransfer, bindGitProxyPrincipal, gitAuditOutcome, gitPushRefSummary } from './audit';
 import { denialsAfterScopes, sessionMayBypassGrantReview } from './ref-scopes';
@@ -70,6 +70,7 @@ import {
   pushedChangedPathsByRef,
   pushedManifestRefusal,
   pushedManifestSyntaxError,
+  defaultBranchUnread,
   refusedServedConfigPaths,
   servedConfigWriteRule,
 } from '../projects/surface';
@@ -672,6 +673,11 @@ async function gateReceivePack(
       return pushCut(c, auth, served.cut, 'pack', parsed.updates);
     }
     denials.push(...served);
+  }
+  // Nothing reads the default branch of a workspace that keeps its files in
+  // Kortix with GitHub sync off: a push to it would be lost without a word.
+  if (denials.length === 0 && toDefault.length > 0 && (await defaultBranchUnread(auth.project))) {
+    denials.push(...unreadDefaultBranchDenials(parsed.updates, { defaultBranch: auth.project.defaultBranch }));
   }
   // A push that lands a kortix.yaml that is not YAML on the default branch is
   // refused: the project would run its last good version until a fix. Every

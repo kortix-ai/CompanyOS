@@ -12667,7 +12667,7 @@ const catalog = {
     "sourceException": "{model} exception",
     "pickedByKortix": "Picked by Kortix",
     "errorShown": "The error is shown",
-    "errorShort": "Error",
+    "noBackups": "No backups",
     "addBackup": "Add a backup",
     "tryEarlier": "Try earlier",
     "tryLater": "Try later",
@@ -14618,7 +14618,9 @@ const catalog = {
       "workflow": "GitHub Actions files change only in GitHub.",
       "configPath": "The config already has a file at this path.",
       "link": "Links and submodules are not copied.",
-      "name": "Its name or folder does not work on both sides."
+      "name": "Its name or folder does not work on both sides.",
+      "blocked": "A file or folder with the same name is in the way.",
+      "notTaken": "Files does not take this file."
     },
     "more": "{count, plural, one {# more file} other {# more files}}",
     "oneTree": {

@@ -24,6 +24,7 @@
  * deny-by-default agent gate `resolveAndAuthorizeAgent` applies to a launch.
  */
 
+import { failureText } from '../shared/error-cause';
 import { projectSessions } from '@kortix/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import { actorForUser } from '../iam/actor';
@@ -87,7 +88,7 @@ export async function repointSessionAgentToDeclaredDefault(
       session_id: subject.sessionId,
       from,
       to,
-      error: error instanceof Error ? error.message : String(error),
+      error: failureText(error),
     });
     return false;
   }
@@ -115,7 +116,7 @@ export async function repointSessionAgentToDeclaredDefault(
   }).catch((error: Error) =>
     logger.warn('[config-releases] agent re-point audit failed', {
       session_id: subject.sessionId,
-      error: error.message,
+      error: failureText(error),
     }),
   );
   return true;
@@ -179,7 +180,7 @@ export async function agentForNewBox(
   } catch (error) {
     logger.warn('[config-releases] could not decide the agent of a new box; it keeps the stored agent', {
       session_id: session.sessionId,
-      error: error instanceof Error ? error.message : String(error),
+      error: failureText(error),
     });
     return stored;
   }

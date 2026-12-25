@@ -62,12 +62,12 @@ import { explicitOverride, resolveFeatureFlag } from '../../feature-flags/regist
 import { configGitExports } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
-import { DriveStorageError, getVolumeCommit, listVolumeFilesPage, type VolumeEntry } from '../../drives/volumes';
+import { DriveStorageError, getVolumeCommit, listVolumeCommits, listVolumeFilesPage, type VolumeEntry } from '../../drives/volumes';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { recordAuditEvent } from '../../shared/audit';
-import { errorSqlstate } from '../../shared/error-cause';
+import { errorSqlstate, failureText } from '../../shared/error-cause';
 import { templateDockerfilePaths } from '../../snapshots/templates';
 import {
   ConfigImportRefusedError,
@@ -92,6 +92,7 @@ import {
   whileIndexPending,
   type ConfigVolume,
 } from './index';
+import { AGENT_SPLIT_MESSAGE, RESOURCE_SPLIT_MESSAGE } from '../agent-split-plan';
 import { recordVersionPaths, versionRecords } from './paths';
 
 export { CONFIG_SAVE_MAY_HAVE_LANDED, ConfigBaseUnsupportedError, ConfigFileTooLargeError, ConfigRemovesUnsupportedError } from './index';
@@ -249,9 +250,10 @@ const tipCounts = (tip: GitConfigTip) => ({
  * Import the pinned git tip into `cv`. The caller checked the flag and the
  * limits. Refuses (`config_import_removes_unsupported`) when the volume holds
  * a file git does not, and (`config_import_head_moved`) when another write
- * moved the head during the import.
+ * moved the head during the import. `mirror`: such files go instead, in the
+ * same version (the switch, while git is the truth).
  */
-export async function importGitTipIntoVolume(cv: ConfigVolume, reader: GitConfigImportReader, tip: GitConfigTip): Promise<ConfigImportResult> {
+export async function importGitTipIntoVolume(cv: ConfigVolume, reader: Omit<GitConfigImportReader, 'paths'>, tip: GitConfigTip, opts: { mirror?: boolean } = {}): Promise<ConfigImportResult> {
   const timings = { git: 0, volume_read: 0, save: 0, verify: 0 };
   let start = performance.now();
   const gitFiles = await reader.read(tip);
@@ -265,7 +267,7 @@ export async function importGitTipIntoVolume(cv: ConfigVolume, reader: GitConfig
   timings.volume_read = since(start);
 
   const removes = onVolume.filter((e) => !git.has(e.path)).map((e) => e.path).sort();
-  if (removes.length) {
+  if (removes.length && !opts.mirror) {
     throw new ConfigImportRefusedError(
       'config_import_removes_unsupported',
       409,
@@ -284,7 +286,7 @@ export async function importGitTipIntoVolume(cv: ConfigVolume, reader: GitConfig
     tree_sha256: tree,
   };
   const message = `Import from git ${tip.sha}`;
-  if (!changed.length) {
+  if (!changed.length && !removes.length) {
     if (head && cv.projectId) await recordUnindexedHead(cv, head, [...git.keys()], message);
     logger.info(`[config-import] ${cv.volume.name}: already imported at ${head} (git ${tip.sha}, ${gitFiles.length} files)`);
     return { ...result, status: 'already_imported', version_id: head, modes_unconfirmed: unconfirmedModes(git, held), timings_ms: timings };
@@ -293,6 +295,7 @@ export async function importGitTipIntoVolume(cv: ConfigVolume, reader: GitConfig
   start = performance.now();
   const saved = await saveConfigVersionBytes(cv, {
     files: changed,
+    removes,
     ...(head ? { base: head } : {}),
     author: CONFIG_IMPORT_AUTHOR,
     message,
@@ -311,7 +314,7 @@ export async function importGitTipIntoVolume(cv: ConfigVolume, reader: GitConfig
   const differ = [...new Set([...git.keys(), ...got.keys()])].filter((p) => !git.has(p) || !sameFile(git.get(p)!, got.get(p))).sort();
   if (differ.length) throw new ConfigImportVerifyError(version, differ);
   // A failure here fails the import with the version saved: the next run answers `already_imported` and records the head.
-  if (cv.projectId) await recordVersionPaths(cv.projectId, version, changed.map((f) => f.path), CONFIG_IMPORT_AUTHOR, message, new Date(saved.version.created_at));
+  if (cv.projectId) await recordVersionPaths(cv.projectId, version, [...changed.map((f) => f.path), ...removes], CONFIG_IMPORT_AUTHOR, message, new Date(saved.version.created_at));
   logger.info(`[config-import] ${cv.volume.name}: imported git ${tip.sha} as ${version} (${changed.length} of ${gitFiles.length} files)`);
   return { ...result, status: 'imported', version_id: version, modes_unconfirmed: unconfirmedModes(git, got), timings_ms: timings };
 }
@@ -365,6 +368,32 @@ export async function unexportedHead(projectId: string): Promise<string | null> 
   return record || !(await holdsNoVersion(cv.volume)) ? head : null;
 }
 
+/** Why the tree at `tip` is not imported, whatever the volume holds: no manifest, or over `limits`. */
+export function tipRefusals(projectId: string, tip: GitConfigTip, limits?: ConfigImportLimits, script: string = CONFIG_IMPORT_SCRIPT): ConfigImportRefusedError[] {
+  const refusals: ConfigImportRefusedError[] = [];
+  if (tip.manifestPath === null) {
+    refusals.push(
+      new ConfigImportRefusedError(
+        'config_import_no_manifest',
+        409,
+        `The repository has no manifest at ${tip.sha}. A config volume version without kortix.yaml fails every reader closed; add the manifest in git, then import again.`,
+        { git_sha: tip.sha },
+      ),
+    );
+  }
+  if (limits && (tip.files.length > limits.files || tip.bytes > limits.bytes)) {
+    refusals.push(
+      new ConfigImportRefusedError(
+        'config_import_use_script',
+        413,
+        `The config tree has ${tip.files.length} files and ${tip.bytes} bytes, over the ${limits.files} files and ${limits.bytes} bytes this route imports in one request. Run the batch script: bun run ${script} ${projectId}`,
+        { git_sha: tip.sha, limit_bytes: limits.bytes },
+      ),
+    );
+  }
+  return refusals;
+}
+
 /**
  * Import the default-branch tip of a workspace's repository into its config
  * volume (created on first use). `limits` refuses a larger tree after the git
@@ -374,7 +403,7 @@ export async function unexportedHead(projectId: string): Promise<string | null> 
  */
 export async function importWorkspaceConfigFromGit(
   projectId: string,
-  opts: { limits?: ConfigImportLimits; reader?: GitConfigImportReader; actor?: ConfigImportActor; dryRun?: boolean } = {},
+  opts: { limits?: ConfigImportLimits; reader?: Omit<GitConfigImportReader, 'paths'>; actor?: ConfigImportActor; dryRun?: boolean } = {},
 ): Promise<ConfigImportResult> {
   const row = await loadProjectRow(projectId);
   if (!row) throw new ConfigImportRefusedError('project_not_found', 404, 'Project not found');
@@ -393,23 +422,8 @@ export async function importWorkspaceConfigFromGit(
   const start = performance.now();
   const reader = opts.reader ?? gitConfigImportReader(row, { templateDockerfiles: await templateDockerfilePaths(projectId) });
   const tip = await reader.tip();
-  if (tip.manifestPath === null) {
-    throw new ConfigImportRefusedError(
-      'config_import_no_manifest',
-      409,
-      `The repository has no manifest at ${tip.sha}. A config volume version without kortix.yaml fails every reader closed; add the manifest in git, then import again.`,
-      { git_sha: tip.sha },
-    );
-  }
-  const limits = opts.limits;
-  if (limits && (tip.files.length > limits.files || tip.bytes > limits.bytes)) {
-    throw new ConfigImportRefusedError(
-      'config_import_use_script',
-      413,
-      `The config tree has ${tip.files.length} files and ${tip.bytes} bytes, over the ${limits.files} files and ${limits.bytes} bytes this route imports in one request. Run the batch script: bun run ${CONFIG_IMPORT_SCRIPT} ${projectId}`,
-      { git_sha: tip.sha, limit_bytes: limits.bytes },
-    );
-  }
+  const [refusal] = tipRefusals(projectId, tip, opts.limits);
+  if (refusal) throw refusal;
   const listed = since(start);
   if (opts.dryRun) {
     return {
@@ -458,7 +472,7 @@ async function recordImport(row: { accountId: string; projectId: string }, resul
     metadata: { via: actor.via },
   }).catch((err) => {
     // Audit is best-effort, as on the other admin writes; the version is saved.
-    logger.warn(`[config-import] the audit event of project ${row.projectId} was not recorded`, { error: err instanceof Error ? err.message : String(err) });
+    logger.warn(`[config-import] the audit event of project ${row.projectId} was not recorded`, { error: failureText(err) });
   });
 }
 
@@ -523,89 +537,45 @@ export function configImportHttpAnswer(err: unknown, projectId: string): ConfigI
   return null;
 }
 
-/** The commit git's default branch points at, as the import reads it; null when the project has no repository. */
-async function gitConfigTipSha(projectId: string, reader?: GitConfigImportReader): Promise<string | null> {
-  if (reader) return (await reader.tip()).sha;
-  const row = await loadProjectRow(projectId);
-  if (!row?.repoUrl) return null;
-  return (await gitConfigImportReader(row, { templateDockerfiles: await templateDockerfilePaths(projectId) }).tip()).sha;
-}
+/** How many of the newest versions {@link keptVolumeHead} looks at. */
+const KEPT_LOOKBACK = 50;
 
 /**
- * The switch of `config_volume` to on imports first (feature-flags/write.ts):
- * git's default-branch tip becomes the volume head before the volume becomes
- * the truth, so a change merged into git before the switch is on the volume.
- * Runs when the flag was off, or was on with no volume yet; null when it was
- * on with a volume (nothing switches) or the project has no repository. A
- * volume that holds a version git does not have yet ({@link unexportedHead}:
- * made while the flag was on, not delivered before it went off) is newer
- * than git: the switch keeps it, imports nothing, and the git export delivers
- * it. A first import into a new volume keeps the route's bound (a larger
- * tree: `config_import_use_script`; run the batch script, then switch again);
- * an existing volume compares trees and saves only the difference. A refusal
- * throws: nothing is written, and the flag stays as it was.
+ * The volume head a switch from git keeps: one that holds a change git does
+ * not have (made while the flag was on, and the flag went off without it).
+ * Null: git holds everything, so the switch makes the volume git's tree. Read
+ * from storage, since a switch that stopped half way can have left versions
+ * the Postgres head and the path index miss. Those hold nothing of anyone's:
+ * the import, Kortix's own split and, while `unfinished` (a switch started
+ * and wrote no flag), a version nobody is named for.
  */
-export async function importConfigForSwitch(
-  projectId: string,
-  opts: { wasOn: boolean; actorUserId: string | null; reader?: GitConfigImportReader },
-): Promise<{ gitSha: string } | null> {
-  const row = await loadProjectRow(projectId);
-  if (!row?.repoUrl) return null;
-  const volume = await findConfigVolume(projectId);
-  if (opts.wasOn && volume) return null;
-  const unexported = await unexportedHead(projectId);
-  if (unexported) {
-    logger.warn(
-      `[config-import] project ${projectId}: the volume holds ${unexported}, which git does not have yet; the switch keeps it, imports nothing, and the export delivers it over the branch's config (git keeps its history). To make git win instead: turn the flag off, import, then turn it on.`,
-    );
-    return null;
+export async function keptVolumeHead(projectId: string, unfinished: boolean): Promise<string | null> {
+  const cv = await findConfigVolume(projectId);
+  if (!cv?.head) return null;
+  const listed = await listVolumeCommits(cv.volume, KEPT_LOOKBACK);
+  const head = listed[0]?.id;
+  if (!head) return null;
+  const [exported] = await db.select({ last: configGitExports.lastVersionId }).from(configGitExports).where(eq(configGitExports.projectId, projectId)).limit(1);
+  const records = await versionRecords(projectId, listed.map((commit) => commit.id));
+  for (const commit of listed) {
+    // Git holds the exported version; the volume's first commit holds no file.
+    if (commit.id === exported?.last || commit.parent_id === null) return null;
+    const record = records.get(commit.id);
+    const author = record?.author ?? commit.on_behalf_of ?? null;
+    if (author?.kind === CONFIG_IMPORT_AUTHOR.kind && author.id === CONFIG_IMPORT_AUTHOR.id) return null;
+    const message = record?.message ?? commit.message ?? '';
+    // What Kortix saves its split of a tree as (projects/agent-split.ts); no person writes as `system`.
+    if (author?.kind === 'system' && [AGENT_SPLIT_MESSAGE, RESOURCE_SPLIT_MESSAGE].includes(message)) continue;
+    if (unfinished && (!author || (author.kind === 'system' && author.id === null && message === ''))) continue;
+    return head;
   }
-  const result = await importWorkspaceConfigFromGit(projectId, {
-    ...(volume ? {} : { limits: CONFIG_IMPORT_ROUTE_LIMITS }),
-    ...(opts.reader ? { reader: opts.reader } : {}),
-    actor: { via: 'switch', userId: opts.actorUserId },
-  });
-  logger.info(`[config-import] project ${projectId}: the switch imported git ${result.git_sha.slice(0, 10)}: ${result.status}`);
-  return { gitSha: result.git_sha };
+  return listed.length < KEPT_LOOKBACK ? null : head;
 }
 
-/** The most imports after the switch while git's tip keeps moving. */
-const SWITCH_SETTLE_IMPORTS = 3;
-
-/**
- * After `config_volume` turned on: a change merged into git between the
- * switch's import and the flag write is not on the volume yet. Read git's tip
- * again and, while it moved, import it: the head is the switch's import or a
- * version git holds, so the import runs. From then on Kortix refuses config
- * writes to git (`served_from_config_volume`), so the tip settles. A tip that
- * cannot be read, an import that fails or is refused here (a config write
- * reached the volume meanwhile), or a tip still moving after
- * {@link SWITCH_SETTLE_IMPORTS} imports is logged at error level, and the
- * switch stands: a person compares git with the volume. It never throws: the
- * flag is already written.
- */
-export async function settleConfigImportAfterSwitch(
-  projectId: string,
-  imported: { gitSha: string },
-  opts: { actorUserId: string | null; reader?: GitConfigImportReader },
-): Promise<void> {
-  let sha = imported.gitSha;
-  for (let i = 0; i < SWITCH_SETTLE_IMPORTS; i++) {
-    // The flag is written: nothing here may throw, or the operator reads a failed switch that happened.
-    try {
-      const tip = await gitConfigTipSha(projectId, opts.reader);
-      if (tip === null || tip === sha) return;
-      const result = await importWorkspaceConfigFromGit(projectId, {
-        ...(opts.reader ? { reader: opts.reader } : {}),
-        actor: { via: 'switch', userId: opts.actorUserId },
-      });
-      logger.info(`[config-import] project ${projectId}: git moved during the switch (${sha.slice(0, 10)} → ${result.git_sha.slice(0, 10)}): ${result.status}`);
-      sha = result.git_sha;
-    } catch (err) {
-      const code = err instanceof ConfigImportRefusedError ? err.code : configImportFailure(err).code;
-      logger.error(`[config-import] project ${projectId}: after the switch, git's tip could not be read or imported (${code}); compare git with the volume`);
-      return;
-    }
-  }
-  logger.error(`[config-import] project ${projectId}: git kept moving during the switch after ${SWITCH_SETTLE_IMPORTS} imports; compare git with the volume`);
+/** The switch of `config_volume` to on: make the volume git's tree at the pinned `tip`, whose checks passed. */
+export async function importTipForSwitch(row: { accountId: string; projectId: string }, reader: GitConfigImportReader, tip: GitConfigTip, actorUserId: string | null): Promise<ConfigImportResult> {
+  const result = await importGitTipIntoVolume(await ensureConfigVolume(row.projectId), reader, tip, { mirror: true });
+  if (result.status === 'imported') await recordImport(row, result, { via: 'switch', userId: actorUserId });
+  logger.info(`[config-import] project ${row.projectId}: the switch imported git ${tip.sha.slice(0, 10)}: ${result.status}`);
+  return result;
 }

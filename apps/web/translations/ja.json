@@ -29639,7 +29639,7 @@
     "sourceException": "{model} の例外",
     "pickedByKortix": "Kortix が選択",
     "errorShown": "エラーを表示",
-    "errorShort": "エラー",
+    "noBackups": "予備なし",
     "addBackup": "予備を追加",
     "tryEarlier": "先に試す",
     "tryLater": "後で試す",
@@ -31793,7 +31793,9 @@
       "workflow": "GitHub Actions のファイルは GitHub でのみ変更できます。",
       "configPath": "設定のこのパスには既にファイルがあります。",
       "link": "リンクとサブモジュールはコピーされません。",
-      "name": "名前またはフォルダーが両側で使えません。"
+      "name": "名前またはフォルダーが両側で使えません。",
+      "blocked": "同じ名前のファイルまたはフォルダーがあります。",
+      "notTaken": "ファイルではこのファイルを保存できません。"
     },
     "more": "{count, plural, other {他 # 件のファイル}}",
     "oneTree": {

@@ -29639,7 +29639,7 @@
     "sourceException": "Exceção de {model}",
     "pickedByKortix": "Escolhido pelo Kortix",
     "errorShown": "O erro é exibido",
-    "errorShort": "Erro",
+    "noBackups": "Sem reservas",
     "addBackup": "Adicionar um reserva",
     "tryEarlier": "Tentar antes",
     "tryLater": "Tentar depois",
@@ -31793,7 +31793,9 @@
       "workflow": "Os arquivos do GitHub Actions só mudam no GitHub.",
       "configPath": "A configuração já tem um arquivo neste caminho.",
       "link": "Links e submódulos não são copiados.",
-      "name": "O nome ou a pasta não funciona nos dois lados."
+      "name": "O nome ou a pasta não funciona nos dois lados.",
+      "blocked": "Um arquivo ou uma pasta com o mesmo nome está no caminho.",
+      "notTaken": "A área Arquivos não aceita este arquivo."
     },
     "more": "{count, plural, one {Mais # arquivo} other {Mais # arquivos}}",
     "oneTree": {

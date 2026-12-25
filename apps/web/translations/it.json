@@ -29639,7 +29639,7 @@
     "sourceException": "Eccezione per {model}",
     "pickedByKortix": "Scelto da Kortix",
     "errorShown": "Viene mostrato l’errore",
-    "errorShort": "Errore",
+    "noBackups": "Nessuna riserva",
     "addBackup": "Aggiungi una riserva",
     "tryEarlier": "Prova prima",
     "tryLater": "Prova dopo",
@@ -31793,7 +31793,9 @@
       "workflow": "I file di GitHub Actions si modificano solo in GitHub.",
       "configPath": "La configurazione ha già un file in questo percorso.",
       "link": "Link e sottomoduli non vengono copiati.",
-      "name": "Il suo nome o la sua cartella non funziona su entrambi i lati."
+      "name": "Il suo nome o la sua cartella non funziona su entrambi i lati.",
+      "blocked": "Un file o una cartella con lo stesso nome occupa il posto.",
+      "notTaken": "L'area File non accetta questo file."
     },
     "more": "{count, plural, one {# altro file} other {# altri file}}",
     "oneTree": {

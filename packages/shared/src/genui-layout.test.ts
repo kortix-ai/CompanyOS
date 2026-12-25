@@ -83,9 +83,15 @@ describe('genui reading rules', () => {
     expect(cellLink('https://www.example.com/a/long/path')).toEqual({ href: 'https://www.example.com/a/long/path', label: 'example.com' });
     expect(cellLink('https://example.com?q=1')).toEqual({ href: 'https://example.com?q=1', label: 'example.com' });
     expect(cellLink('see https://example.com')).toBeNull();
-    expect(cellLink(`https://${'!'.repeat(20000)} x`)).toBeNull();
     expect(cellLink('javascript:alert(1)')).toBeNull();
     expect(cellLink(12)).toBeNull();
+  });
+
+  test('a long cell that is not a web address is refused in linear time', () => {
+    const cell = `https://${'!'.repeat(50_000)} x`;
+    const started = performance.now();
+    expect(cellLink(cell)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(200);
   });
 
   test('a checklist keeps one key for one title and items', () => {

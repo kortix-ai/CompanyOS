@@ -1,31 +1,63 @@
 'use client';
 
-/**
- * Where this agent's requests go when its model cannot take them. The agent
- * follows the workspace's Routing until it gets its own backup models; Reset
- * returns it. Database-backed like `AgentModel`: every change saves at once,
- * no config commit.
- */
+/** The agent page's "If the model fails": the same route line the Routing tab draws, for one agent. */
 
-import { type GatewayFallbackChain, modelRefToKey, previewGatewayRoute, type RuntimeAgentConfig } from '@kortix/sdk';
-import {
-  gatewayRoutingPolicyKey,
-  modelKeyToWire,
-  useGatewayRoutingPolicy,
-  useModelDefaults,
-  useProjectModels,
-} from '@kortix/sdk/react';
-import { useIsFetching, useIsMutating, useQueries, useQueryClient } from '@tanstack/react-query';
+import type { RuntimeAgentConfig } from '@kortix/sdk';
+import { useProjectModels } from '@kortix/sdk/react';
+import { agentDisplayName } from '@kortix/shared';
 
 import { useTranslations } from '../../i18n';
-import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
-import { useProjectCan } from '../../internal/lib/use-project-can';
+import { cn } from '../../internal/lib/utils';
 import { Button } from '../../primitives/button';
 import { Skeleton } from '../../primitives/skeleton';
-import { errorToast } from '../../primitives/toast';
-import { EditorSection, SettingBlock, SettingRow } from '../sections/view/agent-editor-primitives';
-import { AddModelButton, ConditionSelect, isSelectableModel } from '../sections/view/gateway/routing-parts';
-import { ChainCell } from '../sections/view/gateway/routing-sentence-layout';
+import { EditorSection, useEditorSectionStyle } from '../sections/view/agent-editor-primitives';
+import { RouteStrip } from '../sections/view/gateway/route-strip';
+import { ConditionSelect, modelLabel, type RoutingModel } from '../sections/view/gateway/routing-parts';
+import { type AgentRoute, useAgentRoute } from './use-agent-route';
+
+/** Where the agent's route comes from, in words. */
+export function useRouteSourceLine() {
+  const t = useTranslations('gatewayRouting');
+  return ({ own, source, primary }: AgentRoute, models: RoutingModel[]) => {
+    if (own) return own.models.length ? t('sourceOwn') : t('sourceNone');
+    return source === 'exception'
+      ? t('sourceException', { model: modelLabel(models, primary) })
+      : t('sourceWorkspace');
+  };
+}
+
+/** The route, or what stands in for it while it loads and when it cannot be read. */
+export function AgentRouteStrip({
+  route,
+  models,
+  editable,
+}: {
+  route: AgentRoute;
+  models: RoutingModel[];
+  editable: boolean;
+}) {
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  if (route.failed) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-destructive text-sm">{tI18nComplete.raw('textb728bd912cde')}</p>
+        <Button type="button" variant="outline" onClick={route.retry}>
+          {tI18nComplete.raw('text942087cc2d41')}
+        </Button>
+      </div>
+    );
+  }
+  if (!route.chain) return <Skeleton className="h-8 w-40 motion-reduce:animate-none" />;
+  return (
+    <RouteStrip
+      primary={route.primary}
+      chain={route.chain}
+      models={models}
+      availability={route.availability}
+      onChange={editable && route.own ? route.save : undefined}
+    />
+  );
+}
 
 export function AgentRoutingSection({
   projectId,
@@ -38,125 +70,57 @@ export function AgentRoutingSection({
   pinnedModel?: RuntimeAgentConfig['model'];
 }) {
   const t = useTranslations('gatewayRouting');
-  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const queryClient = useQueryClient();
-  const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_MODEL_WRITE).allowed === true;
-  const routing = useGatewayRoutingPolicy(projectId);
-  const defaults = useModelDefaults(projectId);
   const models = useProjectModels(projectId);
-
-  // The last pick shows at once; a failed save falls back to what is stored.
-  const stored = routing.data?.agents?.[agentName] ?? null;
-  const saving = routing.setAgent.isPending ? routing.setAgent.variables : undefined;
-  const own = saving?.agentName === agentName ? saving.chain : stored;
-
-  // Unknown until the defaults load: the workspace default must not stand in for the agent's own model.
-  const defaultsKey = ['model-defaults', projectId];
-  const modelKnown = !!pinnedModel || !!defaults.data;
-  const model = pinnedModel ? modelRefToKey(pinnedModel) : defaults.resolveDefaultFor(agentName);
-  const workspaceModel = modelKnown ? routing.data?.effective.defaultModel : undefined;
-  const primary = (model ? modelKeyToWire(model) : workspaceModel) || null;
-  // The preview carries no agent session, so it answers the route this agent inherits.
-  const targets = primary && routing.data ? [...new Set([primary, ...(own?.models ?? [])])] : [];
-  const previews = useQueries({
-    // One entry per model, so one model's route never stands in for another's.
-    // Under the policy's key, so every routing change refreshes it.
-    queries: targets.map((requestedModel) => ({
-      queryKey: [...gatewayRoutingPolicyKey(projectId), 'agent-preview', requestedModel],
-      queryFn: () => previewGatewayRoute(projectId, { requestedModel, imageInput: false }),
-      retry: false,
-    })),
+  const sourceLine = useRouteSourceLine();
+  const flat = useEditorSectionStyle() === 'flat';
+  const route = useAgentRoute({
+    projectId,
+    agentName,
+    pinnedModel,
+    label: agentDisplayName(agentName),
   });
-
-  // Use my own copies the route on screen, so it waits until that route is settled.
-  const routingKey = gatewayRoutingPolicyKey(projectId);
-  const reads = useIsFetching({ queryKey: routingKey }) + useIsFetching({ queryKey: defaultsKey });
-  const saves = useIsMutating({ mutationKey: routingKey }) + useIsMutating({ mutationKey: defaultsKey });
-  const settled = reads + saves === 0;
-
-  if (!routing.data) return null;
-
-  // The first target is the primary: its route is what the agent inherits.
-  const primaryPreview = previews[0];
-  const failed = modelKnown ? primaryPreview?.isError : !defaults.isLoading;
-  const route = failed ? undefined : primaryPreview?.data?.route;
-  const workspaceChain = modelKnown ? routing.data.effective.defaultFallback : undefined;
-  const inherited: GatewayFallbackChain | undefined = primary
-    ? route && { models: route.fallbackModels, fallbackOn: route.fallbackOn }
-    : workspaceChain;
-  const availability = Object.fromEntries(
-    previews.flatMap(({ data }) => (data?.models ?? []).map((entry) => [entry.model, entry.available])),
-  );
-  const chain = own ?? inherited;
-  const onError = (error: Error) => errorToast(error.message);
-  const save = (next: GatewayFallbackChain) => routing.setAgent.mutate({ agentName, chain: next }, { onError });
+  if (!route.ready) return null;
+  const { own, chain, canWrite, failed } = route;
 
   return (
     <EditorSection
       title={t('agentTitle')}
       trailing={
-        own && canWrite ? (
+        !canWrite || failed ? undefined : own ? (
+          <Button type="button" variant="secondary" disabled={route.resetting} onClick={route.reset}>
+            {t('agentReset')}
+          </Button>
+        ) : (
           <Button
             type="button"
             variant="secondary"
-            disabled={routing.resetAgent.isPending || routing.setAgent.isPending}
-            onClick={() => routing.resetAgent.mutate(agentName, { onError })}
+            disabled={!route.canCopy}
+            onClick={route.copyInherited}
           >
-            {t('agentReset')}
+            {t('useOwn')}
           </Button>
-        ) : undefined
+        )
       }
     >
-      <SettingBlock label={t('tryInOrder')} help={own ? t('agentOwn') : t('agentInherits')}>
-        <div className="flex flex-wrap items-center gap-2">
-          {chain ? (
-            <ChainCell
-              primary={primary}
-              chain={chain}
-              models={models}
-              selectableModels={models.filter(isSelectableModel)}
-              availability={availability}
-              disabled={!own || !canWrite}
-              onChange={save}
-            />
-          ) : failed ? (
-            <>
-              <p className="text-destructive text-sm">{tI18nComplete.raw('textb728bd912cde')}</p>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() =>
-                  modelKnown
-                    ? primaryPreview?.refetch()
-                    : queryClient.invalidateQueries({ queryKey: defaultsKey })
-                }
-              >
-                {tI18nComplete.raw('text942087cc2d41')}
-              </Button>
-            </>
-          ) : (
-            <Skeleton className="h-9 w-40 motion-reduce:animate-none" />
-          )}
-          {!own && canWrite && !failed ? (
-            <AddModelButton
-              label={t('useMyOwn')}
-              disabled={!inherited || !settled}
-              onClick={() =>
-                inherited && save({ ...inherited, models: inherited.models.filter((model) => model !== primary) })
-              }
-            />
-          ) : null}
-        </div>
-      </SettingBlock>
-      {chain?.models.length ? (
-        <SettingRow label={t('onlyOnHeader')}>
+      <div
+        className={cn(
+          'flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between',
+          flat ? 'py-3.5' : 'px-4 py-3',
+        )}
+      >
+        <AgentRouteStrip route={route} models={models} editable={canWrite} />
+        {own?.models.length ? (
           <ConditionSelect
-            value={chain.fallbackOn}
-            disabled={!own || !canWrite}
-            onChange={(fallbackOn) => save({ ...chain, fallbackOn })}
+            value={own.fallbackOn}
+            disabled={!canWrite}
+            onChange={(fallbackOn) => route.save({ ...own, fallbackOn })}
           />
-        </SettingRow>
-      ) : null}
+        ) : own || !chain ? null : (
+          <span className="text-muted-foreground shrink-0 text-xs sm:leading-8">
+            {sourceLine(route, models)}
+          </span>
+        )}
+      </div>
     </EditorSection>
   );
 }

@@ -240,6 +240,9 @@ export function bindProjectOperationsReview(projectId: string) {
         P.submitReviewItem(projectId, input),
       act: (...a: DropFirst<Parameters<typeof P.actReviewItem>>) =>
         P.actReviewItem(projectId, ...a),
+      /** Put an output or a decision off for later, for the caller only. `until` null: no end. */
+      snooze: (...a: DropFirst<Parameters<typeof P.snoozeReviewItem>>) => P.snoozeReviewItem(projectId, ...a),
+      unsnooze: (reviewItemId: string) => P.unsnoozeReviewItem(projectId, reviewItemId),
       bulkAct: (input: Parameters<typeof P.bulkActReviewItems>[1]) =>
         P.bulkActReviewItems(projectId, input),
       /** The workspace review policy: reminders and dismissal after N days. */

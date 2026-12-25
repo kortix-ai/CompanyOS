@@ -192,6 +192,10 @@ describe('compactAge', () => {
     expect(compactAge('2026-10-30T11:57:00.000Z', now)).toBe('3m');
     expect(compactAge('2026-10-30T10:00:00.000Z', now)).toBe('2h');
     expect(compactAge('2026-10-26T12:00:00.000Z', now)).toBe('4d');
+    // Past a year a count of days says nothing.
+    expect(compactAge('2025-10-31T12:00:00.000Z', now)).toBe('364d');
+    expect(compactAge('2025-10-30T12:00:00.000Z', now)).toBe('1y');
+    expect(compactAge('2023-09-07T12:00:00.000Z', now)).toBe('3y');
     expect(compactAge('not a date', now)).toBe('');
     // A clock a little ahead of the server is not a negative age.
     expect(compactAge('2026-10-30T12:01:00.000Z', now)).toBe('now');

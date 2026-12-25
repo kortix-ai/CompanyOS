@@ -71,6 +71,10 @@ mock.module('@kortix/ui/providers/ui-provider', () => ({
   }),
 }));
 
+// The rows are in the page's list, closed at first.
+Object.assign(globalThis, { localStorage: window.localStorage });
+window.localStorage.setItem('kortix:review-list-open', '1');
+
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { NextIntlClientProvider } = await import('@/i18n/use-translations');
 const { PROJECT_ACTIONS, reviewVerdictAllowed } = await import('@kortix/sdk');
@@ -186,7 +190,7 @@ describe('an item opens in the detail pane beside the list', () => {
     mount([OUTPUT, CHANGE], MANAGER);
     expect(pane()?.textContent).toContain(OUTPUT.title);
     expect(pane()?.textContent).toContain('the page');
-    expect(pane()?.textContent).toContain('Approve & publish');
+    expect(buttons()).toContain('Approve');
     // The list is still drawn: the change request's row sits beside the pane.
     expect(text()).toContain(CHANGE.title);
     // The open item's row is marked as the current one.
@@ -222,15 +226,15 @@ describe('the review page of one item', () => {
     search = `id=${OUTPUT.id}`;
     mount([OUTPUT], MEMBER);
     expect(text()).toContain(OUTPUT.title);
-    expect(buttons()).not.toContain('Approve & publish');
-    expect(buttons()).not.toContain('Request changes');
+    expect(buttons()).not.toContain('Approve');
+    expect(buttons()).not.toContain('Ask for changes');
   });
 
   test('a manager gets both verdicts on a native output', () => {
     search = `id=${OUTPUT.id}`;
     mount([OUTPUT], MANAGER);
-    expect(buttons()).toContain('Approve & publish');
-    expect(buttons()).toContain('Request changes');
+    expect(buttons()).toContain('Approve');
+    expect(buttons()).toContain('Ask for changes');
   });
 
   // A change request's one verb is in the pane's action pill: "Merge".
@@ -283,7 +287,7 @@ describe('the review page of one item', () => {
 
   /** Opens the change pane's ⋯ menu and returns its rows. */
   function openPaneMenu(): HTMLElement[] {
-    const trigger = document.querySelector<HTMLButtonElement>('article [data-testid="change-overflow"]');
+    const trigger = document.querySelector<HTMLButtonElement>('[data-testid="change-overflow"]');
     if (!trigger) return [];
     act(() => {
       trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
@@ -498,8 +502,8 @@ describe('Enter with an item open', () => {
   test('on a focused button in the pane is that button\'s, not "open the cursor row"', () => {
     search = `id=${OUTPUT.id}`;
     mount([OUTPUT, CHANGE], MANAGER);
-    const verdict = [...document.querySelectorAll<HTMLButtonElement>('article button')].find(
-      (b) => b.textContent?.trim() === 'Approve & publish',
+    const verdict = [...document.querySelectorAll<HTMLButtonElement>('header button')].find(
+      (b) => b.textContent?.trim() === 'Approve',
     )!;
     act(() => verdict.focus());
     act(() => {

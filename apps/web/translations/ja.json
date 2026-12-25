@@ -22077,7 +22077,7 @@
       "denyDescription": "エージェントはこれらのアクションを実行しません。",
       "denyConfirm": "{count} 件を拒否",
       "dismissTitle": "{count, plural, other {# 件の項目}}を閉じますか？",
-      "dismissDescription": "完了に移動します。",
+      "dismissDescription": "{count, plural, other {# 件}}を完了に移動します。",
       "dismissConfirm": "{count} 件を閉じる",
       "riskNone": "リスクなし",
       "riskLow": "低リスク",
@@ -22092,7 +22092,8 @@
       "reasonPreviewUnavailable": "内容を読み込めません",
       "reasonForbidden": "権限がありません",
       "reasonNotFound": "見つかりません",
-      "reasonNotBulkActionable": "個別に決定してください"
+      "reasonNotBulkActionable": "個別に決定してください",
+      "merge": "マージ"
     },
     "reviewRisk": {
       "filter": "リスク",
@@ -22417,6 +22418,21 @@
       "copyFailed": "コピーできませんでした"
     },
     "reviewWork": {
+      "did": {
+        "submitted": "が提出",
+        "comment": "がコメント",
+        "ask": "が質問",
+        "changes": "が変更をリクエスト",
+        "approve": "が承認",
+        "reject": "が却下",
+        "takeover": "が引き継ぎ",
+        "reassign": "が再割り当て",
+        "assign_agent": "が引き渡し",
+        "escalate": "が人によるレビューをリクエスト"
+      },
+      "viewVersion": "バージョン {number} を表示",
+      "chatWith": "{agent}とのチャット",
+      "chatPlaceholder": "返信、または次のタスクを入力…",
       "closeActivity": "アクティビティを閉じる",
       "reassign": "再割り当て",
       "reassignFailed": "このレビューを再割り当てできませんでした。もう一度お試しください。",
@@ -22460,21 +22476,11 @@
         "reject": "バージョンを却下",
         "comment": "コメントを投稿"
       },
-      "event": {
-        "reassign": "再割り当て",
-        "submitted": "提出",
-        "ask": "質問",
-        "comment": "コメント",
-        "changes": "変更をリクエスト",
-        "approve": "承認",
-        "reject": "却下",
-        "takeover": "レビューを引き継ぎ",
-        "escalate": "人によるレビューをリクエスト"
-      },
       "delivery": {
         "pending": "エージェントを待っています。",
         "sent": "エージェントに送信しました。",
-        "failed": "保存しましたが、エージェントはまだ受け取っていません。"
+        "failed": "保存しましたが、エージェントはまだ受け取っていません。",
+        "resend": "もう一度送信"
       },
       "receipt": {
         "reassign": "レビューを再割り当てしました。",
@@ -22485,14 +22491,43 @@
         "reject": "バージョンを却下しました。",
         "comment": "コメントを保存しました。",
         "takeover": "このバージョンをレビューしています。",
-        "escalate": "このバージョンは人によるレビューが必要です。"
+        "escalate": "このバージョンは人によるレビューが必要です。",
+        "assign_agent": "確認のためエージェントに引き継ぎました。"
       },
+      "versionGone": "このバージョンは開けません。非公開か、もう保存されていません。",
       "title": "レビュー",
       "notFound": "この項目は利用できなくなりました。",
       "approveAsk": "この成果物を承認しますか？",
       "openNamed": "{name} を開く",
       "notSaved": "回答を確認できませんでした。もう一度お試しください。",
-      "approveWork": "承認"
+      "approveWork": "承認",
+      "autoAdvance": "回答後に次を開く",
+      "needsYou": "対応が必要",
+      "previous": "前へ",
+      "nextItem": "次へ",
+      "notePlaceholder": "質問、または変更してほしい点を入力",
+      "youAsked": "依頼した変更",
+      "snooze": {
+        "snooze": "後で対応",
+        "title": "再表示する時刻",
+        "until": "{time}まで保留",
+        "snoozed": "保留中",
+        "undo": "元に戻す",
+        "back": "今すぐ戻す",
+        "hour": "1時間後",
+        "tomorrow": "明日の朝",
+        "monday": "次の月曜日",
+        "choose": "日時を選択",
+        "time": "時刻",
+        "indefinitely": "自分で戻すまで"
+      },
+      "changesPlaceholder": "変更してほしい点を入力",
+      "waitingForYou": "あなたの判断を待っています。",
+      "agentLooking": "{agent} がこのバージョンを確認しています",
+      "agents": "エージェント",
+      "people": "メンバー",
+      "openQuestionFile": "ファイル {current}/{total} を開く",
+      "questionFile": "ファイル {current}"
     },
     "reviewPage": {
       "review": "レビュー",
@@ -22607,14 +22642,100 @@
           "code": "コード",
           "config": "設定",
           "other": "その他のファイル"
-        }
+        },
+        "agent": "エージェント",
+        "session": "セッション",
+        "allAgents": "すべてのエージェント",
+        "allSessions": "すべてのセッション",
+        "group": "グループ化",
+        "noGroup": "グループなし",
+        "person": "担当者",
+        "fileType": "ファイルの種類",
+        "quick": "簡単な修正",
+        "someone": "不明なユーザー",
+        "status": "ステータス"
       },
       "peek": {
         "show": "リストを表示",
         "hide": "リストを隠す",
         "title": "レビューリスト",
-        "search": "変更を検索"
-      }
+        "search": "変更を検索",
+        "closeSearch": "検索を閉じる"
+      },
+      "noAgent": "エージェントなし",
+      "noSession": "セッションなし",
+      "untitledSession": "無題のセッション",
+      "incomplete": {
+        "title": "このリストは不完全です",
+        "description": "一部の項目を読み込めませんでした。",
+        "retry": "再試行"
+      },
+      "menu": {
+        "title": "その他の操作",
+        "select": "項目を選択",
+        "mergeLowRisk": "低リスクの変更をマージ",
+        "nothingLowRisk": "マージできる低リスクの変更はありません",
+        "mergeAgent": "{agent} の低リスクの変更をマージ",
+        "fromAgent": "すべて {agent} によるものです。",
+        "allAgents": "すべてのエージェント"
+      },
+      "old": {
+        "title": "古い変更を却下",
+        "olderThan": "次より古い",
+        "days": "{count}日",
+        "description": "作業内容は残ります。「完了」から変更を開き直せます。",
+        "filtered": "フィルターに一致する変更だけを表示しています。",
+        "count": "{count, plural, other {#件の変更}}",
+        "none": "これほど古い変更はありません。",
+        "confirm": "{count, plural, other {#件の変更を却下}}",
+        "cancel": "キャンセル",
+        "failed": "古い変更を読み込めませんでした。もう一度お試しください。",
+        "auto": "{count} 日後に変更を自動で却下",
+        "autoHint": "先に担当者へ通知します。再オープンで元に戻せます。",
+        "autoFailed": "この設定を保存できませんでした。"
+      },
+      "partial": "これまでに読み込んだ{count}件が対象です。残りはもう一度実行してください。",
+      "run": {
+        "dismissing": "{total}件中{done}件を却下中",
+        "dismissed": "{done}件を却下しました",
+        "dismissedSome": "{done}件を却下 · {skipped}件は却下できず",
+        "stopped": "停止しました。{done}件を却下、{left}件は未処理です。",
+        "notDismissed": "却下できませんでした。もう一度お試しください。"
+      },
+      "toast": {
+        "updated": "更新しました",
+        "approved": "承認しました",
+        "denied": "拒否しました",
+        "sentBack": "エージェントに差し戻しました",
+        "answered": "回答しました"
+      },
+      "plain": {
+        "conflicts": "同じファイルが別途変更されています。先に解決しますか？",
+        "conflictsWhy": "エージェントが解決できます。解決後、ここに戻ります。",
+        "nothing": "ワークスペースに反映済みです。閉じますか？",
+        "nothingWhy": "閉じても何も変わりません。",
+        "merged": "ワークスペースにマージしました。"
+      },
+      "details": "詳細",
+      "about": "概要",
+      "conflictFiles": "両方で変更されたファイル",
+      "position": "{at} / {total}",
+      "back": "エージェントに戻る"
+    },
+    "filterMenu": {
+      "since": "期間",
+      "today": "今日",
+      "week": "過去1週間",
+      "month": "過去1か月",
+      "older": "それ以前",
+      "custom": "期間を指定…",
+      "none": "未選択",
+      "apply": "適用",
+      "noResults": "結果がありません",
+      "find": "{name}を検索",
+      "from": "開始日",
+      "to": "終了日",
+      "clear": "フィルターをクリア"
     }
   },
   "commandPalette": {
@@ -26870,7 +26991,8 @@
       "all": "すべて",
       "mine": "自分",
       "shared": "共有されたもの",
-      "pinned": "ピン留め"
+      "pinned": "ピン留め",
+      "review": "レビュー"
     },
     "search": "アーティファクトを検索",
     "loadError": "アーティファクトを読み込めませんでした。",
@@ -27845,7 +27967,27 @@
         "convert": "変換",
         "save": "Kortix に保存"
       }
-    }
+    },
+    "reviewState": {
+      "needsYou": "対応が必要",
+      "snoozed": "保留中",
+      "withReviewer": "レビュー担当者が確認中",
+      "waitingForChanges": "修正待ち",
+      "approved": "承認済み",
+      "rejected": "却下",
+      "done": "完了",
+      "dismissed": "見送り"
+    },
+    "reviewNeedYou": "{count, plural, other {#件が対応待ち}}",
+    "reviewOutputs": "{count, plural, other {成果物#件}}",
+    "reviewVersion": "バージョン{number}",
+    "reviewFolderName": "{agent}、{date}",
+    "reviewNoSession": "セッションなし",
+    "reviewEmpty": "エージェントがレビューに提出した成果物がここに表示されます。",
+    "reviewLoadFailed": "レビュー用の成果物を読み込めませんでした。",
+    "keepInArtifacts": "アーティファクトに残す",
+    "keptInArtifacts": "アーティファクトに残しました",
+    "keepFailed": "アーティファクトを残せませんでした"
   },
   "emailConnect": {
     "homeTitle": "受信箱の場所",
@@ -29578,7 +29720,6 @@
     "files": "{count, plural, other {# 件のファイル}}"
   },
   "markdownSessionLinks": {
-    "working": "作業中",
     "untitled": "新しいセッション"
   },
   "subscriptionUsage": {
@@ -29950,14 +30091,6 @@
       "billingComped": "{date} までプランは無料です。",
       "billingFree": "独自の無料クレジットが付与されました。",
       "dismiss": "閉じる"
-    },
-    "accessRequests": {
-      "title": "{count, plural, other {# 人が参加をリクエストしています}}",
-      "approve": "承認",
-      "decline": "拒否",
-      "approvedToast": "承認しました。メンバーになりました。",
-      "declinedToast": "リクエストを拒否しました",
-      "decideFailed": "リクエストを更新できませんでした。"
     },
     "deleting": {
       "title": "{name} は削除中です。",
@@ -31135,8 +31268,8 @@
       "addTab": "タブを追加",
       "closeTab": "{name}を閉じる",
       "showMore": "さらに表示",
-      "noReview": "変更リクエストはまだありません。",
-      "reviewFailed": "変更リクエストを読み込めませんでした",
+      "noReview": "レビューするものはまだありません。",
+      "reviewFailed": "レビューを読み込めませんでした",
       "noArtifacts": "公開されたものはまだありません。",
       "artifactsFailed": "アーティファクトを読み込めませんでした",
       "noTerminal": "エージェントが作業を始めるとターミナルを開けます。",
@@ -31168,7 +31301,6 @@
       },
       "reviewFilter": {
         "agent": "エージェント",
-        "open": "オープンを先頭に",
         "created": "作成日",
         "updated": "最終更新",
         "files": "変更ファイル数",
@@ -31176,9 +31308,13 @@
         "desc": "降順"
       },
       "reviewStatus": {
-        "open": "オープン",
+        "needs_you": "あなたの対応が必要",
+        "waiting": "待機中",
+        "done": "完了",
+        "approved": "承認済み・マージ済み",
         "merged": "マージ済み",
-        "closed": "クローズ"
+        "rejected": "却下",
+        "dismissed": "見送り"
       },
       "noMatch": "一致するものがありません。",
       "clearSearch": "検索とフィルターをクリア",
@@ -31187,7 +31323,7 @@
       "unpin": "{name} の固定を解除",
       "searchApps": "アプリを検索",
       "searchGoals": "ゴールを検索",
-      "searchReview": "変更を検索",
+      "searchReview": "レビューを検索",
       "noApps": "アプリはまだありません。",
       "appsFailed": "アプリを読み込めませんでした",
       "appGone": "このアプリは利用できなくなりました。",
@@ -31209,7 +31345,16 @@
       "thisSession": "このセッション",
       "sessionWorking": "作業中",
       "driveRoot": "すべてのファイル",
-      "driveFileMissing": "このファイルはもう Drive にありません。"
+      "driveFileMissing": "このファイルはもう Drive にありません。",
+      "reviewKind": {
+        "output": "成果物",
+        "change": "変更",
+        "approval": "承認",
+        "question": "質問",
+        "access": "アクセス",
+        "goal": "ゴール",
+        "task": "タスク"
+      }
     },
     "tabs": {
       "work": "タスク",
@@ -32425,6 +32570,16 @@
       "reason": "理由（任意）",
       "sent": "リクエスト済み — 付与できる人が決定します",
       "failed": "リクエストを送信できませんでした。"
+    },
+    "inReview": "{count, plural, other {# 件のリクエストが判断待ちです}}",
+    "openReview": "レビューを開く",
+    "join": {
+      "title": "{count, plural, other {# 人が参加をリクエストしています}}",
+      "decline": "拒否",
+      "approvedToast": "承認しました。メンバーになりました。",
+      "declinedToast": "リクエストを拒否しました",
+      "loadFailed": "参加リクエストを読み込めませんでした",
+      "retry": "再試行"
     }
   },
   "sessionSimple": {

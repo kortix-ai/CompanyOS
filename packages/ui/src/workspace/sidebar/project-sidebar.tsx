@@ -58,6 +58,8 @@ import { NeedsYouSection } from '../bots/bot-rail-panel';
 import { botIdFromPath } from '../bots/bot-sidebar-list';
 import { useCapabilityAccess } from '../../internal/layout/project-settings-nav';
 import { reviewHref } from '../../internal/lib/capability-tab-routes';
+import { FadedScrollArea } from '../../primitives/faded-scroll-area';
+import { ReviewPageSidebar, useOnReviewPage } from './review-page-sidebar';
 import { HiddenInSettings, SidebarHeaderStart, SettingsReturnTracker, SidebarDrill } from './sidebar-drill';
 import { WorkspaceSettingsRailPublisher, type WorkspaceSettingsRailHost } from '../admin/workspace-settings-rail';
 import { ProjectRail } from './project-rail';
@@ -79,8 +81,10 @@ const ConnectMcpModal = lazy(() =>
 const SpaceFormModal = lazy(() =>
   import('../session-spaces/space-form-modal').then((m) => ({ default: m.SpaceFormModal })),
 );
+import { SidebarReviewButton } from './footer/project-review-nav';
 import { SidebarBalanceWarning } from './footer/project-balance-warning';
 import { SidebarUpgradeButton } from './footer/project-upgrade-button';
+import { AgentIcon } from '../../icons/agent';
 import { SidebarGlyph as PanelLeft } from '../../icons/sidebar-toggle';
 import { Close } from '../../icons/close';
 import { DesktopWindowNav } from '../../internal/desktop/desktop-history-controls';
@@ -386,6 +390,38 @@ function StandardProjectSidebar({
     </Hint>
   ) : null;
 
+  // The sidebar of Agents has no Review row, so Review is an icon in the bottom bar.
+  // On the Review page the review list stands where the Agents do. The Agents button brings them back over it,
+  // with the open review left as it is; Review, or a second click, shows the list again.
+  const onReviewPage = useOnReviewPage(projectId);
+  const [agentsOverReview, setAgentsOverReview] = useState(false);
+  if (agentsOverReview && !onReviewPage) setAgentsOverReview(false);
+  const reviewListHidden = onReviewPage && agentsOverReview;
+  const review = agentsOnly ? (
+    <>
+      {onReviewPage && !isMobile ? (
+        <Hint side="top" label={t('iconRail.bot')}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t('iconRail.bot')}
+            aria-pressed={agentsOverReview}
+            onClick={() => setAgentsOverReview((shown) => !shown)}
+            className={cn('shrink-0', agentsOverReview ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}
+          >
+            <AgentIcon />
+          </Button>
+        </Hint>
+      ) : null}
+      <SidebarReviewButton
+        projectId={projectId}
+        onNavigate={handleDrilledNavigate}
+        onShowList={reviewListHidden ? () => setAgentsOverReview(false) : undefined}
+      />
+    </>
+  ) : null;
+
   // What needs a fix: one icon before the gear.
   const alerts = <WorkspaceAlerts projectId={projectId} />;
 
@@ -623,21 +659,20 @@ function StandardProjectSidebar({
 
           {spaces ? <SidebarSpaces projectId={projectId} /> : null}
 
+          <ReviewPageSidebar projectId={projectId} backHref={homeHref} enabled={agentsOnly && !isMobile} agents={agentsOverReview}>
           {kortixBot && !spaces ? (
             // Many Agents scroll in their own block: the session list below keeps at least 40% of the column.
-            <SidebarGroup
-              className={cn(
-                'overflow-y-auto py-0 pt-0.5 [scrollbar-width:none]',
-                agentsOnly ? 'min-h-0' : 'max-h-3/5 shrink-0',
-              )}
-            >
-              <SidebarMenu className="gap-0.5">
-                <ProjectBotsNavItem projectId={projectId} limit={agentsOnly ? ALL_SIDEBAR_BOTS : undefined} filter={agentsOnly} add={agentsOnly && !agentsHeader} />
-              </SidebarMenu>
+            <SidebarGroup className={cn('flex-col py-0 pt-0.5', agentsOnly ? 'min-h-0' : 'max-h-3/5 shrink-0')}>
+              <FadedScrollArea rootClassName="h-auto min-h-0" fadeSize="8" fadeMode="mask">
+                <SidebarMenu className="gap-0.5">
+                  <ProjectBotsNavItem projectId={projectId} limit={agentsOnly ? ALL_SIDEBAR_BOTS : undefined} filter={agentsOnly} add={agentsOnly && !agentsHeader} />
+                </SidebarMenu>
+              </FadedScrollArea>
             </SidebarGroup>
           ) : null}
 
           {agentsOnly ? <AgentsNeedYou projectId={projectId} /> : null}
+          </ReviewPageSidebar>
 
           {spaces || agentsOnly ? null : (
             <SidebarGroup className="min-h-0 flex-1 flex-col py-0" ref={sessionsGroupRef}>
@@ -685,6 +720,7 @@ function StandardProjectSidebar({
         <SidebarFooter className="flex-row items-center gap-1 pt-0">
           {menu ? <div className="min-w-0">{menu}</div> : null}
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            {review}
             {search}
             {help}
             {alerts}
@@ -692,11 +728,12 @@ function StandardProjectSidebar({
           </div>
         </SidebarFooter>
       ) : menuInFooter ? (
-        // The agent switcher, Spaces or the Agents: the workspace switcher is here, then search, Help and the gear.
+        // The agent switcher, Spaces or the Agents: the workspace switcher is here, then Review, search, Help and the gear.
         <SidebarFooter className="flex-row items-center gap-1 pt-0">
           <div className="min-w-0">{menu}</div>
           {help || gear ? (
             <div className="ml-auto flex shrink-0 items-center gap-0.5">
+              {review}
               {agentsHeader ? search : null}
               {help}
               {alerts}
@@ -902,7 +939,7 @@ function RailedProjectSidebar({
           <div
             className={cn(
               // `min-h-8`: the row is as tall as the rail's mark whatever it holds.
-              'kx-titlebar-row kx-titlebar-band-height kx-project-sidebar-titlebar flex min-h-8 w-full items-center gap-1 px-2',
+              'kx-titlebar-row kx-titlebar-band-height kx-project-sidebar-titlebar relative flex min-h-8 w-full items-center gap-1 px-2',
             )}
           >
             {agentRail ? (
@@ -923,14 +960,14 @@ function RailedProjectSidebar({
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
-            ) : showingPage === 'review' ? null : (
-              <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
+            ) : (
+              <span className={cn('text-foreground truncate text-sm font-medium', showingPage === 'review' ? 'shrink-0' : 'min-w-0 flex-1')}>
                 {/* Customize: no title, its search field leads the panel. */}
                 {showingSettings ? null : showingSpaces ? tGroups('heading') : showingPage ? pageLabel : t('sessions')}
               </span>
             )}
             {agentRail || showingSettings ? null : showingPage === 'review' ? (
-              <div ref={setPageTools} className="-mr-1.75 flex min-w-0 flex-1 items-center justify-between gap-1" />
+              <div ref={setPageTools} className="-mr-1.75 flex min-w-0 flex-1 items-center gap-1" />
             ) : showingPage ? (
               <RailPageActions projectId={projectId} page={showingPage} label={pageLabel} />
             ) : showingSpaces ? (

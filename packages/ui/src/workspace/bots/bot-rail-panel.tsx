@@ -16,7 +16,6 @@ import { useState, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { AgentIcon } from '../../icons';
-import { CaretRightSolidIcon } from '../../icons/caret-right-solid';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
@@ -38,6 +37,7 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '../../primitive
 import { Skeleton } from '../../primitives/skeleton';
 import { Switch } from '../../primitives/switch';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
+import { FoldButton } from '../sidebar/fold-button';
 import { needsYouHref } from './bot-needs-you-section';
 import {
   setBotRailAgentShown,
@@ -326,37 +326,6 @@ function RowGlyph({ children }: { children: ReactNode }) {
   return <span className="flex size-4 shrink-0 items-center justify-center">{children}</span>;
 }
 
-/** A count after a label: a bullet, then the number, with one even gap on each side of the bullet. */
-function BulletCount({ count }: { count: number }) {
-  return (
-    <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs tabular-nums">
-      <span aria-hidden>•</span>
-      {count}
-    </span>
-  );
-}
-
-/** A section's heading and its fold: a click shows or hides the rows under it. The caret shows on hover. */
-function SectionHeading({ children, count, open, onToggle }: { children: ReactNode; count?: number; open: boolean; onToggle: () => void }) {
-  return (
-    <h3 className="text-xs font-normal">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className="group/heading text-muted-foreground hover:text-foreground focus-visible:ring-ring duration-fast flex h-7 w-full cursor-pointer items-center gap-2 rounded-lg px-2 transition-colors outline-none focus-visible:ring-2"
-      >
-        <span className="truncate">{children}</span>
-        {count ? <BulletCount count={count} /> : null}
-        <CaretRightSolidIcon
-          aria-hidden
-          className={cn('size-3.5 shrink-0 opacity-0 group-hover/heading:opacity-100 group-focus-visible/heading:opacity-100', open && 'rotate-90')}
-        />
-      </button>
-    </h3>
-  );
-}
-
 /**
  * What waits on the viewer: the open Agent's items, or every Agent's with
  * none open. Drawn only while something waits, under a rule; a row opens the
@@ -375,9 +344,16 @@ export function NeedsYouSection({ projectId, botId }: { projectId: string; botId
       {/* A rule between the Agents and what waits, from one edge of the panel to the other. */}
       <div role="separator" className="border-border -mx-2 border-t" />
       <section>
-      <SectionHeading count={items.length} open={open} onToggle={() => setOpen((value) => !value)}>
-        {tText.raw('text74b6abdf5969')}
-      </SectionHeading>
+      <h3 className="group/heading relative flex h-8 items-center font-normal select-none">
+        <FoldButton
+          name={tText.raw('text74b6abdf5969')}
+          folded={!open}
+          count={items.length}
+          holdsOpen={false}
+          tone="warning"
+          onFold={(folded) => setOpen(!folded)}
+        />
+      </h3>
       <SidebarMenu data-agent-links="waits" className={cn('gap-px', !open && 'hidden')}>
         {shown.map((item) => {
           const href = needsYouHref(projectId, item);

@@ -2219,6 +2219,25 @@ describe('pi extensions', () => {
     }
   })
 
+  test('a box whose project has review_outcome on tells the session agent, never its subagent, to submit work a person must look at; a box without the flag says nothing of it', async () => {
+    const r = await boot({
+      script: [{ text: 'a' }, { tool: 'task', args: { description: 'Check', prompt: 'check it', subagent_type: 'general' } }, { text: 'child done' }, { text: 'parent done' }],
+      env: { KORTIX_FEATURE_FLAGS: 'goals,review_outcome' },
+    })
+    const sentBefore = gateway.sent.length
+    await promptAndSettle(r, 'one')
+    await promptAndSettle(r, 'delegate it')
+    const [root, , child] = gateway.sent.slice(sentBefore).map(systemSent)
+    expect(root).toContain('kortix review submit')
+    expect(root).toContain('Showing it in the chat does not ask for a review')
+    expect(child).not.toContain('kortix review submit')
+
+    const off = await boot({ script: [{ text: 'b' }], env: { KORTIX_FEATURE_FLAGS: 'goals' } })
+    const offBefore = gateway.sent.length
+    await promptAndSettle(off, 'one')
+    expect(systemSent(gateway.sent[offBefore]!)).not.toContain('kortix review submit')
+  })
+
   test('a box with the session tree: every agent is told to edit in place and save with one command, a turn asks for the news, and unsaved changes are told once', async () => {
     let refreshed = 0
     let edits: Array<{ path: string; key: string }> = []

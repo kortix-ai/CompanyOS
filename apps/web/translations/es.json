@@ -22077,7 +22077,7 @@
       "denyDescription": "Los agentes no ejecutan estas acciones.",
       "denyConfirm": "Denegar {count}",
       "dismissTitle": "¿Descartar {count, plural, one {# elemento} other {# elementos}}?",
-      "dismissDescription": "Pasan a Hecho.",
+      "dismissDescription": "{count, plural, one {Pasa} other {Pasan}} a Hecho.",
       "dismissConfirm": "Descartar {count}",
       "riskNone": "Sin riesgo",
       "riskLow": "Riesgo bajo",
@@ -22092,7 +22092,8 @@
       "reasonPreviewUnavailable": "contenido no disponible",
       "reasonForbidden": "no permitido",
       "reasonNotFound": "no encontrado",
-      "reasonNotBulkActionable": "decidir una a una"
+      "reasonNotBulkActionable": "decidir una a una",
+      "merge": "Fusionar"
     },
     "reviewRisk": {
       "filter": "Riesgo",
@@ -22417,6 +22418,21 @@
       "copyFailed": "No se pudo copiar"
     },
     "reviewWork": {
+      "did": {
+        "submitted": "envió",
+        "comment": "comentó",
+        "ask": "preguntó",
+        "changes": "solicitó cambios",
+        "approve": "aprobó",
+        "reject": "rechazó",
+        "takeover": "asumió la revisión",
+        "reassign": "reasignó",
+        "assign_agent": "traspasó",
+        "escalate": "solicitó revisión humana"
+      },
+      "viewVersion": "Ver la versión {number}",
+      "chatWith": "Chat con {agent}",
+      "chatPlaceholder": "Responde o da la siguiente tarea…",
       "closeActivity": "Cerrar actividad",
       "reassign": "Reasignar",
       "reassignFailed": "No se pudo reasignar esta revisión. Inténtalo de nuevo.",
@@ -22460,21 +22476,11 @@
         "reject": "Rechazar versión",
         "comment": "Publicar comentario"
       },
-      "event": {
-        "reassign": "reasignó",
-        "submitted": "envió",
-        "ask": "preguntó sobre",
-        "comment": "comentó",
-        "changes": "solicitó cambios en",
-        "approve": "aprobó",
-        "reject": "rechazó",
-        "takeover": "asumió la revisión de",
-        "escalate": "solicitó revisión humana de"
-      },
       "delivery": {
         "pending": "Esperando al agente.",
         "sent": "Enviado al agente.",
-        "failed": "Guardado, pero el agente no lo ha recibido."
+        "failed": "Guardado, pero el agente no lo ha recibido.",
+        "resend": "Enviar de nuevo"
       },
       "receipt": {
         "reassign": "Revisión reasignada.",
@@ -22485,14 +22491,43 @@
         "reject": "Versión rechazada.",
         "comment": "Comentario guardado.",
         "takeover": "Estás revisando esta versión.",
-        "escalate": "Una persona debe revisar esta versión."
+        "escalate": "Una persona debe revisar esta versión.",
+        "assign_agent": "Traspasado a un agente para revisarlo."
       },
+      "versionGone": "No se puede abrir esta versión. Es privada o ya no está guardada.",
       "title": "Revisión",
       "notFound": "Este elemento ya no está disponible.",
       "approveAsk": "¿Aprobar este trabajo?",
       "openNamed": "Abrir {name}",
       "notSaved": "No se pudo confirmar tu respuesta. Inténtalo de nuevo.",
-      "approveWork": "Aprobar"
+      "approveWork": "Aprobar",
+      "autoAdvance": "Abrir el siguiente tras responder",
+      "needsYou": "Te necesita",
+      "previous": "Anterior",
+      "nextItem": "Siguiente",
+      "notePlaceholder": "Haz una pregunta o di qué cambiar",
+      "youAsked": "Pediste",
+      "snooze": {
+        "snooze": "Posponer",
+        "title": "Posponer hasta",
+        "until": "Pospuesto hasta {time}",
+        "snoozed": "Pospuesto",
+        "undo": "Deshacer",
+        "back": "Recuperar ahora",
+        "hour": "En una hora",
+        "tomorrow": "Mañana por la mañana",
+        "monday": "El próximo lunes",
+        "choose": "Elegir fecha y hora",
+        "time": "Hora",
+        "indefinitely": "Hasta que lo recupere"
+      },
+      "changesPlaceholder": "Di qué cambiar",
+      "waitingForYou": "Esperando tu decisión.",
+      "agentLooking": "{agent} está revisando esta versión",
+      "agents": "Agentes",
+      "people": "Personas",
+      "openQuestionFile": "Abrir archivo {current} de {total}",
+      "questionFile": "Archivo {current}"
     },
     "reviewPage": {
       "review": "Revisar",
@@ -22607,14 +22642,100 @@
           "code": "Código",
           "config": "Configuración",
           "other": "Otros archivos"
-        }
+        },
+        "agent": "Agente",
+        "session": "Sesión",
+        "allAgents": "Todos los agentes",
+        "allSessions": "Todas las sesiones",
+        "group": "Agrupar por",
+        "noGroup": "Sin agrupar",
+        "person": "Persona",
+        "fileType": "Tipo de archivo",
+        "quick": "Arreglos rápidos",
+        "someone": "Alguien",
+        "status": "Estado"
       },
       "peek": {
         "show": "Mostrar lista",
         "hide": "Ocultar lista",
         "title": "Lista de revisión",
-        "search": "Buscar cambios"
-      }
+        "search": "Buscar cambios",
+        "closeSearch": "Cerrar búsqueda"
+      },
+      "noAgent": "Sin agente",
+      "noSession": "Sin sesión",
+      "untitledSession": "Sesión sin título",
+      "incomplete": {
+        "title": "Esta lista está incompleta",
+        "description": "Algunos elementos no se cargaron.",
+        "retry": "Reintentar"
+      },
+      "menu": {
+        "title": "Más acciones",
+        "select": "Seleccionar elementos",
+        "mergeLowRisk": "Fusionar cambios de bajo riesgo",
+        "nothingLowRisk": "Ningún cambio de bajo riesgo está listo",
+        "mergeAgent": "Fusionar los cambios de bajo riesgo de {agent}",
+        "fromAgent": "Todos de {agent}.",
+        "allAgents": "Todos los agentes"
+      },
+      "old": {
+        "title": "Descartar cambios antiguos",
+        "olderThan": "Anteriores a",
+        "days": "{count} días",
+        "description": "El trabajo se conserva. Puedes reabrir un cambio desde Listo.",
+        "filtered": "Solo se muestran los cambios que coinciden con tus filtros.",
+        "count": "{count, plural, one {# cambio} other {# cambios}}",
+        "none": "Ningún cambio es tan antiguo.",
+        "confirm": "{count, plural, one {Descartar # cambio} other {Descartar # cambios}}",
+        "cancel": "Cancelar",
+        "failed": "Los cambios antiguos no se cargaron. Inténtalo de nuevo.",
+        "auto": "Descartar cambios automáticamente tras {count} días",
+        "autoHint": "Primero se avisa a las personas. Reabrir recupera un cambio.",
+        "autoFailed": "No se pudo guardar este ajuste."
+      },
+      "partial": "Esto abarca los {count} elementos cargados hasta ahora. Repítelo para el resto.",
+      "run": {
+        "dismissing": "Descartando {done} de {total}",
+        "dismissed": "{done} descartados",
+        "dismissedSome": "{done} descartados · {skipped} sin descartar",
+        "stopped": "Detenido. {done} descartados, {left} sin empezar.",
+        "notDismissed": "No se pudo descartar. Inténtalo de nuevo."
+      },
+      "toast": {
+        "updated": "Actualizado",
+        "approved": "Aprobado",
+        "denied": "Denegado",
+        "sentBack": "Devuelto al agente",
+        "answered": "Respondido"
+      },
+      "plain": {
+        "conflicts": "Alguien cambió los mismos archivos. ¿Resolverlo primero?",
+        "conflictsWhy": "El agente puede resolverlo. Después volverá aquí.",
+        "nothing": "Tu espacio de trabajo ya tiene esto. ¿Cerrarlo?",
+        "nothingWhy": "Cerrarlo no cambia nada.",
+        "merged": "Fusionado en tu espacio de trabajo."
+      },
+      "details": "Detalles",
+      "about": "Información",
+      "conflictFiles": "Archivos cambiados dos veces",
+      "position": "{at} de {total}",
+      "back": "Volver a los agentes"
+    },
+    "filterMenu": {
+      "since": "Desde",
+      "today": "Hoy",
+      "week": "Última semana",
+      "month": "Último mes",
+      "older": "Más antiguos",
+      "custom": "Personalizado…",
+      "none": "Ninguna",
+      "apply": "Aplicar",
+      "noResults": "Sin resultados",
+      "find": "Buscar {name}",
+      "from": "Desde",
+      "to": "Hasta",
+      "clear": "Borrar filtros"
     }
   },
   "commandPalette": {
@@ -26870,7 +26991,8 @@
       "all": "Todos",
       "mine": "Tuyos",
       "shared": "Compartidos contigo",
-      "pinned": "Fijados"
+      "pinned": "Fijados",
+      "review": "Revisión"
     },
     "search": "Buscar artefactos",
     "loadError": "No se pudieron cargar los artefactos.",
@@ -27845,7 +27967,27 @@
         "convert": "Convertir",
         "save": "Guardar en Kortix"
       }
-    }
+    },
+    "reviewState": {
+      "needsYou": "Te necesita",
+      "snoozed": "Pospuesto",
+      "withReviewer": "Con un revisor",
+      "waitingForChanges": "Esperando cambios",
+      "approved": "Aprobado",
+      "rejected": "Rechazado",
+      "done": "Hecho",
+      "dismissed": "Descartado"
+    },
+    "reviewNeedYou": "{count, plural, one {# te necesita} other {# te necesitan}}",
+    "reviewOutputs": "{count, plural, one {# resultado} other {# resultados}}",
+    "reviewVersion": "Versión {number}",
+    "reviewFolderName": "{agent}, {date}",
+    "reviewNoSession": "Sin sesión",
+    "reviewEmpty": "Aquí aparecen los resultados que un agente envía a revisión.",
+    "reviewLoadFailed": "No se pudieron cargar los resultados para revisar.",
+    "keepInArtifacts": "Conservar en Artefactos",
+    "keptInArtifacts": "Conservado en Artefactos",
+    "keepFailed": "No se pudo conservar el artefacto"
   },
   "emailConnect": {
     "homeTitle": "Dónde vive el buzón",
@@ -29578,7 +29720,6 @@
     "files": "{count, plural, one {# archivo} other {# archivos}}"
   },
   "markdownSessionLinks": {
-    "working": "Trabajando",
     "untitled": "Nueva sesión"
   },
   "subscriptionUsage": {
@@ -29950,14 +30091,6 @@
       "billingComped": "Su plan es gratis hasta el {date}.",
       "billingFree": "Recibió sus propios créditos gratuitos.",
       "dismiss": "Descartar"
-    },
-    "accessRequests": {
-      "title": "{count, plural, one {# persona pide unirse} other {# personas piden unirse}}",
-      "approve": "Aprobar",
-      "decline": "Rechazar",
-      "approvedToast": "Aprobado. Ahora es Miembro.",
-      "declinedToast": "Solicitud rechazada",
-      "decideFailed": "No se pudo actualizar la solicitud."
     },
     "deleting": {
       "title": "{name} se está eliminando.",
@@ -31135,8 +31268,8 @@
       "addTab": "Añadir una pestaña",
       "closeTab": "Cerrar {name}",
       "showMore": "Mostrar más",
-      "noReview": "Aún no hay solicitudes de cambio.",
-      "reviewFailed": "No se cargaron las solicitudes de cambio",
+      "noReview": "Aún no hay nada que revisar.",
+      "reviewFailed": "No se cargaron las revisiones",
       "noArtifacts": "Aún no hay nada publicado.",
       "artifactsFailed": "No se cargaron los artefactos",
       "noTerminal": "La terminal se abre cuando el agente ha trabajado en algo.",
@@ -31168,7 +31301,6 @@
       },
       "reviewFilter": {
         "agent": "Agente",
-        "open": "Abiertas primero",
         "created": "Fecha de creación",
         "updated": "Última actualización",
         "files": "Archivos modificados",
@@ -31176,9 +31308,13 @@
         "desc": "Descendente"
       },
       "reviewStatus": {
-        "open": "Abiertas",
-        "merged": "Fusionadas",
-        "closed": "Cerradas"
+        "needs_you": "Te necesita",
+        "waiting": "En espera",
+        "done": "Listo",
+        "approved": "Aprobadas o fusionadas",
+        "merged": "Fusionada",
+        "rejected": "Rechazadas",
+        "dismissed": "Descartadas"
       },
       "noMatch": "No hay coincidencias.",
       "clearSearch": "Borrar búsqueda y filtro",
@@ -31187,7 +31323,7 @@
       "unpin": "Quitar {name} de la cabecera",
       "searchApps": "Buscar aplicaciones",
       "searchGoals": "Buscar objetivos",
-      "searchReview": "Buscar cambios",
+      "searchReview": "Buscar revisiones",
       "noApps": "Aún no hay aplicaciones.",
       "appsFailed": "No se cargaron las aplicaciones",
       "appGone": "Esta aplicación ya no está disponible.",
@@ -31209,7 +31345,16 @@
       "thisSession": "Esta sesión",
       "sessionWorking": "Trabajando",
       "driveRoot": "Todos los archivos",
-      "driveFileMissing": "Este archivo ya no está en el Drive."
+      "driveFileMissing": "Este archivo ya no está en el Drive.",
+      "reviewKind": {
+        "output": "Resultado",
+        "change": "Cambio",
+        "approval": "Aprobación",
+        "question": "Pregunta",
+        "access": "Acceso",
+        "goal": "Objetivo",
+        "task": "Tarea"
+      }
     },
     "tabs": {
       "work": "Tareas",
@@ -32425,6 +32570,16 @@
       "reason": "Motivo (opcional)",
       "sent": "Solicitado — decide una persona que puede concederlo",
       "failed": "La solicitud no se envió."
+    },
+    "inReview": "{count, plural, one {# solicitud espera una decisión} other {# solicitudes esperan una decisión}}",
+    "openReview": "Abrir Revisión",
+    "join": {
+      "title": "{count, plural, one {# persona pide unirse} other {# personas piden unirse}}",
+      "decline": "Rechazar",
+      "approvedToast": "Aprobado. Ahora es Miembro.",
+      "declinedToast": "Solicitud rechazada",
+      "loadFailed": "No se cargaron las solicitudes para unirse",
+      "retry": "Reintentar"
     }
   },
   "sessionSimple": {

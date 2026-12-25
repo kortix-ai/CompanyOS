@@ -1,7 +1,6 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { hubTarget } from '../../internal/stores/account-panel-store';
 import { SplitNoticeBanner } from '../settings/split-notice-banner';
 import { SetupBanner } from '../setup/setup-banner';
 import { useTranslations } from '../../i18n';
@@ -39,6 +38,7 @@ import {
 import type { AttachmentSubmission } from '../../session/composer/attachment-submission';
 import { contract, qk, useAgentFileScope, useProjectConfig, useRuntimeAgents, type Command } from '@kortix/sdk/react';
 import { MY_KORTIX_SANDBOX_SLUG, isMyKortixAgentName } from '@kortix/shared';
+import { reviewHref } from '../../internal/lib/capability-tab-routes';
 import { AccessRequestsBell } from '../home/access-requests-bell';
 import { NoAgentHome, type NoAgentReason } from '../home/no-agent-home';
 import { composerSelectableAgents } from '../../session/composer/composer-agent-access';
@@ -337,12 +337,6 @@ function ProjectHomeView({
   // (AD84), so it has no row and sends no choice.
   const filesRowShown = fileScopeOn && !onSend && !firstChat && !metaSelected;
   const chosenScope = filesRowShown ? fileScope : undefined;
-  // Resolved during render so the bell is an anchor and Next holds its payload
-  // in the segment cache. `account_id` arrives on a different query than the
-  // count, so the bell can paint before the destination exists.
-  const accessRequestsTo = accountId
-    ? hubTarget(accountId, { tab: 'access-projects', project: projectId })
-    : null;
 
   const handleSend = useCallback(
     (
@@ -548,7 +542,7 @@ function ProjectHomeView({
       <SidebarToggle placement="floating" />
       <AccessRequestsBell
         requests={accessRequests.data?.requests ?? []}
-        to={accessRequestsTo}
+        href={reviewHref(projectId)}
       />
       {/* Not while the project is in its first-chat era, and not over the
           onboarding wizard: onboarding owns those screens. The era starts when

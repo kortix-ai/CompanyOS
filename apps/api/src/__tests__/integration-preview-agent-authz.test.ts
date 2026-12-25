@@ -101,7 +101,6 @@ mock.module('../sandbox-proxy/backend', () => ({
   buildSandboxUpstreamHeaders: async () => ({}),
   invalidatePreviewLink: () => {},
   markSandboxUsed: () => {},
-  markSandboxErrored: async () => {},
   wakeSandbox: async () => {},
 }));
 

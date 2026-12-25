@@ -27,6 +27,7 @@ const icons = {
   reject: XIcon,
   takeover: UserIcon,
   reassign: UsersIcon,
+  assign_agent: UsersIcon,
   escalate: UsersIcon,
 };
 
@@ -110,6 +111,7 @@ export function WorkActivity({ work, agent, now: waitingFor, onOpen, describe }:
                   {t('version', { number: event.revision })}
                 </button>
                 {event.kind === 'reassign' && event.reviewer_id && ' → ' + name(event.reviewer_id)}
+                {event.kind === 'assign_agent' && event.reviewer_agent && ' → ' + agentDisplayName(event.reviewer_agent)}
                 {' • '}
                 <time className="tabular-nums" dateTime={event.at} title={time.toLocaleString(locale)}>{age}</time>
               </p>

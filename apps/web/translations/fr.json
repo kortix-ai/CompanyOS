@@ -22474,7 +22474,8 @@
         "approve": "a approuvé",
         "reject": "a rejeté",
         "takeover": "a repris l’examen de",
-        "escalate": "a demandé un examen humain de"
+        "escalate": "a demandé un examen humain de",
+        "assign_agent": "a transmis"
       },
       "delivery": {
         "pending": "En attente de l’agent.",
@@ -22490,7 +22491,8 @@
         "reject": "Version rejetée.",
         "comment": "Commentaire enregistré.",
         "takeover": "Vous examinez cette version.",
-        "escalate": "Une personne doit examiner cette version."
+        "escalate": "Une personne doit examiner cette version.",
+        "assign_agent": "Transmis à un agent pour vérification."
       },
       "versionGone": "Impossible d’ouvrir cette version. Elle est privée ou n’est plus enregistrée.",
       "title": "Revue",
@@ -22520,7 +22522,12 @@
         "indefinitely": "Jusqu’à ce que je le reprenne"
       },
       "changesPlaceholder": "Dites quoi modifier",
-      "waitingForYou": "En attente de votre décision."
+      "waitingForYou": "En attente de votre décision.",
+      "agentLooking": "{agent} vérifie cette version",
+      "agents": "Agents",
+      "people": "Personnes",
+      "openQuestionFile": "Ouvrir le fichier {current} sur {total}",
+      "questionFile": "Fichier {current}"
     },
     "reviewPage": {
       "review": "Examiner",
@@ -22667,7 +22674,10 @@
         "title": "Autres actions",
         "select": "Sélectionner des éléments",
         "mergeLowRisk": "Fusionner les modifications à faible risque",
-        "nothingLowRisk": "Aucune modification à faible risque n’est prête"
+        "nothingLowRisk": "Aucune modification à faible risque n’est prête",
+        "mergeAgent": "Fusionner les changements à faible risque de {agent}",
+        "fromAgent": "Tous de {agent}.",
+        "allAgents": "Tous les agents"
       },
       "old": {
         "title": "Rejeter les anciennes modifications",
@@ -22679,7 +22689,10 @@
         "none": "Aucune modification n’est aussi ancienne.",
         "confirm": "{count, plural, one {Rejeter # modification} other {Rejeter # modifications}}",
         "cancel": "Annuler",
-        "failed": "Les anciennes modifications ne se sont pas chargées. Réessayez."
+        "failed": "Les anciennes modifications ne se sont pas chargées. Réessayez.",
+        "auto": "Ignorer automatiquement les changements après {count} jours",
+        "autoHint": "Les personnes reçoivent d’abord un rappel. Rouvrir restaure un changement.",
+        "autoFailed": "Impossible d’enregistrer ce réglage."
       },
       "partial": "Cela couvre les {count} éléments chargés jusqu’ici. Relancez pour le reste.",
       "run": {
@@ -30077,14 +30090,6 @@
       "billingFree": "Il a reçu ses propres crédits gratuits.",
       "dismiss": "Masquer"
     },
-    "accessRequests": {
-      "title": "{count, plural, one {# personne demande à rejoindre} other {# personnes demandent à rejoindre}}",
-      "approve": "Approuver",
-      "decline": "Refuser",
-      "approvedToast": "Approuvé. La personne est maintenant Membre.",
-      "declinedToast": "Demande refusée",
-      "decideFailed": "Impossible de mettre à jour la demande."
-    },
     "deleting": {
       "title": "{name} est en cours de suppression.",
       "body": "Ses membres ont perdu l'accès. Il sera effacé le {date}. Restaurez-le pour continuer à y travailler.",
@@ -32435,6 +32440,16 @@
       "reason": "Raison (facultatif)",
       "sent": "Demandé — une personne qui peut l'accorder décide",
       "failed": "La demande n'a pas abouti."
+    },
+    "inReview": "{count, plural, one {# demande attend une décision} other {# demandes attendent une décision}}",
+    "openReview": "Ouvrir la revue",
+    "join": {
+      "title": "{count, plural, one {# personne demande à rejoindre} other {# personnes demandent à rejoindre}}",
+      "decline": "Refuser",
+      "approvedToast": "Approuvé. La personne est maintenant Membre.",
+      "declinedToast": "Demande refusée",
+      "loadFailed": "Les demandes pour rejoindre ne se sont pas chargées",
+      "retry": "Réessayer"
     }
   },
   "sessionSimple": {

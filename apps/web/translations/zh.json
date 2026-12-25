@@ -22474,7 +22474,8 @@
         "approve": "批准了",
         "reject": "拒绝了",
         "takeover": "接管了审查",
-        "escalate": "请求人工审查"
+        "escalate": "请求人工审查",
+        "assign_agent": "移交了"
       },
       "delivery": {
         "pending": "正在等待智能体。",
@@ -22490,7 +22491,8 @@
         "reject": "版本已拒绝。",
         "comment": "评论已保存。",
         "takeover": "你正在审查此版本。",
-        "escalate": "此版本需要人工审查。"
+        "escalate": "此版本需要人工审查。",
+        "assign_agent": "已移交给智能体检查。"
       },
       "versionGone": "无法打开此版本。它是私有的，或已不再保存。",
       "title": "审阅",
@@ -22520,7 +22522,12 @@
         "indefinitely": "直到我恢复"
       },
       "changesPlaceholder": "说明需要修改的内容",
-      "waitingForYou": "等待你的决定。"
+      "waitingForYou": "等待你的决定。",
+      "agentLooking": "{agent} 正在检查此版本",
+      "agents": "智能体",
+      "people": "人员",
+      "openQuestionFile": "打开第 {current} 个文件（共 {total} 个）",
+      "questionFile": "文件 {current}"
     },
     "reviewPage": {
       "review": "审查",
@@ -22667,7 +22674,10 @@
         "title": "更多操作",
         "select": "选择项目",
         "mergeLowRisk": "合并低风险变更",
-        "nothingLowRisk": "没有可合并的低风险变更"
+        "nothingLowRisk": "没有可合并的低风险变更",
+        "mergeAgent": "合并 {agent} 的低风险更改",
+        "fromAgent": "全部来自 {agent}。",
+        "allAgents": "所有智能体"
       },
       "old": {
         "title": "关闭旧变更",
@@ -22679,7 +22689,10 @@
         "none": "没有这么旧的变更。",
         "confirm": "{count, plural, other {关闭 # 项变更}}",
         "cancel": "取消",
-        "failed": "旧变更未能加载。请重试。"
+        "failed": "旧变更未能加载。请重试。",
+        "auto": "{count} 天后自动忽略更改",
+        "autoHint": "会先提醒相关人员。重新打开即可恢复更改。",
+        "autoFailed": "无法保存此设置。"
       },
       "partial": "仅涵盖目前已加载的 {count} 个项目。其余项目请再次运行。",
       "run": {
@@ -30077,14 +30090,6 @@
       "billingFree": "它获得了自己的免费额度。",
       "dismiss": "关闭"
     },
-    "accessRequests": {
-      "title": "{count, plural, other {# 人请求加入}}",
-      "approve": "批准",
-      "decline": "拒绝",
-      "approvedToast": "已批准。对方现在是成员。",
-      "declinedToast": "已拒绝请求",
-      "decideFailed": "无法更新请求。"
-    },
     "deleting": {
       "title": "{name} 正在删除中。",
       "body": "其成员已失去访问权限。它将于 {date} 被清除。恢复它即可继续使用。",
@@ -32435,6 +32440,16 @@
       "reason": "原因（可选）",
       "sent": "已请求 — 由有权授予的人决定",
       "failed": "请求未能发送。"
+    },
+    "inReview": "{count, plural, other {# 个请求等待处理}}",
+    "openReview": "打开审核",
+    "join": {
+      "title": "{count, plural, other {# 人请求加入}}",
+      "decline": "拒绝",
+      "approvedToast": "已批准。对方现在是成员。",
+      "declinedToast": "已拒绝请求",
+      "loadFailed": "加入请求未能加载",
+      "retry": "重试"
     }
   },
   "sessionSimple": {

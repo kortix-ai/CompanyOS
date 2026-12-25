@@ -11,6 +11,7 @@ import { errorToast } from '../../primitives/toast';
 import { useSessionAudit } from '../../session/panel/session-audit-shared';
 import { useSteerSession } from '../../session/agents/steer-session';
 import { askPreview } from '../../session/prompts/ask-preview';
+import { AskFiles } from '../../session/prompts/ask-files';
 import { NeedsInputStatus } from '../../session/prompts/needs-input-status';
 import { QuestionPrompt, type QuestionAction, type QuestionPromptHandle } from '../../session/prompts/question-prompt';
 import { SessionAccessPrompt } from '../../session/prompts/session-access-prompt';
@@ -368,6 +369,7 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
                 ref={ask.questionRef}
                 request={question}
                 renderPreview={(file) => askPreview(projectId, file)}
+                renderFiles={(files) => <AskFiles projectId={projectId} files={files} />}
                 onReply={onReply}
                 onReject={onReject}
                 onDiscuss={onDiscuss}

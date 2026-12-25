@@ -1,8 +1,44 @@
-import type { GrantRequest } from '@kortix/sdk';
+import type { GrantRequest, NeedsYouItem, NeedsYouResponse } from '@kortix/sdk';
 import { agentDisplayName } from '@kortix/shared';
 
 /** `?id=request:<request id>`: an access request open on the Review page. */
 export const ACCESS_REQUEST_PREFIX = 'request:';
+/** `?id=join:<request id>`: a person's request to join the workspace. */
+export const JOIN_REQUEST_PREFIX = 'join:';
+
+export const isRequestId = (id: string | null | undefined): boolean =>
+  !!id && (id.startsWith(ACCESS_REQUEST_PREFIX) || id.startsWith(JOIN_REQUEST_PREFIX));
+
+/** The Review id of an access or join request in the needs-you feed; null for anything else. A session's request is that session's ask. */
+export function requestIdOf(item: Pick<NeedsYouItem, 'id' | 'session_id'>): string | null {
+  if (item.id.startsWith(JOIN_REQUEST_PREFIX)) return item.id;
+  const grant = 'ask:grant:';
+  return item.id.startsWith(grant) && !item.session_id ? ACCESS_REQUEST_PREFIX + item.id.slice(grant.length) : null;
+}
+
+type RequestRow = ReturnType<typeof accessRequestRows>[number];
+
+/**
+ * The requests of the needs-you feed as rows: the server decides which ones
+ * wait on this viewer. An access request shows as `named` has it: the list that
+ * also draws its Approve and Deny. A partial feed (a store failed, or more items than one
+ * page) also keeps the requests it does not list.
+ */
+export function feedRequestRows(
+  feed: Pick<NeedsYouResponse, 'items' | 'failed_sources' | 'next_cursor'>,
+  named: readonly RequestRow[],
+): RequestRow[] {
+  const byId = new Map(named.map((row) => [row.id, row]));
+  const rows = feed.items.flatMap((item) => {
+    const id = requestIdOf(item);
+    if (!id) return [];
+    if (id.startsWith(JOIN_REQUEST_PREFIX)) return [{ id, title: item.title, agent: null, askedAt: item.created_at }];
+    return byId.get(id) ?? [];
+  });
+  if (!feed.next_cursor && !feed.failed_sources?.includes('asks')) return rows;
+  const listed = new Set(rows.map((row) => row.id));
+  return [...rows, ...named.filter((row) => !listed.has(row.id))];
+}
 
 /**
  * The access requests that wait on the viewer and no session carries. A

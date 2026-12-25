@@ -32,7 +32,7 @@ import { ChangeOutputPreview } from './change-output-preview';
 import { useWorkVerdict } from '../../files/project/hooks/use-work-verdict';
 import type { ReviewItem } from './types';
 import { AgentMark } from '../../internal/components/agent-mark';
-import { ReassignReview } from './reassign-review';
+import { agentLooking, ReassignReview } from './reassign-review';
 import { ReviewActionPill } from './review-action-pill';
 import { timeAgo } from '../../internal/lib/relative-time';
 import { SnoozeSubmenu, useSnooze, useSnoozeLabel } from './snooze-menu';
@@ -269,11 +269,12 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
       ? actionEvent
       : work.events.findLast((e) => e.revision === revision && VERDICTS.includes(e.kind));
   const outcome = !draft && !canAct && !canTakeOver && answer?.revision === revision ? answer : undefined;
+  const looking = agentLooking(work, item.status);
   // What the work waits for now, at the top of the activity.
   const now = item.snooze
     ? snoozeLabel(item.snooze.until)
     : item.status === 'needs_you'
-      ? t('waitingForYou')
+      ? (looking ? t('agentLooking', { agent: looking.name }) : t('waitingForYou'))
       : item.status !== 'waiting'
       ? undefined
       : work.events.some((event) => event.revision === work.revision && event.kind === 'changes')
@@ -310,6 +311,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
               projectId={projectId}
               itemId={item.id}
               work={work}
+              status={item.status}
               editable={!!canAct}
               disabled={act.isPending || !!draft}
             />

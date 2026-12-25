@@ -22474,7 +22474,8 @@
         "approve": "aprobó",
         "reject": "rechazó",
         "takeover": "asumió la revisión de",
-        "escalate": "solicitó revisión humana de"
+        "escalate": "solicitó revisión humana de",
+        "assign_agent": "traspasó"
       },
       "delivery": {
         "pending": "Esperando al agente.",
@@ -22490,7 +22491,8 @@
         "reject": "Versión rechazada.",
         "comment": "Comentario guardado.",
         "takeover": "Estás revisando esta versión.",
-        "escalate": "Una persona debe revisar esta versión."
+        "escalate": "Una persona debe revisar esta versión.",
+        "assign_agent": "Traspasado a un agente para revisarlo."
       },
       "versionGone": "No se puede abrir esta versión. Es privada o ya no está guardada.",
       "title": "Revisión",
@@ -22520,7 +22522,12 @@
         "indefinitely": "Hasta que lo recupere"
       },
       "changesPlaceholder": "Di qué cambiar",
-      "waitingForYou": "Esperando tu decisión."
+      "waitingForYou": "Esperando tu decisión.",
+      "agentLooking": "{agent} está revisando esta versión",
+      "agents": "Agentes",
+      "people": "Personas",
+      "openQuestionFile": "Abrir archivo {current} de {total}",
+      "questionFile": "Archivo {current}"
     },
     "reviewPage": {
       "review": "Revisar",
@@ -22667,7 +22674,10 @@
         "title": "Más acciones",
         "select": "Seleccionar elementos",
         "mergeLowRisk": "Fusionar cambios de bajo riesgo",
-        "nothingLowRisk": "Ningún cambio de bajo riesgo está listo"
+        "nothingLowRisk": "Ningún cambio de bajo riesgo está listo",
+        "mergeAgent": "Fusionar los cambios de bajo riesgo de {agent}",
+        "fromAgent": "Todos de {agent}.",
+        "allAgents": "Todos los agentes"
       },
       "old": {
         "title": "Descartar cambios antiguos",
@@ -22679,7 +22689,10 @@
         "none": "Ningún cambio es tan antiguo.",
         "confirm": "{count, plural, one {Descartar # cambio} other {Descartar # cambios}}",
         "cancel": "Cancelar",
-        "failed": "Los cambios antiguos no se cargaron. Inténtalo de nuevo."
+        "failed": "Los cambios antiguos no se cargaron. Inténtalo de nuevo.",
+        "auto": "Descartar cambios automáticamente tras {count} días",
+        "autoHint": "Primero se avisa a las personas. Reabrir recupera un cambio.",
+        "autoFailed": "No se pudo guardar este ajuste."
       },
       "partial": "Esto abarca los {count} elementos cargados hasta ahora. Repítelo para el resto.",
       "run": {
@@ -30077,14 +30090,6 @@
       "billingFree": "Recibió sus propios créditos gratuitos.",
       "dismiss": "Descartar"
     },
-    "accessRequests": {
-      "title": "{count, plural, one {# persona pide unirse} other {# personas piden unirse}}",
-      "approve": "Aprobar",
-      "decline": "Rechazar",
-      "approvedToast": "Aprobado. Ahora es Miembro.",
-      "declinedToast": "Solicitud rechazada",
-      "decideFailed": "No se pudo actualizar la solicitud."
-    },
     "deleting": {
       "title": "{name} se está eliminando.",
       "body": "Sus miembros perdieron el acceso. Se borra el {date}. Restáuralo para seguir trabajando en él.",
@@ -32435,6 +32440,16 @@
       "reason": "Motivo (opcional)",
       "sent": "Solicitado — decide una persona que puede concederlo",
       "failed": "La solicitud no se envió."
+    },
+    "inReview": "{count, plural, one {# solicitud espera una decisión} other {# solicitudes esperan una decisión}}",
+    "openReview": "Abrir Revisión",
+    "join": {
+      "title": "{count, plural, one {# persona pide unirse} other {# personas piden unirse}}",
+      "decline": "Rechazar",
+      "approvedToast": "Aprobado. Ahora es Miembro.",
+      "declinedToast": "Solicitud rechazada",
+      "loadFailed": "No se cargaron las solicitudes para unirse",
+      "retry": "Reintentar"
     }
   },
   "sessionSimple": {

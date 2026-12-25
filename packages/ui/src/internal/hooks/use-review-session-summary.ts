@@ -95,7 +95,7 @@ export function needsBySession(
 }
 
 /** The kinds a person answers rather than reviews. */
-const ANSWER_KINDS = new Set(['question', 'permission', 'approval', 'access', 'grant']);
+const ANSWER_KINDS = new Set(['question', 'permission', 'approval', 'access', 'grant', 'join']);
 
 const MAX_MORE_PAGES = 10;
 

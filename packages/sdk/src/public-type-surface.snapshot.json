@@ -1619,6 +1619,7 @@
     "RuntimeProjectInfo",
     "RuntimeQuestion",
     "RuntimeQuestionAnswer",
+    "RuntimeQuestionFile",
     "RuntimeQuestionOption",
     "RuntimeQuestionRequest",
     "RuntimeRequestOptions",

@@ -103,6 +103,7 @@ function askKind(ask: NeedsYouItem): PanelReviewKind {
       return 'approval';
     case 'access':
     case 'grant':
+    case 'join':
       return 'access';
     case 'review':
       return ask.review_kind === 'decision' ? 'question' : 'output';

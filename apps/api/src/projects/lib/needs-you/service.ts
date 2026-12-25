@@ -8,7 +8,8 @@
  * `failed_sources`, so one broken source never empties the whole list and the
  * client can say the list is partial.
  *
- * Stores (stores.ts): open and resolved session asks, Review items (native
+ * Stores (stores.ts): open and resolved session asks, access requests, requests
+ * to join the workspace, Review items (native
  * items, change requests, connector calls held for approval), and goals that
  * wait on their creator. A Bot task waits on nobody: its Bot reports the result
  * in the chat, so no `task_ready` item is listed. A task's open ask is listed
@@ -26,6 +27,7 @@ import { rosterFor } from './roster';
 import {
   type NeedsYouCaller,
   readOpenAsks,
+  readOpenJoinRequests,
   readOpenSessionlessGrants,
   readOpenGoals,
   readOpenReview,
@@ -88,17 +90,18 @@ export async function listNeedsYou(input: {
   const id = project.projectId;
   const none = async (): Promise<SourceItem[]> => [];
   const failed: NeedsYouSource[] = [];
-  const [{ roster, usable }, openAsks, openGrants, openReview, openGoals, doneAsks, doneReview, doneGoals] = await Promise.all([
+  const [{ roster, usable }, openAsks, openGrants, openJoins, openReview, openGoals, doneAsks, doneReview, doneGoals] = await Promise.all([
     rosterAndUsable(project, caller.userId, caller.actor),
     isolated('asks', 'asks', failed, id, () => readOpenAsks(caller)),
     isolated('grants', 'asks', failed, id, () => readOpenSessionlessGrants(caller)),
+    isolated('join_requests', 'asks', failed, id, () => readOpenJoinRequests(caller)),
     isolated('review', 'review', failed, id, () => readOpenReview(caller)),
     isolated('goals', 'goals', failed, id, () => readOpenGoals(caller)),
     input.openOnly ? none() : isolated('asks_resolved', 'asks', failed, id, () => readResolvedAsks(caller, dayStart)),
     input.openOnly ? none() : isolated('review_resolved', 'review', failed, id, () => readResolvedReview(caller, dayStart)),
     input.openOnly ? none() : isolated('goals_resolved', 'goals', failed, id, () => readResolvedGoals(caller, dayStart)),
   ]);
-  const open = [...openAsks, ...openGrants, ...openReview, ...openGoals];
+  const open = [...openAsks, ...openGrants, ...openJoins, ...openReview, ...openGoals];
   const resolved = [...doneAsks, ...doneReview, ...doneGoals];
   let chains: Awaited<ReturnType<typeof loadSessionChains>> = [];
   try {

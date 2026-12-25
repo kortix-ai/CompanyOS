@@ -25,6 +25,7 @@ import {
   RowsIcon as Rows,
   TrayIcon as Tray,
   WarningIcon,
+  GitMergeIcon,
 } from '@phosphor-icons/react';
 import {
   type ReactNode,
@@ -429,6 +430,7 @@ export function ReviewCenter({
   sessionAsks = NO_ASKS,
   accessRequests = NO_REQUESTS,
   renderAccessRequest,
+  autoDismiss,
   defaultView = 'list',
   deckEnabled = false,
   lowRiskReadyTotal,
@@ -482,6 +484,8 @@ export function ReviewCenter({
   accessRequests?: readonly ReviewRequest[];
   /** The card that decides them, with the open one marked. */
   renderAccessRequest?: (id: string | null) => ReactNode;
+  /** The setting under Dismiss old changes that does the same on its own after `days`. */
+  autoDismiss?: (days: number) => ReactNode;
   /** When provided, the inbox renders real data instead of the mock fixtures. */
   initialItems?: ReviewItem[];
   /** Connected mode: the segment is the server's filter, so the parent owns it. */
@@ -715,6 +719,11 @@ export function ReviewCenter({
     () => (mergesLowRisk ? visibleItems.filter((i) => isEasyApply(i) && verdictAllowed(i, 'approve')) : []),
     [visibleItems, mergesLowRisk, verdictAllowed],
   );
+  // The same changes by the agent that made them: one agent's merge needs no filter first.
+  const easyByAgent = useMemo(() => {
+    const ids = new Set(easyApply.map((item) => item.id));
+    return filterOptions(visible.filter((row) => ids.has(row.id))).agents;
+  }, [visible, easyApply]);
   const lowRiskCount = filtersActive ? easyApply.length : Math.max(easyApply.length, mergesLowRisk ? (lowRiskReadyTotal ?? 0) : 0);
   const paneRef = useRef<PaneHandle | null>(null);
 
@@ -797,14 +806,16 @@ export function ReviewCenter({
 
   // Merge all resolves its batch before it asks. A later page or refetch cannot
   // add changes once the person has seen the titles.
-  const [mergeConfirm, setMergeConfirm] = useState<{ rows?: ReviewRow[]; partial?: number | null } | null>(null);
-  const prepareMerge = async () => {
-    const batch: { rows?: ReviewRow[] } = {};
+  const [mergeConfirm, setMergeConfirm] = useState<{ agent?: string; rows?: ReviewRow[]; partial?: number | null } | null>(null);
+  const prepareMerge = async (agent?: string) => {
+    const batch: { agent?: string; rows?: ReviewRow[] } = { agent };
     setMergeConfirm(batch);
     try {
       const all = await readAll();
-      const rows = all.rows.filter((row) => row.item && isEasyApply(row.item) && verdictAllowed(row.item, 'approve'));
-      setMergeConfirm((current) => (current === batch ? (rows.length ? { rows, partial: all.partial } : null) : current));
+      const rows = all.rows.filter(
+        (row) => (agent === undefined || row.agent === agent) && row.item && isEasyApply(row.item) && verdictAllowed(row.item, 'approve'),
+      );
+      setMergeConfirm((current) => (current === batch ? (rows.length ? { agent, rows, partial: all.partial } : null) : current));
       if (!rows.length) {
         infoToast(tPage('menu.nothingLowRisk'));
         onBulkChangesDone?.();
@@ -1597,7 +1608,8 @@ export function ReviewCenter({
     busy: !!changeRun || !!mergeConfirm,
     onSelect: selectableIds.length > 0 ? enterSelectMode : undefined,
     cards: panel && toggleCards ? { label: focusCards ? tDeck('showList') : tDeck('showCards'), on: focusCards, toggle: toggleCards } : undefined,
-    onMergeLowRisk: mergesLowRisk ? () => void prepareMerge() : undefined,
+    onMergeLowRisk: mergesLowRisk ? (agent) => void prepareMerge(agent) : undefined,
+    lowRiskByAgent: easyByAgent,
     onDismissOld: connected && onCloseChange && segment === 'needs_you' ? () => void prepareDismissOld() : undefined,
   };
   // The open item's bar draws its own ⋯ for a change and for an output.
@@ -1785,6 +1797,21 @@ export function ReviewCenter({
                   tone={segment === 'needs_you' ? BOT_SIGNAL_TONE.needs_you : undefined}
                   onFold={(next) => setFold(foldKey, next)}
                 />
+                {grouping === 'agent' && key !== null && easyByAgent.has(key) && !selectMode ? (
+                  <Hint label={tPage('menu.mergeAgent', { agent: label })} side="bottom">
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      data-testid="review-group-merge"
+                      aria-label={tPage('menu.mergeAgent', { agent: label })}
+                      disabled={!!changeRun || !!mergeConfirm}
+                      onClick={() => void prepareMerge(key)}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <GitMergeIcon className="size-3.5" />
+                    </Button>
+                  </Hint>
+                ) : null}
               </h2>
               {folded ? null : <ul {...listboxProps} className={LIST_CLASS}>{group.rows.map(renderRow)}</ul>}
             </section>
@@ -2052,7 +2079,7 @@ export function ReviewCenter({
     },
   }[confirm.verb];
   const mergeRows = mergeConfirm?.rows;
-  const mergeCount = mergeRows?.length ?? lowRiskCount;
+  const mergeCount = mergeRows?.length ?? (mergeConfirm?.agent !== undefined ? (easyByAgent.get(mergeConfirm.agent) ?? 0) : lowRiskCount);
 
   const column = (
     <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', reveal)}>
@@ -2198,6 +2225,7 @@ export function ReviewCenter({
           mergeRows ? (
             <div className="space-y-3">
               <p>{tRisk('confirmDescription')}</p>
+              {mergeConfirm?.agent !== undefined ? <p>{tPage('menu.fromAgent', { agent: agentDisplayName(mergeConfirm.agent) })}</p> : null}
               <ReviewTitleList rows={mergeRows.map((row) => ({ id: row.id, title: row.title, number: changeNumber(row) }))} />
               {mergeConfirm?.partial != null ? <p className="text-xs">{tPage('partial', { count: mergeConfirm.partial })}</p> : null}
             </div>
@@ -2218,6 +2246,7 @@ export function ReviewCenter({
         open={oldChanges.open}
         onOpenChange={(open) => setOldChanges((current) => ({ ...current, open }))}
         rows={oldChanges.rows}
+        auto={autoDismiss}
         partial={oldChanges.partial}
         filtered={filtersActive}
         onConfirm={(ids) => {

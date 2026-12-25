@@ -411,6 +411,46 @@ describe('revision-bound review', () => {
     ).toHaveLength(0);
   });
 
+  test('a reviewer hands the decision to an agent, and only they can', async () => {
+    const { row } = await submitWork({ ...submission, work: { ...submission.work, key: 'to-agent' } });
+    const input = { key: 'hand-over', revision: 1, verdict: 'assign_agent' as const, reviewer_agent: 'editor' };
+    const eligibleAgent = { id: 'editor', name: 'Editor' };
+    const hand = { row, actorId: reviewerId, canTakeOver: false, input };
+    await expect(actOnWork({ ...hand, eligibleAgent: null })).rejects.toMatchObject({ status: 403 });
+    await expect(actOnWork({ ...hand, eligibleAgent, actorId: crypto.randomUUID() })).rejects.toMatchObject({ status: 403 });
+    await expect(actOnWork({ ...hand, eligibleAgent, agentId: 'studio' })).rejects.toMatchObject({ status: 403 });
+    const asked = await actOnWork({ ...hand, eligibleAgent });
+    expect(asked.status).toBe('needs_you');
+    expect(asked.metadata!.work).toMatchObject({ reviewer_id: reviewerId, agent_reviewer: { ...eligibleAgent, decides: true } });
+    // It could not check the work: the person is asked, and the agent is off it.
+    const back = await actOnWork({ row: asked, actorId: reviewerId, agentId: 'editor', agentName: 'Editor', canTakeOver: false, input: { key: 'r1', revision: 1, verdict: 'escalate', feedback: 'Please look yourself.' } });
+    expect((back.metadata!.work as ReviewWork).agent_reviewer).toBeUndefined();
+    await expect(
+      actOnWork({ row: back, actorId: reviewerId, agentId: 'editor', agentName: 'Editor', canTakeOver: false, input: { key: 'r2', revision: 1, verdict: 'approve' } }),
+    ).rejects.toMatchObject({ status: 409 });
+    // Asked again, it may answer again.
+    const again = await actOnWork({ ...hand, row: back, eligibleAgent, input: { ...input, key: 'hand-over-2' } });
+    const approved = await actOnWork({ row: again, actorId: reviewerId, agentId: 'editor', agentName: 'Editor', canTakeOver: false, input: { key: 'r3', revision: 1, verdict: 'approve', feedback: 'Correct.' } });
+    expect(approved.status).toBe('approved');
+    expect((approved.metadata!.work as ReviewWork).events.at(-1)).toMatchObject({ kind: 'approve', agent_name: 'Editor' });
+  });
+
+  test('an agent the author names only checks, keeps its place for the next version, and leaves once it said its note', async () => {
+    const editor = { id: 'editor', name: 'Editor', decides: false };
+    const { row } = await submitWork({ ...submission, agentReviewer: editor, work: { ...submission.work, key: 'checked', reviewer_agent: 'editor' } });
+    const agent = { actorId: reviewerId, agentId: 'editor', agentName: 'Editor', canTakeOver: false };
+    const sent = await actOnWork({ ...agent, row, input: { key: 'c1', revision: 1, verdict: 'changes', feedback: 'Fix the price.' } });
+    expect(sent.status).toBe('waiting');
+    const { row: second } = await submitWork({
+      ...submission,
+      work: { ...submission.work, key: 'checked-2', review_item_id: row.reviewItemId, expected_revision: 1 },
+    });
+    expect((second.metadata!.work as ReviewWork).agent_reviewer).toEqual(editor);
+    const noted = await actOnWork({ ...agent, row: second, input: { key: 'c2', revision: 2, verdict: 'comment', feedback: 'The price is right now.' } });
+    expect(noted.status).toBe('needs_you');
+    expect((noted.metadata!.work as ReviewWork).agent_reviewer).toBeUndefined();
+  });
+
   test('every artifact revision gates details, discussion, action lookup, lists, summaries and Needs you', async () => {
     const first = await submitWork({ ...submission, work: { ...submission.work, key: 'scope' } });
     const id = first.row.reviewItemId;

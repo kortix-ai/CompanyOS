@@ -2,6 +2,8 @@
 
 import { useReviewNeeds, useReviewSessionSummary } from '../../../internal/hooks/use-review-session-summary';
 import { GrantRequestsSection } from '../../../access/grant-requests/grant-requests-section';
+import { JoinRequestsSection } from '../../../access/join-requests/join-requests-section';
+import { AutoDismissRow } from '../../../workspace/review/auto-dismiss-row';
 import { useTranslations } from '../../../i18n';
 /**
  * Review Center wired to live data: fetches the project's review items, maps the
@@ -44,7 +46,7 @@ import {
   reviewVerdictAllowed,
   setChangeRequestRisk,
 } from '@kortix/sdk';
-import { clearStartStash, contract, qk, reviewItemsOf, useFeatureFlag, useGrantRequests, useSessionAsks } from '@kortix/sdk/react';
+import { clearStartStash, contract, qk, reviewItemsOf, useFeatureFlag, useGrantRequests, useNeedsYou, useSessionAsks } from '@kortix/sdk/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useUiRouter, useUiSearchParams, useUiViewerId } from '../../../providers/ui-provider';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
@@ -79,7 +81,7 @@ const AskDeck = lazy(() =>
 import { REVIEW_VERDICT_ANNOUNCED } from '../../../workspace/review/review-reducer';
 import type { ReviewedAccept } from '../../../workspace/review/types';
 import type { AllReviewItems } from '../../../workspace/review/review-center';
-import { ACCESS_REQUEST_PREFIX, accessRequestRows } from './access-request-rows';
+import { ACCESS_REQUEST_PREFIX, accessRequestRows, feedRequestRows, isRequestId, JOIN_REQUEST_PREFIX } from './access-request-rows';
 
 /** Pages a bulk action reads at most (200 items each): a bound on a runaway walk. */
 const READ_ALL_MAX_PAGES = 20;
@@ -116,14 +118,16 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
     () => (asks.data?.asks ?? []).filter((ask) => DECK_KINDS.has(ask.kind) && !hiddenAskIds.has(ask.id)),
     [asks.data, hiddenAskIds],
   );
-  // Access requests no session carries. The viewer's own wait on someone else.
+  // Requests no session carries, from the one needs-you list: access a person or an
+  // agent asks for, and people asking to join. An older API lists access requests alone.
   const tGrant = useTranslations('grantRequests');
   const viewerId = useUiViewerId();
   const requests = useGrantRequests(projectId);
-  const accessRequests = useMemo(
-    () => accessRequestRows(requests.data?.requests ?? [], viewerId, (key, values) => tGrant(key as never, values as never)),
-    [requests.data, viewerId, tGrant],
-  );
+  const feed = useNeedsYou(projectId);
+  const accessRequests = useMemo(() => {
+    const named = accessRequestRows(requests.data?.requests ?? [], viewerId, (key, values) => tGrant(key as never, values as never));
+    return feed.data ? feedRequestRows(feed.data, named) : named;
+  }, [requests.data, feed.data, viewerId, tGrant]);
   const qc = useQueryClient();
   const router = useUiRouter();
   const closeCustomize = useSettingsPanelStore((s) => s.close);
@@ -150,7 +154,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   const idParam = search?.get('id') ?? null;
   // An ask (`?id=question:…`) and an access request are not review items: they have no by-id read.
   const askParam = isAskLink(idParam) ? idParam : null;
-  const requestLinked = Boolean(idParam?.startsWith(ACCESS_REQUEST_PREFIX));
+  const requestLinked = isRequestId(idParam);
   const itemParam = askParam || requestLinked ? null : idParam;
   // The card loads with the first ask or ask link, then stays: a staged answer outlives the list.
   const askWanted = Boolean(askParam) || openAsks.length > 0 || accessRequests.length > 0;
@@ -492,11 +496,17 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       sessionAsks={openAsks}
       accessRequests={accessRequests}
       renderAccessRequest={(id) => (
-        <GrantRequestsSection
-          workspaceId={projectId}
-          sessionlessOnly
-          highlightId={id?.slice(ACCESS_REQUEST_PREFIX.length) ?? null}
-        />
+        <div className="space-y-6">
+          <GrantRequestsSection
+            workspaceId={projectId}
+            sessionlessOnly
+            highlightId={id?.startsWith(ACCESS_REQUEST_PREFIX) ? id.slice(ACCESS_REQUEST_PREFIX.length) : null}
+          />
+          <JoinRequestsSection
+            workspaceId={projectId}
+            highlightId={id?.startsWith(JOIN_REQUEST_PREFIX) ? id.slice(JOIN_REQUEST_PREFIX.length) : null}
+          />
+        </div>
       )}
       needsYouDeck={
         projectId && askUsed
@@ -519,6 +529,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
             )
           : undefined
       }
+      autoDismiss={(days) => <AutoDismissRow projectId={projectId} days={days} />}
       initialItems={items}
       // Behind `review_swipe`: Needs you opens on the swipe deck.
       deckEnabled={deckEnabled}
@@ -540,9 +551,9 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       // A linked item outside the pages holds the skeleton until its own read settles.
       // The Cards flag settles first too: Cards opens on the deck, not on the first item.
       // A linked access request waits for the requests, loaded or failed.
-      isFetched={isFetched && !deckFlag.isLoading && (!linkedMissing || linked.isFetched) && (!requestLinked || requests.isFetched)}
+      isFetched={isFetched && !deckFlag.isLoading && (!linkedMissing || linked.isFetched) && (!requestLinked || (requests.isFetched && feed.isFetched))}
       isError={isError}
-      incomplete={needs.incomplete || asks.isError || requests.isError}
+      incomplete={needs.incomplete || asks.isError || requests.isError || feed.isError}
       sessionLabels={sessionLabels}
       onAct={handleAct}
       onBulkAct={handleBulkAct}
@@ -590,6 +601,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
         void refetch();
         refreshInbox();
         void requests.refetch();
+        void feed.refetch();
       }}
       recoveringCrId={startingCrId}
       onRecoverChange={recoverChange}

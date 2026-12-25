@@ -48,7 +48,7 @@ export function openAskItem(ask: SessionAsk, reviewRead = true): SourceItem {
   }
 }
 
-/** An access request no session carries: it opens in Settings › Access. */
+/** An access request no session carries: Review is where a person decides it. */
 export function sessionlessGrantItem(row: GrantRequestRow, names?: GrantRequestNames): SourceItem {
   return {
     id: NEEDS_YOU_ID.ask('grant', row.id),
@@ -59,6 +59,20 @@ export function sessionlessGrantItem(row: GrantRequestRow, names?: GrantRequestN
     created_at: isoOf(row.askedAt),
     resolved_at: null,
     href: NEEDS_YOU_HREF.accessRequest(row.id),
+  };
+}
+
+/** A person's request to join the workspace, decided in Review. */
+export function joinRequestItem(row: { requestId: string; requesterEmail: string; message: string | null; createdAt: Date }): SourceItem {
+  return {
+    id: NEEDS_YOU_ID.join(row.requestId),
+    kind: 'join',
+    title: itemTitle(`${row.requesterEmail} asks to join`, 'Someone asks to join'),
+    detail: itemDetail(row.message ?? ''),
+    session_id: null,
+    created_at: isoOf(row.createdAt),
+    resolved_at: null,
+    href: NEEDS_YOU_HREF.join(row.requestId),
   };
 }
 

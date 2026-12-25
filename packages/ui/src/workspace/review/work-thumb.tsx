@@ -12,7 +12,7 @@ export function WorkThumb({ projectId, file }: { projectId: string; file: ApiRev
   return (
     <span inert className="absolute inset-0 block text-left">
       {file.artifact_id ? (
-        <ArtifactGalleryThumb url={`/workspaces/${projectId}/artifacts/${file.artifact_id}`} version={file.ref} />
+        <ArtifactGalleryThumb url={`/workspaces/${projectId}/artifacts/${file.artifact_id}`} version={file.ref || undefined} />
       ) : (
         <ProjectFilesProvider value={{ projectId, ref: file.ref }}>
           <FileExplorerSourceProvider value={gitRefExplorerSource}>

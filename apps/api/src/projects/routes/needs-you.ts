@@ -31,7 +31,7 @@ export function registerNeedsYouRoutes(): void {
       tags: ['bots'],
       summary: 'List what waits on the caller',
       description:
-        'Open questions, permission asks, connector approvals, colleague access asks, review items, change requests and goals that wait on the caller, ' +
+        'Open questions, permission asks, connector approvals, colleague access asks, access requests, requests to join the workspace, review items, change requests and goals that wait on the caller, ' +
         `newest first (at most ${NEEDS_YOU_LIMITS.items_max}), and what the caller resolved since the start of the day (at most ${NEEDS_YOU_LIMITS.resolved_max}). ` +
         'Only items the caller may decide, by each store\'s own rule. Each item names the agent that asked and the Bot it belongs to. ' +
         '`total` and `review_total` count what the filters keep, before paging.',

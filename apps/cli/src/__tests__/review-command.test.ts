@@ -524,6 +524,16 @@ describe('kortix review', () => {
     expect(bodies[1].work.key).toBe(bodies[0].work.key);
   });
 
+  test('submit --reviewer-agent names the agent that checks first; without a submission it is refused', async () => {
+    const config = writeConfig(startServer());
+    const r = await runCli(['submit', '--title', 'Page', '--artifact', 'art_1', '--next', 'Publish it', '--reviewer-agent', 'editor', '--session', 'sess_1', '--project', PROJECT], config);
+    expect(r.code).toBe(0);
+    const body = calls.find((c) => c.method === 'POST')!.body as any;
+    expect(body.work.reviewer_agent).toBe('editor');
+    expect(body.work.reviewer_id).toBeUndefined();
+    expect((await runCli(['ls', '--reviewer-agent', 'editor', '--project', PROJECT], config)).code).toBe(2);
+  });
+
   test('submit --replaces reads the version it replaces, so an agent never counts', async () => {
     const config = writeConfig(startServer());
     const r = await runCli(['submit', '--title', 'New landing page', '--artifact', 'art_1', '--next', 'Publish it', '--replaces', 'rv_1', '--session', 'sess_1', '--project', PROJECT], config);

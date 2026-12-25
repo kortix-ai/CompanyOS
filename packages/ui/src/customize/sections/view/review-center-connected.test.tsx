@@ -52,6 +52,14 @@ configureKortix({
       });
     }
     if (path.endsWith('/grant-requests')) return new Promise<Response>((resolve) => { answerRequests = resolve; });
+    if (path.endsWith('/needs-you')) {
+      return Response.json({
+        items: [
+          { id: 'ask:grant:r1', kind: 'grant', title: 'Access request', detail: null, session_id: null, agent_name: null, bot_id: null, href: '/review?id=request:r1', created_at: '2026-12-01T00:00:00Z', resolved_at: null },
+        ],
+        total: 1, review_total: 1, resolved_today: [], by_bot: {},
+      });
+    }
     if (path.endsWith('/asks')) return Response.json({ asks: [], total: 0 });
     if (path.endsWith('/sessions')) return Response.json([]);
     return Response.json({});

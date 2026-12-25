@@ -10,6 +10,7 @@
  *   service), which applies `projectReadView`, `changeRequestRowsVisible` and
  *   the per-call verdict. Native items and change requests also need
  *   `project.review.act`, the right the act route asks for.
+ * - Requests to join the workspace: whoever holds `project.members.manage`.
  * - Goals: the creator answers a goal (`answerGoal`), and only while it is not
  *   paused and its owner session is not lost.
  *
@@ -36,6 +37,7 @@ import { qualifiedColumn } from '../../../shared/sql-qualified-column';
 import { changeRequestRowsVisible } from '../../change-requests';
 import { callRisk, changeRequestToReviewItem } from '../../review-adapters';
 import { openReviewSummaries, reviewRowsVisible, serializeReviewItem, statusesForSegment } from '../../review-items';
+import { listPendingJoinRequests } from '../access-requests';
 import { type ApprovalCaller, approvalTargetOf, mayResolveApproval } from '../approval-authority';
 import { type AskVisibilityCaller, visibleAskSessionIds } from '../ask-visibility';
 import { describeColleagueAccess } from '../colleague-access';
@@ -44,7 +46,7 @@ import { mayDecideAsk } from '../question-answer';
 import { readAskSessions } from '../session-ask-sessions';
 import { type SessionAsk, listOpenAsks, permissionTitle, surfaceSessionIds } from '../session-asks';
 import { grantRequestNames, listOpenGrantRequests } from '../grant-requests';
-import { type AskSessionPair, askListable, inboxItem, openAskItem, patternsText, questionHeadline, sessionlessGrantItem } from './items';
+import { type AskSessionPair, askListable, inboxItem, joinRequestItem, openAskItem, patternsText, questionHeadline, sessionlessGrantItem } from './items';
 import { NEEDS_YOU_HREF, NEEDS_YOU_ID, type SourceItem, approvalTitle, isoOf, itemDetail, itemTitle } from './map';
 
 /** Rows read per table for `resolved_today`, before the caller's filter. */
@@ -77,6 +79,8 @@ export interface NeedsYouCaller {
   reviewView: ProjectReadView | null;
   /** The caller holds `project.review.act`: may decide native review items and change requests. */
   reviewAct: boolean;
+  /** The caller holds `project.members.manage`: may let a person join the workspace. Absent: may not. */
+  mayManageMembers?: boolean;
   /** The person who may answer goals; null when goals are off or the caller is a session. */
   goalUserId: string | null;
   /** The request's actor, for the agent gate of the Bots; absent: the person's own JWT actor. */
@@ -207,7 +211,7 @@ export async function readOpenAsks(caller: NeedsYouCaller): Promise<SourceItem[]
 /**
  * Access requests made outside a session (`kortix access ask`, the SDK, a
  * refusal's "Request access"): no session carries them, so they are listed
- * here for whoever may decide them, and open in Settings › Access.
+ * here for whoever may decide them, and open in Review.
  */
 export async function readOpenSessionlessGrants(caller: NeedsYouCaller): Promise<SourceItem[]> {
   if (caller.boundSessionId) return [];
@@ -216,6 +220,12 @@ export async function readOpenSessionlessGrants(caller: NeedsYouCaller): Promise
   const decidable = rows.filter((_, index) => may[index]);
   const names = await grantRequestNames(decidable);
   return decidable.map((row) => sessionlessGrantItem(row, names.get(row.id)));
+}
+
+/** People who ask to join the workspace, for whoever may let them in. A session never decides one here. */
+export async function readOpenJoinRequests(caller: NeedsYouCaller): Promise<SourceItem[]> {
+  if (caller.boundSessionId || !caller.mayManageMembers) return [];
+  return (await listPendingJoinRequests(caller.projectId, OPEN_ASKS_READ_LIMIT)).map(joinRequestItem);
 }
 
 type ResolvedAsk = AskLike & { item: SourceItem };

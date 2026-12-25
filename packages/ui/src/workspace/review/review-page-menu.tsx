@@ -13,14 +13,19 @@ import {
   GitMergeIcon,
   RowsIcon,
 } from '@phosphor-icons/react';
+import { agentDisplayName } from '@kortix/shared';
 import { useState, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
+import { AgentMark } from '../../internal/components/agent-mark';
 import { Button } from '../../primitives/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
 import { Hint } from '../../primitives/hint';
@@ -41,7 +46,9 @@ export interface ReviewPageMenuProps {
   /** Absent: this viewer decides nothing, so there is nothing to select. */
   onSelect?: () => void;
   /** Absent: this viewer merges nothing. */
-  onMergeLowRisk?: () => void;
+  onMergeLowRisk?: (agent?: string) => void;
+  /** The same changes by agent. Two or more agents: the row opens to one line each. */
+  lowRiskByAgent?: ReadonlyMap<string, number>;
   /** How many low-risk changes are ready. Zero: the row stays and says why it is off. */
   lowRiskCount: number;
   /** Absent: this viewer dismisses nothing. */
@@ -56,7 +63,7 @@ export function hasPageMenu(props: ReviewPageMenuProps): boolean {
 }
 
 /** The rows alone, for a change's own ⋯ menu: one bar holds one ⋯. */
-export function ReviewPageMenuRows({ onSelect, onMergeLowRisk, lowRiskCount, onDismissOld, cards, busy }: ReviewPageMenuProps) {
+export function ReviewPageMenuRows({ onSelect, onMergeLowRisk, lowRiskCount, lowRiskByAgent, onDismissOld, cards, busy }: ReviewPageMenuProps) {
   const t = useTranslations('hardcodedUi.reviewPage');
   return (
     <>
@@ -66,8 +73,29 @@ export function ReviewPageMenuRows({ onSelect, onMergeLowRisk, lowRiskCount, onD
           {t('menu.select')}
         </DropdownMenuItem>
       ) : null}
-      {onMergeLowRisk ? (
-        <DropdownMenuItem data-testid="review-menu-merge" disabled={busy || lowRiskCount === 0} onSelect={onMergeLowRisk}>
+      {onMergeLowRisk && lowRiskCount > 0 && lowRiskByAgent && lowRiskByAgent.size > 1 ? (
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger data-testid="review-menu-merge" disabled={busy}>
+            <GitMergeIcon />
+            {t('menu.mergeLowRisk')}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuItem onSelect={() => onMergeLowRisk()}>
+              <GitMergeIcon />
+              {t('menu.allAgents')}
+              <span className="text-muted-foreground ms-auto ps-4 tabular-nums">{lowRiskCount}</span>
+            </DropdownMenuItem>
+            {[...lowRiskByAgent].map(([agent, count]) => (
+              <DropdownMenuItem key={agent} data-testid="review-menu-merge-agent" onSelect={() => onMergeLowRisk(agent)}>
+                <AgentMark slug={agent} size={14} hint={false} />
+                {agentDisplayName(agent)}
+                <span className="text-muted-foreground ms-auto ps-4 tabular-nums">{count}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      ) : onMergeLowRisk ? (
+        <DropdownMenuItem data-testid="review-menu-merge" disabled={busy || lowRiskCount === 0} onSelect={() => onMergeLowRisk()}>
           <GitMergeIcon />
           {lowRiskCount === 0 ? t('menu.nothingLowRisk') : t('menu.mergeLowRisk')}
         </DropdownMenuItem>
@@ -144,6 +172,7 @@ export function DismissOldDialog({
   rows,
   partial,
   filtered,
+  auto,
   onConfirm,
 }: {
   open: boolean;
@@ -153,6 +182,8 @@ export function DismissOldDialog({
   /** How many items were read when the list stopped short of the end. */
   partial: number | null;
   filtered: boolean;
+  /** The setting that does this on its own after `days`. */
+  auto?: (days: number) => ReactNode;
   onConfirm: (ids: string[]) => void;
 }) {
   const t = useTranslations('hardcodedUi.reviewPage');
@@ -195,6 +226,7 @@ export function DismissOldDialog({
               {[filtered ? t('old.filtered') : null, partial !== null ? t('partial', { count: partial }) : null].filter(Boolean).join(' ')}
             </p>
           ) : null}
+          {auto?.(days)}
         </ModalBody>
         <ModalFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>

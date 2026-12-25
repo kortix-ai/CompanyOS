@@ -2,13 +2,15 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { projectSessions, reviewItems, sessionLifecycleCommands } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
-import { createAutomergeWorld, FAKE_GITHUB_TOKEN, type AutomergeWorld } from './helpers/automerge-world';
+import { createAutomergeWorld, FAKE_GITHUB_TOKEN, MANIFEST, type AutomergeWorld } from './helpers/automerge-world';
 
 let world: AutomergeWorld;
 let owner: string, manager: string, path: string, sessionId: string, ref: string;
 beforeAll(async () => {
   world = await createAutomergeWorld('work-review-authority');
   await world.setFlag(true, 'review_outcome');
+  // Agents a person can pick: only a primary agent is offered as a reviewer.
+  await world.pushBranch('main', { 'kortix.yaml': MANIFEST.replaceAll('    kortix_permissions', '    primary: true\n    kortix_permissions') });
   const session = await world.session('builder', world.OWNER);
   sessionId = session.sessionId;
   owner = await world.personToken(world.OWNER);
@@ -89,6 +91,21 @@ test('an authorized reviewer can still ask a question and approve the same revis
   expect(queued.every((row) => row.actorUserId === world.OWNER)).toBe(true);
 });
 
+test('the reviewer menu lists only agents the hand-over accepts, never the author', async () => {
+  const item = await submit('notes.txt');
+  const url = path + '/' + item.review_item_id;
+  const { review_item } = (await world.get(url + '?reviewer_ids=', owner)) as {
+    review_item: { agent: string; metadata: { work: { eligible_reviewer_ids: string[]; eligible_reviewer_agents: { id: string }[] } } };
+  };
+  const agents = review_item.metadata.work.eligible_reviewer_agents.map((agent) => agent.id);
+  expect(review_item.metadata.work.eligible_reviewer_ids).toEqual([]);
+  expect(review_item.agent).toBe('builder');
+  expect(agents).toEqual(['reviewer']);
+  const give = (reviewer_agent: string) => world.post(url + '/act', owner, { key: 'to-' + reviewer_agent, revision: 1, verdict: 'assign_agent', reviewer_agent });
+  for (const refused of ['builder', 'not-an-agent']) expect((await give(refused)).status).toBe(403);
+  expect((await give(agents[0]!)).status).toBe(200);
+});
+
 test('handoff checks prompt access again and transfers decision rights exactly once', async () => {
   const item = await submit('notes.txt');
   const url = path + '/' + item.review_item_id;
@@ -154,6 +171,36 @@ test('with review_outcome off, a new output answers 403 feature_disabled and an 
     });
     expect(acted.status).toBe(200);
     expect(await acted.json()).toMatchObject({ status: 'approved' });
+  } finally {
+    await world.setFlag(true, 'review_outcome');
+  }
+});
+
+test('a question carries the files it is about to Review, keeps only the ones it can show, and none with review_outcome off', async () => {
+  const ask = async (requestId: string) => {
+    const response = await world.post(`/v1/projects/${world.project.project_id}/turn-question`, owner, {
+      session_id: sessionId,
+      request_id: requestId,
+      parkable: true,
+      questions: [{
+        question: 'Which cover?',
+        header: 'Cover',
+        options: [{ label: 'This one', description: '' }],
+        files: [{ path: 'cover.png', ref }, { artifact_id: sessionId }, { path: '../secret', ref }, { path: 'cover.png', ref: 'main' }],
+      }],
+    });
+    expect(response.status, await response.clone().text()).toBe(200);
+    const { asks } = (await world.get(`/v1/projects/${world.project.project_id}/asks`, owner)) as {
+      asks: { request_id: string; question?: { questions: { files?: unknown }[] } }[];
+    };
+    return asks.find((row) => row.request_id === requestId)?.question?.questions[0];
+  };
+  expect((await ask('question-files-on'))?.files).toEqual([{ path: 'cover.png', ref }, { artifact_id: sessionId }]);
+  await world.setFlag(false, 'review_outcome');
+  try {
+    const plain = await ask('question-files-off');
+    expect(plain).toMatchObject({ question: 'Which cover?' });
+    expect(plain).not.toHaveProperty('files');
   } finally {
     await world.setFlag(true, 'review_outcome');
   }

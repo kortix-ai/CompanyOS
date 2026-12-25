@@ -22474,7 +22474,8 @@
         "approve": "hat genehmigt",
         "reject": "hat abgelehnt",
         "takeover": "hat die Prüfung übernommen für",
-        "escalate": "hat menschliche Prüfung angefordert für"
+        "escalate": "hat menschliche Prüfung angefordert für",
+        "assign_agent": "hat zur Prüfung übergeben"
       },
       "delivery": {
         "pending": "Warte auf den Agenten.",
@@ -22490,7 +22491,8 @@
         "reject": "Version abgelehnt.",
         "comment": "Kommentar gespeichert.",
         "takeover": "Du prüfst diese Version.",
-        "escalate": "Eine Person muss diese Version prüfen."
+        "escalate": "Eine Person muss diese Version prüfen.",
+        "assign_agent": "An einen Agenten zur Prüfung übergeben."
       },
       "versionGone": "Diese Version lässt sich nicht öffnen. Sie ist privat oder nicht mehr gespeichert.",
       "title": "Review",
@@ -22520,7 +22522,12 @@
         "indefinitely": "Bis ich es zurückhole"
       },
       "changesPlaceholder": "Änderung beschreiben",
-      "waitingForYou": "Wartet auf deine Entscheidung."
+      "waitingForYou": "Wartet auf deine Entscheidung.",
+      "agentLooking": "{agent} prüft diese Version",
+      "agents": "Agenten",
+      "people": "Personen",
+      "openQuestionFile": "Datei {current} von {total} öffnen",
+      "questionFile": "Datei {current}"
     },
     "reviewPage": {
       "review": "Prüfen",
@@ -22667,7 +22674,10 @@
         "title": "Weitere Aktionen",
         "select": "Einträge auswählen",
         "mergeLowRisk": "Änderungen mit niedrigem Risiko mergen",
-        "nothingLowRisk": "Keine Änderung mit niedrigem Risiko ist bereit"
+        "nothingLowRisk": "Keine Änderung mit niedrigem Risiko ist bereit",
+        "mergeAgent": "Änderungen mit geringem Risiko von {agent} mergen",
+        "fromAgent": "Alle von {agent}.",
+        "allAgents": "Alle Agenten"
       },
       "old": {
         "title": "Alte Änderungen verwerfen",
@@ -22679,7 +22689,10 @@
         "none": "Keine Änderung ist so alt.",
         "confirm": "{count, plural, one {# Änderung verwerfen} other {# Änderungen verwerfen}}",
         "cancel": "Abbrechen",
-        "failed": "Die älteren Änderungen wurden nicht geladen. Versuche es erneut."
+        "failed": "Die älteren Änderungen wurden nicht geladen. Versuche es erneut.",
+        "auto": "Änderungen nach {count} Tagen automatisch verwerfen",
+        "autoHint": "Zuerst werden die Personen erinnert. Wieder öffnen holt eine Änderung zurück.",
+        "autoFailed": "Die Einstellung konnte nicht gespeichert werden."
       },
       "partial": "Dies umfasst die bisher geladenen {count} Einträge. Führe es für den Rest erneut aus.",
       "run": {
@@ -30077,14 +30090,6 @@
       "billingFree": "Er hat eigene Gratis-Credits erhalten.",
       "dismiss": "Ausblenden"
     },
-    "accessRequests": {
-      "title": "{count, plural, one {# Person möchte beitreten} other {# Personen möchten beitreten}}",
-      "approve": "Genehmigen",
-      "decline": "Ablehnen",
-      "approvedToast": "Genehmigt. Die Person ist jetzt Mitglied.",
-      "declinedToast": "Anfrage abgelehnt",
-      "decideFailed": "Die Anfrage konnte nicht aktualisiert werden."
-    },
     "deleting": {
       "title": "{name} wird gelöscht.",
       "body": "Seine Mitglieder haben den Zugriff verloren. Er wird am {date} gelöscht. Stelle ihn wieder her, um darin weiterzuarbeiten.",
@@ -32435,6 +32440,16 @@
       "reason": "Grund (optional)",
       "sent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet",
       "failed": "Die Anfrage wurde nicht gesendet."
+    },
+    "inReview": "{count, plural, one {# Anfrage wartet auf eine Entscheidung} other {# Anfragen warten auf eine Entscheidung}}",
+    "openReview": "Review öffnen",
+    "join": {
+      "title": "{count, plural, one {# Person möchte beitreten} other {# Personen möchten beitreten}}",
+      "decline": "Ablehnen",
+      "approvedToast": "Genehmigt. Die Person ist jetzt Mitglied.",
+      "declinedToast": "Anfrage abgelehnt",
+      "loadFailed": "Die Beitrittsanfragen wurden nicht geladen",
+      "retry": "Erneut versuchen"
     }
   },
   "sessionSimple": {

@@ -141,6 +141,28 @@ test('Merge all shows the titles it will merge, and only ready low-risk ones', a
   }
 });
 
+test("one agent's low-risk changes merge from its group, and no other agent's", async () => {
+  window.localStorage.setItem('kortix.review.group', 'agent');
+  const merged: string[] = [];
+  const by = (n: number, agent: string) => ({ ...change(n, 'low', { ready: true, riskReasons: [] }), agent }) as ReviewItem;
+  const { host, unmount } = await mount([by(1, 'pilot'), by(2, 'scout'), by(3, 'pilot')], {
+    onMergeLowRisk: async (id) => void merged.push(id),
+  });
+  try {
+    const merges = [...host.querySelectorAll<HTMLElement>('[data-testid="review-group-merge"]')];
+    expect(merges).toHaveLength(2);
+    const pilot = merges.find((el) => el.getAttribute('aria-label')?.includes('Pilot'))!;
+    await click(pilot);
+    const dialog = document.querySelector('[role="alertdialog"], [role="dialog"]')!;
+    expect(dialog.textContent).toContain('All from Pilot.');
+    expect(dialog.textContent).not.toContain('Change 2');
+    await click(button('Merge 2 changes'));
+    expect(merged.sort()).toEqual(['cr:cr-1', 'cr:cr-3']);
+  } finally {
+    unmount();
+  }
+});
+
 test('no Merge all without a merge path or with no clean low-risk change', async () => {
   const a = await mount([change(2, 'low', { ready: true, riskReasons: [] })]);
   expect(a.host.querySelector('[data-testid="review-merge-all"]')).toBeNull();

@@ -41,6 +41,7 @@ import { Skeleton } from '../../primitives/skeleton';
 import { errorToast, undoToast } from '../../primitives/toast';
 import type { PermissionRequest, QuestionRequest } from '../../internal/session-types';
 import { askPreview } from './ask-preview';
+import { AskFiles } from './ask-files';
 import { ASK_DECK_TRAY_CLASS, DECK_KINDS, deckOrder } from './ask-deck-model';
 import { QuestionPrompt } from '../../session/prompts/question-prompt';
 import { SessionPermissionPrompt } from '../../session/prompts/session-permission-prompt';
@@ -397,6 +398,7 @@ function AskCard({
             key={question.id}
             request={question}
             renderPreview={(file) => askPreview(projectId, file)}
+            renderFiles={(files) => <AskFiles projectId={projectId} files={files} />}
             onReply={(_id, answers) => onDecide('yes', answers)}
             onReject={() => onDecide('no')}
           />

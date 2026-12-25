@@ -4,7 +4,7 @@
  * One list of everything that waits on the caller, from the stores that hold
  * it: parked session asks (questions, permission asks, connector approvals,
  * colleague access), review items, change requests, connector calls held for
- * approval, goals waiting on a person, and the caller's Bot tasks that are ready
+ * approval, requests to join the workspace, goals waiting on a person, and the caller's Bot tasks that are ready
  * for review. No store of its own: each item keeps
  * its own resolve path (`href`).
  *
@@ -34,17 +34,18 @@ export const NEEDS_YOU_LIMITS = {
  * - `approval`: a connector action waits for approval.
  * - `access`: a colleague-access ask.
  * - `grant`: a person or an agent asks for standing access to one resource.
+ * - `join`: a person asks to join the workspace. No session asked: `session_id` is null.
  * - `review`: a review item (an output or a decision).
  * - `change_request`: a config change waits for review.
  * - `goal`: a goal waits on a person.
  * - `task_ready`: one of the caller's Bot tasks is ready for review (Bot tasks, `bots.ts`).
  *   A task with an open ask is listed through that ask instead.
  */
-export const NeedsYouKindSchema = z.enum(['question', 'permission', 'approval', 'access', 'grant', 'review', 'change_request', 'goal', 'task_ready']);
+export const NeedsYouKindSchema = z.enum(['question', 'permission', 'approval', 'access', 'grant', 'join', 'review', 'change_request', 'goal', 'task_ready']);
 export type NeedsYouKind = z.infer<typeof NeedsYouKindSchema>;
 
 export const NeedsYouItemSchema = z.object({
-  /** Stable across reads, prefixed by its store: `ask:`, `review:`, `cr:`, `call:`, `goal:`, `task:`. */
+  /** Stable across reads, prefixed by its store: `ask:`, `join:`, `review:`, `cr:`, `call:`, `goal:`, `task:`. */
   id: z.string(),
   kind: NeedsYouKindSchema,
   title: z.string(),

@@ -27,7 +27,7 @@ import { resolveFeatureFlag } from '../feature-flags/registry';
 import { resolveArtifactKind, type ArtifactKind } from '../artifacts/formats';
 import { movedArtifact } from '../artifacts/moved';
 import { artifactVersionOpens, pinArtifactVersion, reviewArtifactPath, reviewerSight } from '../artifacts/review';
-import { ArtifactError, getArtifact, mayView, personViewer, publisherReads, type Viewer } from '../artifacts/service';
+import { ArtifactError, contentTypeFor, getArtifact, isTextType, listFiles, mayView, personViewer, publisherReads, readArtifactFile, type Viewer } from '../artifacts/service';
 import { artifactReaderOf, loadArtifactForCaller } from './lib/artifact-access';
 import { presentWork, reviewPath, WorkError, type ReviewWork, type ReviewWorkFile, type Submission } from './review-work';
 
@@ -334,6 +334,66 @@ export async function assertTakeoverSight(loaded: Project, work: ReviewWork, use
       throw new WorkError(403, 'You cannot open every artifact in this review. Ask its creator to share it with you first.');
     throw error;
   });
+}
+
+/** Text an agent reads of one artifact, and the files it cannot read. */
+export interface AgentReading {
+  documents: { path: string; text: string }[];
+  unseen: string[];
+}
+
+const AGENT_READS_BYTES = 60_000;
+const AGENT_READS_FILES = 30;
+
+/**
+ * Markup as words: no styles and no embedded pictures, which say nothing in
+ * text and fill the whole budget. A mark stays where styles were: a reader
+ * that finds none reports a page without styling.
+ */
+export function textForAgent(text: string): { text: string; pictures: boolean } {
+  let pictures = false;
+  const read = text
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '<style>[styles not shown to you]</style>')
+    .replace(/data:(?:image|video|audio|font|application)\/[a-z0-9.+-]+(?:;[a-z0-9=-]+)*,[^"'()\s<>]+/gi, (uri) => {
+      if (/^data:(image|video|audio)/i.test(uri)) pictures = true;
+      return '[embedded file]';
+    });
+  return { text: read, pictures };
+}
+
+/**
+ * The submitted version of an artifact as an agent can judge it, read with the
+ * reviewer's own access. Pictures, video and other binary files are named in
+ * `unseen`, never skipped in silence.
+ */
+export async function readForAgent(project: Project['row'], userId: string, file: ReviewWorkFile): Promise<AgentReading> {
+  const [stored, viewer] = await Promise.all([getArtifact(project.projectId, file.artifact_id!), viewerOf(project, userId)]);
+  if (!stored || !viewer) throw new WorkError(404, 'Artifact not found.');
+  const row = viewer.movedLevel ? movedArtifact(stored, viewer.movedLevel) : stored;
+  if (!(await mayView(row, viewer))) throw new WorkError(404, 'Artifact not found.');
+  const listed = row.folder ? await listFiles(row, file.ref) : [{ path: row.entry, size: 0, content_type: contentTypeFor(row.entry) }];
+  // The page itself first: it is what the person opens.
+  const files = [...listed].sort((a, b) => Number(b.path === row.entry) - Number(a.path === row.entry));
+  const reading: AgentReading = { documents: [], unseen: [] };
+  let left = AGENT_READS_BYTES;
+  for (const [index, entry] of files.entries()) {
+    if (/\.css$/i.test(entry.path)) continue;
+    if (index >= AGENT_READS_FILES || !isTextType(entry.content_type) || /\.svg$/i.test(entry.path)) {
+      reading.unseen.push(entry.path);
+      continue;
+    }
+    const raw = Buffer.from(await (await readArtifactFile(row, entry.path, file.ref)).arrayBuffer());
+    const { text, pictures } = textForAgent(new TextDecoder('utf-8', { fatal: true }).decode(raw));
+    if (text.length > left) {
+      reading.unseen.push(entry.path);
+      continue;
+    }
+    left -= text.length;
+    reading.documents.push({ path: row.folder ? `${file.title ?? row.title}/${entry.path}` : file.path, text });
+    if (pictures) reading.unseen.push(`Pictures inside ${entry.path}`);
+    if (/<(?:img|video|iframe|canvas|script)\b/i.test(text)) reading.unseen.push(`What ${entry.path} draws on screen`);
+  }
+  return reading;
 }
 
 type PresentedItem = Parameters<typeof presentWork>[0][number] & { created_by?: string | null };

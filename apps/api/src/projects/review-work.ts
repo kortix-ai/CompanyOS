@@ -28,6 +28,10 @@ export const reviewFile = z.object({ path: reviewPath, ref: z.string().regex(/^[
 const reviewArtifact = z
   .object({ artifact_id: z.string().uuid(), version: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/).optional() })
   .strict();
+/** What a question shows above its options (`RuntimeQuestionFile`). */
+export const questionFile = z.union([reviewFile, z.object({ artifact_id: z.string().uuid() }).strict()]);
+export const QUESTION_FILES_MAX = 6;
+const agentSlug = z.string().trim().min(1).max(64);
 const submittedFile = z.union([reviewFile, reviewArtifact]);
 export const workSubmission = z
   .object({
@@ -35,6 +39,8 @@ export const workSubmission = z
     next: z.string().trim().min(1).max(2000),
     files: z.array(submittedFile).min(1).max(12),
     reviewer_id: z.string().uuid().optional(),
+    /** An agent that checks each version before the person decides. It never approves for them. */
+    reviewer_agent: agentSlug.optional(),
     review_item_id: z.string().uuid().optional(),
     expected_revision: revision.optional(),
   })
@@ -61,13 +67,16 @@ export const workAction = z
   .object({
     key,
     revision,
-    verdict: z.enum(['approve', 'reject', 'changes', 'comment', 'ask', 'takeover', 'reassign']),
+    verdict: z.enum(['approve', 'reject', 'changes', 'comment', 'ask', 'takeover', 'reassign', 'assign_agent']),
     reviewer_id: z.string().uuid().optional(),
+    /** `assign_agent`: the agent the reviewer hands the decision to. */
+    reviewer_agent: agentSlug.optional(),
     feedback: z.string().trim().max(8000).optional(),
     anchor: workAnchor.optional(),
   })
   .strict()
   .refine((a) => (a.verdict === 'reassign') === !!a.reviewer_id)
+  .refine((a) => (a.verdict === 'assign_agent') === !!a.reviewer_agent)
   .refine((a) => !['changes', 'comment', 'ask'].includes(a.verdict) || !!a.feedback);
 
 /**
@@ -101,12 +110,25 @@ export type ReviewEvent = {
   next?: string;
   previous_reviewer_id?: string;
   reviewer_id?: string;
+  /** `assign_agent`: the agent's name. */
+  reviewer_agent?: string;
   request: string;
   fingerprint: string;
 };
+/**
+ * The agent that looks before the person. `decides`: its approval is final,
+ * because the reviewer handed it the decision. Without it (the author named the
+ * agent) an approval is a note, and the person still decides.
+ */
+export interface ReviewAgent {
+  id: string;
+  name: string;
+  decides: boolean;
+}
 export interface ReviewWork {
   revision: number;
   reviewer_id: string;
+  agent_reviewer?: ReviewAgent;
   next: string;
   files: ReviewWorkFile[];
   events: ReviewEvent[];
@@ -144,6 +166,14 @@ export function humanReviewer(caller: ApprovalCaller): string | null {
     .allowed
     ? caller.callerUserId
     : null;
+}
+
+const HANDED_TO_PERSON: ReadonlySet<ReviewEvent['kind']> = new Set(['takeover', 'reassign', 'escalate']);
+
+/** A person holds this review: somebody took it since an agent was last asked. */
+export function heldByPerson(work: Pick<ReviewWork, 'events'>): boolean {
+  const asked = work.events.map((event) => event.kind).lastIndexOf('assign_agent');
+  return work.events.slice(asked + 1).some((event) => HANDED_TO_PERSON.has(event.kind));
 }
 
 const commandKey = (id: string) => 'review-work:' + id;
@@ -222,6 +252,8 @@ type Submit = InsertReviewItemInput & {
   files: ReviewWorkFile[];
   /** Artifacts the reviewer gets a view share on (`artifactShares`). */
   shareArtifactIds?: string[];
+  /** `work.reviewer_agent`, checked. A new version keeps the agent of the one before it. */
+  agentReviewer?: ReviewAgent;
 };
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -328,12 +360,14 @@ export async function submitWork(input: Submit): Promise<{ row: ReviewWorkRow; c
     }
     const revision = (previous?.revision ?? 0) + 1;
     const { next } = work;
+    const agentReviewer = input.agentReviewer ?? previous?.agent_reviewer;
     const updated = append(
       {
         revision,
         files,
         next,
         reviewer_id: previous?.reviewer_id ?? reviewerId,
+        ...(agentReviewer && { agent_reviewer: agentReviewer }),
         events: previous?.events ?? [],
       },
       {
@@ -381,6 +415,8 @@ type ActionRequest = {
   input: WorkAction | { key: string; revision: number; verdict: 'escalate'; feedback?: string; anchor?: never };
   canTakeOver: boolean;
   eligibleReviewerId?: string;
+  /** `assign_agent`: the agent the input names, checked for this person. */
+  eligibleAgent?: Omit<ReviewAgent, 'decides'> | null;
   skipRejectionDelivery?: boolean;
   /** Artifacts the person a handoff names gets a view share on. */
   shareArtifactIds?: string[];
@@ -408,6 +444,7 @@ export async function actOnWork({
   input,
   canTakeOver,
   eligibleReviewerId,
+  eligibleAgent,
   skipRejectionDelivery,
   shareArtifactIds,
   agentId,
@@ -416,7 +453,8 @@ export async function actOnWork({
   const { verdict, revision, feedback, anchor } = input;
   const request = digest('act', row.reviewItemId, actorId, agentId, input.key);
   const target = verdict === 'reassign' ? input.reviewer_id : undefined;
-  const fingerprint = target ? digest(revision, verdict, feedback, anchor, target) : digest(revision, verdict, feedback, anchor);
+  const askedAgent = verdict === 'assign_agent' ? input.reviewer_agent : undefined;
+  const fingerprint = target || askedAgent ? digest(revision, verdict, feedback, anchor, target ?? askedAgent) : digest(revision, verdict, feedback, anchor);
   let queued: string | undefined;
   const acted = await db.transaction(async (tx) => {
     const [current] = await tx
@@ -433,12 +471,15 @@ export async function actOnWork({
     if (current.status !== 'needs_you' || revision !== work.revision) {
       throw new WorkError(409, 'This version is no longer open. Refresh Review.');
     }
-    if (agentId && verdict !== 'comment' && work.events.some((e) => e.kind === 'takeover' || e.kind === 'reassign' || e.kind === 'escalate')) {
+    if (agentId && verdict !== 'comment' && heldByPerson(work)) {
       throw new WorkError(409, 'A person is handling this review.');
     }
     if (verdict === 'reassign') {
       if (agentId || actorId !== work.reviewer_id || !target || target === actorId || eligibleReviewerId !== target)
         throw new WorkError(403, 'Choose an eligible reviewer.');
+    } else if (verdict === 'assign_agent') {
+      if (agentId || actorId !== work.reviewer_id || !eligibleAgent || eligibleAgent.id !== askedAgent)
+        throw new WorkError(403, 'Choose another agent. It must be on in this workspace, and not the one that made this.');
     } else if (verdict === 'takeover') {
       if (!canTakeOver || agentId || actorId === work.reviewer_id)
         throw new WorkError(403, 'You cannot take over this review.');
@@ -468,12 +509,17 @@ export async function actOnWork({
       fingerprint,
       ...(verdict === 'takeover' && { previous_reviewer_id: work.reviewer_id }),
       ...(target && { previous_reviewer_id: work.reviewer_id, reviewer_id: target }),
+      ...(eligibleAgent && askedAgent && { reviewer_agent: eligibleAgent.name }),
       ...(notify && { delivery: 'pending' as const }),
       ...(blocked && { delivery: 'failed' as const }),
     };
     const updated = append(work, event);
     if (target) updated.reviewer_id = target;
     if (verdict === 'takeover') updated.reviewer_id = actorId;
+    if (eligibleAgent && askedAgent) updated.agent_reviewer = { ...eligibleAgent, decides: true };
+    // The agent is done, or a person answered: the next look is a person's. Its own request for changes keeps it for the next version.
+    else if (agentId ? agentId === work.agent_reviewer?.id && verdict !== 'changes' : verdict !== 'comment' && verdict !== 'ask')
+      delete updated.agent_reviewer;
     if (target) {
       await shareWithReviewer(tx, current.projectId, shareArtifactIds ?? [], updated.reviewer_id);
     }

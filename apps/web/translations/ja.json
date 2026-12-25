@@ -22474,7 +22474,8 @@
         "approve": "承認",
         "reject": "却下",
         "takeover": "レビューを引き継ぎ",
-        "escalate": "人によるレビューをリクエスト"
+        "escalate": "人によるレビューをリクエスト",
+        "assign_agent": "引き継ぎ"
       },
       "delivery": {
         "pending": "エージェントを待っています。",
@@ -22490,7 +22491,8 @@
         "reject": "バージョンを却下しました。",
         "comment": "コメントを保存しました。",
         "takeover": "このバージョンをレビューしています。",
-        "escalate": "このバージョンは人によるレビューが必要です。"
+        "escalate": "このバージョンは人によるレビューが必要です。",
+        "assign_agent": "確認のためエージェントに引き継ぎました。"
       },
       "versionGone": "このバージョンは開けません。非公開か、もう保存されていません。",
       "title": "レビュー",
@@ -22520,7 +22522,12 @@
         "indefinitely": "自分で戻すまで"
       },
       "changesPlaceholder": "変更してほしい点を入力",
-      "waitingForYou": "あなたの判断を待っています。"
+      "waitingForYou": "あなたの判断を待っています。",
+      "agentLooking": "{agent} がこのバージョンを確認しています",
+      "agents": "エージェント",
+      "people": "メンバー",
+      "openQuestionFile": "ファイル {current}/{total} を開く",
+      "questionFile": "ファイル {current}"
     },
     "reviewPage": {
       "review": "レビュー",
@@ -22667,7 +22674,10 @@
         "title": "その他の操作",
         "select": "項目を選択",
         "mergeLowRisk": "低リスクの変更をマージ",
-        "nothingLowRisk": "マージできる低リスクの変更はありません"
+        "nothingLowRisk": "マージできる低リスクの変更はありません",
+        "mergeAgent": "{agent} の低リスクの変更をマージ",
+        "fromAgent": "すべて {agent} によるものです。",
+        "allAgents": "すべてのエージェント"
       },
       "old": {
         "title": "古い変更を却下",
@@ -22679,7 +22689,10 @@
         "none": "これほど古い変更はありません。",
         "confirm": "{count, plural, other {#件の変更を却下}}",
         "cancel": "キャンセル",
-        "failed": "古い変更を読み込めませんでした。もう一度お試しください。"
+        "failed": "古い変更を読み込めませんでした。もう一度お試しください。",
+        "auto": "{count} 日後に変更を自動で却下",
+        "autoHint": "先に担当者へ通知します。再オープンで元に戻せます。",
+        "autoFailed": "この設定を保存できませんでした。"
       },
       "partial": "これまでに読み込んだ{count}件が対象です。残りはもう一度実行してください。",
       "run": {
@@ -30077,14 +30090,6 @@
       "billingFree": "独自の無料クレジットが付与されました。",
       "dismiss": "閉じる"
     },
-    "accessRequests": {
-      "title": "{count, plural, other {# 人が参加をリクエストしています}}",
-      "approve": "承認",
-      "decline": "拒否",
-      "approvedToast": "承認しました。メンバーになりました。",
-      "declinedToast": "リクエストを拒否しました",
-      "decideFailed": "リクエストを更新できませんでした。"
-    },
     "deleting": {
       "title": "{name} は削除中です。",
       "body": "メンバーはアクセスできなくなりました。{date} に消去されます。引き続き使うには復元してください。",
@@ -32435,6 +32440,16 @@
       "reason": "理由（任意）",
       "sent": "リクエスト済み — 付与できる人が決定します",
       "failed": "リクエストを送信できませんでした。"
+    },
+    "inReview": "{count, plural, other {# 件のリクエストが判断待ちです}}",
+    "openReview": "レビューを開く",
+    "join": {
+      "title": "{count, plural, other {# 人が参加をリクエストしています}}",
+      "decline": "拒否",
+      "approvedToast": "承認しました。メンバーになりました。",
+      "declinedToast": "リクエストを拒否しました",
+      "loadFailed": "参加リクエストを読み込めませんでした",
+      "retry": "再試行"
     }
   },
   "sessionSimple": {

@@ -55,11 +55,13 @@ export interface ApiReviewAnchor {
 export interface ApiReviewWorkEvent {
   id: string;
   revision: number;
-  kind: 'submitted' | 'changes' | 'approve' | 'reject' | 'ask' | 'comment' | 'takeover' | 'reassign' | 'escalate';
+  kind: 'submitted' | 'changes' | 'approve' | 'reject' | 'ask' | 'comment' | 'takeover' | 'reassign' | 'assign_agent' | 'escalate';
   at: string;
   actor_id: string;
   previous_reviewer_id?: string;
   reviewer_id?: string;
+  /** `assign_agent`: the name of the agent that was asked. */
+  reviewer_agent?: string;
   agent_id?: string;
   agent_name?: string;
   feedback?: string;
@@ -75,9 +77,18 @@ export interface ApiReviewWork {
   next: string;
   files: ApiReviewFile[];
   reviewer_id: string;
+  /**
+   * The agent that looks at this version before the person. `decides`: the
+   * reviewer handed it the decision. False: it leaves a note or asks for changes.
+   * Absent once it answered.
+   */
+  agent_reviewer?: { id: string; name: string; decides: boolean };
   can_act?: boolean;
   can_takeover?: boolean;
+  /** With `reviewerIds`: the members among them who can take over. */
   eligible_reviewer_ids?: string[];
+  /** With `reviewerIds` (also an empty list): the agents that can check this work. */
+  eligible_reviewer_agents?: { id: string; name: string }[];
   events: ApiReviewWorkEvent[];
 }
 
@@ -87,6 +98,8 @@ export type ReviewWorkSubmission = {
   next: string;
   files: (ApiReviewFile | ReviewArtifactInput)[];
   reviewer_id?: string;
+  /** An agent (its slug) that checks each version before the person decides. */
+  reviewer_agent?: string;
 } & (
   | { review_item_id?: never; expected_revision?: never }
   | { review_item_id: string; expected_revision: number }
@@ -95,6 +108,8 @@ export type ReviewWorkSubmission = {
 export interface ReviewWorkAction {
   /** Required only for reassign. */
   reviewer_id?: string;
+  /** Required only for assign_agent: the agent's slug. */
+  reviewer_agent?: string;
   verdict: Exclude<ApiReviewWorkEvent['kind'], 'submitted' | 'escalate'>;
   feedback?: string;
   revision: number;

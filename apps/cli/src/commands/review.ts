@@ -122,7 +122,11 @@ Submit options:
                      the session fill themselves in.
   --next <text>      What you do once it is approved, in one sentence.
   --replaces <item>  A new version of that review item, until it is decided.
-  --reviewer <user>  Who decides. Default: the person who asked for the work.
+  --reviewer <user>  Who decides, for work that no person asked for (a schedule).
+                     Default: the person who asked for the work.
+  --reviewer-agent <agent>
+                     An agent that checks each version before the person does.
+                     It asks for changes or leaves a note. It never approves.
   --kind <k>         ${SUBMIT_KINDS.join(' | ')} (required).
   --title <text>     One-line title (required).
   --summary <text>   The body a reviewer reads.
@@ -134,7 +138,8 @@ Submit options:
                      /drives and lists the rest.
   --work <json>      Versioned output of repository files. Include key, next and
                      files with paths and full Git commit hashes. Needs a session.
-                     Set reviewer_id to assign a person. For a replacement, add
+                     Set reviewer_id to assign a person, and
+                     reviewer_agent for an agent that checks first. For a replacement, add
                      review_item_id and expected_revision, and use a fresh key.
   --agent <name>     Which agent produced it.
   --session <id>     Originating session; it must be one of this
@@ -177,6 +182,7 @@ export async function runReview(argv: string[]): Promise<number> {
     f.next = takeFlagValue(rest, ['--next']);
     f.replaces = takeFlagValue(rest, ['--replaces']);
     f.reviewer = takeFlagValue(rest, ['--reviewer']);
+    f.reviewerAgent = takeFlagValue(rest, ['--reviewer-agent']);
     f.project = takeFlagValue(rest, ['--project', '--workspace']);
     f.host = takeFlagValue(rest, ['--host']);
     f.segment = takeFlagValue(rest, ['--segment']);
@@ -196,8 +202,8 @@ export async function runReview(argv: string[]): Promise<number> {
     return fail((err as Error).message);
   }
   if (f.work !== undefined && sub !== 'submit' && sub !== 'new') return fail('--work requires submit.');
-  if ((artifacts.length || f.next || f.replaces || f.reviewer) && sub !== 'submit' && sub !== 'new') {
-    return fail('--artifact, --next, --replaces and --reviewer require submit.');
+  if ((artifacts.length || f.next || f.replaces || f.reviewer || f.reviewerAgent) && sub !== 'submit' && sub !== 'new') {
+    return fail('--artifact, --next, --replaces, --reviewer and --reviewer-agent require submit.');
   }
   if (sub !== 'act' && (f.key !== undefined || f.anchor !== undefined || f.revision !== undefined)) {
     return fail('--key, --revision and --anchor require act.');
@@ -708,6 +714,7 @@ async function artifactWork(
     next: f.next,
     files,
     ...(f.reviewer ? { reviewer_id: f.reviewer } : {}),
+    ...(f.reviewerAgent ? { reviewer_agent: f.reviewerAgent } : {}),
     ...(replaced ? { review_item_id: replaced.review_item.review_item_id, expected_revision: replaced.review_item.metadata?.work?.revision } : {}),
   };
   const seen = versions.map((version) => [version.updated_at, version.entry_version, version.files?.map((file) => [file.path, file.revision])]);
@@ -721,8 +728,8 @@ async function reviewSubmit(f: Record<string, string | undefined>, artifacts: st
     if (f.kind !== 'output') return fail('--artifact requires --kind output.');
     if (f.work !== undefined) return fail('Pass --artifact or --work, not both.');
     if (!f.next) return missing('--next "<what you do once it is approved>"');
-  } else if (f.next || f.replaces || f.reviewer) {
-    return fail('--next, --replaces and --reviewer go with --artifact.');
+  } else if (f.next || f.replaces || f.reviewer || f.reviewerAgent) {
+    return fail('--next, --replaces, --reviewer and --reviewer-agent go with --artifact.');
   }
   if (!f.kind) return missing(`--kind ${SUBMIT_KINDS.join('|')}`);
   if (!(SUBMIT_KINDS as readonly string[]).includes(f.kind)) {

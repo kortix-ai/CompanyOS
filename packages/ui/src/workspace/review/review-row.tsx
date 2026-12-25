@@ -272,7 +272,8 @@ export const ReviewListRow = memo(function ReviewListRow({
           // Nothing to review: the pane offers only Deny, so the row says so.
           <Warning>{tReview('canOnlyBeDenied')}</Warning>
         ) : (
-          <InlineMeta className="flex-nowrap gap-1.5 overflow-hidden">
+          // The last fact (the session) gives way first: "Version 2" stays whole.
+          <InlineMeta className="flex-nowrap gap-1.5 overflow-hidden *:not-last:shrink-0">
             {agent ? (
               <span className="flex min-w-0 items-center gap-1">
                 <AgentMark slug={agent} hint={false} />

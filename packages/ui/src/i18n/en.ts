@@ -7188,7 +7188,8 @@ const catalog = {
         "approve": "approved",
         "reject": "rejected",
         "takeover": "took over the review of",
-        "escalate": "requested human review of"
+        "escalate": "requested human review of",
+        "assign_agent": "handed over"
       },
       "delivery": {
         "pending": "Waiting for the agent.",
@@ -7204,7 +7205,8 @@ const catalog = {
         "reject": "Version rejected.",
         "comment": "Comment saved.",
         "takeover": "You’re reviewing this version.",
-        "escalate": "A person needs to review this version."
+        "escalate": "A person needs to review this version.",
+        "assign_agent": "Handed to an agent to check."
       },
       "versionGone": "This version can’t be opened. It is private or no longer stored.",
       "title": "Review",
@@ -7234,7 +7236,12 @@ const catalog = {
         "indefinitely": "Until I bring it back"
       },
       "changesPlaceholder": "Say what to change",
-      "waitingForYou": "Waiting for your decision."
+      "waitingForYou": "Waiting for your decision.",
+      "agentLooking": "{agent} is checking this version",
+      "agents": "Agents",
+      "people": "People",
+      "openQuestionFile": "Open file {current} of {total}",
+      "questionFile": "File {current}"
     },
     "reviewPage": {
       "review": "Review",
@@ -7381,7 +7388,10 @@ const catalog = {
         "title": "More actions",
         "select": "Select items",
         "mergeLowRisk": "Merge low-risk changes",
-        "nothingLowRisk": "No low-risk change is ready to merge"
+        "nothingLowRisk": "No low-risk change is ready to merge",
+        "mergeAgent": "Merge low-risk changes from {agent}",
+        "fromAgent": "All from {agent}.",
+        "allAgents": "All agents"
       },
       "old": {
         "title": "Dismiss old changes",
@@ -7393,7 +7403,10 @@ const catalog = {
         "none": "No change is this old.",
         "confirm": "{count, plural, one {Dismiss # change} other {Dismiss # changes}}",
         "cancel": "Cancel",
-        "failed": "The older changes did not load. Try again."
+        "failed": "The older changes did not load. Try again.",
+        "auto": "Dismiss old changes automatically after {count} days",
+        "autoHint": "People are reminded first. Reopen brings a change back.",
+        "autoFailed": "Could not save this setting."
       },
       "partial": "This covers the {count} items loaded so far. Run it again for the rest.",
       "run": {
@@ -15170,6 +15183,16 @@ const catalog = {
       "reason": "Reason (optional)",
       "sent": "Requested — a person who may grant it decides",
       "failed": "The request did not go through."
+    },
+    "inReview": "{count, plural, one {# request waits for a decision} other {# requests wait for a decision}}",
+    "openReview": "Open Review",
+    "join": {
+      "title": "{count, plural, one {# person asks to join} other {# people ask to join}}",
+      "decline": "Decline",
+      "approvedToast": "Approved. They are a Member now.",
+      "declinedToast": "Request declined",
+      "loadFailed": "The requests to join did not load",
+      "retry": "Try again"
     }
   },
   "sessionSimple": {

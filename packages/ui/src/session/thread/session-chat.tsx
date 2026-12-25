@@ -11,6 +11,7 @@ import { UndoMergeHost } from '../prompts/session-change-request-prompt';
 import { SessionReviewPrompt } from '../prompts/session-review-prompt';
 import { useWaitingOutputs } from '../prompts/use-waiting-outputs';
 import { askPreview } from '../prompts/ask-preview';
+import { AskFiles } from '../prompts/ask-files';
 import { SessionConnectRequestsProvider } from '../prompts/session-connect-card';
 import { childSessionHref } from '../tool/tools/session-spawn-urls';
 import { SessionPermissionPrompt } from '../prompts/session-permission-prompt';
@@ -6014,6 +6015,7 @@ export function SessionChat({
                               onReject={handleQuestionReject}
                               onActionChange={handleQuestionActionChange}
                               renderPreview={(file) => askPreview(projectId, file)}
+                              renderFiles={(files) => <AskFiles projectId={projectId} files={files} />}
                             />
                           </div>
                         ) : null}

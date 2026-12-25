@@ -124,14 +124,14 @@ function isGone(error: unknown): boolean {
 function ArtifactPreview({ projectId, file, artifactId, onStatus, onMark, anchor, fill }: PreviewProps & { artifactId: string }) {
   const t = useTranslations('hardcodedUi.reviewWork');
   const qc = useQueryClient();
-  const { data, error } = useArtifact(projectId, artifactId, file.ref);
+  const { data, error } = useArtifact(projectId, artifactId, file.ref || undefined);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<PreviewStatus>('loading');
   // Its own frame: a card or the panel can show the same version at the same time.
   const id = useId();
   const artifact = useMemo(() => {
     if (!data) return null;
-    const shown = shownArtifact(data, file.ref);
+    const shown = shownArtifact(data, file.ref || undefined);
     return { ...shown, frameKey: `${shown.frameKey}:review:${id}:${attempt}` };
   }, [data, file.ref, id, attempt]);
   const media = artifact?.entry ? mediaKind(artifact.entry) : null;
@@ -146,7 +146,7 @@ function ArtifactPreview({ projectId, file, artifactId, onStatus, onMark, anchor
           gone
             ? undefined
             : () => {
-                void qc.resetQueries({ queryKey: qk.project.artifact(projectId, artifactId, file.ref) });
+                void qc.resetQueries({ queryKey: qk.project.artifact(projectId, artifactId, file.ref || 'current') });
                 void qc.resetQueries({ queryKey: ['artifact-file', artifact?.src] });
                 setAttempt(attempt + 1);
                 setStatus('loading');

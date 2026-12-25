@@ -94,11 +94,13 @@ export const NEEDS_YOU_HREF = {
   review: (inboxId: string) => `/review?id=${encodeURIComponent(inboxId)}`,
   goal: (goalId: string) => `/goals/${encodeURIComponent(goalId)}`,
   bot: (slug: string) => `/bot/${encodeURIComponent(slug)}`,
-  accessRequest: (requestId: string) => `/settings/access?request=${encodeURIComponent(requestId)}`,
+  accessRequest: (requestId: string) => `/review?id=${encodeURIComponent(`request:${requestId}`)}`,
+  join: (requestId: string) => `/review?id=${encodeURIComponent(`join:${requestId}`)}`,
 } as const;
 
 export const NEEDS_YOU_ID = {
   ask: (kind: 'question' | 'permission' | 'access' | 'grant', rowId: string) => `ask:${kind}:${rowId}`,
+  join: (requestId: string) => `join:${requestId}`,
   review: (reviewItemId: string) => `review:${reviewItemId}`,
   cr: (crId: string) => `cr:${crId}`,
   call: (executionId: string) => `call:${executionId}`,

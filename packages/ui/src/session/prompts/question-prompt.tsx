@@ -93,6 +93,8 @@ export interface QuestionPromptHandle {
 interface QuestionPromptProps {
   request: QuestionRequest;
   renderPreview?: (file: NonNullable<QuestionInfo['options'][number]['preview']>) => React.ReactNode;
+  /** What the question is about, above its options. */
+  renderFiles?: (files: NonNullable<QuestionInfo['files']>) => React.ReactNode;
   onReply: (requestId: string, answers: QuestionAnswer[]) => void | Promise<void>;
   onReject: (requestId: string) => void;
   onDiscuss?: (text: string) => Promise<unknown>;
@@ -106,7 +108,7 @@ interface QuestionPromptProps {
 // ---------------------------------------------------------------------------
 
 export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPromptProps>(
-  function QuestionPrompt({ request, renderPreview, onReply, onReject, onActionChange, onDiscuss }, ref) {
+  function QuestionPrompt({ request, renderPreview, renderFiles, onReply, onReject, onActionChange, onDiscuss }, ref) {
     const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
     const tCommon = useTranslations('common');
     const tQuestion = useTranslations('questionPrompt');
@@ -443,6 +445,10 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
             {error}
           </p>
         )}
+
+        {currentQuestion.files?.length && renderFiles ? (
+          <div className="max-h-[min(50vh,24rem)] overflow-y-auto px-4 pt-3">{renderFiles(currentQuestion.files)}</div>
+        ) : null}
 
         <div
           ref={rowsRef}

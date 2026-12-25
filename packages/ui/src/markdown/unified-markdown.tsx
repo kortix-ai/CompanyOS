@@ -429,6 +429,20 @@ function PlainMarkdownLink({
 }
 
 /**
+ * Resolves an image address the way `MarkdownImage` does: through the sandbox proxy, and `blocked` while the
+ * policy holds a remote image back until a click.
+ */
+export function useMarkdownImage(): (src: string) => { src: string | null; blocked: boolean } {
+  const { proxy, policy } = useContext(MarkdownRenderContext);
+  return (src) => {
+    const proxied = proxy(src);
+    if (!proxied && isProxiableLocalhostUrl(src)) return { src: null, blocked: true };
+    const resolved = proxied ?? src;
+    return { src: resolved, blocked: policy.remoteImages === 'click-to-load' && Boolean(remoteImageHost(src, resolved)) };
+  };
+}
+
+/**
  * `flush`: no vertical margin, for an image inside a generative UI block that spaces its own children.
  * `compact`: the click-to-load placeholder is an icon-only button that fills its box, for a small thumbnail
  * whose box would clip the labelled button.

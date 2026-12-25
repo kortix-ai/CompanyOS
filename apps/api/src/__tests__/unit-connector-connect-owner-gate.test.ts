@@ -35,6 +35,7 @@ const NON_MEMBER: Caller = { connectorAdmin: false, connectionsManager: false, m
 function buildRouter(caller: Caller) {
   const calls = {
     connect: [] as Array<{ userId: string; owner: unknown }>,
+    sessions: [] as unknown[],
     finalize: [] as Array<{ userId: string; owner: unknown }>,
     listed: 0,
   };
@@ -54,8 +55,9 @@ function buildRouter(caller: Caller) {
     resolveConnectionsManager: allow(caller.connectionsManager),
     resolveAccountHolder: allow(caller.member),
     sessionVisibleTo: async (_c: unknown, _p: string, sessionId: string) => sessionId !== HIDDEN_SESSION,
-    connectorConnect: async (_p: string, _s: string, userId: string, _r: unknown, _sid: unknown, owner: unknown) => {
+    connectorConnect: async (_p: string, _s: string, userId: string, _r: unknown, sid: unknown, owner: unknown) => {
       calls.connect.push({ userId, owner });
+      calls.sessions.push(sid);
       return { provider: 'composio', connectUrl: 'https://example.test/authorize', connectionId: 'conn-1' };
     },
     connectorFinalize: async (_p: string, _s: string, userId: string, _sel: unknown, owner: unknown) => {
@@ -168,5 +170,29 @@ describe('what a session waits on', () => {
   test('a caller who may not use the workspace → 403', async () => {
     const { app } = buildRouter(NON_MEMBER);
     expect((await read(app, '00000000-0000-4000-8000-0000000000bb')).status).toBe(403);
+  });
+});
+
+/** A connect card in a chat names the session its person answers, so the agent continues after the sign-in. */
+describe('the session a person starts a sign-in from', () => {
+  const SESSION = '00000000-0000-4000-8000-0000000000bb';
+
+  test('a session the person can open is told when the sign-in lands', async () => {
+    const { app, calls } = buildRouter(PLAIN_MEMBER);
+    expect((await post(app, CONNECT, { owner: 'me', session_id: SESSION })).status).toBe(200);
+    expect(calls.sessions).toEqual([SESSION]);
+  });
+
+  test('a session the person cannot open is dropped: the sign-in still starts', async () => {
+    const { app, calls } = buildRouter(PLAIN_MEMBER);
+    expect((await post(app, CONNECT, { owner: 'me', session_id: HIDDEN_SESSION })).status).toBe(200);
+    expect(calls.sessions).toEqual([null]);
+  });
+
+  test('no session, or one that is not a string, starts a sign-in for no session', async () => {
+    const { app, calls } = buildRouter(PLAIN_MEMBER);
+    await post(app, CONNECT, { owner: 'me' });
+    await post(app, CONNECT, { owner: 'me', session_id: 7 });
+    expect(calls.sessions).toEqual([null, null]);
   });
 });

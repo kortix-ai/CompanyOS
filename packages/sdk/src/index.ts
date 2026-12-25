@@ -706,6 +706,7 @@ export {
   type ConnectorSetupStatus,
   type ConnectorStatusTone,
 } from './core/connectors/connector-status';
+export { resolveConnectApp, type ConnectAppState, type ConnectAppTarget } from './core/connectors/connect-app';
 export {
   connectionSharedWithEveryoneAfter,
   connectorAccountNeedsSignIn,

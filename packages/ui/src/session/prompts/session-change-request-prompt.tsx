@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * One change request as the ask docked on the chat input draws it
+ * One change request as the card at the end of the chat draws it
  * (`SessionReviewPrompt` holds the card, its header and its pager).
  *
  * Merge, Ask for changes (a note to this session's agent) and Dismiss show
@@ -27,7 +27,7 @@ import { NEEDS_INPUT_PRIMARY_BUTTON } from './needs-input-status';
 const UndoMergeContext = createContext<((target: MergeTarget) => ToastAction) | null>(null);
 
 /**
- * Holds the Undo merge confirm above the docked card: the card unmounts when
+ * Holds the Undo merge confirm above the card: the card unmounts when
  * its request merges, and the toast's Undo opens the confirm after that.
  */
 export function UndoMergeHost({ children }: { children: ReactNode }) {

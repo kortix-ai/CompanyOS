@@ -22077,7 +22077,7 @@
       "denyDescription": "Gli agenti non eseguono queste azioni.",
       "denyConfirm": "Nega {count}",
       "dismissTitle": "Ignorare {count, plural, one {# elemento} other {# elementi}}?",
-      "dismissDescription": "Passano in Completati.",
+      "dismissDescription": "{count, plural, one {Passa} other {Passano}} in Completati.",
       "dismissConfirm": "Ignora {count}",
       "riskNone": "Nessun rischio",
       "riskLow": "Rischio basso",
@@ -22092,7 +22092,8 @@
       "reasonPreviewUnavailable": "contenuto non disponibile",
       "reasonForbidden": "non consentito",
       "reasonNotFound": "non trovato",
-      "reasonNotBulkActionable": "da decidere singolarmente"
+      "reasonNotBulkActionable": "da decidere singolarmente",
+      "merge": "Unisci"
     },
     "reviewRisk": {
       "filter": "Rischio",
@@ -22417,6 +22418,21 @@
       "copyFailed": "Impossibile copiare"
     },
     "reviewWork": {
+      "did": {
+        "submitted": "ha inviato",
+        "comment": "ha commentato",
+        "ask": "ha fatto una domanda",
+        "changes": "ha richiesto modifiche",
+        "approve": "ha approvato",
+        "reject": "ha rifiutato",
+        "takeover": "ha preso in carico",
+        "reassign": "ha riassegnato",
+        "assign_agent": "ha passato",
+        "escalate": "ha richiesto una revisione umana"
+      },
+      "viewVersion": "Vedi la versione {number}",
+      "chatWith": "Chat con {agent}",
+      "chatPlaceholder": "Rispondi o assegna la prossima attività…",
       "closeActivity": "Chiudi attività",
       "reassign": "Riassegna",
       "reassignFailed": "Impossibile riassegnare questa revisione. Riprova.",
@@ -22460,21 +22476,11 @@
         "reject": "Rifiuta versione",
         "comment": "Pubblica commento"
       },
-      "event": {
-        "reassign": "ha riassegnato",
-        "submitted": "ha inviato",
-        "ask": "ha chiesto informazioni su",
-        "comment": "ha commentato",
-        "changes": "ha richiesto modifiche a",
-        "approve": "ha approvato",
-        "reject": "ha rifiutato",
-        "takeover": "ha preso in carico la revisione di",
-        "escalate": "ha richiesto una revisione umana di"
-      },
       "delivery": {
         "pending": "In attesa dell’agente.",
         "sent": "Inviato all’agente.",
-        "failed": "Salvato, ma l’agente non l’ha ricevuto."
+        "failed": "Salvato, ma l’agente non l’ha ricevuto.",
+        "resend": "Invia di nuovo"
       },
       "receipt": {
         "reassign": "Revisione riassegnata.",
@@ -22485,14 +22491,43 @@
         "reject": "Versione rifiutata.",
         "comment": "Commento salvato.",
         "takeover": "Stai rivedendo questa versione.",
-        "escalate": "Una persona deve rivedere questa versione."
+        "escalate": "Una persona deve rivedere questa versione.",
+        "assign_agent": "Passato a un agente per il controllo."
       },
+      "versionGone": "Impossibile aprire questa versione. È privata o non è più salvata.",
       "title": "Revisione",
       "notFound": "Questo elemento non è più disponibile.",
       "approveAsk": "Approvare questo lavoro?",
       "openNamed": "Apri {name}",
       "notSaved": "Impossibile confermare la risposta. Riprova.",
-      "approveWork": "Approva"
+      "approveWork": "Approva",
+      "autoAdvance": "Apri il successivo dopo una risposta",
+      "needsYou": "Richiede te",
+      "previous": "Precedente",
+      "nextItem": "Successivo",
+      "notePlaceholder": "Fai una domanda o indica cosa cambiare",
+      "youAsked": "Hai chiesto",
+      "snooze": {
+        "snooze": "Posticipa",
+        "title": "Posticipa a",
+        "until": "Posticipato a {time}",
+        "snoozed": "Posticipato",
+        "undo": "Annulla",
+        "back": "Riprendi ora",
+        "hour": "Tra un’ora",
+        "tomorrow": "Domani mattina",
+        "monday": "Lunedì prossimo",
+        "choose": "Scegli data e ora",
+        "time": "Ora",
+        "indefinitely": "Finché non lo riprendo"
+      },
+      "changesPlaceholder": "Indica cosa cambiare",
+      "waitingForYou": "In attesa della tua decisione.",
+      "agentLooking": "{agent} sta controllando questa versione",
+      "agents": "Agenti",
+      "people": "Persone",
+      "openQuestionFile": "Apri file {current} di {total}",
+      "questionFile": "File {current}"
     },
     "reviewPage": {
       "review": "Rivedi",
@@ -22607,14 +22642,100 @@
           "code": "Codice",
           "config": "Configurazione",
           "other": "Altri file"
-        }
+        },
+        "agent": "Agente",
+        "session": "Sessione",
+        "allAgents": "Tutti gli agenti",
+        "allSessions": "Tutte le sessioni",
+        "group": "Raggruppa per",
+        "noGroup": "Nessun gruppo",
+        "person": "Persona",
+        "fileType": "Tipo di file",
+        "quick": "Correzioni rapide",
+        "someone": "Qualcuno",
+        "status": "Stato"
       },
       "peek": {
         "show": "Mostra elenco",
         "hide": "Nascondi elenco",
         "title": "Elenco review",
-        "search": "Cerca modifiche"
-      }
+        "search": "Cerca modifiche",
+        "closeSearch": "Chiudi ricerca"
+      },
+      "noAgent": "Nessun agente",
+      "noSession": "Nessuna sessione",
+      "untitledSession": "Sessione senza titolo",
+      "incomplete": {
+        "title": "Questo elenco è incompleto",
+        "description": "Alcuni elementi non sono stati caricati.",
+        "retry": "Riprova"
+      },
+      "menu": {
+        "title": "Altre azioni",
+        "select": "Seleziona elementi",
+        "mergeLowRisk": "Unisci le modifiche a basso rischio",
+        "nothingLowRisk": "Nessuna modifica a basso rischio è pronta",
+        "mergeAgent": "Unisci le modifiche a basso rischio di {agent}",
+        "fromAgent": "Tutte di {agent}.",
+        "allAgents": "Tutti gli agenti"
+      },
+      "old": {
+        "title": "Scarta le modifiche vecchie",
+        "olderThan": "Più vecchie di",
+        "days": "{count} giorni",
+        "description": "Il lavoro resta salvato. Puoi riaprire una modifica da Fine.",
+        "filtered": "Sono elencate solo le modifiche che corrispondono ai filtri.",
+        "count": "{count, plural, one {# modifica} other {# modifiche}}",
+        "none": "Nessuna modifica è così vecchia.",
+        "confirm": "{count, plural, one {Scarta # modifica} other {Scarta # modifiche}}",
+        "cancel": "Annulla",
+        "failed": "Le modifiche vecchie non sono state caricate. Riprova.",
+        "auto": "Ignora automaticamente le modifiche dopo {count} giorni",
+        "autoHint": "Prima le persone ricevono un promemoria. Riapri recupera una modifica.",
+        "autoFailed": "Impossibile salvare questa impostazione."
+      },
+      "partial": "Riguarda i {count} elementi caricati finora. Ripeti per il resto.",
+      "run": {
+        "dismissing": "{done} di {total} scartate",
+        "dismissed": "{done} scartate",
+        "dismissedSome": "{done} scartate · {skipped} non scartate",
+        "stopped": "Interrotto. {done} scartate, {left} non iniziate.",
+        "notDismissed": "Impossibile scartarla. Riprova."
+      },
+      "toast": {
+        "updated": "Aggiornato",
+        "approved": "Approvato",
+        "denied": "Negato",
+        "sentBack": "Rimandato all’agente",
+        "answered": "Risposto"
+      },
+      "plain": {
+        "conflicts": "Qualcuno ha modificato gli stessi file. Risolvere prima?",
+        "conflictsWhy": "L’agente può risolverlo. Poi tornerà qui.",
+        "nothing": "Il tuo workspace contiene già questo. Chiuderla?",
+        "nothingWhy": "Chiuderla non cambia nulla.",
+        "merged": "Unito al tuo workspace."
+      },
+      "details": "Dettagli",
+      "about": "Informazioni",
+      "conflictFiles": "File modificati due volte",
+      "position": "{at} di {total}",
+      "back": "Torna agli agenti"
+    },
+    "filterMenu": {
+      "since": "Da",
+      "today": "Oggi",
+      "week": "Ultima settimana",
+      "month": "Ultimo mese",
+      "older": "Meno recenti",
+      "custom": "Personalizzato…",
+      "none": "Nessuna",
+      "apply": "Applica",
+      "noResults": "Nessun risultato",
+      "find": "Cerca {name}",
+      "from": "Da",
+      "to": "A",
+      "clear": "Cancella filtri"
     }
   },
   "commandPalette": {
@@ -24643,6 +24764,8 @@
   },
   "genui": {
     "showData": "Mostra dati",
+    "showAll": "Mostra tutti ({count})",
+    "showLess": "Mostra meno",
     "openImage": "Apri immagine",
     "viewAllImages": "Vedi tutte ({count})",
     "pieFocus": "{label} è il {percent}% del totale",
@@ -26868,7 +26991,8 @@
       "all": "Tutti",
       "mine": "Tuoi",
       "shared": "Condivisi con te",
-      "pinned": "Fissati"
+      "pinned": "Fissati",
+      "review": "Revisione"
     },
     "search": "Cerca artefatti",
     "loadError": "Impossibile caricare gli artefatti.",
@@ -27843,7 +27967,27 @@
         "convert": "Converti",
         "save": "Salva in Kortix"
       }
-    }
+    },
+    "reviewState": {
+      "needsYou": "Tocca a te",
+      "snoozed": "Posticipato",
+      "withReviewer": "Da un revisore",
+      "waitingForChanges": "In attesa di modifiche",
+      "approved": "Approvato",
+      "rejected": "Rifiutato",
+      "done": "Fatto",
+      "dismissed": "Ignorato"
+    },
+    "reviewNeedYou": "{count, plural, one {# aspetta te} other {# aspettano te}}",
+    "reviewOutputs": "{count, plural, one {# risultato} other {# risultati}}",
+    "reviewVersion": "Versione {number}",
+    "reviewFolderName": "{agent}, {date}",
+    "reviewNoSession": "Senza sessione",
+    "reviewEmpty": "Qui compaiono i risultati che un agente invia in revisione.",
+    "reviewLoadFailed": "Impossibile caricare i risultati da revisionare.",
+    "keepInArtifacts": "Conserva in Artefatti",
+    "keptInArtifacts": "Conservato in Artefatti",
+    "keepFailed": "Impossibile conservare l’artefatto"
   },
   "emailConnect": {
     "homeTitle": "Dove si trova la casella",
@@ -29576,7 +29720,6 @@
     "files": "{count, plural, one {# file} other {# file}}"
   },
   "markdownSessionLinks": {
-    "working": "Al lavoro",
     "untitled": "Nuova sessione"
   },
   "subscriptionUsage": {
@@ -29949,14 +30092,6 @@
       "billingFree": "Ha ricevuto i propri crediti gratuiti.",
       "dismiss": "Ignora"
     },
-    "accessRequests": {
-      "title": "{count, plural, one {# persona chiede di unirsi} other {# persone chiedono di unirsi}}",
-      "approve": "Approva",
-      "decline": "Rifiuta",
-      "approvedToast": "Approvato. Ora è un Membro.",
-      "declinedToast": "Richiesta rifiutata",
-      "decideFailed": "Impossibile aggiornare la richiesta."
-    },
     "deleting": {
       "title": "{name} è in fase di eliminazione.",
       "body": "I suoi membri hanno perso l'accesso. Verrà cancellato il {date}. Ripristinalo per continuare a lavorarci.",
@@ -29989,6 +30124,13 @@
     "connected": "Connesso",
     "connect": "Connetti",
     "cardFailed": "Impossibile connettere {app}. Riprova.",
+    "add": "Aggiungi",
+    "addApp": "Aggiungi {app}",
+    "setUp": "Configura",
+    "setUpApp": "Configura {app}",
+    "fix": "Correggi",
+    "fixApp": "Correggi {app}",
+    "needsFix": "C'è un problema con questo connettore.",
     "blockedTitle": "Apri {app} per accedere",
     "blockedDescription": "Il browser ha bloccato la finestra di accesso. Aprila con il pulsante qui sotto. Questa pagina si aggiorna da sola.",
     "doneTitle": "{app} connesso",
@@ -31126,8 +31268,8 @@
       "addTab": "Aggiungi una scheda",
       "closeTab": "Chiudi {name}",
       "showMore": "Mostra altro",
-      "noReview": "Ancora nessuna richiesta di modifica.",
-      "reviewFailed": "Le richieste di modifica non sono state caricate",
+      "noReview": "Ancora niente da revisionare.",
+      "reviewFailed": "Le revisioni non sono state caricate",
       "noArtifacts": "Ancora niente di pubblicato.",
       "artifactsFailed": "Gli artefatti non sono stati caricati",
       "noTerminal": "Il terminale si apre dopo che l’agente ha lavorato a qualcosa.",
@@ -31159,7 +31301,6 @@
       },
       "reviewFilter": {
         "agent": "Agente",
-        "open": "Aperte per prime",
         "created": "Data di creazione",
         "updated": "Ultimo aggiornamento",
         "files": "File modificati",
@@ -31167,9 +31308,13 @@
         "desc": "Decrescente"
       },
       "reviewStatus": {
-        "open": "Aperte",
-        "merged": "Unite",
-        "closed": "Chiuse"
+        "needs_you": "Richiede il tuo intervento",
+        "waiting": "In attesa",
+        "done": "Fine",
+        "approved": "Approvate o unite",
+        "merged": "Unita",
+        "rejected": "Rifiutate",
+        "dismissed": "Scartate"
       },
       "noMatch": "Nessun risultato.",
       "clearSearch": "Cancella ricerca e filtro",
@@ -31178,7 +31323,7 @@
       "unpin": "Rimuovi {name} dalla barra",
       "searchApps": "Cerca app",
       "searchGoals": "Cerca obiettivi",
-      "searchReview": "Cerca modifiche",
+      "searchReview": "Cerca revisioni",
       "noApps": "Ancora nessuna app.",
       "appsFailed": "Le app non sono state caricate",
       "appGone": "Questa app non è più disponibile.",
@@ -31200,7 +31345,16 @@
       "thisSession": "Questa sessione",
       "sessionWorking": "In corso",
       "driveRoot": "Tutti i file",
-      "driveFileMissing": "Questo file non è più nel Drive."
+      "driveFileMissing": "Questo file non è più nel Drive.",
+      "reviewKind": {
+        "output": "Risultato",
+        "change": "Modifica",
+        "approval": "Approvazione",
+        "question": "Domanda",
+        "access": "Accesso",
+        "goal": "Obiettivo",
+        "task": "Attività"
+      }
     },
     "tabs": {
       "work": "Attività",
@@ -32295,6 +32449,16 @@
       "reason": "Motivo (facoltativo)",
       "sent": "Richiesto — decide una persona che può concederlo",
       "failed": "La richiesta non è andata a buon fine."
+    },
+    "inReview": "{count, plural, one {# richiesta attende una decisione} other {# richieste attendono una decisione}}",
+    "openReview": "Apri Revisione",
+    "join": {
+      "title": "{count, plural, one {# persona chiede di unirsi} other {# persone chiedono di unirsi}}",
+      "decline": "Rifiuta",
+      "approvedToast": "Approvato. Ora è un Membro.",
+      "declinedToast": "Richiesta rifiutata",
+      "loadFailed": "Le richieste di accesso non sono state caricate",
+      "retry": "Riprova"
     }
   },
   "sessionSimple": {

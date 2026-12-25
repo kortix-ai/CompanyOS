@@ -55,6 +55,7 @@ const WORKERS: Record<string, string> = {
   'approval-expiry': 'worker/jobs/approval-expiry.ts',
   'review-reminders': 'worker/jobs/review-reminders.ts',
   'signup-trial-reminders': 'worker/jobs/signup-trial-reminders.ts',
+  'review-agent-checks': 'worker/jobs/review-agent-checks.ts',
   'review-stale-dismiss': 'worker/jobs/review-stale-dismiss.ts',
   'change-request-expiry': 'worker/jobs/change-request-expiry.ts',
   'oauth-sweep': 'worker/jobs/oauth-sweep.ts',

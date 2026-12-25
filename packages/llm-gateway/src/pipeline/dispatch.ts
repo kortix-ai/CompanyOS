@@ -522,6 +522,7 @@ export async function dispatch(
       `[gateway] ${requestId}: ${descriptor.provider} failed for ${descriptor.resolvedModel ?? model} (${failure.status ?? 'network error'}); trying ${label(next)}: ${message.slice(0, 300)}`,
     );
     const shown = descriptor.publicProvider ? publicUpstreamError(failure.status ?? 0, message, model) : null;
+    const refused = shown ? undefined : (failure.modelRefused ?? modelRefusal(failure.status, message));
     attemptFailures.push({
       attempt: attemptFailures.length + 1,
       provider: shownProvider(descriptor),
@@ -529,8 +530,8 @@ export async function dispatch(
       resolvedModel: shownModel(descriptor, model),
       stage: 'dispatch',
       status: failure.status,
-      code: shown ? shown.code : failure.status ?? 'network_error',
-      message: shown ? shown.message : message,
+      code: shown ? shown.code : refused ? 'model_refused' : failure.status ?? 'network_error',
+      message: shown ? shown.message : refused ?? message,
     });
   };
 

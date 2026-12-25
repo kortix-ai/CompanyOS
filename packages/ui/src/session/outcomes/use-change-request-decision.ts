@@ -3,7 +3,7 @@
 /**
  * What a change request card shows and does, in one place: the card under a
  * reply (`ChangeRequestLinkCard`) and the card docked on the chat input
- * (`SessionChangeRequestPrompt`). One request, its diff and merge preview, and
+ * (`SessionReviewPrompt`). One request, its diff and merge preview, and
  * the decisions the API lets this viewer make on it.
  *
  * The caller owns Undo (`undoAction`): the docked card unmounts when its

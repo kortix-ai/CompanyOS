@@ -62,6 +62,16 @@ const questionSchema = Type.Object({
         }),
         { minItems: 1 },
       ),
+      files: Type.Optional(Type.Array(
+        Type.Union([
+          Type.Object({
+            path: Type.String({ minLength: 1, maxLength: 1024, description: 'Project-relative path of an image, video, page or document' }),
+            ref: Type.String({ pattern: '^[0-9a-f]{40}$', description: 'Full commit SHA containing the file' }),
+          }),
+          Type.Object({ artifact_id: Type.String({ description: 'Id of a published artifact' }) }),
+        ]),
+        { maxItems: 6, description: 'What the question is about, shown above the options. Add it whenever the person has to see something to answer.' },
+      )),
       multiple: Type.Optional(Type.Boolean({ description: 'Allow selecting several options' })),
       custom: Type.Optional(Type.Boolean({ description: 'Allow a free-text answer' })),
       quorum: Type.Optional(Type.Integer({

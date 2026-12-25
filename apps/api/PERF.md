@@ -231,6 +231,19 @@ Base `8d7b8a741b`, Git host 400 ms, 80 repositories with 8 imports and 45 skills
 
 The terms fixed before this run asked for a win in both rows with the distant database. One has none, so it was not merged on the author's own decision. Two earlier runs do not count: light repositories (5 to 25 commands) gave no verdict, and there a kept store with the distant database had a WORSE median, 575-613 to 631-642; a run at 4 a second overloaded the old code and is void.
 
+**The lookup of a person on a Drive** (`drives/service.ts` `driveSubjectFor`, `drives/agent-drives.ts`, `drives/routes.ts`). What a person reaches in Files was read one step after another: which agents they may use (the longest chain), then their folder grants, their own folder, the agents' accounts, private channels, project rights and list rows. Each read now starts at once and waits only for the one it needs. With `path_access` on, the agent manifest is read once, not twice: 22 to 19 statements. Base `09adf088d9`, 5/s, 4 alternating rounds of 90 s, no errors, ranges in ms:
+
+| Read | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| `drives/:id/access` | 4.2 ms away | 179-182 to 114-115 | 197-214 to 133-138 | 30% |
+| | same machine | 24-25 to 16-17 | 47-52 to 33-39 | 15% |
+| `drives` list | 4.2 ms away | 216-219 to 150-151 | 241-243 to 169-175 | 28% |
+| | same machine | 28-31 to 22-24 | 50-55 to 39-44 | not claimed |
+| `needs-you`, 3 open folder requests | 4.2 ms away | 300-303 to 201-204 | 333-349 to 226-242 | 27% |
+| | same machine | 45-53 to 39-42 | 65-88 to 63-68 | not claimed |
+
+**Looked at, not changed: sandbox health.** 118 of 4,781 polls in 24 h took over 1 s: about two a workspace, the first poll a server process gets. It feeds an alert in the background and serves its last answer after that.
+
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
 
 **Looked at, not changed: bots list.** 19 to 22 statements, 39 to 48 when it renews the per-Bot counts it keeps for 15 s. Every read is already one query for all Bots.

@@ -56,6 +56,8 @@ export interface Artifact {
    * `pdf` for a .pdf entry, else `page`. Never null. Older servers omit it.
    */
   kind?: ArtifactKind;
+  /** `review`: made for a review, kept out of the Library lists. Null: a Library artifact. Older servers omit it. */
+  purpose?: 'review' | null;
   /** The shared path in Files: a folder, or a single file. */
   path: string;
   /** The page a reader opens: `index.md` / `index.html` in a folder, or the file's name. */
@@ -220,6 +222,8 @@ export interface UpdateArtifactInput extends ArtifactBindingInput {
   visibility?: ArtifactVisibility;
   /** Unset: unchanged. */
   kind?: ArtifactKind;
+  /** `null` keeps a review artifact in the Library too. Only `null` is accepted. */
+  purpose?: null;
   /** People who may view a private artifact. Replaces the list. */
   shared_with_user_ids?: string[];
   /** The people in `shared_with_user_ids` who may also edit it. Replaces the list. */

@@ -430,11 +430,9 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
   // A session that acts as its agent has no admin reach while `path_access` is on (AD12).
   const pathAccess = resolveFeatureFlag(project.row.metadata, 'path_access');
   const adminRule = adminRuleReaches({ actor: actor ?? null, bound, pathAccess });
-  return {
-    drive,
-    project,
-    listRows: pathAccess ? await listFolderListRows(drive) : [],
-    ...(await driveSubjectFor(
+  const [listRows, subject] = await Promise.all([
+    pathAccess ? listFolderListRows(drive) : [],
+    driveSubjectFor(
       drive,
       userId,
       async (action) => (action === 'session' || adminRule) && mayUseProject(c, projectId, action),
@@ -445,8 +443,9 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
       // With `kortix_v2_ux` on, writing agents is the key to write the own folder of each primary agent they may run.
       (agents) => writableDriveAgents(actor ?? null, projectId, agents, () => mayWriteConfigPath('agents', (action) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action))),
       { state: driveStateOf(project.row.metadata), ...(scoped && scoped.sessionId === bound ? { session: scoped.session } : {}) },
-    )),
-  };
+    ),
+  ]);
+  return { drive, project, listRows, ...subject };
 }
 
 /**

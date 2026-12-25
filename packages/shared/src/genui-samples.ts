@@ -11,6 +11,7 @@ export const CHILD_ONLY: Readonly<Record<string, string>> = {
   Slice: 'PieChart',
   Marker: 'Map',
   Step: 'Steps',
+  ConnectApp: 'ConnectApps',
   Tab: 'Tabs',
   AccordionItem: 'Accordion',
 };
@@ -90,11 +91,11 @@ ok = Callout("success", "All 12 checks passed on the last run.", "Done")`,
   },
   {
     component: 'Stat',
-    note: 'Positive, negative, and flat delta. A Stat outside a StatRow is the answer: set large.',
+    note: 'Positive, negative, and flat delta. The arrow is the direction, the color is good or bad news. A Stat outside a StatRow is the answer: set large.',
     source: `root = Stack([row])
 row = Stack([up, down, flat], "row")
 up = Stat("Revenue", "1.2M", "+12.4% vs last month", "up", "USD")
-down = Stat("Churn", "3.1", "-0.8 pts", "down", "%")
+down = Stat("Churn", "3.1", "-0.8 pts", "down", "%", "good")
 flat = Stat("Active seats", "418", "0", "flat")`,
   },
   {
@@ -103,7 +104,7 @@ flat = Stat("Active seats", "418", "0", "flat")`,
 stats = StatRow([a, b, c, d])
 a = Stat("Options checked", "24")
 b = Stat("Under budget", "9", "+2", "up")
-c = Stat("Median price", "184", "-6%", "down", "EUR")
+c = Stat("Median price", "184", "-6%", "down", "EUR", "good")
 d = Stat("Response time", "1.4", null, null, "s")`,
   },
   {
@@ -143,21 +144,27 @@ c = RankedItem("Option C", "Lowest price, a longer reason that wraps onto a seco
   {
     component: 'BarChart',
     source: `root = Stack([chart])
-chart = BarChart(["Q1", "Q2", "Q3", "Q4"], [rev, cost], "Placeholder billing export", "USD")
+chart = BarChart(["Q1", "Q2", "Q3", "Q4"], [rev, cost], "Placeholder billing export", "USD", "Revenue grew faster than cost")
 rev = Series("Revenue", [120, 150, 170, 210])
 cost = Series("Cost", [80, 95, 110, 120])`,
   },
   {
+    component: 'BarChart, long names',
+    note: 'Names that do not fit under their bars: rows with the name, the bar, and the value.',
+    source: `root = BarChart(["Search engine optimization", "Paid social campaigns", "Partner referrals", "Email newsletter", "Community events"], [s], "Placeholder analytics export", "visits", "Search brings the most visits")
+s = Series("Visits", [4200, 3100, 2400, 1900, 700])`,
+  },
+  {
     component: 'LineChart',
     source: `root = Stack([chart])
-chart = LineChart(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], [a, b], "Placeholder usage export", "runs")
+chart = LineChart(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], [a, b], "Placeholder usage export", "runs", "Runs doubled over the year")
 a = Series("This year", [40, 44, 52, 61, 58, 70, 75, 81, 79, 90, 96, 104])
 b = Series("Last year", [30, 31, 35, 38, 41, 45, 44, 50, 53, 55, 60, 64])`,
   },
   {
     component: 'PieChart',
     source: `root = Stack([pie])
-pie = PieChart([a, b, c, d], "Placeholder cost report", "USD")
+pie = PieChart([a, b, c, d], "Placeholder cost report", "USD", null, "Compute is over half of the cost")
 a = Slice("Compute", 4200)
 b = Slice("Storage", 1800)
 c = Slice("Network", 900)
@@ -277,6 +284,16 @@ c = Step("Find your gate", "Check the screens: gates can change.")`,
   {
     component: 'Checklist',
     source: `root = Checklist("Your travel checklist", ["Valid passport", "Visa or entry permit", "Flight booking and boarding passes", "Hotel address", "Bank card and some cash"])`,
+  },
+  {
+    component: 'ConnectApps',
+    source: `root = ConnectApps([mail, pay, plan, gpt, photos, design])
+mail = ConnectApp("gmail", "Gmail", "Read and send email")
+pay = ConnectApp("stripe", "Stripe", "Look up payments")
+plan = ConnectApp("claude", "Claude", "Run agents on your plan")
+gpt = ConnectApp("chatgpt", "ChatGPT", "Run agents on your plan")
+photos = ConnectApp("unsplash", "Unsplash", "Find photos")
+design = ConnectApp("canva", "Canva", "Create and edit designs")`,
   },
   {
     component: 'Tabs',

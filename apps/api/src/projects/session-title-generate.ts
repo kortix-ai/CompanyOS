@@ -129,7 +129,8 @@ export function parseGeneratedTitleAndLabels(
   if (typeof raw !== 'string') return { title: null, labels: [] };
   const trimmed = raw.trim();
   if (!trimmed || trimmed.includes('```')) return { title: null, labels: [] };
-  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+  // A reply cut off before its closing brace is malformed JSON too, never a title.
+  if (trimmed.startsWith('{')) {
     try {
       const parsed = JSON.parse(trimmed) as { title?: unknown; labels?: unknown };
       if (parsed && typeof parsed === 'object') {

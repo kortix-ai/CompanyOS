@@ -20,7 +20,7 @@ import {
 import { PROJECT_ACTIONS } from '../lib/project-actions';
 import { useFeatureFlag } from '@kortix/sdk/react';
 import { useProjectPageCans, type CanResult } from '../lib/use-project-can';
-import { useReviewSessionSummary } from '../hooks/use-review-session-summary';
+import { useReviewNeedsYouCount } from '../hooks/use-review-session-summary';
 import { HubLink } from '../account-hub/account-hub-location';
 import { hubTarget } from '../stores/account-panel-store';
 import { HoverPrefetchLink } from '../components/hover-prefetch-link';
@@ -354,8 +354,8 @@ export function ProjectCustomizeNavItem({ projectId }: { projectId: string }) {
   const rows = useProjectNavRows(projectId);
   const tab = rows.customize;
   // Review lives under Customize, so the decisions waiting on the caller badge
-  // this row: the same `needs_you` count the session row dots read.
-  const needsYou = useReviewSessionSummary(projectId ?? '', { enabled: !!projectId }).totalNeedsYou;
+  // this row: the one count every Review surface shows.
+  const needsYou = useReviewNeedsYouCount(projectId ?? '');
   const reviewCount = access.tabs.includes('review') ? needsYou : 0;
   // Active on the legacy index (`/customize`, for the instant before it
   // redirects) AND on any capability tab — the row stays lit while browsing

@@ -1024,29 +1024,32 @@ export async function driveSubjectFor(
 ): Promise<DriveCaller> {
   const state = known.state ?? (await projectDriveState(drive.projectId!));
   const shared = state.sharedDrives;
-  const [admin, groupIds, agents] = await Promise.all([
-    may('write'),
-    groupIdsOf(userId, drive.accountId),
-    // AD83 (`path_access` on): a person reads what each agent they may use reads, `shared_drives` on or off; a key that
-    // acts as an agent uses none, and an agent whose rules do not read Files passes nothing on.
-    bound ? (shared ? Promise.resolve(known.session ?? sessionFacts(bound)).then((s) => (s?.agentName ? [s.agentName] : [])) : []) : state.pathAccess ? usableAgents({ person: true }) : shared ? usableAgents() : [],
-  ]);
+  // Every read below starts at once, and waits only for the read it names.
+  const adminRead = may('write');
+  // AD83 (`path_access` on): a person reads what each agent they may use reads, `shared_drives` on or off; a key that
+  // acts as an agent uses none, and an agent whose rules do not read Files passes nothing on.
+  const agentsRead: Promise<readonly string[]> = (async () =>
+    bound ? (shared ? Promise.resolve(known.session ?? sessionFacts(bound)).then((s) => (s?.agentName ? [s.agentName] : [])) : []) : state.pathAccess ? usableAgents({ person: true }) : shared ? usableAgents() : [])();
   // `path_access` on: a share with the person or a team of theirs counts (A2.6), never for a session-bound credential (AD12).
   const people = { people: state.pathAccess };
-  let grants = await listFolderGrants(drive, people);
-  const personalFolder = await ensurePersonalFolder(drive, userId, grants);
-  if (!grants.some((g) => g.path === personalFolder)) grants = await listFolderGrants(drive, people);
-  // A session-bound credential: AD12, and with `path_access` on its file scope (AD24). One helper for every reader (drives/caller-grants.ts).
-  grants = (await callerGrants(grants, { userId, bound, pathAccess: state.pathAccess, personalFolder, ...(known.session ? { boundMetadata: known.session.metadata } : {}) })).grants;
-  // Two independent chains at once: a session's agent folder is the longest one.
-  const [boundAgentFolder, { agentIds, folders, projectGrants, channelFolder }] = await Promise.all([
+  const storedRead = (async () => {
+    let stored = await listFolderGrants(drive, people);
+    const personalFolder = await ensurePersonalFolder(drive, userId, stored);
+    if (!stored.some((g) => g.path === personalFolder)) stored = await listFolderGrants(drive, people);
+    // A session-bound credential: AD12, and with `path_access` on its file scope (AD24). One helper for every reader (drives/caller-grants.ts).
+    const counted = await callerGrants(stored, { userId, bound, pathAccess: state.pathAccess, personalFolder, ...(known.session ? { boundMetadata: known.session.metadata } : {}) });
+    return { personalFolder, stored: counted.grants };
+  })();
+  const [admin, groupIds, agents, agentIds, { personalFolder, stored }, boundAgentFolder, folders, projectGrants, channelFolder] = await Promise.all([
+    adminRead,
+    groupIdsOf(userId, drive.accountId),
+    agentsRead,
+    agentsRead.then((names) => agentServiceAccountIds(drive.accountId, drive.projectId!, names)),
+    storedRead,
     bound !== null && state.kortixBot && drive.kind === 'project' ? sessionAgentFolder(drive.projectId!, bound) : null,
-    (async () => ({
-      agentIds: await agentServiceAccountIds(drive.accountId, drive.projectId!, agents),
-      folders: await privateChannelFoldersFor(drive.projectId!, userId, bound),
-      projectGrants: await projectFolderGrantsFor(drive, state, userId, bound, projectRights, known.session),
-      channelFolder: bound ? await sessionPrivateChannelFolder(bound) : null,
-    }))(),
+    privateChannelFoldersFor(drive.projectId!, userId, bound),
+    projectFolderGrantsFor(drive, state, userId, bound, projectRights, known.session),
+    bound ? sessionPrivateChannelFolder(bound) : null,
   ]);
   // Membership is the key to a private channel's folder; its grant
   // (`syncPrivateChannelGrants`) only mirrors it. A grant whose channel the
@@ -1054,7 +1057,7 @@ export async function driveSubjectFor(
   // counts for nothing, even before it is gone. Only the folders of the
   // project's private channels are reserved: any other path under `/Channels`
   // is an ordinary folder.
-  grants = onlyVisiblePrivateGrants(grants, folders);
+  let grants = onlyVisiblePrivateGrants(stored, folders);
   // Seeing a Space is the key to its folder: a grant computed now, never
   // stored, so sharing and unsharing take effect on the next request.
   for (const folder of folders.visible) {

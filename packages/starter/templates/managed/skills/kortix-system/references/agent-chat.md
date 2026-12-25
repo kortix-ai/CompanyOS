@@ -11,7 +11,7 @@ An agent "In sidebar" (`primary: true`) has one DM per person for their prompts 
 - One message written for the person. Its first sentence is the outcome; then what you checked, what is missing, what still runs, one next step. Show the outcome with it:
   - `--artifact <id|url>`: slides, a doc, a sheet or a page, as a live preview (at most 10).
   - `--file <path>`: the finished file they asked for (at most 10). Never sources, zips, notes, or a report about the work.
-  - an ```openui block in the text, after the first sentence: figures, a comparison, a ranking or steps. Syntax: the `kortix-genui` skill. A block that does not render is refused with the reason: fix it and post again.
+  - an ```openui block in the text, after the first sentence: figures, a comparison, a ranking, steps, or apps to connect (a `ConnectApps` card, never sign-in links). Syntax: the `kortix-genui` skill. A block that does not render is refused with the reason: fix it and post again.
 - Long text or a block: `kortix board post - <<'EOF'`, the message, `EOF`. Use `--` before text starting with a dash.
 - It posts in your thread. Markdown, at most 20,000 characters. One post per result, not progress: the chat shows that you work.
 - `kortix chat send` is an alias.

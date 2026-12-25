@@ -1,4 +1,4 @@
-import type { RuntimeQuestionOption } from '../../runtime/transcript-types';
+import type { RuntimeQuestionFile, RuntimeQuestionOption } from '../../runtime/transcript-types';
 import { backendApi } from '../../http/api-client';
 import { querySuffix } from '../../http/url';
 import { unwrap } from './shared';
@@ -37,6 +37,8 @@ export interface SessionAsk {
       question: string;
       header: string;
       options: Array<{ label: string; description?: string; preview?: RuntimeQuestionOption['preview'] }>;
+      /** What the question is about, shown above its options. */
+      files?: RuntimeQuestionFile[];
       multiple?: boolean;
       custom?: boolean;
       /** People who must pick the same option before it resolves (2-20). Absent: the first answer. */

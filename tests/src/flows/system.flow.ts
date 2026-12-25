@@ -60,6 +60,33 @@ flow("SYS-7", { domain: "system", tags: ["smoke"], routes: ["POST /v1/system/dem
     });
     r.status(400).body().has("$.error", "Company email required");
   });
+  await ctx.step("POST /v1/system/demo-request (booking lead on a regional free provider) → 400", async () => {
+    const r = await ctx.client.post("/v1/system/demo-request", {
+      email: "ke2e-probe@yahoo.es",
+      company_name: "KE2E Labs",
+      source: "ke2e",
+    });
+    r.status(400).body().has("$.error", "Company email required");
+  });
+  await ctx.step("POST /v1/system/demo-request (booking lead on disposable or alias domains) → 400", async () => {
+    for (const email of ["ke2e-probe@mailinator.com", "ke2e-probe@mozmail.com"]) {
+      const r = await ctx.client.post("/v1/system/demo-request", {
+        email,
+        company_name: "KE2E Labs",
+        source: "ke2e",
+      });
+      r.status(400).body().has("$.error", "Company email required");
+    }
+  });
+  await ctx.step("POST /v1/system/demo-request (booking lead on a custom company subdomain) → 200 stored", async () => {
+    const r = await ctx.client.post("/v1/system/demo-request", {
+      email: `probe-${Date.now()}@mail.ke2e.kortix.test`,
+      company_name: "KE2E Labs",
+      company_size: "51-200",
+      source: "ke2e",
+    });
+    r.status(200).body().has("$.ok", true).has("$.persisted", true);
+  });
   await ctx.step("POST /v1/system/demo-request (job application on a personal domain) → 200 stored", async () => {
     const r = await ctx.client.post("/v1/system/demo-request", {
       email: "ke2e-probe@gmail.com",

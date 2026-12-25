@@ -43,7 +43,7 @@ describe('bookingEmailError', () => {
     }
   });
 
-  test('refuses personal and disposable domains', () => {
+  test('refuses global, regional, disposable and alias domains', () => {
     for (const domain of [
       'gmail.com',
       'googlemail.com',
@@ -51,11 +51,29 @@ describe('bookingEmailError', () => {
       'outlook.com',
       'hotmail.com',
       'icloud.com',
+      'yahoo.es',
+      'yahoo.co.jp',
+      'outlook.fr',
+      'hotmail.it',
+      'qq.com',
+      'seznam.cz',
+      'hey.com',
       'mailinator.com',
+      '10minutemail.com',
+      'mozmail.com',
+      'privaterelay.appleid.com',
+      'simplelogin.com',
+      'sub.mailinator.com',
     ]) {
       expect(bookingEmailError(`test@${domain}`), domain).toBe('errorWorkEmail');
     }
     expect(bookingEmailError('  Test@GMAIL.com ')).toBe('errorWorkEmail');
+  });
+
+  test('accepts custom company domains even when their name resembles a provider', () => {
+    for (const domain of ['my-gmail-consulting.com', 'gmail-corp.com', 'mailinator-corp.com']) {
+      expect(bookingEmailError(`test@${domain}`), domain).toBeNull();
+    }
   });
 
   test('refuses malformed addresses as malformed, not as personal', () => {
@@ -68,6 +86,9 @@ describe('bookingEmailError', () => {
       'test@acme-example',
       'test@.com',
       'test@gmail.com.',
+      'test@acme..com',
+      'test@-acme.com',
+      'test@acme_example.com',
       'a b@acme-example.com',
       'test@one@acme-example.com',
     ]) {

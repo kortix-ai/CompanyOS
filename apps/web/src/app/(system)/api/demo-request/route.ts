@@ -1,6 +1,7 @@
 import { HostBoundaryError, submitDemoRequest } from '@kortix/sdk';
 import { NextRequest, NextResponse } from 'next/server';
 
+import { isValidEmailAddress } from '@/lib/personal-email';
 import { clientIp, consumeRateLimit } from '@/lib/seo/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -15,18 +16,6 @@ export const revalidate = 0;
 // sends the internal notification email, best effort. Success needs the stored
 // row: a submission the API refuses (400, for example a booking lead on a personal
 // email domain) answers 400, anything else 503 so the visitor retries.
-
-function isValidEmail(value: string): boolean {
-  if (value.length === 0 || value.length > 254) return false;
-  for (const char of value) {
-    if (char === ' ' || char === '\t' || char === '\r' || char === '\n') return false;
-  }
-  const at = value.lastIndexOf('@');
-  if (at <= 0 || at !== value.indexOf('@') || at === value.length - 1) return false;
-  const domain = value.slice(at + 1);
-  const dot = domain.lastIndexOf('.');
-  return dot > 0 && dot < domain.length - 1;
-}
 
 function backendUrl() {
   return (
@@ -106,7 +95,7 @@ export async function POST(request: NextRequest) {
   }
   if (typeof raw.qualified === 'boolean') body.qualified = raw.qualified;
 
-  if (!isValidEmail(String(body.email ?? '').trim())) {
+  if (!isValidEmailAddress(String(body.email ?? '').trim())) {
     return NextResponse.json({ error: 'Invalid email' }, { status: 400 });
   }
 

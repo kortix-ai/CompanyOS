@@ -19,6 +19,8 @@ let ready: Array<{ projectId: string; firstVisit: boolean } | null> = [];
 let rows: Array<{ account_id: string; project_id: string; state?: string; metadata?: Record<string, unknown> }> = [];
 /** The real readiness helper on the next returns, reading `rows` as the server. */
 let realReady = false;
+/** The Checkout cannot be created. */
+let checkoutFails = false;
 /** What every workspace list answers instead of `rows`: a read made before another tab's stamp. */
 let staleRows: typeof rows | null = null;
 const calls = {
@@ -104,6 +106,7 @@ mock.module('./signup-trial', () => ({
   TRIAL_REMINDER_PARAM: 'trial_reminder',
   openSignupTrialCheckout: async (projectId: string, accountId: string) => {
     calls.checkout.push([projectId, accountId]);
+    if (checkoutFails) throw new Error('Checkout failed');
     return true;
   },
   waitForTrialStart: async (accountId: string) => {
@@ -166,6 +169,7 @@ beforeEach(() => {
   ready = [];
   rows = [];
   realReady = false;
+  checkoutFails = false;
   staleRows = null;
   for (const list of [calls.wait, calls.ready, calls.checkout, calls.onboarded, calls.stripped, calls.replaced, calls.toasts]) list.length = 0;
   calls.confetti = 0;
@@ -350,6 +354,15 @@ test('a trial link opens the Checkout at once; only a reminder email\'s link cou
   await mount();
   expect(calls.checkout).toHaveLength(2);
   expect(tracked).toEqual([['trial_reminder_clicked', { step: 2, account_id: 'acc-1' }]]);
+});
+
+test('a trial link whose Checkout fails leaves the workspace open, with the reason in a toast (KRTX-6078)', async () => {
+  checkoutFails = true;
+  search = new URLSearchParams({ signup_trial_resume: 'acc-1', trial_reminder: '1' });
+  const view = await mount();
+  expect(screenOf(view)).toBeNull();
+  expect(calls.stripped).toEqual(['signup_trial_resume', 'trial_reminder']);
+  expect(calls.toasts.map((t) => [t.kind, t.title])).toEqual([['error', 'signupTrial.offerFailed']]);
 });
 
 test('a trial link after a left Checkout opens the Checkout again, with no page load between', async () => {

@@ -272,7 +272,8 @@ runs and new workspaces stay on Free.
   takes over, and a Better Stack incident opens. The
   card form is the same Checkout with `embedded`, inside the chat; when
   Stripe's script cannot load, the button opens the hosted page. The return
-  is the one below, with the job and part one as the kickoff.
+  is the one below, with the job and part one as the kickoff. The chat has no
+  "Skip for now" on its card.
 - Before the card no session runs and nothing leaves the workspace: an unpaid
   workspace has 0 credits, so no session starts, and teammates named on the
   invite step wait in the browser (`onboarding-draft.ts`) until the trial

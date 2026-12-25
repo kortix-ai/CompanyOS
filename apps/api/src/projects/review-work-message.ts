@@ -19,7 +19,9 @@ export interface WorkVerdict {
   anchor?: Anchor;
   files: readonly ReviewWorkFile[];
   /** The notes left on this version before the answer. */
-  comments: readonly { feedback?: string; anchor?: Anchor }[];
+  comments: readonly { feedback?: string; anchor?: Anchor; by?: string; revision?: number }[];
+  /** The agent that answered. Absent: a person did. */
+  by?: string;
   eventId: string;
 }
 
@@ -43,23 +45,24 @@ export function workAnchorPlace(anchor: NonNullable<Anchor>, files: readonly Rev
 /** A person's words cannot open or close the hidden block. */
 const words = (text: string) => text.replace(/<(?=\/?kortix_system)/gi, '&lt;');
 
-function headline({ verdict, title, revision, feedback }: WorkVerdict): string {
+function headline({ verdict, title, revision, feedback, by }: WorkVerdict): string {
   const what = `${title} (version ${revision})`;
   const said = feedback ? ` ${feedback}` : '';
+  const from = by ? ` by ${by}` : '';
   switch (verdict) {
     case 'approve':
-      return `Approved: ${what}.${said}`;
+      return `Approved${from}: ${what}.${said}`;
     case 'reject':
-      return `Rejected: ${what}.${said}`;
+      return `Rejected${from}: ${what}.${said}`;
     case 'changes':
-      return `Changes requested on ${what}:${said}`;
+      return `Changes requested${from} on ${what}:${said}`;
     case 'ask':
       return `Question about ${what}:${said}`;
   }
 }
 
 export function formatWorkVerdict(input: WorkVerdict): string {
-  const { reviewItemId, revision, verdict, feedback, anchor, files, comments, eventId } = input;
+  const { reviewItemId, revision, verdict, feedback, anchor, files, comments, by, eventId } = input;
   // A question names its own place. A decision answers every note on this version.
   const notes = verdict === 'ask' ? [] : comments.filter((note) => note.feedback);
   const lines = [`[Review] ${words(headline(input))}`];
@@ -69,12 +72,14 @@ export function formatWorkVerdict(input: WorkVerdict): string {
   if (notes.length) {
     lines.push('', 'Notes on the outputs:');
     for (const note of notes) {
-      const place = note.anchor ? `${workAnchorPlace(note.anchor, files)}: ` : '';
-      lines.push(`- ${words(`${place}${note.feedback}`)}`);
+      const place = [note.revision && `version ${note.revision}`, note.by, note.anchor && workAnchorPlace(note.anchor, files)]
+        .filter(Boolean)
+        .join(', ');
+      lines.push(`- ${words(`${place ? `${place}: ` : ''}${note.feedback}`)}`);
     }
   }
   // `<` is escaped in the JSON: a title or a note cannot end the block early.
-  const fields = JSON.stringify({ review_item_id: reviewItemId, revision, verdict, feedback, anchor, files, comments: notes }).replace(/</g, '\\u003c');
+  const fields = JSON.stringify({ review_item_id: reviewItemId, revision, verdict, feedback, anchor, files, comments: notes, answered_by_agent: by }).replace(/</g, '\\u003c');
   const next =
     verdict === 'ask'
       ? `Reply in Review with kortix review act ${reviewItemId} comment --revision ${revision} --key reply-${eventId} --message "<answer>". Keep the review open.`

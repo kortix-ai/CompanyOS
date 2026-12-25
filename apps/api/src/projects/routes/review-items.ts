@@ -264,7 +264,7 @@ export function registerReviewItemsRoutes(): void {
         lowRiskReadyTotal(projectId, view).catch(() => null),
       ]);
       await labelReviewItems(loaded.row, view, page.items);
-      if (page.items.some((item) => item.metadata?.work)) {
+      if (page.items.some((item) => item.metadata?.work || item.kind === 'decision')) {
         await presentWorkTo(
           c,
           loaded,
@@ -332,6 +332,8 @@ export function registerReviewItemsRoutes(): void {
       );
       if (!item) return c.json({ error: 'Review item not found' }, 404);
       await labelReviewItems(loaded.row, view, [item]);
+      // A decision carries no versions, only the reader's own snooze.
+      if (item.kind === 'decision') await presentWorkTo(c, loaded, [item], await approvalCallerOf(c, loaded, projectId), false);
       if (item.metadata?.work) {
         const promptable = await promptableWorkSessions(loaded, view, [item]);
         await presentWorkTo(
@@ -638,6 +640,9 @@ export function registerReviewItemsRoutes(): void {
           // Comments can also reach the agent in a later request for changes.
           if (!reply && live && parsed.data.verdict !== 'reject' && !canPrompt) {
             return c.json({ error: 'You cannot send a response to this session.' }, 403);
+          }
+          if (parsed.data.verdict === 'assign_agent' && !resolveFeatureFlag(loaded.row.metadata, 'review_outcome')) {
+            throw new WorkError(403, 'Agent reviews are off in this workspace.');
           }
           if (parsed.data.verdict === 'takeover') await assertTakeoverSight(loaded, work, actorId);
           if (parsed.data.verdict === 'approve' || parsed.data.verdict === 'takeover') await verifyReviewFiles(c, loaded, work.files);

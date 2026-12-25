@@ -168,7 +168,13 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   // request). The list item shows until it answers, then its detail swaps in.
   const openedCall = Boolean(itemParam?.startsWith('call:'));
   const linked = useReviewItemById(projectId, itemParam, linkedMissing || openedCall);
-  const linkedRow = linkedMissing ? linked.data : undefined;
+  // The open item can leave its list between two reads: it stays on screen, with
+  // a note being typed, until the read by id answers.
+  const listed = itemParam ? rows.find((row) => row.review_item_id === itemParam) : undefined;
+  const [kept, setKept] = useState(listed);
+  if (listed && listed !== kept) setKept(listed);
+  const lastSeen = !linked.isError && kept?.review_item_id === itemParam ? kept : undefined;
+  const linkedRow = linkedMissing ? (linked.data ?? lastSeen) : undefined;
   const act = useActReviewItem();
   const bulk = useBulkActReviewItems();
   const resolve = useResolveReviewApproval();

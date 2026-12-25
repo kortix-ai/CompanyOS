@@ -176,6 +176,10 @@ export function heldByPerson(work: Pick<ReviewWork, 'events'>): boolean {
   return work.events.slice(asked + 1).some((event) => HANDED_TO_PERSON.has(event.kind));
 }
 
+/** A check answers only the request that started it: not once the review went to another agent or another person. */
+const askedFor = (work: Pick<ReviewWork, 'events' | 'reviewer_id'>) =>
+  `${work.reviewer_id}:${work.events.filter((event) => event.kind === 'assign_agent').length}`;
+
 const commandKey = (id: string) => 'review-work:' + id;
 
 /** Resolve receipts for a page with one indexed query. Never equate queue admission with delivery. */
@@ -360,7 +364,8 @@ export async function submitWork(input: Submit): Promise<{ row: ReviewWorkRow; c
     }
     const revision = (previous?.revision ?? 0) + 1;
     const { next } = work;
-    const agentReviewer = input.agentReviewer ?? previous?.agent_reviewer;
+    // Once a person took the review over, the next version is theirs: no agent is said to check it.
+    const agentReviewer = previous && heldByPerson(previous) ? undefined : (input.agentReviewer ?? previous?.agent_reviewer);
     const updated = append(
       {
         revision,
@@ -471,6 +476,9 @@ export async function actOnWork({
     if (current.status !== 'needs_you' || revision !== work.revision) {
       throw new WorkError(409, 'This version is no longer open. Refresh Review.');
     }
+    if (agentId && askedFor(work) !== askedFor(row.metadata!.work as ReviewWork)) {
+      throw new WorkError(409, 'This review was given to somebody else.');
+    }
     if (agentId && verdict !== 'comment' && heldByPerson(work)) {
       throw new WorkError(409, 'A person is handling this review.');
     }
@@ -524,10 +532,13 @@ export async function actOnWork({
       await shareWithReviewer(tx, current.projectId, shareArtifactIds ?? [], updated.reviewer_id);
     }
     if (notify && current.originSessionId) {
+      const author = current.agent || 'author';
       const comments = work.events
+        // Every note since the last request for changes: a version can be replaced before anyone decides it.
+        .slice(work.events.map((e) => e.kind).lastIndexOf('changes') + 1)
         // The author's own answers are not notes to it.
-        .filter((e) => e.kind === 'comment' && e.revision === revision && !e.agent_id)
-        .map(({ feedback, anchor }) => ({ feedback, anchor }));
+        .filter((e) => e.kind === 'comment' && e.agent_id !== author)
+        .map((e) => ({ feedback: e.feedback, anchor: e.anchor, by: e.agent_name, ...(e.revision !== revision && { revision: e.revision }) }));
       const text = formatWorkVerdict({
         reviewItemId: current.reviewItemId,
         title: current.title,
@@ -537,6 +548,7 @@ export async function actOnWork({
         anchor,
         files: work.files,
         comments,
+        by: agentName,
         eventId: event.id,
       });
       await tx.insert(sessionLifecycleCommands).values(

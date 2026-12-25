@@ -435,6 +435,54 @@ describe('revision-bound review', () => {
     expect((approved.metadata!.work as ReviewWork).events.at(-1)).toMatchObject({ kind: 'approve', agent_name: 'Editor' });
   });
 
+  test('a late verdict from an agent that was replaced changes nothing', async () => {
+    const { row } = await submitWork({ ...submission, work: { ...submission.work, key: 'replaced-agent' } });
+    const hand = (key: string, id: string, from = row) =>
+      actOnWork({
+        row: from, actorId: reviewerId, canTakeOver: false, eligibleAgent: { id, name: id },
+        input: { key, revision: 1, verdict: 'assign_agent', reviewer_agent: id },
+      });
+    const first = await hand('hand-a', 'agent-a');
+    const second = await hand('hand-b', 'agent-b', first);
+    const answer = (from: typeof row, id: string) =>
+      actOnWork({ row: from, actorId: reviewerId, agentId: id, agentName: id, canTakeOver: false, input: { key: `by-${id}`, revision: 1, verdict: 'approve' } });
+    await expect(answer(first, 'agent-a')).rejects.toMatchObject({ status: 409 });
+    expect((await answer(second, 'agent-b')).status).toBe('approved');
+  });
+
+  test('a request for changes carries every note since the last one, a checking agent\'s included, and names an agent that answers', async () => {
+    const { row } = await submitWork({ ...submission, work: { ...submission.work, key: 'notes-1' } });
+    const person = { actorId: reviewerId, canTakeOver: false };
+    const checker = { ...person, agentId: 'checker', agentName: 'Checker' };
+    await actOnWork({ ...person, row, input: { key: 'n1', revision: 1, verdict: 'comment', feedback: 'Warmer colours' } });
+    await actOnWork({ ...checker, row, input: { key: 'n2', revision: 1, verdict: 'comment', feedback: 'The sum is wrong' } });
+    await actOnWork({ ...person, agentId: 'Editor', agentName: 'Editor', row, input: { key: 'n3', revision: 1, verdict: 'comment', feedback: 'My own answer' } });
+    // Replaced before anybody decided it.
+    const { row: second } = await submitWork({ ...submission, work: { ...submission.work, key: 'notes-2', review_item_id: row.reviewItemId, expected_revision: 1 } });
+    await actOnWork({ ...checker, row: second, input: { key: 'n4', revision: 2, verdict: 'changes', feedback: 'Fix both' } });
+    const [command] = await db
+      .select({ payload: sessionLifecycleCommands.payload })
+      .from(sessionLifecycleCommands)
+      .where(sql`${sessionLifecycleCommands.projectId} = ${projectId} and ${sessionLifecycleCommands.payload}::text like '%Fix both%'`);
+    const text = JSON.stringify(command);
+    expect(text).toContain('Changes requested by Checker on');
+    expect(text).toContain('- version 1: Warmer colours');
+    expect(text).toContain('- version 1, Checker: The sum is wrong');
+    expect(text).not.toContain('My own answer');
+  });
+
+  test('once a person took the review over, a new version names no agent as checking it', async () => {
+    const editor = { id: 'editor', name: 'Editor', decides: false };
+    const { row } = await submitWork({ ...submission, work: { ...submission.work, key: 'held-1' } });
+    const taken = await actOnWork({ row, actorId: manager, canTakeOver: true, input: { key: 't', revision: 1, verdict: 'takeover' } });
+    await actOnWork({ row: taken, actorId: manager, canTakeOver: false, input: { key: 'c', revision: 1, verdict: 'changes', feedback: 'Shorter' } });
+    const { row: next } = await submitWork({
+      ...submission, agentReviewer: editor,
+      work: { ...submission.work, key: 'held-2', review_item_id: row.reviewItemId, expected_revision: 1, reviewer_agent: 'editor' },
+    });
+    expect((next.metadata!.work as ReviewWork).agent_reviewer).toBeUndefined();
+  });
+
   test('an agent the author names only checks, keeps its place for the next version, and leaves once it said its note', async () => {
     const editor = { id: 'editor', name: 'Editor', decides: false };
     const { row } = await submitWork({ ...submission, agentReviewer: editor, work: { ...submission.work, key: 'checked', reviewer_agent: 'editor' } });

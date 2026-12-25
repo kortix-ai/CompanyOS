@@ -204,6 +204,26 @@ test('an open ask takes only the keys it uses: digits switch lists over a permis
   }
 });
 
+test('? opens the shortcuts, except while somebody types a question', async () => {
+  const page = await mountPage({ initialItems: [], sessionAsks: [] }, '');
+  const field = document.createElement('textarea');
+  document.body.append(field);
+  const key = async () => {
+    const event = new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true });
+    await act(async () => { (document.activeElement ?? document.body).dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  try {
+    field.focus();
+    expect(await key()).toBe(false);
+    field.blur();
+    expect(await key()).toBe(true);
+  } finally {
+    field.remove();
+    page.unmount();
+  }
+});
+
 test('with an ask open, select mode still answers x', async () => {
   const outputs = MOCK_ITEMS.filter((item) => item.kind === 'output' && item.status === 'needs_you').slice(0, 1);
   const items = [outputs[0], { ...outputs[0], id: 'second-output', title: 'Second output' }] as ReviewItem[];

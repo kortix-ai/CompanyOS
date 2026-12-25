@@ -47,6 +47,7 @@ configureKortix({
     if (!url.includes('/review/items/')) return Response.json({});
     if (!init?.method || init.method === 'GET') return Response.json({ review_item: { ...item, origin_session_id: origin } });
     sent.push([init.method, url.split('/items/')[1], JSON.parse(String(init.body ?? 'null'))]);
+    await hold;
     const kind = url.endsWith('/snooze') ? 'submitted' : sent.at(-1)![2].verdict;
     return Response.json({ ...item, metadata: { work: { ...item.metadata.work, events: [...item.metadata.work.events, { id: 'e2', kind, revision: 1, at: item.created_at }] } } });
   },
@@ -54,6 +55,8 @@ configureKortix({
 let waiting: string[] = [];
 let origin: string | null = null;
 const sent: [string, string, any][] = [];
+/** Holds the answer of the server until it is called. */
+let hold: Promise<void> | null = null;
 let inbox: any[] = [];
 
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
@@ -154,6 +157,23 @@ test('approve sends one answer with the note, then opens the next item of the sa
     expect(went).toEqual(['work-2']);
   } finally {
     await close();
+  }
+});
+
+test('an answer that lands after the window closed does not open the next item', async () => {
+  waiting = ['review:work-1', 'review:work-2'];
+  let release = () => {};
+  hold = new Promise((resolve) => { release = resolve; });
+  const went: (string | null)[] = [];
+  const close = await open((id) => went.push(id));
+  try {
+    await press('Approve');
+    await close();
+    release();
+    await settle();
+    expect(went).toEqual([]);
+  } finally {
+    hold = null;
   }
 });
 

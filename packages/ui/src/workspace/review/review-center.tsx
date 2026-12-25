@@ -1300,7 +1300,7 @@ export function ReviewCenter({
     // browser, the OS, or another surface (⌘K, ⌘J, ⌘A). Not Shift: `?` is Shift+/.
     if (e.metaKey || e.ctrlKey || e.altKey) return;
 
-    if (e.key === '?') {
+    if (e.key === '?' && !typing) {
       e.preventDefault();
       setHelpOpen((v) => !v);
       return;

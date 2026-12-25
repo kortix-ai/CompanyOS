@@ -74,6 +74,13 @@ describe('formatWorkVerdict', () => {
     expect(shown(text)).toEndWith('Where: Winter menu');
   });
 
+  test('an answer an agent gave says so, and a person\'s does not', () => {
+    const by = formatWorkVerdict({ ...base, by: 'Checker' });
+    expect(shown(by)).toBe('[Review] Approved by Checker: Launch page (version 2).');
+    expect(fields(by).answered_by_agent).toBe('Checker');
+    expect(fields(formatWorkVerdict(base))).not.toHaveProperty('answered_by_agent');
+  });
+
   test('a question carries the command that answers it', () => {
     const text = formatWorkVerdict({ ...base, verdict: 'ask', feedback: 'Which font?' });
     expect(shown(text)).toBe('[Review] Question about Launch page (version 2): Which font?');

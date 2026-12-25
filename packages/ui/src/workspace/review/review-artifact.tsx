@@ -59,7 +59,7 @@ function ArtifactTabs({ url, children, risk, firstTab }: Props & { url: string }
       </div>
       <TabsContent forceMount value="artifact" className="relative min-h-0 flex-1 overflow-hidden">
         {artifact ? (
-          <ArtifactPreviewBody artifact={artifact} />
+          <ArtifactPreviewBody artifact={artifact} keepFocus />
         ) : failed ? (
           <p role="status" className="text-muted-foreground p-6 text-sm">{copy.unavailable}</p>
         ) : (

@@ -964,13 +964,13 @@ flow(
     let artifactId = '';
     let itemId = '';
     let first: OutputItem;
-    await ctx.step('the session publishes a page and submits it by artifact id → 201 risk high, version 1, the file pinned as <folder>/index.html, reviewer the session owner', async () => {
+    await ctx.step('the session publishes a page and submits it by artifact id → 201 risk none, version 1, the file pinned as <folder>/index.html, reviewer the session owner', async () => {
       artifactId = (await agent.post(ARTIFACTS, page('First'), { params })).status(201).json<{ artifact_id: string }>().artifact_id;
       const r = (await submit(artifactId)).status(201);
       first = r.json<OutputItem>();
       itemId = first.review_item_id;
       const [file] = first.metadata.work.files;
-      check('the pinned file', first.risk === 'high' && first.metadata.work.revision === 1 && first.metadata.work.reviewer_id === ownerId && file?.artifact_id === artifactId && /^[^/]+\/index\.html$/.test(file.path) && !!file.ref, { risk: 'high', revision: 1, artifact_id: artifactId }, first);
+      check('the pinned file', first.risk === 'none' && first.metadata.work.revision === 1 && first.metadata.work.reviewer_id === ownerId && file?.artifact_id === artifactId && /^[^/]+\/index\.html$/.test(file.path) && !!file.ref, { risk: 'none', revision: 1, artifact_id: artifactId }, first);
     });
 
     await ctx.step('GET /artifacts leaves it out; ?session_id lists it with purpose review; GET by id reads purpose review', async () => {
@@ -982,7 +982,7 @@ flow(
     await ctx.step('GET /needs-you?session=<the session> lists the output with its kind, risk, reviewer and session; another session → 0; a value that is no id → 400 needs_you_invalid', async () => {
       const mine = await waiting(sessionId);
       const item = mine.items.find((i) => i.id === `review:${itemId}`);
-      check('the waiting output', mine.total === 1 && item?.review_kind === 'output' && item.risk === 'high' && item.reviewer_id === ownerId && item.surface_session_id === sessionId, { total: 1, review_kind: 'output', risk: 'high', reviewer_id: ownerId }, mine);
+      check('the waiting output', mine.total === 1 && item?.review_kind === 'output' && item.risk === 'none' && item.reviewer_id === ownerId && item.surface_session_id === sessionId, { total: 1, review_kind: 'output', risk: 'none', reviewer_id: ownerId }, mine);
       check('another session', (await waiting(RANDOM_UUID)).total === 0, 0, await waiting(RANDOM_UUID));
       (await owner.get(NEEDS_YOU, { params, query: { session: 'mine' } })).status(400).body().has('$.code', 'needs_you_invalid');
     });

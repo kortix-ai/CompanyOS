@@ -1,205 +1,200 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
-import { ApiError, type Bot } from '@kortix/sdk';
+import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import { type Bot, configureKortix } from '@kortix/sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createElement, type ComponentType } from 'react';
-import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { Window } from 'happy-dom';
+import { act } from 'react';
+import type { Root } from 'react-dom/client';
 
-import { IntlTestProvider } from '../../test-utils/intl';
+/**
+ * The model control of the Agent chat, on the real selector and the real save
+ * hooks: the SDK's `fetch` is the boundary. My Kortix's model belongs to
+ * Kortix, so its control only shows the model. Synthetic values only.
+ */
+const win = new Window({ url: 'http://localhost/workspaces/p1/agent/mykortix', width: 1280, height: 800 });
+Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
+Object.assign(globalThis, {
+  window: win, document: win.document, navigator: win.navigator, HTMLElement: win.HTMLElement, HTMLInputElement: win.HTMLInputElement, Element: win.Element,
+  Node: win.Node, NodeFilter: win.NodeFilter, DocumentFragment: win.DocumentFragment, Event: win.Event, CustomEvent: win.CustomEvent, MouseEvent: win.MouseEvent,
+  KeyboardEvent: win.KeyboardEvent, FocusEvent: win.FocusEvent, PointerEvent: win.PointerEvent, localStorage: win.localStorage, CSS: win.CSS,
+  getComputedStyle: win.getComputedStyle.bind(win), requestAnimationFrame: win.requestAnimationFrame.bind(win), cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
+  MutationObserver: win.MutationObserver, ResizeObserver: win.ResizeObserver, IntersectionObserver: win.IntersectionObserver,
+});
 
-// Synthetic values only.
-const PROJECT = 'project-1';
 const PROVIDERS = {
-  all: [
-    {
-      id: 'kortix',
-      name: 'Kortix',
-      models: {
-        'model-a': { name: 'Model A', variants: { low: {}, high: {} } },
-        'model-b': { name: 'Model B', variants: { low: {}, high: {} } },
-      },
-    },
-  ],
   connected: ['kortix'],
-  default: { kortix: 'model-a' },
-};
-
-const access = { use: true, configure: true, share: true };
-const normalBot: Pick<Bot, 'bot_id' | 'model' | 'access' | 'builtin'> = {
-  bot_id: 'ledger',
-  model: null,
-  access,
-  builtin: false,
-};
-const builtinBot: Pick<Bot, 'bot_id' | 'model' | 'access' | 'builtin'> = {
-  bot_id: 'mykortix',
-  model: null,
-  access,
-  builtin: true,
-};
-
-let selector: Record<string, unknown> | undefined;
-let configData: { editable: boolean; block: Record<string, unknown> | null } = { editable: true, block: null };
-let toasts: string[] = [];
-let updateCalls: { input: unknown; options?: { onError?: (error: unknown) => void; onSettled?: () => void } }[] = [];
-let saveCalls: { block: unknown; options?: { onError?: (error: unknown) => void } }[] = [];
-
-const realToast = await import('../../primitives/toast');
-mock.module('../../primitives/toast', () => ({
-  ...realToast,
-  errorToast: (message: string) => {
-    toasts.push(message);
-  },
-}));
-mock.module('../../internal/hooks/projects/use-agent-config', () => ({
-  agentConfigQueryKey: (projectId: string, agentName: string) => ['agent-config', projectId, agentName],
-  useAgentConfig: () => ({ data: configData, isFetching: false }),
-  useUpdateAgentConfig: () => ({
-    mutate: (block: unknown, options?: { onError?: (error: unknown) => void }) => {
-      saveCalls.push({ block, options });
+  all: [{
+    id: 'kortix', name: 'Kortix', source: 'custom',
+    models: {
+      'synthetic/one': { name: 'Synthetic One', provider: 'synthetic', variants: { low: {}, high: {} } },
+      'synthetic/two': { name: 'Synthetic Two', provider: 'synthetic' },
     },
-    isPending: false,
-  }),
-}));
-const realSdkReact = await import('@kortix/sdk/react');
+  }],
+};
+const sdk = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
-  ...realSdkReact,
-  useUpdateBot: () => ({
-    mutate: (
-      input: unknown,
-      options?: { onError?: (error: unknown) => void; onSettled?: () => void },
-    ) => {
-      updateCalls.push({ input, options });
-    },
-    isPending: false,
-  }),
-  useModelDefaults: () => ({
-    resolveDefaultFor: () => undefined,
-    accountDefault: null,
-    setAccountDefault: async () => {},
-  }),
+  ...sdk,
   useRuntimeProviders: () => ({ data: PROVIDERS, isLoading: false }),
 }));
-mock.module('../../session/models/model-selector', () => ({
-  ModelSelector: (props: Record<string, unknown>) => {
-    selector = props;
-    return createElement('div', { 'data-testid': 'model-selector' });
-  },
-}));
+/** Every toast shown: the control's own, and the app's for a failed request the control did not claim. */
+const toasts: string[] = [];
+const toast = await import('../../primitives/toast');
+const record = (message: string) => void toasts.push(message);
+mock.module('../../primitives/toast', () => ({ ...toast, errorToast: record, successToast: record }));
 
+const { createRoot } = await import('react-dom/client');
+const { TestUiHost } = await import('../../test-utils/ui-host');
+const { IntlTestProvider } = await import('../../test-utils/intl');
+const { TooltipProvider } = await import('../../primitives/tooltip');
 const { BotModelSwitcher } = await import('./bot-model-switcher');
 
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+const AGENT = { bot_id: 'ledger', model: 'synthetic/one', access: { use: true, configure: true, share: true } } satisfies Partial<Bot>;
+// An admin's My Kortix: `access.configure` is true, and the server still refuses a model.
+const MY_KORTIX = { ...AGENT, bot_id: 'mykortix', builtin: true };
+const REFUSAL = 'Only the agent owner or a person who may edit agents changes it.';
 
-const rendered: ReactTestRenderer[] = [];
-const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+const refused = () => Response.json({ error: REFUSAL, code: 'bot_forbidden' }, { status: 403 });
 
-async function draw(bot: Pick<Bot, 'bot_id' | 'model' | 'access' | 'builtin'>) {
-  selector = undefined;
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  let renderer!: ReactTestRenderer;
-  await act(async () => {
-    renderer = create(
-      createElement(
-        IntlTestProvider,
-        null,
-        createElement(
-          QueryClientProvider,
-          { client },
-          createElement(BotModelSwitcher as ComponentType<Record<string, unknown>>, { projectId: PROJECT, bot }),
-        ),
-      ),
-    );
-    await tick();
-  });
-  rendered.push(renderer);
-  const props = selector as Record<string, unknown> | undefined;
-  if (!props) throw new Error('ModelSelector did not render');
-  return props;
-}
+/** Every write the control sent, as `METHOD path body`. */
+const writes: string[] = [];
+/** The server's answer to a write. */
+let answer: () => Response | Promise<Response>;
+let root: Root;
 
 beforeEach(() => {
-  selector = undefined;
-  configData = { editable: true, block: { behavior: { variant: 'low' } } };
-  toasts = [];
-  updateCalls = [];
-  saveCalls = [];
+  answer = refused;
+  writes.length = 0;
+  toasts.length = 0;
+  configureKortix({
+    backendUrl: 'http://backend.test/v1',
+    getToken: async () => 'synthetic-token',
+    onError: (error) => record(error instanceof Error ? error.message : String(error)),
+    fetch: async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      if (init?.method && init.method !== 'GET') {
+        writes.push(`${init.method} ${path} ${String(init.body)}`);
+        return answer();
+      }
+      if (path.endsWith('/agents/ledger/config')) {
+        return Response.json({ agent: 'ledger', schema_version: 3, editable: true, default_agent: null, block: {} });
+      }
+      return Response.json({});
+    },
+  });
+  const host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
 });
-
 afterEach(async () => {
-  await act(async () => {
-    for (const renderer of rendered.splice(0)) renderer.unmount();
-  });
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+});
+afterAll(() => configureKortix({ backendUrl: '', getToken: async () => null }));
+
+const settle = () => act(async () => void (await Bun.sleep(5)));
+const draw = async (bot: Parameters<typeof BotModelSwitcher>[0]['bot']) => {
+  await act(async () =>
+    root.render(
+      <IntlTestProvider>
+        <TestUiHost params={{ id: 'p1' }} viewerId="user-1">
+          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+            <TooltipProvider>
+              <BotModelSwitcher projectId="p1" bot={bot} />
+            </TooltipProvider>
+          </QueryClientProvider>
+        </TestUiHost>
+      </IntlTestProvider>,
+    ),
+  );
+  await settle();
+};
+const trigger = () => {
+  const button = [...document.querySelectorAll('button')].find((node) => node.textContent?.includes('Synthetic One'));
+  if (!button) throw new Error('The control does not name the model');
+  return button;
+};
+const open = async () => {
+  await act(async () => trigger().click());
+  await settle();
+};
+/** Click the option with this text in the open picker. */
+const pick = async (label: string) => {
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"], [role="radio"]')].find((node) => node.textContent?.trim().startsWith(label));
+  if (!option) throw new Error(`No "${label}" in the picker`);
+  await act(async () => option.click());
+  await settle();
+};
+
+test('My Kortix shows its model to an admin, opens no picker and saves nothing', async () => {
+  await draw(MY_KORTIX);
+  expect(trigger().disabled).toBe(true);
+  await open();
+  expect(document.body.textContent).not.toContain('Synthetic Two');
+  expect(writes).toEqual([]);
+  expect(toasts).toEqual([]);
 });
 
-describe('BotModelSwitcher', () => {
-  test('shows the built-in My Kortix model read-only and sends no Bot or Thinking write', async () => {
-    const props = await draw(builtinBot);
+test("another Agent's model still opens and saves", async () => {
+  answer = () => Response.json({ ...AGENT, model: 'synthetic/two' });
+  await draw(AGENT);
+  await open();
+  await pick('Synthetic Two');
+  expect(writes).toEqual(['PATCH /v1/workspaces/p1/bots/ledger {"model":"synthetic/two"}']);
+  expect(toasts).toEqual([]);
+});
 
-    expect(props.disabled).toBe(true);
-    expect((props.reasoning as { onVariantChange?: unknown }).onVariantChange).toBeUndefined();
+const SAVES = [['model', 'Synthetic Two'], ['Thinking', 'High']] as const;
 
-    await act(async () => {
-      (props.onSelect as (model: { providerID: string; modelID: string }) => void)({
-        providerID: 'kortix',
-        modelID: 'model-b',
-      });
-    });
-    expect(updateCalls).toHaveLength(0);
-    expect(saveCalls).toHaveLength(0);
-    expect(toasts).toEqual([]);
-  });
+test.each(SAVES)('a refused %s save shows the reason once', async (_save, label) => {
+  await draw(AGENT);
+  await open();
+  await pick(label);
+  expect(writes).toHaveLength(1);
+  expect(toasts).toEqual([REFUSAL]);
+});
 
-  test('saves a normal agent model and shows the server reason when the save fails', async () => {
-    const props = await draw(normalBot);
+test.each(SAVES)('a %s save refused after the person left the chat still shows the reason once', async (_save, label) => {
+  const refusal = Promise.withResolvers<Response>();
+  answer = () => refusal.promise;
+  await draw(AGENT);
+  await open();
+  await pick(label);
+  await act(async () => root.render(null));
+  expect(toasts).toEqual([]);
+  refusal.resolve(refused());
+  await settle();
+  expect(toasts).toEqual([REFUSAL]);
+});
 
-    expect(props.disabled).toBe(false);
-    expect(typeof (props.reasoning as { onVariantChange?: unknown }).onVariantChange).toBe('function');
+test.each(SAVES)('a %s save that lost its connection shows the general message', async (_save, label) => {
+  answer = () => {
+    throw new TypeError('Failed to fetch');
+  };
+  await draw(AGENT);
+  await open();
+  await pick(label);
+  expect(toasts).toEqual(['Could not change the model.']);
+});
 
-    await act(async () => {
-      (props.onSelect as (model: { providerID: string; modelID: string }) => void)({
-        providerID: 'kortix',
-        modelID: 'model-b',
-      });
-    });
-    expect(updateCalls).toHaveLength(1);
-    expect(updateCalls[0]!.input).toEqual({ botId: 'ledger', input: { model: 'model-b' } });
+test('a refusal that gives no reason shows the general message', async () => {
+  answer = () => Response.json({ message: '' }, { status: 409 });
+  await draw(AGENT);
+  await open();
+  await pick('High');
+  expect(toasts).toEqual(['Could not change the model.']);
+});
 
-    await act(async () => {
-      updateCalls[0]!.options?.onError?.(
-        new ApiError('Only the agent owner or a person who may edit agents changes it.', {
-          status: 403,
-          code: 'bot_forbidden',
-        }),
-      );
-    });
-    expect(toasts).toEqual(['Only the agent owner or a person who may edit agents changes it.']);
-  });
-
-  test('shows the server reason when a Thinking save fails, and falls back on an empty error', async () => {
-    const props = await draw(normalBot);
-    const onVariantChange = (props.reasoning as { onVariantChange: (variant: string | null) => void }).onVariantChange;
-
-    await act(async () => {
-      onVariantChange('high');
-    });
-    expect(saveCalls).toHaveLength(1);
-
-    await act(async () => {
-      saveCalls[0]!.options?.onError?.(
-        new ApiError('My Kortix is built in: Kortix maintains its prompt, tools and model.', {
-          status: 409,
-          code: 'builtin_agent_managed',
-        }),
-      );
-    });
-    expect(toasts).toEqual(['My Kortix is built in: Kortix maintains its prompt, tools and model.']);
-
-    await act(async () => {
-      saveCalls[0]!.options?.onError?.(new ApiError(''));
-    });
-    expect(toasts).toEqual([
-      'My Kortix is built in: Kortix maintains its prompt, tools and model.',
-      'Could not change the model.',
-    ]);
-  });
+test('a Thinking save held for a person is a suggestion, not a failure', async () => {
+  answer = () =>
+    Response.json(
+      {
+        status: 'held', held: true, change_request: { cr_id: 'cr-3', number: 3, url: 'https://kortix.example.test/review?id=cr:cr-3' },
+        reason: { code: 'config_level_insufficient', text: 'Saving this change needs manage.' }, message: 'Nothing was saved yet.',
+      },
+      { status: 202 },
+    );
+  await draw(AGENT);
+  await open();
+  await pick('High');
+  expect(writes).toEqual(['PUT /v1/workspaces/p1/agents/ledger/config {"behavior":{"variant":"high"}}']);
+  expect(toasts).toEqual(['Sent as a suggestion']);
 });

@@ -184,11 +184,13 @@ export const SANDBOX_TRANSITIONS = {
    */
   heal: { from: ['stopped', 'error'], to: 'active' },
   /**
-   * The proxy exhausted its retries and the provider confirmed the box dead
-   * (`markSandboxErrored`). Only an `active` row: a `provisioning` row's owner
-   * holds a lease, and a stopped or archived row is not expected to answer.
+   * A sandbox row marked `error` that still has its provider box: the box and
+   * its workspace volume are intact, so the next open resumes it through the
+   * normal stopped-row wake instead of dead-ending on the start-failure card.
+   * Only a legacy `error` row can reach this; a row whose first provisioning
+   * failed before a box existed has no external id and keeps its retry path.
    */
-  proxyError: { from: ['active'], to: 'error' },
+  reopenErrored: { from: ['error'], to: 'stopped' },
 } as const satisfies Record<string, SandboxTransitionRule>;
 
 /**

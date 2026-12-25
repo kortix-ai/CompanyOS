@@ -3316,6 +3316,24 @@ curl https://gateway.kortix.com/v1/chat/completions \
 
 A model ID is `<provider>/<model>`. `GET /v1/models` lists the IDs that the workspace's providers serve. A gateway key reaches only the gateway's inference routes of its workspace: the REST API refuses it. `kortix gateway keys ls` lists the keys and `kortix gateway keys rm <keyId>` revokes one. `kortix gateway usage` and `kortix gateway logs` show the requests, errors and cost.
 
+Every gateway answer names the model you requested (`x-kortix-requested-model`) and the model that answered (`x-kortix-model`) in its response headers. When a fallback model or project routing answered instead, the response also has `x-kortix-fallback-from` (the model that could not serve; absent when project routing picked another model before any attempt), `x-kortix-fallback-reason` (a stable code such as `model_refused`, `model_not_found`, `rate_limited` or `upstream_unavailable`), and `x-kortix-fallback-detail` (one readable line). On `POST /v1/chat/completions` the JSON body and every SSE chunk also carry the same identity in a `kortix` object:
+
+```json
+{
+  "model": "deepseek-v4.1-flash",
+  "kortix": {
+    "requested_model": "codex/gpt-6.2-sol",
+    "served_model": "deepseek-v4.1-flash",
+    "fallback": {
+      "reason": "model_refused",
+      "detail": "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account."
+    }
+  }
+}
+```
+
+The `model` field is always the model that answered, and `kortix` is absent when the requested model answered. With a project fallback list and **Any error**, an unknown model ID also falls back; the `kortix.fallback.reason` then says `model_not_found`.
+
 ## Apps reference
 
 An App is a site, an internal tool or a backend that one workspace owns and

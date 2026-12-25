@@ -14,6 +14,9 @@ import { mapStyles } from './map-geo';
  */
 export const CHART_FIGURE_HEIGHT = 'min-h-[275px]';
 
+/** A pie figure: the 23.36px header row + gap-2 7.36 + the 170px ring in py-2 (14.72) = 215.44px. */
+export const PIE_FIGURE_HEIGHT = 'min-h-[215px]';
+
 /** The map's bordered canvas box in `map.tsx`. The border sits on this box, not on the figure. */
 export const MAP_BOX = 'border-border h-[380px] w-full overflow-hidden rounded-lg border';
 
@@ -29,7 +32,7 @@ const RESERVED: Record<string, string> = {
   Table: 'min-h-[160px] border-border rounded-lg border',
   BarChart: CHART_FIGURE_HEIGHT,
   LineChart: CHART_FIGURE_HEIGHT,
-  PieChart: CHART_FIGURE_HEIGHT,
+  PieChart: PIE_FIGURE_HEIGHT,
 };
 
 /**

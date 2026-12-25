@@ -317,7 +317,7 @@ Names: `SpaceView`, `SpaceViewProps`, `SpaceTarget`, `SpaceFolder`, `ChannelGlyp
 
 Source: `src/access/index.ts`. Sharing and roles: access dialog, rows, role select, principal picker.
 
-Mount: Takes the resource and its principals as props. `AudienceFields` renders the audience controls; `AudienceChoice` renders the audience selector.
+Mount: Takes the resource and its principals as props. `AudienceFields` renders the audience controls; `AudienceChoice` renders the audience selector. `JoinRequestsSection` lists the requests to join a workspace. `RequestsInReview` links to the requests that wait in Review.
 
 Props: `AccessDialog`: `open`, `onOpenChange`, `accountId`, `scope`, `mode`. `AccessRow`: `title`, `meta`, `leading`, `trailing`, `actions`, `onClick`. `RoleSelect`: `scope`, `accountId`, `value`, `onChange`.
 

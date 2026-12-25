@@ -22,7 +22,7 @@ const policy = (visionModel: string | null): GatewayProjectRoutingPolicy => ({
 
 let root: Root;
 let sent: (string | null)[];
-let answers: PromiseWithResolvers<void>[];
+let answers: ReturnType<typeof Promise.withResolvers<void>>[];
 let undo: (() => void) | undefined;
 let errors: unknown[];
 let hook: ReturnType<typeof useSavedPolicy>;

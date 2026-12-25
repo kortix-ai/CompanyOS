@@ -214,6 +214,8 @@
     "./files/project/hooks/use-change-request-recovery": "./src/files/project/hooks/use-change-request-recovery.ts",
     "./files/project/hooks/use-change-requests": "./src/files/project/hooks/use-change-requests.ts",
     "./files/renderers/presentation/presentation-viewer-store": "./src/files/renderers/presentation/presentation-viewer-store.tsx",
+    "./filter-menu": "./src/primitives/filter-menu.tsx",
+    "./filter-menu-since": "./src/primitives/filter-menu-since.ts",
     "./fonts.css": "./src/styles/fonts.css",
     "./genui": "./src/markdown/genui/index.ts",
     "./glyph-face": "./src/primitives/glyph-face.tsx",
@@ -1379,6 +1381,14 @@
       "./files/renderers/presentation/presentation-viewer-store": {
         "types": "./dist/files/renderers/presentation/presentation-viewer-store.d.ts",
         "import": "./dist/files/renderers/presentation/presentation-viewer-store.js"
+      },
+      "./filter-menu": {
+        "types": "./dist/primitives/filter-menu.d.ts",
+        "import": "./dist/primitives/filter-menu.js"
+      },
+      "./filter-menu-since": {
+        "types": "./dist/primitives/filter-menu-since.d.ts",
+        "import": "./dist/primitives/filter-menu-since.js"
       },
       "./fonts.css": "./dist/styles/fonts.css",
       "./genui": {

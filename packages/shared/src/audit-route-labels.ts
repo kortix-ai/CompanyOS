@@ -1146,6 +1146,8 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'POST /v1/projects/:workspaceId/workspace-cache/build': { action: 'project.workspace_cache.build', title: 'Started a workspace cache build' },
   'GET /v1/projects/:workspaceId/onboarding/channels': { action: 'project.space.onboarding.read', title: 'Read Channels onboarding state' },
   'POST /v1/projects/:workspaceId/onboarding/channels/marks': { action: 'project.space.onboarding.mark', title: 'Marked a Channels onboarding step' },
+  'POST /v1/projects/:workspaceId/onboarding/suggest': { action: 'project.onboarding.suggest', title: 'Suggested first jobs for a workspace' },
+  'POST /v1/projects/:workspaceId/onboarding/draft': { action: 'project.onboarding.draft', title: 'Drafted a first document' },
   'GET /v1/projects/:workspaceId/memory/stores/:store': { action: 'project.memory.store.list', title: 'Listed memory store pages' },
   'GET /v1/projects/:workspaceId/memory/stores/:store/pages/:name': { action: 'project.memory.store.read', title: 'Opened memory store page' },
   'PUT /v1/projects/:workspaceId/memory/stores/:store/pages/:name': { action: 'project.memory.store.save', title: 'Saved memory page', events: ['memory.page.saved'] },

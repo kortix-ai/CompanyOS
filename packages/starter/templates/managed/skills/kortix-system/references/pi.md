@@ -89,10 +89,7 @@ Arguments: `description`, `prompt`, `subagent_type` (a declared agent) or
   session with its own sandbox and branch. The one call waits until that
   session finishes (up to 30 minutes) and returns its final message: ask the
   subagent to put the answer and the paths of its files there. A separate
-  child may delegate again, at most 2 levels deep. There is no count cap on
-  parallel children: launch as many as the work needs. A launch is never
-  refused for a count; if capacity is briefly full it waits and starts by
-  itself.
+  child may delegate again, at most 2 levels deep; parallel launches have no count cap and wait for capacity.
 - `run_in_background: true` (separate sessions only) returns the child's
   `task_id` at once. Keep working or end your turn: the child's final
   report arrives later as a new message in this session, one per finished

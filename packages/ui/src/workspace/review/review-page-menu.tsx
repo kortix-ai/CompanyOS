@@ -6,10 +6,12 @@
  */
 
 import {
+  CardsIcon,
   CheckSquareIcon,
   ClockCounterClockwiseIcon,
   DotsThreeIcon,
   GitMergeIcon,
+  RowsIcon,
 } from '@phosphor-icons/react';
 import { useState, type ReactNode } from 'react';
 
@@ -44,15 +46,17 @@ export interface ReviewPageMenuProps {
   lowRiskCount: number;
   /** Absent: this viewer dismisses nothing. */
   onDismissOld?: () => void;
+  /** Needs you as cards, one at a time, where the list is in the sidebar. */
+  cards?: { label: string; on: boolean; toggle: () => void };
   busy?: boolean;
 }
 
 export function hasPageMenu(props: ReviewPageMenuProps): boolean {
-  return !!(props.onSelect || props.onMergeLowRisk || props.onDismissOld);
+  return !!(props.onSelect || props.onMergeLowRisk || props.onDismissOld || props.cards);
 }
 
 /** The rows alone, for a change's own ⋯ menu: one bar holds one ⋯. */
-export function ReviewPageMenuRows({ onSelect, onMergeLowRisk, lowRiskCount, onDismissOld, busy }: ReviewPageMenuProps) {
+export function ReviewPageMenuRows({ onSelect, onMergeLowRisk, lowRiskCount, onDismissOld, cards, busy }: ReviewPageMenuProps) {
   const t = useTranslations('hardcodedUi.reviewPage');
   return (
     <>
@@ -72,6 +76,12 @@ export function ReviewPageMenuRows({ onSelect, onMergeLowRisk, lowRiskCount, onD
         <DropdownMenuItem data-testid="review-menu-dismiss-old" disabled={busy} onSelect={onDismissOld}>
           <ClockCounterClockwiseIcon />
           {t('old.title')}
+        </DropdownMenuItem>
+      ) : null}
+      {cards ? (
+        <DropdownMenuItem data-testid="review-menu-cards" onSelect={cards.toggle}>
+          {cards.on ? <RowsIcon /> : <CardsIcon />}
+          {cards.label}
         </DropdownMenuItem>
       ) : null}
     </>
@@ -96,7 +106,7 @@ export function ReviewPageMenu(props: ReviewPageMenuProps) {
           </Button>
         </DropdownMenuTrigger>
       </Hint>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="start">
         <ReviewPageMenuRows {...props} />
       </DropdownMenuContent>
     </DropdownMenu>

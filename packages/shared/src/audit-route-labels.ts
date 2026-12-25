@@ -932,6 +932,8 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'POST /v1/projects/:workspaceId/review/items': { action: 'review.item.create', title: 'Submitted review item' },
   'GET /v1/projects/:workspaceId/review/items/:reviewItemId': { action: 'review.item.read', title: 'Viewed review item' },
   'POST /v1/projects/:workspaceId/review/items/:reviewItemId/act': { action: 'review.item.resolve', title: 'Resolved review item' },
+  'PUT /v1/projects/:workspaceId/review/items/:reviewItemId/snooze': { action: 'review.item.snooze', title: 'Snoozed review item' },
+  'DELETE /v1/projects/:workspaceId/review/items/:reviewItemId/snooze': { action: 'review.item.unsnooze', title: 'Brought back snoozed review item' },
   'GET /v1/projects/:workspaceId/review/summary': { action: 'review.summary.read', title: 'Viewed review counts' },
   'GET /v1/projects/:workspaceId/review-policy': { action: 'review.policy.read', title: 'Viewed review policy' },
   'PATCH /v1/projects/:workspaceId/review-policy': { action: 'review.policy.update', title: 'Updated review policy' },

@@ -22432,6 +22432,10 @@
       "copyFailed": "Não foi possível copiar"
     },
     "reviewWork": {
+      "chatWith": "Chat com {agent}",
+      "chatPlaceholder": "Responda ou passe a próxima tarefa…",
+      "hideChat": "Ocultar chat",
+      "showChat": "Mostrar chat",
       "closeActivity": "Fechar atividade",
       "reassign": "Reatribuir",
       "reassignFailed": "Não foi possível reatribuir esta revisão. Tente novamente.",
@@ -22508,7 +22512,29 @@
       "approveAsk": "Aprovar este trabalho?",
       "openNamed": "Abrir {name}",
       "notSaved": "Não foi possível confirmar sua resposta. Tente novamente.",
-      "approveWork": "Aprovar"
+      "approveWork": "Aprovar",
+      "autoAdvance": "Abrir o próximo após uma resposta",
+      "needsYou": "Precisa de você",
+      "previous": "Anterior",
+      "nextItem": "Próximo",
+      "notePlaceholder": "Faça uma pergunta ou diga o que mudar",
+      "youAsked": "Você pediu",
+      "snooze": {
+        "snooze": "Adiar",
+        "title": "Adiar até",
+        "until": "Adiado até {time}",
+        "snoozed": "Adiado",
+        "undo": "Desfazer",
+        "back": "Trazer de volta agora",
+        "hour": "Em uma hora",
+        "tomorrow": "Amanhã de manhã",
+        "monday": "Próxima segunda-feira",
+        "choose": "Escolher data e hora",
+        "time": "Hora",
+        "indefinitely": "Até eu trazer de volta"
+      },
+      "changesPlaceholder": "Diga o que mudar",
+      "waitingForYou": "Aguardando sua decisão."
     },
     "reviewPage": {
       "review": "Revisar",
@@ -22629,13 +22655,19 @@
         "allAgents": "Todos os agentes",
         "allSessions": "Todas as sessões",
         "group": "Agrupar por",
-        "noGroup": "Sem grupos"
+        "noGroup": "Sem grupos",
+        "person": "Pessoa",
+        "fileType": "Tipo de arquivo",
+        "quick": "Correções rápidas",
+        "someone": "Alguém",
+        "status": "Status"
       },
       "peek": {
         "show": "Mostrar lista",
         "hide": "Ocultar lista",
         "title": "Lista de revisão",
-        "search": "Pesquisar alterações"
+        "search": "Pesquisar alterações",
+        "closeSearch": "Fechar pesquisa"
       },
       "noAgent": "Sem agente",
       "noSession": "Sem sessão",
@@ -22687,7 +22719,24 @@
       },
       "details": "Detalhes",
       "about": "Sobre",
-      "conflictFiles": "Arquivos alterados duas vezes"
+      "conflictFiles": "Arquivos alterados duas vezes",
+      "position": "{at} de {total}",
+      "back": "Voltar aos agentes"
+    },
+    "filterMenu": {
+      "since": "Desde",
+      "today": "Hoje",
+      "week": "Última semana",
+      "month": "Último mês",
+      "older": "Mais antigos",
+      "custom": "Personalizado…",
+      "none": "Nenhuma",
+      "apply": "Aplicar",
+      "noResults": "Nenhum resultado",
+      "find": "Pesquisar {name}",
+      "from": "De",
+      "to": "Até",
+      "clear": "Limpar filtros"
     }
   },
   "commandPalette": {
@@ -27929,6 +27978,7 @@
     },
     "reviewState": {
       "needsYou": "Precisa de você",
+      "snoozed": "Adiado",
       "withReviewer": "Com um revisor",
       "waitingForChanges": "Aguardando alterações",
       "approved": "Aprovado",

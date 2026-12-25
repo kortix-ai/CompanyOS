@@ -9508,7 +9508,7 @@ Routes: `/projects/{projectId}/files`, `/commits`, `/branches`, `/version-diff`,
 | Method | What it does |
 | --- | --- |
 | `review.list(params?)` | One page of the review inbox (change requests, approvals, agent outputs): `{ review_items, next_cursor }`, 50 items by default, maximum 200. Order: Needs you, Waiting, Done. Filters: `segment`, `kind`, `sessionId`. An item decided between two pages can come back on a later page: key rows by `review_item_id`. |
-| `review.get(id)` · `.submit(input)` · `.act(id, …)` · `.bulkAct(input)` · `.recoverChangeRequest(…)` | One item, including `cr:<id>` and a pending `call:<id>` · submit · decide one · decide many · recover a change request. |
+| `review.get(id)` · `.submit(input)` · `.act(id, …)` · `.bulkAct(input)` · `.recoverChangeRequest(…)` · `.snooze(id, until)` · `.unsnooze(id)` | One item, including `cr:<id>` and a pending `call:<id>` · submit · decide one · decide many · recover a change request · put an item off for yourself until a time (`null`: no end) · bring it back. |
 | `review.summary()` | `{ needs_you_total, needs_you_by_session }`, counted on the server. Use it for a badge, not the list. |
 | `approvals.list(options?)` · `approvals.sessionsNeedingInput(options?)` | Connector calls that wait for a decision · sessions blocked on one, or on an open agent question, with a count per session. |
 | `approvals.resolve(executionId, 'approve' \| 'deny', { note? })` | Decides one call. `note` goes to the agent as an instruction. |

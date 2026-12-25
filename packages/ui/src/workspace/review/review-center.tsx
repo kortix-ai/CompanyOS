@@ -77,7 +77,7 @@ import {
   toastIcon,
   undoToast,
 } from '../../primitives/toast';
-import { useUiPathname, useUiRouter, useUiSearchParams } from '../../providers/ui-provider';
+import { useUiPathname, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
 import { isAskLink } from '../../session/prompts/ask-deck-model';
 import { reviewArgsSummary } from '../../session/prompts/session-approval-review';
 import {
@@ -106,10 +106,13 @@ import {
   type ReviewActions,
   ReviewCrumb,
   ReviewDetail,
+  ReviewStepper,
 } from './review-detail';
-import { NO_FACETS, type ReviewFacets, ReviewFilterMenu } from './review-filter-menu';
-import { REVIEW_PEEK_SEARCH_ID, ReviewListPane, ReviewListToggle } from './review-list-peek';
-import { ALL_DATES, type ReviewOrder } from './review-order';
+import { BOT_SIGNAL_TONE } from '../bots/bot-status';
+import { FoldButton } from '../sidebar/fold-button';
+import { ReviewFilterMenu } from './review-filter-menu';
+import { REVIEW_PEEK_SEARCH_ID, ReviewListPane, ReviewListToggle, ReviewSidebarTools } from './review-list-peek';
+import type { ReviewOrder } from './review-order';
 import {
   ACTIVE_TAB,
   changeNumber,
@@ -135,12 +138,14 @@ import {
   itemRow,
   matchesRow,
   matchesScope,
+  NO_FILTERS,
   orderRows,
   requestRow,
   type ReviewFilters,
   type ReviewGrouping,
   type ReviewRequest,
   type ReviewRow,
+  type ReviewType,
 } from './review-rows';
 import { ReviewPageSkeleton } from './review-skeleton';
 import { ReviewSwipeDeck } from './review-swipe-deck';
@@ -162,13 +167,12 @@ const SEGMENTS: ReviewSegment[] = ['needs_you', 'waiting', 'done'];
 const NO_ASKS: readonly SessionAsk[] = [];
 const NO_REQUESTS: readonly ReviewRequest[] = [];
 
-const KIND_FILTERS: { value: ReviewKind | 'all'; label: string }[] = [
-  { value: 'all', label: 'All' },
+const TYPE_LABELS: { value: Exclude<ReviewType, 'quick'>; label: string }[] = [
   { value: 'change', label: 'Changes' },
   { value: 'approval', label: 'Approvals' },
   { value: 'output', label: 'Outputs' },
-  { value: 'decision', label: 'Questions' },
-  { value: 'batch', label: 'Finished' },
+  { value: 'question', label: 'Questions' },
+  { value: 'finished', label: 'Finished' },
 ];
 
 const SHORTCUTS: { keys: string[]; label: string }[] = [
@@ -309,31 +313,33 @@ function useContainerWide(ref: React.RefObject<HTMLElement | null>, min: number)
 
 export type ReviewView = 'list' | 'cards';
 const REVIEW_VIEW_KEY = 'kortix.review.view';
+/** Beside the sidebar's own list, cards are a separate choice: the list is the page there. */
+const SIDEBAR_VIEW_KEY = 'kortix.review.view.sidebar';
 
 /** The Needs you view, kept per browser. Storage may be absent or throw. */
-function useReviewView(fallback: ReviewView): [ReviewView, (next: ReviewView) => void, boolean] {
+function useReviewView(fallback: ReviewView, key: string): [ReviewView, (next: ReviewView) => void, boolean] {
   // The viewer's own choice, else the default (which can change once the
   // project's flags load). `read`: storage was read, so the view is settled.
   const [choice, setChoice] = useState<ReviewView | null>(null);
   const [read, setRead] = useState(false);
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem(REVIEW_VIEW_KEY);
-      if (saved === 'list' || saved === 'cards') setChoice(saved);
+      const saved = window.localStorage.getItem(key);
+      setChoice(saved === 'list' || saved === 'cards' ? saved : null);
     } catch {
       // No storage: the fallback stands.
     }
     setRead(true);
-  }, []);
+  }, [key]);
   const view = choice ?? fallback;
   const choose = useCallback((next: ReviewView) => {
     setChoice(next);
     try {
-      window.localStorage.setItem(REVIEW_VIEW_KEY, next);
+      window.localStorage.setItem(key, next);
     } catch {
       // No storage: the choice lasts this visit.
     }
-  }, []);
+  }, [key]);
   return [view, choose, read];
 }
 
@@ -359,6 +365,33 @@ function useReviewGrouping(): [ReviewGrouping, (next: ReviewGrouping) => void] {
     }
   }, []);
   return [grouping, choose];
+}
+
+const REVIEW_FOLDS_KEY = 'kortix.review.folded';
+/** The folds a browser keeps. Sessions come and go, so the oldest leave first. */
+const FOLDS_KEPT = 100;
+
+/** The groups that are folded, kept per browser. */
+function useReviewFolds(): [ReadonlySet<string>, (key: string, folded: boolean) => void] {
+  const [folds, setFolds] = useState<readonly string[]>([]);
+  useEffect(() => {
+    try {
+      const saved: unknown = JSON.parse(window.localStorage.getItem(REVIEW_FOLDS_KEY) ?? '[]');
+      if (Array.isArray(saved)) setFolds(saved.filter((key) => typeof key === 'string'));
+    } catch {
+      // No storage, or an unreadable one: every group is open.
+    }
+  }, []);
+  const fold = (key: string, folded: boolean) => {
+    const next = [...folds.filter((k) => k !== key), ...(folded ? [key] : [])].slice(-FOLDS_KEPT);
+    setFolds(next);
+    try {
+      window.localStorage.setItem(REVIEW_FOLDS_KEY, JSON.stringify(next));
+    } catch {
+      // No storage: the fold lasts this visit.
+    }
+  };
+  return [useMemo(() => new Set(folds), [folds]), fold];
 }
 
 /** Pages a filter reads by itself. Past that the person continues with Load more. */
@@ -511,10 +544,10 @@ export function ReviewCenter({
   const tOutcome = useTranslations('hardcodedUi.reviewWork');
   const tApprovalWaiting = useTranslations('hardcodedUi.approvalWaiting');
   const tPage = useTranslations('hardcodedUi.reviewPage');
-  const kindFilters = useMemo(
-    () => localizeUiCatalog(KIND_FILTERS, tI18nComplete, PRODUCT_CATALOG_TRANSLATION_KEYS),
-    [tI18nComplete],
-  );
+  const typeLabels = useMemo(() => {
+    const labels = localizeUiCatalog(TYPE_LABELS, tI18nComplete, PRODUCT_CATALOG_TRANSLATION_KEYS);
+    return Object.fromEntries([['quick', tPage('filter.quick')], ...labels.map(({ value, label }) => [value, label])]) as Record<ReviewType, string>;
+  }, [tI18nComplete, tPage]);
   const connected = !!onAct;
   const localizedMockItems = useMemo(
     () => (!connected && initialItems === undefined ? getLocalizedMockItems(tI18nComplete) : []),
@@ -555,23 +588,23 @@ export function ReviewCenter({
   const rootRef = useRef<HTMLDivElement | null>(null);
   // Below `@3xl` (48rem) of the page's own width the list and the item take turns.
   const wide = useContainerWide(rootRef, TWO_PANE_PX);
-  const [view, setView, viewRead] = useReviewView(defaultView);
   const sidebar = useOptionalSidebar();
+  // The sidebar holds the list: the page is the open item alone.
   const panel = sidebar?.pagePanel ?? null;
-  const railActive = !!panel && !!(sidebar?.open || sidebar?.peek);
+  const panelTools = panel ? (sidebar?.pageTools ?? null) : null;
+  const panelShown = !!panel && !!(sidebar?.open || sidebar?.peek);
+  const [searching, setSearching] = useState(false);
+  const [view, setView, viewRead] = useReviewView(panel ? 'list' : defaultView, panel ? SIDEBAR_VIEW_KEY : REVIEW_VIEW_KEY);
   /* ── Filters: one set for reviews, asks and access requests ── */
   const [order, setOrder] = useState<ReviewOrder>('newest');
   const [grouping, setGrouping] = useReviewGrouping();
-  const [dates, setDates] = useState(ALL_DATES);
-  const [kindFilter, setKindFilter] = useState<ReviewKind | 'all'>('all');
-  const [agentFilter, setAgentFilter] = useState<string | 'all'>('all');
-  const [sessionFilter, setSessionFilter] = useState<string | 'all'>('all');
-  const [facets, setFacets] = useState<ReviewFacets>(NO_FACETS);
+  const [folds, setFold] = useReviewFolds();
+  const [narrowing, setNarrowing] = useState(NO_FILTERS);
   // The menu was opened: read more of the list, so its agents and sessions are whole.
   const [menuOpened, setMenuOpened] = useState(false);
   const filters = useMemo<ReviewFilters>(
-    () => ({ query: deferredQuery, kind: kindFilter, agent: agentFilter, session: sessionFilter, dates, facets }),
-    [deferredQuery, kindFilter, agentFilter, sessionFilter, dates, facets],
+    () => ({ query: deferredQuery, ...narrowing }),
+    [deferredQuery, narrowing],
   );
   const filterTotal = filterCount(filters);
   const filtersActive = !!(query.trim() || deferredQuery.trim() || filterTotal);
@@ -583,7 +616,7 @@ export function ReviewCenter({
   // The open row lives in the URL (`?id=<row id>`), not in state, so a refresh
   // or a shared link lands on the same item.
   const search = useUiSearchParams();
-  const router = useUiRouter();
+  const navigate = useUiShallowNavigate();
   const pathname = useUiPathname();
   const urlId = search?.get('id') ?? null;
   // The id a click or a key just chose, shown before the URL catches up (a
@@ -646,13 +679,10 @@ export function ReviewCenter({
       // Opening from nothing pushes, so the browser's Back returns to the
       // empty pane. Moving between items (j/k, the next row after a verdict)
       // and closing replace: Back never walks the list item by item.
-      if ((how ?? (id && !idParam ? 'push' : 'replace')) === 'push') {
-        router.push(href, { scroll: false });
-      } else {
-        router.replace(href, { scroll: false });
-      }
+      // The URL changes alone: the open item is drawn from data already here.
+      navigate(href, { replace: (how ?? (id && !idParam ? 'push' : 'replace')) === 'replace' });
     },
-    [idParam, urlId, pathname, router, search],
+    [idParam, urlId, pathname, navigate, search],
   );
   const labelFor = useCallback((id: string) => sessionLabels?.[id], [sessionLabels]);
 
@@ -897,7 +927,7 @@ export function ReviewCenter({
   /** Select mode needs its rows on screen: the sidebar's list, else the in-page one. */
   const showList = () => {
     if (panel) {
-      if (!railActive) sidebar?.setOpen(true);
+      if (!panelShown) sidebar?.setOpen(true);
       return;
     }
     if (focusCards) setView('list');
@@ -926,7 +956,7 @@ export function ReviewCenter({
   };
   // A segment or filter change drops the selection: a bulk verb never reaches
   // a hidden row. Leaving Needs you leaves select mode.
-  const selectionScope = JSON.stringify([segment, kindFilter, agentFilter, sessionFilter, query, dates, facets]);
+  const selectionScope = JSON.stringify([segment, query, narrowing]);
   const [selectionScopeSeen, setSelectionScopeSeen] = useState(selectionScope);
   if (selectionScope !== selectionScopeSeen) {
     setSelectionScopeSeen(selectionScope);
@@ -1275,7 +1305,8 @@ export function ReviewCenter({
       e.preventDefault();
       if (panel) {
         sidebar?.setOpen(true);
-        requestAnimationFrame(() => panel.querySelector<HTMLInputElement>('input')?.focus());
+        setSearching(true);
+        requestAnimationFrame(() => document.getElementById(REVIEW_PEEK_SEARCH_ID)?.focus());
       } else {
         setPeekOpen(true);
         requestAnimationFrame(() => document.getElementById(REVIEW_PEEK_SEARCH_ID)?.focus());
@@ -1460,13 +1491,7 @@ export function ReviewCenter({
       setSelectedId(focusCards ? null : (visible[0]?.id ?? null), 'replace');
     }
   };
-  const clearFilters = () => {
-    setKindFilter('all');
-    setAgentFilter('all');
-    setSessionFilter('all');
-    setDates(ALL_DATES);
-    setFacets(NO_FACETS);
-  };
+  const clearFilters = () => setNarrowing(NO_FILTERS);
   // Closing the pane hands focus back to the row it was opened from.
   function back() {
     const closed = openId;
@@ -1485,8 +1510,18 @@ export function ReviewCenter({
     !panel && !focusCards ? <ReviewListToggle open={peekOpen} onToggle={() => setPeekOpen(!peekOpen)} /> : null;
   const toBar = (node: ReactNode) => (barEl ? createPortal(node, barEl) : null);
   // Needs you: Cards or List, the viewer's choice kept in this browser.
+  const toggleCards = deckEnabled && segment === 'needs_you' ? () => {
+    const next = focusCards ? 'list' : 'cards';
+    setView(next);
+    // Cards open on the deck, unfiltered by the hidden list's search;
+    // the list opens its first item again.
+    if (next === 'cards') {
+      if (!panel) setQuery('');
+      setSelectedId(null, 'replace');
+    }
+  } : undefined;
   const viewToggle =
-    deckEnabled && segment === 'needs_you' ? (
+    toggleCards ? (
       <Hint label={focusCards ? tDeck('showList') : tDeck('showCards')} side="bottom">
         <Button
           type="button"
@@ -1495,16 +1530,7 @@ export function ReviewCenter({
           aria-label={focusCards ? tDeck('showList') : tDeck('showCards')}
           data-testid="review-view-toggle"
           className="text-muted-foreground hover:text-foreground shrink-0"
-          onClick={() => {
-            const next = focusCards ? 'list' : 'cards';
-            setView(next);
-            // Cards open on the deck, unfiltered by the hidden list's search;
-            // the list opens its first item again.
-            if (next === 'cards') {
-              if (!panel) setQuery('');
-              setSelectedId(null, 'replace');
-            }
-          }}
+          onClick={toggleCards}
         >
           {focusCards ? <Rows className="size-4" /> : <Cards className="size-4" />}
         </Button>
@@ -1543,32 +1569,26 @@ export function ReviewCenter({
       </Button>
     </span>
   ) : null);
+  const matchCount = filtersActive && !loadMore && !isLoading && !isError ? visible.length : undefined;
+  const viewCounts = {
+    needs_you: (segment === 'needs_you' ? matchCount : undefined) ?? needsYouTotal ?? (segment === 'needs_you' ? visible.length : undefined),
+    waiting: (segment === 'waiting' ? matchCount : undefined) ?? segmentTotals?.waiting,
+    done: (segment === 'done' ? matchCount : undefined) ?? segmentTotals?.done,
+  };
   const queueMenu = (
     <ReviewFilterMenu
       items={scopeItems}
-      facets={facets}
-      onChange={setFacets}
-      active={filterTotal}
-      onClear={clearFilters}
+      filters={narrowing}
+      onChange={setNarrowing}
+      options={options}
+      typeLabels={typeLabels}
+      view={panel ? { value: segment, counts: viewCounts, onChange: switchView } : undefined}
+      order={order}
+      setOrder={setOrder}
+      group={grouping}
+      setGroup={setGrouping}
       onOpen={() => setMenuOpened(true)}
       onClose={settleFilters}
-      queue={{
-        order,
-        setOrder,
-        dates,
-        setDates,
-        kind: kindFilter,
-        setKind: setKindFilter,
-        types: kindFilters,
-        agent: agentFilter,
-        agents: options.agents,
-        setAgent: setAgentFilter,
-        session: sessionFilter,
-        sessions: options.sessions,
-        setSession: setSessionFilter,
-        group: grouping,
-        setGroup: setGrouping,
-      }}
     />
   );
   // What acts on many rows. One ⋯ per bar: an open change carries these rows in its own.
@@ -1576,37 +1596,36 @@ export function ReviewCenter({
     lowRiskCount,
     busy: !!changeRun || !!mergeConfirm,
     onSelect: selectableIds.length > 0 ? enterSelectMode : undefined,
+    cards: panel && toggleCards ? { label: focusCards ? tDeck('showList') : tDeck('showCards'), on: focusCards, toggle: toggleCards } : undefined,
     onMergeLowRisk: mergesLowRisk ? () => void prepareMerge() : undefined,
     onDismissOld: connected && onCloseChange && segment === 'needs_you' ? () => void prepareDismissOld() : undefined,
   };
-  const headerTools = railActive ? (sidebar?.pageTools ?? null) : null;
-  // The open item's bar draws its own ⋯ for a change and for an output with versions.
-  const itemHasMenu = selected?.kind === 'change' || (selected?.kind === 'output' && !!selected.detail.work);
-  const pageMenuInItem = !headerTools && itemHasMenu && hasPageMenu(pageMenu) ? pageMenu : undefined;
-  const barTools = (
+  // The open item's bar draws its own ⋯ for a change and for an output.
+  const itemHasMenu = selected?.kind === 'change' || selected?.kind === 'output';
+  const pageMenuInItem = !panel && itemHasMenu && hasPageMenu(pageMenu) ? pageMenu : undefined;
+  // With the list in the sidebar its tools are there too, and the bar says only what is open.
+  // A run over many changes still shows its Stop when the sidebar is closed.
+  const barTools = panel ? (panelShown ? null : runStatus) : (
     <>
-      {railActive ? null : mergeControl}
+      {mergeControl}
       {viewToggle}
-      {railActive ? null : queueMenu}
-      {headerTools || pageMenuInItem ? null : <ReviewPageMenu {...pageMenu} />}
+      {queueMenu}
+      {pageMenuInItem ? null : <ReviewPageMenu {...pageMenu} />}
     </>
   );
-  const matchCount = filtersActive && !loadMore && !isLoading && !isError ? visible.length : undefined;
-  const viewSwitcher = (
+  const viewMenu = panel ? null : (
     <ReviewViewMenu
       view={segment}
       onViewChange={switchView}
-      counts={{
-        needs_you: (segment === 'needs_you' ? matchCount : undefined) ?? needsYouTotal ?? (segment === 'needs_you' ? visible.length : undefined),
-        waiting: (segment === 'waiting' ? matchCount : undefined) ?? segmentTotals?.waiting,
-        done: (segment === 'done' ? matchCount : undefined) ?? segmentTotals?.done,
-      }}
+      counts={viewCounts}
       // Only items this view holds open in place; the open one is not recent.
       recent={recent.filter((r) => r.id !== openId && sourceItems.some((i) => i.id === r.id)).slice(0, 3)}
       onOpenRecent={(id) => setSelectedId(id, 'replace')}
     />
   );
-  const viewMenu = headerTools ? null : viewSwitcher;
+  // Where the open item stands. The server's total, while more pages are to come.
+  const openTotal = loadMore ? Math.max(visible.length, filtersActive ? 0 : (viewCounts[segment] ?? 0)) : visible.length;
+  const position = panel && openAt !== undefined && !focusCards ? tPage('position', { at: openAt + 1, total: openTotal }) : undefined;
 
   /* ── The list ── */
   const doneNoteOf = (item: ReviewItem): string | null => {
@@ -1640,6 +1659,7 @@ export function ReviewCenter({
         active={row.id === openId}
         fresh={freshIds.has(row.id)}
         group={grouping}
+        calm={!!panel}
         onOpen={handleRowOpen}
         onIntent={onPrefetch ? handleRowIntent : undefined}
         note={notes.get(row.id)}
@@ -1741,7 +1761,7 @@ export function ReviewCenter({
         setKbNav((k) => (k ? false : k));
         markSeen();
       }}
-      className={groups ? 'space-y-3' : undefined}
+      className={groups ? 'space-y-1' : undefined}
     >
       {groups ? (
         groups.map((group) => {
@@ -1750,14 +1770,23 @@ export function ReviewCenter({
             grouping === 'agent'
               ? key === null ? tPage('noAgent') : agentDisplayName(key)
               : key === null ? tPage('noSession') : (group.title ?? tPage('untitledSession'));
+          const foldKey = `${grouping}:${key ?? ''}`;
+          // Picking rows, and a search, show every row they reach.
+          const folded = folds.has(foldKey) && !selectMode && !filters.query.trim();
           return (
             <section key={key ?? 'none'} aria-label={label} data-testid="review-group">
-              <div className="flex h-7 items-center gap-2 px-2.5">
-                {grouping === 'agent' && key !== null ? <AgentMark slug={key} hint={false} /> : null}
-                <h2 className="text-muted-foreground min-w-0 truncate text-xs font-medium">{label}</h2>
-                <CountBadge count={group.rows.length} />
-              </div>
-              <ul {...listboxProps} className={LIST_CLASS}>{group.rows.map(renderRow)}</ul>
+              <h2 className="group/heading flex h-8 items-center">
+                <FoldButton
+                  name={label}
+                  icon={grouping === 'agent' && key !== null ? <AgentMark slug={key} hint={false} /> : undefined}
+                  folded={folded}
+                  count={group.rows.length}
+                  holdsOpen={group.rows.some((row) => row.id === openId)}
+                  tone={segment === 'needs_you' ? BOT_SIGNAL_TONE.needs_you : undefined}
+                  onFold={(next) => setFold(foldKey, next)}
+                />
+              </h2>
+              {folded ? null : <ul {...listboxProps} className={LIST_CLASS}>{group.rows.map(renderRow)}</ul>}
             </section>
           );
         })
@@ -1767,14 +1796,15 @@ export function ReviewCenter({
       {loadMoreButton}
     </div>
   );
+  const searchFor = (next: string) => {
+    setQuery(next);
+    setFocusedIdx(0);
+  };
   const reviewList = (
     <ReviewListPane
-      rail={!!panel}
+      sidebar={!!panel}
       query={query}
-      onQueryChange={(next) => {
-        setQuery(next);
-        setFocusedIdx(0);
-      }}
+      onQueryChange={searchFor}
     >
       {partialList && visible.length > 0 ? (
         <div role="status" className="text-muted-foreground flex items-center justify-between gap-2 px-2.5 pb-1 text-xs">
@@ -1853,8 +1883,9 @@ export function ReviewCenter({
       <header className={REVIEW_BAR}>
         <SidebarToggle className="ml-0.5 sm:-ml-1.5" />
         {focusCards && openId ? <ClosePaneButton onClick={back} part="back" /> : null}
-        <ReviewCrumb inSidebar={!!headerTools} viewMenu={viewMenu} title={title} />
+        <ReviewCrumb inSidebar={!!panel} viewMenu={viewMenu} title={title} />
         {barTools}
+        {position && openId ? <ReviewStepper position={position} onPrev={neighbour(openId, -1)} onNext={neighbour(openId, 1)} /> : null}
         {action}
         {focusCards && openId ? (
           <>
@@ -1913,7 +1944,8 @@ export function ReviewCenter({
         onNext={neighbour(selected.id, 1)}
         lead={!listPaneShown ? listToggle : undefined}
         stepper={!focusCards}
-        inSidebar={!!headerTools}
+        inSidebar={!!panel}
+        position={position}
         viewMenu={viewMenu}
         tools={barTools}
         pageMenu={pageMenuInItem}
@@ -1925,7 +1957,7 @@ export function ReviewCenter({
     <div className="mx-auto w-full max-w-2xl px-6 py-8">{renderAccessRequest?.(selectedRequest.id)}</div>
   ) : linkPending || pageLoading ? (
     // A `?id=` we cannot resolve yet, or the first load: the item's own frame.
-    <ReviewPageSkeleton />
+    <ReviewPageSkeleton inSidebar={!!panel} />
   ) : (
     <div className="flex min-h-full flex-1 items-center justify-center px-6 py-8">
       {loadFailed ? errorState : loadMore && visible.length === 0 ? loadMoreButton : emptyState}
@@ -2024,7 +2056,7 @@ export function ReviewCenter({
 
   const column = (
     <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', reveal)}>
-      {selected ? null : plainBar(barTitle ?? (headerTools ? tPage(`view.${segment}`) : undefined))}
+      {selected ? null : plainBar(barTitle ?? (panel ? tPage(`view.${segment}`) : undefined))}
       {deckShown && asksShown ? (
         <div className="flex shrink-0 justify-center px-6 pt-4">
           <Tabs value={deckTab} onValueChange={(value) => setDeckTab(value as 'reviews' | 'questions')}>
@@ -2107,7 +2139,21 @@ export function ReviewCenter({
       )}
     >
       {panel && createPortal(reviewList, panel)}
-      {headerTools && createPortal(<>{viewSwitcher}<span className="flex shrink-0 items-center gap-1">{mergeControl}{queueMenu}<ReviewPageMenu {...pageMenu} /></span></>, headerTools)}
+      {panelTools && createPortal(
+        <ReviewSidebarTools
+          // Needs you is the home view: only another one is named.
+          view={segment === 'needs_you' ? null : tPage(`view.${segment}`)}
+          query={query}
+          onQueryChange={searchFor}
+          searching={searching || !!query}
+          onSearchingChange={setSearching}
+        >
+          {mergeControl}
+          {queueMenu}
+          <ReviewPageMenu {...pageMenu} />
+        </ReviewSidebarTools>,
+        panelTools,
+      )}
       {/* The bar on top, full width; below it the list and the open item. */}
       <div ref={setBarEl} className="shrink-0" />
       <div className="relative flex min-h-0 flex-1">

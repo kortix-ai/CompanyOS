@@ -7,22 +7,27 @@ import {
   type ReviewWorkAction,
 } from '@kortix/sdk';
 import { agentDisplayName } from '@kortix/shared';
-import { ArrowsOutIcon, ArrowCounterClockwiseIcon, CaretDownIcon, ChatCircleIcon, CheckCircleIcon, CheckIcon, DotsThreeIcon, ProhibitIcon, SlackLogoIcon } from '@phosphor-icons/react';
+import { ArrowsOutIcon, ArrowCounterClockwiseIcon, CaretDownIcon, ChatCircleIcon, ChatTextIcon, CheckCircleIcon, CheckIcon, DotsThreeIcon, LinkSimpleIcon, ProhibitIcon, SlackLogoIcon } from '@phosphor-icons/react';
 import { useCallback, useId, useRef, useState } from 'react';
 import { getFileCategory } from '../../files/viewer/preview-policy';
 import { useLocale, useTranslations } from '../../i18n';
+import { reviewItemLink } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
+import { InlineMeta } from '../../primitives/inline-meta';
 import { Input } from '../../primitives/input';
 import { STATUS_TEXT } from '../../primitives/status';
 import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { Textarea } from '../../primitives/textarea';
+import { errorToast, successToast } from '../../primitives/toast';
+import { useUiPathname } from '../../providers/ui-provider';
 import { ChangeOutputPreview } from './change-output-preview';
 import { useWorkVerdict } from '../../files/project/hooks/use-work-verdict';
 import type { ReviewItem } from './types';
@@ -30,6 +35,7 @@ import { AgentMark } from '../../internal/components/agent-mark';
 import { ReassignReview } from './reassign-review';
 import { ReviewActionPill } from './review-action-pill';
 import { timeAgo } from '../../internal/lib/relative-time';
+import { SnoozeSubmenu, useSnooze, useSnoozeLabel } from './snooze-menu';
 import { ReviewFile, WorkActivity } from './work-activity';
 import { reviewFileLabel } from './review-file-label';
 import { WorkPreview, WorkPreviewFullScreen } from './work-preview';
@@ -54,6 +60,13 @@ interface WorkReviewProps {
   work: ApiReviewWork;
   onPrev?: () => void;
   onNext?: () => void;
+  /** False where the bar above already says the title. */
+  titled?: boolean;
+  /** The session the work came from, by name. */
+  sessionTitle?: string;
+  onOpenSession?: () => void;
+  /** This version was approved, sent back or rejected. */
+  onAnswered?: () => void;
 }
 
 function timestamp(ms: number) {
@@ -156,9 +169,13 @@ function submittedAnchor(anchor: ApiReviewAnchor) {
 }
 
 /** Keep this version selected even if a new one arrives while the reviewer is typing. */
-export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReviewProps) {
+export function WorkReview({ projectId, item, work, onPrev, onNext, titled = true, sessionTitle, onOpenSession, onAnswered }: WorkReviewProps) {
   const t = useTranslations('hardcodedUi.reviewWork');
   const locale = useLocale();
+  const snoozeLabel = useSnoozeLabel();
+  const snoozing = useSnooze(projectId, item.id);
+  const tOutcome = useTranslations('hardcodedUi.reviewOutcome');
+  const pathname = useUiPathname();
   const [revision, setRevision] = useState(work.revision);
   const [path, setPath] = useState(work.files[0]?.path);
   const [compare, setCompare] = useState(false);
@@ -198,7 +215,9 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
   const act = useWorkVerdict(projectId, item.id, (row) => {
     setDraft(null);
     setMark(undefined);
-    setReceipt(row.metadata.work?.events.at(-1));
+    const event = row.metadata.work?.events.at(-1);
+    setReceipt(event);
+    if (event && VERDICTS.includes(event.kind)) onAnswered?.();
   });
   const submit = async (verdict: ReviewWorkAction['verdict']) => {
     if (!latest || (draft && draft.revision !== revision)) return;
@@ -250,28 +269,49 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
       ? actionEvent
       : work.events.findLast((e) => e.revision === revision && VERDICTS.includes(e.kind));
   const outcome = !draft && !canAct && !canTakeOver && answer?.revision === revision ? answer : undefined;
+  // What the work waits for now, at the top of the activity.
+  const now = item.snooze
+    ? snoozeLabel(item.snooze.until)
+    : item.status === 'needs_you'
+      ? t('waitingForYou')
+      : item.status !== 'waiting'
+      ? undefined
+      : work.events.some((event) => event.revision === work.revision && event.kind === 'changes')
+        ? t('waitingForChanges')
+        : t('waitingForReviewer');
   if (!file) return <p role="alert">{t('unavailable')}</p>;
   return (
     <div className="@container flex min-w-0 flex-1 flex-col" data-testid="work-review">
       <div className="mx-auto w-full max-w-5xl space-y-5 px-4 pt-6 pb-6 sm:px-6">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-2">
-            <h1 className="text-xl font-medium tracking-tight text-balance wrap-anywhere">{item.title}</h1>
-            <div className="text-muted-foreground flex min-h-[29px] flex-wrap items-center gap-2 text-sm">
+        <div className="space-y-2">
+          {titled ? <h1 className="text-xl font-medium tracking-tight text-balance wrap-anywhere">{item.title}</h1> : null}
+          <InlineMeta className="min-h-[29px] text-sm">
+            <span className="text-foreground flex items-center gap-1.5 font-medium">
               <AgentMark slug={item.agent} hint />
-              <span className="text-foreground font-medium wrap-anywhere">{agentDisplayName(item.agent)}</span>
+              <span className="wrap-anywhere">{agentDisplayName(item.agent)}</span>
               {item.source === 'slack' && <SlackLogoIcon aria-label="Slack" />}
-              <span>{timeAgo(item.createdAt, locale)}</span>
-              <ReassignReview
-                projectId={projectId}
-                itemId={item.id}
-                work={work}
-                editable={!!canAct}
-                disabled={act.isPending || !!draft}
-              />
-            </div>
-          </div>
-          <WorkActivity work={work} agent={item.agent} describe={describePlace} onOpen={(event) => show(event.revision, event.anchor)} />
+            </span>
+            <span>{timeAgo(item.createdAt, locale)}</span>
+            {!sessionTitle ? null : onOpenSession ? (
+              <button
+                type="button"
+                data-testid="review-session"
+                onClick={onOpenSession}
+                className="hover:text-foreground focus-visible:ring-ring duration-fast max-w-64 truncate rounded-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
+              >
+                {sessionTitle}
+              </button>
+            ) : (
+              <span className="max-w-64 truncate">{sessionTitle}</span>
+            )}
+            <ReassignReview
+              projectId={projectId}
+              itemId={item.id}
+              work={work}
+              editable={!!canAct}
+              disabled={act.isPending || !!draft}
+            />
+          </InlineMeta>
         </div>
         <div className="space-y-3" ref={preview} tabIndex={-1}>
           {files.length > 1 && files.length <= MAX_TABS && (
@@ -383,13 +423,6 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
             <p className="text-sm whitespace-pre-wrap wrap-anywhere">{item.detail.note}</p>
           )}
           {next && <p className="text-sm text-pretty wrap-anywhere">{next}</p>}
-          {latest && item.status === 'waiting' && (
-            <p className="text-muted-foreground text-sm">
-              {work.events.some((event) => event.revision === revision && event.kind === 'changes')
-                ? t('waitingForChanges')
-                : t('waitingForReviewer')}
-            </p>
-          )}
           {expanded && file.artifact_id && (
             <WorkPreviewFullScreen projectId={projectId} file={file} onClose={() => setExpanded(false)} />
           )}
@@ -426,6 +459,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
               : actionEvent && actionEvent.revision === revision && t(`receipt.${actionEvent.kind}`)}
           </p>
         </div>
+        <WorkActivity work={work} agent={item.agent} now={now} describe={describePlace} onOpen={(event) => show(event.revision, event.anchor)} />
       </div>
       <ReviewActionPill
         onPrev={onPrev}
@@ -476,9 +510,26 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => start('comment')}>
+                  <ChatTextIcon />
                   {t('mode.comment')}
                 </DropdownMenuItem>
+                <SnoozeSubmenu snooze={item.snooze} change={snoozing} />
+                {titled ? null : (
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      void navigator.clipboard.writeText(reviewItemLink(pathname, item.id)).then(
+                        () => successToast(tOutcome('linkCopied')),
+                        () => errorToast(tOutcome('copyFailed')),
+                      )
+                    }
+                  >
+                    <LinkSimpleIcon />
+                    {tOutcome('copyLink')}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => start('reject')}>
+                  <ProhibitIcon />
                   {t('mode.reject')}
                 </DropdownMenuItem>
               </DropdownMenuContent>

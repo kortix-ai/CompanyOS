@@ -13,6 +13,7 @@ export const NO_SESSION = 'none';
 /** Where an output stands, in the words the page shows (`artifacts.reviewState.<state>`). */
 export type ReviewOutputState =
   | 'needsYou'
+  | 'snoozed'
   | 'withReviewer'
   | 'waitingForChanges'
   | 'approved'
@@ -55,7 +56,8 @@ function stateOf(item: ApiReviewItem): ReviewOutputState {
     case 'needs_you':
       return 'needsYou';
     case 'waiting': {
-      // `waiting` is two things: the agent revises it, or another person decides it.
+      // `waiting` is three things: the reader put it off, the agent revises it, or another person decides it.
+      if (item.snooze) return 'snoozed';
       const work = item.metadata?.work;
       const sentBack = !work || work.events.some((e) => e.revision === work.revision && e.kind === 'changes');
       return sentBack ? 'waitingForChanges' : 'withReviewer';
@@ -132,13 +134,14 @@ export function groupReviewOutputs(
   });
 }
 
-const KIND_BY_EXTENSION: Record<string, ArtifactKind> = {
-  md: 'doc', markdown: 'doc', mdx: 'doc', doc: 'doc', docx: 'doc', odt: 'doc', rtf: 'doc', txt: 'doc',
-  pdf: 'pdf',
-  ppt: 'slides', pptx: 'slides', odp: 'slides', key: 'slides',
-  xls: 'sheet', xlsx: 'sheet', ods: 'sheet', csv: 'sheet', tsv: 'sheet',
-  html: 'page', htm: 'page',
-};
+const EXTENSIONS: [ArtifactKind, string][] = [
+  ['doc', 'md markdown mdx doc docx odt rtf txt'],
+  ['pdf', 'pdf'],
+  ['slides', 'ppt pptx odp key'],
+  ['sheet', 'xls xlsx ods csv tsv'],
+  ['page', 'html htm'],
+];
+const KIND_BY_EXTENSION = new Map(EXTENSIONS.flatMap(([kind, names]) => names.split(' ').map((name) => [name, kind] as const)));
 
 export const fileNameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
@@ -146,7 +149,7 @@ export const fileNameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1
 export function reviewFileKind(path: string): ArtifactKind | null {
   const name = fileNameOf(path).toLowerCase();
   if (name === 'canvas.json') return 'canvas';
-  return KIND_BY_EXTENSION[name.slice(name.lastIndexOf('.') + 1)] ?? null;
+  return KIND_BY_EXTENSION.get(name.slice(name.lastIndexOf('.') + 1)) ?? null;
 }
 
 function hasKind(output: ReviewOutput, tab: ReviewKindTab): boolean {

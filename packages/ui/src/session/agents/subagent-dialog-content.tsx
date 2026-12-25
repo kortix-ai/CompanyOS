@@ -70,7 +70,7 @@ function bodyKind(row: ReturnType<typeof useProjectSession>, projectId: string |
 }
 
 /** One child session, read live: its row, its state words, Stop. The dialog and the pane share it. */
-function useSubagent(projectId: string | undefined, sessionId: string, title: string | undefined, enabled: boolean) {
+export function useSubagent(projectId: string | undefined, sessionId: string, title: string | undefined, enabled: boolean) {
   const t = useTranslations('multiAgent.subagent');
   const tStrip = useTranslations('multiAgent.strip');
   const row = useProjectSession(projectId, sessionId, { enabled: enabled && !!projectId });
@@ -98,10 +98,10 @@ function useSubagent(projectId: string | undefined, sessionId: string, title: st
   return { row, kind, agent, name, working, stateText, stop, refreshRow };
 }
 
-type Subagent = ReturnType<typeof useSubagent>;
+export type Subagent = ReturnType<typeof useSubagent>;
 
 /** Open page and Stop: the header actions both surfaces carry. */
-function SubagentActions({
+export function SubagentActions({
   sub,
   projectId,
   sessionId,
@@ -152,7 +152,7 @@ function SubagentActions({
   );
 }
 
-function CloseAction({ onClose }: { onClose: () => void }) {
+export function CloseAction({ onClose }: { onClose: () => void }) {
   const t = useTranslations('multiAgent.subagent');
   return (
     <Button type="button" variant="secondary" size="icon" aria-label={t('close')} onClick={onClose}>
@@ -162,9 +162,9 @@ function CloseAction({ onClose }: { onClose: () => void }) {
 }
 
 /** The transcript, the legacy chat, an error or a skeleton, by `bodyKind`. */
-function SubagentBody({ sub, projectId, sessionId, density }: { sub: Subagent; projectId: string | undefined; sessionId: string; density?: 'compact' }) {
+export function SubagentBody({ sub, projectId, sessionId, density, showPending }: { sub: Subagent; projectId: string | undefined; sessionId: string; density?: 'compact'; showPending?: boolean }) {
   if (sub.kind === 'peek' && projectId) {
-    return <SessionPeek projectId={projectId} sessionId={sessionId} working={sub.working} onActivity={sub.refreshRow} density={density} />;
+    return <SessionPeek projectId={projectId} sessionId={sessionId} working={sub.working} onActivity={sub.refreshRow} density={density} showPending={showPending} />;
   }
   if (sub.kind === 'legacy') return <LegacySubagentChat sessionId={sessionId} />;
   if (sub.kind === 'error') return <SessionPeekRowError onRetry={() => void sub.row.refetch()} />;
@@ -356,10 +356,12 @@ function SessionPeekRowError({ onRetry }: { onRetry: () => void }) {
  * and Enter sends it to the agent as a steer. Attached images show as chips
  * above the text until the message is sent.
  */
-function SubagentMessageBox({
+export function SubagentMessageBox({
   projectId,
   sessionId,
   name,
+  placeholder,
+  about,
   onSent,
   className,
   autoFocus = true,
@@ -367,6 +369,10 @@ function SubagentMessageBox({
   projectId: string;
   sessionId: string;
   name: string;
+  /** Default: "Message {name}". */
+  placeholder?: string;
+  /** A hidden note for the agent, added after the words: what the person looks at while they write. */
+  about?: string;
   onSent: () => void;
   className?: string;
   /** The dialog types at once; the panel beside the chat leaves the focus in the chat. */
@@ -388,9 +394,9 @@ function SubagentMessageBox({
           projectId={projectId}
           sessionId={sessionId}
           promptAttachments={uploads}
-          placeholder={t('messagePlaceholder', { name })}
+          placeholder={placeholder ?? t('messagePlaceholder', { name })}
           // Static: the composer's rotating tips (⌘K, / commands) are for the main chat.
-          hint={t('messagePlaceholder', { name })}
+          hint={placeholder ?? t('messagePlaceholder', { name })}
           autoFocus={autoFocus && finePointer()}
           isSending={send.isPending}
           clearOnSend
@@ -398,12 +404,14 @@ function SubagentMessageBox({
           underbarPlacement="inline"
           slashMenuPlacement="above"
           onSend={async (text, _files, mentions, attachments) => {
-            const message = appendMentionRefs(text.trim(), mentions);
+            const words = appendMentionRefs(text.trim(), mentions);
+            const message = about ? `${words}\n\n${about}` : words;
             try {
               const files = attachments ? await attachments.whenReady() : [];
               await send.mutateAsync({ sessionId, text: message, files });
               attachments?.release();
-              successToast(t('sent'));
+              // With its transcript above, the message itself says it was sent.
+              if (!about) successToast(t('sent'));
               onSent();
             } catch (error) {
               errorToast(t('sendFailed'), { description: error instanceof Error ? error.message : undefined });

@@ -7858,6 +7858,23 @@ export const reviewItems = kortixSchema.table(
   ],
 );
 
+/**
+ * One person put one review item off for later. Until `until` (null: until they
+ * bring it back) the item waits instead of needing them, for that person only.
+ * It holds for the version they saw (0: an item without versions): a newer
+ * revision needs them again.
+ */
+export const reviewSnoozes = kortixSchema.table('review_snoozes', {
+  reviewItemId: uuid('review_item_id').notNull().references(() => reviewItems.reviewItemId, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull(),
+  revision: integer('revision').notNull(),
+  until: timestamp('until', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.reviewItemId, table.userId] }),
+  index('idx_review_snoozes_user').on(table.userId),
+]).enableRLS();
+
 export const reviewItemsRelations = relations(reviewItems, ({ one }) => ({
   project: one(projects, {
     fields: [reviewItems.projectId],

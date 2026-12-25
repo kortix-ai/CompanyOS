@@ -17,6 +17,7 @@ import { db } from '../shared/db';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { type StatusRule, transitionStatus, transitionStatusAll } from '../shared/status-transition';
 import { isUuid } from '../shared/validate';
+import { snoozedBy } from './review-snooze';
 import { humanReviewer } from './review-work';
 import { changeRequestRowsVisible } from './change-requests';
 import { raisedBySessionOf } from './review-item-origin';
@@ -341,6 +342,7 @@ type InboxItem = ReturnType<typeof serializeReviewItem> & {
   origin_session_title?: string | null;
   can_resolve?: boolean;
   resolvers?: ApprovalResolvers | null;
+  snooze?: { until: string | null } | null;
 };
 
 /**
@@ -540,11 +542,12 @@ export function reviewRowsVisible(view: ReadView, closing?: { userId: string }) 
   );
 }
 
-/** Assignment affects the queue and its counts before pagination. Legacy rows retain their status. */
+/** Assignment and the reviewer's own snooze affect the queue and its counts before pagination. Legacy rows retain their status. */
 function statusForReviewer(caller: ApprovalCaller) {
   return sql<ReviewItemRow['status']>`case
-    when ${reviewItems.status} = 'needs_you' and ${reviewItems.metadata} -> 'work' is not null
-      and ${reviewItems.metadata} #>> '{work,reviewer_id}' is distinct from ${humanReviewer(caller)}::text
+    when ${reviewItems.status} = 'needs_you' and (${snoozedBy(humanReviewer(caller))}
+      or (${reviewItems.metadata} -> 'work' is not null
+        and ${reviewItems.metadata} #>> '{work,reviewer_id}' is distinct from ${humanReviewer(caller)}::text))
       then 'waiting' else ${reviewItems.status} end`;
 }
 

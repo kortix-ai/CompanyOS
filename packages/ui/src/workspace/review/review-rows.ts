@@ -6,7 +6,8 @@
 
 import type { SessionAsk } from '@kortix/sdk';
 import { type ReviewFacets, matchesFacets } from './review-filter-menu';
-import { type ReviewDates, type ReviewOrder, withinReviewDates } from './review-order';
+import { inSince, type Since } from '../../primitives/filter-menu-since';
+import type { ReviewOrder } from './review-order';
 import { isSuggestionItem } from './map';
 import { matchesQuery } from './review-reducer';
 import type { ReviewItem, ReviewKind, ReviewRisk } from './types';
@@ -20,6 +21,22 @@ export interface ReviewRequest {
   askedAt: string;
 }
 
+/** What a row asks of the person. `quick`: a change with little or no risk. */
+export const REVIEW_TYPES = ['output', 'change', 'quick', 'approval', 'question', 'finished'] as const;
+export type ReviewType = (typeof REVIEW_TYPES)[number];
+
+const TYPE_OF: Record<Exclude<ReviewKind, 'change'>, ReviewType> = {
+  output: 'output',
+  approval: 'approval',
+  decision: 'question',
+  batch: 'finished',
+};
+
+export function rowType(row: Pick<ReviewRow, 'kind' | 'risk'>): ReviewType {
+  if (row.kind !== 'change') return TYPE_OF[row.kind];
+  return row.risk === 'low' || row.risk === 'none' ? 'quick' : 'change';
+}
+
 export interface ReviewRow {
   id: string;
   title: string;
@@ -29,6 +46,8 @@ export interface ReviewRow {
   risk: ReviewRisk | null;
   /** The agent's name. Null: no agent asked, or the server does not say. */
   agent: string | null;
+  /** The user id of the person whose work it is. Null: nobody, or the server does not say. */
+  person: string | null;
   sessionId: string | null;
   sessionTitle: string | null;
   item?: ReviewItem;
@@ -50,6 +69,7 @@ export function itemRow(item: ReviewItem, labelFor: SessionLabel): ReviewRow {
     risk: item.risk ?? null,
     // A person's suggestion has no agent behind it.
     agent: item.agent === UNKNOWN_AGENT || isSuggestionItem(item) ? null : item.agent,
+    person: item.createdBy ?? null,
     sessionId: item.sessionId ?? null,
     sessionTitle: (item.sessionId && labelFor(item.sessionId)) || null,
     item,
@@ -66,6 +86,7 @@ export function askRow(ask: SessionAsk, labelFor: SessionLabel): ReviewRow {
     kind: ask.kind === 'question' ? 'decision' : 'approval',
     risk: null,
     agent: ask.agent_name ?? null,
+    person: null,
     sessionId,
     sessionTitle: ask.session_title ?? (sessionId ? (labelFor(sessionId) ?? null) : null),
     ask,
@@ -80,20 +101,32 @@ export function requestRow(request: ReviewRequest): ReviewRow {
     kind: 'approval',
     risk: null,
     agent: request.agent,
+    person: null,
     sessionId: null,
     sessionTitle: null,
     request,
   };
 }
 
+/** What narrows the list. An empty list narrows nothing; values inside one widen it. */
 export interface ReviewFilters {
   query: string;
-  kind: ReviewKind | 'all';
-  agent: string | 'all';
-  session: string | 'all';
-  dates: ReviewDates;
+  types: readonly ReviewType[];
+  agents: readonly string[];
+  people: readonly string[];
+  sessions: readonly string[];
+  since: Since | null;
   facets: ReviewFacets;
 }
+
+export const NO_FILTERS: Omit<ReviewFilters, 'query'> = {
+  types: [],
+  agents: [],
+  people: [],
+  sessions: [],
+  since: null,
+  facets: { risk: [], state: [], output: [] },
+};
 
 const facetsOn = (f: ReviewFacets) => f.risk.length + f.state.length + f.output.length > 0;
 
@@ -103,19 +136,20 @@ export function filterCount(f: Omit<ReviewFilters, 'query'>): number {
     f.facets.risk.length +
     f.facets.state.length +
     f.facets.output.length +
-    Number(f.kind !== 'all') +
-    Number(f.agent !== 'all') +
-    Number(f.session !== 'all') +
-    Number(!!(f.dates.from || f.dates.to))
+    f.types.length +
+    f.agents.length +
+    f.people.length +
+    f.sessions.length +
+    Number(!!f.since)
   );
 }
 
+const holds = <T extends string>(list: readonly T[], value: T | null) => !list.length || (value !== null && list.includes(value));
+
 /** Every filter but the facets: the filter menu counts its facet rows over these. */
 export function matchesScope(row: ReviewRow, f: ReviewFilters): boolean {
-  if (f.kind !== 'all' && row.kind !== f.kind) return false;
-  if (f.agent !== 'all' && row.agent !== f.agent) return false;
-  if (f.session !== 'all' && row.sessionId !== f.session) return false;
-  if (!withinReviewDates(row.at, f.dates)) return false;
+  if (!holds(f.types, rowType(row)) || !holds(f.agents, row.agent) || !holds(f.people, row.person) || !holds(f.sessions, row.sessionId)) return false;
+  if (!inSince(row.at, f.since)) return false;
   const q = f.query.trim().toLowerCase();
   if (!q) return true;
   if (`${row.title} ${row.agent ?? ''} ${row.sessionTitle ?? ''}`.toLowerCase().includes(q)) return true;
@@ -168,21 +202,29 @@ export function groupRows(rows: readonly ReviewRow[], by: Exclude<ReviewGrouping
   return [...groups.values()].sort((a, b) => Number(a.key === null) - Number(b.key === null));
 }
 
-/** The agents and sessions the rows hold, for the filter menu. */
+/** The types, agents, people and sessions the rows hold, for the filter menu, each with its number of rows. */
 export function filterOptions(rows: readonly ReviewRow[]): {
-  agents: string[];
-  sessions: { id: string; title: string | null }[];
+  types: Map<ReviewType, number>;
+  agents: Map<string, number>;
+  people: Map<string, number>;
+  sessions: Map<string, { title: string | null; count: number }>;
 } {
-  const agents = new Set<string>();
-  const sessions = new Map<string, string | null>();
-  for (const row of rows) {
-    if (row.agent) agents.add(row.agent);
-    if (row.sessionId) sessions.set(row.sessionId, sessions.get(row.sessionId) ?? row.sessionTitle);
-  }
-  return {
-    agents: [...agents].sort((a, b) => a.localeCompare(b)),
-    sessions: [...sessions].map(([id, title]) => ({ id, title })),
+  const types = new Map<ReviewType, number>();
+  const agents = new Map<string, number>();
+  const people = new Map<string, number>();
+  const sessions = new Map<string, { title: string | null; count: number }>();
+  const add = <K>(map: Map<K, number>, key: K | null) => {
+    if (key !== null) map.set(key, (map.get(key) ?? 0) + 1);
   };
+  for (const row of rows) {
+    add(types, rowType(row));
+    add(agents, row.agent);
+    add(people, row.person);
+    if (!row.sessionId) continue;
+    const known = sessions.get(row.sessionId);
+    sessions.set(row.sessionId, { title: known?.title ?? row.sessionTitle, count: (known?.count ?? 0) + 1 });
+  }
+  return { types, agents, people, sessions };
 }
 
 const DAY_MS = 86_400_000;

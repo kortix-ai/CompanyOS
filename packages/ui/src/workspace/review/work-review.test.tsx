@@ -147,7 +147,7 @@ test('the current preview gates approval, timestamps feedback, and keeps a repla
     step('prev').click();
     expect(navigation).toBe(0);
     expect(host.querySelector('[title="clip.mp4"] svg')).toBeTruthy();
-    expect(host.querySelector('button[aria-label="Activity"]')).toBeTruthy();
+    expect(host.querySelector('[data-testid="work-activity"]')).toBeTruthy();
     await play(4.5);
     expect(button('Approve v1')?.disabled).toBe(false);
     await act(async () => button('Request changes')!.click());

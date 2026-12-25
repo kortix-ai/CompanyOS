@@ -20,6 +20,7 @@ import {
   CheckCircleIcon,
   CircleHalfIcon,
   CircleIcon,
+  ClockIcon,
   ProhibitIcon,
   XCircleIcon,
   type Icon,
@@ -105,6 +106,7 @@ const STATE_GLYPH: Record<ReviewOutputState, { icon: Icon; weight: 'fill' | 'bol
   rejected: { icon: ProhibitIcon, weight: 'bold', tone: STATUS_TEXT.warning },
   done: { icon: CheckCircleIcon, weight: 'fill', tone: STATUS_TEXT.success },
   dismissed: { icon: XCircleIcon, weight: 'fill', tone: STATUS_TEXT.neutral },
+  snoozed: { icon: ClockIcon, weight: 'bold', tone: STATUS_TEXT.neutral },
 };
 
 function StateGlyph({ state }: { state: ReviewOutputState }) {

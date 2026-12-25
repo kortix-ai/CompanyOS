@@ -137,6 +137,8 @@ export interface ApiReviewItem {
    * absent on servers older than this field.
    */
   resolvers?: 'managers' | 'managers_and_launcher' | null;
+  /** The caller put it off for later. `until` null: until they bring it back. Null or absent: not snoozed. */
+  snooze?: { until: string | null } | null;
 }
 
 /** What one page of `listReviewItems` is filtered to. */
@@ -257,6 +259,24 @@ export async function actReviewItem(
       `/workspaces/${projectId}/review/items/${reviewItemId}/act`,
       input,
     ),
+  );
+}
+
+/**
+ * Put an output or a decision off for later, for the caller only: it waits instead of
+ * needing them. `until`: a future ISO time at most a year ahead, or null for
+ * no end. A new version ends it.
+ */
+export async function snoozeReviewItem(projectId: string, reviewItemId: string, until: string | null) {
+  return unwrap(
+    await backendApi.put<ApiReviewItem>(`/workspaces/${projectId}/review/items/${reviewItemId}/snooze`, { until }),
+  );
+}
+
+/** Bring an item the caller snoozed back to Needs you. */
+export async function unsnoozeReviewItem(projectId: string, reviewItemId: string) {
+  return unwrap(
+    await backendApi.delete<ApiReviewItem>(`/workspaces/${projectId}/review/items/${reviewItemId}/snooze`),
   );
 }
 

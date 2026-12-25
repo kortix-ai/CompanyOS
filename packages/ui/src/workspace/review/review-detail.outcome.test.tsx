@@ -176,8 +176,8 @@ test('the risk glyph reads like a priority: dashes, one or two of three bars, a 
     expect(heights).toEqual([...heights].sort((a, b) => a - b));
     // High: one rounded square with "!", the only colour.
     const high = glyph('high');
-    expect(high.querySelectorAll('rect')).toHaveLength(2);
-    expect(high.querySelector('circle')).not.toBeNull();
+    // The "!" is a hole, so no theme can paint it the square's own colour.
+    expect(high.querySelector('path')?.getAttribute('fill-rule')).toBe('evenodd');
     expect(high.querySelector('svg')?.getAttribute('class')).toContain('text-kortix-red');
     expect(high.getAttribute('aria-label')).toBe('High risk');
     // A settled change draws it muted.

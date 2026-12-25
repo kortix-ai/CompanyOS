@@ -243,9 +243,15 @@ test('the active Review sidebar owns one full list, questions included, newest f
   const rows = () => [...pagePanel.querySelectorAll('[data-row-open]')].map((row) => row.textContent ?? '');
   try {
     expect(host.querySelector('[data-testid="review-peek"]')).toBeNull();
-    expect(pagePanel.querySelector('input')?.placeholder).toBe('Search reviews');
+    expect(pageTools.querySelector('input')).toBeNull();
+    await act(async () => pageTools.querySelector<HTMLButtonElement>('[data-testid="review-search-open"]')!.click());
+    expect(pageTools.querySelector('input')?.placeholder).toBe('Search reviews');
     expect(pageTools.querySelector('[data-testid="review-filter"]')).toBeTruthy();
-    expect(pageTools.querySelector('[data-testid="review-view-menu"]')?.textContent).toBe('Needs you');
+    // The bar says what is open and where it stands; everything else is beside the list.
+    expect(host.querySelector('[data-testid="review-view-menu"]')).toBeNull();
+    await act(async () => pagePanel.querySelector<HTMLElement>('[data-row-open]')!.click());
+    expect(host.querySelector('[data-testid="pane-crumb"] h1')?.textContent).toBe('Make the onboarding plan');
+    expect(host.querySelector('[data-testid="review-position"]')?.textContent).toBe('1 of 4');
     // One full list: the changes and the older question under them.
     expect(rows().length).toBe(4);
     expect(rows()[0]).toContain('Make the onboarding plan');
@@ -270,7 +276,8 @@ test('in the Review sidebar, a search reads the later pages', async () => {
     loadMore: { onLoadMore: () => { reads++; }, isLoading: false, isError: false },
   }, { pagePanel, pageTools });
   try {
-    const search = pagePanel.querySelector<HTMLInputElement>('input')!;
+    await act(async () => pageTools.querySelector<HTMLButtonElement>('[data-testid="review-search-open"]')!.click());
+    const search = pageTools.querySelector<HTMLInputElement>('input')!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(search, 'onboarding');
       search.dispatchEvent(new window.Event('input', { bubbles: true }));

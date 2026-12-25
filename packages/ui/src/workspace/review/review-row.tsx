@@ -36,6 +36,7 @@ import {
   reviewStatusLabel,
 } from './review-meta';
 import type { ReviewRow } from './review-rows';
+import { useSnoozeLabel } from './snooze-menu';
 import { segmentForStatus } from './types';
 
 /**
@@ -118,6 +119,7 @@ export const ReviewListRow = memo(function ReviewListRow({
   active,
   fresh,
   group,
+  calm = false,
   onOpen,
   onIntent,
   note,
@@ -139,6 +141,8 @@ export const ReviewListRow = memo(function ReviewListRow({
   fresh: boolean;
   /** The heading above already names this fact, so the row does not repeat it. */
   group: 'none' | 'agent' | 'session';
+  /** In the sidebar a row says what and who; the open item names its session. */
+  calm?: boolean;
   onOpen: (id: string) => void;
   /** Hover or focus: the person may open it next, so its pane data loads now. */
   onIntent?: (row: ReviewRow) => void;
@@ -173,7 +177,10 @@ export const ReviewListRow = memo(function ReviewListRow({
     : null;
   const expires = mounted && item?.kind === 'approval' && segment !== 'done' ? formatExpiresIn(item.expiresAt, locale) : null;
   const agent = group === 'agent' ? null : row.agent;
-  const session = group === 'session' || !row.sessionId ? null : (row.sessionTitle ?? null);
+  const snoozeLabel = useSnoozeLabel();
+  const snooze = item?.snooze;
+  // Under an agent's name the session tells its rows apart.
+  const session = (calm && group !== 'agent') || group === 'session' || !row.sessionId ? null : (row.sessionTitle ?? null);
 
   // A medium or high change says why on its leading slot.
   const risk =
@@ -193,7 +200,7 @@ export const ReviewListRow = memo(function ReviewListRow({
       row={row}
       pending={pending}
       risk={risk}
-      className={cn(selectable && !selecting && 'group-focus-within:hidden group-hover:hidden')}
+      className={cn(selectable && !selecting && 'group-focus-within/row:hidden group-hover/row:hidden')}
     />
   );
   const slot = (
@@ -213,7 +220,7 @@ export const ReviewListRow = memo(function ReviewListRow({
               e.preventDefault();
               onToggleSelect(row.id, e.shiftKey);
             }}
-            className="hidden group-focus-within:flex group-hover:flex"
+            className="hidden group-focus-within/row:flex group-hover/row:flex"
           />
         </>
       )}
@@ -227,6 +234,10 @@ export const ReviewListRow = memo(function ReviewListRow({
   ) : (
     slot
   );
+
+  // A row with nothing more to say is one line, centred on its tile.
+  const denyOnly = !!(pending && item && reviewApprovalDenyOnly(item));
+  const single = !(note || denyOnly || agent || expires || snooze || doneNote || session);
 
   const body = (
     <>
@@ -250,10 +261,11 @@ export const ReviewListRow = memo(function ReviewListRow({
           <span className="text-muted-foreground shrink-0 text-right text-xs tabular-nums">#{number}</span>
         )}
       </span>
+      {single ? null : (
       <span className="mt-0.5 flex min-h-4 min-w-0 items-center">
         {note ? (
           <Warning>{note}</Warning>
-        ) : pending && item && reviewApprovalDenyOnly(item) ? (
+        ) : denyOnly ? (
           // Nothing to review: the pane offers only Deny, so the row says so.
           <Warning>{tReview('canOnlyBeDenied')}</Warning>
         ) : (
@@ -272,11 +284,13 @@ export const ReviewListRow = memo(function ReviewListRow({
                 <span className="shrink-0 tabular-nums">{tReview('expiresIn', { time: expires.time })}</span>
               </span>
             ) : null}
+            {snooze ? <span className="shrink-0">{snoozeLabel(snooze.until)}</span> : null}
             {doneNote ? <span className="truncate">{doneNote}</span> : null}
             {session ? <span className="truncate">{session}</span> : null}
           </InlineMeta>
         )}
       </span>
+      )}
     </>
   );
 
@@ -299,7 +313,7 @@ export const ReviewListRow = memo(function ReviewListRow({
     </span>
   );
 
-  const rowClass = 'relative flex items-start gap-2 rounded-lg px-2.5 py-1.5';
+  const rowClass = cn('relative flex gap-2 rounded-lg px-2 py-1.5', single ? 'items-center' : 'items-start');
 
   // Select mode: the whole row is the option, with no open button inside it to steal the click.
   if (selecting) {
@@ -340,7 +354,7 @@ export const ReviewListRow = memo(function ReviewListRow({
       aria-current={active || undefined}
       onPointerEnter={onIntent ? () => onIntent(row) : undefined}
       onFocus={onIntent ? () => onIntent(row) : undefined}
-      className={cn('group', rowClass, active ? 'bg-active' : focused ? 'bg-hover' : 'hover:bg-hover')}
+      className={cn('group/row', rowClass, active ? 'bg-active' : focused ? 'bg-hover' : 'hover:bg-hover')}
     >
       {leading}
       <button

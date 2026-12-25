@@ -1345,6 +1345,18 @@
   },
   {
     "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/snooze",
+    "typed": true,
+    "operation_id": "review.items.unsnooze",
+    "action": "project.review.act",
+    "exposure": "human",
+    "summary": "Bring a snoozed review item back",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
     "path": "/v1/workspaces/:workspaceId/sandbox-templates/:templateId",
     "typed": true,
     "operation_id": "sandbox_templates.delete",
@@ -15049,6 +15061,18 @@
     "action": "project.model.write",
     "exposure": "agent",
     "summary": "Enable or disable workspace models",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/snooze",
+    "typed": true,
+    "operation_id": "review.items.snooze",
+    "action": "project.review.act",
+    "exposure": "human",
+    "summary": "Put a review item off for later",
     "tags": [
       "workspaces"
     ]

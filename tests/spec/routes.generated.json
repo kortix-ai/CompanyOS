@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2184,
-  "aliases": 876,
+  "count": 2188,
+  "aliases": 878,
   "routes": [
     {
       "method": "GET",
@@ -4866,6 +4866,16 @@
       "aliasOf": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/act"
     },
     {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/review/items/:reviewItemId/snooze",
+      "aliasOf": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/snooze"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/review/items/:reviewItemId/snooze",
+      "aliasOf": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/snooze"
+    },
+    {
       "method": "GET",
       "path": "/v1/projects/:workspaceId/review/summary",
       "aliasOf": "/v1/workspaces/:workspaceId/review/summary"
@@ -8642,6 +8652,14 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/act"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/snooze"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/snooze"
     },
     {
       "method": "GET",

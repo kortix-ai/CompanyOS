@@ -22432,6 +22432,10 @@
       "copyFailed": "Kopiranje nije uspelo"
     },
     "reviewWork": {
+      "chatWith": "Ћаскање са: {agent}",
+      "chatPlaceholder": "Одговорите или задајте следећи задатак…",
+      "hideChat": "Сакриј ћаскање",
+      "showChat": "Прикажи ћаскање",
       "closeActivity": "Затвори активност",
       "reassign": "Поново додели",
       "reassignFailed": "Није могуће поново доделити овај преглед. Покушај поново.",
@@ -22508,7 +22512,29 @@
       "approveAsk": "Одобрити овај рад?",
       "openNamed": "Отвори {name}",
       "notSaved": "Ваш одговор није потврђен. Покушајте поново.",
-      "approveWork": "Одобри"
+      "approveWork": "Одобри",
+      "autoAdvance": "Отвори следеће после одговора",
+      "needsYou": "Чека вас",
+      "previous": "Претходно",
+      "nextItem": "Следеће",
+      "notePlaceholder": "Поставите питање или реците шта да се промени",
+      "youAsked": "Тражили сте",
+      "snooze": {
+        "snooze": "Одложи",
+        "title": "Одложи до",
+        "until": "Одложено до {time}",
+        "snoozed": "Одложено",
+        "undo": "Опозови",
+        "back": "Врати сада",
+        "hour": "За један сат",
+        "tomorrow": "Сутра ујутру",
+        "monday": "Следећег понедељка",
+        "choose": "Изабери датум и време",
+        "time": "Време",
+        "indefinitely": "Док не вратим"
+      },
+      "changesPlaceholder": "Реците шта да се промени",
+      "waitingForYou": "Чека вашу одлуку."
     },
     "reviewPage": {
       "review": "Прегледај",
@@ -22629,13 +22655,19 @@
         "allAgents": "Сви агенти",
         "allSessions": "Све сесије",
         "group": "Групиши по",
-        "noGroup": "Без група"
+        "noGroup": "Без група",
+        "person": "Особа",
+        "fileType": "Тип датотеке",
+        "quick": "Брзе исправке",
+        "someone": "Неко",
+        "status": "Статус"
       },
       "peek": {
         "show": "Prikaži listu",
         "hide": "Sakrij listu",
         "title": "Lista za pregled",
-        "search": "Pretraži izmene"
+        "search": "Pretraži izmene",
+        "closeSearch": "Затвори претрагу"
       },
       "noAgent": "Без агента",
       "noSession": "Без сесије",
@@ -22687,7 +22719,24 @@
       },
       "details": "Детаљи",
       "about": "О ставци",
-      "conflictFiles": "Двапут мењане датотеке"
+      "conflictFiles": "Двапут мењане датотеке",
+      "position": "{at} од {total}",
+      "back": "Назад на агенте"
+    },
+    "filterMenu": {
+      "since": "Од",
+      "today": "Данас",
+      "week": "Прошла недеља",
+      "month": "Прошли месец",
+      "older": "Старије",
+      "custom": "Прилагођено…",
+      "none": "Није изабрано",
+      "apply": "Примени",
+      "noResults": "Нема резултата",
+      "find": "Претражи: {name}",
+      "from": "Od",
+      "to": "Do",
+      "clear": "Obriši filtere"
     }
   },
   "commandPalette": {
@@ -27929,6 +27978,7 @@
     },
     "reviewState": {
       "needsYou": "Чека тебе",
+      "snoozed": "Одложено",
       "withReviewer": "Код рецензента",
       "waitingForChanges": "Чека измене",
       "approved": "Одобрено",

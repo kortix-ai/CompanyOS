@@ -41,6 +41,7 @@ export function ReviewActionPill({
   onReply,
   dismiss,
   extra,
+  end,
   composer,
   replying,
   onPrev,
@@ -64,13 +65,15 @@ export function ReviewActionPill({
   dismiss?: React.ReactNode;
   /** Another control after the verb, such as Revert on a merged change. */
   extra?: React.ReactNode;
+  /** The item's ⋯, last in the pill. */
+  end?: React.ReactNode;
   /** The chat input shown while replying. */
   composer?: React.ReactNode;
   replying: boolean;
 }) {
   const t = useTranslations('hardcodedUi.reviewPage');
   const open = replying && composer;
-  if (!open && !primary && !onReply && !dismiss && !extra && !outcome && !onPrev && !onNext) return null;
+  if (!open && !primary && !onReply && !dismiss && !extra && !end && !outcome && !onPrev && !onNext) return null;
   const arrows = Boolean(onPrev || onNext);
   const arrow = (side: 'prev' | 'next') => {
     const onClick = side === 'prev' ? onPrev : onNext;
@@ -134,7 +137,7 @@ export function ReviewActionPill({
         ) : (
           <div className="flex items-center gap-2">
             {arrows ? arrow('prev') : null}
-            {primary || onReply || dismiss || extra ? (
+            {primary || onReply || dismiss || extra || end ? (
               <div
                 data-testid="action-pill"
                 className="bg-popover pointer-events-auto flex items-center gap-1 rounded-xl border p-1 shadow-lg"
@@ -166,6 +169,7 @@ export function ReviewActionPill({
                   </Hint>
                 ) : null}
                 {dismiss}
+                {end}
               </div>
             ) : outcome ? (
               <div

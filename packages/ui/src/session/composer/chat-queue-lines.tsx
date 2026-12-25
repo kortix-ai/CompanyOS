@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranslations } from '../../i18n';
+import { cn } from '../../lib/utils';
 import type { QueueRow } from './queue-projection';
 
 /**
@@ -19,6 +20,8 @@ export function ChatQueueLines({
   resumePending,
   onResume,
   onRetry,
+  onRemove,
+  reasons = false,
   children,
 }: {
   rows: readonly QueueRow[];
@@ -26,20 +29,25 @@ export function ChatQueueLines({
   resumePending: boolean;
   onResume: () => void;
   onRetry?: (promptId: string) => void;
+  /** Drop a message that was not sent. */
+  onRemove?: (promptId: string) => void;
+  /** Say why a message was not sent, under it. */
+  reasons?: boolean;
   /** The card for the rows these lines do not say. */
   children?: React.ReactNode;
 }) {
   const t = useTranslations('sessionUi.turn');
+  const common = useTranslations('common');
   const failed = rows.filter((row) => row.state === 'failed' && !row.synthetic);
   if (failed.length === 0 && heldCount === 0 && !children) return null;
   return (
     <div className="space-y-1.5">
       {failed.map((row) => (
-        <div key={row.id} role="status" className="flex min-w-0 items-center gap-1.5 px-1 text-xs">
-          <span className="text-foreground min-w-0 truncate" title={row.text}>
+        <div key={row.id} role="status" className="flex min-w-0 flex-wrap items-center gap-x-1.5 px-1 text-xs">
+          <span className={cn('text-foreground min-w-0 truncate', reasons && 'w-full')} title={row.text}>
             {row.text}
           </span>
-          <span className="text-muted-foreground shrink-0">· {t('notSent')}</span>
+          <span className="text-muted-foreground shrink-0">{reasons ? t('notSent') : `· ${t('notSent')}`}</span>
           {row.retryable && onRetry ? (
             <button
               type="button"
@@ -49,6 +57,16 @@ export function ChatQueueLines({
               {t('retry')}
             </button>
           ) : null}
+          {row.removable && onRemove ? (
+            <button
+              type="button"
+              onClick={() => onRemove(row.id)}
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded-md underline-offset-2 outline-none hover:underline focus-visible:ring-2"
+            >
+              {common('remove')}
+            </button>
+          ) : null}
+          {reasons && row.lastError ? <span className="text-muted-foreground w-full text-pretty">{row.lastError}</span> : null}
         </div>
       ))}
       {heldCount > 0 ? (

@@ -22432,6 +22432,10 @@
       "copyFailed": "No se pudo copiar"
     },
     "reviewWork": {
+      "chatWith": "Chat con {agent}",
+      "chatPlaceholder": "Responde o da la siguiente tarea…",
+      "hideChat": "Ocultar chat",
+      "showChat": "Mostrar chat",
       "closeActivity": "Cerrar actividad",
       "reassign": "Reasignar",
       "reassignFailed": "No se pudo reasignar esta revisión. Inténtalo de nuevo.",
@@ -22508,7 +22512,29 @@
       "approveAsk": "¿Aprobar este trabajo?",
       "openNamed": "Abrir {name}",
       "notSaved": "No se pudo confirmar tu respuesta. Inténtalo de nuevo.",
-      "approveWork": "Aprobar"
+      "approveWork": "Aprobar",
+      "autoAdvance": "Abrir el siguiente tras responder",
+      "needsYou": "Te necesita",
+      "previous": "Anterior",
+      "nextItem": "Siguiente",
+      "notePlaceholder": "Haz una pregunta o di qué cambiar",
+      "youAsked": "Pediste",
+      "snooze": {
+        "snooze": "Posponer",
+        "title": "Posponer hasta",
+        "until": "Pospuesto hasta {time}",
+        "snoozed": "Pospuesto",
+        "undo": "Deshacer",
+        "back": "Recuperar ahora",
+        "hour": "En una hora",
+        "tomorrow": "Mañana por la mañana",
+        "monday": "El próximo lunes",
+        "choose": "Elegir fecha y hora",
+        "time": "Hora",
+        "indefinitely": "Hasta que lo recupere"
+      },
+      "changesPlaceholder": "Di qué cambiar",
+      "waitingForYou": "Esperando tu decisión."
     },
     "reviewPage": {
       "review": "Revisar",
@@ -22629,13 +22655,19 @@
         "allAgents": "Todos los agentes",
         "allSessions": "Todas las sesiones",
         "group": "Agrupar por",
-        "noGroup": "Sin agrupar"
+        "noGroup": "Sin agrupar",
+        "person": "Persona",
+        "fileType": "Tipo de archivo",
+        "quick": "Arreglos rápidos",
+        "someone": "Alguien",
+        "status": "Estado"
       },
       "peek": {
         "show": "Mostrar lista",
         "hide": "Ocultar lista",
         "title": "Lista de revisión",
-        "search": "Buscar cambios"
+        "search": "Buscar cambios",
+        "closeSearch": "Cerrar búsqueda"
       },
       "noAgent": "Sin agente",
       "noSession": "Sin sesión",
@@ -22687,7 +22719,24 @@
       },
       "details": "Detalles",
       "about": "Información",
-      "conflictFiles": "Archivos cambiados dos veces"
+      "conflictFiles": "Archivos cambiados dos veces",
+      "position": "{at} de {total}",
+      "back": "Volver a los agentes"
+    },
+    "filterMenu": {
+      "since": "Desde",
+      "today": "Hoy",
+      "week": "Última semana",
+      "month": "Último mes",
+      "older": "Más antiguos",
+      "custom": "Personalizado…",
+      "none": "Ninguna",
+      "apply": "Aplicar",
+      "noResults": "Sin resultados",
+      "find": "Buscar {name}",
+      "from": "Desde",
+      "to": "Hasta",
+      "clear": "Borrar filtros"
     }
   },
   "commandPalette": {
@@ -27929,6 +27978,7 @@
     },
     "reviewState": {
       "needsYou": "Te necesita",
+      "snoozed": "Pospuesto",
       "withReviewer": "Con un revisor",
       "waitingForChanges": "Esperando cambios",
       "approved": "Aprobado",

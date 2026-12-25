@@ -7,6 +7,8 @@ import { openedPath } from '../shared/config-folders';
 import { db } from '../shared/db';
 import { mayResolveApproval, type ApprovalCaller } from './lib/approval-authority';
 import type { InsertReviewItemInput } from './review-items';
+import { isAdaptedId } from './review-adapters';
+import { runningSnoozes } from './review-snooze';
 import { formatWorkVerdict } from './review-work-message';
 import { drainSessionLifecycleQueue } from './session-lifecycle/drain';
 import { buildContinueSessionCommandValues } from './session-lifecycle/enqueue-commands';
@@ -145,13 +147,31 @@ const commandKey = (id: string) => 'review-work:' + id;
 
 /** Resolve receipts for a page with one indexed query. Never equate queue admission with delivery. */
 export async function presentWork(
-  items: { metadata: Record<string, unknown>; status: string; kind: string; origin_session_id?: string | null }[],
+  items: {
+    review_item_id?: string;
+    metadata: Record<string, unknown>;
+    status: string;
+    kind: string;
+    origin_session_id?: string | null;
+    snooze?: { until: string | null } | null;
+  }[],
   caller: ApprovalCaller,
   mayAct: boolean,
   promptable?: ReadonlySet<string>,
 ): Promise<void> {
   const pending: Pick<ReviewEvent, 'id' | 'delivery'>[] = [];
   const human = humanReviewer(caller);
+  const native = items.filter((item) => item.review_item_id && !isAdaptedId(item.review_item_id));
+  const snoozes = await runningSnoozes(native.map((item) => item.review_item_id!), human);
+  for (const item of native) {
+    const held = snoozes.get(item.review_item_id!);
+    const work = item.metadata?.work as ReviewWork | undefined;
+    if (!held || held.revision !== (work?.revision ?? 0) || (work && work.reviewer_id !== human)) continue;
+    // A list row already waits (`statusForReviewer`); a read by id still says needs_you.
+    if (item.status !== 'needs_you' && item.status !== 'waiting') continue;
+    item.status = 'waiting';
+    item.snooze = { until: held.until?.toISOString() ?? null };
+  }
   for (const item of items) {
     if (item.kind !== 'output' || !item.metadata?.work) continue;
     const work = item.metadata.work as ReviewWork;

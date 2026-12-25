@@ -16,6 +16,7 @@ import { cn } from '../../lib/utils';
 import { InlineMeta, InlineMetaTime } from '../../primitives/inline-meta';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { ROW_MERGED_GLYPH, ROW_STATUS_GLYPH, ROW_TILE } from '../review/review-meta';
+import { useSnoozeLabel } from '../review/snooze-menu';
 import { useAgentPanel, usePanelView, type PanelScope } from './agent-panel-context';
 import { PanelGroup, PanelListEmpty, PanelListFailed, PanelToolbar, ScopeToggle } from './agent-panel-toolbar';
 import { AskOverPage } from './bot-ask-over-page';
@@ -179,6 +180,7 @@ function ReviewRow({ projectId, row, sort, onAsk }: { projectId: string; row: Pa
   const tFiles = useTranslations('markdownChangeRequestLinks');
   const locale = useLocale();
   const panel = useAgentPanel();
+  const snoozeLabel = useSnoozeLabel();
   const glyph = glyphOf(row);
   const status = rowStatus(row);
   const state = row.kind === 'change' && status === 'approved' ? t('reviewStatus.merged') : t(`reviewStatus.${status}`);
@@ -204,6 +206,7 @@ function ReviewRow({ projectId, row, sort, onAsk }: { projectId: string; row: Pa
         <span className="text-foreground truncate text-sm leading-5">{row.title}</span>
         <InlineMeta className="flex-nowrap overflow-hidden leading-4 whitespace-nowrap tabular-nums">
           <span>{row.number === null ? t(`reviewKind.${row.kind}`) : `#${row.number}`}</span>
+          {row.snooze ? <span>{snoozeLabel(row.snooze.until)}</span> : null}
           {sort === 'files' && row.files !== null ? <span>{tFiles('files', { count: row.files })}</span> : null}
           <InlineMetaTime date={at}>{relativeTime(at, locale)}</InlineMetaTime>
           {row.sessionTitle ? <span className="truncate">{row.sessionTitle}</span> : null}

@@ -22432,6 +22432,10 @@
       "copyFailed": "Impossibile copiare"
     },
     "reviewWork": {
+      "chatWith": "Chat con {agent}",
+      "chatPlaceholder": "Rispondi o assegna la prossima attività…",
+      "hideChat": "Nascondi chat",
+      "showChat": "Mostra chat",
       "closeActivity": "Chiudi attività",
       "reassign": "Riassegna",
       "reassignFailed": "Impossibile riassegnare questa revisione. Riprova.",
@@ -22508,7 +22512,29 @@
       "approveAsk": "Approvare questo lavoro?",
       "openNamed": "Apri {name}",
       "notSaved": "Impossibile confermare la risposta. Riprova.",
-      "approveWork": "Approva"
+      "approveWork": "Approva",
+      "autoAdvance": "Apri il successivo dopo una risposta",
+      "needsYou": "Richiede te",
+      "previous": "Precedente",
+      "nextItem": "Successivo",
+      "notePlaceholder": "Fai una domanda o indica cosa cambiare",
+      "youAsked": "Hai chiesto",
+      "snooze": {
+        "snooze": "Posticipa",
+        "title": "Posticipa a",
+        "until": "Posticipato a {time}",
+        "snoozed": "Posticipato",
+        "undo": "Annulla",
+        "back": "Riprendi ora",
+        "hour": "Tra un’ora",
+        "tomorrow": "Domani mattina",
+        "monday": "Lunedì prossimo",
+        "choose": "Scegli data e ora",
+        "time": "Ora",
+        "indefinitely": "Finché non lo riprendo"
+      },
+      "changesPlaceholder": "Indica cosa cambiare",
+      "waitingForYou": "In attesa della tua decisione."
     },
     "reviewPage": {
       "review": "Rivedi",
@@ -22629,13 +22655,19 @@
         "allAgents": "Tutti gli agenti",
         "allSessions": "Tutte le sessioni",
         "group": "Raggruppa per",
-        "noGroup": "Nessun gruppo"
+        "noGroup": "Nessun gruppo",
+        "person": "Persona",
+        "fileType": "Tipo di file",
+        "quick": "Correzioni rapide",
+        "someone": "Qualcuno",
+        "status": "Stato"
       },
       "peek": {
         "show": "Mostra elenco",
         "hide": "Nascondi elenco",
         "title": "Elenco review",
-        "search": "Cerca modifiche"
+        "search": "Cerca modifiche",
+        "closeSearch": "Chiudi ricerca"
       },
       "noAgent": "Nessun agente",
       "noSession": "Nessuna sessione",
@@ -22687,7 +22719,24 @@
       },
       "details": "Dettagli",
       "about": "Informazioni",
-      "conflictFiles": "File modificati due volte"
+      "conflictFiles": "File modificati due volte",
+      "position": "{at} di {total}",
+      "back": "Torna agli agenti"
+    },
+    "filterMenu": {
+      "since": "Da",
+      "today": "Oggi",
+      "week": "Ultima settimana",
+      "month": "Ultimo mese",
+      "older": "Meno recenti",
+      "custom": "Personalizzato…",
+      "none": "Nessuna",
+      "apply": "Applica",
+      "noResults": "Nessun risultato",
+      "find": "Cerca {name}",
+      "from": "Da",
+      "to": "A",
+      "clear": "Cancella filtri"
     }
   },
   "commandPalette": {
@@ -27929,6 +27978,7 @@
     },
     "reviewState": {
       "needsYou": "Tocca a te",
+      "snoozed": "Posticipato",
       "withReviewer": "Da un revisore",
       "waitingForChanges": "In attesa di modifiche",
       "approved": "Approvato",

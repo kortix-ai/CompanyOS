@@ -120,3 +120,23 @@ test('reviewer lookup checks the selected members and reassign binds the target 
   await actReviewItem('p', 'rv1', action);
   expect(body).toEqual(action);
 });
+
+test('a snooze is set with its end, or none, and taken back', async () => {
+  const { snoozeReviewItem, unsnoozeReviewItem } = await import('./review');
+  const calls: [string, string, unknown][] = [];
+  globalThis.fetch = mock(async (url: unknown, init: RequestInit) => {
+    calls.push([String(init.method), String(url), init.body ? JSON.parse(String(init.body)) : undefined]);
+    return Response.json({ snooze: { until: null } });
+  }) as unknown as typeof fetch;
+  const item = await snoozeReviewItem('P1', 'r1', '2026-12-26T09:00:00.000Z');
+  const until: string | null | undefined = item.snooze?.until;
+  expect(until).toBeNull();
+  await snoozeReviewItem('P1', 'r1', null);
+  await unsnoozeReviewItem('P1', 'r1');
+  const url = 'http://test.local/workspaces/P1/review/items/r1/snooze';
+  expect(calls).toEqual([
+    ['PUT', url, { until: '2026-12-26T09:00:00.000Z' }],
+    ['PUT', url, { until: null }],
+    ['DELETE', url, undefined],
+  ]);
+});

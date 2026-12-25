@@ -7144,6 +7144,10 @@ const catalog = {
       "copyFailed": "Could not copy"
     },
     "reviewWork": {
+      "chatWith": "Chat with {agent}",
+      "chatPlaceholder": "Reply or give the next task…",
+      "hideChat": "Hide chat",
+      "showChat": "Show chat",
       "closeActivity": "Close activity",
       "reassign": "Reassign",
       "reassignFailed": "Could not reassign this review. Try again.",
@@ -7220,7 +7224,29 @@ const catalog = {
       "approveAsk": "Approve this work?",
       "openNamed": "Open {name}",
       "notSaved": "Couldn’t confirm your response. Try again.",
-      "approveWork": "Approve"
+      "approveWork": "Approve",
+      "autoAdvance": "Open the next one after an answer",
+      "needsYou": "Needs you",
+      "previous": "Previous",
+      "nextItem": "Next",
+      "notePlaceholder": "Ask a question or say what to change",
+      "youAsked": "You asked for",
+      "snooze": {
+        "snooze": "Snooze",
+        "title": "Snooze until",
+        "until": "Snoozed until {time}",
+        "snoozed": "Snoozed",
+        "undo": "Undo",
+        "back": "Bring back now",
+        "hour": "In one hour",
+        "tomorrow": "Tomorrow morning",
+        "monday": "Next Monday",
+        "choose": "Choose date and time",
+        "time": "Time",
+        "indefinitely": "Until I bring it back"
+      },
+      "changesPlaceholder": "Say what to change",
+      "waitingForYou": "Waiting for your decision."
     },
     "reviewPage": {
       "review": "Review",
@@ -7341,13 +7367,19 @@ const catalog = {
         "allAgents": "All agents",
         "allSessions": "All sessions",
         "group": "Group by",
-        "noGroup": "No grouping"
+        "noGroup": "No grouping",
+        "person": "Person",
+        "fileType": "File type",
+        "quick": "Quick fixes",
+        "someone": "Someone",
+        "status": "Status"
       },
       "peek": {
         "show": "Show list",
         "hide": "Hide list",
         "title": "Review list",
-        "search": "Search changes"
+        "search": "Search changes",
+        "closeSearch": "Close search"
       },
       "noAgent": "No agent",
       "noSession": "No session",
@@ -7399,7 +7431,24 @@ const catalog = {
       },
       "details": "Details",
       "about": "About",
-      "conflictFiles": "Files changed twice"
+      "conflictFiles": "Files changed twice",
+      "position": "{at} of {total}",
+      "back": "Back to agents"
+    },
+    "filterMenu": {
+      "since": "Since",
+      "today": "Today",
+      "week": "Last week",
+      "month": "Last month",
+      "older": "Older",
+      "custom": "Custom…",
+      "none": "None",
+      "apply": "Apply",
+      "noResults": "No results",
+      "find": "Search {name}",
+      "from": "From",
+      "to": "To",
+      "clear": "Clear filters"
     }
   },
   "commandPalette": {
@@ -11066,6 +11115,7 @@ const catalog = {
     },
     "reviewState": {
       "needsYou": "Needs you",
+      "snoozed": "Snoozed",
       "withReviewer": "With a reviewer",
       "waitingForChanges": "Waiting for changes",
       "approved": "Approved",

@@ -22432,6 +22432,10 @@
       "copyFailed": "コピーできませんでした"
     },
     "reviewWork": {
+      "chatWith": "{agent}とのチャット",
+      "chatPlaceholder": "返信、または次のタスクを入力…",
+      "hideChat": "チャットを非表示",
+      "showChat": "チャットを表示",
       "closeActivity": "アクティビティを閉じる",
       "reassign": "再割り当て",
       "reassignFailed": "このレビューを再割り当てできませんでした。もう一度お試しください。",
@@ -22508,7 +22512,29 @@
       "approveAsk": "この成果物を承認しますか？",
       "openNamed": "{name} を開く",
       "notSaved": "回答を確認できませんでした。もう一度お試しください。",
-      "approveWork": "承認"
+      "approveWork": "承認",
+      "autoAdvance": "回答後に次を開く",
+      "needsYou": "対応が必要",
+      "previous": "前へ",
+      "nextItem": "次へ",
+      "notePlaceholder": "質問、または変更してほしい点を入力",
+      "youAsked": "依頼した変更",
+      "snooze": {
+        "snooze": "後で対応",
+        "title": "再表示する時刻",
+        "until": "{time}まで保留",
+        "snoozed": "保留中",
+        "undo": "元に戻す",
+        "back": "今すぐ戻す",
+        "hour": "1時間後",
+        "tomorrow": "明日の朝",
+        "monday": "次の月曜日",
+        "choose": "日時を選択",
+        "time": "時刻",
+        "indefinitely": "自分で戻すまで"
+      },
+      "changesPlaceholder": "変更してほしい点を入力",
+      "waitingForYou": "あなたの判断を待っています。"
     },
     "reviewPage": {
       "review": "レビュー",
@@ -22629,13 +22655,19 @@
         "allAgents": "すべてのエージェント",
         "allSessions": "すべてのセッション",
         "group": "グループ化",
-        "noGroup": "グループなし"
+        "noGroup": "グループなし",
+        "person": "担当者",
+        "fileType": "ファイルの種類",
+        "quick": "簡単な修正",
+        "someone": "不明なユーザー",
+        "status": "ステータス"
       },
       "peek": {
         "show": "リストを表示",
         "hide": "リストを隠す",
         "title": "レビューリスト",
-        "search": "変更を検索"
+        "search": "変更を検索",
+        "closeSearch": "検索を閉じる"
       },
       "noAgent": "エージェントなし",
       "noSession": "セッションなし",
@@ -22687,7 +22719,24 @@
       },
       "details": "詳細",
       "about": "概要",
-      "conflictFiles": "両方で変更されたファイル"
+      "conflictFiles": "両方で変更されたファイル",
+      "position": "{at} / {total}",
+      "back": "エージェントに戻る"
+    },
+    "filterMenu": {
+      "since": "期間",
+      "today": "今日",
+      "week": "過去1週間",
+      "month": "過去1か月",
+      "older": "それ以前",
+      "custom": "期間を指定…",
+      "none": "未選択",
+      "apply": "適用",
+      "noResults": "結果がありません",
+      "find": "{name}を検索",
+      "from": "開始日",
+      "to": "終了日",
+      "clear": "フィルターをクリア"
     }
   },
   "commandPalette": {
@@ -27929,6 +27978,7 @@
     },
     "reviewState": {
       "needsYou": "対応が必要",
+      "snoozed": "保留中",
       "withReviewer": "レビュー担当者が確認中",
       "waitingForChanges": "修正待ち",
       "approved": "承認済み",

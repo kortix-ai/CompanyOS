@@ -1029,3 +1029,76 @@ flow(
     });
   },
 );
+
+// ── RV-12 — snooze ──────────────────────────────────────────────────────────
+/**
+ * RV-12 — a person puts a review item off for later: it leaves their Needs you
+ * list and its count, waits instead, and comes back when they say so.
+ */
+flow(
+  'RV-12',
+  {
+    domain: 'review',
+    routes: [
+      'POST /v1/workspaces/:projectId/review/items',
+      'PUT /v1/workspaces/:projectId/review/items/:reviewItemId/snooze',
+      'DELETE /v1/workspaces/:projectId/review/items/:reviewItemId/snooze',
+      'POST /v1/workspaces/:projectId/review/items/:reviewItemId/act',
+      'GET /v1/workspaces/:projectId/review/summary',
+      'GET /v1/workspaces/:projectId/review/items',
+    ],
+  },
+  async (ctx) => {
+    const p = await ctx.fixtures.project({ name: ctx.fixtures.name('rv12') });
+    const owner = ctx.client.as(ctx.P.OWNER);
+    const SNOOZE = '/v1/workspaces/:projectId/review/items/:reviewItemId/snooze';
+    const counts = async () => {
+      const r = await owner.get('/v1/workspaces/:projectId/review/summary', { params: { projectId: p.id } });
+      r.status(200);
+      const body = r.json<{ needs_you_total: number; segment_totals: Record<string, number> }>();
+      return `${body.needs_you_total}/${body.segment_totals.waiting}`;
+    };
+    let params = { projectId: p.id, reviewItemId: '' };
+    await ctx.step('OWNER submits a decision → 201, one item needs them', async () => {
+      const r = await owner.post('/v1/workspaces/:projectId/review/items', { kind: 'decision', title: ctx.fixtures.name('rv12') }, { params: { projectId: p.id } });
+      r.status(201);
+      params = { projectId: p.id, reviewItemId: r.json<{ review_item_id: string }>().review_item_id };
+      const now = await counts();
+      check('needs you / waiting', now === '1/0', '1/0', now);
+    });
+    await ctx.step('a past time, a time over a year ahead and no time → 400; nothing moves', async () => {
+      for (const body of [{ until: '2020-01-01T00:00:00Z' }, { until: '2999-01-01T00:00:00Z' }, {}]) {
+        (await owner.put(SNOOZE, body, { params })).status(400);
+      }
+      const now = await counts();
+      check('needs you / waiting', now === '1/0', '1/0', now);
+    });
+    await ctx.step('snoozed for an hour → 200 waiting with its end; the list and the count follow', async () => {
+      const until = new Date(Date.now() + 3_600_000).toISOString();
+      const r = await owner.put(SNOOZE, { until }, { params });
+      r.status(200).body().has('$.status', 'waiting').has('$.snooze.until', until);
+      const now = await counts();
+      check('needs you / waiting', now === '0/1', '0/1', now);
+      const list = await owner.get('/v1/workspaces/:projectId/review/items', { params: { projectId: p.id }, query: { segment: 'needs_you' } });
+      list.status(200);
+      const rows = list.json<{ review_items: ReviewRow[] }>().review_items;
+      check('left the list', rows.length === 0, 0, rows.length);
+    });
+    await ctx.step('brought back → 200 needs_you with no snooze', async () => {
+      const r = await owner.del(SNOOZE, { params });
+      r.status(200).body().has('$.status', 'needs_you');
+      const now = await counts();
+      check('needs you / waiting', now === '1/0', '1/0', now);
+    });
+    await ctx.step('snoozed with no end it can still be answered → 200; an answered item cannot be snoozed → 409', async () => {
+      (await owner.put(SNOOZE, { until: null }, { params })).status(200).body().has('$.status', 'waiting');
+      (await owner.post('/v1/workspaces/:projectId/review/items/:reviewItemId/act', { verdict: 'answer', feedback: 'Fern' }, { params })).status(200);
+      (await owner.put(SNOOZE, { until: null }, { params })).status(409);
+    });
+    await ctx.step('an unknown item → 404; NONMEMBER → 403/404; ANON → 401', async () => {
+      (await owner.put(SNOOZE, { until: null }, { params: { projectId: p.id, reviewItemId: RANDOM_UUID } })).status(404);
+      (await ctx.client.as(ctx.P.NONMEMBER).put(SNOOZE, { until: null }, { params })).status([403, 404]);
+      (await ctx.client.as(ctx.P.ANON).put(SNOOZE, { until: null }, { params })).status(401);
+    });
+  },
+);

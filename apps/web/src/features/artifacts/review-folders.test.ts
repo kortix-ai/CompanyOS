@@ -50,6 +50,15 @@ describe('groupReviewOutputs', () => {
     expect(group([item('a', { kind: 'decision' })])).toEqual([]);
   });
 
+  test('an output the reader put off reads as snoozed, with or without versions', () => {
+    const snooze = { until: null };
+    const states = group([
+      item('plain', { status: 'waiting', snooze }),
+      item('versioned', { status: 'waiting', snooze, metadata: { work: work(1, ['a.md']) } }),
+    ])[0]!.outputs.map((o) => o.state);
+    expect(states).toEqual(['snoozed', 'snoozed']);
+  });
+
   test('waiting tells a sent-back version from one another person decides', () => {
     const states = group([
       item('back', { status: 'waiting', metadata: { work: work(2, ['a.md'], [{ revision: 2, kind: 'changes' }]) } }),

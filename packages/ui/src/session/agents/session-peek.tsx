@@ -1,7 +1,7 @@
 'use client';
 
 import { sessionLogTurns, type SessionLogTurn } from '@kortix/sdk';
-import { useSessionView } from '@kortix/sdk/react';
+import { useSessionPrompts, useSessionView } from '@kortix/sdk/react';
 import { CaretDownIcon, ChatsCircleIcon } from '@phosphor-icons/react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -39,6 +39,7 @@ export function SessionPeek({
   working = false,
   onActivity,
   density = 'default',
+  showPending = false,
   className,
 }: {
   projectId: string;
@@ -49,10 +50,13 @@ export function SessionPeek({
   onActivity?: () => void;
   /** `compact`: the narrow gutters of a side sheet, as `SessionThread`'s density. */
   density?: 'default' | 'compact';
+  /** Draw a message the session accepted before its log holds it: the host has a composer under the view. */
+  showPending?: boolean;
   className?: string;
 }) {
   const t = useTranslations('multiAgent.subagent');
-  const view = useSessionView(projectId, sessionId, { throttleMs: PEEK_THROTTLE_MS });
+  const inbox = useSessionPrompts(projectId, sessionId, { enabled: showPending });
+  const view = useSessionView(projectId, sessionId, { throttleMs: PEEK_THROTTLE_MS, ...(showPending ? { prompts: inbox } : {}) });
   const turns = useMemo<SessionLogTurn[]>(
     () => (view.thread ? sessionLogTurns(view.thread, { foldCompactions: true, busy: working }) : []),
     [view.thread, working],

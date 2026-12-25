@@ -5,9 +5,11 @@
 // in by adapters later.
 
 import { createRoute, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import { relayReviewCard } from '../../channels/turn-relay';
 import { PROJECT_ACTIONS } from '../../iam';
 import { auth, errors, json, lenientBody, queryText } from '../../openapi';
+import type { AppEnv } from '../../types';
 import { isUuid } from '../../shared/validate';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { AnyObject, projectsApp } from '../lib/app';
@@ -37,6 +39,8 @@ import {
 } from '../review-work-access';
 import { agentFilterNames, labelReviewItems } from '../review-item-origin';
 import { isAdaptedId } from '../review-adapters';
+import { snoozeReview, snoozeUntil, unsnoozeReview } from '../review-snooze';
+import { personUserId } from './session-watch';
 import { requireFeatureFlag } from '../../feature-flags/gate';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { logger } from '../../lib/logger';
@@ -78,6 +82,35 @@ const cardOf = (row: ReviewItemRow) => ({
   title: row.title,
   summary: row.summary,
 });
+
+/** Both snooze routes: a person who may decide an open item changes their own snooze and reads the item back. */
+async function snoozeRoute(c: Context<AppEnv>, change: (id: string, userId: string, revision: number) => Promise<void>) {
+  const projectId = workspaceIdParam(c);
+  const loaded = await loadProjectForUser(c, projectId, 'read');
+  if (!loaded) return c.json({ error: 'Not found' }, 404);
+  await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_REVIEW_ACT);
+  const userId = personUserId(c, loaded);
+  if (!userId) return c.json({ error: 'Only a person can snooze a review' }, 403);
+  const id = c.req.param('reviewItemId') ?? '';
+  if (isAdaptedId(id)) return c.json({ error: 'Only an output or a decision can be snoozed' }, 409);
+  const view = await reviewReadView(c, loaded, id);
+  const caller = await approvalCallerOf(c, loaded, projectId);
+  const read = async () => {
+    const item = await getInboxItem(projectId, id, async () => caller, view);
+    if (!item) return null;
+    await labelReviewItems(loaded.row, view, [item]);
+    await presentWorkTo(c, loaded, [item], caller, true, await promptableWorkSessions(loaded, view, [item]));
+    return item;
+  };
+  const before = await read();
+  if (!before) return c.json({ error: 'Review item not found' }, 404);
+  const work = before.metadata?.work as (ReviewWork & { can_act?: boolean }) | undefined;
+  if (work ? !work.can_act : before.status !== 'needs_you' && !before.snooze) {
+    return c.json({ error: 'This item does not wait on you' }, 409);
+  }
+  await change(id, userId, work?.revision ?? 0);
+  return c.json((await read()) ?? before, 200);
+}
 
 export function registerReviewItemsRoutes(): void {
   // GET /v1/projects/:projectId/review/summary
@@ -636,6 +669,50 @@ export function registerReviewItemsRoutes(): void {
       await labelReviewItems(loaded.row, view, [item]);
       return c.json(item);
     },
+  );
+
+  // PUT and DELETE /v1/projects/:projectId/review/items/:reviewItemId/snooze
+  const snoozeParams = z.object({ workspaceId: z.string(), reviewItemId: z.string() });
+  projectsApp.openapi(
+    createRoute({
+      method: 'put',
+      path: '/{workspaceId}/review/items/{reviewItemId}/snooze',
+      operationId: 'review.items.snooze',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
+      'x-kortix-exposure': 'human',
+      tags: ['review'],
+      summary: 'Put a review item off for later',
+      description:
+        "An output or a decision waits instead of needing the caller until `until`, or until they bring it back when `until` is null. Only the caller's own list changes. A new version ends it. A person's own credential only.",
+      ...auth,
+      request: {
+        params: snoozeParams,
+        body: { content: { 'application/json': { schema: z.object({
+          until: z.string().nullable().openapi({ description: 'A future ISO 8601 time, at most a year ahead. Null: no end.' }),
+        }) } } },
+      },
+      responses: { 200: json(AnyObject, 'The review item'), ...errors(400, 403, 404, 409) },
+    }),
+    async (c) => {
+      const until = snoozeUntil((await readJsonObject(c)).until);
+      if (until === undefined) return c.json({ error: 'until must be a future time within a year, or null' }, 400);
+      return snoozeRoute(c, (id, userId, revision) => snoozeReview(id, userId, revision, until));
+    },
+  );
+  projectsApp.openapi(
+    createRoute({
+      method: 'delete',
+      path: '/{workspaceId}/review/items/{reviewItemId}/snooze',
+      operationId: 'review.items.unsnooze',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
+      'x-kortix-exposure': 'human',
+      tags: ['review'],
+      summary: 'Bring a snoozed review item back',
+      ...auth,
+      request: { params: snoozeParams },
+      responses: { 200: json(AnyObject, 'The review item'), ...errors(403, 404, 409) },
+    }),
+    async (c) => snoozeRoute(c, (id, userId) => unsnoozeReview(id, userId)),
   );
 
   // POST /v1/projects/:projectId/review/bulk  ({ ids, verdict })

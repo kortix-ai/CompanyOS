@@ -22,6 +22,7 @@ import {
   workSubmission,
   type ReviewWork,
 } from '../projects/review-work';
+import { snoozeReview, snoozeUntil, unsnoozeReview } from '../projects/review-snooze';
 import { scopedWorkWhere } from '../projects/review-work-access';
 import { readOpenReview, readResolvedReview, type NeedsYouCaller } from '../projects/lib/needs-you/stores';
 import type { ApprovalCaller } from '../projects/lib/approval-authority';
@@ -119,6 +120,75 @@ describe('revision-bound review', () => {
     expect(found.attempts).toBeGreaterThan(0);
     await db.delete(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.commandId, found.id));
     await db.delete(reviewItems).where(eq(reviewItems.reviewItemId, row.reviewItemId));
+  });
+
+  test('a snoozed output waits for its reviewer alone, until its time, a new version, or they bring it back', async () => {
+    const { row } = await submitWork({ ...submission, work: { ...submission.work, key: 'snooze' } });
+    const id = row.reviewItemId;
+    const me = async () => viewer(reviewerId);
+    const read = async () => {
+      const [needs, waiting, summary] = await Promise.all([
+        listInboxItems(projectId, { segment: 'needs_you' }, me, full),
+        listInboxItems(projectId, { segment: 'waiting' }, me, full),
+        reviewSummary(projectId, me, full),
+      ]);
+      await presentWork(waiting.items, await me(), true);
+      return {
+        needs: needs.items.some((item) => item.review_item_id === id),
+        waiting: waiting.items.find((item) => item.review_item_id === id),
+        count: summary.needs_you_total,
+      };
+    };
+    const open = await read();
+    expect(open).toMatchObject({ needs: true, waiting: undefined });
+
+    const until = new Date(Date.now() + 3_600_000);
+    await snoozeReview(id, reviewerId, 1, until);
+    const held = await read();
+    expect(held).toMatchObject({ needs: false, count: open.count - 1, waiting: { status: 'waiting' } });
+    // It can still be decided while it is snoozed.
+    expect(held.waiting!.metadata.work).toMatchObject({ can_act: true });
+    expect(held.waiting).toMatchObject({ snooze: { until: until.toISOString() } });
+
+    await snoozeReview(id, reviewerId, 1, null);
+    expect((await read()).waiting).toMatchObject({ snooze: { until: null } });
+    // Its time came, or it was held at an older version than the one in review.
+    await snoozeReview(id, reviewerId, 1, new Date(Date.now() - 1_000));
+    expect((await read()).needs).toBe(true);
+    await snoozeReview(id, reviewerId, 2, null);
+    expect((await read()).needs).toBe(true);
+    await snoozeReview(id, reviewerId, 1, null);
+    await unsnoozeReview(id, reviewerId);
+    expect(await read()).toMatchObject({ needs: true, count: open.count });
+    // Another person's snooze changes nothing for the reviewer.
+    await snoozeReview(id, manager, 1, null);
+    expect((await read()).needs).toBe(true);
+    await db.delete(reviewItems).where(eq(reviewItems.reviewItemId, id));
+  });
+
+  test('an item without versions can be snoozed too', async () => {
+    const [row] = await db
+      .insert(reviewItems)
+      .values({ projectId, accountId, kind: 'decision', status: 'needs_you', title: 'Which name?', agent: 'Editor', originSessionId, createdBy: reviewerId })
+      .returning();
+    const me = async () => viewer(reviewerId);
+    const has = async (segment: 'needs_you' | 'waiting', who = me) =>
+      (await listInboxItems(projectId, { segment }, who, full)).items.some((item) => item.review_item_id === row.reviewItemId);
+    await snoozeReview(row.reviewItemId, reviewerId, 0, null);
+    expect([await has('needs_you'), await has('waiting')]).toEqual([false, true]);
+    // The other people who may answer it still see it.
+    expect(await has('needs_you', async () => viewer(manager))).toBe(true);
+    const item = (await getInboxItem(projectId, row.reviewItemId, me, full))!;
+    await presentWork([item], await me(), true);
+    expect(item).toMatchObject({ status: 'waiting', snooze: { until: null } });
+    await db.delete(reviewItems).where(eq(reviewItems.reviewItemId, row.reviewItemId));
+  });
+
+  test('a snooze ends at a future time within a year, or never', () => {
+    const now = Date.parse('2026-12-01T00:00:00Z');
+    expect(snoozeUntil(null, now)).toBeNull();
+    expect(snoozeUntil('2026-12-02T09:00:00Z', now)).toEqual(new Date('2026-12-02T09:00:00Z'));
+    for (const bad of ['2026-11-30T00:00:00Z', '2028-12-01T00:00:00Z', 'soon', undefined, 5]) expect(snoozeUntil(bad, now)).toBeUndefined();
   });
 
   test('one revision, one receipt under retries, contested decisions and legacy clients', async () => {

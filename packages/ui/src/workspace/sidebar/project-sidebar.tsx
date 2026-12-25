@@ -57,6 +57,8 @@ import { NeedsYouSection } from '../bots/bot-rail-panel';
 import { botIdFromPath } from '../bots/bot-sidebar-list';
 import { useCapabilityAccess } from '../../internal/layout/project-settings-nav';
 import { reviewHref } from '../../internal/lib/capability-tab-routes';
+import { FadedScrollArea } from '../../primitives/faded-scroll-area';
+import { ReviewPageSidebar } from './review-page-sidebar';
 import { HiddenInSettings, SidebarHeaderStart, SettingsReturnTracker, SidebarDrill } from './sidebar-drill';
 import { WorkspaceSettingsRailPublisher, type WorkspaceSettingsRailHost } from '../admin/workspace-settings-rail';
 import { ProjectRail } from './project-rail';
@@ -632,21 +634,20 @@ function StandardProjectSidebar({
 
           {spaces ? <SidebarSpaces projectId={projectId} /> : null}
 
+          <ReviewPageSidebar projectId={projectId} backHref={homeHref} enabled={agentsOnly && !isMobile}>
           {kortixBot && !spaces ? (
             // Many Agents scroll in their own block: the session list below keeps at least 40% of the column.
-            <SidebarGroup
-              className={cn(
-                'overflow-y-auto py-0 pt-0.5 [scrollbar-width:none]',
-                agentsOnly ? 'min-h-0' : 'max-h-3/5 shrink-0',
-              )}
-            >
-              <SidebarMenu className="gap-0.5">
-                <ProjectBotsNavItem projectId={projectId} limit={agentsOnly ? ALL_SIDEBAR_BOTS : undefined} filter={agentsOnly} add={agentsOnly && !agentsHeader} />
-              </SidebarMenu>
+            <SidebarGroup className={cn('flex-col py-0 pt-0.5', agentsOnly ? 'min-h-0' : 'max-h-3/5 shrink-0')}>
+              <FadedScrollArea rootClassName="h-auto min-h-0" fadeSize="8" fadeMode="mask">
+                <SidebarMenu className="gap-0.5">
+                  <ProjectBotsNavItem projectId={projectId} limit={agentsOnly ? ALL_SIDEBAR_BOTS : undefined} filter={agentsOnly} add={agentsOnly && !agentsHeader} />
+                </SidebarMenu>
+              </FadedScrollArea>
             </SidebarGroup>
           ) : null}
 
           {agentsOnly ? <AgentsNeedYou projectId={projectId} /> : null}
+          </ReviewPageSidebar>
 
           {spaces || agentsOnly ? null : (
             <SidebarGroup className="min-h-0 flex-1 flex-col py-0" ref={sessionsGroupRef}>
@@ -915,7 +916,7 @@ function RailedProjectSidebar({
           <div
             className={cn(
               // `min-h-8`: the row is as tall as the rail's mark whatever it holds.
-              'kx-titlebar-row kx-titlebar-band-height kx-project-sidebar-titlebar flex min-h-8 w-full items-center gap-1 px-2',
+              'kx-titlebar-row kx-titlebar-band-height kx-project-sidebar-titlebar relative flex min-h-8 w-full items-center gap-1 px-2',
             )}
           >
             {agentRail ? (
@@ -936,14 +937,14 @@ function RailedProjectSidebar({
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
-            ) : showingPage === 'review' ? null : (
-              <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
+            ) : (
+              <span className={cn('text-foreground truncate text-sm font-medium', showingPage === 'review' ? 'shrink-0' : 'min-w-0 flex-1')}>
                 {/* Customize: no title, its search field leads the panel. */}
                 {showingSettings ? null : showingSpaces ? tGroups('heading') : showingPage ? pageLabel : t('sessions')}
               </span>
             )}
             {agentRail || showingSettings ? null : showingPage === 'review' ? (
-              <div ref={setPageTools} className="-mr-1.75 flex min-w-0 flex-1 items-center justify-between gap-1" />
+              <div ref={setPageTools} className="-mr-1.75 flex min-w-0 flex-1 items-center gap-1" />
             ) : showingPage ? (
               <RailPageActions projectId={projectId} page={showingPage} label={pageLabel} />
             ) : showingSpaces ? (

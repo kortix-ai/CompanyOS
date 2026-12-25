@@ -31,6 +31,8 @@ export interface PanelReviewRow {
   /** How many files it holds; null when nothing says so. */
   files: number | null;
   sessionTitle: string | null;
+  /** The person put it off for later; `until` null: no end. */
+  snooze?: { until: string | null } | null;
   /** The ask behind it, when it waits on this person. */
   ask: NeedsYouItem | null;
 }
@@ -80,6 +82,7 @@ function itemRow(item: ApiReviewItem, ask: NeedsYouItem | null): PanelReviewRow 
     kind: ITEM_KIND[item.kind],
     title: item.title,
     status: item.status,
+    snooze: item.snooze,
     createdAt: item.created_at,
     updatedAt: item.updated_at,
     risk: item.risk,

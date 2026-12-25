@@ -22432,6 +22432,10 @@
       "copyFailed": "Copie impossible"
     },
     "reviewWork": {
+      "chatWith": "Discussion avec {agent}",
+      "chatPlaceholder": "Répondre ou donner la tâche suivante…",
+      "hideChat": "Masquer la discussion",
+      "showChat": "Afficher la discussion",
       "closeActivity": "Fermer l’activité",
       "reassign": "Réattribuer",
       "reassignFailed": "Impossible de réattribuer cet examen. Réessayez.",
@@ -22508,7 +22512,29 @@
       "approveAsk": "Approuver ce travail ?",
       "openNamed": "Ouvrir {name}",
       "notSaved": "Impossible de confirmer votre réponse. Réessayez.",
-      "approveWork": "Approuver"
+      "approveWork": "Approuver",
+      "autoAdvance": "Ouvrir le suivant après une réponse",
+      "needsYou": "Vous attend",
+      "previous": "Précédent",
+      "nextItem": "Suivant",
+      "notePlaceholder": "Posez une question ou dites quoi modifier",
+      "youAsked": "Vous avez demandé",
+      "snooze": {
+        "snooze": "Reporter",
+        "title": "Reporter à",
+        "until": "Reporté au {time}",
+        "snoozed": "Reporté",
+        "undo": "Annuler",
+        "back": "Reprendre maintenant",
+        "hour": "Dans une heure",
+        "tomorrow": "Demain matin",
+        "monday": "Lundi prochain",
+        "choose": "Choisir la date et l’heure",
+        "time": "Heure",
+        "indefinitely": "Jusqu’à ce que je le reprenne"
+      },
+      "changesPlaceholder": "Dites quoi modifier",
+      "waitingForYou": "En attente de votre décision."
     },
     "reviewPage": {
       "review": "Examiner",
@@ -22629,13 +22655,19 @@
         "allAgents": "Tous les agents",
         "allSessions": "Toutes les sessions",
         "group": "Grouper par",
-        "noGroup": "Sans groupes"
+        "noGroup": "Sans groupes",
+        "person": "Personne",
+        "fileType": "Type de fichier",
+        "quick": "Corrections rapides",
+        "someone": "Quelqu’un",
+        "status": "Statut"
       },
       "peek": {
         "show": "Afficher la liste",
         "hide": "Masquer la liste",
         "title": "Liste de revue",
-        "search": "Rechercher des modifications"
+        "search": "Rechercher des modifications",
+        "closeSearch": "Fermer la recherche"
       },
       "noAgent": "Aucun agent",
       "noSession": "Aucune session",
@@ -22687,7 +22719,24 @@
       },
       "details": "Détails",
       "about": "À propos",
-      "conflictFiles": "Fichiers modifiés deux fois"
+      "conflictFiles": "Fichiers modifiés deux fois",
+      "position": "{at} sur {total}",
+      "back": "Retour aux agents"
+    },
+    "filterMenu": {
+      "since": "Depuis",
+      "today": "Aujourd’hui",
+      "week": "7 derniers jours",
+      "month": "30 derniers jours",
+      "older": "Plus ancien",
+      "custom": "Personnalisé…",
+      "none": "Aucune",
+      "apply": "Appliquer",
+      "noResults": "Aucun résultat",
+      "find": "Rechercher : {name}",
+      "from": "Du",
+      "to": "Au",
+      "clear": "Effacer les filtres"
     }
   },
   "commandPalette": {
@@ -27929,6 +27978,7 @@
     },
     "reviewState": {
       "needsYou": "À vous de décider",
+      "snoozed": "Reporté",
       "withReviewer": "Chez un relecteur",
       "waitingForChanges": "En attente de modifications",
       "approved": "Approuvé",

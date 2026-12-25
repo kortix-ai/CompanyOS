@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { SessionAsk } from '@kortix/sdk';
-import { askRow, changesOlderThan, filterOptions, groupRows, itemRow, orderRows, requestRow } from './review-rows';
+import { askRow, changesOlderThan, filterCount, filterOptions, groupRows, itemRow, matchesRow, NO_FILTERS, orderRows, requestRow, type ReviewFilters } from './review-rows';
 import type { ReviewItem } from './types';
 
 const item = (id: string, over: Partial<ReviewItem> = {}) =>
@@ -25,7 +25,9 @@ test('groups hold a session under the one the person opens, and name what has no
   const rows = [itemRow(item('cr:none'), label), itemRow(item('cr:s1', { sessionId: 's1' }), label), askRow(ask, label)];
   const groups = groupRows(rows, 'session')!;
   expect(groups.map((g) => [g.key, g.rows.length])).toEqual([['s1', 2], [null, 1]]);
-  expect(filterOptions(rows)).toEqual({ agents: ['pilot'], sessions: [{ id: 's1', title: 'Plan' }] });
+  const options = filterOptions(rows);
+  expect([...options.agents]).toEqual([['pilot', 2]]);
+  expect([...options.sessions]).toEqual([['s1', { title: 'Plan', count: 2 }]]);
 });
 
 test('old changes: only open changes past the age', () => {
@@ -37,4 +39,22 @@ test('old changes: only open changes past the age', () => {
     askRow(ask, label),
   ];
   expect(changesOlderThan(rows, 14, now).map((row) => row.id)).toEqual(['cr:old']);
+});
+
+test('values in one filter widen the list, and two filters narrow each other', () => {
+  const rows = [
+    itemRow(item('cr:quick', { createdBy: 'ann' }), label),
+    itemRow(item('cr:risky', { risk: 'high', agent: 'finance', createdBy: 'bo' }), label),
+    itemRow(item('rv-output', { kind: 'output', agent: 'finance', createdBy: 'ann' } as Partial<ReviewItem>), label),
+    askRow(ask, label),
+  ];
+  const ids = (f: Partial<ReviewFilters>) => rows.filter((row) => matchesRow(row, { query: '', ...NO_FILTERS, ...f })).map((row) => row.id);
+  expect(ids({})).toHaveLength(4);
+  expect(ids({ types: ['quick', 'question'] })).toEqual(['cr:quick', 'question:q']);
+  expect(ids({ agents: ['pilot', 'finance'] })).toHaveLength(3);
+  // An ask names no person: it never matches one.
+  expect(ids({ people: ['ann'] })).toEqual(['cr:quick', 'rv-output']);
+  expect(ids({ people: ['ann'], agents: ['finance'] })).toEqual(['rv-output']);
+  expect(ids({ since: { preset: 'custom', from: new Date(2026, 2, 4), to: new Date(2026, 2, 5) } })).toEqual(['question:q']);
+  expect(filterCount({ ...NO_FILTERS, types: ['quick', 'question'], since: { preset: 'today' } })).toBe(3);
 });

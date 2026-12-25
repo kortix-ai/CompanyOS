@@ -922,7 +922,7 @@ function OutputFileRow({
  * session. A workspace path needs a running box, which the inbox does not
  * have, so it is listed and not opened.
  */
-export function OutputBody({ item }: { item: Extract<ReviewItem, { kind: 'output' }> }) {
+export function OutputBody({ item, compact }: { item: Extract<ReviewItem, { kind: 'output' }>; compact?: boolean }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const projectId = useProjectContext()?.projectId;
   const sessionId = item.sessionId;
@@ -949,8 +949,8 @@ export function OutputBody({ item }: { item: Extract<ReviewItem, { kind: 'output
       {media ? (
         // A video takes a 16:9 box: the inline card's fixed height bars a
         // landscape cut top and bottom, worst on a phone.
-        <div className={cn('overflow-hidden rounded-lg border', video && 'aspect-video')}>
-          <ShowContentRenderer type="file" path={media.path} fill={video} />
+        <div className={cn('overflow-hidden rounded-lg border', (video || compact) && 'aspect-video')}>
+          <ShowContentRenderer type="file" path={media.path} fill={video || compact} />
         </div>
       ) : null}
       {d.preview ? (
@@ -1013,7 +1013,7 @@ function DecisionBody({
               type="button"
               disabled={locked}
               onClick={() => {
-                actions.resolve(item.id, 'done', `${tPage('toast.answered')} · ${opt.label}`);
+                actions.resolve(item.id, 'done', `${tPage('toast.answered')} · ${opt.label}`, opt.label);
                 onClose();
               }}
               className={cn(
@@ -1130,6 +1130,7 @@ function FeedbackComposer({
 }
 
 /** The header's right-hand group of an output or a batch: its state, else its verdicts. A change decides in its pill. */
+/** The verdicts of an item that decides in the pill, in the pill's order. */
 function ActionBar({
   item,
   actions,
@@ -1144,8 +1145,8 @@ function ActionBar({
   setComposing: (v: boolean) => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tWork = useTranslations('hardcodedUi.reviewWork');
   const tPage = useTranslations('hardcodedUi.reviewPage');
-  const tV2 = useTranslations('hardcodedUi.reviewV2');
   const settled =
     item.status === 'needs_you' ? null : (
       <span className="text-muted-foreground text-xs">{reviewStatusLabel(item.status, tI18nComplete)}</span>
@@ -1153,30 +1154,27 @@ function ActionBar({
   // Decisions and native approvals decide inside their body.
   if (item.kind === 'decision' || item.kind === 'approval') return settled;
   // Each control shows only for a verdict the viewer may give (KRTX-1720).
+  const approve = !settled && actions.allows(item, 'approve') ? (
+    <Button
+      onClick={() => {
+        actions.resolve(item.id, 'approved', tPage('toast.approved'));
+        onBack();
+      }}
+    >
+      {tI18nComplete.raw(item.kind === 'batch' ? 'textae067b687107' : 'text6007acbe30b2')}
+    </Button>
+  ) : null;
+  const changes = !settled && item.secondaryAction && !composing && actions.allows(item, 'changes') ? (
+    <Button variant="ghost" onClick={() => setComposing(true)}>
+      {tWork('mode.changes')}
+    </Button>
+  ) : null;
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
-      {settled}
-      {item.sessionId && actions.openSession ? (
-        <Button variant="ghost" onClick={() => actions.openSession?.(item.sessionId as string)}>
-          {tI18nComplete.raw('textb205bb47f81a')}
-        </Button>
-      ) : null}
-      {!settled && item.secondaryAction && !composing && actions.allows(item, 'changes') ? (
-        <Button variant="secondary" onClick={() => setComposing(true)}>
-          {tV2('composer.changes')}
-        </Button>
-      ) : null}
-      {!settled && actions.allows(item, 'approve') ? (
-        <Button
-          onClick={() => {
-            actions.resolve(item.id, 'approved', tPage('toast.approved'));
-            onBack();
-          }}
-        >
-          {tI18nComplete.raw(item.kind === 'batch' ? 'textae067b687107' : 'text6007acbe30b2')}
-        </Button>
-      ) : null}
-    </div>
+    <>
+      {approve}
+      {changes}
+      {settled ? <span className="flex items-center px-2">{settled}</span> : null}
+    </>
   );
 }
 
@@ -1471,20 +1469,23 @@ function ChangeProperties({
 }
 
 /** The plain-language body of every kind but a change. */
-function KindBody({
+export function KindBody({
   item,
   actions,
   onClose,
+  compact,
 }: {
   item: Exclude<ReviewItem, { kind: 'change' }>;
   actions: ReviewActions;
   onClose: () => void;
+  /** In the small card over a page: a picture takes a 16:9 box. */
+  compact?: boolean;
 }) {
   switch (item.kind) {
     case 'approval':
       return <ApprovalBody item={item} actions={actions} onResolved={onClose} />;
     case 'output':
-      return <OutputBody item={item} />;
+      return <OutputBody item={item} compact={compact} />;
     case 'decision':
       return <DecisionBody item={item} actions={actions} onClose={onClose} />;
     case 'batch':
@@ -1578,6 +1579,15 @@ export function ReviewCrumb({
   title?: string;
 }) {
   const tPage = useTranslations('hardcodedUi.reviewPage');
+  // The sidebar holds the list, so the bar is the open item's title.
+  if (inSidebar) {
+    return (
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-sm sm:px-0" data-testid="pane-crumb">
+        {number != null ? <span className="text-muted-foreground shrink-0 tabular-nums">#{number}</span> : null}
+        <h1 className="text-foreground min-w-0 truncate font-medium" title={title}>{title}</h1>
+      </div>
+    );
+  }
   const slash = (
     <span aria-hidden className="text-muted-foreground shrink-0">
       /
@@ -1589,16 +1599,14 @@ export function ReviewCrumb({
       aria-label={tPage('breadcrumb')}
       className="@container/crumb flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-sm sm:px-0"
     >
-      {!inSidebar ? (
-        <span className={cn('text-muted-foreground shrink-0 items-center gap-1.5', viewMenu ? 'hidden @[12rem]/crumb:flex' : 'flex')}>
-          {tPage('review')}
-          {viewMenu && slash}
-        </span>
-      ) : null}
+      <span className={cn('text-muted-foreground shrink-0 items-center gap-1.5', viewMenu ? 'hidden @[12rem]/crumb:flex' : 'flex')}>
+        {tPage('review')}
+        {viewMenu && slash}
+      </span>
       {viewMenu}
       {title ? (
-        <span className={cn('min-w-0 items-center gap-1.5', inSidebar ? 'flex' : 'hidden @[16rem]/crumb:flex')}>
-          {!inSidebar && slash}
+        <span className="hidden min-w-0 items-center gap-1.5 @[16rem]/crumb:flex">
+          {slash}
           {number != null ? (
             <span className="text-muted-foreground shrink-0 tabular-nums">#{number}</span>
           ) : null}
@@ -1608,6 +1616,33 @@ export function ReviewCrumb({
         </span>
       ) : null}
     </nav>
+  );
+}
+
+/** Where the open item stands in the list, and the way to the one above and below. */
+export function ReviewStepper({ position, onPrev, onNext }: { position?: string; onPrev?: () => void; onNext?: () => void }) {
+  const tPage = useTranslations('hardcodedUi.reviewPage');
+  const step = (label: string, key: string, Icon: typeof CaretUp, onClick?: () => void) => (
+    <Hint label={label} side="bottom">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={label}
+        aria-keyshortcuts={key}
+        disabled={!onClick}
+        onClick={onClick}
+        className="text-muted-foreground hover:text-foreground"
+      >
+        <Icon className="size-4" />
+      </Button>
+    </Hint>
+  );
+  return (
+    <span className="flex shrink-0 items-center">
+      {position ? <span className="text-muted-foreground me-2 text-xs tabular-nums" data-testid="review-position">{position}</span> : null}
+      {step(tPage('previous'), 'K', CaretUp, onPrev)}
+      {step(tPage('next'), 'J', CaretDown, onNext)}
+    </span>
   );
 }
 
@@ -1624,6 +1659,7 @@ export function ReviewCrumb({
 export function ReviewDetail({
   item,
   sessionTitle,
+  onAnswered,
   pageMenu,
   actions,
   onBack,
@@ -1633,7 +1669,8 @@ export function ReviewDetail({
   onNext,
   stepper = true,
   overPage = false,
-  inSidebar,
+  inSidebar = false,
+  position,
   viewMenu,
   tools,
   lead,
@@ -1643,13 +1680,18 @@ export function ReviewDetail({
   item: ReviewItem;
   /** The session the item comes from, by name. Absent: only the agent and the time show. */
   sessionTitle?: string;
+  /** A versioned output was approved, sent back or rejected. */
+  onAnswered?: () => void;
   /** The Review page's own ⋯ rows, joined to the open item's ⋯. */
   pageMenu?: ReviewPageMenuProps;
   actions: ReviewActions;
   onBack: () => void;
   onResolved: () => void;
-  /** The view switcher between "Review" and the item in the breadcrumb (the Review page). */
+  /** The list is in the sidebar: the bar holds the title and `position`, and every action is in the pill. */
   inSidebar?: boolean;
+  /** "3 of 16", beside ↑ ↓. */
+  position?: string;
+  /** The view switcher between "Review" and the item in the breadcrumb (the Review page). */
   viewMenu?: React.ReactNode;
   /** False on the Review page, where an item is always open: no back or close. */
   closable?: boolean;
@@ -1941,7 +1983,7 @@ export function ReviewDetail({
   // shares their centre line and leaves them room. On a phone the actions take
   // a second line, since three of them do not fit beside those two.
   const bar = (
-        <header className={cn(REVIEW_BAR, overPage && 'z-0 h-14 sm:pe-24 max-sm:h-auto max-sm:flex-wrap')}>
+        <header className={cn(REVIEW_BAR, overPage && (inSidebar ? 'h-12' : 'z-0 h-14 sm:pe-24 max-sm:h-auto max-sm:flex-wrap'))}>
           {/* The Review page has no other header: the sidebar opener lives here.
               It draws nothing while the sidebar is open. */}
           {(!closable || barTarget) && !overPage ? <SidebarToggle className="ml-0.5 sm:-ml-1.5" /> : null}
@@ -1954,50 +1996,15 @@ export function ReviewDetail({
             {tools ? (
               <>
                 {tools}
-                <span aria-hidden className="bg-border mx-1 h-4 w-px" />
+                {stepper || !inSidebar ? <span aria-hidden className="bg-border mx-1 h-4 w-px" /> : null}
               </>
             ) : null}
             {stepper ? (
-              <>
-                <Hint label={tPage('previous')} side="bottom">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={tPage('previous')}
-                    aria-keyshortcuts="K"
-                    disabled={!onPrev}
-                    onClick={onPrev}
-                    className="text-muted-foreground hover:text-foreground"
-                  >
-                    <CaretUp className="size-4" />
-                  </Button>
-                </Hint>
-                <Hint label={tPage('next')} side="bottom">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={tPage('next')}
-                    aria-keyshortcuts="J"
-                    disabled={!onNext}
-                    onClick={onNext}
-                    className="text-muted-foreground hover:text-foreground"
-                  >
-                    <CaretDown className="size-4" />
-                  </Button>
-                </Hint>
-              </>
+              <ReviewStepper position={position} onPrev={onPrev} onNext={onNext} />
             ) : null}
-            {item.kind === 'change' || (item.kind === 'output' && versioned) ? (
+            {!inSidebar && (item.kind === 'change' || item.kind === 'output') ? (
               <ReviewOverflowMenu item={item} actions={actions} embedded={!!artifactUrl} pageMenu={pageMenu} />
-            ) : (
-              <ActionBar
-                item={item}
-                actions={actions}
-                onBack={onResolved}
-                composing={composing}
-                setComposing={setComposing}
-              />
-            )}
+            ) : null}
             {closable ? (
               <>
                 <span aria-hidden className="bg-border mx-1 hidden h-4 w-px @3xl/inbox:block" />
@@ -2015,7 +2022,11 @@ export function ReviewDetail({
       {barTarget ? createPortal(bar, barTarget) : bar}
 
       {versioned && item.kind === 'output' ? (
-        <WorkReview key={item.id} item={item} projectId={composerProjectId} work={versioned} onPrev={onPrev} onNext={onNext} />
+        <WorkReview key={item.id} item={item} projectId={composerProjectId} work={versioned} onPrev={onPrev} onNext={onNext} onAnswered={onAnswered}
+          titled={!inSidebar}
+          sessionTitle={sessionTitle}
+          onOpenSession={item.sessionId && actions.openSession ? () => actions.openSession?.(item.sessionId as string) : undefined}
+        />
       ) : (
         <ReviewArtifact
           key={artifactUrl || item.id}
@@ -2024,11 +2035,13 @@ export function ReviewDetail({
           risk={shownChange && showRisk ? <RiskMenu item={shownChange} onSetRisk={setRisk} /> : null}
         >
           {/* The same outer column as `WorkReview`: the title stays put while the list is walked. */}
-          <div className="mx-auto w-full max-w-5xl px-4 pt-6 pb-12 sm:px-6 *:max-w-2xl">
+          <div className={cn('mx-auto w-full px-4 pt-6 pb-12 sm:px-6', inSidebar ? 'max-w-3xl' : 'max-w-5xl *:max-w-2xl')}>
             <div className="space-y-3">
-              <h1 className="text-foreground text-xl font-medium tracking-tight text-balance wrap-anywhere">
-                {item.title}
-              </h1>
+              {inSidebar ? null : (
+                <h1 className="text-foreground text-xl font-medium tracking-tight text-balance wrap-anywhere">
+                  {item.title}
+                </h1>
+              )}
               <InlineMeta className="text-sm">
                 {item.agent ? (
                   <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -2118,6 +2131,7 @@ export function ReviewDetail({
             ) : null
           }
           extra={revert}
+          end={inSidebar ? <ReviewOverflowMenu item={change} actions={actions} embedded={!!artifactUrl} /> : null}
           tray={
             change.status === 'needs_you' && choices.length > 0 ? (
               <ReviewChoices choices={choices} onChoose={choose} />
@@ -2147,6 +2161,21 @@ export function ReviewDetail({
               />
             ) : null
           }
+        />
+      ) : null}
+
+      {!change && !versioned ? (
+        <ReviewActionPill
+          replying={false}
+          onPrev={onPrev}
+          onNext={onNext}
+          extra={
+            // An open decision or approval is answered in its body.
+            item.kind === 'change' || composing || (item.status === 'needs_you' && (item.kind === 'decision' || item.kind === 'approval')) ? null : (
+              <ActionBar item={item} actions={actions} onBack={onResolved} composing={composing} setComposing={setComposing} />
+            )
+          }
+          end={inSidebar && item.kind === 'output' ? <ReviewOverflowMenu item={item} actions={actions} /> : null}
         />
       ) : null}
 

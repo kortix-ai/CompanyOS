@@ -15,6 +15,7 @@ Object.assign(globalThis, {
   localStorage: win.localStorage,
   MutationObserver: win.MutationObserver,
   KeyboardEvent: win.KeyboardEvent,
+  CustomEvent: win.CustomEvent,
   MouseEvent: win.MouseEvent,
   PointerEvent: win.PointerEvent,
   getComputedStyle: win.getComputedStyle.bind(win),
@@ -254,7 +255,7 @@ test('the one filter menu narrows the list by agent and by session', async () =>
     expect(document.querySelector('[data-testid="review-filter-session"]')).not.toBeNull();
     const sub = document.querySelector<HTMLElement>('[data-testid="review-filter-agent"]')!;
     await act(async () => { sub.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
-    await act(async () => document.querySelector<HTMLElement>('[data-agent="finance"]')!.click());
+    await act(async () => document.querySelector<HTMLElement>('[data-filter-choice="agent:finance"]')!.click());
     expect(page.titles()).toHaveLength(1);
     expect(page.titles()[0]).toContain('Write the report');
   } finally {
@@ -273,6 +274,16 @@ test('grouped by agent, each agent heads its own rows', async () => {
     expect(groups).toHaveLength(3);
     expect(groups).toContain('Finance');
     expect(groups).toContain('No agent');
+    // The heading folds its group, says how many it hides, and the fold is kept.
+    const section = () => page.host.querySelector('[data-testid="review-group"][aria-label="Finance"]')!;
+    const fold = () => section().querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+    expect(fold().getAttribute('aria-expanded')).toBe('true');
+    await act(async () => fold().click());
+    expect(section().querySelectorAll('[data-row-open]')).toHaveLength(0);
+    expect(fold().textContent).toBe('Finance1');
+    expect(window.localStorage.getItem('kortix.review.folded')).toBe('["agent:finance"]');
+    await act(async () => fold().click());
+    expect(section().querySelectorAll('[data-row-open]')).toHaveLength(1);
   } finally {
     page.unmount();
   }

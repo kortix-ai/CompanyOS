@@ -195,10 +195,14 @@ interface ReviewItemBase {
   agent: string;
   /** ISO timestamp. */
   createdAt: string;
+  /** The user id of the person whose work it came from. */
+  createdBy?: string;
   /** The session the item came from, when known. */
   sessionId?: string;
   /** ISO timestamp after which a connector approval can no longer be decided. */
   expiresAt?: string;
+  /** The viewer put it off for later. `until` null: until they bring it back. */
+  snooze?: { until: string | null } | null;
 }
 
 /** One thing a human needs to look at or decide on, discriminated by `kind`. */
@@ -642,9 +646,11 @@ export function mapApiReviewItem(
     status: row.status,
     source: row.source,
     agent: row.agent || 'Agent',
+    ...(row.created_by ? { createdBy: row.created_by } : {}),
     createdAt: row.created_at,
     sessionId,
     expiresAt: asString(row.expires_at),
+    ...(row.snooze ? { snooze: row.snooze } : {}),
     // The kind ↔ detail correlation cannot be proven across the switch.
     detail: normalizeDetail(row),
   } as ReviewItem;

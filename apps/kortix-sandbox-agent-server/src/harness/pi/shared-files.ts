@@ -43,18 +43,17 @@ const digest = (content: Uint8Array | string) => createHash('sha256').update(con
 const HASH_MAX_BYTES = 32 * 1024 * 1024
 
 async function currentDigest(path: string): Promise<string | null> {
-  try {
-    // One open descriptor, so the stat and the bytes are of the same file even when the path is replaced.
-    const file = await open(path, 'r')
-    try {
-      const { size, mtimeMs } = await file.stat()
-      return size > HASH_MAX_BYTES ? `${size}:${mtimeMs}` : digest(await file.readFile())
-    } finally {
-      await file.close()
-    }
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+  // One open file for both looks: by path, the size could be of one file and the bytes of the file that replaced it.
+  const file = await open(path, 'r').catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return null
     throw err
+  })
+  if (!file) return null
+  try {
+    const { size, mtimeMs } = await file.stat()
+    return size > HASH_MAX_BYTES ? `${size}:${mtimeMs}` : digest(await file.readFile())
+  } finally {
+    await file.close()
   }
 }
 

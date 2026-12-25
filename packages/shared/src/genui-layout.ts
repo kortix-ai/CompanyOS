@@ -115,8 +115,8 @@ export function barRowsFit(labels: readonly string[], values: readonly (readonly
 export function cellLink(value: unknown): { href: string; label: string } | null {
   if (typeof value !== 'string') return null;
   const href = value.trim();
-  if (/\s/.test(href)) return null;
-  const match = /^https?:\/\/(?:www\.)?([^\s/?#@]+)/i.exec(href);
+  // Two checks, not one `...\S*$` pattern: that one backtracks quadratically on a long cell with a space at its end.
+  const match = /\s/.test(href) ? null : /^https?:\/\/(?:www\.)?([^/?#@]+)/i.exec(href);
   return match ? { href, label: match[1]! } : null;
 }
 

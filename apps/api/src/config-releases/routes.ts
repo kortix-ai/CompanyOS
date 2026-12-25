@@ -45,7 +45,7 @@ import { BaseRefUnresolvedError, governanceForDaemon, resolveDesiredRelease, vie
 import { notePublishedTip } from './publish';
 import { ownerMayUseAgent, repointSessionAgentToDeclaredDefault } from './repoint';
 import { busyArchive, serveConfigArchive, serveVolumeArchive } from './serve-archive';
-import { VOLUME_VERSION_ID, rethrowConfigVolumeUnavailable } from '../projects/surface';
+import { configOneTreeFlag, VOLUME_VERSION_ID, rethrowConfigVolumeUnavailable } from '../projects/surface';
 import { gitProject, sandboxSession, type ProjectRow, type SessionRow } from './sandbox-session';
 import { configReleaseSnapshot } from './snapshot';
 import { viewModeOn, viewVersion } from './view';
@@ -246,7 +246,10 @@ export function registerConfigReleaseRoutes(): void {
         // View mode: a daemon that cuts its kept releases gets the view's key; an older one keeps them all, and its box is replaced (T31).
         const { answer, viewBy } = viewForDaemon(governanceForDaemon(descriptor, capabilities), desired.view, capabilities);
         if (viewBy === 'restart' && desired.view) await followOldDaemonView(c, project, sessionId, desired.view.key);
-        return c.json(answer);
+        // The box lays the session's files out in `/workspace` from this answer on, also one that ran before the move
+        // (session-tree.ts; no view: no tree). Absent otherwise, so the answer of any other workspace stays as it was.
+        const oneTree = desired.view !== null && (await configOneTreeFlag(gitProject(project)));
+        return c.json(oneTree ? { ...answer, one_tree: true } : answer);
       } catch (error) {
         if (error instanceof BaseRefUnresolvedError) return c.json({ error: error.message }, 409);
         throw error;

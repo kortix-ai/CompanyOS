@@ -523,7 +523,7 @@ export { agentFilePath } from './agent-files';
 // The config write gates with `path_access` on (Drive-style Access Plan PR4): the connector access route's.
 export { heldBodyOf, isVolumeVersion, routeRefusalOf, saveConfigChange, systemConfigWriter, type ConfigSaveResult, type ConfigWriterContext, type ConfigWriterRef } from './lib/config-save';
 export { HELD_CHANGE_RESPONSE } from './lib/held-change-response';
-export { notifyConfigSourceSwitched, notifyConfigViewChanged } from './lib/config-convergence-triggers';
+export { bringOneTreeToRunningSessions, notifyConfigSourceSwitched, notifyConfigViewChanged } from './lib/config-convergence-triggers';
 export { noteOldDaemonView, scheduleViewPurgeReplacement } from './lib/view-purge-restart';
 // The config in the Files tree while `path_access` is on (Drive-style Access Plan A2.1; consumed by drives/routes.ts).
 export {

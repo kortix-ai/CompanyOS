@@ -69,6 +69,8 @@ export const JOURNEY_EVENTS = [
    * heard_from | pay. `action`: shown | answered | skipped | changed (went back to it) |
    * faq (`question`: card | after | credits | later) | card_failed (`reason`: load | declined).
    * `audience`: company | personal, once known. `work_email`: the address names a company.
+   * `finish_document`: the document's button, straight to the card (`step`: the question on screen).
+   * `via`: document | questions, how the person got to `pay`. `closed`: the daily AI limit is spent.
    * `draft`: ok | failed, on `pay`. `pay` + `shown` is "saw the card form": the chat's
    * `checkout_started` needs no click, so never compare that one with the setup steps'.
    */

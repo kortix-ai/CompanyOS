@@ -31948,7 +31948,10 @@
       "untitled": "Tu borrador",
       "researching": "Buscando en la web",
       "writing": "Escribiendo la parte 1 de {total}",
-      "written": "1 de {total} partes escrita",
+      "written": "Parte 1 de {total} lista",
+      "left": "Falta por escribir",
+      "finish": "Terminar este documento",
+      "finishNote": "Añade una tarjeta para empezar tu prueba gratis de {days} días. Hoy pagas 0 $.",
       "close": "Cerrar el borrador",
       "preparedFor": "Preparado para {name}"
     },
@@ -32001,6 +32004,7 @@
       "company": "Es para {company}.",
       "finish": "El borrador adjunto tiene la primera parte. Consérvala y escribe las demás: {parts}.",
       "tools": "Cuando el documento esté terminado, ayúdame a conectar estas herramientas: {tools}.",
+      "askTools": "Cuando el documento esté terminado, pregúntame qué herramientas conectar.",
       "invite": "Después ayúdame a invitar a mi equipo."
     }
   },

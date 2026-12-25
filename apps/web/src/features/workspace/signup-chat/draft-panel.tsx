@@ -1,7 +1,7 @@
 'use client';
 
-import { cn } from '@kortix/ui';
 import { Button } from '@kortix/ui/button';
+import { useAccountState } from '@kortix/ui/internal/billing/index';
 import { Close } from '@kortix/ui/icons';
 import { UnifiedMarkdown } from '@kortix/ui/markdown';
 import { Skeleton } from '@kortix/ui/skeleton';
@@ -12,7 +12,7 @@ import { useTranslations } from '@/i18n/use-translations';
 import { type DraftDocument } from './draft-document';
 import type { Draft } from './signup-chat-store';
 
-/** "Writing part 1 of 4", then "1 of 4 parts written". */
+/** "Writing part 1 of 4", then "Part 1 of 4 ready". */
 export function useDraftStatus(draft: Draft, doc: DraftDocument): string {
   const t = useTranslations('signupChat.draft');
   const total = Math.max(doc.parts.length, 1);
@@ -20,20 +20,24 @@ export function useDraftStatus(draft: Draft, doc: DraftDocument): string {
 }
 
 /**
- * The first document, written beside the chat. Part one streams in; the other
- * parts show their names over empty lines: that is what the trial finishes.
+ * The first document, written beside the chat. Part one streams in. The other
+ * parts are a list of names, never a placeholder: nothing is loading, the
+ * trial writes them. `finish` puts the way there under the list once part one
+ * is done; null when the card is already on screen.
  */
 export function DraftPanel({
   draft,
   doc,
   preparedFor,
   onClose,
+  finish,
 }: {
   draft: Draft;
   doc: DraftDocument;
   preparedFor: string;
   /** Phone: the document covers the chat. */
   onClose: () => void;
+  finish: { accountId: string; onFinish: () => void } | null;
 }) {
   const t = useTranslations('signupChat.draft');
   const status = useDraftStatus(draft, doc);
@@ -55,23 +59,52 @@ export function DraftPanel({
             {doc.title ? <h2 className="text-2xl font-medium tracking-tight text-balance">{doc.title}</h2> : <Skeleton className="h-8 w-2/3" />}
             {preparedFor ? <p className="text-muted-foreground text-sm">{t('preparedFor', { name: preparedFor })}</p> : null}
           </header>
-          {(doc.parts.length > 0 ? doc.parts : ['']).map((part, index) => (
-            <section key={`${index}-${part}`} className="flex flex-col gap-3">
-              {part ? <h3 className={cn('text-base font-medium', index > 0 && 'text-muted-foreground')}>{part}</h3> : null}
-              {index === 0 && doc.body ? (
-                <UnifiedMarkdown content={doc.body} trust="untrusted" isStreaming={draft.state === 'writing'} />
-              ) : (
-                <div className="flex flex-col gap-2" aria-hidden>
-                  {['w-full', 'w-5/6', 'w-1/2'].map((width) => (
-                    // Still once part one is done: nothing is loading, the trial writes the rest.
-                    <Skeleton key={width} className={cn('h-3 rounded-md py-0', width, draft.state === 'done' && 'animate-none')} />
-                  ))}
-                </div>
-              )}
+          <section className="flex flex-col gap-3">
+            {doc.parts[0] ? <h3 className="text-base font-medium">{doc.parts[0]}</h3> : null}
+            {doc.body ? (
+              <UnifiedMarkdown content={doc.body} trust="untrusted" isStreaming={draft.state === 'writing'} />
+            ) : (
+              <div className="flex flex-col gap-2" aria-hidden>
+                {['w-full', 'w-5/6', 'w-1/2'].map((width) => (
+                  <Skeleton key={width} className={`h-3 rounded-md py-0 ${width}`} />
+                ))}
+              </div>
+            )}
+          </section>
+          {doc.parts.length > 1 ? (
+            <section className="flex flex-col gap-3 border-t pt-6" aria-labelledby="signup-chat-left">
+              <h3 id="signup-chat-left" className="text-muted-foreground text-sm">
+                {t('left')}
+              </h3>
+              <ol start={2} className="flex flex-col gap-2 text-sm">
+                {doc.parts.slice(1).map((part, index) => (
+                  <li key={`${index}-${part}`} className="flex gap-3">
+                    <span className="text-muted-foreground w-3 shrink-0 tabular-nums">{index + 2}</span>
+                    <span className="min-w-0 wrap-break-word">{part}</span>
+                  </li>
+                ))}
+              </ol>
+              {draft.state === 'done' && finish ? <FinishDocument {...finish} /> : null}
             </section>
-          ))}
+          ) : null}
         </article>
       </div>
+    </div>
+  );
+}
+
+/** The way to the card. Nothing for an account that can start no trial. */
+function FinishDocument({ accountId, onFinish }: { accountId: string; onFinish: () => void }) {
+  const t = useTranslations('signupChat.draft');
+  const { data: account } = useAccountState({ accountId });
+  const terms = account?.signup_trial;
+  if (!terms) return null;
+  return (
+    <div className="animate-in fade-in-0 mt-3 flex flex-col items-start gap-2">
+      <Button type="button" onClick={onFinish}>
+        {t('finish')}
+      </Button>
+      <p className="text-muted-foreground text-xs">{t('finishNote', { days: terms.days })}</p>
     </div>
   );
 }

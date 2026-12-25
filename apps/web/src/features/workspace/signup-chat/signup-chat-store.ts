@@ -47,6 +47,8 @@ interface SignupChatData {
   /** The person said the email's domain is not their company. */
   notMine: boolean;
   answers: SignupChatAnswers;
+  /** "Finish this document": the card is next, the questions left are not asked here. */
+  toCard: boolean;
   /** Null: not asked yet. */
   suggestion: Suggestion | null;
   draft: Draft | null;
@@ -62,6 +64,7 @@ interface SignupChatState extends SignupChatData {
   /** Forget this step's answer and every later one. */
   rewind: (step: keyof SignupChatAnswers) => void;
   rejectEmailCompany: () => void;
+  goToCard: () => void;
   setSuggestion: (suggestion: Suggestion) => void;
   setDraft: (draft: Draft | null) => void;
   stop: () => void;
@@ -74,6 +77,7 @@ const IDLE: SignupChatData = {
   emailDomain: null,
   notMine: false,
   answers: {},
+  toCard: false,
   suggestion: null,
   draft: null,
 };
@@ -92,9 +96,10 @@ export function companyAnswer(chat: Pick<SignupChatData, 'answers' | 'emailDomai
 }
 
 /** The first question without an answer. */
-export function currentStep(chat: Pick<SignupChatData, 'answers' | 'emailDomain' | 'notMine'>): ChatStep {
+export function currentStep(chat: Pick<SignupChatData, 'answers' | 'emailDomain' | 'notMine' | 'toCard'>): ChatStep {
   if (!chat.answers.work) return 'work';
   if (!companyAnswer(chat)) return 'company';
+  if (chat.toCard) return 'pay';
   return CHAT_STEPS.slice(2).find((step) => step === 'pay' || !chat.answers[step as keyof SignupChatAnswers])!;
 }
 
@@ -112,13 +117,15 @@ export const useSignupChatStore = create<SignupChatState>()(
       rewind: (step) =>
         set((state) => ({
           answers: answersBefore(state.answers, step),
+          toCard: false,
           // A tool or a source changes nothing in the document.
           ...(step === 'work' || step === 'company' ? { suggestion: null, draft: null } : {}),
           ...(step === 'job' ? { draft: null } : {}),
           ...(step === 'work' ? { notMine: false } : {}),
         })),
       rejectEmailCompany: () =>
-        set((state) => ({ notMine: true, answers: answersBefore(state.answers, 'company'), suggestion: null, draft: null })),
+        set((state) => ({ notMine: true, toCard: false, answers: answersBefore(state.answers, 'company'), suggestion: null, draft: null })),
+      goToCard: () => set({ toCard: true }),
       setSuggestion: (suggestion) => set({ suggestion }),
       setDraft: (draft) => set({ draft }),
       stop: () => set({ ...IDLE, createProblem: null }),
@@ -127,13 +134,14 @@ export const useSignupChatStore = create<SignupChatState>()(
       name: STORAGE_KEY,
       storage: createSafeJSONStorage(),
       version: 1,
-      partialize: ({ userId, projectId, accountId, emailDomain, notMine, answers, suggestion, draft }) => ({
+      partialize: ({ userId, projectId, accountId, emailDomain, notMine, answers, toCard, suggestion, draft }) => ({
         userId,
         projectId,
         accountId,
         emailDomain,
         notMine,
         answers,
+        toCard,
         suggestion,
         // A reload ends the stream: a draft half written starts again.
         draft: draft?.state === 'writing' ? null : draft,
@@ -143,6 +151,12 @@ export const useSignupChatStore = create<SignupChatState>()(
 );
 
 registerPersistedStore(STORAGE_KEY, () => resetPersistedStore(useSignupChatStore));
+
+/** The person went to the card before they said where they heard about Kortix. */
+export function heardFromLeft(projectId: string): boolean {
+  const chat = useSignupChatStore.getState();
+  return chat.projectId === projectId && chat.toCard && !chat.answers.heard_from;
+}
 
 /** Whether the chat owns this workspace's setup in this browser: the setup wizard stays away then. */
 export function useSignupChatActive(projectId: string | undefined, userId: string | undefined): boolean {

@@ -1,7 +1,7 @@
 'use client';
 
 import { listWorkspaces, setWorkspaceOnboardingProfile, streamOnboardingDraft, suggestOnboardingJobs, type OnboardingUseCase } from '@kortix/sdk';
-import { HEARD_FROM, HEARD_FROM_NAMES, type HeardFrom } from '@kortix/shared/heard-from';
+import type { HeardFrom } from '@kortix/shared/heard-from';
 import { cn } from '@kortix/ui';
 import { Button } from '@kortix/ui/button';
 import { useAccountState } from '@kortix/ui/internal/billing/index';
@@ -21,10 +21,10 @@ import { useLocale, useTranslations } from '@/i18n/use-translations';
 import { track } from '@/lib/track';
 
 import { rememberSignupAnswers } from '../new/signup-answers';
-import { HEARD_FROM_ICONS } from '../new/signup-questions';
-import { Activity, Answer, ChatInput, Options, rememberPressed, Say, useFollowEnd } from './chat-parts';
+import { Activity, Answer, ChatInput, Options, rememberPressed, Say, SkipLink, useFollowEnd } from './chat-parts';
 import { parseDraft } from './draft-document';
 import { DraftPanel, useDraftStatus } from './draft-panel';
+import { saveHeardFrom, useHeardFromOptions } from './heard-from-question';
 import { CHAT_STEPS, companyAnswer, currentStep, type SignupChatAnswers, useSignupChatStore } from './signup-chat-store';
 import { onboardingTools, toolsFor } from './tools';
 import { TrialCard, useTrialEnd } from './trial-card';
@@ -66,11 +66,10 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
   const t = useTranslations('signupChat');
   const tFirstChat = useTranslations('firstChat');
   const tSetup = useTranslations('workspaceOnboarding');
-  const tHeard = useTranslations('signupQuestions');
   const locale = useLocale();
   const { user, signOut } = useAuth();
   const chat = useSignupChatStore();
-  const { answers, projectId, accountId, suggestion, draft, createProblem } = chat;
+  const { answers, projectId, accountId, suggestion, draft, createProblem, toCard } = chat;
   const step = currentStep(chat);
   const company = companyAnswer(chat);
   const personal = company?.audience === 'personal';
@@ -239,9 +238,9 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
     answer('work', { useCase: id, label, ...(job ? { job } : {}) }, id === 'skipped');
   };
   const pickHeard = (id: HeardFrom | 'skipped', label: string) => {
-    rememberSignupAnswers({ use_case: answers.work?.useCase, heard_from: id });
-    track('signup_question_answered', { question: 'heard_from', answer: id });
-    answer('heard_from', { id, label }, id === 'skipped');
+    saveHeardFrom(id, label);
+    event(id === 'skipped' ? 'skipped' : 'answered', 'heard_from');
+    followAgain();
   };
   const pickTools = (slugs: string[], label: string) => answer('tools', { picked: slugs, label }, slugs.length === 0 && label === t('skip'));
 
@@ -249,10 +248,15 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
     const Mark = USE_CASE_ICONS[id];
     return { id, label: tSetup(`useCases.${id}`), mark: <Mark className="text-muted-foreground size-4 shrink-0" /> };
   });
-  const heardOptions = HEARD_FROM.map((id) => {
-    const Mark = HEARD_FROM_ICONS[id];
-    return { id, label: HEARD_FROM_NAMES[id] ?? tHeard(`heardFrom.${id}`), mark: <Mark className="text-muted-foreground size-4 shrink-0" /> };
-  });
+  const heardOptions = useHeardFromOptions();
+  // "Finish this document": straight to the card. The first chat asks for the
+  // tools, and the setup screen after the card where they heard about Kortix.
+  const finishDocument = () => {
+    event('finish_document', step);
+    setDocOpen(false);
+    chat.goToCard();
+    followAgain();
+  };
   const tools = toolsFor(useCase === 'skipped' ? undefined : useCase, personal);
 
   const send = (text: string) => {
@@ -393,44 +397,46 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
               <Turn key={`started-${answers.job.text}`} lines={[t('draft.started')]} answered={reached('heard_from')}>
                 {draft?.state === 'failed' ? <Activity state="failed">{t('draft.failed')}</Activity> : null}
                 {showDoc && draft ? <DraftRow draft={draft} title={doc.title || t('draft.untitled')} doc={doc} onOpen={() => setDocOpen(true)} /> : null}
-                <Turn lines={[t(personal ? 'tools.askPersonal' : 'tools.ask')]} answered={Boolean(answers.tools)}>
-                  {answers.tools ? (
-                    <Answer text={answers.tools.label} onChange={() => change('tools')} />
-                  ) : (
-                    <div className="flex flex-col gap-3">
-                      <Options
-                        label={t('tools.ask')}
-                        columns={3}
-                        picked={picked}
-                        options={tools.map(({ slug, name, icon }) => ({
-                          id: slug,
-                          label: name,
-                          mark: <ConnectorLogo source={{ slug, icon }} size="sm" bare />,
-                        }))}
-                        onPick={({ id }) => setPicked((all) => (all.includes(id) ? all.filter((slug) => slug !== id) : [...all, id]))}
-                      />
-                      <div className="flex items-center gap-2">
-                        {picked.length > 0 ? (
-                          <Button
-                            type="button"
-                            onClick={(e) => {
-                              rememberPressed(e.currentTarget);
-                              pickTools(picked, onboardingTools(picked).map(({ name }) => name).join(', '));
-                            }}
-                          >
-                            {t('tools.continue', { count: picked.length })}
-                          </Button>
-                        ) : (
-                          <SkipLink label={t('skip')} onSkip={() => pickTools([], t('skip'))} />
-                        )}
+                {toCard && !answers.tools ? null : (
+                  <Turn lines={[t(personal ? 'tools.askPersonal' : 'tools.ask')]} answered={Boolean(answers.tools)}>
+                    {answers.tools ? (
+                      <Answer text={answers.tools.label} onChange={() => change('tools')} />
+                    ) : (
+                      <div className="flex flex-col gap-3">
+                        <Options
+                          label={t('tools.ask')}
+                          columns={3}
+                          picked={picked}
+                          options={tools.map(({ slug, name, icon }) => ({
+                            id: slug,
+                            label: name,
+                            mark: <ConnectorLogo source={{ slug, icon }} size="sm" bare />,
+                          }))}
+                          onPick={({ id }) => setPicked((all) => (all.includes(id) ? all.filter((slug) => slug !== id) : [...all, id]))}
+                        />
+                        <div className="flex items-center gap-2">
+                          {picked.length > 0 ? (
+                            <Button
+                              type="button"
+                              onClick={(e) => {
+                                rememberPressed(e.currentTarget);
+                                pickTools(picked, onboardingTools(picked).map(({ name }) => name).join(', '));
+                              }}
+                            >
+                              {t('tools.continue', { count: picked.length })}
+                            </Button>
+                          ) : (
+                            <SkipLink label={t('skip')} onSkip={() => pickTools([], t('skip'))} />
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </Turn>
+                    )}
+                  </Turn>
+                )}
               </Turn>
             ) : null}
 
-            {answers.tools ? (
+            {answers.tools && (answers.heard_from || !toCard) ? (
               <Turn lines={[t('heard.ask')]} answered={Boolean(answers.heard_from)}>
                 {answers.heard_from ? (
                   <Answer text={answers.heard_from.label} onChange={() => change('heard_from')} />
@@ -443,6 +449,8 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
               </Turn>
             ) : null}
 
+            {toCard ? <Answer text={t('draft.finish')} /> : null}
+
             {step === 'pay' ? (
               !projectId || !accountId || !draft || draft.state === 'writing' ? (
                 createProblem ? null : <Activity state="running">{t('pay.almost')}</Activity>
@@ -452,7 +460,7 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
                   accountId={accountId}
                   job={jobText ?? ''}
                   parts={draft.state === 'done' ? doc.parts : []}
-                  onEvent={(action, extra) => event(action, 'pay', { draft: draft.state === 'done' ? 'ok' : 'failed', ...extra })}
+                  onEvent={(action, extra) => event(action, 'pay', { draft: draft.state === 'done' ? 'ok' : 'failed', via: toCard ? 'document' : 'questions', ...extra })}
                   onStarted={() => onStarted(projectId, accountId)}
                   onUnavailable={chat.stop}
                 />
@@ -506,26 +514,16 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
             !docOpen && 'hidden',
           )}
         >
-          <DraftPanel draft={draft} doc={doc} preparedFor={about?.name ?? fullName} onClose={() => setDocOpen(false)} />
+          <DraftPanel
+            draft={draft}
+            doc={doc}
+            preparedFor={about?.name ?? fullName}
+            onClose={() => setDocOpen(false)}
+            finish={accountId && step !== 'pay' ? { accountId, onFinish: finishDocument } : null}
+          />
         </aside>
       ) : null}
     </div>
-  );
-}
-
-function SkipLink({ label, onSkip }: { label: string; onSkip: () => void }) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      className="text-muted-foreground hover:text-foreground -ml-2.5 self-start"
-      onClick={(event) => {
-        rememberPressed(event.currentTarget);
-        onSkip();
-      }}
-    >
-      {label}
-    </Button>
   );
 }
 

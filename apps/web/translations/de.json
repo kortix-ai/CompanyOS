@@ -31948,7 +31948,10 @@
       "untitled": "Dein Entwurf",
       "researching": "Websuche läuft",
       "writing": "Teil 1 von {total} wird geschrieben",
-      "written": "1 von {total} Teilen geschrieben",
+      "written": "Teil 1 von {total} fertig",
+      "left": "Noch zu schreiben",
+      "finish": "Dokument fertigstellen",
+      "finishNote": "Füge eine Karte hinzu und starte deine {days}-tägige kostenlose Testphase. Heute 0 $.",
       "close": "Entwurf schließen",
       "preparedFor": "Erstellt für {name}"
     },
@@ -32001,6 +32004,7 @@
       "company": "Sie ist für {company}.",
       "finish": "Der angehängte Entwurf enthält Teil eins. Behalte ihn und schreib die anderen Teile: {parts}.",
       "tools": "Wenn das Dokument fertig ist, hilf mir, diese Tools zu verbinden: {tools}.",
+      "askTools": "Wenn das Dokument fertig ist, frag mich, welche Tools ich verbinden will.",
       "invite": "Hilf mir dann, mein Team einzuladen."
     }
   },

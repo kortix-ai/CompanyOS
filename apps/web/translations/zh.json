@@ -31948,7 +31948,10 @@
       "untitled": "你的草稿",
       "researching": "正在搜索网页",
       "writing": "正在写第 1 部分，共 {total} 部分",
-      "written": "已写完 1 部分，共 {total} 部分",
+      "written": "第 1 部分已完成，共 {total} 部分",
+      "left": "待写部分",
+      "finish": "完成这份文档",
+      "finishNote": "添加银行卡，开始 {days} 天免费试用。今天支付 $0。",
       "close": "关闭草稿",
       "preparedFor": "为 {name} 准备"
     },
@@ -32001,6 +32004,7 @@
       "company": "这是为 {company} 做的。",
       "finish": "附件草稿包含第一部分。保留它，并写完其他部分：{parts}。",
       "tools": "文档完成后，帮我连接这些工具：{tools}。",
+      "askTools": "文档完成后，问我要连接哪些工具。",
       "invite": "然后帮我邀请我的团队。"
     }
   },

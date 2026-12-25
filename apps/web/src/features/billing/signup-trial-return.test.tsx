@@ -54,6 +54,10 @@ mock.module('next/navigation', () => ({
   useParams: () => ({ id: 'w1' }),
   useRouter: () => ({ replace: (url: string) => void calls.replaced.push(url) }),
 }));
+// The question an onboarding chat left for after the card, without its options.
+mock.module('next/dynamic', () => ({
+  default: () => ({ onDone }: { onDone: () => void }) => <button type="button" data-slot="heard-from" onClick={onDone} />,
+}));
 mock.module('@/i18n/use-translations', () => ({ useTranslations: (ns: string) => (key: string) => `${ns}.${key}` }));
 let signedOut = 0;
 mock.module('@/features/providers/auth-provider', () => ({ useAuth: () => ({ signOut: async () => void (signedOut += 1) }) }));
@@ -385,5 +389,27 @@ test('after the onboarding chat the first message is its job, with part one atta
   // The page never sees the account from before the card.
   expect(client.getQueryData<unknown>(['account-state', 'acc-1'])).toEqual({ subscription: { status: 'trialing' } });
   expect(useSignupChatStore.getState().userId).toBeNull();
+  await act(async () => view.unmount());
+});
+
+test('a person who went straight to the card answers one question first, then the first chat starts', async () => {
+  const chat = useSignupChatStore.getState();
+  chat.start('user-1', 'contoso.example');
+  chat.setWorkspace('w1', 'acc-1');
+  chat.answer('work', { useCase: 'sales', label: 'Sales' });
+  chat.answer('job', { text: 'Research rivals', suggested: true });
+  chat.setDraft({ state: 'done', text: '# Rivals\n1. Who\n2. Why\n\n## Who\nTwo.' });
+  chat.goToCard();
+  const view = await mount();
+  const question = view.root.findAll((node) => node.type === 'button' && node.props['data-slot'] === 'heard-from');
+  expect(question).toHaveLength(1);
+  // The trial is waited for meanwhile; the workspace opens after the answer.
+  expect(calls.wait).toEqual(['acc-1']);
+  expect(calls.ready).toEqual([]);
+  expect(queued('w1')).toBeUndefined();
+  await act(async () => question[0]!.props.onClick());
+  expect(calls.ready).toEqual(['acc-1']);
+  expect(queued('w1')?.text).toContain('signupChat.kickoff.askTools');
+  expect(calls.replaced).toEqual([firstChatHref('w1')]);
   await act(async () => view.unmount());
 });

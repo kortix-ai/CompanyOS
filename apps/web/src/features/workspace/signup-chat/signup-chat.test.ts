@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 
 import { draftFileName, parseDraft } from './draft-document';
 import { signupChatKickoff } from './kickoff';
-import { answersBefore, companyAnswer, currentStep, useSignupChatStore } from './signup-chat-store';
+import { answersBefore, companyAnswer, currentStep, heardFromLeft, useSignupChatStore } from './signup-chat-store';
 import { toolsFor } from './tools';
 
 const chat = () => useSignupChatStore.getState();
@@ -60,6 +60,39 @@ describe('the steps', () => {
     expect(Object.keys(chat().answers)).toEqual(['work', 'company']);
     expect(chat().projectId).toBe('p1');
     expect(answersBefore({ work: WORK }, 'work')).toEqual({});
+  });
+});
+
+describe('Finish this document', () => {
+  const t = (key: string) => key;
+  const toCard = () => {
+    chat().start('u1', 'contoso.example');
+    chat().setWorkspace('p1', 'a1');
+    chat().answer('work', WORK);
+    chat().answer('job', { text: 'Research rivals', suggested: true });
+    chat().setDraft({ state: 'done', text: DRAFT });
+    chat().goToCard();
+  };
+  test('goes to the card, and what it passed by is asked later', () => {
+    toCard();
+    expect(currentStep(chat())).toBe('pay');
+    expect(heardFromLeft('p1')).toBe(true);
+    expect(heardFromLeft('another')).toBe(false);
+    expect(signupChatKickoff('p1', t)!.text.split('\n')).toEqual(['job', 'company', 'finish', 'askTools', 'invite']);
+    chat().answer('heard_from', { id: 'youtube', label: 'YouTube' });
+    expect(heardFromLeft('p1')).toBe(false);
+  });
+  test('Change brings the questions back', () => {
+    toCard();
+    chat().rewind('job');
+    chat().answer('job', { text: 'Plan a launch', suggested: true });
+    expect(currentStep(chat())).toBe('tools');
+    expect(heardFromLeft('p1')).toBe(false);
+  });
+  test('tools already picked are not asked again', () => {
+    toCard();
+    chat().answer('tools', { picked: ['gmail'], label: '' });
+    expect(signupChatKickoff('p1', t)!.text).not.toContain('askTools');
   });
 });
 

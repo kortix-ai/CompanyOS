@@ -9,7 +9,7 @@ type KickoffTranslator = (key: string, values?: Record<string, string>) => strin
 
 /**
  * The first message after the card: finish the job the chat started, then
- * connect the tools and invite the team. Part one goes with it as a file, so
+ * connect the tools (ask which, when the person went straight to the card) and invite the team. Part one goes with it as a file, so
  * the agent continues that document. Null when this browser holds no chat with
  * a job for the workspace: the usual "Onboard me" starts it then.
  */
@@ -25,7 +25,7 @@ export function signupChatKickoff(projectId: string, t: KickoffTranslator): { te
     t('job', { job: job.text }),
     company?.site ? t('company', { company: company.site }) : '',
     doc && doc.parts.length > 1 ? t('finish', { parts: doc.parts.slice(1).join('; ') }) : '',
-    names ? t('tools', { tools: names }) : '',
+    names ? t('tools', { tools: names }) : chat.toCard && !tools ? t('askTools') : '',
     company?.audience === 'personal' ? '' : t('invite'),
   ]
     .filter(Boolean)

@@ -172,6 +172,22 @@ export function Options<Id extends string>({
   );
 }
 
+export function SkipLink({ label, onSkip }: { label: string; onSkip: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      className="text-muted-foreground hover:text-foreground -ml-2.5 self-start"
+      onClick={(event) => {
+        rememberPressed(event.currentTarget);
+        onSkip();
+      }}
+    >
+      {label}
+    </Button>
+  );
+}
+
 /** The message box of a question the person can answer in their own words. */
 export function ChatInput({
   placeholder,

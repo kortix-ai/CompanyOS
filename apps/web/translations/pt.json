@@ -31948,7 +31948,10 @@
       "untitled": "Seu rascunho",
       "researching": "Pesquisando na web",
       "writing": "Escrevendo a parte 1 de {total}",
-      "written": "1 de {total} partes escrita",
+      "written": "Parte 1 de {total} pronta",
+      "left": "Falta escrever",
+      "finish": "Terminar este documento",
+      "finishNote": "Adicione um cartão para começar seu teste grátis de {days} dias. US$ 0 hoje.",
       "close": "Fechar o rascunho",
       "preparedFor": "Preparado para {name}"
     },
@@ -32001,6 +32004,7 @@
       "company": "É para {company}.",
       "finish": "O rascunho anexado tem a primeira parte. Mantenha essa parte e escreva as outras: {parts}.",
       "tools": "Quando o documento estiver pronto, me ajude a conectar estas ferramentas: {tools}.",
+      "askTools": "Quando o documento estiver pronto, pergunte quais ferramentas conectar.",
       "invite": "Depois me ajude a convidar minha equipe."
     }
   },

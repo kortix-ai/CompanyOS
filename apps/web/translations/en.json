@@ -31948,7 +31948,10 @@
       "untitled": "Your draft",
       "researching": "Searching the web",
       "writing": "Writing part 1 of {total}",
-      "written": "1 of {total} parts written",
+      "written": "Part 1 of {total} ready",
+      "left": "Still to write",
+      "finish": "Finish this document",
+      "finishNote": "Add a card to start your {days}-day free trial. $0 today.",
       "close": "Close the draft",
       "preparedFor": "Prepared for {name}"
     },
@@ -32001,6 +32004,7 @@
       "company": "It is for {company}.",
       "finish": "The attached draft has part one. Keep it and write the other parts: {parts}.",
       "tools": "When the document is finished, help me connect these tools: {tools}.",
+      "askTools": "When the document is finished, ask me which tools to connect.",
       "invite": "Then help me invite my team."
     }
   },

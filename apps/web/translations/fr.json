@@ -31948,7 +31948,10 @@
       "untitled": "Votre brouillon",
       "researching": "Recherche sur le web",
       "writing": "Écriture de la partie 1 sur {total}",
-      "written": "1 partie sur {total} écrite",
+      "written": "Partie 1 sur {total} prête",
+      "left": "Reste à écrire",
+      "finish": "Terminer ce document",
+      "finishNote": "Ajoutez une carte pour lancer votre essai gratuit de {days} jours. 0 $ aujourd’hui.",
       "close": "Fermer le brouillon",
       "preparedFor": "Préparé pour {name}"
     },
@@ -32001,6 +32004,7 @@
       "company": "C’est pour {company}.",
       "finish": "Le brouillon joint contient la première partie. Garde-la et écris les autres : {parts}.",
       "tools": "Quand le document est terminé, aide-moi à connecter ces outils : {tools}.",
+      "askTools": "Quand le document est terminé, demande-moi quels outils connecter.",
       "invite": "Aide-moi ensuite à inviter mon équipe."
     }
   },

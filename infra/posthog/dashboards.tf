@@ -2108,6 +2108,40 @@ locals {
           }
         },
         {
+          key         = "onboarding_chat_card_route"
+          name        = "Onboarding chat: how people reach the card, and who connects one (30 days)"
+          description = "Experiment signup-chat. document: they pressed Finish this document. questions: they answered every question. Each person counts once, by the last way they reached the card form (signup_chat_step, pay + shown). No row until the experiment runs."
+          query = {
+            kind = "DataTableNode"
+            source = {
+              kind    = "HogQLQuery"
+              filters = { filterTestAccounts = true, dateRange = local.last_30d }
+              query   = <<-SQL
+                SELECT
+                  via,
+                  count() AS saw_card,
+                  countIf(card) AS cards,
+                  round(100 * countIf(card) / count(), 1) AS percent
+                FROM (
+                  SELECT
+                    person_id,
+                    argMaxIf(properties.via, timestamp, event = 'signup_chat_step') AS via,
+                    countIf(event = 'signup_chat_step') AS shown,
+                    countIf(event = 'subscription_activated') > 0 AS card
+                  FROM events
+                  WHERE {filters}
+                    AND ((event = 'signup_chat_step' AND properties.step = 'pay' AND properties.action = 'shown')
+                      OR (event = 'subscription_activated' AND properties.signup_trial = true))
+                  GROUP BY person_id
+                )
+                WHERE shown > 0
+                GROUP BY via
+                ORDER BY saw_card DESC
+              SQL
+            }
+          }
+        },
+        {
           key         = "card_page_reminders_funnel"
           name        = "Card page reminder emails: sent → clicked → card (7-day window)"
           description = "People who left the signup trial's Checkout without a card get a reminder email an hour later and a last one a day after (trial_reminder_sent, from the API). Clicked: the email's button landed (trial_reminder_clicked, web). Card: the card went in within 7 days of the email."

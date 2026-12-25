@@ -31948,7 +31948,10 @@
       "untitled": "La tua bozza",
       "researching": "Ricerca sul web",
       "writing": "Scrivo la parte 1 di {total}",
-      "written": "1 parte su {total} scritta",
+      "written": "Parte 1 di {total} pronta",
+      "left": "Ancora da scrivere",
+      "finish": "Completa questo documento",
+      "finishNote": "Aggiungi una carta per avviare la prova gratuita di {days} giorni. Oggi paghi 0 $.",
       "close": "Chiudi la bozza",
       "preparedFor": "Preparato per {name}"
     },
@@ -32001,6 +32004,7 @@
       "company": "È per {company}.",
       "finish": "La bozza allegata contiene la prima parte. Tienila e scrivi le altre: {parts}.",
       "tools": "Quando il documento è finito, aiutami a collegare questi strumenti: {tools}.",
+      "askTools": "Quando il documento è finito, chiedimi quali strumenti collegare.",
       "invite": "Poi aiutami a invitare il mio team."
     }
   },

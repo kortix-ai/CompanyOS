@@ -74,6 +74,7 @@ function GenuiGallery({ images, renderChild }: { images: GenuiNode[]; renderChil
       <button
         key="more"
         type="button"
+        aria-expanded={false}
         onClick={() => setAll(true)}
         className={cn(className, 'bg-terminal-surface text-terminal-fg flex flex-col items-center justify-center gap-0.5')}
         style={style}

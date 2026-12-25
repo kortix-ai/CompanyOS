@@ -1,7 +1,8 @@
 'use client';
 
 import { CaretDownIcon } from '@phosphor-icons/react';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
+import { useStore, type StoreApi } from 'zustand';
 
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
@@ -157,6 +158,17 @@ export function ScrollToLatestButton({
     </Button>
   );
 }
+
+/**
+ * The transcript's button, shown by its scroll state (`useAutoScroll`). It reads the store itself,
+ * so the button showing or hiding re-renders the button and not the chat around it.
+ */
+export const ScrollToLatestChevron = memo(function ScrollToLatestChevron({
+  chevron,
+  ...props
+}: Omit<ScrollToLatestButtonProps, 'visible'> & { chevron: StoreApi<boolean> }) {
+  return <ScrollToLatestButton visible={useStore(chevron)} {...props} />;
+});
 
 /**
  * One glyph of the slot. A `lazy` glyph (the animated dot matrices) mounts

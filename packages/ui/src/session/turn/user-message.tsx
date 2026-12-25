@@ -38,7 +38,7 @@ import {
   utf8Bytes,
   type PastedContent,
 } from '@kortix/shared';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import {
   PencilSimpleIcon,
@@ -1004,6 +1004,7 @@ export function MessageAttachments({
                 <li key={file.key} className="contents">
                   <button
                     type="button"
+                    aria-expanded={false}
                     onClick={(e) => {
                       e.stopPropagation();
                       setExpanded(true);
@@ -1663,7 +1664,8 @@ export function userMessageCopyText(blocks: readonly SessionLogBlock[]): string 
   return expandPastedContent(messagePromptText(blocks));
 }
 
-export function UserMessage({
+/** Memoized: the turn around it renders on every streamed frame of its reply, the prompt never changes. */
+export const UserMessage = memo(function UserMessage({
   message,
   author,
   showAuthor,
@@ -2307,4 +2309,4 @@ export function UserMessage({
       )}
     </div>
   );
-}
+});

@@ -5,7 +5,6 @@
  * same plan and stops at its first refusal, so what a dry run says is what
  * the switch does.
  */
-import { ManifestImportError, ManifestSyntaxError } from '@kortix/manifest-schema';
 import { refuseReservedDriveNames } from '../../drives/reserved-names';
 import { projectFolderCopyOf } from '../../drives/project-folder';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
@@ -17,6 +16,8 @@ import { lazyGitProject } from '../config-source/git';
 import { memoryVersion, type MemoryFile, type MemoryVersion } from '../config-source/memory';
 import { servableVolumeHead } from '../config-source/types';
 import { configTreePages, findConfigVolume, readConfigFileBytes, type ConfigVolume } from '../config-volume';
+import { versionReaderOf } from '../config-volume/compiled';
+import { compileFromReader } from '../config-volume/record';
 import { CONFIG_IMPORT_ROUTE_LIMITS, ConfigImportRefusedError, keptVolumeHead, tipRefusals } from '../config-volume/import';
 import { PROJECT_FOLDER_IMPORT_ROUTE_LIMITS, PROJECT_FOLDER_IMPORT_SCRIPT_LIMITS } from '../config-volume/project-folder-import';
 import { refreshMirror } from '../git/mirror';
@@ -84,7 +85,7 @@ export async function planConfigSwitch(project: ProjectRow, after: Record<string
   const reader = gitConfigImportReader(project, { templateDockerfiles: await templateDockerfilePaths(project.projectId) });
   const plan: ConfigSwitchPlan = { project, after, tip: null, reader, heal, config, adopts: heal && copy === null, folder: null, conversion: null, version: kept ?? (config === 'import' ? null : (cv?.head ?? null)), split: null, configFiles: [], oneTree: null, refusals: [] };
   // On already with a manifest nobody converted: one more read, of the served version.
-  const old = heal && Boolean((await (await configReaderAt(project, cv!.head!)).readManifestFile().catch(ignoreUnreadable))?.legacy);
+  const old = heal && (await inOldFormat(cv!, cv!.head!, project.manifestPath ?? null));
   if (folderDone && !splits && !old && !opts.oneTree) return plan;
   /** Runs a step; its refusal goes on the list and the plan goes on. A failure that is no refusal throws. */
   const step = async (run: () => Promise<void>): Promise<void> => {
@@ -168,11 +169,11 @@ const convertedFiles = ({ configFiles, conversion }: ConfigSwitchPlan): MemoryFi
 /** {@link convertedFiles} once the agents are in their own files. */
 const splitFiles = (plan: ConfigSwitchPlan): MemoryFile[] => (plan.split ? withWrites(convertedFiles(plan), plan.split) : convertedFiles(plan));
 
-/** A manifest that does not read is no old format: what reads it next says so. */
-const ignoreUnreadable = (err: unknown): null => {
-  if (err instanceof ManifestSyntaxError || err instanceof ManifestImportError) return null;
-  throw err;
-};
+/** Whether the manifest of version `at` is in an old format; one that does not read is not (what reads it next says so). Reads only: the readers of a served version move its last-valid pointer. */
+async function inOldFormat(cv: ConfigVolume, at: string, manifestPath: string | null): Promise<boolean> {
+  const { reader } = await versionReaderOf(cv, at);
+  return Boolean((await compileFromReader(reader, at, manifestPath)).manifest?.legacy);
+}
 
 /** Throws when a connector or a trigger that git's config defines would not be read from the split one: it would stop syncing. */
 async function refuseStoppedSyncing(before: MemoryVersion, after: MemoryVersion): Promise<void> {

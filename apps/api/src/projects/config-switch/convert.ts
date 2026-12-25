@@ -64,7 +64,20 @@ export function withWrites(files: readonly MemoryFile[], { files: writes, remove
 }
 
 /** What the conversion of the config writes; null when it is in the current format. Throws the refusal; writes nothing. */
-export async function planConversion({ project, files, version, served }: ConversionInput): Promise<ConfigConversion | null> {
+export async function planConversion(input: ConversionInput): Promise<ConfigConversion | null> {
+  const { project, files, version } = input;
+  const conversion = await provenConversion(input);
+  if (!conversion) return null;
+  const writer = await systemConfigWriter(project.accountId)();
+  if (!writer) throw new ConfigSwitchRefusedError('config_switch_conversion_refused', 'No one could be found to save the converted config as. Nothing was changed.');
+  const before = memoryVersion(version, files, project.manifestPath ?? null);
+  const refusal = await checkConfigChange(writer.actor, project, { files: conversion.files, removes: conversion.removes, message: CONFIG_CONVERSION_MESSAGE }, before.view, { system: true });
+  if (refusal) throw refusedSave(refusal.code, refusal);
+  return conversion;
+}
+
+/** The conversion, proven to say the same as what serves now. Reads `files` and `served` alone. */
+export async function provenConversion({ project, files, version, served }: Omit<ConversionInput, 'project'> & { project: Pick<ProjectRow, 'manifestPath'> }): Promise<ConfigConversion | null> {
   const before = memoryVersion(version, files, project.manifestPath ?? null);
   const found = await before.reader.readManifestFile();
   if (!found?.legacy) return null;
@@ -98,10 +111,6 @@ export async function planConversion({ project, files, version, served }: Conver
   if (changed.length) {
     throw new ConfigSwitchRefusedError('config_switch_conversion_differs', `The manifest is in an old format, and its conversion would change ${changed.length} part(s) of the config: ${changed.slice(0, 5).join(', ')}. Nothing was changed.`, { paths: changed });
   }
-  const writer = await systemConfigWriter(project.accountId)();
-  if (!writer) throw new ConfigSwitchRefusedError('config_switch_conversion_refused', 'No one could be found to save the converted config as. Nothing was changed.');
-  const refusal = await checkConfigChange(writer.actor, project, { files: conversion.files, removes, message: CONFIG_CONVERSION_MESSAGE }, before.view, { system: true });
-  if (refusal) throw refusedSave(refusal.code, refusal);
   return conversion;
 }
 

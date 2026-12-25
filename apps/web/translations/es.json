@@ -1746,22 +1746,6 @@
     "referralShareTitle": "Referir Amigos",
     "referralShareSubtitle": "Obtén 400 créditos",
     "new": "Nuevo",
-    "mcpPromo": {
-      "title": "Usa Kortix en ChatGPT y Claude",
-      "description": "Añade Kortix al chat de IA que ya usas. Inicia agentes, sigue su trabajo y usa tus conectores desde allí.",
-      "cta": "Conectar"
-    },
-    "desktopPromo": {
-      "title": "Descarga la app de escritorio",
-      "description": "Encarga una tarea a Kortix desde cualquier app con Quick Entry y conecta este ordenador con un clic.",
-      "cta": "Descargar"
-    },
-    "phonePromo": {
-      "title": "Kortix en tu móvil",
-      "description": "Cada sesión en tu bolsillo. Un aviso te dice cuándo una termina o necesita tu respuesta.",
-      "cta": "Obtener la app"
-    },
-    "promos": "Formas de usar Kortix",
     "upgrade": "Mejorar",
     "chats": "Chats",
     "library": "Archivos",
@@ -24055,7 +24039,6 @@
     "connectTitle": "Añadir Kortix a Chrome",
     "connectDescription": "Deja que tus sesiones usen Chrome, con tus inicios de sesión. Ves lo que hacen y puedes detenerlas en cualquier momento.",
     "promoLabel": "Kortix en Chrome",
-    "dismissPromo": "Descartar",
     "steps": {
       "install": {
         "title": "Añade la extensión",
@@ -24197,14 +24180,6 @@
     "onlyYouDescription": "Solo tú, en todos los espacios de trabajo, en tus sesiones privadas.",
     "everyoneDescription": "Todos en el espacio de trabajo pueden usarlo, incluidas las automatizaciones.",
     "promoLine": "Deja que Kortix trabaje con tus archivos locales y controle tu ordenador.",
-    "promo": {
-      "title": "Conecta tu ordenador de trabajo",
-      "titleThis": "Conectar este ordenador",
-      "description": "Los agentes trabajan con tus archivos locales, ejecutan programas y usan las apps de tu pantalla. Tú decides qué pueden hacer.",
-      "cta": "Conectar",
-      "ctaOneClick": "Conectar con un clic"
-    },
-    "dismissPromo": "Descartar",
     "useCliInstead": "Usar la CLI en su lugar",
     "cliHint": "El comando muestra un código y abre una página donde apruebas este dispositivo. Después se ejecuta en segundo plano.",
     "localComputerTitle": "Tu ordenador",
@@ -32489,5 +32464,50 @@
     "soc2TypeII": "SOC 2 Tipo II verificado",
     "gdpr": "RGPD aplicado en la práctica",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Formas de usar Kortix",
+    "close": "Ocultar",
+    "desktop": {
+      "title": "Descarga la app de escritorio",
+      "description": "Pulsa {shortcut} en cualquier app para darle una tarea a Kortix.",
+      "cta": "Descargar app"
+    },
+    "phone": {
+      "title": "Descarga la app móvil",
+      "description": "Mira cuándo termina una sesión o te necesita, y responde desde el móvil.",
+      "cta": "Obtener app móvil"
+    },
+    "mcp": {
+      "title": "Conecta Claude y ChatGPT",
+      "description": "Inicia agentes de Kortix y lee sus resultados en cualquiera de las dos apps.",
+      "cta": "Conectar una app"
+    },
+    "chrome": {
+      "title": "Instala la extensión de Chrome",
+      "description": "Kortix trabaja en tu propio navegador, en los sitios donde ya iniciaste sesión.",
+      "cta": "Instalar extensión"
+    },
+    "computer": {
+      "title": "Conecta este ordenador",
+      "description": "Los agentes de Kortix usan sus archivos y apps. Tú decides qué pueden hacer.",
+      "cta": "Conectar ordenador",
+      "ctaOneClick": "Conectar con un clic"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Descarga la app de escritorio de Kortix",
+        "description": "Pulsa {shortcut} en cualquier app para preguntar a Kortix y adjuntar tu pantalla."
+      },
+      "phone": {
+        "title": "Descarga la app móvil de Kortix",
+        "description": "Escanea el código con el móvil. La app te avisa cuando termina una sesión."
+      },
+      "backup": {
+        "title": "Elige tu modelo de respaldo",
+        "description": "Esta respuesta la dio un modelo de respaldo. Puedes elegir cuál usa Kortix.",
+        "cta": "Elegir modelo de respaldo"
+      }
+    }
   }
 }

@@ -1213,22 +1213,6 @@ const catalog = {
     "referralShareTitle": "Refer Friends",
     "referralShareSubtitle": "Get 400 credits",
     "new": "New",
-    "mcpPromo": {
-      "title": "Use Kortix in ChatGPT and Claude",
-      "description": "Add Kortix to the AI chat you already use. Start agents, follow their work and use your connectors from there.",
-      "cta": "Connect"
-    },
-    "desktopPromo": {
-      "title": "Get the desktop app",
-      "description": "Hand Kortix a task from any app with Quick Entry, and connect this computer in one click.",
-      "cta": "Download"
-    },
-    "phonePromo": {
-      "title": "Kortix on your phone",
-      "description": "Every session in your pocket. A push tells you when one finishes or needs your answer.",
-      "cta": "Get the app"
-    },
-    "promos": "Ways to use Kortix",
     "upgrade": "Upgrade",
     "chats": "Chats",
     "library": "Files",
@@ -6615,6 +6599,8 @@ const catalog = {
       "text9d2b6f0c41ae": "Rules",
       "openThreadAction": "Open thread",
       "untitledThread": "Untitled thread",
+      "textfe1a97562904": "Allow Kortix to use Work laptop?",
+      "text74deff8d23bc": "Allow for 1 hour",
       "text73738b374f4b": "Workspace admin",
       "textc08f99e3947d": "Loops",
       "text37737d817d12": "Back to workspace",
@@ -8674,7 +8660,6 @@ const catalog = {
     "connectTitle": "Add Kortix to Chrome",
     "connectDescription": "Let your sessions use Chrome, with your logins. You see what they do and can stop them at any time.",
     "promoLabel": "Kortix in Chrome",
-    "dismissPromo": "Dismiss",
     "steps": {
       "install": {
         "title": "Add the extension",
@@ -8816,14 +8801,6 @@ const catalog = {
     "onlyYouDescription": "Only you, in every workspace, in your private sessions.",
     "everyoneDescription": "Everyone in the workspace can use it, including automations.",
     "promoLine": "Let Kortix work with your local files and take control of your computer.",
-    "promo": {
-      "title": "Connect your work computer",
-      "titleThis": "Connect this computer",
-      "description": "Agents work with your local files, run programs and use the apps on your screen. You decide what they may do.",
-      "cta": "Connect",
-      "ctaOneClick": "Connect in one click"
-    },
-    "dismissPromo": "Dismiss",
     "useCliInstead": "Use the CLI instead",
     "cliHint": "The command shows a code and opens a page where you approve this device. It then runs in the background.",
     "localComputerTitle": "Your computer",
@@ -15217,6 +15194,51 @@ const catalog = {
     "iconFrame": "Icon frame",
     "color": "Color",
     "customColor": "Custom color"
+  },
+  "promo": {
+    "label": "Ways to use Kortix",
+    "close": "Put away",
+    "desktop": {
+      "title": "Get the desktop app",
+      "description": "Press {shortcut} in any app to give Kortix a task.",
+      "cta": "Download app"
+    },
+    "phone": {
+      "title": "Get the mobile app",
+      "description": "See when a session finishes or needs you, and reply from your phone.",
+      "cta": "Get mobile app"
+    },
+    "mcp": {
+      "title": "Connect Claude and ChatGPT",
+      "description": "Start Kortix agents and read their results in either app.",
+      "cta": "Connect an app"
+    },
+    "chrome": {
+      "title": "Install the Chrome extension",
+      "description": "Kortix works in your own browser, on the sites you are signed in to.",
+      "cta": "Install extension"
+    },
+    "computer": {
+      "title": "Connect this computer",
+      "description": "Kortix agents use its files and apps. You decide what they may do.",
+      "cta": "Connect computer",
+      "ctaOneClick": "Connect in one click"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Get the Kortix desktop app",
+        "description": "Press {shortcut} in any app to ask Kortix and attach your screen."
+      },
+      "phone": {
+        "title": "Get the Kortix mobile app",
+        "description": "Scan the code with your phone. The app notifies you when a session finishes."
+      },
+      "backup": {
+        "title": "Choose your backup model",
+        "description": "A backup model gave this answer. You can pick which one Kortix uses.",
+        "cta": "Choose backup model"
+      }
+    }
   }
 };
 

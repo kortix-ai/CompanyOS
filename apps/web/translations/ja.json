@@ -1746,22 +1746,6 @@
     "referralShareTitle": "友達を紹介",
     "referralShareSubtitle": "400クレジット獲得",
     "new": "新規",
-    "mcpPromo": {
-      "title": "ChatGPT や Claude から Kortix を使う",
-      "description": "いつもの AI チャットに Kortix を追加しましょう。エージェントの起動、作業の確認、コネクタの利用がそこからできます。",
-      "cta": "接続"
-    },
-    "desktopPromo": {
-      "title": "デスクトップアプリを入手",
-      "description": "Quick Entry でどのアプリからでも Kortix にタスクを渡せます。このコンピューターもワンクリックで接続できます。",
-      "cta": "ダウンロード"
-    },
-    "phonePromo": {
-      "title": "スマートフォンで Kortix",
-      "description": "すべてのセッションをポケットに。終わったときや回答が必要なときはプッシュ通知でお知らせします。",
-      "cta": "アプリを入手"
-    },
-    "promos": "Kortix の使い方",
     "upgrade": "アップグレード",
     "chats": "チャット",
     "library": "ファイル",
@@ -24055,7 +24039,6 @@
     "connectTitle": "Kortix を Chrome に追加",
     "connectDescription": "セッションがあなたのログイン状態のまま Chrome を使えるようにします。操作は画面で確認でき、いつでも止められます。",
     "promoLabel": "Chrome の Kortix",
-    "dismissPromo": "閉じる",
     "steps": {
       "install": {
         "title": "拡張機能を追加",
@@ -24197,14 +24180,6 @@
     "onlyYouDescription": "あなただけ。すべてのワークスペースの、あなたのプライベートセッションで使えます。",
     "everyoneDescription": "ワークスペースの全員が使えます。自動化も含みます。",
     "promoLine": "Kortix がローカルファイルを扱い、コンピューターを操作できるようにします。",
-    "promo": {
-      "title": "仕事用のコンピューターを接続",
-      "titleThis": "このコンピューターを接続",
-      "description": "エージェントがローカルファイルを扱い、プログラムを実行し、画面上のアプリを操作します。何を許可するかはあなたが決めます。",
-      "cta": "接続",
-      "ctaOneClick": "ワンクリックで接続"
-    },
-    "dismissPromo": "閉じる",
     "useCliInstead": "代わりに CLI を使う",
     "cliHint": "コマンドはコードを表示し、このデバイスを承認するページを開きます。その後はバックグラウンドで動作します。",
     "localComputerTitle": "あなたのコンピューター",
@@ -32489,5 +32464,50 @@
     "soc2TypeII": "SOC 2 Type II 検証済み",
     "gdpr": "GDPRに沿った運用",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Kortix の使い方",
+    "close": "しまう",
+    "desktop": {
+      "title": "デスクトップアプリを入手",
+      "description": "どのアプリからでも {shortcut} を押すと、Kortix にタスクを依頼できます。",
+      "cta": "ダウンロード"
+    },
+    "phone": {
+      "title": "モバイルアプリを入手",
+      "description": "セッションの完了や確認の依頼がわかり、スマートフォンから返信できます。",
+      "cta": "モバイルアプリを入手"
+    },
+    "mcp": {
+      "title": "Claude と ChatGPT を接続",
+      "description": "どちらのアプリからでも Kortix エージェントを開始し、結果を読めます。",
+      "cta": "アプリを接続"
+    },
+    "chrome": {
+      "title": "Chrome 拡張機能をインストール",
+      "description": "Kortix があなたのブラウザで、ログイン済みのサイトを使って作業します。",
+      "cta": "拡張機能をインストール"
+    },
+    "computer": {
+      "title": "このコンピューターを接続",
+      "description": "Kortix エージェントがファイルやアプリを使います。何を許可するかはあなたが決めます。",
+      "cta": "コンピューターを接続",
+      "ctaOneClick": "ワンクリックで接続"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Kortix デスクトップアプリを入手",
+        "description": "どのアプリからでも {shortcut} を押すと、画面を添付して Kortix に質問できます。"
+      },
+      "phone": {
+        "title": "Kortix モバイルアプリを入手",
+        "description": "スマートフォンでコードを読み取ってください。セッションが完了するとアプリが通知します。"
+      },
+      "backup": {
+        "title": "バックアップモデルを選ぶ",
+        "description": "この回答はバックアップモデルによるものです。Kortix が使うモデルを選べます。",
+        "cta": "バックアップモデルを選ぶ"
+      }
+    }
   }
 }

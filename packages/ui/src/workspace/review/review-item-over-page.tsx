@@ -322,31 +322,47 @@ function ReviewBesideChat({
   const { actions } = useReviewItemActions(projectId, item, onClose, onAnswered);
   return (
     <div className="flex min-h-0 flex-1" data-testid="review-beside-chat">
-      <div className="@container min-w-0 flex-1 overflow-y-auto overscroll-contain outline-none" tabIndex={-1} data-autofocus="">
-        <Suspense fallback={<Skeleton className="m-6 h-40" />}>
-          <ReviewDetail
-            item={item}
-            actions={actions}
-            onBack={onClose}
-            onResolved={() => {}}
-            onAnswered={onAnswered}
-            onPrev={onPrev}
-            onNext={onNext}
-            // ← → stand in the bar with the verdicts.
-            stepper={false}
-            tools={
-              <>
-                {position ? <span className="text-muted-foreground me-1 text-xs tabular-nums" data-testid="review-position">{position}</span> : null}
-                {tools}
-              </>
-            }
-            closable={false}
-            overPage
-            inSidebar
-          />
-        </Suspense>
-      </div>
+      <BarAndBody>
+        {(bar) => (
+          <Suspense fallback={<Skeleton className="m-6 h-40" />}>
+            <ReviewDetail
+              item={item}
+              barTarget={bar}
+              actions={actions}
+              onBack={onClose}
+              onResolved={() => {}}
+              onAnswered={onAnswered}
+              onPrev={onPrev}
+              onNext={onNext}
+              // ← → stand in the bar with the verdicts.
+              stepper={false}
+              tools={
+                <>
+                  {position ? <span className="text-muted-foreground me-1 text-xs tabular-nums" data-testid="review-position">{position}</span> : null}
+                  {tools}
+                </>
+              }
+              closable={false}
+              overPage
+              inSidebar
+            />
+          </Suspense>
+        )}
+      </BarAndBody>
       <aside hidden={!chatShown} className={cn(CHAT_COLUMN, 'duration-normal transition-opacity ease-out starting:opacity-0')}>{chat}</aside>
+    </div>
+  );
+}
+
+/** The title bar over the part that scrolls. Inside it, the bar would move with the bounce at either end. */
+function BarAndBody({ children }: { children: (bar: HTMLElement) => ReactNode }) {
+  const [bar, setBar] = useState<HTMLElement | null>(null);
+  return (
+    <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
+      <div ref={setBar} className="shrink-0" data-testid="review-bar" />
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none" tabIndex={-1} data-autofocus="" data-testid="review-body">
+        {bar ? children(bar) : null}
+      </div>
     </div>
   );
 }
@@ -437,9 +453,13 @@ function PlainReviewItem({ projectId, item, plainWide, sessionTitle, onClose, on
     return <PlainCard projectId={projectId} item={item} actions={actions} busy={busy} onAnswered={onAnswered} />;
   }
   return (
-    <Suspense fallback={<Skeleton className="m-6 h-40" />}>
-      <ReviewDetail item={item} actions={actions} onBack={onClose} onResolved={() => {}} closable={false} stepper={false} overPage />
-    </Suspense>
+    <BarAndBody>
+      {(bar) => (
+        <Suspense fallback={<Skeleton className="m-6 h-40" />}>
+          <ReviewDetail item={item} barTarget={bar} actions={actions} onBack={onClose} onResolved={() => {}} closable={false} stepper={false} overPage />
+        </Suspense>
+      )}
+    </BarAndBody>
   );
 }
 

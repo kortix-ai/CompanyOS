@@ -182,6 +182,11 @@ test('an output from a session opens beside its conversation; hiding the chat ke
     await settle();
     const chat = document.querySelector<HTMLElement>('[data-testid="review-chat"]')!;
     expect(chat).not.toBeNull();
+    // Both title bars stand outside what scrolls, so no bounce can move them.
+    const body = document.querySelector('[data-testid="review-body"]')!;
+    expect(document.querySelector('[data-testid="review-bar"]')?.textContent).toContain('Monthly report');
+    expect(body.querySelector('header')).toBeNull();
+    expect(chat.querySelector(':scope > header')).not.toBeNull();
     // What the reply is about, and the review's own verdicts, stay on screen together.
     expect(document.querySelector('[data-testid="review-chat-about"]')?.textContent).toBe('Monthly report');
     expect(button('Request changes')).toBeDefined();

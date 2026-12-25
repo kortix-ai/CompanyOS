@@ -757,6 +757,20 @@ describe('projectWorking — content is evidence', () => {
     expect(projectWorking({ ...input, activity: { atMs: T0 + 3_000 } }).state).toBe('working');
   });
 
+  test('a server read stamped ahead of this tab\'s clock ends nothing: it is another clock', () => {
+    // The open bundle is stamped by the server (`observed_at`). A skewed clock must not end words
+    // that arrived after that read.
+    expect(
+      projectWorking({
+        optimistic: null,
+        server: { turns: [], atMs: T0 + 30_000 },
+        stream: null,
+        activity: { atMs: T0 + 5_000 },
+        nowMs: T0 + 6_000,
+      }).state,
+    ).toBe('working');
+  });
+
   test('no activity input at all behaves exactly as before', () => {
     expect(
       projectWorking({

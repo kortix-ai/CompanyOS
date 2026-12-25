@@ -6065,7 +6065,7 @@ export function SessionChat({
                       ) : null;
                     })}
 
-                                        {commandError && (
+                    {commandError && (
                       <TurnErrorDisplay
                         error={commandError}
                         isAbort={isAbortError(commandError.cause)}

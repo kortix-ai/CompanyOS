@@ -176,9 +176,12 @@ function ActivityBurstImpl({
   // steps it names only the work.
   const live = useMemo(() => {
     if (!(running && isTrailing && liveSteps) || loneThought) return undefined;
-    const done = sessionLogBurstWorkLabel(blocks);
     const now = liveSteps.label;
-    const label = now && summary.total > 1 && done !== now ? `${done} · ${now}` : now || done;
+    // No call yet (a compaction alone): the run's one row says what it is.
+    if (!now && !blocks.some((block) => block.type === 'tool_call')) return undefined;
+    const done = sessionLogBurstWorkLabel(blocks);
+    const afterWork = summary.total > 1 || blocks.at(-1)?.type === 'reasoning';
+    const label = now && afterWork && done !== now ? `${done} · ${now}` : now || done;
     return { ...liveSteps, label };
   }, [running, isTrailing, liveSteps, loneThought, summary, blocks]);
   // A run whose agents still work keeps its summary line: it is how the person sees them working.

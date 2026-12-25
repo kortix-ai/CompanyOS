@@ -1,6 +1,7 @@
 ---
 recorded: 2026-12-25T01:25:01Z
 incident_date: 2026-12-25
+supersedes: 2026-09-17T001634Z-stop-visible-means-exactly-one-thinking-row.md
 ---
 # Say Thinking only while a thought is open, and read a status frame in render
 

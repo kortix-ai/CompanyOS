@@ -725,12 +725,15 @@ describe('ActivityBurst', () => {
   test('the live line names the work so far, then the current step, and keeps the turn\'s clock (KRTX-5238)', () => {
     // It read only "Thinking" over a long run of commands, with a clock that restarted on mount.
     const done = (id: string, command: string) => tool(id, 'bash', { status: 'completed', input: { command }, output: 'ok', title: command, metadata: {}, time: { start: 1, end: 2 } });
-    const markup = (live: { sessionId: string; label: string; startedAt?: number | null } | null) =>
+    const markup = (
+      live: { sessionId: string; label: string; startedAt?: number | null } | null,
+      parts: Part[] = [done('a', 'echo one'), done('b', 'echo two')],
+    ) =>
       renderToStaticMarkup(
         <QueryClientProvider client={new QueryClient()}>
           <IntlTestProvider locale="en" onError={() => {}}>
             <LiveStepsContext.Provider value={live}>
-              <ActivityBurst blocks={blocksOf([done('a', 'echo one'), done('b', 'echo two')], { live: true })} sessionId="session-1" working isTrailing disableNavigation />
+              <ActivityBurst blocks={blocksOf(parts, { live: true })} sessionId="session-1" working isTrailing disableNavigation />
             </LiveStepsContext.Provider>
           </IntlTestProvider>
         </QueryClientProvider>,
@@ -740,6 +743,15 @@ describe('ActivityBurst', () => {
     expect(html).toContain('2m 5s');
     // Between two steps the line names only the work (KRTX-6060).
     expect(markup({ sessionId: 'session-1', label: '' })).toMatch(/>Ran 2 commands</);
+    // A thought after one call reads the same before its first word and after it.
+    const call = done('a', 'echo one');
+    for (const text of ['', 'Weighing two schemas']) {
+      const thought = { id: 'r', type: 'reasoning', text, time: { start: 3 } } as unknown as Part;
+      expect(markup({ sessionId: 'session-1', label: 'Thinking' }, [call, thought])).toMatch(/>Ran a command · Thinking</);
+    }
+    // A run with no call has no work to count: its one row says what it is.
+    const compaction = { id: 'c', type: 'compaction', auto: true } as unknown as Part;
+    expect(markup({ sessionId: 'session-1', label: '' }, [compaction])).not.toContain('Completed 1 step');
     // No live line: the summary alone, no clock.
     expect(markup(null)).not.toContain('· Thinking');
   });

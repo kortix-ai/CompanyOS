@@ -16,7 +16,7 @@
  */
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { access, mkdir, open, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { EditOperations, WriteOperations } from '@earendil-works/pi-coding-agent'
 import { mountPointsUnder } from '@/lib/drive-mounts'
@@ -44,8 +44,14 @@ const HASH_MAX_BYTES = 32 * 1024 * 1024
 
 async function currentDigest(path: string): Promise<string | null> {
   try {
-    const { size, mtimeMs } = await stat(path)
-    return size > HASH_MAX_BYTES ? `${size}:${mtimeMs}` : digest(await readFile(path))
+    // One open descriptor for the stat and the bytes, so the file cannot change between the check and the read.
+    const file = await open(path, 'r')
+    try {
+      const { size, mtimeMs } = await file.stat()
+      return size > HASH_MAX_BYTES ? `${size}:${mtimeMs}` : digest(await file.readFile())
+    } finally {
+      await file.close()
+    }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw err

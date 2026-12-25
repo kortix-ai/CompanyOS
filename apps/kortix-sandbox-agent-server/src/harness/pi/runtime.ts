@@ -236,6 +236,21 @@ export const TEMPORARY_COMPUTER = [
 export const CONFIG_VOLUME_FLAG = 'config_volume'
 
 /**
+ * The section the session agent's prompt gets while the project flag `review_outcome` is on. The full
+ * guide is kortix-system `references/review.md`; an agent that never opens that skill showed its result
+ * in the chat and called it "for review", and nothing reached the person's Review list. A subagent
+ * reports to its parent, which submits.
+ */
+const REVIEW_OUTCOME_FLAG = 'review_outcome'
+const SUBMIT_FOR_REVIEW = [
+  '## Hand a result to a person in Review',
+  '- When the person asks to review, check or approve a result, or you need their yes on it before your next step, submit it: publish it as an artifact, then run `kortix review submit --title "<thing>" --artifact <artifact_id> --summary "<what they look at>" --next "<what you do after approval>" --json`.',
+  '- Showing it in the chat does not ask for a review: only a submitted result reaches their Review list. Submitting also gives the reviewer access to it.',
+  '- Then say in one sentence what is ready, and pause the work that depends on it. The decision arrives here as a message.',
+  '- For a new version after requested changes, notes or a named reviewer, read `references/review.md` in the kortix-system skill.',
+].join('\n')
+
+/**
  * The section every agent's prompt gets, root and subagent, while the project flag `config_volume` is in
  * KORTIX_FEATURE_FLAGS: Kortix serves kortix.yaml and the files it names from the workspace's config volume,
  * and the repository holds a copy. The git proxy refuses a push of them (`served_from_config_volume`); GitHub
@@ -3176,6 +3191,7 @@ export class PiRuntime {
     if (this.cfg.workspaceVolume) parts.push(this.newComputer ? `${TEMPORARY_COMPUTER}\n${NEW_COMPUTER_NOTE}` : TEMPORARY_COMPUTER)
     // The session tree's note says how every file is saved, config included.
     if (enabledFeatureFlags(this.env).has(CONFIG_VOLUME_FLAG) && !this.tree?.note()) parts.push(CONFIG_ON_VOLUME)
+    if (!child && enabledFeatureFlags(this.env).has(REVIEW_OUTCOME_FLAG)) parts.push(SUBMIT_FOR_REVIEW)
     const ids = sessionIdsSection({
       sessionId: this.env.KORTIX_SESSION_ID,
       projectId: this.env.KORTIX_PROJECT_ID,

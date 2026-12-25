@@ -76,6 +76,9 @@ export const REMINDER_ID_PREFIX = 'reminder.';
 /** The dedupe key of an access request a person decides in Review: the ask id `grant:<request id>`. */
 export const GRANT_DEDUPE_PREFIX = 'grant:';
 
+/** The dedupe key of a submitted output that waits for its reviewer: `work:<review item id>:<version>:…`. */
+export const WORK_DEDUPE_PREFIX = 'work:';
+
 /** A `/workspaces/…` path under the old `/projects/…` prefix (why: `notificationUrl`). */
 function legacyPrefix(path: string): string {
   return path.replace(/^\/workspaces/, '/projects');
@@ -107,6 +110,11 @@ export function notificationUrl(input: {
   // Changes waiting for review (flag `review_automation`) and access requests open the workspace's Review page.
   if ((input.kind === 'review_waiting' || input.dedupeKey?.startsWith(GRANT_DEDUPE_PREFIX)) && input.projectId) {
     return `/projects/${encodeURIComponent(input.projectId)}/review${query}`;
+  }
+  // A submitted output opens itself in Review.
+  if (input.dedupeKey?.startsWith(WORK_DEDUPE_PREFIX) && input.projectId) {
+    const id = input.dedupeKey.split(':')[1] ?? '';
+    return `/projects/${encodeURIComponent(input.projectId)}/review${query}&id=${encodeURIComponent(id)}`;
   }
   // A channel health alert opens the Channels tab of the workspace's connectors.
   if (input.kind?.startsWith('channel_') && input.projectId) {

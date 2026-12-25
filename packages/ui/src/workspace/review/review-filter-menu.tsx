@@ -1,35 +1,25 @@
 'use client';
 
-import type { ReactNode } from 'react';
 import {
-  ArrowsDownUpIcon, CalendarDotsIcon, CheckCircleIcon, CircleDashedIcon,
-  FileCodeIcon, FileDocIcon, FileIcon, FilePdfIcon, FileTextIcon, FilmStripIcon,
-  FunnelSimpleIcon as FunnelSimple, GearIcon, GitMergeIcon, GlobeIcon,
-  ImageIcon, PresentationChartIcon, SquaresFourIcon, TableIcon, WarningIcon, XIcon,
+  ArrowsDownUpIcon, ChatCircleDotsIcon, ChatsIcon, CheckCircleIcon, CheckSquareIcon, CircleDashedIcon,
+  FileCodeIcon, FileDocIcon, FileIcon, FilePdfIcon, FileTextIcon, FilmStripIcon, GearIcon, GitMergeIcon,
+  GitPullRequestIcon, GlobeIcon, HourglassIcon, ImageIcon, LightningIcon, PresentationChartIcon, RobotIcon,
+  RowsIcon, ShieldCheckIcon, SquaresFourIcon, TableIcon, TrayIcon, UserIcon, WarningIcon,
 } from '@phosphor-icons/react';
-import { useTranslations } from '../../i18n';
-import { cn } from '../../internal/lib/utils';
-import { Button } from '../../primitives/button';
-import { CountBadge } from '../../primitives/count-badge';
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '../../primitives/dropdown-menu';
-import { Hint } from '../../primitives/hint';
+import { agentDisplayName } from '@kortix/shared';
+import { useMemo } from 'react';
 import { RiskGlyph } from '../../files/project/components/risk-badge';
-import { ReviewCalendar } from './review-calendar';
+import { useTranslations } from '../../i18n';
+import { useAccountMembers } from '../../internal/account-hub/use-account-members';
+import { AgentMark } from '../../internal/components/agent-mark';
+import { useBillingAccountId } from '../../internal/stores/billing-account-context';
+import { Avatar, AvatarFallback, AvatarImage } from '../../primitives/avatar';
+import { type FilterFacet, FilterMenu, type FilterOption } from '../../primitives/filter-menu';
+import { useUiViewerId } from '../../providers/ui-provider';
 import { outputKind } from './output-shape';
-import { ALL_DATES, REVIEW_ORDERS, type ReviewOrder, type ReviewDates } from './review-order';
-import type { ReviewKind, ReviewItem } from './types';
+import { REVIEW_ORDERS, type ReviewOrder } from './review-order';
+import { filterCount, type filterOptions, NO_FILTERS, REVIEW_TYPES, type ReviewFilters, type ReviewGrouping, type ReviewType } from './review-rows';
+import type { ReviewItem, ReviewSegment } from './types';
 
 export type ReviewRiskFacet = 'high' | 'medium' | 'low' | 'none';
 export type ReviewStateFacet = 'conflict' | 'ready' | 'nothing';
@@ -57,10 +47,6 @@ export const NO_FACETS: ReviewFacets = { risk: [], state: [], output: [] };
 const RISKS: ReviewRiskFacet[] = ['high', 'medium', 'low', 'none'];
 const STATES: ReviewStateFacet[] = ['conflict', 'ready', 'nothing'];
 const OUTPUTS: ReviewOutputFacet[] = ['pdf', 'doc', 'sheet', 'slides', 'web', 'image', 'video', 'code', 'config', 'other'];
-
-export function facetCount(f: ReviewFacets): number {
-  return f.risk.length + f.state.length + f.output.length;
-}
 
 /** The merge state of a change the server rated; null for anything else. */
 function stateOf(item: ReviewItem): ReviewStateFacet | null {
@@ -109,160 +95,173 @@ function FacetIcon({ value }: { value: ReviewRiskFacet | ReviewOutputFacet | Rev
   return <Icon />;
 }
 
-function FilterGroup({ icon, label, count, children }: {
-  icon: ReactNode;
-  label: string;
-  count: number;
-  children: ReactNode;
-}) {
-  return (
-    <DropdownMenuSub>
-      <DropdownMenuSubTrigger>
-        {icon}
-        {label}
-        {count > 0 && <CountBadge count={count} />}
-      </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent className="max-h-80 min-w-48 overflow-y-auto">{children}</DropdownMenuSubContent>
-    </DropdownMenuSub>
-  );
-}
+const TYPE_ICONS = {
+  output: FileTextIcon, change: GitPullRequestIcon, quick: LightningIcon, approval: ShieldCheckIcon,
+  question: ChatCircleDotsIcon, finished: CheckSquareIcon,
+} satisfies Record<ReviewType, unknown>;
 
-export function ReviewFilterMenu({
-  items,
-  facets,
-  onChange,
-  onClose,
-  queue,
-}: {
-  queue?: {
-    questions: boolean;
-    order: ReviewOrder;
-    setOrder: (value: ReviewOrder) => void;
-    kind: ReviewKind | 'all';
-    types: { value: ReviewKind | 'all'; label: string }[];
-    setKind: (value: ReviewKind | 'all') => void;
-    dates: ReviewDates;
-    setDates: (dates: ReviewDates) => void;
-  };
-  /** The view's items before this filter. */
+const VIEW_ICONS = { needs_you: TrayIcon, waiting: HourglassIcon, done: CheckCircleIcon };
+
+type Narrowing = Omit<ReviewFilters, 'query'>;
+
+/** The Review list's filter: what kind of thing, from which agent or person, and since when. */
+export function ReviewFilterMenu({ items, filters, onChange, options, typeLabels, view, order, setOrder, group, setGroup, onOpen, onClose }: {
+  /** The view's items before the risk, state and file filters. */
   items: ReviewItem[];
-  facets: ReviewFacets;
-  onChange: (next: ReviewFacets) => void;
+  filters: Narrowing;
+  onChange: (next: Narrowing) => void;
+  options: ReturnType<typeof filterOptions>;
+  typeLabels: Record<ReviewType, string>;
+  /** Needs you, Waiting or Done, where no switcher beside the menu says it. */
+  view?: { value: ReviewSegment; counts: Partial<Record<ReviewSegment, number>>; onChange: (next: ReviewSegment) => void };
+  order: ReviewOrder;
+  setOrder: (value: ReviewOrder) => void;
+  group: ReviewGrouping;
+  setGroup: (value: ReviewGrouping) => void;
+  /** The menu opened: the page reads more of the list, so the choices are whole. */
+  onOpen?: () => void;
   /** The menu closed: the page may now open the first match. */
   onClose?: () => void;
 }) {
   const t = useTranslations('hardcodedUi.reviewPage.filter');
-  const active = facetCount(facets) + (queue ? Number(queue.kind !== 'all') + Number(!!(queue.dates.from || queue.dates.to)) : 0);
-  const count = (pred: (i: ReviewItem) => boolean) => items.filter(pred).length;
-  const toggle = <K extends keyof ReviewFacets>(key: K, value: ReviewFacets[K][number]) => {
-    const list = facets[key] as string[];
-    const next = list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
-    onChange({ ...facets, [key]: next });
-  };
-  // A row that would keep nothing is hidden, unless it is checked.
-  const risks = RISKS.filter((r) => count((i) => i.risk === r) > 0 || facets.risk.includes(r));
-  const states = STATES.filter((s) => count((i) => stateOf(i) === s) > 0 || facets.state.includes(s));
-  const outputs = OUTPUTS.filter((k) => count((i) => outputsOf(i).includes(k)) > 0 || facets.output.includes(k));
+  const tPage = useTranslations('hardcodedUi.reviewPage');
+  const tWork = useTranslations('hardcodedUi.reviewWork');
+  const viewer = useUiViewerId();
+  const { emailByUserId, avatarByUserId } = useAccountMembers(useBillingAccountId());
+  const { facets } = filters;
+  const active = filterCount(filters);
 
-  const row = <K extends keyof ReviewFacets>(key: K, value: ReviewFacets[K][number], n: number) => (
-    <DropdownMenuCheckboxItem
-      reverse
-      indicator="check"
-      key={value}
-      data-facet={`${key}:${value}`}
-      checked={(facets[key] as string[]).includes(value)}
-      onCheckedChange={() => toggle(key, value)}
-      onSelect={(e) => e.preventDefault()}
-    >
-      <FacetIcon value={value} />
-      {t(`${key}.${value}` as never)}
-      <span className="text-muted-foreground ml-auto pl-4 text-xs tabular-nums">{n > 99 ? '99+' : n}</span>
-    </DropdownMenuCheckboxItem>
-  );
+  // How many items each risk, state and file type holds, in one pass.
+  const counts = useMemo(() => {
+    const tally = new Map<string, number>();
+    const add = (key: string) => tally.set(key, (tally.get(key) ?? 0) + 1);
+    for (const item of items) {
+      add(`risk:${item.risk}`);
+      const state = stateOf(item);
+      if (state) add(`state:${state}`);
+      for (const output of new Set(outputsOf(item))) add(`output:${output}`);
+    }
+    return tally;
+  }, [items]);
+
+  /** A filter with one choice narrows nothing: it shows only while it is on. */
+  const useful = (facet: FilterFacet, from = 2) => facet.options.length >= from || facet.value.length > 0;
+  const listFacet = (
+    key: 'types' | 'agents' | 'people' | 'sessions',
+    icon: FilterFacet['icon'],
+    label: string,
+    choices: FilterOption[],
+  ): FilterFacet => ({
+    key: { types: 'type', agents: 'agent', people: 'person', sessions: 'session' }[key],
+    label,
+    icon,
+    options: choices,
+    value: filters[key],
+    onChange: (next) => onChange({ ...filters, [key]: next }),
+  });
+  const itemFacet = <K extends keyof ReviewFacets>(key: K, icon: FilterFacet['icon'], label: string, values: readonly ReviewFacets[K][number][]): FilterFacet => {
+    const chosen = facets[key] as readonly string[];
+    return {
+      key,
+      label,
+      icon,
+      // A choice that would keep nothing is hidden, unless it is on.
+      options: values.flatMap((value) => {
+        const count = counts.get(`${key}:${value}`) ?? 0;
+        return count || chosen.includes(value) ? [{ value, label: t(`${key}.${value}` as never), icon: <FacetIcon value={value} />, count }] : [];
+      }),
+      value: chosen,
+      onChange: (next) => onChange({ ...filters, facets: { ...facets, [key]: next } }),
+    };
+  };
+  /** The choices the rows hold, plus any that is on, so it can be undone. */
+  const kept = (held: Iterable<string>, on: readonly string[]) => [...new Set([...held, ...on])];
+  const byLabel = (a: FilterOption, b: FilterOption) => a.label.localeCompare(b.label);
+
+  const agents = kept(options.agents.keys(), filters.agents)
+    .map((slug) => ({ value: slug, label: agentDisplayName(slug), icon: <AgentMark slug={slug} hint={false} />, count: options.agents.get(slug) ?? 0 }))
+    .sort(byLabel);
+  const people = kept(options.people.keys(), filters.people)
+    .map((id) => {
+      const label = id === viewer ? tWork('you') : (emailByUserId.get(id)?.split('@')[0] ?? t('someone'));
+      const photo = avatarByUserId.get(id);
+      return {
+        value: id,
+        label,
+        icon: (
+          <Avatar className="size-5">
+            {photo ? <AvatarImage src={photo} alt="" /> : null}
+            <AvatarFallback className="text-xs">{label.slice(0, 1).toUpperCase()}</AvatarFallback>
+          </Avatar>
+        ),
+        count: options.people.get(id) ?? 0,
+      };
+    })
+    .sort(byLabel);
+  const sessions = kept(options.sessions.keys(), filters.sessions)
+    .map((id) => ({ value: id, label: options.sessions.get(id)?.title ?? tPage('untitledSession'), count: options.sessions.get(id)?.count ?? 0 }))
+    .sort(byLabel);
+
+  const status: FilterFacet[] = view
+    ? [{
+        key: 'status',
+        label: t('status'),
+        icon: <CircleDashedIcon />,
+        single: true,
+        value: [view.value],
+        // An empty view is not offered. Needs you, the home view, and the open one stay.
+        options: (['needs_you', 'waiting', 'done'] as const).flatMap((value) => {
+          const Icon = VIEW_ICONS[value];
+          const count = view.counts[value];
+          return value === 'needs_you' || value === view.value || count === undefined || count > 0
+            ? [{ value, label: tPage(`view.${value}`), icon: <Icon />, count }]
+            : [];
+        }),
+        onChange: ([next]) => next && view.onChange(next as ReviewSegment),
+      }]
+    : [];
 
   return (
-    <DropdownMenu onOpenChange={(open) => !open && onClose?.()}>
-      <Hint label={t('title')} side="bottom">
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            data-testid="review-filter"
-            aria-label={active > 0 ? t('active', { count: active }) : t('title')}
-            className={cn(
-              'data-[state=open]:bg-accent relative shrink-0',
-              active > 0 ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            <FunnelSimple className="size-4" />
-            {active > 0 ? <span aria-hidden className="bg-kortix-blue absolute end-0.5 top-0.5 size-1.5 rounded-full" /> : null}
-          </Button>
-        </DropdownMenuTrigger>
-      </Hint>
-      <DropdownMenuContent align="end" className="w-52">
-        {queue && (
-          <>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger><ArrowsDownUpIcon />{t('sort')}</DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                <DropdownMenuRadioGroup value={queue.order} onValueChange={(v) => queue.setOrder(v as ReviewOrder)}>
-                  {REVIEW_ORDERS.filter((key) => !queue.questions || (key !== 'lowest' && key !== 'highest')).map((key) => (
-                    <DropdownMenuRadioItem key={key} value={key}>{t(key)}</DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <SquaresFourIcon />{t('type')}
-                {queue.kind !== 'all' && <CountBadge count={1} />}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                <DropdownMenuRadioGroup value={queue.kind} onValueChange={(v) => queue.setKind(v as ReviewKind | 'all')}>
-                  {queue.types.map(({ value, label }) => <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>)}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <CalendarDotsIcon />{t('dates')}
-                {(queue.dates.from || queue.dates.to) && <CountBadge count={1} />}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="w-auto p-0">
-                <ReviewCalendar dates={queue.dates} setDates={queue.setDates} />
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            {(risks.length + states.length + outputs.length > 0) && <DropdownMenuSeparator />}
-          </>
-        )}
-        {risks.length > 0 && (
-          <FilterGroup icon={<RiskGlyph level="medium" className="size-4" />} label={t('risk.title')} count={facets.risk.length}>
-            {risks.map((r) => row('risk', r, count((i) => i.risk === r)))}
-          </FilterGroup>
-        )}
-        {states.length > 0 && (
-          <FilterGroup icon={<GitMergeIcon />} label={t('state.title')} count={facets.state.length}>
-            {states.map((s) => row('state', s, count((i) => stateOf(i) === s)))}
-          </FilterGroup>
-        )}
-        {outputs.length > 0 && (
-          <FilterGroup icon={<FileTextIcon />} label={t('output.title')} count={facets.output.length}>
-            {outputs.map((k) => row('output', k, count((i) => outputsOf(i).includes(k))))}
-          </FilterGroup>
-        )}
-        {active > 0 ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem data-testid="review-filter-clear" onSelect={() => {
-              onChange(NO_FACETS);
-              queue?.setKind('all');
-              queue?.setDates(ALL_DATES);
-            }}>
-              <XIcon />{t('clear')}
-            </DropdownMenuItem>
-          </>
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <FilterMenu
+      testId="review-filter"
+      align="start"
+      label={t('title')}
+      activeLabel={t('active', { count: active })}
+      active={active > 0}
+      onOpen={onOpen}
+      onClose={onClose}
+      onClear={() => onChange(NO_FILTERS)}
+      facets={[
+        ...status,
+        ...[
+          listFacet('types', <SquaresFourIcon />, t('type'), REVIEW_TYPES.flatMap((type) => {
+            const Icon = TYPE_ICONS[type];
+            const count = options.types.get(type) ?? 0;
+            return count || filters.types.includes(type) ? [{ value: type, label: typeLabels[type], icon: <Icon />, count }] : [];
+          })),
+          listFacet('agents', <RobotIcon />, t('agent'), agents),
+          listFacet('people', <UserIcon />, t('person'), people),
+          listFacet('sessions', <ChatsIcon />, t('session'), sessions),
+        ].filter((facet) => useful(facet)),
+        ...[
+          itemFacet('output', <FileTextIcon />, t('fileType'), OUTPUTS),
+          itemFacet('risk', <WarningIcon />, t('risk.title'), RISKS),
+          itemFacet('state', <GitMergeIcon />, t('state.title'), STATES),
+        ].filter((facet) => useful(facet)),
+      ]}
+      since={{ value: filters.since, onChange: (since) => onChange({ ...filters, since }) }}
+      view={[
+        {
+          key: 'sort', label: t('sort'), icon: <ArrowsDownUpIcon />, single: true, value: [order],
+          options: REVIEW_ORDERS.map((value) => ({ value, label: t(value) })),
+          onChange: ([next]) => next && setOrder(next as ReviewOrder),
+        },
+        {
+          key: 'group', label: t('group'), icon: <RowsIcon />, single: true, value: [group],
+          options: [{ value: 'none', label: t('noGroup') }, { value: 'agent', label: t('agent') }, { value: 'session', label: t('session') }],
+          onChange: ([next]) => next && setGroup(next as ReviewGrouping),
+        },
+      ]}
+    />
   );
 }

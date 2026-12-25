@@ -12,7 +12,9 @@ import type { ReviewVerdict } from '@kortix/sdk';
 import { uiRoutes } from '../../lib/routes';
 import { approvalReviewable } from '../../session/prompts/session-approval-review';
 import { compactAge } from '../sessions/board-grouping';
-import { type ReviewItem, type ReviewRisk, segmentForStatus } from './types';
+import { isEasyApply } from '../../files/project/risk-copy';
+import { isSuggestionItem } from './map';
+import { type ReviewItem, segmentForStatus } from './types';
 
 export const CR_ID_PREFIX = 'cr:';
 export const CALL_ID_PREFIX = 'call:';
@@ -30,20 +32,6 @@ export function crChangeRequestId(id: string): string | null {
   return id.startsWith(CR_ID_PREFIX) ? id.slice(CR_ID_PREFIX.length) : null;
 }
 
-/**
- * Connector approvals are never quick-decidable. The approver must open the
- * parameter-review modal before either decision becomes available.
- */
-export function isQuickDecidableApproval(
-  // `detail` is `unknown` (not `{ actions?: ... }`) so every ReviewItem union
-  // member is assignable — ChangeDetail/OutputDetail have no `actions` and a
-  // weak object type would reject them at the call sites.
-  item: Pick<ReviewItem, 'kind' | 'id'> & { detail?: unknown },
-): boolean {
-  void item;
-  return false;
-}
-
 /** Build the deep link that lands the user exactly where they can act on an
  *  item whose source view isn't reachable inline from the inbox — the
  *  item's originating session. Returns `null` when the item has no
@@ -56,69 +44,9 @@ export function itemDeepLink(
   return uiRoutes().session(projectId, sessionId);
 }
 
-/**
- * What a bulk verdict on a connected selection will REALLY do, decided before
- * any optimistic UI update so the toast/removal can never claim more than the
- * server was asked. The rules the buckets encode:
- *  - Connector approvals are a live question to the agent. Bulk verdicts never
- *    answer them. Each exact call needs a complete parameter review.
- *  - Change Requests have no bulk path at all (merging needs the diff in view).
- */
-export interface BulkOutcome {
-  /** Ids the verdict genuinely acts on — safe to optimistically update. */
-  act: string[];
-  /** Retained for compatibility with native bulk-outcome consumers. */
-  skippedRisky: string[];
-  /** Connector-call approvals that require individual parameter review. */
-  skippedApprovals: string[];
-  /** Change Requests — each needs its own review. */
-  skippedChanges: string[];
-}
-
-export function resolveBulkOutcome(
-  ids: Iterable<string>,
-  verdict: 'approve' | 'dismiss',
-  riskOf: (id: string) => ReviewRisk | undefined,
-): BulkOutcome {
-  void riskOf;
-  const act: string[] = [];
-  const skippedRisky: string[] = [];
-  const skippedApprovals: string[] = [];
-  const skippedChanges: string[] = [];
-  for (const id of ids) {
-    if (crChangeRequestId(id) !== null) {
-      skippedChanges.push(id);
-    } else if (connectorCallId(id) !== null) {
-      skippedApprovals.push(id);
-    } else {
-      act.push(id);
-    }
-  }
-  return { act, skippedRisky, skippedApprovals, skippedChanges };
-}
-
-/** One compact sentence describing what a bulk verdict skipped (empty string
- *  when nothing was). Kept pure so the copy is unit-testable. */
-export function bulkSkipMessage(outcome: BulkOutcome): string {
-  const parts: string[] = [];
-  const plural = (n: number, s: string, p: string) => (n === 1 ? s : p);
-  if (outcome.skippedApprovals.length > 0)
-    parts.push(
-      `${outcome.skippedApprovals.length} ${plural(outcome.skippedApprovals.length, 'approval', 'approvals')} kept — review the parameters and decide ${plural(outcome.skippedApprovals.length, 'it', 'each one')} individually`,
-    );
-  if (outcome.skippedRisky.length > 0)
-    parts.push(
-      `${outcome.skippedRisky.length} risky ${plural(outcome.skippedRisky.length, 'approval', 'approvals')} skipped — review ${plural(outcome.skippedRisky.length, 'it', 'them')} individually`,
-    );
-  if (outcome.skippedChanges.length > 0)
-    parts.push(
-      `${outcome.skippedChanges.length} ${plural(outcome.skippedChanges.length, 'change', 'changes')} skipped — open ${plural(outcome.skippedChanges.length, 'it', 'each')} to review`,
-    );
-  return parts.join('. ');
-}
-
 /** A verb of the select-mode bar. */
-export type BulkVerb = 'approve' | 'deny' | 'dismiss';
+export type BulkVerb = 'approve' | 'deny' | 'merge' | 'dismiss';
+export const BULK_VERBS: readonly BulkVerb[] = ['approve', 'deny', 'merge', 'dismiss'];
 
 /** The most ids one `/review/bulk` request takes (the API answers 400 above it). */
 export const BULK_MAX = 50;
@@ -126,6 +54,7 @@ export const BULK_MAX = 50;
 export const BULK_VERDICT: Record<BulkVerb, ReviewVerdict> = {
   approve: 'approve',
   deny: 'reject',
+  merge: 'approve',
   dismiss: 'dismiss',
 };
 
@@ -134,8 +63,9 @@ export const BULK_VERDICT: Record<BulkVerb, ReviewVerdict> = {
  * never sends an id the server must refuse. Approve and Deny decide a pending
  * approval, an output or a batch; on a connector approval Approve also needs a
  * call this viewer could review (`approvalReviewable`) that has not expired.
- * Dismiss acts on native items only. A question takes Dismiss only. A `cr:` id
- * takes no verb.
+ * A question takes Dismiss only. A change takes Merge when it is low risk and
+ * ready, and Dismiss. A person's suggestion and an output with versions take no
+ * verb: each needs its content on screen.
  */
 export function bulkSupports(
   item: ReviewItem,
@@ -145,7 +75,10 @@ export function bulkSupports(
 ): boolean {
   if (segmentForStatus(item.status) !== 'needs_you') return false;
   if (item.kind === 'output' && item.detail.work) return false;
-  if (crChangeRequestId(item.id) !== null || !allows(item, BULK_VERDICT[verb])) return false;
+  if (!allows(item, BULK_VERDICT[verb]) || isSuggestionItem(item)) return false;
+  const change = crChangeRequestId(item.id) !== null;
+  if (verb === 'merge') return change && isEasyApply(item);
+  if (change) return verb === 'dismiss';
   if (verb === 'dismiss') return connectorCallId(item.id) === null;
   // A native output or batch takes the verdicts its own dialog offers. A
   // question needs an answer, which no bar verb carries.
@@ -164,7 +97,7 @@ export function bulkSelectable(
   item: ReviewItem,
   allows: (item: ReviewItem, verdict: ReviewVerdict) => boolean,
 ): boolean {
-  return (['approve', 'deny', 'dismiss'] as const).some((verb) => bulkSupports(item, verb, allows));
+  return BULK_VERBS.some((verb) => bulkSupports(item, verb, allows));
 }
 
 /** One `/review/bulk` result. */
@@ -174,7 +107,7 @@ export interface BulkResult {
   code?: string;
 }
 
-const BULK_DONE_KEY = { approve: 'approved', deny: 'denied', dismiss: 'dismissed' } as const;
+const BULK_DONE_KEY = { approve: 'approved', deny: 'denied', merge: 'approved', dismiss: 'dismissed' } as const;
 const BULK_REASON_KEY: Record<string, BulkReasonKey | undefined> = {
   expired: 'reasonExpired',
   already_resolved: 'reasonAlreadyResolved',

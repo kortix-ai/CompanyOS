@@ -111,7 +111,7 @@ function mount(
 }
 
 /** A client whose cache holds the diff of `cr:synthetic-1` read with `revision` (the record first). */
-function pairedAt(revision: number) {
+function pairedAt(revision: number, path = 'agents/scout.yaml') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const diff = {
     cr_id: 'synthetic-1',
@@ -120,7 +120,7 @@ function pairedAt(revision: number) {
     base_sha: 'vc_base1',
     head_sha: '',
     merge_base: 'vc_base1',
-    files: [{ path: 'agents/scout.yaml', status: 'modified', additions: 1, deletions: 1 }],
+    files: [{ path, status: 'modified', additions: 1, deletions: 1 }],
     files_changed: 1,
     additions: 1,
     deletions: 1,
@@ -218,7 +218,7 @@ test('leaving the page while the card flies off still sends its verdict', () => 
 // Drive-style Access Plan A6.9: a swipe accepts a suggestion at the revision
 // of the summary the card shows (files, +/−), captured at the swipe: a read
 // in the Undo window does not move it.
-test('a change card shows the files and lines of the diff it is paired with, and Merge sends that revision', () => {
+test('a change card shows no file or line counts, and Merge sends the revision of the diff it read', () => {
   jest.useFakeTimers();
   const decided: unknown[][] = [];
   const host = mount([change], (item, verdict, feedback, reviewed) => decided.push([item.id, verdict, feedback, reviewed]), {
@@ -226,9 +226,9 @@ test('a change card shows the files and lines of the diff it is paired with, and
     projectId: 'p1',
   });
   const card = host.querySelector('[data-testid="review-swipe-card"]')?.textContent ?? '';
-  expect(card).toContain('1 file');
-  expect(card).toContain('+1');
-  expect(card).not.toContain('+12');
+  expect(card).not.toContain('1 file');
+  expect(card).not.toContain('+1');
+  expect(card).not.toContain('main');
 
   act(() => button(host, 'Merge')!.click());
   act(() => jest.advanceTimersByTime(6_000));
@@ -259,4 +259,16 @@ test('a change swiped before its diff was read names no revision: the server dec
   act(() => button(host, 'Merge')!.click());
   act(() => jest.advanceTimersByTime(6_000));
   expect(decided).toEqual([{ expectedRevision: undefined }]);
+});
+
+test('a change that made a document shows the document; a drag and a click still belong to the card', () => {
+  const host = mount([change], () => {}, { client: pairedAt(1, 'notes/cup-sizes.md'), projectId: 'p1' });
+  const output = host.querySelector('[data-output-hero="notes/cup-sizes.md"]');
+  expect(output).not.toBeNull();
+  expect(output!.closest('[inert]')).not.toBeNull();
+});
+
+test('a code change shows no picture', () => {
+  const host = mount([change], () => {}, { client: pairedAt(1), projectId: 'p1' });
+  expect(host.querySelector('[data-output-hero]')).toBeNull();
 });

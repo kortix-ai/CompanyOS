@@ -38,7 +38,7 @@ import { SANDBOX_SERVICE_PORT } from './sandbox-env-transport';
 import { logger } from '../../lib/logger';
 import { TimeoutError, withTimeout } from '../../shared/with-timeout';
 import { resolveSandboxIngress } from '../../sandbox-proxy/backend';
-import { invalidateProjectMirror, type GitBackedProject } from '../git';
+import { expireProjectMirror, type GitBackedProject } from '../git';
 import { resolveCommitSha } from '../git/commits';
 import { refreshMirror } from '../git/mirror';
 import { loadedFilesChangedBetween } from '../git/loaded-files';
@@ -780,9 +780,9 @@ export async function reloadSessionConfig(input: {
   onPhase?: (phase: SessionReloadPhase) => void;
 }, deps: SessionReloadDeps = defaultReloadDeps()): Promise<SessionReloadResult> {
   // Before anything reads the mirror — the base_sha resolve, the compile inside
-  // the push, the etag compare. See `invalidateProjectMirror` above: a reload
+  // the push, the etag compare. See `expireProjectMirror`: a reload
   // served from a 60s cache can apply the pre-merge config and report success.
-  if (!input.mirrorInvalidated) invalidateProjectMirror(input.projectId);
+  if (!input.mirrorInvalidated) expireProjectMirror(input.projectId);
 
   input.onPhase?.('checking-session');
   const before = await readSandboxConfigState(

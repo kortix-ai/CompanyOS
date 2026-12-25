@@ -27,6 +27,19 @@ export const itemTitle = (value: unknown, fallback: string): string =>
   plainText(value, NEEDS_YOU_LIMITS.title_chars) ?? plainText(fallback, NEEDS_YOU_LIMITS.title_chars) ?? '';
 export const itemDetail = (value: unknown): string | null => plainText(value, NEEDS_YOU_LIMITS.detail_chars);
 
+const inWords = (value: string): string => {
+  const words = value.replace(/[._-]+/g, ' ').trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/** `gmail-x0dpb9.send_email` → "Approve: Send email (Gmail)". The random tail of a connector's slug is no part of its name. */
+export function approvalTitle(actionPath: string): string {
+  const dot = actionPath.indexOf('.');
+  const action = inWords(actionPath.slice(dot + 1));
+  const connector = dot > 0 ? inWords(actionPath.slice(0, dot).replace(/-(?=[a-z]*\d)[a-z0-9]{6}$/, '')) : '';
+  return itemTitle(action ? `Approve: ${action}${connector ? ` (${connector})` : ''}` : '', 'Approve a connector call');
+}
+
 /** A timestamp as ISO 8601 UTC. Postgres text timestamps (`2026-12-09 10:00:00.1+00`) and Dates both read; anything else stays as given. */
 export function isoOf(value: unknown): string {
   if (value instanceof Date) return value.toISOString();
@@ -81,11 +94,13 @@ export const NEEDS_YOU_HREF = {
   review: (inboxId: string) => `/review?id=${encodeURIComponent(inboxId)}`,
   goal: (goalId: string) => `/goals/${encodeURIComponent(goalId)}`,
   bot: (slug: string) => `/bot/${encodeURIComponent(slug)}`,
-  accessRequest: (requestId: string) => `/settings/access?request=${encodeURIComponent(requestId)}`,
+  accessRequest: (requestId: string) => `/review?id=${encodeURIComponent(`request:${requestId}`)}`,
+  join: (requestId: string) => `/review?id=${encodeURIComponent(`join:${requestId}`)}`,
 } as const;
 
 export const NEEDS_YOU_ID = {
   ask: (kind: 'question' | 'permission' | 'access' | 'grant', rowId: string) => `ask:${kind}:${rowId}`,
+  join: (requestId: string) => `join:${requestId}`,
   review: (reviewItemId: string) => `review:${reviewItemId}`,
   cr: (crId: string) => `cr:${crId}`,
   call: (executionId: string) => `call:${executionId}`,
@@ -114,16 +129,18 @@ const newestFirst = (key: 'created_at' | 'resolved_at') => (a: PageKey & { resol
   return x < y ? 1 : x > y ? -1 : a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
 };
 
-/** Keep the first item of each id (a connector call that both `/asks` and Review list). */
+/**
+ * Keep the first item of each id: a connector call that both `/asks` and Review
+ * list. The ask knows where it shows, the Review copy knows the risk.
+ */
 function unique(items: readonly SourceItem[]): SourceItem[] {
-  const seen = new Set<string>();
-  const out: SourceItem[] = [];
+  const byId = new Map<string, SourceItem>();
   for (const item of items) {
-    if (seen.has(item.id)) continue;
-    seen.add(item.id);
-    out.push(item);
+    const kept = byId.get(item.id);
+    if (!kept) byId.set(item.id, item);
+    else if (!kept.risk && item.risk) byId.set(item.id, { ...kept, risk: item.risk });
   }
-  return out;
+  return [...byId.values()];
 }
 
 /**
@@ -134,27 +151,34 @@ function unique(items: readonly SourceItem[]): SourceItem[] {
  * A session ask that the caller's current DM session or thread worker answers links to the
  * Bot (`/bot/<slug>`). Every other item keeps its store's link: an ask of an
  * earlier DM generation, of a task or of another person's chat opens the
- * session that owns it. `failed` names the stores that did not read.
+ * session that owns it. `botLinks` false (the Bots UI is off): no item links to a
+ * Bot. `session` keeps what one session or its spawned sessions raised, or what
+ * it shows for another; like `bot`, it narrows the counts. `failed` names the stores that did not read.
  */
 export function assembleNeedsYou(input: {
   open: readonly SourceItem[];
   resolved: readonly SourceItem[];
   attribution: ReadonlyMap<string, Attribution>;
   bot: string | null;
+  session?: { id: string; raisedBy: ReadonlySet<string> } | null;
+  botLinks?: boolean;
   failed?: readonly NeedsYouSource[];
   after?: PageKey | null;
 }): NeedsYouResponse {
   const attributed = (item: SourceItem): NeedsYouItem => {
     const who = (item.session_id ? input.attribution.get(item.session_id) : undefined) ?? NO_ATTRIBUTION;
     const { answer_session_id: answerSession, ...wire } = item;
-    const inDm = who.chatBot && who.chatSession && answerSession === who.chatSession;
-    return { ...wire, href: inDm ? NEEDS_YOU_HREF.bot(who.chatBot!) : item.href, agent_name: who.agentName, bot_id: who.botId };
+    const inDm = input.botLinks !== false && who.chatBot && who.chatSession && answerSession === who.chatSession;
+    return { ...wire, surface_session_id: item.surface_session_id ?? item.session_id, href: inDm ? NEEDS_YOU_HREF.bot(who.chatBot!) : item.href, agent_name: who.agentName, bot_id: who.botId };
   };
   const open = unique(input.open).sort(newestFirst('created_at')).map(attributed);
   const resolved = unique(input.resolved).sort(newestFirst('resolved_at')).map(attributed);
   const byBot: Record<string, number> = {};
   for (const item of open) if (item.bot_id) byBot[item.bot_id] = (byBot[item.bot_id] ?? 0) + 1;
-  const keep = (item: NeedsYouItem) => input.bot === null || item.bot_id === input.bot;
+  const { session } = input;
+  const inSession = (item: NeedsYouItem) =>
+    !session || (!!item.session_id && (item.session_id === session.id || session.raisedBy.has(item.session_id))) || item.surface_session_id === session.id;
+  const keep = (item: NeedsYouItem) => (input.bot === null || item.bot_id === input.bot) && inSession(item);
   const matching = open.filter(keep);
   const after = input.after;
   const compare = newestFirst('created_at');

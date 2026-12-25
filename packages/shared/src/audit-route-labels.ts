@@ -497,6 +497,7 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'GET /v1/drives/:driveId/usage': { action: 'drive.usage.read', title: "Viewed a project's Files storage" },
   'DELETE /v1/drives/:driveId/files': { action: 'drive.file.delete', title: 'Deleted a drive file or folder' },
   'GET /v1/drives/:driveId/files': { action: 'drive.file.list', title: 'Browsed a drive folder' },
+  'GET /v1/drives/:driveId/files/history': { action: 'drive.file.history', title: 'Viewed the versions of a drive file' },
   'GET /v1/drives/:driveId/files/content': { action: 'drive.file.read', title: 'Downloaded a drive file' },
   'PUT /v1/drives/:driveId/files/content': { action: 'drive.file.write', title: 'Uploaded a drive file' },
   'POST /v1/drives/:driveId/files/upload': { action: 'drive.file.upload_plan', title: 'Started a large drive upload' },

@@ -194,6 +194,7 @@
  * does (503 or 409 with that code). The caller learns the outcome from the
  * head: the next read of the versions (or the next write, which reconciles).
  */
+import { failureNames } from '../../shared/error-cause';
 import {
   CONFIG_CHANGE_MAX_BYTES,
   CONFIG_CHANGE_MAX_MESSAGE_BYTES,
@@ -968,6 +969,33 @@ async function unreadPathRefusal(actor: Actor, project: ConfigStoreProject, plan
 function listingRefusal(err: unknown): ConfigChangeRefused | null {
   if (!(err instanceof DriveStorageError && err.code === CONFIG_LISTING_TOO_LARGE_CODE)) return null;
   return refused(400, 'config_change_too_large', `${err.message}: more than the checks of one change read. Nothing was saved.`);
+}
+
+/**
+ * What {@link applyConfigChange} would refuse `change` for on version `on`,
+ * with `path_access` on: the same checks, and nothing saved. Null: it saves.
+ * `on` may be a version no store holds yet (./memory.ts).
+ */
+export async function checkConfigChange(
+  actor: Actor,
+  project: ConfigStoreProject,
+  change: Omit<ConfigChange, 'base'>,
+  on: VersionView,
+  opts: ApplyConfigChangeOptions,
+): Promise<ConfigChangeRefused | null> {
+  const planned = planChange({ ...change, base: on.id });
+  if ('status' in planned) return planned;
+  const atBase = await statesAt(on, changedPaths(planned));
+  const missing = missingRemoves(planned, atBase, on.id);
+  if (missing) return missing;
+  const principal = async () => ({ ...(await loadConfigPrincipal(actor, project.projectId, {})), seeded: false });
+  try {
+    return (await checkAt(actor, project, { ...change, base: on.id }, planned, atBase, on, { ...opts, hold: undefined }, true, principal)).denied;
+  } catch (err) {
+    const tooLarge = listingRefusal(err);
+    if (tooLarge) return tooLarge;
+    throw err;
+  }
 }
 
 /** The volume path: the checks on each attempt's head, the save loop, the after-save steps. */
@@ -2694,7 +2722,7 @@ export async function afterSave(
   const version = result.version;
   const log = (step: string) => (err: unknown) =>
     logger.warn(`[config-change] ${step} after saving config version ${version.id} of project ${projectId} failed`, {
-      error: err instanceof Error ? err.name : typeof err,
+      error: failureNames(err),
       code: (err as { code?: unknown } | null)?.code ?? null,
     });
   await storeCompiledVersion(cv, version.id, record, { manifestPath, ...(opts.now ? { now: opts.now } : {}) }).catch(log('storing the compile record'));
@@ -2773,7 +2801,7 @@ export async function keepGrantsAfterSave(
     if (access.reconcile) await (await import('../path-access-seed')).reconcileConfigGrants(project, { version, root, agents: new Set(grantsAfter.keys()) });
   } catch (err) {
     logger.warn(`[config-change] keeping the config grants in line after saving config version ${version} of project ${project.projectId} failed`, {
-      error: err instanceof Error ? err.name : typeof err,
+      error: failureNames(err),
       code: (err as { code?: unknown } | null)?.code ?? null,
     });
     // A durable mark: the next save prunes what this one left (T16). A mark that fails to write is logged; the next switch still prunes.
@@ -2781,7 +2809,7 @@ export async function keepGrantsAfterSave(
       await (await import('../path-access-seed')).markConfigGrantsToReconcile(project.projectId);
     } catch (markErr) {
       logger.warn(`[config-change] marking project ${project.projectId} to reconcile its config grants failed`, {
-        error: markErr instanceof Error ? markErr.name : typeof markErr,
+        error: failureNames(markErr),
       });
     }
   }

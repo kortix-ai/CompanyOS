@@ -813,9 +813,12 @@ export async function mergeBranches(
   // branch that changes a config path (409 `served_from_config_volume`). The
   // change set is read only then: flag off costs no git call.
   // Dynamic import: `projects/lib` imports this module.
-  const { assertNoServedConfigPaths, volumeServedWriteRule } = await import('../lib/config-volume-head');
+  const { assertDefaultBranchRead, assertNoServedConfigPaths, volumeServedWriteRule } = await import('../lib/config-volume-head');
   const rule = await volumeServedWriteRule(project, baseRef);
-  if (rule) assertNoServedConfigPaths(rule, await mergedPaths(repoPath, mergeBase, headSha));
+  if (rule) {
+    assertNoServedConfigPaths(rule, await mergedPaths(repoPath, mergeBase, headSha));
+    await assertDefaultBranchRead(project, baseRef);
+  }
 
   // Fast-forward: just advance base to head and push.
   if (mergeBase === baseShaBefore) {

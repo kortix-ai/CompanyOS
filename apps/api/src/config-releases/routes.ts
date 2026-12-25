@@ -21,6 +21,7 @@
  * view, and a person nothing (`404`).
  */
 
+import { failureText } from '../shared/error-cause';
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { PROJECT_ACTIONS } from '../iam';
@@ -43,7 +44,7 @@ import { archiveQueryVariant, buildConfigRelease, CONFIG_RELEASE_FORMAT_V2, CONF
 import { BaseRefUnresolvedError, governanceForDaemon, resolveDesiredRelease, viewForDaemon } from './desired';
 import { notePublishedTip } from './publish';
 import { ownerMayUseAgent, repointSessionAgentToDeclaredDefault } from './repoint';
-import { serveConfigArchive, serveVolumeArchive } from './serve-archive';
+import { busyArchive, serveConfigArchive, serveVolumeArchive } from './serve-archive';
 import { VOLUME_VERSION_ID, rethrowConfigVolumeUnavailable } from '../projects/surface';
 import { gitProject, sandboxSession, type ProjectRow, type SessionRow } from './sandbox-session';
 import { configReleaseSnapshot } from './snapshot';
@@ -97,7 +98,7 @@ async function followOldDaemonView(c: Context, project: ProjectRow, sessionId: s
   } catch (error) {
     logger.warn('[config-releases] could not queue the replacement of a box that keeps files of another view', {
       session_id: sessionId,
-      error: error instanceof Error ? error.message : String(error),
+      error: failureText(error),
     });
   }
 }
@@ -306,7 +307,7 @@ export function registerConfigReleaseRoutes(): void {
             rethrowConfigVolumeUnavailable(error);
             return null;
           });
-          if (own?.release.deferred) return c.json({ error: own.release.reason ?? 'The config archive is busy. Try again.' }, 503);
+          if (own?.release.deferred) return busyArchive(project.projectId, own.release.reason ?? 'The config archive is busy. Try again.');
           if (!own || own.release.config_tree_id !== configTreeId) return c.json({ error: "not this session's view" }, 403);
           return serveVolumeArchive(gitProject(project), configTreeId, version!, own.variant, {}, own.view);
         }
@@ -323,7 +324,7 @@ export function registerConfigReleaseRoutes(): void {
               })
             : null;
           // Its own agent's release, not built now (busy): the busy answer every session gets, never a refusal.
-          if (release?.tools_only && release.deferred) return c.json({ error: release.reason ?? 'The config archive is busy. Try again.' }, 503);
+          if (release?.tools_only && release.deferred) return busyArchive(project.projectId, release.reason ?? 'The config archive is busy. Try again.');
           if (!release?.tools_only || release.config_tree_id !== configTreeId) {
             return c.json({ error: 'repository access withheld' }, 403);
           }

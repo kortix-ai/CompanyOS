@@ -843,6 +843,8 @@ A workspace that keeps its config in Git answers `409 config_volume_off`. One ch
 
 A workspace served from its config volume can keep its repository's default branch and itself the same, in both directions. It is off until an owner or admin turns it on in **Settings › Git**, or with `kortix sync on`. An agent session cannot turn it on.
 
+While GitHub sync is off, sessions work on the files in Kortix and nobody reads the default branch. A push through Kortix, a merge and a revert that change it answer `409 default_branch_not_read`. A push straight to GitHub stays in the repository, and the sync brings it in when you turn it on.
+
 <Callout type="warn">
 While GitHub sync is on, anyone who can push to the repository can change agents, their prompts and their permissions, even without access in Kortix. Protect the default branch in GitHub the way you want changes reviewed. Anyone who can edit a folder in `Project` changes the repository, so share those folders the way you give push access.
 

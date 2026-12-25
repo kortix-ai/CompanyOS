@@ -87,7 +87,7 @@ async function sessionFor(c: Context, write: boolean): Promise<Gated | Refusal> 
 
 /** A storage or volume refusal; anything else propagates (a 500). */
 function refusalOf(err: unknown): Refusal {
-  if (err instanceof WorkspaceVolumeFilesError) return { status: err.status, body: { error: err.message, code: err.code } };
+  if (err instanceof WorkspaceVolumeFilesError) return { status: err.status, body: { error: err.message, code: err.code }, retryAfterSeconds: err.retryAfterSeconds };
   if (err instanceof DriveStorageError) {
     return { status: err.status, body: { error: err.message, ...(err.code ? { code: err.code } : {}) }, retryAfterSeconds: err.retryAfterSeconds };
   }
@@ -111,6 +111,7 @@ const meta = (operationId: string, summary: string, description: string, action:
   ...auth,
 });
 
+const PENDING = '409 `workspace_volume_sync_pending` (with `Retry-After`) while a box that stops or starts still saves its last writes: read again. 503 with the same code when storage failed to save them.';
 const MOUNTED = '409 `workspace_volume_mounted` while a box runs, or until a stopped box’s last writes are merged: write through the box then.';
 
 export function registerSessionWorkspaceVolumeRoutes(): void {
@@ -143,7 +144,7 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     createRoute({
       method: 'get',
       path: `${base}/files`,
-      ...meta('sessions.workspace_volume.files.list', 'List a folder of the Workspace Volume', 'One folder level, folders first. `path` is a box path (`/workspace/src`) or relative to /workspace. While a box runs, its writes are committed to the volume first, so the listing is current. Never starts a box.'),
+      ...meta('sessions.workspace_volume.files.list', 'List a folder of the Workspace Volume', 'One folder level, folders first. `path` is a box path (`/workspace/src`) or relative to /workspace. While a box runs, its writes are committed to the volume first, so the listing is current. Never starts a box. ' + PENDING),
       request: { params: Params, query: z.object({ path: z.string().optional() }) },
       responses: { 200: json(z.object({ entries: z.array(EntrySchema) }), 'Folder entries'), ...ERRORS },
     }),
@@ -163,7 +164,7 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     createRoute({
       method: 'get',
       path: `${base}/files/find`,
-      ...meta('sessions.workspace_volume.files.find', 'Search the Workspace Volume', 'Returns ranked workspace-relative paths for query, or UTF-8 regex matches for pattern. Searches a bounded portion of the current volume; never starts a box.'),
+      ...meta('sessions.workspace_volume.files.find', 'Search the Workspace Volume', `Returns ranked workspace-relative paths for query, or UTF-8 regex matches for pattern. Searches a bounded portion of the current volume; never starts a box. ${PENDING}`),
       request: { params: Params, query: z.object({
         query: z.string().max(512).optional(),
         pattern: z.string().min(1).max(256).optional(),
@@ -192,7 +193,7 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     createRoute({
       method: 'get',
       path: `${base}/files/content`,
-      ...meta('sessions.workspace_volume.files.content.get', 'Download a file of the Workspace Volume', 'Raw bytes. `download=1` adds `Content-Disposition: attachment`. Honors `Range`. While a box runs, its writes are committed to the volume first. Never starts a box.'),
+      ...meta('sessions.workspace_volume.files.content.get', 'Download a file of the Workspace Volume', 'Raw bytes. `download=1` adds `Content-Disposition: attachment`. Honors `Range`. While a box runs, its writes are committed to the volume first. Never starts a box. ' + PENDING),
       request: { params: Params, query: z.object({ path: z.string(), download: z.string().optional() }) },
       responses: {
         200: { description: 'File bytes', content: { 'application/octet-stream': { schema: z.any() } } },

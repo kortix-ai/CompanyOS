@@ -9,6 +9,13 @@ import { namedAgent, resolveAndAuthorizeAgent } from '../lib/agent-access';
 import { switchSessionAgentForRequest } from '../lib/http-agent-access';
 import { promptAccepted, SessionAgentMoved } from '../lib/session-agent-lock';
 import { promptModelOverride } from '../lib/prompt-model';
+import { canChangeSessionModel, mayChangeSessionModel, validateModelChangeShape } from '../lib/session-model-change';
+import { admitSessionModelChange } from '../lib/session-model-keys';
+import { saveSessionModelPin } from '../lib/session-model-switch-store';
+import { validateProviderSecretPool } from './provider-secret-pools';
+import { accountMayUseManagedModels } from '../../billing/services/entitlements';
+import { toSessionModelRef } from '../../llm-gateway/resolution/effective';
+import { DEFAULT_AGENT_SENTINEL } from '../agents';
 import { clearRestoredModelPin } from '../lib/session-model-fallback-revert';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { PROJECT_ACTIONS } from '../../iam';
@@ -174,6 +181,7 @@ export function registerSessionPromptsRoutes(): void {
             placement: z.enum(['transcript', 'composer']).optional().openapi({ description: 'transcript sends now; composer stages it as a draft.' }),
             delivery: SessionPromptDeliverySchema.optional().openapi({ description: 'Accepted for older clients and ignored for delivery: a prompt sent while a turn runs always steers it (read at its next step; the turn does not stop). steer, queue and interrupt are all served as steer.' }),
             overrides: z.object({ agent: z.string().optional(), model: z.object({ providerID: z.string(), modelID: z.string() }).optional(), variant: z.string().optional(), directory: z.string().optional() }).passthrough().optional().optional().openapi({ description: 'An `agent` other than the session\'s switches the session to it first, as `PUT …/sessions/{sessionId}/agent` does: the next prompts run it too, and a refused switch (`409 SESSION_BUSY` while the session works, starts or does not answer, or a message waits) queues nothing. `model` and `variant` apply to this prompt.' }),
+            save_model: z.boolean().optional().openapi({ description: 'Also save `overrides.model` as the session model (`metadata.model`, source explicit), under the same checks as `PUT …/sessions/{sessionId}/model`. Off by default: a per-prompt model override stays one prompt.' }),
             remint_on_delivery: z.boolean().optional().openapi({ description: 'Assign a fresh wire id when the prompt is delivered.' }),
             client_sent_at_ms: z.number().optional().openapi({ description: 'Client send time, epoch milliseconds.' }),
           }) } }, required: true },
@@ -463,6 +471,63 @@ export function registerSessionPromptsRoutes(): void {
           await resolveAndAuthorizeAgent(c, loaded, projectId, null, runsAgent, undefined, visible.row.spaceId, visible.row.sessionId);
         }
       }
+      // `save_model: true` (the web composer sends it with `overrides.model`)
+      // moves the session pin when the prompt is ACCEPTED, under the same
+      // checks as `PUT …/sessions/:sessionId/model`, without a live push or an
+      // audit event. A member who may not change the model keeps the one-prompt
+      // override; the pin stays where it was.
+      if (
+        !enqueued.deduped &&
+        body.save_model === true &&
+        model &&
+        typeof model.providerID === 'string' &&
+        typeof model.modelID === 'string' &&
+        mayChangeSessionModel(visible)
+      ) {
+        const requested = `${model.providerID}/${model.modelID}`;
+        if (!validateModelChangeShape(requested) && !canChangeSessionModel(visible.row)) {
+          try {
+            const owner = visible.row.createdBy ?? loaded.userId;
+            const servable = await admitSessionModelChange({
+              accountId: loaded.row.accountId,
+              projectId,
+              sessionId,
+              owner,
+              caller: loaded.userId,
+              freeModelsOnly: !(await accountMayUseManagedModels(loaded.row.accountId)),
+              model: requested.trim(),
+              mayPool: !visible.ownerIsMachine && Boolean(visible.row.createdBy),
+              callerMaySelect: async (providerId, secretIds) =>
+                !(await validateProviderSecretPool({
+                  accountId: loaded.row.accountId,
+                  projectId,
+                  repoUrl: loaded.row.repoUrl,
+                  defaultBranch: loaded.row.defaultBranch,
+                  manifestPath: loaded.row.manifestPath,
+                  agentName: visible.row.agentName ?? DEFAULT_AGENT_SENTINEL,
+                  userId: loaded.userId,
+                  providerId,
+                  ids: secretIds,
+                })),
+            });
+            if (servable) {
+              await saveSessionModelPin({
+                projectId,
+                sessionId,
+                model: toSessionModelRef(requested.trim()),
+              });
+            }
+          } catch (error) {
+            // The prompt is already accepted; a pin write must not turn that
+            // acceptance into a 500 and invite a retry that is a no-op.
+            logger.warn('[prompts] save_model failed', {
+              sessionId,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+      }
+
       // The accepted message is an event (`session.message.received`): any
       // `on: { event: session.message.received }` trigger hears it. A refused one
       // is none. Its key makes a retry record it once.

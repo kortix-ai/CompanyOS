@@ -102,6 +102,8 @@ const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
     const { projectId, metadata, previousMetadata } = ctx;
     const unchanged = previousMetadata !== undefined && resolveFeatureFlag(previousMetadata, 'path_access') === resolveFeatureFlag(metadata, 'path_access');
     if (!unchanged) notifyConfigViewChanged(projectId, 'feature-flag:path_access', { switched: true });
+    // A write that turned it on may have made the project folder of a workspace that was on without one (projects/config-switch).
+    if (!unchanged && projectFolderMade(metadata)) await enforceDriveMounts({ projectId });
     await syncAccessWhenPathAccessTurnsOn(ctx);
   },
   // One tree on (it never goes off again): the repository's files are on the config volume now. Every session's view

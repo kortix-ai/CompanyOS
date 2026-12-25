@@ -1,6 +1,6 @@
 {
   "generatedAt": "static",
-  "count": 2188,
+  "count": 2189,
   "aliases": 878,
   "routes": [
     {
@@ -2195,6 +2195,10 @@
     {
       "method": "PUT",
       "path": "/v1/drives/:driveId/files/content"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/drives/:driveId/files/history"
     },
     {
       "method": "POST",

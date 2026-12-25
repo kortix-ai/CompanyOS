@@ -105,6 +105,9 @@ export function pathAccessSeedWorld(prefix: string) {
   async function setup(suite: string) {
     if (!process.env.TEST_DATABASE_URL) throw new Error(`Run through pnpm test -- --db-only ${suite}`);
     fake.install();
+    // The switch copies the repository's other files to `/Project`.
+    fake.opensDrives = true;
+    fake.storesDriveWrites = true;
     // The save retries wait 0.5 s and 1 s: a fake clock, no real sleep.
     sleep = spyOn(Bun, 'sleep').mockImplementation(async () => undefined);
     process.env.KORTIX_LOCAL_DEV = '1';

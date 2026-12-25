@@ -10,6 +10,19 @@ For kept/shared deliverables load kortix-artifacts. Never override document/file
 The Kortix chat renders `openui` code blocks inside your markdown reply as rich UI: step rows with photos,
 option cards, checklists, connect cards, image galleries, maps, tables, comparisons, stat rows, and charts.
 
+## Decide from the answer
+
+Right before you write the final answer, look at what it holds, also when it comes from files, commands or research and
+the user did not ask for a visual. A markdown table, or a long bullet list of facts, is wrong when a line here matches.
+A short data answer needs no search and no photo: write it directly.
+
+- Key numbers: `root = StatRow([Stat("Open bugs", "12", "-9 this week", "down", null, "good"), Stat("Revenue", "1.2M", "+12%", "up", "USD")])`
+- Rows with the same facts: `root = Table(["Client", "Total"], [["Client A", "1,200 USD"], ["Client B", "900 USD"]])`
+- What exists somewhere, in groups (agents, skills and connectors in a workspace; files by type): one Table, never one bullet list per group: `root = Table(["Type", "Name", "What it does"], [["Agent", "Worker", "Research and code"], ["Connector", "Notion", "Not connected yet"]])`
+- Parts of a whole, such as a budget: `root = PieChart([Slice("Rent", 1200), Slice("Food", 600)], "your numbers", "USD", null, "Rent is two thirds")`
+- A or B: `root = Compare([CompareItem("Postgres", ["Strict", "Small"]), CompareItem("MongoDB", ["Flexible", "Medium"])], ["Data shape", "Setup"], "Postgres")`. The last argument is your pick.
+- Ideas or findings in order: `root = RankedList([RankedItem("Ask past customers", "They already trust you.")])`
+
 ## The shape of a visual answer
 
 1. Open with 1 or 2 sentences that answer the question or give your recommendation.
@@ -52,19 +65,6 @@ Products, places, food, and parts the user will buy, visit, eat, or handle alway
 
 Never put the main steps or options in an Accordion or Tabs. Never write them as "### Step 1" headings or a long
 numbered list: use Steps. 4 or more real-world actions in order are Steps, not prose or a numbered list. Never write a markdown table for data.
-
-## Decide from the answer
-
-Right before you write the final answer, look at what it holds, also when it comes from files, commands or research and
-the user did not ask for a visual. A markdown table, or a long bullet list of facts, is wrong when a line here matches.
-A short data answer needs no search and no photo: write it directly.
-
-- Key numbers: `root = StatRow([Stat("Open bugs", "12", "-9 this week", "down", null, "good"), Stat("Revenue", "1.2M", "+12%", "up", "USD")])`
-- Rows with the same facts: `root = Table(["Client", "Total"], [["Client A", "1,200 USD"], ["Client B", "900 USD"]])`
-- What exists somewhere, in groups (agents, skills and connectors in a workspace; files by type): one Table, never one bullet list per group: `root = Table(["Type", "Name", "What it does"], [["Agent", "Worker", "Research and code"], ["Connector", "Notion", "Not connected yet"]])`
-- Parts of a whole, such as a budget: `root = PieChart([Slice("Rent", 1200), Slice("Food", 600)], "your numbers", "USD", null, "Rent is two thirds")`
-- A or B: `root = Compare([CompareItem("Postgres", ["Strict", "Small"]), CompareItem("MongoDB", ["Flexible", "Medium"])], ["Data shape", "Setup"], "Postgres")`. The last argument is your pick.
-- Ideas or findings in order: `root = RankedList([RankedItem("Ask past customers", "They already trust you.")])`
 
 ## Stay in prose
 

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { accessGrantRequests, accountMembers, projectMembers } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { config } from '../config';
-import { ensureProjectDrive, setFolderGrant } from '../drives/service';
+import { driveSubjectFor, ensureProjectDrive, listFolderGrants, setFolderGrant } from '../drives/service';
 import { app } from '../index';
 import { createAccountToken } from '../repositories/account-tokens';
 import { db } from '../shared/db';
@@ -113,4 +113,22 @@ test('several requests for one folder ask it once', async () => {
   const several = await listed('owner', same);
   expect(several.paths).toEqual(['/Finance', '/Finance', '/Finance']);
   expect(several.statements).toBe(single);
+});
+
+test('the lookup of a person on a Drive reads their folders while it still asks which agents they may use', async () => {
+  const drive = await ensureProjectDrive(mine.account_id, mine.project_id);
+  const newcomer = await person('newcomer', 'member');
+  // The agents answer only once the newcomer's own folder is there, which the folder read makes.
+  let madeMeanwhile = false;
+  const agents = async () => {
+    for (let i = 0; i < 100 && !madeMeanwhile; i++) {
+      madeMeanwhile = (await listFolderGrants(drive)).some((g) => g.principalId === newcomer);
+      if (!madeMeanwhile) await Bun.sleep(20);
+    }
+    return [];
+  };
+  const caller = await driveSubjectFor(drive, newcomer, async () => false, null, true, agents);
+  expect(madeMeanwhile).toBe(true);
+  expect(caller.grants.map((g) => [g.path, g.level])).toContainEqual([caller.personalFolder, 'manage']);
+  expect(caller.subject.admin).toBe(false);
 });

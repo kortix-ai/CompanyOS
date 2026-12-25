@@ -3,14 +3,14 @@
 import { ArrowCounterClockwiseIcon, TrashIcon } from '@phosphor-icons/react';
 import { Copy } from '../../icons/copy';
 
-import type { PendingSessionPrompt } from '@kortix/sdk';
-import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
 import Loading from '../../primitives/loading';
+import type { PendingSessionPrompt } from '@kortix/sdk';
+import { useTranslations } from '../../i18n';
 
 interface ProviderFailureRecoveryProps {
   pendingPrompt: PendingSessionPrompt | null;
-  /** An existing session has its own transcript; saved-prompt copy only applies to a session that never ran. */
+  /** The session has run before: the prompt that would start it is not what this card recovers. */
   established?: boolean;
   isRetrying: boolean;
   onRetry: () => void;

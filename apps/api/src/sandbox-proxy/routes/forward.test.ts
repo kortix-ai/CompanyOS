@@ -17,7 +17,6 @@
 // `mock.module` is process-global; the `--isolate` runner gives this file its
 // own module graph.
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
-import { PlatinumSandboxNotRunningError } from '../../shared/platinum';
 import * as realRequestContext from '../../lib/request-context';
 import { WIRE_MESSAGE_ID, mintWireMessageId, wireIdTime } from '../../projects/wire-message-id';
 import * as realKortixUserContext from '../../shared/kortix-user-context';
@@ -142,10 +141,6 @@ mock.module('../../projects/session-open', () => ({
   stoppedSandboxWakePending: async () => false,
 }));
 const touchedSandboxIds: string[] = [];
-const erroredSandboxIds: string[] = [];
-// Set per-test: the error the ingress resolve throws (the typed Platinum
-// not-running error, KRTX-4751).
-let ingressError: Error | null = null;
 
 // The ingress stub is a pass-through: the effective port is the addressed port.
 mock.module('../backend', () => ({
@@ -153,14 +148,10 @@ mock.module('../backend', () => ({
   routeSandboxIngress: (_record: unknown, request: { port: number }) => ({
     effectivePort: request.port,
   }),
-  resolveSandboxIngress: async () => {
-    if (ingressError) throw ingressError;
-    return { url: 'http://sandbox.local', headers: {} };
-  },
+  resolveSandboxIngress: async () => ({ url: 'http://sandbox.local', headers: {} }),
   buildSandboxUpstreamHeaders: async () => ({}),
   invalidatePreviewLink: () => {},
   markSandboxUsed: (sandboxId: string) => { touchedSandboxIds.push(sandboxId); },
-  markSandboxErrored: async (sandboxId: string) => { erroredSandboxIds.push(sandboxId); },
   wakeSandbox: async () => {},
 }));
 
@@ -249,8 +240,6 @@ beforeEach(() => {
   begunTurns = [];
   boxKeepsMessageIds = false;
   keepsIdsAsks = [];
-  erroredSandboxIds.length = 0;
-  ingressError = null;
 });
 // Restore per TEST: a case that fails before installing its own fetch would
 // otherwise run against the previous case's exhausted queue.
@@ -499,53 +488,6 @@ describe('forwardToSandbox — an upstream 400 passes through and releases the c
     expect(fetchCalls).toBe(1);
     expect(retry.status).toBe(200);
     expect(await retry.json()).not.toEqual({ status: 'duplicate', deduplicated: true });
-  });
-});
-
-describe('forwardToSandbox — a Platinum not-running verdict never errors the sandbox row', () => {
-  // Platinum's CP answers the expose inside resolveIngress with
-  // `409 {"code":"sandbox_not_running"}` for a STOPPED box (idle-stopped or
-  // parked); the box and its workspace volume remain resumable. Marking the
-  // row `error` used to strand the session on the dead-end start-failure card
-  // even though Retry woke the same box.
-  test('a Platinum 409 sandbox_not_running from the ingress resolve leaves the row alone at give-up', async () => {
-    ingressError = new PlatinumSandboxNotRunningError(
-      'platinum POST /v1/sandboxes/ext-1/expose -> 409 {"code":"sandbox_not_running"}',
-    );
-    const res = await forwardToSandbox(
-      'sb-1',
-      8000,
-      principal,
-      'GET',
-      '/kortix/runtime/workflows',
-      '',
-      new Headers(),
-      undefined,
-      'http://app.local',
-    );
-    // Every attempt threw; the give-up answers the honest 502...
-    expect(res.status).toBe(502);
-    // ...and never marks the row errored: the stopped box stays resumable.
-    expect(erroredSandboxIds).toEqual([]);
-  });
-
-  test('a generic ingress failure (no confirmed-dead signal) leaves the row alone', async () => {
-    ingressError = new Error('connect ETIMEDOUT');
-    const res = await forwardToSandbox(
-      'sb-1',
-      8000,
-      principal,
-      'GET',
-      '/kortix/runtime/workflows',
-      '',
-      new Headers(),
-      undefined,
-      'http://app.local',
-    );
-    expect(res.status).toBe(502);
-    // A transient unreachable / RX stall must NEVER error a row — the
-    // 2026-06-14 bug this flag's guard exists for.
-    expect(erroredSandboxIds).toEqual([]);
   });
 });
 

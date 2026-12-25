@@ -17,16 +17,27 @@ const render = (props: Partial<Parameters<typeof ProviderFailureRecovery>[0]>) =
   );
 
 describe('ProviderFailureRecovery', () => {
-  test('an established session never says "No saved prompt is available" and hides Copy prompt', () => {
-    const html = render({ established: true });
-    expect(html).not.toContain('No saved prompt is available.');
-    expect(html).not.toContain('Copy prompt');
-    expect(html).toContain('Retry');
-    expect(html).toContain('Delete');
+  const savedPrompt = { text: 'Plan the launch', agent: null, model: null, variant: null, attachment_names: [] };
+
+  test('an established session shows neither the saved prompt, its missing copy, nor Copy prompt', () => {
+    for (const pendingPrompt of [null, savedPrompt]) {
+      const html = render({ established: true, pendingPrompt });
+      expect(html).not.toContain('No saved prompt is available.');
+      expect(html).not.toContain('Plan the launch');
+      expect(html).not.toContain('Copy prompt');
+      expect(html).toContain('Retry');
+      expect(html).toContain('Delete');
+    }
+  });
+
+  test('a session that never ran keeps its unsent prompt on the card', () => {
+    const html = render({ pendingPrompt: savedPrompt });
+    expect(html).toContain('Plan the launch');
+    expect(html).toContain('Copy prompt');
   });
 
   test('a new session without a saved prompt still explains that none is available', () => {
-    const html = render({ established: false });
+    const html = render({});
     expect(html).toContain('No saved prompt is available.');
   });
 });

@@ -14,7 +14,7 @@
 //     JSON, auto-resume on user intent)
 //   - the retry/wake machinery (502/503 invalidate+retry, connection-refused
 //     wake-once, a 400 passed through untouched, the Platinum not-running
-//     verdict leaving the row resumable)
+//     verdict waking the box)
 //   - redirect rewriting and CORS/cookie handling for originMode vs path form
 //   - resolvePreviewWsUpstream end to end (it is only ever mocked elsewhere)
 //   - public-share delegation: {kind:'public_share'} vs the path form
@@ -57,7 +57,6 @@ const counts = {
   wakeSandbox: 0,
   invalidatePreviewLink: 0,
   markSandboxUsed: 0,
-  markSandboxErrored: 0,
   resumeStopped: 0,
   registerRuntimeFork: 0,
 };
@@ -192,9 +191,6 @@ mock.module('../backend', () => ({
   },
   markSandboxUsed: () => {
     counts.markSandboxUsed += 1;
-  },
-  markSandboxErrored: async () => {
-    counts.markSandboxErrored += 1;
   },
   wakeSandbox: async () => {
     counts.wakeSandbox += 1;
@@ -817,8 +813,6 @@ describe('forwardToSandbox retry and wake', () => {
     expect(fetchCalls).toBe(4);
     expect(counts.wakeSandbox).toBe(1);
     expect(counts.invalidatePreviewLink).toBe(3);
-    // A transient unreachable must never error a health-green row.
-    expect(counts.markSandboxErrored).toBe(0);
     const timeline = logs.find(
       (args) => typeof args[0] === 'string' && args[0].includes('[provision-timeline] proxy'),
     );
@@ -827,7 +821,7 @@ describe('forwardToSandbox retry and wake', () => {
     expect(timeline?.[1]).toEqual({ path: '/session', port: 8000, hop: 'daemon' });
   });
 
-  test('an upstream 400 passes through on the first answer: no wake, no retry, no errored row', async () => {
+  test('an upstream 400 passes through on the first answer: no wake, no retry', async () => {
     // The body is the old stopped-box text of a removed provider (Daytona,
     // since removed): it is no longer a wake signal.
     queueFetch(new Response('failed to get runner info: no IP address found', { status: 400 }));
@@ -837,10 +831,9 @@ describe('forwardToSandbox retry and wake', () => {
     expect(fetchCalls).toBe(1);
     expect(counts.wakeSandbox).toBe(0);
     expect(counts.invalidatePreviewLink).toBe(0);
-    expect(counts.markSandboxErrored).toBe(0);
   });
 
-  test('a Platinum not-running verdict followed by an unreachable network leaves the row resumable', async () => {
+  test('a Platinum not-running verdict wakes the box, and an unreachable network after it answers 502', async () => {
     ingressFailures = [platinumNotRunning()];
     queueFetch(refused(), refused(), refused());
     const res = await forward({ port: 3000, path: '/' });
@@ -848,7 +841,6 @@ describe('forwardToSandbox retry and wake', () => {
     // The first attempt never dialled: its expose answered for a stopped box.
     expect(fetchCalls).toBe(3);
     expect(counts.wakeSandbox).toBe(1);
-    expect(counts.markSandboxErrored).toBe(0);
   });
 });
 

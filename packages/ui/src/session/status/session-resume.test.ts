@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'bun:test';
 import { advanceWakeEscalation, initialWakeEscalationState } from '@kortix/sdk';
+import { describe, expect, test } from 'bun:test';
 
 import {
   AUTO_RESUME_WINDOW_MS,
@@ -291,6 +291,16 @@ describe('isWakeClassFailure', () => {
         sandbox: { status: 'error', external_id: 'sbx_1', metadata: {} },
       }),
     ).toBe(false);
+    for (const failureCategory of ['provider-capacity', 'git-auth', null]) {
+      expect(
+        isWakeClassFailure({
+          stage: 'failed',
+          reason: null,
+          failureCategory,
+          sandbox: { status: 'error', external_id: 'sbx_1', metadata: {} },
+        }),
+      ).toBe(false);
+    }
   });
 
   test('a session with no sandbox row at all is not a wake', () => {

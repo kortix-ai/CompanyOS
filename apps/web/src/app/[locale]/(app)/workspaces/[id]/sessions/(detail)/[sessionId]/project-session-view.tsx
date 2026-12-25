@@ -493,7 +493,7 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
     stage: session.stage,
     reason: session.reason,
     sandbox,
-    failureCategory: session.failure?.category ?? (session.startError ? 'sandbox-provider' : null),
+    failureCategory: session.failure?.category,
   });
   const wake = useWakeEscalation({
     waking: wakeLadderApplies,
@@ -1019,7 +1019,7 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
     const failureRecovery = (
       <ProviderFailureRecovery
         pendingPrompt={pendingPrompt}
-        established={hasTranscript || Boolean(session.runtimeSessionId) || Boolean(sandbox?.external_id)}
+        established={hasTranscript || Boolean(session.runtimeSessionId ?? initialRuntimeSessionId)}
         isRetrying={restart.isPending}
         onRetry={handleProvisioningRetry}
         onCopy={() => void copyPendingPrompt()}

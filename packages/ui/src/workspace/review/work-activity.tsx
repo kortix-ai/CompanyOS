@@ -36,7 +36,7 @@ function Caret({ open }: { open: boolean }) {
  * What has happened to this work, newest first, with what it waits for on top.
  * Each version folds, and so does each line that carries a note.
  */
-export function WorkActivity({ work, agent, now: waitingFor, viewing, titled = true, onOpen, describe }: {
+export function WorkActivity({ work, agent, now: waitingFor, viewing, titled = true, onOpen, onResend, describe }: {
   work: ApiReviewWork;
   agent: string;
   /** What the work waits for now. Absent: it is decided. */
@@ -46,6 +46,8 @@ export function WorkActivity({ work, agent, now: waitingFor, viewing, titled = t
   /** False in a side panel, which has its name on top already. */
   titled?: boolean;
   onOpen: (event: Pick<ApiReviewWorkEvent, 'revision' | 'anchor'>) => void;
+  /** Sends the answer the agent never got again. Only the reviewer is offered it. */
+  onResend?: () => void;
   describe: (anchor: NonNullable<ApiReviewWorkEvent['anchor']>) => string;
 }) {
   const t = useTranslations('hardcodedUi.reviewWork');
@@ -124,7 +126,12 @@ export function WorkActivity({ work, agent, now: waitingFor, viewing, titled = t
         </Disclosure>
         {/* A note that arrived needs no line; one that waits or failed does, folded or not. */}
         {event.delivery && event.delivery !== 'sent' && !(event.delivery === 'pending' && event.revision < work.revision) ? (
-          <p className="ps-8 pb-2 text-xs">{t(`delivery.${event.delivery}`)}</p>
+          <p className="flex items-center gap-2 ps-8 pb-2 text-xs">
+            {t(`delivery.${event.delivery}`)}
+            {event.delivery === 'failed' && event.revision === work.revision && viewer === work.reviewer_id && onResend ? (
+              <Button variant="outline" size="xs" onClick={onResend}>{t('delivery.resend')}</Button>
+            ) : null}
+          </p>
         ) : null}
       </li>
     );

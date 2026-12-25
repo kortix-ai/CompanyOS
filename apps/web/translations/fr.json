@@ -22479,7 +22479,8 @@
       "delivery": {
         "pending": "En attente de l’agent.",
         "sent": "Envoyé à l’agent.",
-        "failed": "Enregistré, mais l’agent ne l’a pas reçu."
+        "failed": "Enregistré, mais l’agent ne l’a pas reçu.",
+        "resend": "Renvoyer"
       },
       "receipt": {
         "reassign": "Examen réattribué.",

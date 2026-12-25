@@ -67,7 +67,7 @@ export const workAction = z
   .object({
     key,
     revision,
-    verdict: z.enum(['approve', 'reject', 'changes', 'comment', 'ask', 'takeover', 'reassign', 'assign_agent']),
+    verdict: z.enum(['approve', 'reject', 'changes', 'comment', 'ask', 'takeover', 'reassign', 'assign_agent', 'resend']),
     reviewer_id: z.string().uuid().optional(),
     /** `assign_agent`: the agent the reviewer hands the decision to. */
     reviewer_agent: agentSlug.optional(),
@@ -98,7 +98,7 @@ type WorkAction = z.infer<typeof workAction>;
 export type ReviewEvent = {
   id: string;
   revision: number;
-  kind: WorkAction['verdict'] | 'submitted' | 'escalate';
+  kind: Exclude<WorkAction['verdict'], 'resend'> | 'submitted' | 'escalate';
   at: string;
   actor_id: string;
   agent_id?: string;
@@ -258,6 +258,8 @@ type Submit = InsertReviewItemInput & {
   shareArtifactIds?: string[];
   /** `work.reviewer_agent`, checked. A new version keeps the agent of the one before it. */
   agentReviewer?: ReviewAgent;
+  /** Refuse a second review of files this session still has in review. */
+  oneReviewPerWork?: boolean;
 };
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -314,6 +316,9 @@ async function markMadeForReview(tx: Tx, projectId: string, sessionId: string, f
   }
 }
 
+/** What a review is about, whatever the version: its artifacts and paths. */
+const workKey = (files: readonly ReviewWorkFile[]) => JSON.stringify(files.map((file) => file.artifact_id ?? file.path).sort());
+
 export async function submitWork(input: Submit): Promise<{ row: ReviewWorkRow; created: boolean }> {
   const { projectId, originSessionId, createdBy, reviewerId, work, files, title, summary, risk, agent, accountId } = input;
   const request = digest('submit', projectId, originSessionId, work.key);
@@ -335,6 +340,29 @@ export async function submitWork(input: Submit): Promise<{ row: ReviewWorkRow; c
     if (existing) {
       replay(existing.metadata!.work as ReviewWork, request, fingerprint);
       return { row: existing, created: false };
+    }
+    if (input.oneReviewPerWork && !work.review_item_id) {
+      // One review per piece of work: the same files still open here are a new version of that review, not a second one.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${digest('submit', projectId, originSessionId)}, 0))`);
+      const openRows = await tx
+        .select()
+        .from(reviewItems)
+        .where(
+          and(
+            eq(reviewItems.projectId, projectId),
+            eq(reviewItems.originSessionId, originSessionId),
+            eq(reviewItems.kind, 'output'),
+            inArray(reviewItems.status, ['needs_you', 'waiting']),
+          ),
+        );
+      const same = openRows.find((row) => row.metadata?.work && workKey((row.metadata.work as ReviewWork).files) === workKey(files));
+      if (same) {
+        const { revision } = same.metadata!.work as ReviewWork;
+        throw new WorkError(
+          409,
+          `This work is already in review. Send a new version of it: add "review_item_id": "${same.reviewItemId}" and "expected_revision": ${revision} to work, with a fresh key.`,
+        );
+      }
     }
     const now = new Date();
     let previous: ReviewWork | undefined;
@@ -417,7 +445,7 @@ export async function submitWork(input: Submit): Promise<{ row: ReviewWorkRow; c
 type ActionRequest = {
   row: ReviewWorkRow;
   actorId: string;
-  input: WorkAction | { key: string; revision: number; verdict: 'escalate'; feedback?: string; anchor?: never };
+  input: (WorkAction & { verdict: Exclude<WorkAction['verdict'], 'resend'> }) | { key: string; revision: number; verdict: 'escalate'; feedback?: string; anchor?: never };
   canTakeOver: boolean;
   eligibleReviewerId?: string;
   /** `assign_agent`: the agent the input names, checked for this person. */
@@ -441,6 +469,25 @@ async function originLive(tx: Tx, projectId: string, sessionId: string | null): 
     .for('share');
   const { sessionIsTombstoned } = await import('./lib/session-visibility');
   return !!origin && !sessionIsTombstoned(origin);
+}
+
+/** Send the latest answer to the agent again, after its delivery failed. The answer itself does not change. */
+export async function resendAnswer(row: ReviewWorkRow, actorId: string, revision: number): Promise<ReviewWorkRow> {
+  const work = row.metadata?.work as ReviewWork;
+  const answer = work.events.filter((event) => event.delivery).at(-1);
+  if (actorId !== work.reviewer_id) throw new WorkError(403, 'Only the reviewer can send this again.');
+  if (!answer || answer.revision !== revision || work.revision !== revision) throw new WorkError(409, 'This version is no longer open. Refresh Review.');
+  const key = commandKey(answer.id);
+  const now = new Date();
+  // Only a delivery that ended without success: one that still runs, or arrived, is never sent twice.
+  const [sent] = await db
+    .update(sessionLifecycleCommands)
+    .set({ status: 'queued', attempts: 0, availableAt: now, lockedBy: null, lockedUntil: null, lastError: null, result: {}, updatedAt: now })
+    .where(and(eq(sessionLifecycleCommands.idempotencyKey, key), inArray(sessionLifecycleCommands.status, ['failed', 'dead_lettered'])))
+    .returning({ id: sessionLifecycleCommands.commandId });
+  if (!sent) throw new WorkError(409, 'There is nothing to send again.');
+  void drainSessionLifecycleQueue({ idempotencyKey: key, burst: false }).catch(() => undefined);
+  return row;
 }
 
 export async function actOnWork({
@@ -476,7 +523,8 @@ export async function actOnWork({
     if (current.status !== 'needs_you' || revision !== work.revision) {
       throw new WorkError(409, 'This version is no longer open. Refresh Review.');
     }
-    if (agentId && askedFor(work) !== askedFor(row.metadata!.work as ReviewWork)) {
+    // The author's own reply is not a check: it stands whoever reviews.
+    if (agentId && agentId !== current.agent && askedFor(work) !== askedFor(row.metadata!.work as ReviewWork)) {
       throw new WorkError(409, 'This review was given to somebody else.');
     }
     if (agentId && verdict !== 'comment' && heldByPerson(work)) {

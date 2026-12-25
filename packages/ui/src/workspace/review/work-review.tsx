@@ -224,6 +224,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
     setReceipt(event);
     if (event && VERDICTS.includes(event.kind)) onAnswered?.();
   });
+  const again = useWorkVerdict(projectId, item.id);
   const submit = async (verdict: ReviewWorkAction['verdict']) => {
     if (!latest || (draft && draft.revision !== revision)) return;
     await act.send({
@@ -286,7 +287,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
         ? t('waitingForChanges')
         : t('waitingForReviewer');
   if (!file) return <p role="alert">{t('unavailable')}</p>;
-  const activity = <WorkActivity work={work} agent={item.agent} now={now} viewing={revision} titled={activityTarget === undefined} describe={describePlace} onOpen={(event) => show(event.revision, event.anchor)} />;
+  const activity = <WorkActivity work={work} agent={item.agent} now={now} viewing={revision} titled={activityTarget === undefined} describe={describePlace} onOpen={(event) => show(event.revision, event.anchor)} onResend={again.isPending ? undefined : () => void again.send({ revision: work.revision, verdict: 'resend' })} />;
   return (
     <div className="@container flex min-w-0 flex-1 flex-col" data-testid="work-review">
       <div className="mx-auto w-full max-w-5xl space-y-5 px-4 pt-6 pb-6 sm:px-6">

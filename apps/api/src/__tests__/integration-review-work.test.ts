@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { accounts, projectSessions, projects, reviewItems, sessionLifecycleCommands } from '@kortix/db';
-import { agentProfiles } from '@kortix/db/schema';
-import { checkMergeReview, runWorkReview } from '../projects/review-automation';
-import { eq, sql } from 'drizzle-orm';
+import { accountMemberships, accounts, projectSessions, projects, reviewItems, sessionLifecycleCommands } from '@kortix/db';
+import { agentProfiles, iamRoles, roleAssignments } from '@kortix/db/schema';
+import { checkMergeReview, runReviewAgentChecksTick, runWorkReview } from '../projects/review-automation';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import {
   applyVerdict,
@@ -17,11 +17,14 @@ import {
 import {
   actOnWork,
   presentWork,
+  resendAnswer,
   submitWork as submitPinned,
   workAction,
   workSubmission,
   type ReviewWork,
 } from '../projects/review-work';
+import { tellReviewer } from '../projects/review-work-notify';
+import { resolvedAskNotifications } from '../notifications/inbox-resolution';
 import { snoozeReview, snoozeUntil, unsnoozeReview } from '../projects/review-snooze';
 import { scopedWorkWhere } from '../projects/review-work-access';
 import { readOpenReview, readResolvedReview, type NeedsYouCaller } from '../projects/lib/needs-you/stores';
@@ -469,6 +472,89 @@ describe('revision-bound review', () => {
     expect(text).toContain('- version 1: Warmer colours');
     expect(text).toContain('- version 1, Checker: The sum is wrong');
     expect(text).not.toContain('My own answer');
+  });
+
+  const setFlag = (on: boolean) =>
+    db.update(projects).set({ metadata: on ? { experimental: { review_outcome: true } } : {} }).where(eq(projects.projectId, projectId));
+
+  test('the same files still in review are refused as a second review', async () => {
+    const files = [{ path: 'one.md', ref: 'a'.repeat(40) }];
+    const first = { ...submission, oneReviewPerWork: true, work: { ...submission.work, key: 'one-1', files } };
+    const { row } = await submitWork(first);
+    const second = { ...first, work: { ...first.work, key: 'one-2', files: [{ path: 'one.md', ref: 'b'.repeat(40) }] } };
+    await expect(submitWork(second)).rejects.toMatchObject({ status: 409, message: expect.stringContaining(row.reviewItemId) });
+    // A retry of the first is still the first, a new version is taken, and other files are other work.
+    expect((await submitWork(first)).created).toBe(false);
+    expect((await submitWork({ ...second, work: { ...second.work, review_item_id: row.reviewItemId, expected_revision: 1 } })).created).toBe(true);
+    expect((await submitWork({ ...second, work: { ...second.work, key: 'one-3', files: [{ path: 'two.md', ref: 'b'.repeat(40) }] } })).created).toBe(true);
+  });
+
+  test('an answer whose delivery failed is sent again once, by the reviewer only', async () => {
+    const { row } = await submitWork({ ...submission, work: { ...submission.work, key: 'resend' } });
+    const sent = await actOnWork({ row, actorId: reviewerId, canTakeOver: false, input: { key: 'rs', revision: 1, verdict: 'changes', feedback: 'Shorter' } });
+    const key = `review-work:${(sent.metadata!.work as ReviewWork).events.at(-1)!.id}`;
+    const command = eq(sessionLifecycleCommands.idempotencyKey, key);
+    const state = async () => (await db.select().from(sessionLifecycleCommands).where(command))[0]!;
+    await db.update(sessionLifecycleCommands).set({ status: 'succeeded' }).where(command);
+    await expect(resendAnswer(sent, reviewerId, 1)).rejects.toMatchObject({ status: 409 });
+    await db.update(sessionLifecycleCommands).set({ status: 'dead_lettered', attempts: 5, lastError: 'gone' }).where(command);
+    await expect(resendAnswer(sent, manager, 1)).rejects.toMatchObject({ status: 403 });
+    expect((await state()).status).toBe('dead_lettered');
+    await resendAnswer(sent, reviewerId, 1);
+    expect((await state()).status).not.toBe('dead_lettered');
+    expect((await db.select().from(sessionLifecycleCommands).where(command))).toHaveLength(1);
+  });
+
+  test('a check a restart cut off runs again; an answered, new or old one does not', async () => {
+    await setFlag(true);
+    const minutes = 60_000;
+    const { row } = await submitWork({ ...submission, work: { ...submission.work, key: 'cut-off' } });
+    const ran: string[] = [];
+    const tick = async (after: number) => {
+      ran.length = 0;
+      await runReviewAgentChecksTick(Date.now() + after, async (item) => void ran.push(item.reviewItemId));
+      return ran.includes(row.reviewItemId);
+    };
+    expect(await tick(1 * minutes)).toBe(false);
+    expect(await tick(6 * minutes)).toBe(true);
+    expect(await tick(90 * minutes)).toBe(false);
+    // The author's own reply is not the check's answer.
+    const reply = { row, actorId: reviewerId, canTakeOver: false };
+    await actOnWork({ ...reply, agentId: 'Editor', agentName: 'Editor', input: { key: 'own', revision: 1, verdict: 'comment', feedback: 'Done' } });
+    expect(await tick(6 * minutes)).toBe(true);
+    await setFlag(false);
+    expect(await tick(6 * minutes)).toBe(false);
+    await setFlag(true);
+    await actOnWork({ ...reply, agentId: 'checker', agentName: 'Checker', input: { key: 'ans', revision: 1, verdict: 'comment', feedback: 'Fine' } });
+    expect(await tick(6 * minutes)).toBe(false);
+    await setFlag(false);
+  });
+
+  test('the reviewer is told once per version and handoff, and the notice closes with the review', async () => {
+    const { row } = await submitWork({ ...submission, work: { ...submission.work, key: 'tell' } });
+    const sent: { dedupeKey?: string | null; recipients: readonly string[]; body?: string }[] = [];
+    const tell = () => tellReviewer(row.reviewItemId, async (input) => void sent.push(input));
+    await tell();
+    expect(sent).toHaveLength(0);
+    await setFlag(true);
+    await db.insert(accountMemberships).values({ accountId, userId: reviewerId });
+    const [owner] = await db.select({ roleId: iamRoles.roleId }).from(iamRoles).where(and(eq(iamRoles.key, 'owner'), eq(iamRoles.scopeType, 'account'), isNull(iamRoles.accountId)));
+    await db.insert(roleAssignments).values({ accountId, principalType: 'user', principalId: reviewerId, roleId: owner!.roleId, scopeType: 'account' });
+    expect(await tell()).toEqual([reviewerId]);
+    await tell();
+    expect(sent[0]!.dedupeKey).toBe(sent[1]!.dedupeKey!);
+    const closed = async (dedupeKey: string) =>
+      (await resolvedAskNotifications([{ notificationId: 'n', kind: 'permission', sessionId: originSessionId, dedupeKey }])).has('n');
+    expect(await closed(sent[0]!.dedupeKey!)).toBe(false);
+    const person = { row, actorId: reviewerId, canTakeOver: false };
+    await actOnWork({ ...person, agentId: 'checker', agentName: 'Checker', input: { key: 'esc', revision: 1, verdict: 'escalate', feedback: 'You decide' } });
+    await tell();
+    expect(sent[2]).toMatchObject({ body: 'The checking agent needs you to decide' });
+    expect(sent[2]!.dedupeKey).not.toBe(sent[0]!.dedupeKey);
+    await actOnWork({ ...person, input: { key: 'done', revision: 1, verdict: 'approve' } });
+    expect(await tell()).toEqual([]);
+    expect(await closed(sent[2]!.dedupeKey!)).toBe(true);
+    await setFlag(false);
   });
 
   test('once a person took the review over, a new version names no agent as checking it', async () => {

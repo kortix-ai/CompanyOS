@@ -1,13 +1,15 @@
 import { AgentReviewPolicySchema } from '@kortix/api-contract';
-import { agentProfiles, projectSessions } from '@kortix/db/schema';
-import { and, eq } from 'drizzle-orm';
+import { agentProfiles, projectSessions, reviewItems } from '@kortix/db/schema';
+import { and, asc, eq, gt } from 'drizzle-orm';
 import { z } from 'zod';
 import { mayPromptSessions } from '../notifications/access';
 import { actorForUser } from '../iam/actor';
 import { authorize, filterAccessibleObjects } from '../iam/authorize';
 import { createGatewayKey, deleteGatewayKey } from '../llm-gateway/gateway-keys';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 import { logger } from '../lib/logger';
 import { db } from '../shared/db';
+import { projectsView } from '../workspaces/rows';
 import { REVIEW_AUTHOR_KEY } from './change-requests';
 import { configSourceFor } from './config-source';
 import { loadProjectRow } from './lib/project-access';
@@ -17,6 +19,7 @@ import { loggedError } from './lib/agent-bots/types';
 import { withProjectGitAuth } from './lib/git';
 import { resourceDenierAtRef } from './lib/project-resources';
 import type { ProjectRow } from './lib/serializers';
+import { tellReviewer } from './review-work-notify';
 import { evidenceOf, readForAgent } from './review-work-access';
 import { actOnWork, heldByPerson, type ReviewAgent, type ReviewWork, type ReviewWorkFile, type ReviewWorkRow } from './review-work';
 import { assertSenderMayRunAgent, deliveredAgent } from './session-lifecycle/delivery-agent-grant';
@@ -298,6 +301,48 @@ export async function runWorkReview(row: ReviewWorkRow): Promise<void> {
     canTakeOver: false,
     input: { verdict, feedback: result.feedback, key: `review-${work.revision}-${work.events.length}`, revision: work.revision },
   });
+}
+
+/** What follows a submission or a handoff: the agent looks when one is asked to, then the person hears about what still waits on them. */
+export async function carryReview(row: ReviewWorkRow): Promise<void> {
+  try {
+    await runWorkReview(row);
+  } finally {
+    await tellReviewer(row.reviewItemId);
+  }
+}
+
+const CHECK_OVERDUE_MS = 5 * 60_000;
+const CHECK_GIVEN_UP_MS = 60 * 60_000;
+const CHECKS_PER_TICK = 10;
+
+/** When the check of the current version was asked for, or null once an agent other than the author answered it. */
+export function checkAskedAt(work: ReviewWork, author: string): number | null {
+  const start = Math.max(...['submitted', 'assign_agent'].map((kind) => work.events.map((event) => event.kind as string).lastIndexOf(kind)));
+  if (start < 0 || work.events.slice(start + 1).some((event) => event.agent_id && event.agent_id !== author)) return null;
+  return Date.parse(work.events[start]!.at);
+}
+
+/** Run again each check whose process stopped before it answered. A check that did answer is a replay and changes nothing. */
+export async function runReviewAgentChecksTick(now = Date.now(), carry = carryReview): Promise<number> {
+  const rows = await db
+    .select({ item: reviewItems, metadata: projectsView.metadata })
+    .from(reviewItems)
+    .innerJoin(projectsView, eq(projectsView.projectId, reviewItems.projectId))
+    .where(and(eq(reviewItems.status, 'needs_you'), eq(reviewItems.kind, 'output'), gt(reviewItems.updatedAt, new Date(now - CHECK_GIVEN_UP_MS))))
+    .orderBy(asc(reviewItems.updatedAt));
+  const overdue = rows.flatMap(({ item, metadata }) => {
+    const work = item.metadata?.work as ReviewWork | undefined;
+    if (!work || heldByPerson(work) || !resolveFeatureFlag(metadata, 'review_outcome')) return [];
+    const asked = checkAskedAt(work, item.agent);
+    return asked !== null && asked < now - CHECK_OVERDUE_MS && asked > now - CHECK_GIVEN_UP_MS ? [item] : [];
+  }).slice(0, CHECKS_PER_TICK);
+  await Promise.all(
+    overdue.map((item) =>
+      carry(item).catch((error) => logger.warn('[review] a check did not run again', { review_item_id: item.reviewItemId, error: loggedError(error) })),
+    ),
+  );
+  return overdue.length;
 }
 
 export async function checkMergeReview(

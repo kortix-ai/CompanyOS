@@ -110,7 +110,8 @@ export interface ReviewWorkAction {
   reviewer_id?: string;
   /** Required only for assign_agent: the agent's slug. */
   reviewer_agent?: string;
-  verdict: Exclude<ApiReviewWorkEvent['kind'], 'submitted' | 'escalate'>;
+  /** `resend`: send the latest answer to the agent again, after its delivery failed. */
+  verdict: Exclude<ApiReviewWorkEvent['kind'], 'submitted' | 'escalate'> | 'resend';
   feedback?: string;
   revision: number;
   key: string;

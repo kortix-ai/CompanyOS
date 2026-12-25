@@ -22,7 +22,7 @@ import { inferAuditSource } from '../../shared/audit';
 import { markApprovalCardDecided } from '../../channels/approval-card-relay';
 import { assertMayRunSessionAgent, mayRunSessionAgent } from '../lib/http-session-agent-gate';
 import { projectCapabilityAllowed } from '../lib/http-project-access';
-import { actOnWork, type ReviewWorkRow as ReviewItemRow, humanReviewer, SESSION_GONE, WorkError, workAction, workAnchor, workSubmission, submitWork, type ReviewWork } from '../review-work';
+import { actOnWork, resendAnswer, type ReviewWorkRow as ReviewItemRow, humanReviewer, SESSION_GONE, WorkError, workAction, workAnchor, workSubmission, submitWork, type ReviewWork } from '../review-work';
 import { mayPromptSession } from '../lib/change-request-prompt';
 import {
   assertTakeoverSight,
@@ -70,7 +70,7 @@ const RISKS = ['none', 'low', 'medium', 'high'] as const;
 const SEGMENTS = ['needs_you', 'waiting', 'done'] as const;
 
 /** Every verdict the act route takes: the first five for any item, the rest for an output (`metadata.work`). */
-const ACT_VERDICTS = ['approve', 'reject', 'changes', 'answer', 'dismiss', 'comment', 'ask', 'takeover', 'reassign', 'assign_agent'] as const;
+const ACT_VERDICTS = ['approve', 'reject', 'changes', 'answer', 'dismiss', 'comment', 'ask', 'takeover', 'reassign', 'assign_agent', 'resend'] as const;
 
 const AGENT_NAME_MAX = 64;
 
@@ -83,9 +83,9 @@ const cardOf = (row: ReviewItemRow) => ({
   summary: row.summary,
 });
 
-/** An agent looks at the version, after the answer is sent: a person can decide meanwhile. */
+/** An agent looks at the version, after the answer is sent, then the reviewer hears about it: a person can decide meanwhile. */
 function startAgentReview(row: ReviewItemRow): void {
-  void import('../review-automation').then((m) => m.runWorkReview(row)).catch((error) => logger.error('[review-items] agent review failed', { error: String(error) }));
+  void import('../review-automation').then((m) => m.carryReview(row)).catch((error) => logger.error('[review-items] agent review failed', { error: String(error) }));
 }
 
 /** Both snooze routes: a person who may decide an open item changes their own snooze and reads the item back. */
@@ -481,6 +481,7 @@ export function registerReviewItemsRoutes(): void {
             work,
             files,
             shareArtifactIds,
+            oneReviewPerWork: resolveFeatureFlag(loaded.row.metadata, 'review_outcome'),
             // It checks first. The person still decides: an agent never picks who approves its own work.
             ...(agentReviewer && { agentReviewer: { ...agentReviewer, decides: false } }),
           });
@@ -646,7 +647,7 @@ export function registerReviewItemsRoutes(): void {
           }
           if (parsed.data.verdict === 'takeover') await assertTakeoverSight(loaded, work, actorId);
           if (parsed.data.verdict === 'approve' || parsed.data.verdict === 'takeover') await verifyReviewFiles(c, loaded, work.files);
-          if (live && ['approve', 'changes', 'ask', 'assign_agent'].includes(parsed.data.verdict)) {
+          if (live && ['approve', 'changes', 'ask', 'assign_agent', 'resend'].includes(parsed.data.verdict)) {
             await assertMayRunSessionAgent(c, loaded, projectId, origin);
           }
           const skipRejectionDelivery =
@@ -657,18 +658,19 @@ export function registerReviewItemsRoutes(): void {
           const eligibleAgent = parsed.data.reviewer_agent
             ? await (await import('../review-automation')).namedReviewer(loaded.row, actorId, parsed.data.reviewer_agent, existing.agent)
             : null;
-          const row = await actOnWork({
+          const { verdict: asked, ...rest } = parsed.data;
+          const row = asked === 'resend' ? await resendAnswer(existing, actorId, rest.revision) : await actOnWork({
             eligibleAgent,
             eligibleReviewerId,
             shareArtifactIds: eligibleReviewerId ? await handoffShares(c, loaded, work, eligibleReviewerId) : [],
             row: existing,
             actorId,
-            input: parsed.data,
+            input: { ...rest, verdict: asked },
             canTakeOver: caller.isManager && canPrompt,
             skipRejectionDelivery,
             ...(reply && { agentId: existing.agent || 'author', agentName: existing.agent || 'Author' }),
           });
-          if (parsed.data.verdict === 'assign_agent') startAgentReview(row);
+          if (asked === 'assign_agent' || asked === 'reassign') startAgentReview(row);
           const item = serializeReviewItem(row);
           await labelReviewItems(loaded.row, view, [item]);
           await presentWorkTo(c, loaded, [item], caller, true);

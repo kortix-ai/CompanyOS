@@ -204,3 +204,38 @@ test('the current preview gates approval, timestamps feedback, and keeps a repla
     host.remove();
   }
 });
+
+test('only the reviewer is offered to send an answer again, and only when it never arrived', async () => {
+  const { WorkActivity } = await import('./work-activity');
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  let again = 0;
+  const offered = async (viewerId: string, delivery: 'failed' | 'pending' | 'sent') => {
+    const base = version(1);
+    const work = { ...base, events: [...base.events, { id: 'v', revision: 1, kind: 'changes' as const, at, actor_id: 'reviewer', feedback: 'Shorter', delivery }] };
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <IntlTestProvider>
+            <TestUiHost viewerId={viewerId}>
+              <WorkActivity work={work} agent="Editor" viewing={1} onOpen={() => {}} onResend={() => again++} describe={() => ''} />
+            </TestUiHost>
+          </IntlTestProvider>
+        </QueryClientProvider>,
+      ),
+    );
+    return Array.from(host.querySelectorAll('button')).find((el) => el.textContent === 'Send again');
+  };
+  try {
+    expect(await offered('reviewer', 'sent')).toBeUndefined();
+    expect(await offered('reviewer', 'pending')).toBeUndefined();
+    expect(await offered('somebody-else', 'failed')).toBeUndefined();
+    const button = await offered('reviewer', 'failed');
+    await act(async () => button!.click());
+    expect(again).toBe(1);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

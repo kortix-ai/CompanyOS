@@ -4,6 +4,7 @@ import { stopProjectSession, type ProjectSession } from '@kortix/sdk';
 import { qk, useNow, useProjectSession, usePromptAttachments } from '@kortix/sdk/react';
 import { ArrowSquareOutIcon, SquareIcon, XIcon } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
 
 
 import { useTranslations } from '../../i18n';
@@ -381,6 +382,8 @@ export function SubagentMessageBox({
   const t = useTranslations('multiAgent.subagent');
   const uploads = usePromptAttachments(projectId);
   const send = useSteerSession(projectId);
+  // A half-typed message is still there after the person looked at something else.
+  const draftScope = useMemo(() => ({ kind: 'session' as const, sessionId }), [sessionId]);
   // The main composer in its one-row `inline` mode: the same @ menu, paste and
   // attachments, growing into the card when the text wraps. A message steers
   // the sub-agent through the API's prompt route. Its scope is the sub-agent's,
@@ -393,6 +396,7 @@ export function SubagentMessageBox({
           hideAgentPicker
           projectId={projectId}
           sessionId={sessionId}
+          draftScope={draftScope}
           promptAttachments={uploads}
           placeholder={placeholder ?? t('messagePlaceholder', { name })}
           // Static: the composer's rotating tips (⌘K, / commands) are for the main chat.

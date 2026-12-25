@@ -7193,7 +7193,8 @@ const catalog = {
       "delivery": {
         "pending": "Waiting for the agent.",
         "sent": "Sent to the agent.",
-        "failed": "Saved, but the agent hasn’t received it."
+        "failed": "Saved, but the agent hasn’t received it.",
+        "resend": "Send again"
       },
       "receipt": {
         "reassign": "Review reassigned.",

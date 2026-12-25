@@ -620,3 +620,5 @@ export {
 export { runReviewRemindersTick, runReviewStaleDismissTick } from './review-waiting-tick';
 
 export { activeTurnAuthorityPredicate } from './reaping/box-queries';
+// Agent checks of submitted outputs that a restart cut off (consumed by worker/jobs/review-agent-checks).
+export { runReviewAgentChecksTick } from './review-automation';

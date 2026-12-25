@@ -22479,7 +22479,8 @@
       "delivery": {
         "pending": "Esperando al agente.",
         "sent": "Enviado al agente.",
-        "failed": "Guardado, pero el agente no lo ha recibido."
+        "failed": "Guardado, pero el agente no lo ha recibido.",
+        "resend": "Enviar de nuevo"
       },
       "receipt": {
         "reassign": "Revisión reasignada.",

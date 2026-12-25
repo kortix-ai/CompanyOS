@@ -3,7 +3,7 @@
 import { actReviewItem, type ApiReviewItem, type ReviewWorkAction } from '@kortix/sdk';
 import { qk } from '@kortix/sdk/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { invalidateReviewInbox } from './use-review-items';
 
 /**
@@ -16,12 +16,20 @@ export function useWorkVerdict(projectId: string, itemId: string, onDone?: (row:
   const qc = useQueryClient();
   const retry = useRef<{ payload: string; key: string } | null>(null);
   const busy = useRef(false);
+  // The person can close the review, or step to another, before the answer lands.
+  const shown = useRef<string | null>(null);
+  useEffect(() => {
+    shown.current = itemId;
+    return () => {
+      shown.current = null;
+    };
+  }, [itemId]);
   const act = useMutation({
     mutationFn: (action: ReviewWorkAction) => actReviewItem(projectId, itemId, action),
     onSuccess: (row) => {
       retry.current = null;
       qc.setQueryData([...qk.project.reviewItemsScope(projectId), 'item', itemId], row);
-      onDone?.(row);
+      if (shown.current === itemId) onDone?.(row);
     },
     onSettled: () => invalidateReviewInbox(qc, projectId),
     // Each surface says it beside the control and keeps the note: no toast on top of it.

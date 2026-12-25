@@ -310,6 +310,7 @@ export const qk = {
         query.kind ?? 'all',
         query.sessionId ?? 'all',
         query.limit ?? 'default',
+        ...(query.agent ? (['agent', query.agent] as const) : []),
       ] as const,
 
     /**

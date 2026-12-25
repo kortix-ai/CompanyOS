@@ -2938,12 +2938,9 @@ export function CommandPalette({
         // to 0.99 and back (PAGE_PULSE_MS). Transform only, ease-out, and no
         // movement under reduced motion.
         //
-        // Translucent: the popover colour at 65% over a 40px backdrop blur, so
-        // the page reads through the panel. The inner command root drops its
-        // own opaque fill, and the scroll fades use the same 65%.
         className={cn(
           'top-[17vh] translate-y-0 sm:max-w-[600px]',
-          'bg-popover/65 overflow-hidden backdrop-blur-2xl backdrop-saturate-150 [&_[cmdk-root]]:bg-transparent',
+          'overflow-hidden',
           // `px-3` on rows and headings: the row icons and the heading start on
           // the same vertical line as the search icon in the input.
           '[&_[cmdk-group-heading]]:px-3! [&_[cmdk-item]]:px-3! [&_[cmdk-item]]:py-1!',

@@ -10,19 +10,13 @@ import { join } from 'node:path';
 
 const { installOneTreeSuite, CONFIG } = await import('./helpers/one-tree-switch');
 const { gitWorkspace, IN_PROJECT, isOn, OTHER } = await import('./helpers/config-switch');
-const { batch, dryThenReal, inFiles } = await import('./helpers/config-switch-batch');
-const { pushRaw } = await import('./helpers/config-import');
+const { batch, commitLink, dryThenReal, inFiles } = await import('./helpers/config-switch-batch');
 const { folderFiles } = await import('./helpers/repo-sync');
 
 installOneTreeSuite('integration-config-switch-script');
 
 const ALL = { ...CONFIG, ...OTHER };
 const codesOf = (record: Record<string, any>) => record.refusals.map((r: { code: string }) => r.code);
-
-/** Commit a symlink that leads out of the repository's files: Files has no links. */
-function commitLink(ws: Awaited<ReturnType<typeof gitWorkspace>>, path: string, target: string): void {
-  pushRaw(ws.repo, [['bash', '-c', `mkdir -p "$(dirname "${path}")" && ln -s "${target}" "${path}"`]]);
-}
 
 /** `Memory/` beside `memory/`, in the commit alone: the test's own disk may hold only one of them. */
 async function colliding(): Promise<Awaited<ReturnType<typeof gitWorkspace>>> {
@@ -70,7 +64,7 @@ describe('--switch: the dry run answers what the run does', () => {
 
   test('a file Files cannot hold: refused, and accepted on request', async () => {
     const ws = await gitWorkspace(ALL);
-    commitLink(ws, 'docs/link.md', 'guide.md');
+    commitLink(ws, 'docs/link.md', '../../outside.md');
     const refused = await dryThenReal(ws);
     expect(refused.refusals).toMatchObject([{ code: 'config_switch_files_left_out', count: 1, paths: ['docs/link.md'] }]);
     expect(await dryThenReal(ws, { acceptLeftOut: true })).toMatchObject({ state: 'switched', left_out: [{ path: 'docs/link.md' }] });

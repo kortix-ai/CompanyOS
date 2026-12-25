@@ -7,11 +7,10 @@ import {
   parseArtifactUrl,
   type ChangeRequest,
 } from '@kortix/sdk';
-import { useFeatureFlag } from '@kortix/sdk/react';
 import { normalizeChangeRequestRef } from '@kortix/shared/change-request-links';
 import { GitPullRequestIcon } from '@phosphor-icons/react';
-import { QueryClientContext, useQuery } from '@tanstack/react-query';
-import { useContext, type ReactElement, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { type ReactElement, type ReactNode } from 'react';
 
 import { changeRequestKeys } from '../internal/lib/change-request-keys';
 import { ChangeRequestGlyph, useChangeRequestState } from '../internal/components/change-request-glyph';
@@ -24,14 +23,13 @@ import { InlineMeta } from '../primitives/inline-meta';
 import { SkeletonText } from '../primitives/skeleton';
 import { DiffStat } from '../primitives/status';
 import { UiLink } from '../providers/ui-provider';
-import { useSessionIds } from '../providers/session-ids';
 import { isArtifactLink } from './artifact-link';
-import { onKortix, parseSessionLink } from './session-link';
+import { WorkLinks, onKortix, parseSessionLink } from './session-link';
 
 /**
  * Enrich a chat link to a change request without changing its destination or
- * click behavior, through `ArtifactLink`'s contract. It keeps the link blue:
- * it asks for a review. The card is the request itself: its title, number and
+ * click behavior, through `ArtifactLink`'s contract. Its glyph's
+ * colour says its state. The card is the request itself: its title, number and
  * state, what the agent says it did, the artifact it shows and how much it changes.
  */
 type ChangeRequestLinkProps = {
@@ -40,7 +38,7 @@ type ChangeRequestLinkProps = {
   children: (label: ReactNode, lead: ReactNode | undefined) => ReactElement;
 };
 
-const REVIEW_PATH =
+export const REVIEW_PATH =
   /^(?:\/(?:en|de|es|fr|it|ja|pt|sr|zh))?\/(?:workspaces|projects)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/review\/?$/i;
 
 /**
@@ -67,16 +65,7 @@ export function isChangeRequestLink(href: string): boolean {
 }
 
 export function ChangeRequestLink(props: ChangeRequestLinkProps) {
-  const client = useContext(QueryClientContext);
-  if (!client) return props.children(undefined, undefined);
-  return <FlaggedChangeRequestLink {...props} />;
-}
-
-/** As a session link: with `kortix_v2_ux` off the link stays as it was. */
-function FlaggedChangeRequestLink(props: ChangeRequestLinkProps) {
-  const { projectId } = useSessionIds();
-  if (!useFeatureFlag(projectId, 'kortix_v2_ux').enabled) return props.children(undefined, undefined);
-  return <ResolvedChangeRequestLink {...props} />;
+  return <WorkLinks>{(on) => (on ? <ResolvedChangeRequestLink {...props} /> : props.children(undefined, undefined))}</WorkLinks>;
 }
 
 function ResolvedChangeRequestLink({ href, raw, children }: ChangeRequestLinkProps) {
@@ -92,7 +81,11 @@ function ResolvedChangeRequestLink({ href, raw, children }: ChangeRequestLinkPro
   });
   const cr = read.data?.change_request;
   // The address already says what it opens: the glyph does not wait for the read.
-  const lead = <GitPullRequestIcon ref={nearRef} weight="bold" className="block size-full" />;
+  const lead = (
+    <span ref={nearRef} className="block size-full">
+      {cr ? <ChangeRequestGlyph cr={cr} className="block size-full" /> : <GitPullRequestIcon className="text-muted-foreground block size-full" />}
+    </span>
+  );
   if (!cr) return children(undefined, read.isError ? undefined : lead);
   return (
     <HoverCard openDelay={300} closeDelay={100}>

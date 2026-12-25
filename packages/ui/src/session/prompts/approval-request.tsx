@@ -22,6 +22,7 @@ import {
 } from '@phosphor-icons/react';
 import type { SessionAuditAction } from '@kortix/sdk';
 import { approvalReviewable } from './session-approval-review';
+import { NEEDS_INPUT_PRIMARY_BUTTON } from './needs-input-status';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 
 /** Matches `Date#toLocaleString()` with no options — date + time, default locale. */
@@ -1161,6 +1162,7 @@ export function ApprovalDecisionActions({
           <Button
             type="button"
             size={size}
+            className={NEEDS_INPUT_PRIMARY_BUTTON}
             disabled={disabled || busyDecision !== null}
             onClick={() => decide('approve')}
           >

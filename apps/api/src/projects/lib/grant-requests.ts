@@ -34,6 +34,7 @@
  * needs the same right as an allow, and a person sees only their own requests
  * and the ones they may decide.
  */
+import { agentDisplayName } from '@kortix/shared';
 import { accessGrantRequests, apps, connectorConnections, projectSecrets, projectSessions } from '@kortix/db';
 import { and, desc, eq, inArray, isNull, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { loadObjectGrants } from '../../iam/authorize';
@@ -276,9 +277,25 @@ export async function grantRequestNames(rows: readonly GrantRequestRow[]): Promi
   }));
 }
 
+/** The permissions an agent asks for in its daily work, in the words of the person who decides. */
+const PERMISSION_ASK: Readonly<Record<string, string>> = {
+  'review.submit': 'send work to Review',
+  'review.act': 'approve and reject in Review',
+  'artifact.write': 'create and edit artifacts',
+  'artifact.public': 'make artifacts public',
+  'file.read': 'read files',
+  'file.write': 'change files',
+  'connector.write': 'change connectors',
+  'secret.read': 'read secrets',
+  'secret.write': 'change secrets',
+  'app.deploy': 'publish apps',
+};
+
 /** One line for a list row: who wants what. `names` only for a person who may decide it. */
 export function grantRequestTitle(row: Pick<GrantRequestRow, 'requesterType' | 'agentName' | 'resourceType' | 'resourceId' | 'level'>, names?: GrantRequestNames): string {
-  const who = row.requesterType === 'agent' ? `Agent ${row.agentName ?? ''}`.trim() : (names?.requester ?? 'A person');
+  const who = row.requesterType === 'agent' ? agentDisplayName(row.agentName ?? '') || 'An agent' : (names?.requester ?? 'A person');
+  const plain = row.resourceType === 'permission' ? PERMISSION_ASK[row.resourceId.replace(/^(?:workspace|project)\./, '')] : undefined;
+  if (plain) return `${who} asks to ${plain}`.slice(0, 200);
   const what = row.resourceType === 'folder' ? `${row.level} on ${parseFolderResource(row.resourceId)?.path ?? row.resourceId}` : `${row.resourceType} ${names?.resource ?? row.resourceId}`;
   return `${who} asks for ${what}`.slice(0, 200);
 }

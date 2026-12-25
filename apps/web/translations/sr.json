@@ -22077,7 +22077,7 @@
       "denyDescription": "Агенти не изводе ове акције.",
       "denyConfirm": "Одбиј {count}",
       "dismissTitle": "Затворити {count, plural, one {# ставку} few {# ставке} other {# ставки}}?",
-      "dismissDescription": "Прелазе у Завршено.",
+      "dismissDescription": "{count, plural, one {Прелази} few {Прелазе} other {Прелазе}} у Завршено.",
       "dismissConfirm": "Затвори {count}",
       "riskNone": "Без ризика",
       "riskLow": "Низак ризик",
@@ -22092,7 +22092,8 @@
       "reasonPreviewUnavailable": "садржај није доступан",
       "reasonForbidden": "није дозвољено",
       "reasonNotFound": "није пронађено",
-      "reasonNotBulkActionable": "одлучите појединачно"
+      "reasonNotBulkActionable": "одлучите појединачно",
+      "merge": "Споји"
     },
     "reviewRisk": {
       "filter": "Ризик",
@@ -22417,6 +22418,21 @@
       "copyFailed": "Kopiranje nije uspelo"
     },
     "reviewWork": {
+      "did": {
+        "submitted": "је поднео",
+        "comment": "је коментарисао",
+        "ask": "је питао",
+        "changes": "је затражио измене",
+        "approve": "је одобрио",
+        "reject": "је одбио",
+        "takeover": "је преузео",
+        "reassign": "је поново доделио",
+        "assign_agent": "је предао",
+        "escalate": "је затражио људски преглед"
+      },
+      "viewVersion": "Прикажи верзију {number}",
+      "chatWith": "Ћаскање са: {agent}",
+      "chatPlaceholder": "Одговорите или задајте следећи задатак…",
       "closeActivity": "Затвори активност",
       "reassign": "Поново додели",
       "reassignFailed": "Није могуће поново доделити овај преглед. Покушај поново.",
@@ -22460,21 +22476,11 @@
         "reject": "Одбиј верзију",
         "comment": "Објави коментар"
       },
-      "event": {
-        "reassign": "је поново доделио",
-        "submitted": "је поднео",
-        "ask": "је питао о",
-        "comment": "је коментарисао",
-        "changes": "је затражио измене за",
-        "approve": "је одобрио",
-        "reject": "је одбио",
-        "takeover": "је преузео преглед за",
-        "escalate": "је затражио људски преглед за"
-      },
       "delivery": {
         "pending": "Чека се агент.",
         "sent": "Послато агенту.",
-        "failed": "Сачувано, али агент то није примио."
+        "failed": "Сачувано, али агент то није примио.",
+        "resend": "Пошаљи поново"
       },
       "receipt": {
         "reassign": "Преглед је поново додељен.",
@@ -22485,14 +22491,43 @@
         "reject": "Верзија је одбијена.",
         "comment": "Коментар је сачуван.",
         "takeover": "Ти прегледаш ову верзију.",
-        "escalate": "Особа мора да прегледа ову верзију."
+        "escalate": "Особа мора да прегледа ову верзију.",
+        "assign_agent": "Предато агенту на проверу."
       },
+      "versionGone": "Ова верзија не може да се отвори. Приватна је или више није сачувана.",
       "title": "Преглед",
       "notFound": "Ова ставка више није доступна.",
       "approveAsk": "Одобрити овај рад?",
       "openNamed": "Отвори {name}",
       "notSaved": "Ваш одговор није потврђен. Покушајте поново.",
-      "approveWork": "Одобри"
+      "approveWork": "Одобри",
+      "autoAdvance": "Отвори следеће после одговора",
+      "needsYou": "Чека вас",
+      "previous": "Претходно",
+      "nextItem": "Следеће",
+      "notePlaceholder": "Поставите питање или реците шта да се промени",
+      "youAsked": "Тражили сте",
+      "snooze": {
+        "snooze": "Одложи",
+        "title": "Одложи до",
+        "until": "Одложено до {time}",
+        "snoozed": "Одложено",
+        "undo": "Опозови",
+        "back": "Врати сада",
+        "hour": "За један сат",
+        "tomorrow": "Сутра ујутру",
+        "monday": "Следећег понедељка",
+        "choose": "Изабери датум и време",
+        "time": "Време",
+        "indefinitely": "Док не вратим"
+      },
+      "changesPlaceholder": "Реците шта да се промени",
+      "waitingForYou": "Чека вашу одлуку.",
+      "agentLooking": "{agent} проверава ову верзију",
+      "agents": "Агенти",
+      "people": "Људи",
+      "openQuestionFile": "Отвори датотеку {current} од {total}",
+      "questionFile": "Датотека {current}"
     },
     "reviewPage": {
       "review": "Прегледај",
@@ -22607,14 +22642,100 @@
           "code": "Kod",
           "config": "Konfiguracija",
           "other": "Ostale datoteke"
-        }
+        },
+        "agent": "Агент",
+        "session": "Сесија",
+        "allAgents": "Сви агенти",
+        "allSessions": "Све сесије",
+        "group": "Групиши по",
+        "noGroup": "Без група",
+        "person": "Особа",
+        "fileType": "Тип датотеке",
+        "quick": "Брзе исправке",
+        "someone": "Неко",
+        "status": "Статус"
       },
       "peek": {
         "show": "Prikaži listu",
         "hide": "Sakrij listu",
         "title": "Lista za pregled",
-        "search": "Pretraži izmene"
-      }
+        "search": "Pretraži izmene",
+        "closeSearch": "Затвори претрагу"
+      },
+      "noAgent": "Без агента",
+      "noSession": "Без сесије",
+      "untitledSession": "Сесија без наслова",
+      "incomplete": {
+        "title": "Ова листа није потпуна",
+        "description": "Неке ставке се нису учитале.",
+        "retry": "Покушај поново"
+      },
+      "menu": {
+        "title": "Још радњи",
+        "select": "Изабери ставке",
+        "mergeLowRisk": "Споји измене ниског ризика",
+        "nothingLowRisk": "Ниједна измена ниског ризика није спремна",
+        "mergeAgent": "Споји измене ниског ризика агента {agent}",
+        "fromAgent": "Све од агента {agent}.",
+        "allAgents": "Сви агенти"
+      },
+      "old": {
+        "title": "Одбаци старе измене",
+        "olderThan": "Старије од",
+        "days": "{count} дана",
+        "description": "Рад остаје сачуван. Измену можете поново отворити из одељка Готово.",
+        "filtered": "Наведене су само измене које одговарају филтерима.",
+        "count": "{count, plural, one {# измена} few {# измене} other {# измена}}",
+        "none": "Ниједна измена није толико стара.",
+        "confirm": "{count, plural, one {Одбаци # измену} few {Одбаци # измене} other {Одбаци # измена}}",
+        "cancel": "Откажи",
+        "failed": "Старије измене се нису учитале. Покушајте поново.",
+        "auto": "Аутоматски одбаци измене после {count} дана",
+        "autoHint": "Људи прво добијају подсетник. Поновно отварање враћа измену.",
+        "autoFailed": "Подешавање није сачувано."
+      },
+      "partial": "Ово обухвата {count} до сада учитаних ставки. Покрените поново за остатак.",
+      "run": {
+        "dismissing": "Одбацивање {done} од {total}",
+        "dismissed": "Одбачено: {done}",
+        "dismissedSome": "Одбачено: {done} · није одбачено: {skipped}",
+        "stopped": "Заустављено. Одбачено: {done}, није започето: {left}.",
+        "notDismissed": "Одбацивање није успело. Покушајте поново."
+      },
+      "toast": {
+        "updated": "Ажурирано",
+        "approved": "Одобрено",
+        "denied": "Одбијено",
+        "sentBack": "Враћено агенту",
+        "answered": "Одговорено"
+      },
+      "plain": {
+        "conflicts": "Неко је мењао исте датотеке. Прво решити?",
+        "conflictsWhy": "Агент то може да реши. Затим се ово враћа овде.",
+        "nothing": "Ваш радни простор то већ има. Затворити?",
+        "nothingWhy": "Затварање ништа не мења.",
+        "merged": "Спојено у ваш радни простор."
+      },
+      "details": "Детаљи",
+      "about": "О ставци",
+      "conflictFiles": "Двапут мењане датотеке",
+      "position": "{at} од {total}",
+      "back": "Назад на агенте"
+    },
+    "filterMenu": {
+      "since": "Од",
+      "today": "Данас",
+      "week": "Прошла недеља",
+      "month": "Прошли месец",
+      "older": "Старије",
+      "custom": "Прилагођено…",
+      "none": "Није изабрано",
+      "apply": "Примени",
+      "noResults": "Нема резултата",
+      "find": "Претражи: {name}",
+      "from": "Od",
+      "to": "Do",
+      "clear": "Obriši filtere"
     }
   },
   "commandPalette": {
@@ -26870,7 +26991,8 @@
       "all": "Сви",
       "mine": "Твоји",
       "shared": "Подељено са тобом",
-      "pinned": "Закачени"
+      "pinned": "Закачени",
+      "review": "Преглед"
     },
     "search": "Претражи артефакте",
     "loadError": "Није могуће учитати артефакте.",
@@ -27845,7 +27967,27 @@
         "convert": "Pretvori",
         "save": "Sačuvaj u Kortix"
       }
-    }
+    },
+    "reviewState": {
+      "needsYou": "Чека тебе",
+      "snoozed": "Одложено",
+      "withReviewer": "Код рецензента",
+      "waitingForChanges": "Чека измене",
+      "approved": "Одобрено",
+      "rejected": "Одбијено",
+      "done": "Завршено",
+      "dismissed": "Одбачено"
+    },
+    "reviewNeedYou": "{count, plural, one {# чека тебе} few {# чекају тебе} other {# чека тебе}}",
+    "reviewOutputs": "{count, plural, one {# резултат} few {# резултата} other {# резултата}}",
+    "reviewVersion": "Верзија {number}",
+    "reviewFolderName": "{agent}, {date}",
+    "reviewNoSession": "Без сесије",
+    "reviewEmpty": "Овде се приказују резултати које агент пошаље на преглед.",
+    "reviewLoadFailed": "Није могуће учитати резултате за преглед.",
+    "keepInArtifacts": "Задржи у Артефактима",
+    "keptInArtifacts": "Задржано у Артефактима",
+    "keepFailed": "Није могуће задржати артефакт"
   },
   "emailConnect": {
     "homeTitle": "Gde je sanduče",
@@ -29578,7 +29720,6 @@
     "files": "{count, plural, one {# датотека} few {# датотеке} other {# датотека}}"
   },
   "markdownSessionLinks": {
-    "working": "Ради",
     "untitled": "Нова сесија"
   },
   "subscriptionUsage": {
@@ -29950,14 +30091,6 @@
       "billingComped": "Његов план је бесплатан до {date}.",
       "billingFree": "Добио је сопствене бесплатне кредите.",
       "dismiss": "Одбаци"
-    },
-    "accessRequests": {
-      "title": "{count, plural, one {# особа тражи приступ} few {# особе траже приступ} other {# особа тражи приступ}}",
-      "approve": "Одобри",
-      "decline": "Одбиј",
-      "approvedToast": "Одобрено. Сада је Члан.",
-      "declinedToast": "Захтев је одбијен",
-      "decideFailed": "Захтев није могао да се ажурира."
     },
     "deleting": {
       "title": "{name} се брише.",
@@ -31135,8 +31268,8 @@
       "addTab": "Dodaj karticu",
       "closeTab": "Zatvori {name}",
       "showMore": "Prikaži još",
-      "noReview": "Još nema zahteva za izmenu.",
-      "reviewFailed": "Zahtevi za izmenu nisu učitani",
+      "noReview": "Još nema ničega za pregled.",
+      "reviewFailed": "Pregledi nisu učitani",
       "noArtifacts": "Još ništa nije objavljeno.",
       "artifactsFailed": "Artefakti nisu učitani",
       "noTerminal": "Terminal se otvara kada agent uradi nešto.",
@@ -31168,7 +31301,6 @@
       },
       "reviewFilter": {
         "agent": "Agent",
-        "open": "Prvo otvoreni",
         "created": "Datum kreiranja",
         "updated": "Poslednja izmena",
         "files": "Izmenjene datoteke",
@@ -31176,9 +31308,13 @@
         "desc": "Opadajuće"
       },
       "reviewStatus": {
-        "open": "Otvoreno",
+        "needs_you": "Zahteva vašu pažnju",
+        "waiting": "Na čekanju",
+        "done": "Gotovo",
+        "approved": "Odobreno ili spojeno",
         "merged": "Spojeno",
-        "closed": "Zatvoreno"
+        "rejected": "Odbijeno",
+        "dismissed": "Odbačeno"
       },
       "noMatch": "Nema poklapanja.",
       "clearSearch": "Obriši pretragu i filter",
@@ -31187,7 +31323,7 @@
       "unpin": "Otkači {name}",
       "searchApps": "Pretraži aplikacije",
       "searchGoals": "Pretraži ciljeve",
-      "searchReview": "Pretraži izmene",
+      "searchReview": "Pretraži preglede",
       "noApps": "Još nema aplikacija.",
       "appsFailed": "Aplikacije nisu učitane",
       "appGone": "Ova aplikacija više nije dostupna.",
@@ -31209,7 +31345,16 @@
       "thisSession": "Ova sesija",
       "sessionWorking": "Radi",
       "driveRoot": "Svi fajlovi",
-      "driveFileMissing": "Ovaj fajl više nije u Drive-u."
+      "driveFileMissing": "Ovaj fajl više nije u Drive-u.",
+      "reviewKind": {
+        "output": "Rezultat",
+        "change": "Izmena",
+        "approval": "Odobrenje",
+        "question": "Pitanje",
+        "access": "Pristup",
+        "goal": "Cilj",
+        "task": "Zadatak"
+      }
     },
     "tabs": {
       "work": "Задаци",
@@ -32304,6 +32449,16 @@
       "reason": "Razlog (opciono)",
       "sent": "Zatraženo — odlučuje osoba koja može da ga odobri",
       "failed": "Zahtev nije poslat."
+    },
+    "inReview": "{count, plural, one {# захтев чека одлуку} few {# захтева чекају одлуку} other {# захтева чека одлуку}}",
+    "openReview": "Отвори преглед",
+    "join": {
+      "title": "{count, plural, one {# особа тражи приступ} few {# особе траже приступ} other {# особа тражи приступ}}",
+      "decline": "Одбиј",
+      "approvedToast": "Одобрено. Сада је Члан.",
+      "declinedToast": "Захтев је одбијен",
+      "loadFailed": "Захтеви за приступ нису учитани",
+      "retry": "Покушај поново"
     }
   },
   "sessionSimple": {

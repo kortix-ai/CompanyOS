@@ -107,3 +107,41 @@ describe('useReviewItemById', () => {
     expect((await read('call:exec-1', false)).fetched).toEqual([]);
   });
 });
+
+describe('useActReviewItem', () => {
+  test('a failed verdict is left to its caller: the client default error toast does not run', async () => {
+    const { act, create } = await import('react-test-renderer');
+    const { QueryClientProvider } = await import('@tanstack/react-query');
+    const { useActReviewItem } = await import('./use-review-items');
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => Response.json({ error: 'Refused' }, { status: 409 })) as unknown as typeof fetch;
+    const byDefault = mock(() => {});
+    const byCaller = mock(() => {});
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false, onError: byDefault } } });
+    const hook: { current?: ReturnType<typeof useActReviewItem> } = {};
+    function Probe() {
+      hook.current = useActReviewItem();
+      return null;
+    }
+    let root!: ReturnType<typeof create>;
+    try {
+      await act(async () => {
+        root = create(
+          <QueryClientProvider client={client}>
+            <Probe />
+          </QueryClientProvider>,
+        );
+      });
+      await act(async () => {
+        await hook.current!.mutateAsync({ id: 'item-1', verdict: 'approve' }).catch(byCaller);
+      });
+      expect(byCaller).toHaveBeenCalledTimes(1);
+      expect(byDefault).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root?.unmount());
+      client.clear();
+      globalThis.fetch = realFetch;
+    }
+  });
+});

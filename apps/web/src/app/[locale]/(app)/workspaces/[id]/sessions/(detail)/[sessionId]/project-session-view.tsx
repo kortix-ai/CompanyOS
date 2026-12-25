@@ -1019,7 +1019,7 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
     const failureRecovery = (
       <ProviderFailureRecovery
         pendingPrompt={pendingPrompt}
-        established={hasTranscript || Boolean(session.runtimeSessionId)}
+        established={hasTranscript || Boolean(session.runtimeSessionId) || Boolean(sandbox?.external_id)}
         isRetrying={restart.isPending}
         onRetry={handleProvisioningRetry}
         onCopy={() => void copyPendingPrompt()}

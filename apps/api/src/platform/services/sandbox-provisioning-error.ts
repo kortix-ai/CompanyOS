@@ -13,7 +13,8 @@ export interface SandboxProvisioningFailure {
   isGitAuth: boolean;
   /**
    * The same input may succeed on a later attempt: the provider was at
-   * capacity, rate limited, or answered a transient 5xx. A transient failure
+   * capacity, rate limited, or answered a transient 5xx, or the Git host
+   * refused a credential the next attempt mints again. A transient failure
    * keeps the session's volume and is re-attempted by the next `/start`; every
    * other category is a configuration state that fails identically each time.
    */
@@ -99,8 +100,11 @@ const CAPACITY_PATTERN =
  */
 const TRANSIENT_HTTP_PATTERN = /(?:->|\bstatus(?: code)?:?|\bHTTP(?:\/[\d.]+)?)\s*(?:429|500|502|503|504)\b/i;
 
+/** git's answer when the credential cannot see the repository, or it is gone. */
+const REPOSITORY_NOT_FOUND_PATTERN = /repository '[^']*' not found/i;
+
 const GIT_AUTH_PATTERN =
-  /could not read Username|terminal prompts disabled|Authentication failed|fatal: could not read|Invalid username or password|remote: Repository not found|HTTP 401|HTTP 403|access denied|Permission denied \(publickey\)/i;
+  /could not read Username|terminal prompts disabled|Authentication failed|fatal: could not read|Invalid username or password|remote: Repository not found|unable to access '[^']*': The requested URL returned error: 40[13]|HTTP 401|HTTP 403|access denied|Permission denied \(publickey\)/i;
 
 /**
  * The project's own network-boundary config is unusable, so `resolveNetworkBoundaryBindings`
@@ -133,9 +137,14 @@ const CATEGORY_POLICY: Record<
   { userMessage: string | typeof FROM_RAW; transient: boolean | ((rawMessage: string) => boolean) }
 > = {
   'provider-capacity': { userMessage: SANDBOX_PROVIDER_CAPACITY_MESSAGE, transient: true },
+  // Transient: a GitHub outage fails the token mint, and git then reports a
+  // missing credential exactly as it reports a revoked one. The next attempt
+  // resolves the credential again, which tells the two apart. "not found" is
+  // settled: every git read already retried it (projects/git/mirror.ts).
   'git-auth': {
-    userMessage: "Couldn't access the project's Git repository. Check the project's Git credentials and try again.",
-    transient: false,
+    userMessage:
+      "Kortix could not access this workspace's Git repository. If this continues, check its connection in Git settings. Try again.",
+    transient: (raw) => !REPOSITORY_NOT_FOUND_PATTERN.test(raw),
   },
   'invalid-secret-boundary-policy': { userMessage: INVALID_SECRET_BOUNDARY_POLICY_MESSAGE, transient: false },
   'snapshot-too-large': { userMessage: SNAPSHOT_TOO_LARGE_MESSAGE, transient: false },
@@ -183,7 +192,8 @@ export function classifySandboxProvisioningFailure(error: unknown): SandboxProvi
   }
   const isStorageFull = STORAGE_FULL_PATTERN.test(rawMessage);
   const isCapacity = isStorageFull || CAPACITY_PATTERN.test(rawMessage);
-  const isGitAuth = !isCapacity && GIT_AUTH_PATTERN.test(rawMessage);
+  const isGitAuth =
+    !isCapacity && (GIT_AUTH_PATTERN.test(rawMessage) || REPOSITORY_NOT_FOUND_PATTERN.test(rawMessage));
 
   if (INVALID_SECRET_BOUNDARY_POLICY_PATTERN.test(rawMessage)) {
     return failure('invalid-secret-boundary-policy', rawMessage);

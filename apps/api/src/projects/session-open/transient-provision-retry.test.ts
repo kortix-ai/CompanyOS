@@ -109,6 +109,51 @@ describe('a transient provision failure on wake', () => {
     expect(await retryTransientProvisionFailure(ARGS, refused, at(3_600_000), deps)).toBeNull();
   });
 
+  // A GitHub outage fails the installation-token mint, the clone goes out with
+  // no credential, and git answers "could not read Username". The next attempt
+  // mints again, so one refusal is not a verdict on the project's credentials.
+  test('a refused Git credential is retried with a fresh one before /start gives up', async () => {
+    const allocations: Array<Record<string, unknown> | undefined> = [];
+    const deps = {
+      claim: async () => true,
+      allocate: async (_l: unknown, _v: unknown, _p: string, _s: string, extra?: Record<string, unknown>) => {
+        allocations.push(extra);
+      },
+      canAllocate: () => true,
+    };
+    const refusal = "fatal: could not read Username for 'https://github.com': terminal prompts disabled";
+
+    const waiting = await retryTransientProvisionFailure(ARGS, failedWakeRow(refusal), at(1_000), deps);
+    expect(waiting).toMatchObject({ stage: 'starting', retriable: true, failure: { category: 'git-auth' } });
+    expect(waiting?.failure?.message).toMatch(/Retrying automatically\.$/);
+    expect(waiting?.failure?.message).not.toMatch(/try again/i);
+
+    const retried = await retryTransientProvisionFailure(ARGS, failedWakeRow(refusal), at(5_000), deps);
+    expect(retried).toMatchObject({ stage: 'provisioning', retriable: true });
+    expect(allocations).toEqual([{ transientRetryCount: 1, platinumCreateAttempt: 302 }]);
+
+    // A revoked credential fails every attempt. The person who must fix it hears
+    // sooner than for a full fleet, and the answer names Git, not the provider.
+    const beforeLast = await retryTransientProvisionFailure(
+      ARGS,
+      failedWakeRow(refusal, { transientRetryCount: 2 }),
+      at(3_600_000),
+      deps,
+    );
+    expect(beforeLast?.stage).toBe('provisioning');
+    const blocked = await retryTransientProvisionFailure(
+      ARGS,
+      failedWakeRow(refusal, { transientRetryCount: 3 }),
+      at(3_600_000),
+      deps,
+    );
+    expect(blocked).toMatchObject({ stage: 'failed', retriable: false, failure: { category: 'git-auth' } });
+    expect(blocked?.failure?.message).toBe(
+      "Kortix could not access this workspace's Git repository after 4 attempts. Check its connection in Git settings, then restart the session.",
+    );
+    expect(allocations).toHaveLength(2);
+  });
+
   // v0.18.17 closed a failed configuration read with no reason at all: 11 prod
   // rows in 7 days that every later /start replayed as terminal. A row with no
   // box and no recorded reason has nothing that proves the failure permanent.

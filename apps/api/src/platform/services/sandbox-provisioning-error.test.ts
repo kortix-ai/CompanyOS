@@ -73,7 +73,27 @@ describe('classifySandboxProvisioningFailure', () => {
     );
 
     expect(result.category).toBe('git-auth');
-    expect(result.userMessage).toContain("project's Git credentials");
+    expect(result.userMessage).toContain('check its connection in Git settings');
+    // Every attempt mints a new credential, so one refusal is not permanent.
+    expect(result.transient).toBe(true);
+  });
+
+  // What git prints when the credential lost access to the repository, or the
+  // repository was deleted. Unrecognized, these blamed the sandbox provider.
+  test('names a repository the credential cannot read as the cause', () => {
+    const denied = "fatal: unable to access 'https://github.com/acme/app.git/': The requested URL returned error: 403";
+    expect(classifySandboxProvisioningFailure(new Error(denied))).toMatchObject({ category: 'git-auth', transient: true });
+    // Every git read retries "not found" itself (projects/git/mirror.ts), so it
+    // is the settled answer: another start only delays it by a minute.
+    const lost =
+      "could not resolve the secrets grant for agent 'worker': fatal: repository 'https://github.com/acme/app.git/' not found";
+    expect(classifySessionSetupFailure(new Error(lost))).toMatchObject({ category: 'git-auth', transient: false });
+  });
+
+  test('a refused download inside an image build is not a Git failure', () => {
+    expect(
+      classifySandboxProvisioningFailure(new Error('curl: (22) The requested URL returned error: 403')).category,
+    ).toBe('sandbox-provider');
   });
 
   test('does not expose an unknown provider error to the user', () => {

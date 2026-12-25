@@ -413,6 +413,8 @@ export async function replaceRefusedRuntimeOnOpen(
 
 /** Automatic re-attempts of a transient provision failure before `/start` gives up. */
 export const TRANSIENT_PROVISION_MAX_RETRIES = 6;
+/** Fewer for a refused Git credential (35 s of backoff): a revoked one needs a person, who must hear it soon. */
+const GIT_ACCESS_MAX_RETRIES = 3;
 const TRANSIENT_PROVISION_RETRY_BASE_MS = 5_000;
 const TRANSIENT_PROVISION_RETRY_CAP_MS = 60_000;
 
@@ -456,7 +458,7 @@ async function claimFailedProvisionRow(row: typeof sessionSandboxes.$inferSelect
 /**
  * A provision (a new session, or a retired row's wake) that failed for a reason a
  * later attempt can clear — the provider at capacity, rate limited, a transient
- * 5xx — is re-attempted by `/start` itself, with backoff, instead of replaying
+ * 5xx, a refused Git credential — is re-attempted by `/start` itself, with backoff, instead of replaying
  * the failure until someone presses Restart. Nothing is lost: the failed row
  * never had a box.
  *
@@ -496,7 +498,8 @@ export async function retryTransientProvisionFailure(
     attempts: retries + 1,
   };
 
-  if (retries >= TRANSIENT_PROVISION_MAX_RETRIES || !canAllocate()) {
+  const gitRefused = category === 'git-auth';
+  if (retries >= (gitRefused ? GIT_ACCESS_MAX_RETRIES : TRANSIENT_PROVISION_MAX_RETRIES) || !canAllocate()) {
     return {
       stage: 'failed',
       agent_name: visible.row.agentName ?? 'default',
@@ -506,7 +509,9 @@ export async function retryTransientProvisionFailure(
       reason: 'provider_transient_retries_exhausted',
       failure: {
         category,
-        message: `The sandbox provider could not start this session after ${retries + 1} attempts. Restart the session to try again.`,
+        message: gitRefused
+          ? `Kortix could not access this workspace's Git repository after ${retries + 1} attempts. Check its connection in Git settings, then restart the session.`
+          : `The sandbox provider could not start this session after ${retries + 1} attempts. Restart the session to try again.`,
         retryable: true,
         evidence: { ...evidence, next_retry_at: null },
       },

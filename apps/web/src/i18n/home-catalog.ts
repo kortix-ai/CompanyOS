@@ -36,7 +36,7 @@ export function homeCatalog() {
     hardcodedUi: {
       componentsMarkdownUnifiedMarkdown: hardcodedUi.componentsMarkdownUnifiedMarkdown,
       ...Object.fromEntries(Object.entries(hardcodedUi).filter(([key]) =>
-        /^(autoComponentsPwa|autoComponentsHome|componentsHome|autoFeaturesContact|componentsAnnouncements)/.test(key))),
+        /^(autoAppError|autoComponentsPwa|autoComponentsHome|componentsHome|autoFeaturesContact|componentsAnnouncements)/.test(key))),
       i18nComplete: Object.fromEntries(Object.entries(hardcodedUi.i18nComplete).filter(([key]) => keys.has(key))),
     },
   };

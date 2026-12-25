@@ -3,6 +3,7 @@
 // A folder the caller may not see answers 404, so a path is never an oracle
 // for someone's private folder.
 
+import { failureText } from '../shared/error-cause';
 import { SESSION_GROUPS_DIR } from '@kortix/shared';
 import { logger } from '../lib/logger';
 import { requestMemo } from '../lib/request-context';
@@ -186,6 +187,7 @@ import {
   writeVolumeFile,
   FILE_CHANGED_MESSAGE,
 } from './volumes';
+import { FILE_POINT, volumeFileHistory } from './file-history';
 import { bareVersion, baseOnLive, volumeSameBytesStore, writeOnBase } from './same-bytes-write';
 import { versionAuthor, versionKind } from './version-labels';
 import { assertUploadName, assertUploadType, checkUploadType, readUploadHead, UPLOAD_SNIFF_BYTES, uploadTypeError } from '../shared/upload-type-policy';
@@ -303,6 +305,15 @@ const DriveVersionSchema = z
   })
   .openapi('DriveVersion');
 
+const DriveFileVersionSchema = z
+  .object({
+    id: z.string(),
+    deleted: z.boolean(),
+    size: z.number(),
+    mtime: z.number(),
+  })
+  .openapi('DriveFileVersion');
+
 const DriveParams = z.object({ driveId: z.string() });
 /** Sessions whose mounts a sharing change has not reached yet (see enforceProjectMounts). */
 const PendingSchema = z.object({ pendingSessions: z.number() });
@@ -327,6 +338,8 @@ function fail(
   if (retryAfterSeconds !== undefined) headers['retry-after'] = String(retryAfterSeconds);
   throw new HTTPException(status, {
     message,
+    // The log line of a refusal names its code (http-errors.ts).
+    ...(code ? { cause: { code } } : {}),
     // A limit refusal names its limit and numbers beside `code` (drives/limits.ts).
     res: new Response(JSON.stringify({ error: true, message, status, ...(code ? { code } : {}), ...(detail ?? {}) }), {
       status,
@@ -531,6 +544,18 @@ function need(caller: Caller, path: string, level: FolderLevel): FolderAccess {
   }
   noteAdminOpen(caller, path, level);
   return access;
+}
+
+/**
+ * The caller may see what a file held before. In `/Project` and `/Memory`,
+ * which agents write together, who writes the file may. Elsewhere it takes
+ * manage: an earlier version can be older than the caller's own access.
+ */
+function needHistory(caller: Caller, path: string): void {
+  if (configFolderAt(caller, path)) fail(400, 'A config file has its own versions: read them with the config history.', 'config_tree_file_history');
+  const workspace = pathWithinFolder(path, PROJECT_FOLDER_DIR) || pathWithinFolder(path, workspaceFolderOf(caller.subject).memory);
+  if (workspace) need(caller, path, 'write');
+  else if (need(caller, path, 'write') !== 'manage') fail(403, 'Only someone who manages this folder can open earlier versions of its files', 'file_history_needs_manage');
 }
 
 /** The code of a refusal at "Can list" (AD82): the caller sees the name and may ask for access. */
@@ -760,7 +785,7 @@ async function projectAgentNames(projectId: string): Promise<string[]> {
     const { listProjectAgents } = await import('../channels/slack/selection');
     return (await listProjectAgents(projectId)).map((a) => a.name);
   } catch (err) {
-    logger.warn('[drives] reading the project agents failed:', { error: err instanceof Error ? err.message : String(err) });
+    logger.warn('[drives] reading the project agents failed:', { error: failureText(err) });
     return [];
   }
 }
@@ -1295,10 +1320,10 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'Download a file',
     description:
-      'Raw bytes. `download=1` adds `Content-Disposition: attachment`. Honors `Range`. A config file answers whole, with the config version it was read at as its ETag (the `If-Match` of a save).' +
+      'Raw bytes. `download=1` adds `Content-Disposition: attachment`. Honors `Range`. `at` (an id of `GET …/files/history`) answers the file as it was then, to who may read that history. A config file answers whole, with the config version it was read at as its ETag (the `If-Match` of a save).' +
       CONFIG_TREE_DOC,
     ...auth,
-    request: { params: DriveParams, query: z.object({ path: z.string(), download: z.string().optional() }) },
+    request: { params: DriveParams, query: z.object({ path: z.string(), download: z.string().optional(), at: z.string().optional() }) },
     responses: {
       200: { description: 'File bytes', content: { 'application/octet-stream': { schema: z.any() } } },
       206: { description: 'Partial file bytes', content: { 'application/octet-stream': { schema: z.any() } } },
@@ -1310,6 +1335,8 @@ drivesApp.openapi(
     const caller = await loadDrive(c);
     const path = drivePath(c.req.query('path'), { allowRoot: false });
     const download = c.req.query('download');
+    const at = historyPoint(c.req.query('at'));
+    if (at) needHistory(caller, path);
     const tree = await configTreeAt(c, caller, path);
     if (tree) {
       await configTreeReadGate(c, caller, tree);
@@ -1329,7 +1356,7 @@ drivesApp.openapi(
     }
     need(caller, path, 'read');
     const upstream = await withStorage(() =>
-      readDriveVolume(caller.drive, (volume) => readVolumeFile(volume, path, c.req.header('range') ?? undefined), notFound),
+      readDriveVolume(caller.drive, (volume) => readVolumeFile(volume, path, c.req.header('range') ?? undefined, at), notFound),
     );
     const headers = new Headers({
       'content-type': 'application/octet-stream',
@@ -1344,6 +1371,59 @@ drivesApp.openapi(
       headers.set('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(baseName(path))}`);
     }
     return new Response(upstream.body, { status: upstream.status, headers });
+  },
+);
+
+/** An `at` or `before` of a request: an id of a file's history, or undefined. */
+function historyPoint(raw: string | undefined): string | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  if (!FILE_POINT.test(raw)) fail(400, 'Invalid version');
+  return raw;
+}
+
+const FILE_HISTORY_MAX = 25;
+
+// GET /v1/drives/:driveId/files/history
+drivesApp.openapi(
+  createRoute({
+    method: 'get',
+    path: '/{driveId}/files/history',
+    operationId: 'drives.files.history.list',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
+    tags: ['drives'],
+    summary: 'List the versions of a file, newest first',
+    description:
+      'Every version storage still holds (about 7 days), the current one first, whoever wrote it: a save in Files, an agent, or a shell command in a session. ' +
+      'Read one with `GET …/files/content?at=<id>`; write it back to restore it. `deleted` is a moment without the file. ' +
+      '`complete: false`: there are older ones, go on with `before=<the last id>`, whose version is answered again first. ' +
+      'In `/Project` and workspace memory it takes write on the file; elsewhere manage (403 `file_history_needs_manage`). A config file answers 400 `config_tree_file_history`: the config has its own versions. ' +
+      'A Drive that is not live answers 409 `file_history_not_kept`: it keeps both copies when two sessions change one file.',
+    ...auth,
+    request: {
+      params: DriveParams,
+      query: z.object({ path: z.string(), before: z.string().optional(), limit: z.coerce.number().int().min(1).max(FILE_HISTORY_MAX).optional() }),
+    },
+    responses: {
+      200: json(z.object({ versions: z.array(DriveFileVersionSchema), complete: z.boolean() }), 'Versions'),
+      ...errors(400, 401, 403, 404, 409, 503),
+    },
+  }),
+  async (c) => {
+    const caller = await loadDrive(c);
+    const path = drivePath(c.req.query('path'), { allowRoot: false });
+    const before = historyPoint(c.req.query('before'));
+    needHistory(caller, path);
+    const { limit } = c.req.valid('query') as { limit?: number };
+    const found = await withStorage(() =>
+      readDriveVolume(caller.drive, (volume) => volumeFileHistory(volume, path, { limit: limit ?? 10, ...(before ? { before } : {}) }), () => ({ versions: [], complete: true })),
+    );
+    if (!found) return fail(409, 'These files keep no history per file: when two sessions change one, both copies stay.', 'file_history_not_kept');
+    if (!found.versions.length) return notFound();
+    return c.json({
+      versions: found.versions.map((v) => ({ id: v.id, deleted: v.version === null, size: v.size, mtime: v.mtime })),
+      complete: found.complete,
+    });
   },
 );
 

@@ -12,7 +12,8 @@
  */
 import { templateDockerfilePaths } from '../../snapshots/templates';
 import { configSourceFor } from '../config-source';
-import { isRuntimeConfigPath, manifestReferences, openedPath } from '../config-source/config-paths';
+import type { ParsedManifest } from '../trigger-types';
+import { type ConfigPathRules, isRuntimeConfigPath, manifestReferences, openedPath } from '../config-source/config-paths';
 import { nestedReadsAt } from '../lib/agent-boundary-targets';
 import { servedConfigWriteRule } from '../lib/config-volume-head';
 import type { ProjectRow } from '../lib/serializers';
@@ -22,7 +23,11 @@ export async function servedConfigTest(project: ProjectRow): Promise<(path: stri
   const rules = (await servedConfigWriteRule(project))?.rules;
   const manifest = await configSourceFor(project, { gitAuth: 'none' }).readManifest({ rethrowReadErrors: true });
   if (!rules?.references || !manifest?.raw) throw new Error('the served manifest cannot be read');
-  const [nested, templates] = await Promise.all([nestedReadsAt(project, manifest.raw), templateDockerfilePaths(project.projectId)]);
+  return configTestOf(manifest, rules, await nestedReadsAt(project, manifest.raw), await templateDockerfilePaths(project.projectId));
+}
+
+/** {@link servedConfigTest} of a manifest that no store may serve yet. `nested`: the paths the files it names read in turn. */
+export function configTestOf(manifest: ParsedManifest, rules: ConfigPathRules, nested: (path: string) => boolean, templates: readonly string[]): (path: string) => boolean {
   // An import may name a folder: every YAML in it is manifest text, one that is not there yet too.
   const imported = [manifest.raw, ...(manifest.imports?.files ?? []).map((file) => file.raw)].flatMap((doc) => (Array.isArray(doc?.imports) ? doc.imports : []));
   const named = [

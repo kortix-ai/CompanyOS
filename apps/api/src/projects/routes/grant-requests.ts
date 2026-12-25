@@ -45,11 +45,15 @@ import {
 import { notifySessionAccessRequested } from '../lib/notification-recipients';
 import { surfaceSessionIdOf } from '../lib/session-asks';
 
+/** Postgres text holds no zero byte: the insert would answer 500 (22021). */
+const noZeroByte = (text: string) => !text.includes('\u0000');
+const ZERO_BYTE = 'must not contain a zero byte';
+
 const CreateBody = z.object({
   resource_type: z.enum(GRANT_RESOURCE_TYPES),
-  resource_id: z.string().trim().min(1).max(512),
+  resource_id: z.string().trim().min(1).max(512).refine(noZeroByte, ZERO_BYTE),
   level: z.enum(GRANT_LEVELS).default('use'),
-  reason: z.string().trim().max(1000).optional(),
+  reason: z.string().trim().max(1000).refine(noZeroByte, ZERO_BYTE).optional(),
 });
 
 const RequestView = z.object({

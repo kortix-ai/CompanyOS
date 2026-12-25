@@ -12,7 +12,7 @@
  * - Reads need session visibility; writes also need project.session.start.
  *   Another session's credential reads only.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 
 const { eq, sql } = await import('drizzle-orm');
 const { accountMembers, iamRoleActions, iamRoles, projectMembers, projectSessions, serviceAccounts, sessionSandboxes } = await import('@kortix/db');
@@ -25,6 +25,8 @@ const { seedProject, seedSession } = await import('./helpers/integration-fixture
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { mintPreviewSession, verifyPreviewSession } = await import('../sandbox-proxy/preview-session');
 const { handlePreviewOriginRequest } = await import('../sandbox-proxy/preview-origin');
+const { setFreshenWaitForTests } = await import('../projects/lib/workspace-volume-files');
+const { logger } = await import('../lib/logger');
 const { __resetPlatinumSandboxOriginsForTests } = await import('../shared/platinum');
 
 const OWNER = crypto.randomUUID();
@@ -89,6 +91,8 @@ const post = (secret: string, sessionId: string, rest: string, body: unknown) =>
   call(secret, sessionId, rest, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
 
 beforeAll(async () => {
+  // A test that waits for a stopping box sets its own wait.
+  setFreshenWaitForTests(0);
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only session-workspace-volume');
   config.PLATINUM_API_URL = PT;
   config.PLATINUM_API_KEY = 'pt_synthetic_workspace_volume_files';
@@ -367,7 +371,7 @@ describe('session workspace volume', () => {
     let finalMergePending = false;
     answer = (path, method) => {
       if (path === `/v1/volumes/kws-${removed}/health` && finalMergePending) {
-        return Response.json({ status: 'degraded', reason: 'merge_pending' });
+        return Response.json({ status: 'degraded', reason: 'mount_unflushed' });
       }
       if (method === 'POST' && path === `/v1/volumes/kws-${running}/commit`) {
         committed = mounted;
@@ -388,7 +392,7 @@ describe('session workspace volume', () => {
       expect((await removedFiles.read('status.txt')).content).toBe('removed-bytes');
       finalMergePending = true;
       for (const read of [() => removedFiles.read('status.txt'), () => removedFiles.findFiles('status'), () => removedFiles.findText('status')]) {
-        await expect(read()).rejects.toMatchObject({ status: 503, code: 'workspace_volume_sync_pending' });
+        await expect(read()).rejects.toMatchObject({ status: 409, code: 'workspace_volume_sync_pending' });
       }
       expect(calls.map((request) => `${request.method} ${request.path}`)).toEqual([
         `POST /v1/volumes/kws-${running}/commit`, `GET /v1/volumes/kws-${running}/files/content`,
@@ -619,7 +623,7 @@ describe('session workspace volume', () => {
     await box(s, 'active');
     let pending = true;
     answer = (path) => {
-      if (path.endsWith('/health')) return Response.json(pending ? { status: 'degraded', reason: 'merge_pending' } : { status: 'ok' });
+      if (path.endsWith('/health')) return Response.json(pending ? { status: 'degraded', reason: 'mount_unflushed' } : { status: 'ok' });
       if (path.endsWith('/files/content')) return new Response(pending ? 'stale' : 'current');
       if (path.endsWith('/files')) return Response.json({ entries: [{ path: '/fresh.txt', type: 'file' }] });
       return undefined;
@@ -628,7 +632,7 @@ describe('session workspace volume', () => {
     const path = '/files/content?path=%2Fworkspace%2Ffile';
     for (const request of [path, '/files?path=%2Fworkspace']) {
       const response = await call(ownerSecret, s, request);
-      expect(response.status).toBe(503);
+      expect(response.status).toBe(409);
       expect(await response.json()).toMatchObject({ code: 'workspace_volume_sync_pending' });
     }
     expect(calls.map((c) => c.path)).toEqual(Array(2).fill(`/v1/volumes/kws-${s}/health`));
@@ -645,11 +649,12 @@ describe('session workspace volume', () => {
         await db.update(sessionSandboxes).set({ status: 'stopped' }).where(eq(sessionSandboxes.sessionId, s));
         return Response.json({ head_commit_id: 'vc_before_stop' });
       }
-      if (path.endsWith('/health')) return Response.json({ status: 'degraded', reason: 'final mount changes have not landed' });
+      if (path.endsWith('/health')) return Response.json({ status: 'degraded', reason: 'mount_unflushed' });
       return Response.json({ entries: [] });
     };
     const response = await call(ownerSecret, s, '/files?path=%2Fworkspace');
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(409);
+    expect(response.headers.get('retry-after')).toBe('2');
     expect(await response.json()).toMatchObject({ code: 'workspace_volume_sync_pending' });
     expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([`POST /v1/volumes/kws-${s}/commit`, `GET /v1/volumes/kws-${s}/health`]);
   });
@@ -696,6 +701,78 @@ describe('session workspace volume', () => {
     expect((await call(ownerSecret, s, '/files?path=%2Fworkspace')).status).toBe(503);
     expect((await call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Fa.txt')).status).toBe(503);
     expect(calls.filter((c) => c.method === 'GET' && c.path.includes('/files'))).toEqual([]);
+  });
+
+  describe('a box that stops or wakes while a read runs', () => {
+    beforeEach(() => setFreshenWaitForTests(5_000));
+    afterEach(() => setFreshenWaitForTests(0));
+
+    test('the read waits for the last writes of a box that stopped a moment ago', async () => {
+      const s = await volumeSession();
+      await box(s, 'stopped');
+      let looks = 0;
+      answer = (path) =>
+        path.endsWith('/health') ? Response.json(++looks < 3 ? { status: 'degraded', reason: 'mount_unflushed' } : { status: 'ok' })
+        : path.endsWith('/files/content') ? new Response(looks < 3 ? 'stale' : 'current')
+        : undefined;
+      const response = await call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Ffile');
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe('current');
+      expect(looks).toBe(3);
+    });
+
+    test.each([
+      { status: 503, code: 'commit_failed' },
+      { status: 503, code: 'guest_unavailable' },
+      { status: 409, code: 'volume_busy' },
+    ])('a commit storage refuses once with $status $code is sent again', async ({ status, code }) => {
+      const s = await volumeSession();
+      await box(s, 'active');
+      let commits = 0;
+      answer = (path, method) => (method === 'POST' && path.endsWith('/commit') && ++commits === 1 ? Response.json({ code }, { status }) : path.endsWith('/files') ? Response.json({ entries: [] }) : undefined);
+      expect((await call(ownerSecret, s, '/files?path=%2Fworkspace')).status).toBe(200);
+      expect(commits).toBe(2);
+    });
+
+    test('a stop that takes the mount from under the commit: the read goes on from the stopped volume', async () => {
+      const s = await volumeSession();
+      await box(s, 'active');
+      const stopped = async () => {
+        await db.update(sessionSandboxes).set({ status: 'stopped' }).where(eq(sessionSandboxes.sessionId, s));
+        return Response.json({ code: 'mount_not_found' }, { status: 404 });
+      };
+      answer = (path, method) => (method === 'POST' && path.endsWith('/commit') ? stopped() : path.endsWith('/files') ? Response.json({ entries: [] }) : undefined);
+      expect((await call(ownerSecret, s, '/files?path=%2Fworkspace')).status).toBe(200);
+      expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([`POST /v1/volumes/kws-${s}/commit`, `GET /v1/volumes/kws-${s}/health`, `GET /v1/volumes/kws-${s}/files`]);
+    });
+  });
+
+  test('a refused read says what storage said: a failure is a warning, a box that stops is not', async () => {
+    const warn = spyOn(logger, 'warn');
+    const info = spyOn(logger, 'info');
+    const said = (spy: typeof warn) => spy.mock.calls.filter(([line]) => String(line).startsWith('[workspace-volume]')).map(([, meta]) => meta);
+    try {
+      const failing = await volumeSession();
+      await box(failing, 'active');
+      answer = (path) => (path.endsWith('/commit') ? Response.json({ code: 'a_storage_failure' }, { status: 503 }) : undefined);
+      expect((await call(ownerSecret, failing, '/files?path=%2Fworkspace')).status).toBe(503);
+      expect(said(warn)).toEqual([expect.objectContaining({ session_id: failing, storage_status: 503, storage_code: 'a_storage_failure' })]);
+      const parked = await volumeSession();
+      await box(parked, 'stopped');
+      answer = (path) => (path.endsWith('/health') ? Response.json({ status: 'degraded', reason: 'merge_job_parked' }) : undefined);
+      expect((await call(ownerSecret, parked, '/files?path=%2Fworkspace')).status).toBe(503);
+      expect(said(warn)).toHaveLength(2);
+      // The last merge of a stop takes seconds. One that hangs for minutes is a failure.
+      answer = (path) => (path.endsWith('/health') ? Response.json({ status: 'degraded', reason: 'mount_unflushed', reasons: [{ code: 'mount_unflushed', age_seconds: 900 }] }) : undefined);
+      expect((await call(ownerSecret, parked, '/files?path=%2Fworkspace')).status).toBe(503);
+      answer = (path) => (path.endsWith('/health') ? Response.json({ status: 'degraded', reason: 'mount_unflushed', reasons: [{ code: 'mount_unflushed', age_seconds: 2 }] }) : undefined);
+      warn.mockClear();
+      expect((await call(ownerSecret, parked, '/files?path=%2Fworkspace')).status).toBe(409);
+      expect(said(warn)).toEqual([]);
+    } finally {
+      warn.mockRestore();
+      info.mockRestore();
+    }
   });
 
   test('a write while a box starts or runs is refused, and Platinum gets no write', async () => {

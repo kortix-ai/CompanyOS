@@ -17,6 +17,7 @@
  * S3 protocol, MinIO) without this module knowing which.
  */
 
+import { failureText } from '../shared/error-cause';
 import { config } from '../config';
 import { logger } from '../lib/logger';
 import { ensureStoreObjects, runGitCapture } from '../projects/git/mirror';
@@ -113,6 +114,12 @@ function gzipResponse(bytes: Uint8Array, treeId: string, source: 'store' | 'mirr
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
+/** The box asks again after this 503. Logged as information: only a run of them says the build queue is too small. */
+export function busyArchive(projectId: string, reason: string) {
+  logger.info('[config-releases] archive busy; the box asks again', { projectId, reason });
+  return json(503, { error: reason });
+}
+
 /** Stream the stored object through the API, for a host no sandbox can reach. */
 async function readSigned(
   url: string,
@@ -195,7 +202,7 @@ export async function serveConfigArchive(
     const served = await tryServeFromStore(store, key, treeId, publicOverride, fetchImpl);
     if (served) return served;
   } catch (error) {
-    console.warn(`[config-releases] store read ${key} failed; falling back to the mirror: ${(error as Error).message}`);
+    console.warn(`[config-releases] store read ${key} failed; falling back to the mirror: ${failureText(error)}`);
   }
 
   let repo = await mirror();
@@ -218,7 +225,7 @@ export async function serveConfigArchive(
     try {
       composed = await composedArchiveBuilder(repo, project, treeId, composedFrom, variant);
     } catch (error) {
-      if (error instanceof TreeJobBusyError || error instanceof TreeJobTimeoutError) return json(503, { error: error.message });
+      if (error instanceof TreeJobBusyError || error instanceof TreeJobTimeoutError) return busyArchive(project.projectId, error.message);
       throw error;
     }
     if (!composed) return json(404, { error: 'Not found' });
@@ -232,7 +239,7 @@ export async function serveConfigArchive(
     if (error instanceof ConfigArchiveTooLargeError) {
       return json(413, { error: `config archive exceeds ${MAX_CONFIG_ARCHIVE_BYTES} bytes` });
     }
-    if (error instanceof TreeJobBusyError || error instanceof TreeJobTimeoutError) return json(503, { error: error.message });
+    if (error instanceof TreeJobBusyError || error instanceof TreeJobTimeoutError) return busyArchive(project.projectId, error.message);
     throw error;
   }
   // Fill the cache for the next request. The response does not wait for it.
@@ -317,7 +324,7 @@ export async function serveVolumeArchive(
     const served = await tryServeFromStore(store, key, treeId, publicOverride, fetchImpl);
     if (served) return served;
   } catch (error) {
-    logger.warn('[config-releases] store read failed; rebuilding from the config volume', { key, error: (error as Error).message });
+    logger.warn('[config-releases] store read failed; rebuilding from the config volume', { key, error: failureText(error) });
   }
   const releaseVariant = variant ?? 'project';
   const agent = variantAgent(releaseVariant);
@@ -336,7 +343,7 @@ export async function serveVolumeArchive(
     rebuilt = await rebuild;
   } catch (error) {
     // A wall-time stop is a busy build, not a fact of the version (checked before its parent class, "too large").
-    if (error instanceof TreeJobBusyError || error instanceof ConfigListTimeoutError) return json(503, { error: error.message });
+    if (error instanceof TreeJobBusyError || error instanceof ConfigListTimeoutError) return busyArchive(project.projectId, error.message);
     if (error instanceof VolumeReleaseTooLargeError || error instanceof ConfigArchiveTooLargeError) return json(413, { error: error.message });
     throw error;
   }

@@ -31784,7 +31784,9 @@
       "workflow": "Les fichiers GitHub Actions se modifient uniquement dans GitHub.",
       "configPath": "La configuration a déjà un fichier à ce chemin.",
       "link": "Les liens et les sous-modules ne sont pas copiés.",
-      "name": "Son nom ou son dossier ne fonctionne pas des deux côtés."
+      "name": "Son nom ou son dossier ne fonctionne pas des deux côtés.",
+      "blocked": "Un fichier ou un dossier du même nom occupe la place.",
+      "notTaken": "L'espace Fichiers n'accepte pas ce fichier."
     },
     "more": "{count, plural, one {# autre fichier} other {# autres fichiers}}",
     "oneTree": {

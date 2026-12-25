@@ -52,7 +52,7 @@ import {
   type LandedChangeRequest,
   type MergePending,
 } from './change-requests';
-import { ConfigServedFromVolumeError, servedFromVolumeMessage } from './manifest-io';
+import { ConfigServedFromVolumeError, DefaultBranchNotReadError, servedFromVolumeMessage } from './manifest-io';
 import { resolveManifestPiPackageLists } from './lib/compile-agent-config';
 import { wakeGoalForMergedChangeRequest } from './lib/goal-wake';
 import { CR_AUTOMERGE_FOREIGN_PUSH, foreignPushReason, recordServerBranchMove } from './lib/session-foreign-push';
@@ -698,6 +698,7 @@ async function landMerge(
       if (error instanceof ConfigServedFromVolumeError) {
         return { ...servedFromVolumeRefusal(error, await hiddenFor(input, change.baseSha, change.headSha)), headSha: change.headSha };
       }
+      if (error instanceof DefaultBranchNotReadError) return { ...refuse(409, error.code, { error: error.message, code: error.code }), headSha: change.headSha };
       if (error instanceof MergeConflictError) {
         return { ...conflictRefusal(error.code, error.message, error.conflicts, await hiddenFor(input, change.baseSha, change.headSha)), headSha: change.headSha };
       }

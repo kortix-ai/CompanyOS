@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUpIcon, CheckCircleIcon, LaptopIcon } from '@phosphor-icons/react';
+import { ArrowUpIcon, CheckCircleIcon } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
@@ -167,33 +167,6 @@ export function PromoScene({ id }: { id: Exclude<PromoId, 'backup'> }) {
       <div className="@container relative mx-auto h-full max-w-80">
         <Scene />
       </div>
-    </div>
-  );
-}
-
-const MARKS: Record<Exclude<PromoId, 'phone'>, ReactNode> = {
-  desktop: <Kortix className="size-7" />,
-  chrome: <Chrome className="size-7" />,
-  mcp: (
-    <>
-      <Claude className="size-6" />
-      <OpenAI className="size-6" />
-    </>
-  ),
-  computer: <LaptopIcon className="size-7" />,
-  backup: (
-    <>
-      <Claude className="size-6 opacity-40" />
-      <OpenAI className="size-6" />
-    </>
-  ),
-};
-
-/** The mark on a session tip: whose thing it is, readable at a glance. A scene this small would not be. */
-export function PromoMark({ id }: { id: Exclude<PromoId, 'phone'> }) {
-  return (
-    <div aria-hidden className="bg-muted flex size-16 shrink-0 items-center justify-center gap-1 rounded-lg">
-      {MARKS[id]}
     </div>
   );
 }

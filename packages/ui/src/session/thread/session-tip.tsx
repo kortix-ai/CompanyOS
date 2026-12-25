@@ -9,7 +9,7 @@ import { useTranslations } from '../../i18n';
 import { MobileStoreQr } from '../../internal/components/mobile-store-qr';
 import { useCapabilityAccess } from '../../internal/layout/project-settings-nav';
 import { desktopDownloadUrl, isDesktop, startDownload } from '../../internal/lib/desktop';
-import { PromoMark } from '../../internal/promo/promo-scene';
+import { PromoThumbnail } from '../../internal/promo/promo-thumbnail';
 import { canOfferChrome } from '../../internal/promo/can-offer-chrome';
 import { useOwnsPairedComputer } from '../../internal/tunnel/computer-connect';
 import { tipAllowed, usePromoStore, type PromoId } from '../../internal/promo/promo-store';
@@ -195,7 +195,7 @@ function TipRow({ id, projectId, sessionId }: { id: PromoId; projectId: string; 
           <MobileStoreQr />
         ) : (
           <div className="hidden @lg:block">
-            <PromoMark id={id} />
+            <PromoThumbnail id={id} />
           </div>
         )}
         <div className="min-w-0 flex-1">

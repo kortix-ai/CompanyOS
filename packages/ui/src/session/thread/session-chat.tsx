@@ -3627,8 +3627,13 @@ export function SessionChat({
   // The newest render's model, for a send that waited. A thread that left the
   // screen renders no newer one: its send names only the session's own model,
   // never a default of the agent it had.
-  const selectionRef = useRef<{ model?: ModelKey; variant?: string; fromSession?: boolean }>({});
-  selectionRef.current = { model: local.model.sendKey, variant: local.model.variant.current, fromSession: local.model.fromSession };
+  const selectionRef = useRef<{ model?: ModelKey; variant?: string; fromSession?: boolean; pickUnsent?: boolean }>({});
+  selectionRef.current = {
+    model: local.model.sendKey,
+    variant: local.model.variant.current,
+    fromSession: local.model.fromSession,
+    pickUnsent: local.model.pickUnsent,
+  };
   const mountedRef = useRef(false);
   useEffect(() => {
     mountedRef.current = true;
@@ -4035,6 +4040,17 @@ export function SessionChat({
         const selectedAgent = typeof sendOpts?.agent === 'string' ? sendOpts.agent : null;
         const selectedVariant = typeof sendOpts?.variant === 'string' ? sendOpts.variant : null;
         const selectedModel = sendOpts?.model ? (sendOpts.model as ModelKey) : null;
+        // A pick made in this composer rides its next prompt: that prompt saves
+        // it as the session model, so another browser opens on it (KRTX-5987).
+        // A prompt on the session's own model (or a fallback it was moved to)
+        // changes nothing.
+        const selection = selectionNow();
+        const carriesPick =
+          selection.pickUnsent === true &&
+          !!selectedModel &&
+          !!selection.model &&
+          selectedModel.providerID === selection.model.providerID &&
+          selectedModel.modelID === selection.model.modelID;
 
         // THE ONE SEND PATH: the server-side prompt inbox.
         //
@@ -4075,6 +4091,7 @@ export function SessionChat({
               clientMessageId,
               messageId: messageID,
               parts: mappedParts,
+              ...(carriesPick ? { saveModel: true } : {}),
               // Enter time, not POST time: uploads and a busy API sit between
               // the two, and the server orders racing sends by THIS.
               clientSentAtMs: sentAtMs,

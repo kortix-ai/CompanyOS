@@ -21,7 +21,7 @@ describe('kortix-genui system skill', () => {
     for (const word of ['cards', 'chart', 'table', 'map']) expect(GENUI_SKILL_DESCRIPTION).toContain(word);
   });
   test('the description triggers on connecting accounts', () => {
-    expect(GENUI_SKILL_DESCRIPTION).toContain('to connect apps or accounts (Gmail, Stripe, Claude, ChatGPT) or a connect link');
+    expect(GENUI_SKILL_DESCRIPTION).toContain('to connect apps or accounts (Gmail, Stripe, Claude, ChatGPT), a connect link, or recurring work on an app that is not connected yet');
   });
   test('the description triggers on guides and checklists, and names what stays prose', () => {
     expect(GENUI_SKILL_DESCRIPTION).toContain('step rows with photos');

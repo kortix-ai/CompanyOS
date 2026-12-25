@@ -1,4 +1,4 @@
-import { createLibrary, defineComponent, type DefinedComponent, type Library } from '@openuidev/lang-core';
+import { createLibrary, defineComponent, type DefinedComponent, type Library, type LibraryJSONSchema } from '@openuidev/lang-core';
 import { z } from 'zod/v4';
 
 import type { GenuiNode } from './types';
@@ -149,6 +149,11 @@ function seriesTable(labels: string[], series: GenuiNode[], unit: unknown): stri
 
 // ── Field shorthands ────────────────────────────────────────────────────────
 
+/**
+ * The limits below are what the renderers can show, not what reads best: the descriptions and the skill ask for less.
+ * A block past a limit shows nothing at all, and a long list folds on screen, so a limit is generous. Text past its
+ * limit is shortened (coerce.ts), never dropped.
+ */
 const text = (max: number) => z.string().min(1).max(max);
 const optText = (max: number) => z.string().max(max).optional();
 const url = () => z.string().max(2048);
@@ -212,7 +217,7 @@ component({
 component({
   name: 'StatRow',
   description: '2 to 4 Stats in a row, for the key numbers of an answer',
-  fields: { stats: { accepts: ['Stat'], min: 2, max: 4 } },
+  fields: { stats: { accepts: ['Stat'], min: 2, max: 8 } },
   toMarkdown: (p, child) => nodes(p.stats).map((stat) => `- ${child(stat)}`).join('\n'),
 });
 
@@ -220,8 +225,8 @@ component({
   name: 'Table',
   description: 'Rows a user scans or sorts. Up to 8 columns and 50 rows',
   fields: {
-    columns: z.array(text(40)).min(1).max(8),
-    rows: z.array(z.array(z.union([z.string().max(200), z.number()])).max(8)).max(50),
+    columns: z.array(text(40)).min(1).max(12),
+    rows: z.array(z.array(z.union([z.string().max(200), z.number()])).max(12)).max(200),
     caption: optText(120),
   },
   toMarkdown: (p) =>
@@ -287,7 +292,7 @@ component({
 component({
   name: 'RankedList',
   description: 'A ranked recommendation, best first. Up to 10 items',
-  fields: { items: { accepts: ['RankedItem'], min: 1, max: 10 } },
+  fields: { items: { accepts: ['RankedItem'], min: 1, max: 30 } },
   toMarkdown: (p, child) => nodes(p.items).map((item, i) => `${i + 1}. ${child(item)}`).join('\n'),
 });
 
@@ -313,7 +318,7 @@ component({
   name: 'BarChart',
   description: 'Amounts across up to 24 categories, up to 4 series. source names where the data came from. title says what it shows',
   fields: {
-    categories: z.array(text(40)).min(1).max(24),
+    categories: z.array(text(40)).min(1).max(60),
     series: { accepts: ['Series'], min: 1, max: 4 },
     source: text(200),
     unit: optText(12),
@@ -354,7 +359,7 @@ component({
     'ring: one share dominates and is the headline. treemap: 4 to 6 slices, sizes matter more than the total. ' +
     'gauge: 2 or 3 slices, like used against left. stack: a receipt, exact values to read. title says what it shows',
   fields: {
-    slices: { accepts: ['Slice'], min: 2, max: 6 },
+    slices: { accepts: ['Slice'], min: 2, max: 10 },
     source: text(200),
     unit: optText(12),
     variant: z.enum(['donut', 'focus', 'ring', 'treemap', 'gauge', 'stack']).optional(),
@@ -405,7 +410,7 @@ component({
   name: 'Map',
   description: 'Up to 25 places, zoom 1-18, then an optional route as [lat, lng] pairs. source names where the coordinates came from',
   fields: {
-    markers: { accepts: ['Marker'], min: 1, max: 25 },
+    markers: { accepts: ['Marker'], min: 1, max: 60 },
     source: text(200),
     zoom: z.number().int().min(1).max(18).optional(),
     route: z.array(z.array(z.number()).length(2)).max(500).optional(),
@@ -466,14 +471,14 @@ component({
 component({
   name: 'Steps',
   description: 'A journey or a process in order: up to 12 rows, each with its photo, joined by a line',
-  fields: { steps: { accepts: ['Step'], min: 1, max: 12 } },
+  fields: { steps: { accepts: ['Step'], min: 1, max: 24 } },
   toMarkdown: (p, child) => nodes(p.steps).map((step, i) => `${i + 1}. ${child(step)}`).join('\n'),
 });
 
 component({
   name: 'Checklist',
   description: 'Things to pack or gather: a title and up to 20 items, each under 120 characters, the reader ticks off',
-  fields: { title: text(80), items: z.array(text(120)).min(1).max(20) },
+  fields: { title: text(80), items: z.array(text(120)).min(1).max(60) },
   toMarkdown: (p) => `**${inline(p.title)}**\n\n${(p.items as string[]).map((item) => `- [ ] ${inline(item)}`).join('\n')}`,
 });
 
@@ -491,7 +496,7 @@ component({
 component({
   name: 'ConnectApps',
   description: 'Up to 12 apps to connect, each with its logo, live status, and a Connect button',
-  fields: { apps: { accepts: ['ConnectApp'], min: 1, max: 12 } },
+  fields: { apps: { accepts: ['ConnectApp'], min: 1, max: 24 } },
   toMarkdown: (p, child) => nodes(p.apps).map((app) => `- ${child(app)}`).join('\n'),
 });
 
@@ -542,7 +547,7 @@ component({
     'layout, for 2 or more Cards: grid (big images) or list (small thumbnails); empty lets the app choose from the images',
   container: true,
   fields: {
-    children: { accepts: GENUI_BLOCKS, min: 1, max: 12, lazy: true },
+    children: { accepts: GENUI_BLOCKS, min: 1, max: 24, lazy: true },
     direction: z.enum(['col', 'row']).optional(),
     layout: z.enum(['list', 'grid']).optional(),
   },
@@ -555,6 +560,10 @@ export const GENUI_LIBRARY: Library<string> = createLibrary({
   components: Object.values(defined),
   root: 'Stack',
 });
+
+let schema: LibraryJSONSchema | null = null;
+/** The library as lang-core's JSON schema, built once. */
+export const librarySchema = (): LibraryJSONSchema => (schema ??= GENUI_LIBRARY.toJSONSchema());
 
 /** Maximum container nesting (Stack, Tabs, Accordion) inside one block. */
 export const GENUI_MAX_DEPTH = 4;

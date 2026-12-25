@@ -155,7 +155,7 @@ function ConnectorRow({ app, handoff, target }: { app: App; handoff: Handoff; ta
 
 function Action({ app, label, onPress }: { app: App; label: string; onPress: () => void }) {
   return (
-    <Button size="sm" variant="secondary" accessibilityLabel={`${label} ${app.name}`} onPress={onPress}>
+    <Button size="sm" variant="secondary" hitSlop={4} accessibilityLabel={`${label} ${app.name}`} onPress={onPress}>
       <Text>{label}</Text>
     </Button>
   );

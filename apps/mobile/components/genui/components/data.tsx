@@ -10,8 +10,9 @@ import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
 import { Text } from '@/components/ui/text';
 import { CheckCircleIcon, CircleIcon, MinusIcon, TrendDownIcon, TrendUpIcon } from '@/lib/icons';
+import { haptics } from '@/lib/haptics';
 import { TYPE } from '@/lib/markdown/markdown-layout';
-import { tableColumnWidths } from '@/lib/markdown/table-layout';
+import { phoneColumns } from '@/lib/genui/table-columns';
 
 import { FoldToggle, useFold } from './fold';
 import { GenuiImageView } from './inline';
@@ -71,7 +72,7 @@ export function GenuiStatRow({ props, renderChild }: GenuiComponentProps) {
             <View className="flex-row">
               {pair.map((stat, c) => (
                 <Fragment key={stat.id}>
-                  {c > 0 ? <Separator orientation="vertical" /> : null}
+                  {c > 0 ? <Separator orientation="vertical" className="h-auto self-stretch" /> : null}
                   {renderChild(stat)}
                 </Fragment>
               ))}
@@ -81,21 +82,6 @@ export function GenuiStatRow({ props, renderChild }: GenuiComponentProps) {
       </View>
     </InStatRow.Provider>
   );
-}
-
-/**
- * Each row is its own flex row, so columns line up only when every row gives a column the same basis:
- * the markdown table's estimate from the longest cell. Rows grow together to fill a wide screen.
- */
-function columnBases(columns: string[], rows: unknown[][]): number[] {
-  const cell = (type: string) => (value: unknown) => ({ type, content: String(value ?? '') });
-  return tableColumnWidths(
-    [
-      { isHeader: true, rows: [columns.map(cell('th'))] },
-      { isHeader: false, rows: rows.map((row) => columns.map((_, c) => cell('td')(row[c]))) },
-    ],
-    columns.length,
-  ).map(Math.ceil);
 }
 
 /** A blank cell reads as a dash, as in a markdown table, so its header never labels nothing. */
@@ -111,10 +97,18 @@ function cellText(value: unknown) {
   );
 }
 
+/** The width a record gives one column: three short facts share a line, two medium ones do, a sentence takes it all. */
+function fieldWidth(column: string, cells: unknown[], fontScale: number): '33.33%' | '50%' | '100%' {
+  const longest = Math.max(column.length, ...cells.map((cell) => (cellLink(cell)?.label ?? String(cell ?? '')).length)) * fontScale;
+  if (longest <= 12) return '33.33%';
+  return longest <= 20 ? '50%' : '100%';
+}
+
 /**
  * The transcript never scrolls sideways (KRTX-5792). Columns that fit the text column stay aligned; past it,
- * each row becomes a block of `Column: value` lines, the markdown table's rule (KRTX-5563), so the rightmost
- * field is read with its header instead of hidden off the card's edge.
+ * each row becomes a record: its first cell is the title, and every other cell sits under its column's name, short
+ * ones side by side. Five rows then read at a glance instead of as thirty `Column: value` lines, and the rightmost
+ * field is still read with its header.
  */
 export function GenuiTable({ props }: GenuiComponentProps) {
   const columns = props.columns as string[];
@@ -123,20 +117,19 @@ export function GenuiTable({ props }: GenuiComponentProps) {
   const [width, setWidth] = useState(0);
   const fold = useFold(rows.length, TABLE_ROWS_SHOWN);
   const numeric = numericColumns(columns, rows);
-  const bases = columnBases(columns, rows.map((row) => row.map((cell) => cellLink(cell)?.label ?? cell)));
-  // Before the card is measured: the window less the transcript's edges. The estimate grows with the text size.
+  const text = rows.map((row) => columns.map((_, c) => cellLink(row[c])?.label ?? (row[c] == null || row[c] === '' ? '—' : String(row[c]))));
+  // Before the card is measured: the window less the transcript's edges.
+  const room = width || screen.width - 2 * TRANSCRIPT_EDGE;
   // With no rows there is nothing to stack, so the header row stays and its cells wrap to the card.
-  const fits =
-    rows.length === 0 ||
-    bases.reduce((sum, basis) => sum + basis, 0) * screen.fontScale <= (width || screen.width - 2 * TRANSCRIPT_EDGE);
+  const aligned = phoneColumns(columns, text, numeric, room, screen.fontScale) ?? (rows.length === 0 ? columns.map(() => room / columns.length) : null);
   // 14/20 like a markdown table (markdown-table.tsx), through the token rather than a text-sm class.
-  // A cell may still shrink and wrap: the bases are an estimate.
-  const cellStyle = (c: number) => ({ flexBasis: bases[c], flexGrow: 1, flexShrink: 1, minWidth: 0, ...TYPE.sm });
+  const cellStyle = (c: number) => ({ width: aligned?.[c], ...TYPE.sm });
+  const widths = columns.map((column, c) => fieldWidth(column, rows.map((row) => row[c]), screen.fontScale));
   const align = (c: number) => (numeric[c] ? 'text-right' : '');
   const body = rows.slice(0, fold.shown).map((row, r) => (
     <Fragment key={r}>
       {r > 0 ? <Separator /> : null}
-      {fits ? (
+      {aligned ? (
         <View className="flex-row">
           {columns.map((_, c) => (
             <Text key={c} style={cellStyle(c)} className={`${CELL} ${numeric[c] ? 'text-right tabular-nums' : ''}`}>
@@ -145,13 +138,23 @@ export function GenuiTable({ props }: GenuiComponentProps) {
           ))}
         </View>
       ) : (
-        <View className={`${CELL} gap-1`}>
-          {columns.map((column, c) => (
-            <Text key={c} style={TYPE.sm} className={c === 0 ? 'font-medium' : undefined}>
-              <Text variant="muted">{column}: </Text>
-              {cellText(row[c])}
-            </Text>
-          ))}
+        <View className="gap-2 px-4 py-3">
+          <Text className="font-medium">{cellText(row[0])}</Text>
+          <View className="-mr-3 flex-row flex-wrap gap-y-2">
+            {columns.slice(1).map((column, i) => (
+              <View key={i} style={{ width: widths[i + 1] }} className="gap-0.5 pr-3">
+                {/* One field per row: its name on every row would repeat, so only a screen reader hears it. */}
+                {columns.length > 2 ? (
+                  <Text variant="muted" className="text-xs leading-4">
+                    {column}
+                  </Text>
+                ) : null}
+                <Text style={TYPE.sm} accessibilityLabel={columns.length > 2 ? undefined : `${column}: ${text[r]![i + 1]}`} className={numeric[i + 1] ? 'tabular-nums' : undefined}>
+                  {cellText(row[i + 1])}
+                </Text>
+              </View>
+            ))}
+          </View>
         </View>
       )}
     </Fragment>
@@ -162,7 +165,7 @@ export function GenuiTable({ props }: GenuiComponentProps) {
       className="overflow-hidden rounded-2xl bg-card"
       accessibilityLabel={props.caption ? String(props.caption) : undefined}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-      {fits ? (
+      {aligned ? (
         <View className="flex-row bg-secondary">
           {columns.map((column, c) => (
             <Text key={c} style={cellStyle(c)} variant="small" className={`${CELL} leading-5 ${align(c)}`}>
@@ -189,10 +192,95 @@ export function GenuiTable({ props }: GenuiComponentProps) {
   );
 }
 
-/** On a phone a comparison reads best as one card per option, specs listed in the same order. */
+/** Up to this many options stand side by side on a phone; more get a card each. */
+const COMPARE_COLUMNS = 3;
+
+/**
+ * Two or three options side by side, so each fact is read across: the fact's name on its own line, the values under
+ * it in equal columns, then every option's pros and cons in its column. The pick's column takes web's tint.
+ */
+function CompareColumns({ props }: { props: GenuiComponentProps['props'] }) {
+  const { t } = useTranslation();
+  const items = kids(props.items);
+  const specs = strings(props.specs);
+  const notes = items.some((item) => strings(item.props.pros).length + strings(item.props.cons).length > 0);
+  const pick = items.findIndex((item) => item.props.name === props.winner);
+  const share = 100 / items.length;
+  return (
+    <View className="overflow-hidden rounded-2xl bg-card">
+      {pick >= 0 ? (
+        <View pointerEvents="none" className="absolute bottom-0 top-0 bg-secondary" style={{ left: `${pick * share}%`, width: `${share}%` }} />
+      ) : null}
+      <View className="flex-row">
+        {items.map((item, c) => (
+          <Text
+            key={item.id}
+            className="flex-1 px-4 py-3 font-medium"
+            accessibilityRole="header"
+            accessibilityLabel={c === pick ? `${String(item.props.name)}, ${t('genui.pick', 'Pick')}` : undefined}
+          >
+            {String(item.props.name)}
+          </Text>
+        ))}
+      </View>
+      {/* Keyed by position: a model may repeat a spec label or a note. */}
+      {specs.map((spec, i) => (
+        <Fragment key={i}>
+          <Separator />
+          <View className="gap-0.5 py-2.5">
+            <Text variant="muted" className="px-4 text-xs leading-4">
+              {spec}
+            </Text>
+            <View className="flex-row">
+              {items.map((item) => (
+                <Text key={item.id} style={TYPE.sm} className="flex-1 px-4" accessibilityLabel={`${String(item.props.name)}, ${spec}: ${strings(item.props.values)[i] ?? '—'}`}>
+                  {strings(item.props.values)[i] ?? '—'}
+                </Text>
+              ))}
+            </View>
+          </View>
+        </Fragment>
+      ))}
+      {notes ? (
+        <>
+          <Separator />
+          <View className="flex-row py-2.5">
+            {items.map((item) => (
+              <View key={item.id} className="flex-1 gap-1 px-4">
+                <CompareNotes item={item} />
+              </View>
+            ))}
+          </View>
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+/** One option's pros in ink and cons muted; the sign carries which is which. */
+function CompareNotes({ item }: { item: ReturnType<typeof kids>[number] }) {
+  return (
+    <>
+      {strings(item.props.pros).map((pro, i) => (
+        <Text key={`+${i}`} style={TYPE.sm}>
+          + {pro}
+        </Text>
+      ))}
+      {strings(item.props.cons).map((con, i) => (
+        <Text key={`-${i}`} variant="muted" style={TYPE.sm}>
+          − {con}
+        </Text>
+      ))}
+    </>
+  );
+}
+
 export function GenuiCompare({ props }: GenuiComponentProps) {
   const { t } = useTranslation();
+  const { fontScale } = useWindowDimensions();
   const specs = strings(props.specs);
+  // At a large text size three columns hold about one word each, so the options stack.
+  if (kids(props.items).length <= (fontScale > 1.3 ? 2 : COMPARE_COLUMNS)) return <CompareColumns props={props} />;
   return (
     <View className="gap-3">
       {kids(props.items).map((item) => {
@@ -220,14 +308,7 @@ export function GenuiCompare({ props }: GenuiComponentProps) {
               <Text className="flex-1 text-right">{strings(item.props.values)[i] ?? '—'}</Text>
             </View>
           ))}
-          {strings(item.props.pros).map((pro, i) => (
-            <Text key={`+${i}`}>+ {pro}</Text>
-          ))}
-          {strings(item.props.cons).map((con, i) => (
-            <Text key={`-${i}`} variant="muted">
-              − {con}
-            </Text>
-          ))}
+          <CompareNotes item={item} />
         </View>
         );
       })}
@@ -253,7 +334,7 @@ export function GenuiRankedList({ props }: GenuiComponentProps) {
         const row = (
           <View className="flex-row items-start gap-3 rounded-2xl bg-card px-4 py-3.5">
             <Text
-              className={`w-5 shrink-0 text-right font-mono text-xs tabular-nums ${first ? 'text-foreground font-medium leading-6' : 'text-muted-foreground leading-5'}`}
+              className={`${items.length > 9 ? 'w-5' : 'w-3'} shrink-0 text-right font-mono text-xs tabular-nums ${first ? 'text-foreground font-medium leading-6' : 'text-muted-foreground leading-5'}`}
             >
               {index + 1}
             </Text>
@@ -335,10 +416,11 @@ export function GenuiSteps({ props }: GenuiComponentProps) {
               {last ? null : <View className="my-1.5 min-h-4 w-px flex-1 bg-border" />}
             </View>
             <View className={['flex-1 gap-0.5', last ? '' : 'pb-4', photos ? '' : 'pt-1'].filter(Boolean).join(' ')}>
-              <View className="flex-row items-baseline justify-between gap-3">
+              {/* Beside a photo the row is narrow: the time or cost goes under the title instead of breaking both. */}
+              <View className={photos ? 'gap-0.5' : 'flex-row items-baseline justify-between gap-3'}>
                 <Text className="shrink font-medium">{String(step.props.title)}</Text>
                 {step.props.meta ? (
-                  <Text variant="muted" className="max-w-[35%] text-right tabular-nums">
+                  <Text variant="muted" className={photos ? 'tabular-nums' : 'max-w-[35%] text-right tabular-nums'}>
                     {String(step.props.meta)}
                   </Text>
                 ) : null}
@@ -379,6 +461,7 @@ export function GenuiChecklist({ node, props, streaming }: GenuiComponentProps) 
     };
   }, [key, total]);
   const toggle = (index: number) => {
+    haptics.selection();
     const next = new Set(done);
     if (!next.delete(index)) next.add(index);
     setDone(next);

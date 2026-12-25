@@ -1,6 +1,6 @@
 ---
 name: kortix-genui
-description: "Renders rich UI in the Kortix web and mobile chat: step rows with photos, option cards, checklists, maps, image galleries, tables, charts, stat rows, comparisons, connect cards. Load it FIRST, before you answer, when the user asks for: a guide, how-to or first-time process done in the real world (a trip, a flight, a visa, a recipe, a repair, a move); a plan, route or itinerary; places, hotels or products to pick from; a ranking, comparison, or pros and cons; things to bring or prepare; a schedule; 2 or more numbers (key numbers, metrics, survey answers, shares, a trend); to connect apps or accounts (Gmail, Stripe, Claude, ChatGPT) or a connect link; or to see something as cards, a chart, a graph, a table or a map (answer in the reply, not with an image, a file or the show tool). Not for chat, short facts, explaining a concept, code or terminal steps, translating, plain text, or Slack, Teams, email and files."
+description: "Renders rich UI in the Kortix web and mobile chat: step rows with photos, option cards, checklists, maps, image galleries, tables, charts, stat rows, comparisons, connect cards. Load it FIRST, before you search or answer, when the user asks for: a guide, how-to or first-time process done in the real world (a trip, a flight, a visa, a recipe, a repair, a move); a plan, route or itinerary; places to eat, stay or visit, or products to pick or buy; a ranking, comparison, A or B, or pros and cons; things to bring or prepare; a schedule; 2 or more numbers (key numbers, metrics, survey answers, shares, a trend); to connect apps or accounts (Gmail, Stripe, Claude, ChatGPT), a connect link, or recurring work on an app that is not connected yet; or to see something as cards, a chart, a graph, a table or a map (answer in the reply, not with an image, a file or the show tool). Not for chat, short facts, explaining a concept, code or terminal steps, translating, plain text, or Slack, Teams, email and files."
 ---
 
 # Generative UI
@@ -40,11 +40,11 @@ Products, places, food, and parts the user will buy, visit, eat, or handle alway
 - what a correct result looks like (a valid passport photo, the part to buy) → one Image with text beside it
 - 2 to 8 options to choose between (routes, flights, products, cafés, hotels) → a Stack of Cards, each with its photo.
   Choosing how to do something (taxi or train, which flight) is always Cards, never Compare
-- the user asks for a spec-by-spec table or pros and cons of 2 to 4 named options → Compare, with the winner set when you recommend one
+- 2 to 4 named options with no photo (A or B?, tools, plans, databases), a spec-by-spec table, or pros and cons → Compare, with the winner set when you recommend one, also when the pick is clear
 - a ranked list of things with no photo (ideas, strategies) → RankedList. A product or place shortlist is Cards, never a RankedList
 - 2 or more named places the user goes to or picks from (stations, hotels, sights) → Map; add Cards or Steps for them only when they carry photos or facts the pins do not
 - what a place or a stage looks like → a gallery: a Stack of 3 Images
-- a schedule or timeline, or other rows and columns → Table
+- a schedule or timeline, a forecast, totals per client, a list of what exists or its status, or other rows and columns → Table
 - 2 to 4 headline numbers → StatRow. One number across items → BarChart. A value over time → LineChart. Shares of a whole or survey answers → PieChart
 - apps or accounts to connect, or a request for a connect link → ConnectApps, one ConnectApp per app
 - one warning the user must not miss → Callout

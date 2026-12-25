@@ -53,7 +53,7 @@ describe('prompt', () => {
       'Products, places, food, and parts the user will buy, visit, eat, or handle always show their photos.',
       'a ranked list of things with no photo (ideas, strategies) → RankedList. A product or place shortlist is Cards, never a RankedList',
       '2 to 8 options to choose between (routes, flights, products, cafés, hotels) → a Stack of Cards, each with its photo.',
-      'a spec-by-spec table or pros and cons of 2 to 4 named options → Compare',
+      '2 to 4 named options with no photo (A or B?, tools, plans, databases), a spec-by-spec table, or pros and cons → Compare',
       'One number across items → BarChart',
       'A value over time → LineChart',
       'Shares of a whole or survey answers → PieChart',

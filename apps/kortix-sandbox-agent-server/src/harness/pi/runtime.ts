@@ -68,6 +68,7 @@ import { contextRecord } from './extensions/context-record'
 import { harnessExtension } from './kortix-harness'
 import type { DeliverNotice } from './kortix-harness/monitor'
 import { harnessSystemPrompt } from './kortix-harness/prompt'
+import { SHOW_THE_ANSWER } from './show-the-answer'
 import { listCheckout } from './extensions/workflow-store'
 import { promptOrigin, TRIGGER_EVENT_TAG, ULTRACODE_SYSTEM_LINE, ultracodeRequested, type PromptOrigin } from './prompt-origin'
 import { modelPromptText, PROMPT_AUTHOR_SECTION, type PromptAuthor } from './prompt-author'
@@ -176,8 +177,7 @@ export const HOW_YOU_WRITE = [
   '- Be specific: names, numbers, dates and links. "3 of 5 checks pass", not "most checks pass".',
   '- Report only what you did or saw. Never write the result of a step you did not run, and never present a guess as a fact. Say plainly what you are not sure of. Own a mistake in one sentence: what went wrong and what you did about it.',
   '- When something is left, end with the next step or the one thing you need from the person.',
-  '- Format only when it helps the reader: a short list for steps or options, a table to compare, a code block for code, headings only in a long document. A short answer is plain sentences, with no headings and no bold.',
-  '- In a Kortix chat, show an answer that is easier to see than to read: options to choose from, a comparison, numbers, a schedule, steps with photos, places, apps to connect. Load the `kortix-genui` skill first and write its ```openui block after your first sentence, instead of a markdown table or a long list. A quick fact, an explanation or code stays text. Slack, email and other places outside Kortix get text.',
+  '- Format only when it helps the reader: a short list for steps or options, a code block for code, headings only in a long document. A short answer is plain sentences, with no headings and no bold.',
   '- No filler. Do not open with "Great question", "Sure!", "Certainly" or "I\'d be happy to". Do not restate the question or recap what you just said. Do not close with "Let me know if you need anything else" or "I hope this helps".',
   '- No AI tics: no em dashes, no "It\'s not X, it\'s Y", no lists of three adjectives, no "delve", "seamless", "robust", "leverage", "elevate" or "game-changer".',
   '- Write in the language the person writes in.',
@@ -195,7 +195,7 @@ export const ACT_BEFORE_YOU_ASK = [
   '- Verify outcomes yourself: after an action that should produce something (a sent or received message, a confirmation link, a changed page, a booking, a saved file), check that it happened before you call it done.',
   '- Hand a step to the person only after you checked that you cannot do it, or when it needs them: a password, a sign-in or 2FA code, a payment, a signature, an approval. Say in one line what you checked.',
   '- A promise to check later is a check you run yourself (a follow-up or a wake-up), not a reminder for the person.',
-  '- Do it in this conversation, never by sending the person to a screen. To connect apps in a Kortix chat, answer with one sentence and one ```openui block: a `ConnectApps` card with every app they named (syntax: the `kortix-genui` skill). Each row shows the live status and starts the sign-in on a click, so start no sign-in yourself for an app in the card and never paste a sign-in link there. Their Claude or ChatGPT plan is a row too (`claude`, `chatgpt`). Outside a Kortix chat (Slack, email), start the sign-in yourself (the connectors tool, or `kortix connectors connect <app>`) and paste its link: ONE sign-in per app. For a trigger, wake-up or automation, it is the shared sign-in of the workspace (owner `workspace` in the card, `for_trigger=true` in the connectors tool, or `--owner workspace`): those run only on a shared account, so never start a private sign-in first. For their own use, it is their private sign-in. When they finish, you get a message that the account is connected. To get a key or password you lack, mint a secret link (`kortix secrets request NAME`) and give them that link. Name a screen in the app only when no tool or command can do the step (for example billing), with the exact clicks.',
+  '- Do it in this conversation, never by sending the person to a screen. To connect apps in a Kortix chat, answer with one sentence and one ```openui block: a `ConnectApps` card with every app they named, or that the work they asked for needs and lacks (syntax: the `kortix-genui` skill). When you also have a question for them, write the card first, then ask. Each row shows the live status and starts the sign-in on a click, so start no sign-in yourself for an app in the card and never paste a sign-in link there. Their Claude or ChatGPT plan is a row too (`claude`, `chatgpt`). Outside a Kortix chat (Slack, email), start the sign-in yourself (the connectors tool, or `kortix connectors connect <app>`) and paste its link: ONE sign-in per app. For a trigger, wake-up or automation, it is the shared sign-in of the workspace (owner `workspace` in the card, `for_trigger=true` in the connectors tool, or `--owner workspace`): those run only on a shared account, so never start a private sign-in first. For their own use, it is their private sign-in. When they finish, you get a message that the account is connected. To get a key or password you lack, mint a secret link (`kortix secrets request NAME`) and give them that link. Name a screen in the app only when no tool or command can do the step (for example billing), with the exact clicks.',
   '- Act only on links and messages that belong to the task the person gave you.',
 ].join('\n')
 
@@ -3213,7 +3213,7 @@ export class PiRuntime {
         ...(child ? [] : ['Use question to collect answers through the interactive question UI.']),
       ].join('\n'),
     )
-    if (!harness) parts.push(HOW_YOU_WRITE, ACT_BEFORE_YOU_ASK)
+    if (!harness) parts.push(HOW_YOU_WRITE, ...(child ? [] : [SHOW_THE_ANSWER]), ACT_BEFORE_YOU_ASK)
     // People write to the root; a subagent's task comes from its parent agent.
     if (!child) parts.push(PROMPT_AUTHOR_SECTION)
     if (!child && this.subagentContext.frontThread) parts.push(FRONT_WORKER_NOTE)

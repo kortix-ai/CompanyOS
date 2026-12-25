@@ -369,7 +369,7 @@ s = Series("Visits", [1200, 1500, 1100])`);
     for (const variant of [undefined, 'donut', 'ring', 'treemap', 'gauge', 'stack', 'focus']) {
       const root = renderNode('PieChart', { source: 'cost report', unit: 'USD', variant, slices: [] });
       expect([variant, all(root, 'loader').length, all(root, 'svg').length, texts(root)]).toEqual([variant, 1, 0, []]);
-      expect(flatten(all(root, 'view')[0]!.props.style).height).toBe(264);
+      expect(flatten(all(root, 'view')[0]!.props.style).height).toBe(232);
       act(() => tree!.unmount());
       tree = undefined;
     }
@@ -405,11 +405,11 @@ s = Series("Visits", [1200, 1500, 1100])`);
     expect(arcs(focus)).toEqual([1, 1, 1, 1]);
   });
 
-  test('every pie layout, donut and ring included, sits in one 200pt block; donut and ring may grow for a long name', () => {
+  test('every pie layout, donut and ring included, sits in one 168pt block; donut and ring may grow for a long name', () => {
     for (const variant of ['donut', 'ring', 'treemap', 'gauge', 'stack', 'focus']) {
       const root = render(pie(variant));
       const blocks = all(root, 'view').filter((n) => n.props.testID === 'pie-block');
-      expect([variant, blocks.map((n) => flatten(n.props.style).height ?? flatten(n.props.style).minHeight)]).toEqual([variant, [200]]);
+      expect([variant, blocks.map((n) => flatten(n.props.style).height ?? flatten(n.props.style).minHeight)]).toEqual([variant, [168]]);
       act(() => tree!.unmount());
       tree = undefined;
     }
@@ -425,7 +425,7 @@ s = Series("Visits", [1200, 1500, 1100])`);
       return height;
     };
     // Each number is the arithmetic in pending.tsx; the asserts below pin the classes it sums.
-    expect(['Table', 'BarChart', 'LineChart', 'PieChart', 'Map'].map(reserved)).toEqual([144, 284, 284, 264, 320]);
+    expect(['Table', 'BarChart', 'LineChart', 'PieChart', 'Map'].map(reserved)).toEqual([144, 284, 284, 232, 320]);
 
     const bars = render(BARS);
     expect(flatten(all(bars, 'view')[0]!.props.style).minHeight).toBe(284);
@@ -437,7 +437,7 @@ s = Series("Visits", [1200, 1500, 1100])`);
     act(() => tree!.unmount());
 
     const donut = render(pie('donut'));
-    expect(flatten(all(donut, 'view')[0]!.props.style).minHeight).toBe(264);
+    expect(flatten(all(donut, 'view')[0]!.props.style).minHeight).toBe(232);
   });
 
   test('a missing line value is a gap: the line breaks there and the tap draws no dot for it', () => {

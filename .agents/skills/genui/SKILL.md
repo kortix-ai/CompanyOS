@@ -53,6 +53,8 @@ Phase 0 (provisional, local stand-in models): GO (2026-10-09, prompt 00a9030e). 
    that can (any block fits a Stack); a non-block gives up its own children. A root
    that fails becomes a Stack of its subtrees. Only a block with no valid subtree
    has `root: null`.
+   lang-core drops a value of the wrong basic type before this pass, so it parses against `looseSchema` and
+   `coerceProps` (`packages/sdk/src/genui/coerce.ts`) restores the declared type.
 9. Every host runs `separateGenuiClosers` (`@kortix/sdk/genui/fence`) on reply text
    before it looks for fences: it moves a closer the model glued to the last
    statement (`…")````) onto its own line. `genuiToMarkdown` runs it itself. The
@@ -80,3 +82,13 @@ Phase 0 (provisional, local stand-in models): GO (2026-10-09, prompt 00a9030e). 
 15. Decisions both renderers share live in `packages/shared/src/genui-layout.ts` (metric color, numeric columns, folds, bar rows,
     link cells, the checklist key). Web and mobile import them; never decide one in a renderer. A long list folds in the
     renderer, so the model writes every row. A new optional argument goes last: an older client drops it and still renders.
+14. Whether an agent uses a block is decided twice. The skill description matches the question. `SHOW_THE_ANSWER`
+    (`apps/kortix-sandbox-agent-server/src/harness/pi/show-the-answer.ts`, root agents only, in the harness prompt) decides from the answer, after
+    the work, and holds the six forms that need no photo or lookup. Every form in it must parse
+    (`show-the-answer.test.ts`). Without it, finished work came back as markdown tables. After a change to either,
+    send everyday questions to real sessions (flag off) and to the agent chat (flag on), and count.
+15. A limit in `catalog.ts` is what the renderers can show, never a style rule: past it a block shows nothing. Ask for
+    less in the description or the skill. Text past its limit is shortened (`shorten` in `coerce.ts`), except a field
+    under 24 characters and an address. Long lists fold in the renderers (`@kortix/shared/genui-layout`).
+16. Mobile is judged as a phone screen, not against web. A table keeps its columns when they fit the width
+    (`apps/mobile/lib/genui/table-columns.ts`), else each row becomes a record. Buttons are 44pt.

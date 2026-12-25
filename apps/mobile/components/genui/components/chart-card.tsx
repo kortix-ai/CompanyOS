@@ -108,7 +108,7 @@ export function ChartCard({
         </Text>
         <Pressable
           accessibilityRole="button"
-          hitSlop={8}
+          hitSlop={12}
           className="py-0.5 active:opacity-70"
           onPress={() => sheet.current?.present()}
         >

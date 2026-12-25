@@ -1009,6 +1009,18 @@ supervisor restarts it.
 apart, `startRuntimeAtBoot`). After the last failure readiness reports
 `runtime_start_failed` with the message, not `pi_not_ready`.
 
+### When agents answer with a visual block (`SHOW_THE_ANSWER`)
+
+Root agents get a `## Show the answer` section (`SHOW_THE_ANSWER`,
+`pi/show-the-answer.ts`), in the harness prompt (`pi/kortix-harness/prompt.ts`)
+and in a router's prompt. `HOW_YOU_WRITE` and `ACT_BEFORE_YOU_ASK` do not reach
+a harness agent, so a rule for every agent goes in the harness prompt too. It tells the agent to look at the answer it
+is about to write, also after files, commands or research, and to use an `openui`
+block for key numbers, rows, amounts, one option against another, and ranked
+ideas. Those forms are in the section. Everything with photos, maps, steps or
+connect cards loads the `kortix-genui` skill. Subagents do not get it: their
+answer goes to an agent. `show-the-answer.test.ts` parses every form.
+
 ### How agents write (`HOW_YOU_WRITE`)
 
 Every agent's system prompt, root and subagent, carries a `## How you write`

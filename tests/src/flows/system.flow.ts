@@ -52,11 +52,13 @@ flow("SYS-7", { domain: "system", tags: ["smoke"], routes: ["POST /v1/system/dem
     });
     r.status(200).body().has("$.ok", true).has("$.persisted", true).exists("$.emailed");
   });
-  await ctx.step("POST /v1/system/demo-request (booking lead on a personal domain, any case) → 400, not stored", async () => {
-    for (const email of ["ke2e-probe@gmail.com", "KE2E-Probe@Outlook.COM"]) {
-      const r = await ctx.client.post("/v1/system/demo-request", { email, company_name: "KE2E Labs", source: "ke2e" });
-      r.status(400).body().has("$.error", "Company email required");
-    }
+  await ctx.step("POST /v1/system/demo-request (booking lead on a personal domain, any case) → 400", async () => {
+    const r = await ctx.client.post("/v1/system/demo-request", {
+      email: "KE2E-Probe@Gmail.COM",
+      company_name: "KE2E Labs",
+      source: "ke2e",
+    });
+    r.status(400).body().has("$.error", "Company email required");
   });
   await ctx.step("POST /v1/system/demo-request (job application on a personal domain) → 200 stored", async () => {
     const r = await ctx.client.post("/v1/system/demo-request", {

@@ -162,6 +162,8 @@ function WorkingSessionCalendar({
     // Reserve the booker's height while the embed loads, so nothing below it moves.
     <div
       ref={region}
+      role="group"
+      aria-label={title}
       tabIndex={-1}
       className="relative min-h-96 min-w-0 outline-none md:min-h-[31rem]"
     >

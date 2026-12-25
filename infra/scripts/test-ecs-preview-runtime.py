@@ -509,7 +509,7 @@ class PreviewTeardown(unittest.TestCase):
         # not re-point the hostname.
         self.assertIn("if: ${{ !cancelled() && needs.authorize.outputs.public_worker != '' }}", deploy)
         self.assertIn('dir="infra/cloudflare/workers/${WORKER}"', deploy)
-        self.assertIn('wrangler@4 deploy --var "TARGET_ORIGIN:${target}"', deploy)
+        self.assertIn('wrangler@4.34.0 deploy --var "TARGET_ORIGIN:${target}"', deploy)
         self.assertIn(
             "PREVIEW_PUBLIC_ORIGIN: ${{ needs.authorize.outputs.public_origin }}", job("deploy")
         )

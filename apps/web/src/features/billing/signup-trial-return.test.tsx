@@ -21,6 +21,8 @@ let rows: Array<{ account_id: string; project_id: string; state?: string; metada
 let realReady = false;
 /** The Checkout cannot be created. */
 let checkoutFails = false;
+/** The workspace list cannot be read. */
+let listFails = false;
 /** What every workspace list answers instead of `rows`: a read made before another tab's stamp. */
 let staleRows: typeof rows | null = null;
 const calls = {
@@ -80,7 +82,10 @@ mock.module('@kortix/sdk', () => ({
   ...sdk,
   getAccountState: async () => ({ subscription: { status: 'trialing' } }),
   // A copy, as a fetch answers: a later stamp does not change a read already made.
-  listWorkspaces: async () => structuredClone(staleRows ?? rows),
+  listWorkspaces: async () => {
+    if (listFails) throw new Error('List failed');
+    return structuredClone(staleRows ?? rows);
+  },
   inviteWorkspaceMember: async (projectId: string, input: { email: string }) => {
     invited.push([projectId, input.email]);
     if (input.email.startsWith('taken')) throw new Error('Already a member');
@@ -170,6 +175,7 @@ beforeEach(() => {
   rows = [];
   realReady = false;
   checkoutFails = false;
+  listFails = false;
   staleRows = null;
   for (const list of [calls.wait, calls.ready, calls.checkout, calls.onboarded, calls.stripped, calls.replaced, calls.toasts]) list.length = 0;
   calls.confetti = 0;
@@ -327,6 +333,9 @@ test('left Checkout, the workspace is onboarded: it opens, and a toast offers th
   expect(offer).toMatchObject({ kind: 'info', title: 'signupTrial.canceledTitle' });
   offer?.options?.actions?.[0]?.onClick();
   expect(calls.checkout).toEqual([['w1', 'acc-1']]);
+  checkoutFails = true;
+  await act(async () => offer?.options?.actions?.[0]?.onClick());
+  expect(calls.toasts.at(-1)).toMatchObject({ kind: 'error', title: 'signupTrial.offerFailed' });
 });
 
 test('paid: the teammates named in the setup are invited once, and a refused one is named', async () => {
@@ -342,6 +351,15 @@ test('paid: the teammates named in the setup are invited once, and a refused one
   await act(async () => view.unmount());
   await mount();
   expect(invited).toHaveLength(2);
+});
+
+test('left Checkout, the workspaces cannot be read: the open workspace stays uncovered (KRTX-6078)', async () => {
+  listFails = true;
+  search = new URLSearchParams({ signup_trial_canceled: 'acc-1' });
+  const view = await mount();
+  expect(screenOf(view)).toBeNull();
+  expect(calls.stripped).toEqual(['signup_trial_canceled']);
+  expect(calls.toasts.map((t) => [t.kind, t.title])).toEqual([['info', 'signupTrial.canceledTitle']]);
 });
 
 test('a trial link opens the Checkout at once; only a reminder email\'s link counts as its click', async () => {

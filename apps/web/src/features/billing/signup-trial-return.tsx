@@ -164,7 +164,7 @@ export function SignupTrialReturnWatcher() {
 
   const finishCanceled = useCallback(
     async (account: string) => {
-      const workspace = (await listWorkspaces().catch(() => [])).find((row) => row.account_id === account);
+      const workspace = (await listWorkspaces()).find((row) => row.account_id === account);
       if (!workspace) {
         setScreen('offer');
         return;
@@ -179,7 +179,7 @@ export function SignupTrialReturnWatcher() {
       infoToast(t('canceledTitle'), {
         description: t('canceledDescription'),
         duration: Infinity,
-        actions: [{ label: t('startAction'), onClick: () => void openSignupTrialCheckout(workspace.project_id, account) }],
+        actions: [{ label: t('startAction'), onClick: () => void openSignupTrialCheckout(workspace.project_id, account).catch(() => errorToast(t('offerFailed'))) }],
       });
     },
     [queryClient, routeId, router, t],
@@ -215,8 +215,12 @@ export function SignupTrialReturnWatcher() {
       void finishStarted(accountId, routeId).catch(() => setScreen('failed'));
       return;
     }
-    void finishCanceled(accountId).catch(() => setScreen('offer'));
-  }, [accountId, canceled, finishCanceled, finishStarted, reminderStep, resume, routeId, started]);
+    // Not known which workspace this is: it may be open already, so nothing covers it.
+    void finishCanceled(accountId).catch(() => {
+      stripParam(SIGNUP_TRIAL_CANCELED_PARAM);
+      infoToast(t('canceledTitle'), { description: t('canceledDescription') });
+    });
+  }, [accountId, canceled, finishCanceled, finishStarted, reminderStep, resume, routeId, started, t]);
 
   if (!screen || !accountId || !routeId) return null;
 

@@ -29765,7 +29765,7 @@
     "sourceException": "{model} 的例外",
     "pickedByKortix": "由 Kortix 选择",
     "errorShown": "直接显示错误",
-    "errorShort": "错误",
+    "noBackups": "无备用模型",
     "addBackup": "添加备用模型",
     "tryEarlier": "提前尝试",
     "tryLater": "延后尝试",

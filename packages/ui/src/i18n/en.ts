@@ -12789,7 +12789,7 @@ const catalog = {
     "sourceException": "{model} exception",
     "pickedByKortix": "Picked by Kortix",
     "errorShown": "The error is shown",
-    "errorShort": "Error",
+    "noBackups": "No backups",
     "addBackup": "Add a backup",
     "tryEarlier": "Try earlier",
     "tryLater": "Try later",

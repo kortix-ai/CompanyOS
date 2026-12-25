@@ -29765,7 +29765,7 @@
     "sourceException": "Exceção de {model}",
     "pickedByKortix": "Escolhido pelo Kortix",
     "errorShown": "O erro é exibido",
-    "errorShort": "Erro",
+    "noBackups": "Sem reservas",
     "addBackup": "Adicionar um reserva",
     "tryEarlier": "Tentar antes",
     "tryLater": "Tentar depois",

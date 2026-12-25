@@ -595,7 +595,7 @@ describe('simple gateway pipeline', () => {
       },
       {
         authorization: 'Bearer token',
-        rawBody: JSON.stringify({ model: 'requested-model', messages: [{ role: 'user', content: 'hi' }] }),
+        rawBody: JSON.stringify({ model: 'primary-model', messages: [{ role: 'user', content: 'hi' }] }),
       },
     );
 
@@ -618,7 +618,7 @@ describe('simple gateway pipeline', () => {
       },
       {
         authorization: 'Bearer token',
-        rawBody: JSON.stringify({ model: 'requested-model', messages: [{ role: 'user', content: 'p'.repeat(4_000) }] }),
+        rawBody: JSON.stringify({ model: 'primary-model', messages: [{ role: 'user', content: 'p'.repeat(4_000) }] }),
       },
     );
     expect(await response.text()).toBe(body);
@@ -888,7 +888,7 @@ describe('simple gateway pipeline', () => {
         ...runtime,
         fetchImpl: async () => new Response(upstreamBody, { headers: providerHeaders }),
       },
-      { authorization: 'Bearer token', rawBody: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }) },
+      { authorization: 'Bearer token', rawBody: JSON.stringify({ model: 'primary-model', messages: [{ role: 'user', content: 'hi' }] }) },
     );
     expect(json.status).toBe(200);
     expect(json.headers.get('content-encoding')).toBeNull();
@@ -908,7 +908,7 @@ describe('simple gateway pipeline', () => {
       },
       {
         authorization: 'Bearer token',
-        rawBody: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }], stream: true }),
+        rawBody: JSON.stringify({ model: 'primary-model', messages: [{ role: 'user', content: 'hi' }], stream: true }),
       },
     );
     expect(sse.status).toBe(200);
@@ -1085,7 +1085,7 @@ describe('simple gateway pipeline', () => {
           });
         },
       },
-      { authorization: 'Bearer token', rawBody: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }], stream: true }) },
+      { authorization: 'Bearer token', rawBody: JSON.stringify({ model: 'primary-model', messages: [{ role: 'user', content: 'hi' }], stream: true }) },
     );
     expect(response.status).toBe(200);
     const text = await response.text();
@@ -1383,11 +1383,21 @@ describe('model fallback chains (route.fallbackModels)', () => {
       requestBody: { model: 'requested-model', messages: [{ role: 'user', content: 'hi' }], top_p: 0.5 },
     });
     expect(response.status).toBe(200);
-    expect(await response.text()).toContain('from fallback');
+    const text = await response.text();
+    expect(text).toContain('from fallback');
     expect(resolved).toEqual(['primary-model', 'fallback-model']);
     // KRTX-3369: the answer names what the client asked for and what served it.
     expect(response.headers.get('x-kortix-requested-model')).toBe('requested-model');
     expect(response.headers.get('x-kortix-model')).toBe('fallback-model');
+    // KRTX-6084: and why another model answered — in headers and in the body.
+    expect(response.headers.get('x-kortix-fallback-from')).toBe('primary-model');
+    expect(response.headers.get('x-kortix-fallback-reason')).toBe('upstream_unavailable');
+    expect(response.headers.get('x-kortix-fallback-detail')).toBe('down');
+    expect(JSON.parse(text).kortix).toEqual({
+      requested_model: 'requested-model',
+      served_model: 'fallback-model',
+      fallback: { reason: 'upstream_unavailable', detail: 'down' },
+    });
     // Each model gets its own generation defaults; a client value wins on every attempt.
     expect(calls.map((c) => [new URL(c.url).host, c.body.model, c.body.temperature, c.body.max_tokens, c.body.top_p])).toEqual([
       ['primary.example', 'primary-model', 0.9, 100, 0.5],
@@ -1409,11 +1419,143 @@ describe('model fallback chains (route.fallbackModels)', () => {
   });
 
   test('a request its own model answers names that model and no fallback', async () => {
-    const { response, traces } = await run({ respond: () => ok('from primary') });
+    const { response, traces } = await run({
+      respond: () => ok('from primary'),
+      requestBody: { model: 'primary-model', messages: [{ role: 'user', content: 'hi' }] },
+    });
     expect(response.status).toBe(200);
     expect(response.headers.get('x-kortix-model')).toBe('primary-model');
+    expect(response.headers.get('x-kortix-requested-model')).toBe('primary-model');
+    expect(response.headers.get('x-kortix-fallback-reason')).toBeNull();
+    expect((await response.json()).kortix).toBeUndefined();
     expect(traces.at(-1)).toMatchObject({ ok: true, servedModel: 'primary-model' });
     expect(traces.at(-1)).not.toHaveProperty('fallbackFrom');
+  });
+
+  test('a ChatGPT account refusal reports model_refused and its sentence to the caller', async () => {
+    const refusal = "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.";
+    const planUpstream: UpstreamDescriptor = { ...primaryUpstream, provider: 'openai-codex', billingMode: 'none', markup: 0 };
+    const managedUpstream: UpstreamDescriptor = { ...fallbackUpstream, publicProvider: 'kortix', resolvedModel: 'deepseek-v4.1-flash' };
+    const { response, traces } = await run({
+      policyId: 'project:default',
+      fallbackOn: 'any-error',
+      resolve: (model) => (model === 'primary-model' ? [planUpstream] : [managedUpstream]),
+      respond: (url) => isPrimary(url)
+        ? new Response(JSON.stringify({ detail: refusal }), { status: 400, headers: { 'content-type': 'application/json' } })
+        : new Response(JSON.stringify({
+            id: 'chatcmpl-1', model: 'vendor/deepseek', choices: [{ message: { content: 'hi' } }],
+          }), { status: 200, headers: { 'content-type': 'application/json' } }),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-kortix-requested-model')).toBe('requested-model');
+    expect(response.headers.get('x-kortix-model')).toBe('fallback-model');
+    expect(response.headers.get('x-kortix-fallback-from')).toBe('primary-model');
+    expect(response.headers.get('x-kortix-fallback-reason')).toBe('model_refused');
+    expect(response.headers.get('x-kortix-fallback-detail')).toBe(refusal);
+    const body = await response.json();
+    expect(body.model).toBe('fallback-model');
+    expect(body.kortix).toEqual({
+      requested_model: 'requested-model',
+      served_model: 'fallback-model',
+      fallback: { reason: 'model_refused', detail: refusal },
+    });
+    expect(traces.at(-1)?.attemptFailures).toEqual([
+      expect.objectContaining({ routeModel: 'primary-model', code: 'model_refused', message: refusal }),
+    ]);
+  });
+
+  test('a streaming fallback carries the model identity on every chunk and headers', async () => {
+    const managedUpstream: UpstreamDescriptor = { ...fallbackUpstream, publicProvider: 'kortix', resolvedModel: 'deepseek-v4.1-flash' };
+    const { response } = await run({
+      policyId: 'project:default',
+      fallbackOn: 'any-error',
+      resolve: (model) => (model === 'primary-model' ? [primaryUpstream] : [managedUpstream]),
+      respond: (url) => {
+        if (isPrimary(url)) return new Response('down', { status: 503 });
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(
+              'data: {"id":"c1","model":"vendor/x","choices":[{"index":0,"delta":{"content":"hi"}}]}\n\n' +
+              'data: {"id":"c1","model":"vendor/x","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n' +
+              'data: [DONE]\n\n',
+            ));
+            controller.close();
+          },
+        }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      },
+      requestBody: { model: 'requested-model', stream: true, messages: [{ role: 'user', content: 'hi' }] },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-kortix-fallback-reason')).toBe('upstream_unavailable');
+    expect(response.headers.get('x-kortix-fallback-detail')).toBe('down');
+    const text = await response.text();
+    const frames = text.split('\n\n').filter((f) => f.startsWith('data: {')).map((f) => JSON.parse(f.slice(6)));
+    expect(frames).toHaveLength(2);
+    for (const frame of frames) {
+      expect(frame.model).toBe('fallback-model');
+      expect(frame.kortix).toEqual({
+        requested_model: 'requested-model',
+        served_model: 'fallback-model',
+        fallback: { reason: 'upstream_unavailable', detail: 'down' },
+      });
+    }
+    expect(text).toContain('data: [DONE]');
+  });
+
+  test('an own-provider streaming fallback tags its chunks without rewriting the model', async () => {
+    const { response } = await run({
+      policyId: 'project:default',
+      fallbackOn: 'any-error',
+      resolve: (model) => (model === 'primary-model' ? [primaryUpstream] : [fallbackUpstream]),
+      respond: (url) => {
+        if (isPrimary(url)) return new Response('down', { status: 503 });
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(
+              'data: {"id":"c1","model":"fallback-model","choices":[{"index":0,"delta":{"content":"hi"}}]}\n\n' +
+              'data: [DONE]\n\n',
+            ));
+            controller.close();
+          },
+        }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      },
+      requestBody: { model: 'requested-model', stream: true, messages: [{ role: 'user', content: 'hi' }] },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-kortix-fallback-reason')).toBe('upstream_unavailable');
+    const text = await response.text();
+    const frame = JSON.parse(text.split('\n\n')[0]!.slice(6));
+    expect(frame).toMatchObject({
+      model: 'fallback-model',
+      kortix: {
+        requested_model: 'requested-model',
+        served_model: 'fallback-model',
+        fallback: { reason: 'upstream_unavailable', detail: 'down' },
+      },
+    });
+    expect(text).toContain('data: [DONE]');
+  });
+
+  test('an unknown model id taken over by the project chain is reported as model_not_found', async () => {
+    const managedUpstream: UpstreamDescriptor = { ...fallbackUpstream, publicProvider: 'kortix' };
+    const { response } = await run({
+      policyId: 'project:default',
+      fallbackOn: 'any-error',
+      resolve: (model) => {
+        if (model === 'primary-model') {
+          throw new GatewayResolutionError('model_not_found', 'The model unknown-model is not available.', 'Choose another model.');
+        }
+        return [managedUpstream];
+      },
+      respond: (url) => isPrimary(url) ? new Response('never', { status: 500 }) : ok('from fallback'),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-kortix-fallback-reason')).toBe('model_not_found');
+    expect(response.headers.get('x-kortix-fallback-detail')).toBe('The model unknown-model is not available.');
+    expect((await response.json()).kortix.fallback).toEqual({
+      reason: 'model_not_found',
+      detail: 'The model unknown-model is not available.',
+    });
   });
 
   // Incident 2026-09-28: a routed model the provider would not serve (404 —

@@ -1655,7 +1655,7 @@
       "pasteTitle": "Collez l’adresse dans votre application",
       "toolsTitle": "Outils de code",
       "paste": {
-        "claude": "Settings → Connectors → Add custom connector",
+        "claude": "Paramètres → Connecteurs → Ajouter un connecteur personnalisé",
         "chatgpt": "Activez le mode développeur, puis ajoutez un connecteur personnalisé",
         "other": "Collez-la là où l’application demande l’URL du serveur"
       }
@@ -3567,7 +3567,8 @@
     "routeErrors": {
       "crossSite": "Requête intersite refusée",
       "invalidRequest": "Requête non valide",
-      "missingSession": "Aucune session après la vérification"
+      "missingSession": "Aucune session après la vérification",
+      "mobileHandoffFailed": "Impossible de terminer le transfert vers l’application mobile"
     }
   },
   "onboarding": {

@@ -1655,7 +1655,7 @@
       "pasteTitle": "アドレスをアプリに貼り付ける",
       "toolsTitle": "コーディングツール",
       "paste": {
-        "claude": "Settings → Connectors → Add custom connector",
+        "claude": "設定 → コネクタ → カスタムコネクタを追加",
         "chatgpt": "開発者モードをオンにして、カスタムコネクタを追加します",
         "other": "アプリがサーバー URL を求める場所に貼り付けます"
       }
@@ -3567,7 +3567,8 @@
     "routeErrors": {
       "crossSite": "クロスサイトリクエストが拒否されました",
       "invalidRequest": "無効なリクエスト",
-      "missingSession": "認証後のセッションがありません"
+      "missingSession": "認証後のセッションがありません",
+      "mobileHandoffFailed": "モバイルアプリへの引き継ぎを完了できませんでした"
     }
   },
   "onboarding": {

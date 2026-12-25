@@ -12,7 +12,10 @@ const readSession = mock(async (_options: { minTtlSeconds: number; forceRefresh:
   ({ status: 'ok', session: null, refreshed: false }));
 const endSession = mock(async (_scope: string) => null);
 const markCookies = mock(async () => {});
-const verifyOtp = mock(async () => ({ data: { session: null }, error: { message: 'Expired code', code: 'otp_expired' } }));
+const verifyOtp = mock(async (): Promise<{
+  data: { session: { access_token: string; refresh_token: string } | null };
+  error: { message: string; code: string } | null;
+}> => ({ data: { session: null }, error: { message: 'Expired code', code: 'otp_expired' } }));
 const verifyMfa = mock(async () => ({ error: null }));
 const createClient = mock(async () => ({ auth: {
   verifyOtp,
@@ -57,10 +60,12 @@ for (const language of ['en', 'de'] as const) {
     crossSite: 'Websiteübergreifende Anfrage abgelehnt',
     invalidRequest: 'Ungültige Anfrage',
     missingSession: 'Keine Sitzung nach der Verifizierung',
+    mobileHandoffFailed: 'Die Übergabe an die mobile App konnte nicht abgeschlossen werden',
   } : {
     crossSite: 'Cross-site request refused',
     invalidRequest: 'Invalid request',
     missingSession: 'No session after verification',
+    mobileHandoffFailed: 'Could not complete the mobile handoff',
   };
 
   test(`${language}: session GET refuses cross-site refresh without reading cookies`, async () => {
@@ -113,6 +118,19 @@ for (const language of ['en', 'de'] as const) {
     expect(await response.json()).toEqual({ error: { message: messages.missingSession } });
     expect(verifyMfa).toHaveBeenCalledWith({ factorId: 'factor-test', code: '123456' });
     expect(markCookies).not.toHaveBeenCalled();
+  });
+
+  test(`${language}: a verified session whose mobile handoff fails answers 503`, async () => {
+    locale = language;
+    verifyOtp.mockResolvedValueOnce({
+      data: { session: { access_token: 'access-test', refresh_token: 'refresh-test' } }, error: null,
+    });
+    const response = await otp.POST(request('verify-otp', 'POST', JSON.stringify({
+      token_hash: 'c'.repeat(56), type: 'magiclink', mobileCallbackState: 'not-a-handoff-state',
+    })));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: { message: messages.mobileHandoffFailed } });
+    expect(response.headers.get('cache-control')).toBe('no-store, private');
   });
 }
 

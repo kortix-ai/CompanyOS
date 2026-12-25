@@ -119,6 +119,19 @@ describe('waiting on the user is not the agent working', () => {
     );
   });
 
+  test('the working turn stops drawing its own row', () => {
+    const gate = between(chat, 'const someTurnDrawsBusyRow = workingTurnDrawsBusyRow({', '});');
+    expect(gate).toContain('awaitingUser: waitsOnPerson,');
+  });
+
+  test('and the fallback does not catch the row it declined', () => {
+    // Without this the suppression would only MOVE the shimmer: the working
+    // turn yields, `someTurnDrawsBusyRow` goes false, and the trailing row
+    // draws instead — the same claim, one position down.
+    const gate = between(chat, 'const showFallbackBusyRow =', 'const fallbackBusyRowTurnId');
+    expect(gate).toContain('!waitsOnPerson &&');
+  });
+
   test('the elapsed clock measures the AGENT, so it stops and restarts from zero', () => {
     // On `working` it kept counting behind the hidden row and came back
     // reporting how long the reader took to answer.

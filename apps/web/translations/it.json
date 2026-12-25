@@ -592,14 +592,7 @@
       "redirecting": "Reindirizzamento alla pagina delle connettori..."
     },
     "rail": {
-      "settings": "Preferenze",
-      "backToApp": "Torna all'app",
-      "hideSidebar": "Nascondi barra laterale",
-      "showSidebar": "Mostra barra laterale",
-      "close": "Chiudi",
       "docs": "Documentazione",
-      "search": "Cerca nelle preferenze",
-      "searchNoResults": "Nessun risultato",
       "groups": {
         "workspace": "Workspace",
         "personal": "Personale",
@@ -721,15 +714,6 @@
       "nameDescription": "Il tuo nome visualizzato su Kortix.",
       "namePlaceholder": "Il tuo nome",
       "save": "Salva",
-      "organizations": {
-        "title": "Workspace",
-        "description": "Membri, fatturazione, ruoli e controllo risiedono nelle impostazioni di ciascun workspace.",
-        "fallbackAccountName": "Workspace",
-        "owner": "Proprietario",
-        "admin": "Ammin",
-        "member": "Membro",
-        "manage": "Gestisci"
-      },
       "dangerZone": "Zona pericolosa",
       "deleteAccount": "Elimina account",
       "deletionUnavailable": "L'eliminazione dell'account non è disponibile in questa distribuzione. Contatta l'assistenza per chiudere il tuo account.",
@@ -992,17 +976,14 @@
       "localTitle": "Lavora in locale",
       "localDescription": "Copia questo workspace sul computer e modificalo nel tuo editor.",
       "installTitle": "Installa la riga di comando Kortix",
-      "installHint": "Configurazione unica su macOS o Linux. Salta il passaggio se è già installata.",
+      "installHint": "Incollalo nel Terminale su macOS o Linux.",
       "installCommand": "Comando di installazione",
       "cloneTitle": "Copia lo workspace sul computer",
-      "cloneHint": "Scarica il codice in una nuova cartella e la collega a questo workspace.",
       "cloneCommand": "Comando di clonazione",
       "setupTitle": "Completa la configurazione nella nuova cartella",
-      "setupHint": "Scrive la configurazione locale e recupera i segreti di questo workspace per eseguire il codice.",
       "setupCommand": "Comando di configurazione",
       "secretsCommand": "Comando dei segreti",
       "ownClientTitle": "Usa il tuo client Git",
-      "ownClientDescription": "Clona con il normale <code>git</code> invece della riga di comando Kortix.",
       "ownClientHelp": "Clona con qualsiasi client Git, usando una chiave API Kortix come password.",
       "cloneAddressDescription": "Clona da questo indirizzo con qualsiasi client Git. Kortix firma la richiesta, quindi non devi creare o conservare token di accesso.",
       "cloneAddress": "Indirizzo di clonazione",
@@ -1022,7 +1003,25 @@
       "invite": "Invita",
       "title": "Repository Git",
       "loadFailed": "Impossibile caricare il repository di questo workspace",
-      "retry": "Riprova"
+      "retry": "Riprova",
+      "steps": {
+        "login": "Accedi",
+        "loginHint": "Apre il browser. Approva da lì.",
+        "cloneHint": "Mette il codice in una nuova cartella, <code>{folder}</code>.",
+        "setup": "Apri la cartella e configurala",
+        "setupHint": "Configura il tuo agente di codice e crea un file <code>.env</code> con il nome di ogni segreto. I valori restano in Kortix.",
+        "push": "Invia il tuo lavoro",
+        "pushHint": "Dopo il commit. Prima scarica l’ultima versione, poi invia le modifiche."
+      },
+      "people": {
+        "workspaceTitle": "Invita nell’area di lavoro",
+        "workspaceHint": "Per la maggior parte delle persone. Chattano con gli agenti e vedono il lavoro. Senza GitHub.",
+        "workspaceLabel": "Invita via email",
+        "workspaceAction": "Invita persone",
+        "codeTitle": "Invita al codice",
+        "codeHint": "Per gli sviluppatori. Serve un account GitHub.",
+        "codeNext": "GitHub invia un invito via email. L’accesso si attiva quando viene accettato."
+      }
     },
     "workspace": {
       "updateFailed": "Impossibile aggiornare lo workspace",
@@ -1652,18 +1651,23 @@
       "disconnectFailed": "Impossibile disconnettere GitHub"
     },
     "mcp": {
-      "serverTitle": "Server",
-      "serverDescription": "Un URL per ogni workspace che puoi aprire.",
       "urlLabel": "URL del server",
-      "clientsTitle": "Client",
-      "clientsDescription": "Aggiungi Kortix al client che usi."
+      "pasteTitle": "Incolla l’indirizzo nella tua app",
+      "toolsTitle": "Strumenti di sviluppo",
+      "paste": {
+        "claude": "Impostazioni → Connettori → Aggiungi connettore personalizzato",
+        "chatgpt": "Attiva la modalità sviluppatore, poi aggiungi un connettore personalizzato",
+        "other": "Incollalo dove l’app chiede l’URL del server"
+      }
     },
     "computer": {
       "oneClickDescription": "L'app desktop connette questo computer con un clic.",
       "desktopLabel": "App desktop",
       "download": "Scarica",
       "cliLabel": "Riga di comando",
-      "otherComputerHint": "Installa lì l'app desktop e accedi."
+      "otherComputerHint": "Installa lì l'app desktop e accedi.",
+      "desktopHint": "Installala, accedi e questo computer è connesso.",
+      "cliHint": "Incolla il comando nel Terminale e approva il codice mostrato."
     }
   },
   "triggers": {
@@ -3563,7 +3567,8 @@
     "routeErrors": {
       "crossSite": "Richiesta da un altro sito rifiutata",
       "invalidRequest": "Richiesta non valida",
-      "missingSession": "Nessuna sessione dopo la verifica"
+      "missingSession": "Nessuna sessione dopo la verifica",
+      "mobileHandoffFailed": "Impossibile completare il passaggio all’app mobile"
     }
   },
   "onboarding": {
@@ -11263,7 +11268,6 @@
       "text06f5a933a39f": "come questa azienda usa un browser",
       "text0704475d6978": "Membro rimosso",
       "text070855f4fe8d": "Consenti agli agenti di usare il tuo Mac, PC Windows o computer Linux. Ogni membro collega il proprio computer.",
-      "text070fdf5c95ab": "Alterna righe riempitive ogni ~3,2 s quando non c'è statusText.",
       "text0711a8d636e4": "Rischio",
       "text0713dbee5126": "Prova a modificare i filtri o a cancellare la ricerca.",
       "text071c0f5e8495": "il tuo modello predefinito",
@@ -12665,7 +12669,6 @@
       "text31c48dd4f15a": "Metti al lavoro una squadra di agenti AI sui tuoi sistemi — connessi, protetti e verificati.",
       "text31cba4f6e839": "/guides/bank-feed",
       "text31d11513a187": "Ignora domanda",
-      "text31d18c0defdc": "ambient",
       "text31d70af6b303": "Regole che leggono gli argomenti, non solo il nome dello strumento",
       "text31e392d1c037": "Applica",
       "text31e3ed0f6798": "Un agente lo supporta e apre una richiesta di modifica.",
@@ -12860,7 +12863,6 @@
       "text37d715d202ea": "Nessuna modifica rilevata",
       "text37d870749610": "Un trigger cron apre la sessione il primo giorno e segue la checklist: account richiesti, lista di letture preparata, piano della prima settimana abbozzato, messaggio al buddy inviato. Data fissa, lista fissa, nessun giudizio.",
       "text37e3f6c2697b": "Griglia — prossimità 2D",
-      "text37fa6abce246": "Ricorre alla rotazione ambientale.",
       "text380c0b05bcfc": "Regole per pattern",
       "text380efe8cc760": "Cancella un filtro o seleziona un intervallo più ampio.",
       "text381195b0a9b3": "Oltre 3.000 app con un clic, oltre a MCP, OpenAPI, Postman, GraphQL e HTTP grezzo",
@@ -13965,7 +13967,6 @@
       "text5766126e8727": "inset(0 0 0 0)",
       "text5775c8f9216d": "Pannello Entra Users and groups con Add user/group aperto e un utente selezionato per l'assegnazione",
       "text5776b0d8f73f": "La piattaforma",
-      "text5782690044e2": "Etichetta predefinita, rotazione ambientale, stato bloccato, nuovo tentativo, tempo trascorso.",
       "text5784993eec98": "$ kortix channels manifest > slack-app.json",
       "text5796178ec4f5": "Cosa fa questa modifica?",
       "text57a524b52549": "Interrotto, ma non è stato possibile mettere in pausa la coda",
@@ -17617,7 +17618,6 @@
       "textc23cc1f72afe": "Email connessa",
       "textc23e4af50ca4": "titoloCodePoint4",
       "textc24d4a79738f": "Impossibile copiare negli appunti.",
-      "textc24df1950343": "Gli stati concreti hanno la precedenza; l'ambiente resta disattivato.",
       "textc25337055464": "Ruoli",
       "textc253f451bdd5": "Rispondi",
       "textc25bdcabc47d": "Impossibile aggiornare il repository",
@@ -18103,7 +18103,6 @@
       "textd04fc7d7e197": "Ricerca web",
       "textd0599d5b807f": "Il resoconto della campagna",
       "textd05e07b7c14e": "Saldo",
-      "textd05e451f4d44": "ambient + statusText con spazi",
       "textd060b29cf17b": "L’API risponde",
       "textd06d32440b8d": "Valore claim",
       "textd06f4fee6209": "Contenuti e design",
@@ -24007,10 +24006,6 @@
     "promoLabel": "Kortix in Chrome",
     "dismissPromo": "Chiudi",
     "steps": {
-      "open": {
-        "title": "Apri in Chrome",
-        "description": "Usa Chrome, Edge, Brave o Arc. Copia il link e aprilo lì."
-      },
       "install": {
         "title": "Aggiungi l'estensione",
         "description": "Dal Chrome Web Store.",
@@ -24026,12 +24021,22 @@
         "description": "Il tuo browser compare qui."
       }
     },
+    "next": {
+      "install": {
+        "title": "Aggiungi Kortix a Chrome",
+        "description": "Gli agenti lavorano nel tuo browser, con i tuoi accessi.",
+        "otherBrowsers": "Vanno bene anche Edge, Brave e Arc."
+      },
+      "connect": {
+        "title": "Accedi a Kortix",
+        "description": "Questo collega il browser al tuo account."
+      }
+    },
     "addToChrome": "Aggiungi a Chrome",
-    "finishInChrome": "Chrome ha aperto una scheda Kortix. Fai clic su Collega lì.",
+    "finishInChrome": "Aggiungi Kortix nello store. Poi fai clic su Collega nella scheda Kortix che si apre.",
     "connect": "Collega",
     "connecting": "Connessione…",
     "done": "Fatto",
-    "unsupported": "Apri Kortix in Chrome, Edge, Brave o Arc per collegarlo.",
     "connectFailed": "Impossibile collegare il browser. Riprova.",
     "online": "Online",
     "offline": "Offline",
@@ -24062,12 +24067,6 @@
       "own": "Solo le schede che apre",
       "all": "Tutte le schede",
       "description": "Quali schede può vedere una sessione."
-    },
-    "how": {
-      "title": "Come funziona",
-      "group": "Ogni sessione lavora in un proprio gruppo di schede, con un bagliore sulla pagina.",
-      "control": "Prendi il controllo o Ferma dalla barra sulla pagina, in qualsiasi momento.",
-      "own": "Solo le tue sessioni possono usare il tuo browser."
     },
     "copyLink": "Copia link",
     "linkCopied": "Link copiato",
@@ -26681,6 +26680,7 @@
       "rows": {
         "general": "Generale",
         "instructions": "Istruzioni",
+        "memory": "Memoria",
         "model": "Modello",
         "people": "Persone",
         "channels": "Canali",
@@ -26738,6 +26738,10 @@
       "instructionsUnavailable": "Impossibile leggere il file delle istruzioni. Riprova più tardi.",
       "usesTitle": "Cosa può usare",
       "changeAvatar": "Cambia avatar"
+    },
+    "memory": {
+      "shared": "Condivisa con chiunque lo usi.",
+      "personal": "Ogni persona ha la propria."
     },
     "people": {
       "manage": "Gestisci accesso",
@@ -28243,8 +28247,9 @@
         "explainChannel": "Memoria di Kortix: ciò che gli agenti sanno di {place}. La leggono prima di ogni risposta.",
         "explainDm": "Memoria di Kortix: ciò che gli agenti sanno di te e di {place}. La leggono prima di ogni risposta."
       },
+      "back": "Memoria",
       "allPages": "Tutte le pagine",
-      "noMatches": "Nessuna pagina corrisponde a “{query}”.",
+      "noMatches": "Nessun risultato per “{query}”.",
       "loadError": "Impossibile caricare questa memoria.",
       "pageLoadError": "Impossibile caricare questa pagina.",
       "retry": "Riprova",
@@ -28258,6 +28263,10 @@
       "delete": "Elimina",
       "deleteTitle": "Eliminare “{title}”?",
       "deleteDescription": "L’operazione non si può annullare.",
+      "noteDeleted": "Nota eliminata",
+      "noteDeleteFailed": "Impossibile eliminare la nota. Riprova.",
+      "undo": "Annulla",
+      "actions": "Altre azioni",
       "deleted": "Pagina eliminata",
       "deleteFailed": "Impossibile eliminare la pagina. Riprova.",
       "relatedPages": "Pagine correlate",
@@ -28300,6 +28309,8 @@
       },
       "remember": {
         "label": "Qualcosa che {place} deve ricordare",
+        "title": "Aggiungi una nota",
+        "saving": "Salvataggio nella memoria…",
         "placeholder": "Di’ a {place} qualcosa da ricordare…",
         "hint": "Salvato come nota con il tuo nome",
         "send": "Salva nella memoria",
@@ -28307,13 +28318,14 @@
           "secret": "Sembra un segreto. Conserva i segreti in Segreti.",
           "readOnly": "Questa memoria è di sola lettura.",
           "failed": "Impossibile salvare. Riprova."
-        },
-        "open": "Ricorda questo…"
+        }
       },
       "empty": {
         "title": "Ancora nessuna memoria in {place}",
         "titleDm": "Ancora nessuna memoria con {place}",
+        "titleAgent": "{place} non ha ancora memoria",
         "description": "Gli agenti salvano qui ciò che imparano e lo leggono prima di ogni risposta.",
+        "descriptionAgent": "Ciò che impara lavorando compare qui.",
         "titleCompany": "Ancora nessuna memoria del workspace",
         "openCompany": "Apri la memoria del workspace · {count, plural, one {# pagina} other {# pagine}}"
       },
@@ -29021,6 +29033,17 @@
       "no": "No"
     }
   },
+  "mediaViewer": {
+    "title": "Anteprima",
+    "close": "Chiudi anteprima",
+    "previous": "Precedente",
+    "next": "Successivo",
+    "position": "{index} di {total}",
+    "loading": "Caricamento",
+    "imageUnavailable": "Questa immagine non può essere mostrata qui.",
+    "videoUnavailable": "Questo video non può essere riprodotto qui.",
+    "download": "Scarica"
+  },
   "imageGen": {
     "generating": "Generazione immagine",
     "editing": "Modifica immagine",
@@ -29041,11 +29064,13 @@
     "subtitle": "Usa Kortix nel tuo browser, sul tuo computer, sul tuo telefono e dai tuoi strumenti.",
     "allDownloads": "Tutti i download",
     "mock": {
-      "group": "Kortix · Rendi il mio ordine",
-      "button": "Avvia reso",
-      "working": "Kortix sta lavorando",
-      "takeOver": "Prendi il controllo",
-      "stop": "Ferma"
+      "working": "Al lavoro in Chrome",
+      "ask": "Scarica la mia ultima fattura",
+      "invoices": "Fatture",
+      "download": "Scarica",
+      "saved": "Salvata",
+      "file": "Fattura {month}.pdf",
+      "composer": "Chiedi a Kortix…"
     },
     "chrome": {
       "name": "Kortix in Chrome",
@@ -29925,7 +29950,10 @@
         "keys": "Chiavi",
         "folders": "Cartelle condivise",
         "rules": "Regole",
-        "workspace": "Workspace"
+        "workspace": "Workspace",
+        "repository": "Repository",
+        "gitPeople": "Invita persone",
+        "gitLocal": "Lavora in locale"
       }
     },
     "cli": {
@@ -30972,7 +31000,17 @@
       },
       "showAll": "Mostra tutti i modelli",
       "customTitle": "Un agente tutto tuo",
-      "customizeAvatar": "Personalizza l’avatar dell’agente"
+      "customizeAvatar": "Personalizza l’avatar dell’agente",
+      "nameYourAgent": "Dai un nome al tuo agente",
+      "modelLabel": "Modello",
+      "modelDefault": "Predefinito dello spazio",
+      "accessLabel": "Accesso",
+      "addPeople": "Aggiungi persone o gruppi",
+      "searchPeople": "Cerca persone e gruppi",
+      "loadingPeople": "Caricamento delle persone",
+      "noPeople": "Nessuna persona o gruppo trovato",
+      "owner": "Proprietario",
+      "addPeopleFailed": "L’agente è stato creato, ma non è stato possibile aggiungere queste persone: {names}"
     },
     "chat": {
       "privateHint": "Chat privata. Solo tu la vedi.",
@@ -31434,8 +31472,7 @@
         "idle": "Inattivo",
         "archived": "Archiviati"
       },
-      "search": "Cerca agenti",
-      "allAgents": "Tutti gli agenti e i subagenti"
+      "search": "Cerca agenti"
     },
     "header": {
       "settings": "Impostazioni",

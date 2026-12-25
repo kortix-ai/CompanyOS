@@ -2,12 +2,14 @@
 
 import type { Bot } from '@kortix/sdk';
 import { useBots, useFeatureFlag, useUnifiedTriggers, useUpdateBot } from '@kortix/sdk/react';
+import { ShieldCheckIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
-import { SettingRow } from '../../customize/sections/view/agent-editor-primitives';
+import { EditorSection, SettingRow } from '../../customize/sections/view/agent-editor-primitives';
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
+import { NEEDS_INPUT_PRIMARY_BUTTON } from '../../session/prompts/needs-input-status';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../primitives/dialog';
-import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '../../primitives/item';
+import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '../../primitives/item';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../primitives/select';
 import { Textarea } from '../../primitives/textarea';
 
@@ -44,10 +46,14 @@ function AgentReviewSettings({ projectId, bot, suggest = false, waiting = false 
   return (
     <>
       {suggest ? (
-        <Item size="sm" variant="muted" className="mb-2">
+        // Opaque: the chat scrolls behind the dock this stands in.
+        <Item size="sm" variant="outline" className="bg-popover border-kortix-blue mb-2 flex-nowrap max-sm:flex-col max-sm:items-stretch">
+          <ItemMedia>
+            <ShieldCheckIcon weight="fill" className="text-kortix-blue size-5" />
+          </ItemMedia>
           <ItemContent>
             <ItemTitle>{t('suggest')}</ItemTitle>
-            <ItemDescription>{t('explain')}</ItemDescription>
+            <ItemDescription className="max-sm:line-clamp-none">{t('explain')}</ItemDescription>
           </ItemContent>
           <ItemActions>
             <Button
@@ -65,17 +71,19 @@ function AgentReviewSettings({ projectId, bot, suggest = false, waiting = false 
             >
               {t('dismiss')}
             </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+            <Button type="button" size="sm" className={NEEDS_INPUT_PRIMARY_BUTTON} onClick={() => setOpen(true)}>
               {t('setup')}
             </Button>
           </ItemActions>
         </Item>
       ) : (
-        <SettingRow label={t('title')} help={bot.review_policy?.mode ? t(mode) : t('defaultMode')} inline>
-          <Button type="button" variant="outline" onClick={() => setOpen(true)}>
-            {t('edit')}
-          </Button>
-        </SettingRow>
+        <EditorSection title={t('title')}>
+          <SettingRow label={t('mode')} help={bot.review_policy?.mode ? t(mode) : t('defaultMode')} inline>
+            <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+              {t('edit')}
+            </Button>
+          </SettingRow>
+        </EditorSection>
       )}
       <Dialog open={open} onOpenChange={setOpen}>
         {open && <ReviewForm projectId={projectId} bot={bot} close={() => setOpen(false)} />}

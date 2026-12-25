@@ -1691,6 +1691,7 @@
       "loadFailed": "Couldn't load this chat.",
       "tryAgain": "Try again",
       "earlierConversation": "Earlier conversation",
+      "starting": "Starting…",
       "viewWork": "View work",
       "notFoundTitle": "This agent is gone",
       "notFoundDescription": "It was removed, or you cannot use it.",

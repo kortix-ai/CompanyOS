@@ -303,6 +303,8 @@ export interface BotChatWorker {
   /** The thread it works on: the `message_id` of the thread's root message. */
   thread_root_id: string;
   status: BotChatWorkerStatus;
+  /** `running`, and no model works yet: its computer boots or its prompt is on the way. Absent otherwise and from an older server. */
+  starting?: boolean;
   /** ISO 8601. */
   created_at: string;
 }

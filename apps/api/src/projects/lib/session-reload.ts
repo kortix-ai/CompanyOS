@@ -760,6 +760,13 @@ export async function reloadSessionConfig(input: {
    * the config convergence, which never touches the checkout and always runs.
    */
   refreshRepo?: boolean;
+  /**
+   * The caller already dropped the mirror's freshness for the change it reacts
+   * to (`notifyBaseBranchMoved`). A base move reloads every running session,
+   * one after another: each drop here cancelled the config read in flight, so
+   * no request could read the config until the last session was done.
+   */
+  mirrorInvalidated?: boolean;
   /** Reload even if a turn is running. It will be ended. */
   force?: boolean;
   /**
@@ -775,7 +782,7 @@ export async function reloadSessionConfig(input: {
   // Before anything reads the mirror — the base_sha resolve, the compile inside
   // the push, the etag compare. See `expireProjectMirror`: a reload
   // served from a 60s cache can apply the pre-merge config and report success.
-  expireProjectMirror(input.projectId);
+  if (!input.mirrorInvalidated) expireProjectMirror(input.projectId);
 
   input.onPhase?.('checking-session');
   const before = await readSandboxConfigState(

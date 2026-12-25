@@ -4,6 +4,7 @@ import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { reloadSessionConfig, type SessionReloadDeps } from '../lib/session-reload';
 import { expireProjectMirror, invalidateProjectMirror, refreshMirror, transientGitMirrorCause } from './mirror';
 
 const exec = promisify(execFile);
@@ -165,3 +166,35 @@ for (const [name, force, opts] of [
     }
   });
 }
+
+test('the reloads of a base move leave a config read in flight alone: it fetches once', async () => {
+  root = await fs.mkdtemp(join(tmpdir(), 'kortix-mirror-reloads-'));
+  process.env.KORTIX_GIT_CACHE_DIR = join(root, 'cache');
+  const remote = join(root, 'remote.git');
+  await exec('git', ['init', '--bare', '--initial-branch=main', remote]);
+  const project = { projectId: crypto.randomUUID(), repoUrl: remote, defaultBranch: 'main', manifestPath: 'kortix.yaml', gitAuthToken: 'synthetic' };
+  const reload = (mirrorInvalidated: boolean) =>
+    reloadSessionConfig(
+      { ...project, accountId: crypto.randomUUID(), sessionId: crypto.randomUUID(), refreshRepo: false, mirrorInvalidated },
+      { endpoint: async () => null } as unknown as SessionReloadDeps,
+    ).catch(() => {});
+  const original = fs.utimes;
+  let fetches = 0;
+  let base = true;
+  const touch = spyOn(fs, 'utimes').mockImplementation(async (...args) => {
+    // One reload lands while each of the first five refreshes finishes.
+    if (fetches++ < 5) await reload(base);
+    return original(...args);
+  });
+  try {
+    await refreshMirror(project, true);
+    expect(fetches).toBe(1);
+    fetches = 0;
+    base = false;
+    // A reload a person asks for moves no base either: it needs its own next read fresh, and cancels no other.
+    await refreshMirror(project, true);
+    expect(fetches).toBe(1);
+  } finally {
+    touch.mockRestore();
+  }
+});

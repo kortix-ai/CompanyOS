@@ -18,8 +18,9 @@
  *
  * A crash between 3 and 5 is the only `unknown` window. The held input never
  * leaves this module: only `output_preview` (≤ 4 KB, redacted) and error text
- * (≤ 500 chars) go to the outcome, the resume text and the audit event. The
- * resume text also names when the session asked and the redacted arguments
+ * (≤ 500 chars) go to the outcome and the audit event. The resume text carries
+ * the output for the agent that asked (≤ 16 KB, credentials redacted the same
+ * way, `agentOutput`): a preview cut for reviewers cannot answer a read. It also names when the session asked and the redacted arguments
  * reviewers saw (`approvalRequestLine`), so the agent can match it to its call.
  */
 import { connectorCalls, connectorHeldCalls, connectors, sessionLifecycleCommands } from '@kortix/db';
@@ -30,7 +31,7 @@ import { recordAuditEvent } from '../shared/audit';
 import { db } from '../shared/db';
 import { registerJobHandler } from '../shared/job-queue';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
-import { CALLER_ONLY_KEY, buildArgsPreviewDetails } from './args-preview';
+import { CALLER_ONLY_KEY, buildArgsPreviewDetails, capped, outputForAgent } from './args-preview';
 import { approvalRequestLine } from './approval-request-line';
 import { approvalRunAuditEvent } from './call-audit';
 import { rebuildHeldCallPrincipal } from './db-deps-principal';
@@ -191,7 +192,8 @@ export async function runHeldCall(
   const outcome = outcomeOf(result);
   const withheld = result.status === 'ok' && callerOnlyText(result.output) !== null && (await withholdsCallerOnly(row.connectorId));
   const callerOnly = result.status === 'ok' && !withheld ? callerOnlyText(result.output) : null;
-  await settleAfterDispatch(row, outcome, result.status === 'pending_approval' ? null : lastRecorded, callerOnly, withheld);
+  const output = result.status === 'ok' ? outputForAgent(withoutCallerOnly(result.output)) : null;
+  await settleAfterDispatch(row, outcome, result.status === 'pending_approval' ? null : lastRecorded, { output, callerOnly, withheld });
 }
 
 const SETTLE_ATTEMPTS = 3;
@@ -206,12 +208,11 @@ async function settleAfterDispatch(
   row: HeldRunRow,
   outcome: HeldRunOutcome,
   runExecutionId: string | null,
-  callerOnly: string | null = null,
-  withheld = false,
+  extras: HeldRunResumeExtras = {},
 ): Promise<void> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      await settle(row, 'dispatched', outcome, runExecutionId, callerOnly, withheld);
+      await settle(row, 'dispatched', outcome, runExecutionId, extras);
       return;
     } catch (error) {
       const name = error instanceof Error ? error.name : 'unknown';
@@ -281,8 +282,7 @@ function outcomeOf(result: CallResult): HeldRunOutcome {
 /** The call output with credential-shaped fields redacted, as JSON, at most 4 KB. */
 function outputPreview(output: unknown): string {
   const preview = buildArgsPreviewDetails({ output }).preview?.output ?? null;
-  const text = JSON.stringify(preview) ?? 'null';
-  return text.length > MAX_OUTPUT_PREVIEW ? `${text.slice(0, MAX_OUTPUT_PREVIEW)}… [truncated]` : text;
+  return capped(JSON.stringify(preview) ?? 'null', MAX_OUTPUT_PREVIEW);
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -298,8 +298,7 @@ export function withoutCallerOnly(output: unknown): unknown {
 /** The caller-only field as JSON for the resume prompt, at most 4 KB; null when the output has none. */
 export function callerOnlyText(output: unknown): string | null {
   if (!isRecord(output) || !isRecord(output[CALLER_ONLY_KEY])) return null;
-  const text = JSON.stringify(output[CALLER_ONLY_KEY]);
-  return text.length > MAX_OUTPUT_PREVIEW ? `${text.slice(0, MAX_OUTPUT_PREVIEW)}… [truncated]` : text;
+  return capped(JSON.stringify(output[CALLER_ONLY_KEY]), MAX_OUTPUT_PREVIEW);
 }
 
 /**
@@ -320,6 +319,8 @@ async function withholdsCallerOnly(connectorId: string | null): Promise<boolean>
 
 /** What the resume prompt adds to the outcome. */
 export interface HeldRunResumeExtras {
+  /** The output as the agent reads it (`agentOutput`); the outcome's preview without it. */
+  output?: string | null;
   /** The caller-only output field as JSON (`callerOnlyText`). */
   callerOnly?: string | null;
   /** The caller-only values were kept out (the Browser connector's CDP URL). */
@@ -330,12 +331,12 @@ export interface HeldRunResumeExtras {
 
 /** The prompt that tells the agent what its approved call did. */
 export function heldRunResumeText(actionPath: string, outcome: HeldRunOutcome, extras: HeldRunResumeExtras = {}): string {
-  const { callerOnly = null, withheld = false, request = '' } = extras;
+  const { output = null, callerOnly = null, withheld = false, request = '' } = extras;
   const asked = request ? `\n${request}` : '';
   switch (outcome.status) {
     case 'ok':
       return (
-        `Your approved call ${actionPath} ran once. Do not repeat it.${asked}\nResult:\n${outcome.output_preview ?? 'null'}` +
+        `Your approved call ${actionPath} ran once. Do not repeat it.${asked}\nResult:\n${output ?? outcome.output_preview ?? 'null'}` +
         (callerOnly ? `\n${CALLER_ONLY_KEY} (for you only, not shown to reviewers):\n${callerOnly}` : '') +
         (withheld ? '\nIts connection details are not shown: agent-browser in this session drives that browser.' : '')
       );
@@ -368,8 +369,7 @@ async function settle(
   from: 'queued' | 'dispatched',
   outcome: HeldRunOutcome,
   runExecutionId: string | null,
-  callerOnly: string | null = null,
-  withheld = false,
+  extras: HeldRunResumeExtras = {},
 ): Promise<void> {
   const now = new Date();
   const idempotencyKey = `approval-run:${row.executionId}`;
@@ -399,8 +399,7 @@ async function settle(
             actorUserId: row.approvedBy,
             text: withReplyTarget(
               heldRunResumeText(row.actionPath, outcome, {
-                callerOnly,
-                withheld,
+                ...extras,
                 request: approvalRequestLine({ createdAt: row.requestedAt, resultSummary: row.requestSummary }),
               }),
               row.chatDecider,

@@ -1,6 +1,6 @@
 'use client';
 
-import { type Bot, modelRefToKey, resolveComposerModel } from '@kortix/sdk';
+import { ApiError, type Bot, modelRefToKey, resolveComposerModel } from '@kortix/sdk';
 import { flattenModels, modelKeyToWire, modelProviderMode, useModelDefaults, useRuntimeProviders, useUpdateBot } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
@@ -8,7 +8,7 @@ import { useMemo } from 'react';
 import { behaviorBlock, withBehaviorKey } from '../../customize/sections/view/agent-editor';
 import { useTranslations } from '../../i18n';
 import { agentConfigQueryKey, useAgentConfig, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
-import { errorToast } from '../../primitives/toast';
+import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { ModelSelector } from '../../session/models/model-selector';
 
 /**
@@ -24,8 +24,10 @@ import { ModelSelector } from '../../session/models/model-selector';
  * when the model publishes levels. Auto clears it.
  *
  * A person who may not configure the Agent sees the model and cannot open it.
+ * My Kortix is built in: its model and Thinking level are platform-owned, so
+ * its picker is read-only for everyone (the API refuses both writes).
  */
-export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: Pick<Bot, 'bot_id' | 'model' | 'access'> }) {
+export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: Pick<Bot, 'bot_id' | 'model' | 'access' | 'builtin'> }) {
   const t = useTranslations('botPage');
   const update = useUpdateBot(projectId);
   const queryClient = useQueryClient();
@@ -42,13 +44,19 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
       globalDefault: defaults.accountDefault,
     }).model ?? null;
   const config = useAgentConfig(projectId, bot.bot_id);
-  const saveConfig = useUpdateAgentConfig(projectId, bot.bot_id);
+  const saveConfig = useUpdateAgentConfig(projectId, bot.bot_id, { showErrors: false });
+  const heldToast = useHeldWriteToast();
   const block = config.data?.block ? behaviorBlock(config.data.block) : undefined;
   const picked = selected ? models.find((m) => m.providerID === selected.providerID && m.modelID === selected.modelID) : undefined;
   const variants = picked?.variants ? Object.keys(picked.variants) : undefined;
+  const readOnly = bot.builtin === true || !bot.access.configure;
   // The save writes the whole block back: only from a block read after the last model change, or it would undo it.
   const canSetThinking =
-    !!block && bot.access.configure && config.data?.editable !== false && !config.isFetching && !update.isPending && !saveConfig.isPending;
+    !readOnly && !!block && config.data?.editable !== false && !config.isFetching && !update.isPending && !saveConfig.isPending;
+  // Only a server answer has a reason to show: a dropped connection's message is the browser's own.
+  // Caught on the promise, not in a `mutate` callback: those do not run once the person left the chat.
+  const saveFailed = (error: unknown) =>
+    heldToast.toastWriteFailure(error, error instanceof ApiError && error.data && error.message ? error.message : t('chat.modelSaveFailed'));
 
   return (
     <ModelSelector
@@ -61,7 +69,7 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
       triggerVariant="ghost"
       triggerClassName="text-muted-foreground hover:text-foreground rounded-full"
       triggerLabelClassName="max-w-32"
-      disabled={!bot.access.configure}
+      disabled={readOnly}
       reasoning={{
         variants,
         selectedVariant: block?.behavior?.variant ?? null,
@@ -69,23 +77,19 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
           ? (variant) => {
               if ((variant ?? null) === (block.behavior?.variant ?? null)) return;
               const savedHadBehavior = block.behavior !== undefined;
-              saveConfig.mutate(withBehaviorKey(block, 'variant', variant ?? undefined, savedHadBehavior), {
-                onError: () => errorToast(t('chat.modelSaveFailed')),
-              });
+              void saveConfig.mutateAsync(withBehaviorKey(block, 'variant', variant ?? undefined, savedHadBehavior)).catch(saveFailed);
             }
           : undefined,
       }}
       defaultControls={{ accountDefault: defaults.accountDefault ?? null, onSetAccountDefault: (model) => void defaults.setAccountDefault(model) }}
       onSelect={(model) => {
+        if (readOnly) return;
         const next = model ? modelKeyToWire(model) : null;
         if (next === (bot.model ?? null)) return;
-        update.mutate(
-          { botId: bot.bot_id, input: { model: next } },
-          {
-            onError: () => errorToast(t('chat.modelSaveFailed')),
-            onSettled: () => void queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, bot.bot_id) }),
-          },
-        );
+        void update
+          .mutateAsync({ botId: bot.bot_id, input: { model: next } })
+          .catch(saveFailed)
+          .finally(() => void queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, bot.bot_id) }));
       }}
     />
   );

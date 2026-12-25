@@ -308,16 +308,9 @@ export function settingsBackRow(page: Page): Locator {
 }
 
 /** Check rendered geometry: a source-string assertion cannot detect collapsed flex lists. */
-/** Stop and Thinking read one busy value: exactly one row while Stop shows, none otherwise. */
-export async function expectThinkingMatchesStop(page: Page) {
-  const stop = page.getByRole("button", { name: "Stop", exact: true });
-  const rows = page.getByTestId("session-busy-indicator");
-  await expect
-    .poll(async () => {
-      const stopVisible = await stop.isVisible();
-      return (await rows.count()) === (stopVisible ? 1 : 0);
-    })
-    .toBe(true);
+/** A prompt that waits, is held or boots its computer is not thinking, whatever Stop says (KRTX-6060). */
+export async function expectNoThinkingRow(page: Page) {
+  await expect(page.getByText("Thinking", { exact: true })).toHaveCount(0);
 }
 
 /** Kortix's own themes in the picker, by mode; the other rows are third-party palettes. */

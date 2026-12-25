@@ -592,14 +592,7 @@
       "redirecting": "コネクターページにリダイレクト中..."
     },
     "rail": {
-      "settings": "環境設定",
-      "backToApp": "アプリに戻る",
-      "hideSidebar": "サイドバーを隠す",
-      "showSidebar": "サイドバーを表示",
-      "close": "閉じる",
       "docs": "ドキュメント",
-      "search": "設定を検索",
-      "searchNoResults": "一致する項目はありません",
       "groups": {
         "workspace": "ワークスペース",
         "personal": "個人",
@@ -721,15 +714,6 @@
       "nameDescription": "Kortix での表示名。",
       "namePlaceholder": "あなたの名前",
       "save": "保存",
-      "organizations": {
-        "title": "ワークスペース",
-        "description": "メンバー、請求、ロール、監査は、各ワークスペースの設定で管理します。",
-        "fallbackAccountName": "ワークスペース",
-        "owner": "オーナー",
-        "admin": "管理者",
-        "member": "メンバー",
-        "manage": "管理する"
-      },
       "dangerZone": "危険地帯",
       "deleteAccount": "アカウントを削除する",
       "deletionUnavailable": "この展開ではアカウントの削除は利用できません。アカウントを閉鎖するにはサポートにお問い合わせください。",
@@ -992,17 +976,14 @@
       "localTitle": "ローカルで作業",
       "localDescription": "このワークスペースを自分のコンピューターにコピーし、任意のエディターで編集します。",
       "installTitle": "Kortix コマンドラインをインストール",
-      "installHint": "macOS または Linux で一度だけ設定します。すでにインストール済みの場合はスキップしてください。",
+      "installHint": "macOS または Linux のターミナルに貼り付けます。",
       "installCommand": "インストールコマンド",
       "cloneTitle": "ワークスペースをコンピューターにコピー",
-      "cloneHint": "コードを新しいフォルダーにダウンロードし、そのフォルダーをこのワークスペースに連携します。",
       "cloneCommand": "クローンコマンド",
       "setupTitle": "新しいフォルダー内で設定を完了",
-      "setupHint": "ローカル設定を書き込み、このワークスペースのシークレットを取得してコードを実行できるようにします。",
       "setupCommand": "セットアップコマンド",
       "secretsCommand": "シークレット取得コマンド",
       "ownClientTitle": "任意の Git クライアントを使用",
-      "ownClientDescription": "Kortix コマンドラインの代わりに通常の <code>git</code> でクローンします。",
       "ownClientHelp": "任意の Git クライアントでクローンし、パスワードに Kortix API キーを使います。",
       "cloneAddressDescription": "任意の Git クライアントでこのアドレスからクローンできます。Kortix がリクエストに署名するため、アクセストークンの作成や保存は不要です。",
       "cloneAddress": "クローンアドレス",
@@ -1022,7 +1003,25 @@
       "invite": "招待",
       "title": "Git リポジトリ",
       "loadFailed": "このワークスペースのリポジトリを読み込めませんでした",
-      "retry": "再試行"
+      "retry": "再試行",
+      "steps": {
+        "login": "サインイン",
+        "loginHint": "ブラウザーが開きます。そこで承認します。",
+        "cloneHint": "コードを新しいフォルダー <code>{folder}</code> に入れます。",
+        "setup": "フォルダーを開いて設定する",
+        "setupHint": "コーディングエージェントを設定し、各シークレットの名前を書いた <code>.env</code> を作成します。値は Kortix に残ります。",
+        "push": "作業内容を送り返す",
+        "pushHint": "コミットした後に実行します。最新の内容を取得してから、変更を送ります。"
+      },
+      "people": {
+        "workspaceTitle": "ワークスペースに招待",
+        "workspaceHint": "ほとんどの人はこちらです。エージェントと会話し、作業を確認できます。GitHub は不要です。",
+        "workspaceLabel": "メールで招待",
+        "workspaceAction": "メンバーを招待",
+        "codeTitle": "コードに招待",
+        "codeHint": "開発者向けです。GitHub アカウントが必要です。",
+        "codeNext": "GitHub から招待メールが届きます。承認するとアクセスできます。"
+      }
     },
     "workspace": {
       "updateFailed": "ワークスペースを更新できませんでした",
@@ -1652,18 +1651,23 @@
       "disconnectFailed": "GitHub の接続を解除できませんでした"
     },
     "mcp": {
-      "serverTitle": "サーバー",
-      "serverDescription": "開けるすべてのワークスペース用の 1 つの URL。",
       "urlLabel": "サーバー URL",
-      "clientsTitle": "クライアント",
-      "clientsDescription": "使用しているクライアントに Kortix を追加します。"
+      "pasteTitle": "アドレスをアプリに貼り付ける",
+      "toolsTitle": "コーディングツール",
+      "paste": {
+        "claude": "設定 → コネクタ → カスタムコネクタを追加",
+        "chatgpt": "開発者モードをオンにして、カスタムコネクタを追加します",
+        "other": "アプリがサーバー URL を求める場所に貼り付けます"
+      }
     },
     "computer": {
       "oneClickDescription": "デスクトップアプリはワンクリックでこのコンピューターを接続します。",
       "desktopLabel": "デスクトップアプリ",
       "download": "ダウンロード",
       "cliLabel": "コマンドライン",
-      "otherComputerHint": "そのコンピューターにデスクトップアプリを入れてサインインします。"
+      "otherComputerHint": "そのコンピューターにデスクトップアプリを入れてサインインします。",
+      "desktopHint": "インストールしてサインインすると、このコンピューターが接続されます。",
+      "cliHint": "コマンドをターミナルに貼り付け、表示されたコードを承認します。"
     }
   },
   "triggers": {
@@ -3563,7 +3567,8 @@
     "routeErrors": {
       "crossSite": "クロスサイトリクエストが拒否されました",
       "invalidRequest": "無効なリクエスト",
-      "missingSession": "認証後のセッションがありません"
+      "missingSession": "認証後のセッションがありません",
+      "mobileHandoffFailed": "モバイルアプリへの引き継ぎを完了できませんでした"
     }
   },
   "onboarding": {
@@ -11263,7 +11268,6 @@
       "text06f5a933a39f": "この会社がブラウザを操作する方法",
       "text0704475d6978": "メンバーを削除しました",
       "text070855f4fe8d": "エージェントが Mac、Windows PC、Linux マシンを使えるようにします。各メンバーが自分のコンピューターを接続します。",
-      "text070fdf5c95ab": "statusText がない場合、約 3.2 秒ごとに補足文を切り替えます。",
       "text0711a8d636e4": "リスク",
       "text0713dbee5126": "フィルターを調整するか、検索をクリアしてみてください。",
       "text071c0f5e8495": "自分のデフォルト",
@@ -12665,7 +12669,6 @@
       "text31c48dd4f15a": "AIエージェントのワークフォースを自社システムで稼働させましょう。接続、保護、レビューまで一元管理できます。",
       "text31cba4f6e839": "/guides/bank-feed",
       "text31d11513a187": "質問を閉じる",
-      "text31d18c0defdc": "アンビエント",
       "text31d70af6b303": "ツール名だけでなく引数を読むルール",
       "text31e392d1c037": "適用",
       "text31e3ed0f6798": "エージェントがそれをスキャフォールディングし、変更リクエストをオープンします。",
@@ -12860,7 +12863,6 @@
       "text37d715d202ea": "変更は検出されませんでした",
       "text37d870749610": "cronトリガーが初日にセッションを開始し、チェックリストを進めます。アカウント申請、読書リスト作成、初週の計画、バディへの連絡。固定日・固定リストで、評価は含みません。",
       "text37e3f6c2697b": "グリッド — 2次元の近接判定",
-      "text37fa6abce246": "ambient のローテーションに切り替わります。",
       "text380c0b05bcfc": "パターンルール",
       "text380efe8cc760": "フィルターを解除するか、より広い期間を選択してください。",
       "text381195b0a9b3": "3,000以上のアプリをワンクリックで、さらにMCP、OpenAPI、Postman、GraphQL、raw HTTP",
@@ -13965,7 +13967,6 @@
       "text5766126e8727": "inset(0 0 0 0)",
       "text5775c8f9216d": "Add user/group を開き、ユーザーを割り当て用に選択した Entra Users and groups パネル",
       "text5776b0d8f73f": "プラットフォーム",
-      "text5782690044e2": "デフォルトラベル、環境回転、ロック状態、再試行、経過時間。",
       "text5784993eec98": "$ kortix channels manifest > slack-app.json",
       "text5796178ec4f5": "この変更の内容は？",
       "text57a524b52549": "停止しましたが、キューを一時停止できませんでした",
@@ -17617,7 +17618,6 @@
       "textc23cc1f72afe": "メールを接続しました",
       "textc23e4af50ca4": "コードポイント4のタイトル",
       "textc24d4a79738f": "クリップボードにコピーできませんでした。",
-      "textc24df1950343": "具体的なステータスを固定し、ambient はオフにします。",
       "textc25337055464": "ロール",
       "textc253f451bdd5": "返信",
       "textc25bdcabc47d": "リポジトリの更新に失敗しました",
@@ -18103,7 +18103,6 @@
       "textd04fc7d7e197": "Web検索",
       "textd0599d5b807f": "キャンペーンの振り返り",
       "textd05e07b7c14e": "残高",
-      "textd05e451f4d44": "ambient + 空白の statusText",
       "textd060b29cf17b": "APIが応答",
       "textd06d32440b8d": "クレーム値",
       "textd06f4fee6209": "コンテンツとデザイン",
@@ -24007,10 +24006,6 @@
     "promoLabel": "Chrome の Kortix",
     "dismissPromo": "閉じる",
     "steps": {
-      "open": {
-        "title": "Chrome で開く",
-        "description": "Chrome、Edge、Brave、Arc のいずれかを使います。リンクをコピーして、そこで開いてください。"
-      },
       "install": {
         "title": "拡張機能を追加",
         "description": "Chrome Web Store から追加します。",
@@ -24026,12 +24021,22 @@
         "description": "ブラウザーがここに表示されます。"
       }
     },
+    "next": {
+      "install": {
+        "title": "Kortix を Chrome に追加",
+        "description": "エージェントは、あなたのブラウザーをログイン状態のまま使います。",
+        "otherBrowsers": "Edge、Brave、Arc でも使えます。"
+      },
+      "connect": {
+        "title": "Kortix にサインイン",
+        "description": "ブラウザーがあなたのアカウントに接続されます。"
+      }
+    },
     "addToChrome": "Chrome に追加",
-    "finishInChrome": "ChromeでKortixのタブが開きました。そのタブで「接続」をクリックしてください。",
+    "finishInChrome": "ストアで追加してください。次に開く Kortix のタブで「接続」をクリックします。",
     "connect": "接続",
     "connecting": "接続中…",
     "done": "完了",
-    "unsupported": "Chrome、Edge、Brave、Arc のいずれかで Kortix を開いて接続してください。",
     "connectFailed": "ブラウザーを接続できませんでした。もう一度お試しください。",
     "online": "オンライン",
     "offline": "オフライン",
@@ -24062,12 +24067,6 @@
       "own": "自分で開いたタブのみ",
       "all": "すべてのタブ",
       "description": "セッションが見られるタブ。"
-    },
-    "how": {
-      "title": "仕組み",
-      "group": "セッションごとに専用のタブグループで作業し、ページが光ります。",
-      "control": "ページ上のバーからいつでも引き継ぎまたは停止できます。",
-      "own": "あなたのブラウザを使えるのは、あなた自身のセッションだけです。"
     },
     "copyLink": "リンクをコピー",
     "linkCopied": "リンクをコピーしました",
@@ -26681,6 +26680,7 @@
       "rows": {
         "general": "一般",
         "instructions": "指示",
+        "memory": "メモリ",
         "model": "モデル",
         "people": "メンバー",
         "channels": "チャンネル",
@@ -26738,6 +26738,10 @@
       "instructionsUnavailable": "指示ファイルを読み込めませんでした。しばらくしてからもう一度お試しください。",
       "usesTitle": "使えるもの",
       "changeAvatar": "アバターを変更"
+    },
+    "memory": {
+      "shared": "使う全員で共有されます。",
+      "personal": "人ごとに分かれています。"
     },
     "people": {
       "manage": "アクセスを管理",
@@ -28243,8 +28247,9 @@
         "explainChannel": "Kortix メモリ: エージェントが {place} について知っていること。毎回の返信の前に読みます。",
         "explainDm": "Kortix メモリ: エージェントがあなたと {place} について知っていること。毎回の返信の前に読みます。"
       },
+      "back": "メモリ",
       "allPages": "すべてのページ",
-      "noMatches": "「{query}」に一致するページはありません。",
+      "noMatches": "「{query}」に一致するものはありません。",
       "loadError": "このメモリを読み込めませんでした。",
       "pageLoadError": "このページを読み込めませんでした。",
       "retry": "再試行",
@@ -28258,6 +28263,10 @@
       "delete": "削除",
       "deleteTitle": "「{title}」を削除しますか？",
       "deleteDescription": "元に戻せません。",
+      "noteDeleted": "メモを削除しました",
+      "noteDeleteFailed": "メモを削除できませんでした。もう一度お試しください。",
+      "undo": "元に戻す",
+      "actions": "その他の操作",
       "deleted": "ページを削除しました",
       "deleteFailed": "ページを削除できませんでした。もう一度お試しください。",
       "relatedPages": "関連ページ",
@@ -28300,6 +28309,8 @@
       },
       "remember": {
         "label": "{place} に覚えてほしいこと",
+        "title": "メモを追加",
+        "saving": "メモリに保存しています…",
         "placeholder": "{place} に覚えてほしいことを入力…",
         "hint": "あなたの名前でメモとして保存されます",
         "send": "メモリに保存",
@@ -28307,13 +28318,14 @@
           "secret": "シークレットのようです。シークレットは「シークレット」に保管してください。",
           "readOnly": "このメモリは読み取り専用です。",
           "failed": "保存できませんでした。もう一度お試しください。"
-        },
-        "open": "これを覚える…"
+        }
       },
       "empty": {
         "title": "{place} のメモリはまだありません",
         "titleDm": "{place} とのメモリはまだありません",
+        "titleAgent": "{place} のメモリはまだありません",
         "description": "エージェントは学んだことをここに保存し、毎回の返信の前に読みます。",
+        "descriptionAgent": "作業中に学んだことがここに表示されます。",
         "titleCompany": "ワークスペースのメモリはまだありません",
         "openCompany": "ワークスペースのメモリを開く · {count, plural, other {# ページ}}"
       },
@@ -29021,6 +29033,17 @@
       "no": "いいえ"
     }
   },
+  "mediaViewer": {
+    "title": "プレビュー",
+    "close": "プレビューを閉じる",
+    "previous": "前へ",
+    "next": "次へ",
+    "position": "{index} / {total}",
+    "loading": "読み込み中",
+    "imageUnavailable": "この画像はここでは表示できません。",
+    "videoUnavailable": "この動画はここでは再生できません。",
+    "download": "ダウンロード"
+  },
   "imageGen": {
     "generating": "画像を生成中",
     "editing": "画像を編集中",
@@ -29041,11 +29064,13 @@
     "subtitle": "ブラウザー、コンピューター、スマートフォン、ツールから Kortix を使えます。",
     "allDownloads": "すべてのダウンロード",
     "mock": {
-      "group": "Kortix · 注文を返品する",
-      "button": "返品を開始",
-      "working": "Kortix が作業中",
-      "takeOver": "引き継ぐ",
-      "stop": "停止"
+      "working": "Chrome で作業中",
+      "ask": "最新の請求書を取得",
+      "invoices": "請求書",
+      "download": "保存",
+      "saved": "保存済み",
+      "file": "{month}の請求書.pdf",
+      "composer": "Kortix に質問…"
     },
     "chrome": {
       "name": "Chrome の Kortix",
@@ -29925,7 +29950,10 @@
         "keys": "キー",
         "folders": "共有フォルダー",
         "rules": "ルール",
-        "workspace": "ワークスペース"
+        "workspace": "ワークスペース",
+        "repository": "リポジトリ",
+        "gitPeople": "メンバーを招待",
+        "gitLocal": "ローカルで作業"
       }
     },
     "cli": {
@@ -30972,7 +31000,17 @@
       },
       "showAll": "すべてのテンプレートを表示",
       "customTitle": "自分だけのエージェント",
-      "customizeAvatar": "エージェントのアバターをカスタマイズ"
+      "customizeAvatar": "エージェントのアバターをカスタマイズ",
+      "nameYourAgent": "エージェントに名前を付ける",
+      "modelLabel": "モデル",
+      "modelDefault": "ワークスペースの既定",
+      "accessLabel": "アクセス",
+      "addPeople": "メンバーまたはグループを追加",
+      "searchPeople": "メンバーとグループを検索",
+      "loadingPeople": "メンバーを読み込み中",
+      "noPeople": "メンバーまたはグループが見つかりません",
+      "owner": "オーナー",
+      "addPeopleFailed": "エージェントは作成されましたが、次のメンバーを追加できませんでした: {names}"
     },
     "chat": {
       "privateHint": "プライベートチャット。あなただけが見られます。",
@@ -31414,8 +31452,8 @@
       "topOfList": "リストの一番上",
       "noMessages": "まだメッセージはありません",
       "stateReply": "新しい返信",
-      "stateWaiting": "{count, plural, one {あなたの対応待ち} other {#件があなたの対応待ち}}",
-      "stateWorking": "{count, plural, one {作業中} other {#件のタスクを作業中}}",
+      "stateWaiting": "{count, plural, other {#件があなたの対応待ち}}",
+      "stateWorking": "{count, plural, other {#件のタスクを作業中}}",
       "copyLink": "リンクをコピー",
       "linkCopied": "リンクをコピーしました",
       "pinTop": "上部に固定",
@@ -31434,8 +31472,7 @@
         "idle": "待機中",
         "archived": "アーカイブ済み"
       },
-      "search": "エージェントを検索",
-      "allAgents": "すべてのエージェントとサブエージェント"
+      "search": "エージェントを検索"
     },
     "header": {
       "settings": "設定",

@@ -97,6 +97,7 @@
     "./customize/sections/view/account-secret-resources-panel": "./src/customize/sections/view/account-secret-resources-panel.tsx",
     "./customize/sections/view/agent-editor-primitives": "./src/customize/sections/view/agent-editor-primitives.tsx",
     "./customize/sections/view/channels-view": "./src/customize/sections/view/channels-view.tsx",
+    "./customize/sections/view/connection-state": "./src/customize/sections/view/connection-state.tsx",
     "./customize/sections/view/connector-connections": "./src/customize/sections/view/connector-connections.ts",
     "./customize/sections/view/connectors-personal": "./src/customize/sections/view/connectors-personal.ts",
     "./customize/sections/view/gateway/_metrics": "./src/customize/sections/view/gateway/_metrics.tsx",
@@ -111,10 +112,7 @@
     "./customize/settings/settings-tabs": "./src/customize/settings/settings-tabs.ts",
     "./customize/settings/tabs/chrome-connections-tab": "./src/customize/settings/tabs/chrome-connections-tab.tsx",
     "./customize/settings/tabs/connected-apps": "./src/customize/settings/tabs/connected-apps.tsx",
-    "./customize/settings/tabs/experimental-tab": "./src/customize/settings/tabs/experimental-tab.tsx",
     "./customize/settings/tabs/general-tab": "./src/customize/settings/tabs/general-tab.tsx",
-    "./customize/settings/tabs/sandbox-tab": "./src/customize/settings/tabs/sandbox-tab.tsx",
-    "./customize/settings/tabs/snapshots-tab": "./src/customize/settings/tabs/snapshots-tab.tsx",
     "./customize/settings/tabs/tokens-tab": "./src/customize/settings/tabs/tokens-tab.tsx",
     "./customize/settings/tabs/workspace-keys": "./src/customize/settings/tabs/workspace-keys.tsx",
     "./customize/settings/type": "./src/customize/settings/type.ts",
@@ -261,9 +259,9 @@
     "./internal/chrome/extension": "./src/internal/chrome/extension.ts",
     "./internal/chrome/use-chrome-offered": "./src/internal/chrome/use-chrome-offered.ts",
     "./internal/components/agent-mark": "./src/internal/components/agent-mark.tsx",
+    "./internal/components/bot-mark": "./src/internal/components/bot-mark.tsx",
     "./internal/components/hover-prefetch-link": "./src/internal/components/hover-prefetch-link.tsx",
     "./internal/components/mobile-store-qr": "./src/internal/components/mobile-store-qr.tsx",
-    "./internal/components/nav-rail": "./src/internal/components/nav-rail.tsx",
     "./internal/desktop/desktop-back-button": "./src/internal/desktop/desktop-back-button.tsx",
     "./internal/desktop/desktop-history-controls": "./src/internal/desktop/desktop-history-controls.tsx",
     "./internal/desktop/titlebar-control": "./src/internal/desktop/titlebar-control.ts",
@@ -288,6 +286,7 @@
     "./internal/hooks/use-debounced-value": "./src/internal/hooks/use-debounced-value.ts",
     "./internal/hooks/use-reduced-motion": "./src/internal/hooks/use-reduced-motion.ts",
     "./internal/hooks/use-review-session-summary": "./src/internal/hooks/use-review-session-summary.ts",
+    "./internal/icons/chrome": "./src/internal/icons/chrome.tsx",
     "./internal/icons/claude": "./src/internal/icons/claude.tsx",
     "./internal/icons/codex": "./src/internal/icons/codex.tsx",
     "./internal/icons/cursor": "./src/internal/icons/cursor.tsx",
@@ -304,7 +303,6 @@
     "./internal/layout/connect-mcp-modal": "./src/internal/layout/connect-mcp-modal.tsx",
     "./internal/layout/open-command-palette": "./src/internal/layout/open-command-palette.ts",
     "./internal/layout/project-settings-nav": "./src/internal/layout/project-settings-nav.tsx",
-    "./internal/layout/settings-nav-context": "./src/internal/layout/settings-nav-context.tsx",
     "./internal/layout/sidebar-opener": "./src/internal/layout/sidebar-opener.ts",
     "./internal/layout/sidebar-toggle": "./src/internal/layout/sidebar-toggle.tsx",
     "./internal/lib/billing/billing-gate-state": "./src/internal/lib/billing/billing-gate-state.ts",
@@ -318,7 +316,6 @@
     "./internal/lib/desktop": "./src/internal/lib/desktop.ts",
     "./internal/lib/detect-os": "./src/internal/lib/detect-os.ts",
     "./internal/lib/error-handler": "./src/internal/lib/error-handler.tsx",
-    "./internal/lib/github-installations": "./src/internal/lib/github-installations.ts",
     "./internal/lib/github-user-proof": "./src/internal/lib/github-user-proof.ts",
     "./internal/lib/held-write-toast": "./src/internal/lib/held-write-toast.ts",
     "./internal/lib/interface-theme-defaults": "./src/internal/lib/interface-theme-defaults.ts",
@@ -423,6 +420,7 @@
     "./markdown/setup-links/secret-intake-form": "./src/markdown/setup-links/secret-intake-form.tsx",
     "./markdown/setup-links/util": "./src/markdown/setup-links/util.ts",
     "./marker": "./src/primitives/marker.tsx",
+    "./member-faces": "./src/primitives/member-faces.tsx",
     "./menu-recipe": "./src/primitives/menu-recipe.ts",
     "./mermaid-render": "./src/primitives/mermaid-render.ts",
     "./mermaid-renderer": "./src/primitives/mermaid-renderer.tsx",
@@ -455,6 +453,7 @@
     "./session-panel": "./src/session/panel/index.ts",
     "./session/actions/project-session-list-helpers": "./src/session/actions/project-session-list-helpers.ts",
     "./session/actions/session-actions-menu": "./src/session/actions/session-actions-menu.tsx",
+    "./session/actions/session-delete-modal": "./src/session/actions/session-delete-modal.tsx",
     "./session/actions/session-label": "./src/session/actions/session-label.ts",
     "./session/composer/attachment-tiles": "./src/session/composer/attachment-tiles.tsx",
     "./session/composer/composer-agent-access": "./src/session/composer/composer-agent-access.ts",
@@ -463,17 +462,22 @@
     "./session/composer/menus/slash-actions": "./src/session/composer/menus/slash-actions.ts",
     "./session/composer/queue-projection": "./src/session/composer/queue-projection.ts",
     "./session/composer/session-chat-input": "./src/session/composer/session-chat-input.tsx",
+    "./session/composer/stores/session-composer-handoff-store": "./src/session/composer/stores/session-composer-handoff-store.ts",
+    "./session/composer/stores/session-composer-prefill-store": "./src/session/composer/stores/session-composer-prefill-store.ts",
     "./session/list/session-status-mark": "./src/session/list/session-status-mark.tsx",
     "./session/models/ask-owner-for-credits-button": "./src/session/models/ask-owner-for-credits-button.tsx",
     "./session/models/model-grouping": "./src/session/models/model-grouping.ts",
     "./session/models/model-search-empty": "./src/session/models/model-search-empty.tsx",
     "./session/models/model-selector": "./src/session/models/model-selector.tsx",
+    "./session/models/provider-failure-recovery": "./src/session/models/provider-failure-recovery.tsx",
     "./session/panel/easy/detail-view": "./src/session/panel/easy/detail-view.tsx",
+    "./session/panel/session-audit-shared": "./src/session/panel/session-audit-shared.tsx",
     "./session/participants/session-participants": "./src/session/participants/session-participants.tsx",
     "./session/prompts/session-approval-review": "./src/session/prompts/session-approval-review.ts",
     "./session/status/agent-git-reconciliation": "./src/session/status/agent-git-reconciliation.ts",
     "./session/status/previous-repository-session": "./src/session/status/previous-repository-session.tsx",
     "./session/status/provisioning-failure": "./src/session/status/provisioning-failure.ts",
+    "./session/status/sandbox-loading-boundary": "./src/session/status/sandbox-loading-boundary.tsx",
     "./session/status/session-error-banner": "./src/session/status/session-error-banner.tsx",
     "./session/status/session-load-state": "./src/session/status/session-load-state.ts",
     "./session/status/session-notice-banner": "./src/session/status/session-notice-banner.tsx",
@@ -528,6 +532,7 @@
     "./tag": "./src/primitives/tag.tsx",
     "./tailwind.css": "./src/styles/tailwind.css",
     "./terminal": "./src/terminal/index.ts",
+    "./terminal/terminal-card-gate": "./src/terminal/terminal-card-gate.ts",
     "./text-shimmer": "./src/primitives/text-shimmer.tsx",
     "./textarea": "./src/primitives/textarea.tsx",
     "./theme": "./src/theme/index.ts",
@@ -562,6 +567,7 @@
     "./workspace/home/welcome-body": "./src/workspace/home/welcome-body.tsx",
     "./workspace/home/workspace-onboarding-steps": "./src/workspace/home/workspace-onboarding-steps.ts",
     "./workspace/inbox/workspace-inbox": "./src/workspace/inbox/workspace-inbox.tsx",
+    "./workspace/instant-session-shell": "./src/workspace/instant-session-shell.tsx",
     "./workspace/layout/drive-skeleton": "./src/workspace/layout/drive-skeleton.tsx",
     "./workspace/layout/project-files-skeleton": "./src/workspace/layout/project-files-skeleton.tsx",
     "./workspace/layout/project-home": "./src/workspace/layout/project-home.tsx",
@@ -587,17 +593,18 @@
     "./workspace/review/review-skeleton": "./src/workspace/review/review-skeleton.tsx",
     "./workspace/review/types": "./src/workspace/review/types.ts",
     "./workspace/review/work-thumb": "./src/workspace/review/work-thumb.tsx",
+    "./workspace/saved-session-skeleton": "./src/workspace/saved-session-skeleton.tsx",
     "./workspace/session-spaces/space-detail-page": "./src/workspace/session-spaces/space-detail-page.tsx",
     "./workspace/session-spaces/space-icon": "./src/workspace/session-spaces/space-icon.tsx",
     "./workspace/session-spaces/spaces-page": "./src/workspace/session-spaces/spaces-page.tsx",
+    "./workspace/session-workspace": "./src/workspace/session-workspace.tsx",
     "./workspace/settings/use-leave-workspace": "./src/workspace/settings/use-leave-workspace.tsx",
     "./workspace/setup/workspace-setup-modal": "./src/workspace/setup/workspace-setup-modal.tsx",
     "./workspace/sidebar/footer/project-apps-nav": "./src/workspace/sidebar/footer/project-apps-nav.tsx",
     "./workspace/sidebar/footer/project-balance-warning": "./src/workspace/sidebar/footer/project-balance-warning.tsx",
-    "./workspace/sidebar/footer/project-manifest-issues-alert": "./src/workspace/sidebar/footer/project-manifest-issues-alert.tsx",
     "./workspace/sidebar/footer/project-promo-cards": "./src/workspace/sidebar/footer/project-promo-cards.tsx",
-    "./workspace/sidebar/footer/project-sandbox-alert": "./src/workspace/sidebar/footer/project-sandbox-alert.tsx",
     "./workspace/sidebar/footer/project-upgrade-button": "./src/workspace/sidebar/footer/project-upgrade-button.tsx",
+    "./workspace/sidebar/footer/workspace-alerts": "./src/workspace/sidebar/footer/workspace-alerts.tsx",
     "./workspace/sidebar/modal/share-session-modal": "./src/workspace/sidebar/modal/share-session-modal.tsx",
     "./workspace/sidebar/nav-row-meta": "./src/workspace/sidebar/nav-row-meta.tsx",
     "./workspace/sidebar/project-session-list": "./src/workspace/sidebar/project-session-list.tsx",
@@ -607,7 +614,6 @@
     "./workspace/sidebar/session-source-icons": "./src/workspace/sidebar/session-source-icons.ts",
     "./workspace/sidebar/use-workspace-directory": "./src/workspace/sidebar/use-workspace-directory.ts",
     "./workspace/sidebar/use-workspace-list": "./src/workspace/sidebar/use-workspace-list.ts",
-    "./workspace/sidebar/workspace-grouping": "./src/workspace/sidebar/workspace-grouping.ts",
     "./workspace/sidebar/workspace-menu-model": "./src/workspace/sidebar/workspace-menu-model.ts",
     "./workspace/sidebar/workspace-menu-section": "./src/workspace/sidebar/workspace-menu-section.tsx",
     "./workspace/space/space-page": "./src/workspace/space/space-page.tsx"
@@ -907,6 +913,10 @@
         "types": "./dist/customize/sections/view/channels-view.d.ts",
         "import": "./dist/customize/sections/view/channels-view.js"
       },
+      "./customize/sections/view/connection-state": {
+        "types": "./dist/customize/sections/view/connection-state.d.ts",
+        "import": "./dist/customize/sections/view/connection-state.js"
+      },
       "./customize/sections/view/connector-connections": {
         "types": "./dist/customize/sections/view/connector-connections.d.ts",
         "import": "./dist/customize/sections/view/connector-connections.js"
@@ -963,21 +973,9 @@
         "types": "./dist/customize/settings/tabs/connected-apps.d.ts",
         "import": "./dist/customize/settings/tabs/connected-apps.js"
       },
-      "./customize/settings/tabs/experimental-tab": {
-        "types": "./dist/customize/settings/tabs/experimental-tab.d.ts",
-        "import": "./dist/customize/settings/tabs/experimental-tab.js"
-      },
       "./customize/settings/tabs/general-tab": {
         "types": "./dist/customize/settings/tabs/general-tab.d.ts",
         "import": "./dist/customize/settings/tabs/general-tab.js"
-      },
-      "./customize/settings/tabs/sandbox-tab": {
-        "types": "./dist/customize/settings/tabs/sandbox-tab.d.ts",
-        "import": "./dist/customize/settings/tabs/sandbox-tab.js"
-      },
-      "./customize/settings/tabs/snapshots-tab": {
-        "types": "./dist/customize/settings/tabs/snapshots-tab.d.ts",
-        "import": "./dist/customize/settings/tabs/snapshots-tab.js"
       },
       "./customize/settings/tabs/tokens-tab": {
         "types": "./dist/customize/settings/tabs/tokens-tab.d.ts",
@@ -1557,6 +1555,10 @@
         "types": "./dist/internal/components/agent-mark.d.ts",
         "import": "./dist/internal/components/agent-mark.js"
       },
+      "./internal/components/bot-mark": {
+        "types": "./dist/internal/components/bot-mark.d.ts",
+        "import": "./dist/internal/components/bot-mark.js"
+      },
       "./internal/components/hover-prefetch-link": {
         "types": "./dist/internal/components/hover-prefetch-link.d.ts",
         "import": "./dist/internal/components/hover-prefetch-link.js"
@@ -1564,10 +1566,6 @@
       "./internal/components/mobile-store-qr": {
         "types": "./dist/internal/components/mobile-store-qr.d.ts",
         "import": "./dist/internal/components/mobile-store-qr.js"
-      },
-      "./internal/components/nav-rail": {
-        "types": "./dist/internal/components/nav-rail.d.ts",
-        "import": "./dist/internal/components/nav-rail.js"
       },
       "./internal/desktop/desktop-back-button": {
         "types": "./dist/internal/desktop/desktop-back-button.d.ts",
@@ -1665,6 +1663,10 @@
         "types": "./dist/internal/hooks/use-review-session-summary.d.ts",
         "import": "./dist/internal/hooks/use-review-session-summary.js"
       },
+      "./internal/icons/chrome": {
+        "types": "./dist/internal/icons/chrome.d.ts",
+        "import": "./dist/internal/icons/chrome.js"
+      },
       "./internal/icons/claude": {
         "types": "./dist/internal/icons/claude.d.ts",
         "import": "./dist/internal/icons/claude.js"
@@ -1729,10 +1731,6 @@
         "types": "./dist/internal/layout/project-settings-nav.d.ts",
         "import": "./dist/internal/layout/project-settings-nav.js"
       },
-      "./internal/layout/settings-nav-context": {
-        "types": "./dist/internal/layout/settings-nav-context.d.ts",
-        "import": "./dist/internal/layout/settings-nav-context.js"
-      },
       "./internal/layout/sidebar-opener": {
         "types": "./dist/internal/layout/sidebar-opener.d.ts",
         "import": "./dist/internal/layout/sidebar-opener.js"
@@ -1784,10 +1782,6 @@
       "./internal/lib/error-handler": {
         "types": "./dist/internal/lib/error-handler.d.ts",
         "import": "./dist/internal/lib/error-handler.js"
-      },
-      "./internal/lib/github-installations": {
-        "types": "./dist/internal/lib/github-installations.d.ts",
-        "import": "./dist/internal/lib/github-installations.js"
       },
       "./internal/lib/github-user-proof": {
         "types": "./dist/internal/lib/github-user-proof.d.ts",
@@ -2205,6 +2199,10 @@
         "types": "./dist/primitives/marker.d.ts",
         "import": "./dist/primitives/marker.js"
       },
+      "./member-faces": {
+        "types": "./dist/primitives/member-faces.d.ts",
+        "import": "./dist/primitives/member-faces.js"
+      },
       "./menu-recipe": {
         "types": "./dist/primitives/menu-recipe.d.ts",
         "import": "./dist/primitives/menu-recipe.js"
@@ -2327,6 +2325,10 @@
         "types": "./dist/session/actions/session-actions-menu.d.ts",
         "import": "./dist/session/actions/session-actions-menu.js"
       },
+      "./session/actions/session-delete-modal": {
+        "types": "./dist/session/actions/session-delete-modal.d.ts",
+        "import": "./dist/session/actions/session-delete-modal.js"
+      },
       "./session/actions/session-label": {
         "types": "./dist/session/actions/session-label.d.ts",
         "import": "./dist/session/actions/session-label.js"
@@ -2359,6 +2361,14 @@
         "types": "./dist/session/composer/session-chat-input.d.ts",
         "import": "./dist/session/composer/session-chat-input.js"
       },
+      "./session/composer/stores/session-composer-handoff-store": {
+        "types": "./dist/session/composer/stores/session-composer-handoff-store.d.ts",
+        "import": "./dist/session/composer/stores/session-composer-handoff-store.js"
+      },
+      "./session/composer/stores/session-composer-prefill-store": {
+        "types": "./dist/session/composer/stores/session-composer-prefill-store.d.ts",
+        "import": "./dist/session/composer/stores/session-composer-prefill-store.js"
+      },
       "./session/list/session-status-mark": {
         "types": "./dist/session/list/session-status-mark.d.ts",
         "import": "./dist/session/list/session-status-mark.js"
@@ -2379,9 +2389,17 @@
         "types": "./dist/session/models/model-selector.d.ts",
         "import": "./dist/session/models/model-selector.js"
       },
+      "./session/models/provider-failure-recovery": {
+        "types": "./dist/session/models/provider-failure-recovery.d.ts",
+        "import": "./dist/session/models/provider-failure-recovery.js"
+      },
       "./session/panel/easy/detail-view": {
         "types": "./dist/session/panel/easy/detail-view.d.ts",
         "import": "./dist/session/panel/easy/detail-view.js"
+      },
+      "./session/panel/session-audit-shared": {
+        "types": "./dist/session/panel/session-audit-shared.d.ts",
+        "import": "./dist/session/panel/session-audit-shared.js"
       },
       "./session/participants/session-participants": {
         "types": "./dist/session/participants/session-participants.d.ts",
@@ -2402,6 +2420,10 @@
       "./session/status/provisioning-failure": {
         "types": "./dist/session/status/provisioning-failure.d.ts",
         "import": "./dist/session/status/provisioning-failure.js"
+      },
+      "./session/status/sandbox-loading-boundary": {
+        "types": "./dist/session/status/sandbox-loading-boundary.d.ts",
+        "import": "./dist/session/status/sandbox-loading-boundary.js"
       },
       "./session/status/session-error-banner": {
         "types": "./dist/session/status/session-error-banner.d.ts",
@@ -2613,6 +2635,10 @@
         "types": "./dist/terminal/index.d.ts",
         "import": "./dist/terminal/index.js"
       },
+      "./terminal/terminal-card-gate": {
+        "types": "./dist/terminal/terminal-card-gate.d.ts",
+        "import": "./dist/terminal/terminal-card-gate.js"
+      },
       "./text-shimmer": {
         "types": "./dist/primitives/text-shimmer.d.ts",
         "import": "./dist/primitives/text-shimmer.js"
@@ -2743,6 +2769,10 @@
         "types": "./dist/workspace/inbox/workspace-inbox.d.ts",
         "import": "./dist/workspace/inbox/workspace-inbox.js"
       },
+      "./workspace/instant-session-shell": {
+        "types": "./dist/workspace/instant-session-shell.d.ts",
+        "import": "./dist/workspace/instant-session-shell.js"
+      },
       "./workspace/layout/drive-skeleton": {
         "types": "./dist/workspace/layout/drive-skeleton.d.ts",
         "import": "./dist/workspace/layout/drive-skeleton.js"
@@ -2843,6 +2873,10 @@
         "types": "./dist/workspace/review/work-thumb.d.ts",
         "import": "./dist/workspace/review/work-thumb.js"
       },
+      "./workspace/saved-session-skeleton": {
+        "types": "./dist/workspace/saved-session-skeleton.d.ts",
+        "import": "./dist/workspace/saved-session-skeleton.js"
+      },
       "./workspace/session-spaces/space-detail-page": {
         "types": "./dist/workspace/session-spaces/space-detail-page.d.ts",
         "import": "./dist/workspace/session-spaces/space-detail-page.js"
@@ -2854,6 +2888,10 @@
       "./workspace/session-spaces/spaces-page": {
         "types": "./dist/workspace/session-spaces/spaces-page.d.ts",
         "import": "./dist/workspace/session-spaces/spaces-page.js"
+      },
+      "./workspace/session-workspace": {
+        "types": "./dist/workspace/session-workspace.d.ts",
+        "import": "./dist/workspace/session-workspace.js"
       },
       "./workspace/settings/use-leave-workspace": {
         "types": "./dist/workspace/settings/use-leave-workspace.d.ts",
@@ -2871,21 +2909,17 @@
         "types": "./dist/workspace/sidebar/footer/project-balance-warning.d.ts",
         "import": "./dist/workspace/sidebar/footer/project-balance-warning.js"
       },
-      "./workspace/sidebar/footer/project-manifest-issues-alert": {
-        "types": "./dist/workspace/sidebar/footer/project-manifest-issues-alert.d.ts",
-        "import": "./dist/workspace/sidebar/footer/project-manifest-issues-alert.js"
-      },
       "./workspace/sidebar/footer/project-promo-cards": {
         "types": "./dist/workspace/sidebar/footer/project-promo-cards.d.ts",
         "import": "./dist/workspace/sidebar/footer/project-promo-cards.js"
       },
-      "./workspace/sidebar/footer/project-sandbox-alert": {
-        "types": "./dist/workspace/sidebar/footer/project-sandbox-alert.d.ts",
-        "import": "./dist/workspace/sidebar/footer/project-sandbox-alert.js"
-      },
       "./workspace/sidebar/footer/project-upgrade-button": {
         "types": "./dist/workspace/sidebar/footer/project-upgrade-button.d.ts",
         "import": "./dist/workspace/sidebar/footer/project-upgrade-button.js"
+      },
+      "./workspace/sidebar/footer/workspace-alerts": {
+        "types": "./dist/workspace/sidebar/footer/workspace-alerts.d.ts",
+        "import": "./dist/workspace/sidebar/footer/workspace-alerts.js"
       },
       "./workspace/sidebar/modal/share-session-modal": {
         "types": "./dist/workspace/sidebar/modal/share-session-modal.d.ts",
@@ -2922,10 +2956,6 @@
       "./workspace/sidebar/use-workspace-list": {
         "types": "./dist/workspace/sidebar/use-workspace-list.d.ts",
         "import": "./dist/workspace/sidebar/use-workspace-list.js"
-      },
-      "./workspace/sidebar/workspace-grouping": {
-        "types": "./dist/workspace/sidebar/workspace-grouping.d.ts",
-        "import": "./dist/workspace/sidebar/workspace-grouping.js"
       },
       "./workspace/sidebar/workspace-menu-model": {
         "types": "./dist/workspace/sidebar/workspace-menu-model.d.ts",

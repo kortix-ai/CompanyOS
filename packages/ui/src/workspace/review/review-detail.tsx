@@ -1937,15 +1937,20 @@ export function ReviewDetail({
         : null;
   const canDismiss = Boolean(change && change.status === 'needs_you' && actions.allows(change, 'dismiss'));
 
+  // Over a page the dialog's own two buttons stand at the top right: the bar
+  // shares their centre line and leaves them room. On a phone the actions take
+  // a second line, since three of them do not fit beside those two.
   const bar = (
-        <header className={cn(REVIEW_BAR, overPage && 'z-0 pe-24 sm:pe-24')}>
+        <header className={cn(REVIEW_BAR, overPage && 'z-0 h-14 sm:pe-24 max-sm:h-auto max-sm:flex-wrap')}>
           {/* The Review page has no other header: the sidebar opener lives here.
               It draws nothing while the sidebar is open. */}
           {(!closable || barTarget) && !overPage ? <SidebarToggle className="ml-0.5 sm:-ml-1.5" /> : null}
           {closable ? <ClosePaneButton onClick={onBack} part="back" /> : null}
           {lead}
-          <ReviewCrumb inSidebar={inSidebar} viewMenu={viewMenu} number={number} title={item.title} />
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className={cn('flex min-w-0 flex-1 items-center', overPage && 'max-sm:h-14 max-sm:basis-full max-sm:pe-20')}>
+            <ReviewCrumb inSidebar={inSidebar} viewMenu={viewMenu} number={number} title={item.title} />
+          </div>
+          <div className={cn('flex shrink-0 items-center gap-0.5', overPage && 'max-sm:w-full max-sm:justify-end max-sm:pb-3 max-sm:empty:hidden')}>
             {tools ? (
               <>
                 {tools}

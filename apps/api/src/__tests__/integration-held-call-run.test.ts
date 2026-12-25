@@ -161,6 +161,10 @@ beforeAll(async () => {
             { status: 201 },
           );
         }
+        if (body.amount === 919) {
+          const lines = [{ id: 'li_1', price: { product: { name: 'Seat', client_secret: OUTPUT_SECRET } } }];
+          return Response.json({ id: 'ch_list_1', invoice: { lines: { data: lines, extra: [] } } }, { status: 201 });
+        }
         return Response.json({ id: 'ch_test_1', client_secret: OUTPUT_SECRET }, { status: 201 });
       }
       return Response.json({ error: 'no route' }, { status: 404 });
@@ -239,6 +243,18 @@ afterAll(async () => {
 }, 30_000);
 
 describe('approve runs the held call once', () => {
+  test('the agent gets the result as deep as it is, with credentials redacted; reviewers keep the short preview', async () => {
+    const id = await gate({ amount: 919 });
+    expect(await decide(id, 'approve')).toBe('resolved');
+    await runJobBatch(4);
+    const preview = String(((await held(id)).outcome as Record<string, unknown>).output_preview);
+    expect(preview).not.toContain('li_1');
+    const [command] = await resumes(`approval-run:${id}`);
+    const text = String((command.payload as Record<string, unknown>).text);
+    expect(text).toContain('"lines":{"data":[{"id":"li_1","price":{"product":{"name":"Seat","client_secret":"[redacted]"}}}],"extra":[]}');
+    expect(text).not.toContain(OUTPUT_SECRET);
+  });
+
   test('approve queues one job; the worker calls the provider once and resumes the session with the result', async () => {
     const id = await gate({ amount: 101, api_key: SENTINEL });
     expect((await held(id)).state).toBe('held');

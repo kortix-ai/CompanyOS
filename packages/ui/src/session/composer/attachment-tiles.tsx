@@ -18,7 +18,15 @@
 
 import type { PromptAttachmentItem } from '@kortix/sdk';
 import { utf8Bytes, type PastedContent } from '@kortix/shared';
-import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
@@ -28,6 +36,9 @@ import { ProgressRing } from '../../primitives/progress-ring';
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import { convertHeicBlobToJpeg, isHeicFile } from '../../internal/lib/utils/heic-convert';
+import { getFileCategory } from '../../files/viewer/preview-policy';
+import { MediaViewer, type MediaViewerItem } from '../media/media-viewer';
+import { isTextPreview } from '../turn/text-preview';
 import { PastedTextModal } from './pasted-text';
 import { holdConvertedPreview } from './sent-attachment-previews';
 
@@ -45,6 +56,11 @@ import {
 } from './attachment-submission';
 import type { StoredPaste } from './draft/composer-draft';
 import type { AttachedFile } from './types';
+
+// The PDF viewer loads when a document opens, not with the composer.
+const AttachmentPreview = lazy(() =>
+  import('../turn/attachment-preview').then((m) => ({ default: m.AttachmentPreview })),
+);
 
 type AttachmentTileCopyKey =
   | 'uploadFailed'
@@ -191,11 +207,16 @@ function AttachmentImageTile({
   name,
   corner,
   overlay,
+  onOpen,
+  onConverted,
 }: {
   af: AttachedFile;
   name: string;
   corner?: ReactNode;
   overlay?: ReactNode;
+  onOpen?: () => void;
+  /** A HEIC file's JPEG, which the viewer shows too. */
+  onConverted: (af: AttachedFile, url: string) => void;
 }) {
   const isHeic = isHeicFile(name);
   const [heicUrl, setHeicUrl] = useState<string | null>(null);
@@ -223,6 +244,7 @@ function AttachmentImageTile({
           ? holdConvertedPreview(af.uploadId, objectUrl)
           : () => URL.revokeObjectURL(objectUrl);
         setHeicUrl(objectUrl);
+        onConverted(af, objectUrl);
       })
       .catch(() => {
         if (!cancelled) setFailedFor(af);
@@ -233,7 +255,7 @@ function AttachmentImageTile({
     };
     // `af` (not `af.file`) matches the dependency the original
     // `attachment-preview.tsx` HEIC effect tracked.
-  }, [af, isHeic]);
+  }, [af, isHeic, onConverted]);
 
   // A restored upload (`uploaded`) has no picture in this tab: the named tile below.
   const src = isHeic
@@ -257,9 +279,21 @@ function AttachmentImageTile({
       imageSrc={src}
       corner={corner}
       overlay={overlay}
+      onOpen={onOpen}
     />
   );
 }
+
+/** What the viewer draws an attached file as, or null for a file it does not show. */
+function attachedMedia(af: AttachedFile): 'image' | 'video' | null {
+  // A restored upload has no bytes in this tab.
+  if (af.kind === 'uploaded') return null;
+  const category = getFileCategory(attachmentName(af), attachmentMime(af));
+  return category === 'image' || category === 'video' ? category : null;
+}
+
+const attachedKey = (af: AttachedFile) =>
+  af.kind === 'remote' ? af.url : (af.uploadId ?? (af.kind === 'local' ? af.localUrl : ''));
 
 /** A paste a stored draft named: its text is still loading from this device, or is not there. */
 export type RestoringPaste = StoredPaste & { missing?: true };
@@ -292,12 +326,47 @@ export function AttachmentTiles({
   const copy = attachmentTileCopy(t);
   // A host with no side panel (project home) opens the paste in a modal instead.
   const [modalText, setModalText] = useState<string | null>(null);
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [document, setDocument] = useState<File | null>(null);
+  const [converted, setConverted] = useState<ReadonlyMap<AttachedFile, string>>(new Map());
+  const onConverted = useCallback(
+    (af: AttachedFile, url: string) => setConverted((all) => new Map(all).set(af, url)),
+    [],
+  );
+  const loadDocument = useCallback(async () => document as Blob, [document]);
   if (files.length === 0 && pastes.length === 0 && restoring.length === 0) return null;
+
+  const refused = (af: AttachedFile) => {
+    const upload = uploads.find((item) => af.kind !== 'remote' && item.id === af.uploadId);
+    return upload?.status === 'error' || upload?.status === 'aborted';
+  };
+  const media = files.flatMap((af): MediaViewerItem[] => {
+    const kind = attachedMedia(af);
+    if (!kind || af.kind === 'uploaded' || refused(af)) return [];
+    const src = isHeicFile(attachmentName(af))
+      ? (converted.get(af) ?? null)
+      : af.kind === 'local'
+        ? af.localUrl
+        : af.url;
+    return [{ key: attachedKey(af), name: attachmentName(af), kind, source: { src } }];
+  });
 
   // One row that scrolls sideways, never a second row: at 720×480 six wrapped
   // tiles left the transcript ~60px. `pt-1.5 -mt-1.5` keeps the remove dots
   // (`-top-1.5`) inside the scroll box, which clips both axes.
   return (
+    <>
+    <MediaViewer items={media} openKey={openKey} onOpenKeyChange={setOpenKey} />
+    {document && (
+      <Suspense fallback={null}>
+        <AttachmentPreview
+          name={document.name}
+          mime={document.type}
+          load={loadDocument}
+          onClose={() => setDocument(null)}
+        />
+      </Suspense>
+    )}
     <ul className="scrollbar-hide -mt-1.5 flex gap-2 overflow-x-auto px-3 pt-1.5">
       {/* Portals to the body: no DOM inside the list. */}
       <PastedTextModal text={modalText} onClose={() => setModalText(null)} />
@@ -364,10 +433,26 @@ export function AttachmentTiles({
         // file: it sends in full, and pressing the card says why it does not open.
         const pasted = af.kind === 'local' && !overlay && PASTED_FILE.test(name) ? af : null;
         const notShown = af.kind === 'uploaded' && !overlay && PASTED_FILE.test(name);
+        // Pressing the tile shows the file: a picture or a video full screen, a document in a dialog.
+        // A failed tile holds Retry instead.
+        const openFile = overlay
+          ? undefined
+          : attachedMedia(af)
+            ? () => setOpenKey(attachedKey(af))
+            : af.kind === 'local' && isTextPreview(name, attachmentMime(af))
+              ? () => setDocument(af.file)
+              : undefined;
         // Refused for its type: the bytes are not the picture the name promises.
         const tile =
           af.isImage && reason !== 'fileType' && isPreviewableImage(name, attachmentMime(af)) ? (
-            <AttachmentImageTile af={af} name={name} corner={corner} overlay={overlay} />
+            <AttachmentImageTile
+              af={af}
+              name={name}
+              corner={corner}
+              overlay={overlay}
+              onOpen={openFile}
+              onConverted={onConverted}
+            />
           ) : (
             <AttachmentTile
               filename={name}
@@ -383,7 +468,7 @@ export function AttachmentTiles({
                       )
                   : notShown
                     ? () => errorToast(copy.pastedNotShown())
-                    : undefined
+                    : openFile
               }
             />
           );
@@ -437,5 +522,6 @@ export function AttachmentTiles({
         );
       })}
     </ul>
+    </>
   );
 }

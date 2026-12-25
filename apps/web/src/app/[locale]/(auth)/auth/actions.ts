@@ -1,8 +1,8 @@
 'use server';
 
-import { AUTH_TIMEOUT_MESSAGE, AUTH_UPSTREAM_TIMEOUT_MS } from '@/lib/auth/submit-auth';
+import { AUTH_TIMEOUT_MESSAGE, AUTH_UNEXPECTED_MESSAGE, AUTH_UPSTREAM_TIMEOUT_MS } from '@/lib/auth/submit-auth';
 import { settleWithin } from '@/lib/deadline';
-import { buildMobileSessionHandoffUrl } from '@/lib/auth/mobile-handoff';
+import { createMobileHandoffUrl } from '@/lib/auth/mobile-handoff-server';
 import {
   resolveNewAccountReturnUrl,
   sanitizeAuthReturnUrl,
@@ -30,7 +30,6 @@ import { getServerPublicEnv } from '@/lib/public-env-server';
 import * as Sentry from '@sentry/nextjs';
 import { AuthApiError } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
-import { createImplicitFlowClient } from '@/lib/supabase/implicit-flow-client';
 import { toPublicSession } from '@/lib/auth/server-session';
 import { decodeSignupSource, SIGNUP_SOURCE_KEY } from '@kortix/shared/signup-source';
 import { checkAccessEmail, submitAccessRequest } from '@kortix/sdk';
@@ -38,6 +37,7 @@ import { getTranslations } from '@/i18n/get-translations';
 import type { UiTranslator } from '@/i18n/translator';
 import { KORTIX_SUPABASE_AUTH_COOKIE } from '@/lib/supabase/constants';
 import { cookies, headers } from 'next/headers';
+import { createHash, randomBytes } from 'node:crypto';
 
 /**
  * Who the middleware bounced to `/auth` on this browser, or `''` when the
@@ -138,16 +138,36 @@ function newUserMetadata(formData: FormData): Record<string, unknown> | undefine
 }
 
 /**
+ * Bind a mobile signup confirmation link to the browser that asked for it:
+ * the cookie is the secret and the emailed URL carries only its hash, so a
+ * mail scanner that reads the link cannot spend it (KRTX-6025 stays on the
+ * web callback; no token goes to `kortix://`).
+ */
+async function mobileSignupBinding(): Promise<string> {
+  const binder = randomBytes(32).toString('base64url');
+  const digest = createHash('sha256').update(binder).digest('hex');
+  const store = await cookies();
+  store.set(`${KORTIX_SUPABASE_AUTH_COOKIE}-mobile-signup`, binder, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: EMAIL_LINK_COOKIE_MAX_AGE_SECONDS,
+  });
+  return digest;
+}
+
+/**
  * Where an emailed sign-in or sign-up link returns. Auth emails carry the
- * link only (no code to type), so the link itself must finish the sign-in in
- * the app that asked for it:
+ * link only (no code to type), so the link must finish the sign-in on the
+ * side that asked for it:
  *  - the web: `/auth/callback` on this web app;
  *  - the desktop app (its user agent): `/auth/callback?desktop=true`. The
  *    email opens in the system browser, whose `/auth/email-link` page offers
  *    to hand the token to the app through `kortix://auth/callback`;
- *  - the mobile app's web hand-off (`mobileState`): `kortix://auth/callback`
- *    with the app's state, the return the app's own email screen uses. Send
- *    it with {@link createImplicitFlowClient}: the app holds no PKCE verifier.
+ *  - the mobile app's web hand-off (`mobileState`): `/auth/mobile/callback`
+ *    with the app's state, which exchanges the link on the server and hands
+ *    back a one-time PKCE-bound code — never a session token (KRTX-6025).
  */
 async function emailRedirectUrl({
   origin,
@@ -160,21 +180,21 @@ async function emailRedirectUrl({
   acceptedTerms?: boolean;
   mobileState?: string | null;
 }): Promise<string> {
+  const base = trustedWebOrigin(origin);
   if (mobileState) {
-    const native = new URLSearchParams({ mobile_callback: '1', state: mobileState, returnUrl });
-    if (acceptedTerms) native.set('terms_accepted', 'true');
-    return `kortix://auth/callback?${native.toString()}`;
+    const url = new URL('/auth/mobile/callback', base);
+    url.searchParams.set('mobile_callback', '1');
+    url.searchParams.set('state', mobileState);
+    url.searchParams.set('returnUrl', returnUrl);
+    if (acceptedTerms) url.searchParams.set('terms_accepted', 'true');
+    url.searchParams.set('browser_binding', await mobileSignupBinding());
+    return url.toString();
   }
-  const url = new URL('/auth/callback', trustedWebOrigin(origin));
+  const url = new URL('/auth/callback', base);
   url.searchParams.set('returnUrl', returnUrl);
   if (acceptedTerms) url.searchParams.set('terms_accepted', 'true');
   if (isDesktopShell((await headers()).get('user-agent'))) url.searchParams.set('desktop', 'true');
   return url.toString();
-}
-
-/** The client that sends an auth email: implicit flow when its link returns to the native app. */
-async function emailSendClient(mobileState: string | null) {
-  return mobileState ? createImplicitFlowClient() : createClient();
 }
 
 /**
@@ -358,7 +378,7 @@ export async function sendEmailCode(prevState: any, formData: FormData) {
   }
 
   const [supabase, emailRedirectTo] = await Promise.all([
-    emailSendClient(mobileState),
+    createClient(),
     emailRedirectUrl({
       origin,
       returnUrl,
@@ -424,7 +444,8 @@ export async function sendEmailCode(prevState: any, formData: FormData) {
   // under the fixed unchunked `-code-verifier` cookie; the page writes it
   // back byte-identical.
   let codeVerifier: string | null = null;
-  // An implicit-flow send (the link returns to the native app) minted none.
+  // A mobile hand-off send completes through /auth/mobile/callback's token-hash
+  // verify, so it needs no browser PKCE verifier seeded here.
   if (!mobileState) {
     try {
       codeVerifier =
@@ -615,18 +636,28 @@ export async function signInWithPassword(prevState: any, formData: FormData) {
   redirectUrl.searchParams.set('auth_event', authEvent);
   redirectUrl.searchParams.set('auth_method', 'email');
 
+  const requestHeaders = await headers();
+  const forwardedFor = requestHeaders.get('x-forwarded-for') || requestHeaders.get('x-real-ip');
+  const mobileHandoffUrl = mobileState && data.session
+    ? await createMobileHandoffUrl({
+        origin: trustedWebOrigin(origin),
+        state: mobileState,
+        accessToken: data.session.access_token,
+        refreshToken: data.session.refresh_token,
+        forwardedFor,
+      })
+    : null;
+  if (mobileState && data.session && !mobileHandoffUrl) {
+    return { success: false, message: AUTH_UNEXPECTED_MESSAGE };
+  }
+
   // The session cookie is HttpOnly and set on this response; the browser gets
   // only the public part (never the refresh token).
   return {
     success: true,
     redirectTo: `${redirectUrl.pathname}${redirectUrl.search}`,
     session: data.session ? toPublicSession(data.session, data.user) : null,
-    mobileHandoffUrl: buildMobileSessionHandoffUrl({
-      origin: trustedWebOrigin(origin),
-      state: mobileState,
-      accessToken: data.session?.access_token,
-      refreshToken: data.session?.refresh_token,
-    }),
+    mobileHandoffUrl,
   };
 }
 
@@ -693,7 +724,7 @@ export async function signUpWithPassword(prevState: any, formData: FormData) {
       returnUrl: newAccountReturnUrl,
       mobileState,
     }),
-    emailSendClient(mobileState),
+    createClient(),
     sentAuthEmailCooldown(email),
   ]);
   const { error: signUpError } = emailRetryAfterSeconds
@@ -784,17 +815,27 @@ export async function signUpWithPassword(prevState: any, formData: FormData) {
     : requestedReturnUrl;
   await clearAuthBounceCookie();
 
+  const requestHeaders = await headers();
+  const forwardedFor = requestHeaders.get('x-forwarded-for') || requestHeaders.get('x-real-ip');
+  const mobileHandoffUrl = mobileState && signInData.session
+    ? await createMobileHandoffUrl({
+        origin: trustedWebOrigin(origin),
+        state: mobileState,
+        accessToken: signInData.session.access_token,
+        refreshToken: signInData.session.refresh_token,
+        forwardedFor,
+      })
+    : null;
+  if (mobileState && signInData.session && !mobileHandoffUrl) {
+    return { success: false, message: AUTH_UNEXPECTED_MESSAGE };
+  }
+
   // The session cookie is HttpOnly and set on this response; the browser gets
   // only the public part (never the refresh token).
   return {
     success: true,
     redirectTo,
     session: signInData.session ? toPublicSession(signInData.session, signInData.user) : null,
-    mobileHandoffUrl: buildMobileSessionHandoffUrl({
-      origin: trustedWebOrigin(origin),
-      state: mobileState,
-      accessToken: signInData.session?.access_token,
-      refreshToken: signInData.session?.refresh_token,
-    }),
+    mobileHandoffUrl,
   };
 }

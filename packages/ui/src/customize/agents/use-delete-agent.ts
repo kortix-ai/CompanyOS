@@ -1,12 +1,13 @@
 'use client';
 
-import { ApiError } from '@kortix/sdk';
-import { useDeleteBot } from '@kortix/sdk/react';
+import { ApiError, type Bot } from '@kortix/sdk';
+import { qk, useDeleteBot } from '@kortix/sdk/react';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { createElement, useCallback } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { agentConfigSaveOptions } from '../../internal/hooks/projects/use-agent-config';
+import { BotMarkTile } from '../../internal/components/bot-mark';
 import { uiRoutes } from '../../lib/routes';
 import { errorToast, progressToast, successToast } from '../../primitives/toast';
 import { useUiPathname, useUiRouter } from '../../providers/ui-provider';
@@ -44,7 +45,13 @@ export function useDeleteAgent(projectId: string) {
       const page = uiRoutes().bots?.(projectId, slug);
       const home = uiRoutes().bots?.(projectId) ?? uiRoutes().project(projectId);
       if (page && pathname && (pathname === page || pathname.startsWith(`${page}/`))) router.push(home);
-      progressToast(t('deleting', { name }), { id });
+      // Its own face works in the toast: read before the delete takes it off the list.
+      const bot = queryClient
+        .getQueriesData<Bot[]>({ queryKey: qk.project.botLists(projectId) })
+        .flatMap(([, list]) => list ?? [])
+        .find((entry) => entry.bot_id === slug);
+      const face = { bot_id: slug, color: bot?.color, avatar: bot?.avatar, status: 'working' as const };
+      progressToast(t('deleting', { name }), { id, icon: createElement(BotMarkTile, { bot: face }) });
       try {
         await agentSavesDone(queryClient, projectId);
         await mutateAsync(slug);

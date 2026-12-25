@@ -1677,6 +1677,7 @@
       "loadFailed": "无法加载此聊天。",
       "tryAgain": "重试",
       "earlierConversation": "更早的对话",
+      "starting": "启动中…",
       "viewWork": "查看工作",
       "notFoundTitle": "此智能体已不存在",
       "notFoundDescription": "它已被删除，或你无权使用。",

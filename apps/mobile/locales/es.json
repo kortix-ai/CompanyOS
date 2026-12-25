@@ -1690,6 +1690,7 @@
       "loadFailed": "No se pudo cargar este chat.",
       "tryAgain": "Reintentar",
       "earlierConversation": "Conversación anterior",
+      "starting": "Iniciando…",
       "viewWork": "Ver trabajo",
       "notFoundTitle": "Este agente ya no existe",
       "notFoundDescription": "Se eliminó o no puedes usarlo.",

@@ -349,9 +349,7 @@ async function handleCallback(request: NextRequest, searchParams: URLSearchParam
             // `/settings/billing`, not `/workspaces/start`: this branch exists
             // so an account with no app access lands on billing first. The
             // door never creates anything: with no workspace it shows the
-            // create-or-join chooser. The settings route mounts the panel
-            // directly for exactly this reason — see
-            // `features/workspace/settings/standalone-settings-route.tsx`.
+            // create-or-join chooser.
             // A person with no workspace has nothing to bill: they go straight
             // to the chooser, where the billing route would send them anyway.
             if (accountHasNoWorkspace(accountState)) {

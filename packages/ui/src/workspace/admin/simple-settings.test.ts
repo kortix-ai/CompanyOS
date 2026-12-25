@@ -253,6 +253,8 @@ describe('the Drill Rail: pages and their tabs', () => {
     drives: ['folders', 'drives'],
     repo: ['code', 'repo'],
     git: ['git', 'git'],
+    'git-people': ['git', 'git-people'],
+    'git-local': ['git', 'git-local'],
     versions: ['git', 'versions'],
     members: ['people', 'members'],
     groups: ['people', 'groups'],

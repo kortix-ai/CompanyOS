@@ -9,18 +9,18 @@ import { STATUS_TEXT, type StatusTone } from '../../primitives/status';
 import { changeRequestOutcome, type ChangeRequestOutcome } from '../lib/change-request-outcome';
 
 /** A held request is open: it waits for a person. */
-const STATE: Record<ChangeRequestOutcome['kind'], { label: 'open' | 'checking' | 'merged' | 'reverted' | 'closed'; icon: Icon; tone: StatusTone }> = {
-  open: { label: 'open', icon: GitPullRequestIcon, tone: 'info' },
-  held: { label: 'open', icon: GitPullRequestIcon, tone: 'info' },
-  checking: { label: 'checking', icon: GitPullRequestIcon, tone: 'info' },
-  merged: { label: 'merged', icon: GitMergeIcon, tone: 'success' },
-  reverted: { label: 'reverted', icon: ArrowUUpLeftIcon, tone: 'warning' },
-  closed: { label: 'closed', icon: GitPullRequestIcon, tone: 'neutral' },
+const STATE: Record<ChangeRequestOutcome['kind'], { translationKey: 'open' | 'checking' | 'merged' | 'reverted' | 'closed'; icon: Icon; tone: StatusTone }> = {
+  open: { translationKey: 'open', icon: GitPullRequestIcon, tone: 'info' },
+  held: { translationKey: 'open', icon: GitPullRequestIcon, tone: 'info' },
+  checking: { translationKey: 'checking', icon: GitPullRequestIcon, tone: 'info' },
+  merged: { translationKey: 'merged', icon: GitMergeIcon, tone: 'success' },
+  reverted: { translationKey: 'reverted', icon: ArrowUUpLeftIcon, tone: 'warning' },
+  closed: { translationKey: 'closed', icon: GitPullRequestIcon, tone: 'neutral' },
 };
 
 /** The word for what happened to a change request. */
 export function useChangeRequestState(cr: ChangeRequest): string {
-  return useTranslations('markdownChangeRequestLinks')(STATE[changeRequestOutcome(cr).kind].label);
+  return useTranslations('markdownChangeRequestLinks')(STATE[changeRequestOutcome(cr).kind].translationKey);
 }
 
 /** What happened to a change request, as its icon: blue while open, green once merged, orange when undone, grey when dismissed. */

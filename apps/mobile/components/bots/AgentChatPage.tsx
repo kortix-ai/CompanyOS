@@ -82,6 +82,7 @@ import {
   earlierChatSessionIds,
   noticePlainText,
   sendErrorKey,
+  startingThreadIds,
   threadAsks,
   threadExcerpt,
   threadNeedingInput,
@@ -199,8 +200,8 @@ export function AgentChatPage({
   const workSessions = React.useMemo(() => threadWorkSessions(chatData, threads), [chatData, threads]);
   const asksByRoot = React.useMemo(() => threadAsks(asksQuery.data?.asks, workSessions), [asksQuery.data, workSessions]);
   const rows = React.useMemo(
-    () => agentChatRows(threads, expanded, workingIds, workSessions, asksByRoot),
-    [threads, expanded, workingIds, workSessions, asksByRoot]
+    () => agentChatRows(threads, expanded, workingIds, workSessions, asksByRoot, startingThreadIds(chatData, workingIds)),
+    [threads, expanded, workingIds, workSessions, asksByRoot, chatData]
   );
   // The chat's session from before threads (newest first): the list's top row opens the newest.
   const earlierSessionId = (threaded && chatData ? earlierChatSessionIds(chatData) : [])[0] ?? null;
@@ -545,7 +546,12 @@ const ChatRow = React.memo(function ChatRow({
     const workSessionId = row.workSessionId;
     return (
       <View className="mt-1 gap-1 px-1">
-        {row.working ? (
+        {row.starting ? (
+          // Nothing works yet: the same line, still.
+          <Text variant="muted" numberOfLines={1} className="px-3 pt-2">
+            {t('bots.chat.starting')}
+          </Text>
+        ) : row.working ? (
           <TextShimmer variant="muted" tone="muted" numberOfLines={1} containerStyle={{ paddingTop: 8, paddingHorizontal: 12 }}>
             {t('bots.chat.working')}
           </TextShimmer>

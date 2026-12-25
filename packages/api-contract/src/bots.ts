@@ -81,6 +81,15 @@ export function botMemoryLayerKey(botId: string, scope: 'bot' | 'mine'): string 
   return scope === 'bot' ? `bot:${botId}` : `bot:${botId}:me`;
 }
 
+/**
+ * The memory layer key of an agent (`/v1/workspaces/:id/memory/layers/:key/*`):
+ * `agent:<slug>`, the pages that agent reads and saves, shared by everyone who
+ * uses it. The API answers it in `Bot.memory_layer_keys.bot`; clients never build it.
+ */
+export const AGENT_MEMORY_LAYER_KEY_RE = /^agent:([a-z0-9][a-z0-9_-]{0,127})$/;
+
+export const agentMemoryLayerKey = (slug: string): string => `agent:${slug}`;
+
 export const BotVisibilitySchema = z.enum(['private', 'workspace']);
 
 /**
@@ -427,6 +436,8 @@ export const BotChatWorkerSchema = z.object({
   /** The thread it works on: its root message. */
   thread_root_id: z.string().uuid(),
   status: z.enum(['running', 'done', 'failed']),
+  /** `running`, and no model works yet: its computer boots or its prompt is on the way. Absent otherwise and from an older server. */
+  starting: z.boolean().optional(),
   /** ISO 8601. */
   created_at: z.string(),
 });

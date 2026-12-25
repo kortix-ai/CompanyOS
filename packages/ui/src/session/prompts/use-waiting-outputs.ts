@@ -31,7 +31,7 @@ export function useWaitingOutputs(
   }, [busy, on, refetch]);
   return useMemo(() => {
     if (!on) return NONE;
-    const waiting = reviewItemsOf(data).filter((item) => item.metadata?.work && item.status === 'needs_you');
+    const waiting = reviewItemsOf(data).filter((item) => item?.metadata?.work && item.status === 'needs_you');
     return waiting.length > 0 ? waiting.map((item) => ({ id: item.review_item_id, title: item.title, item })) : NONE;
   }, [data, on]);
 }

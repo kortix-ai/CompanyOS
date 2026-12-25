@@ -282,7 +282,7 @@ https://<api-host>/v1/git/<workspace_id>.git
 On Kortix Cloud this is `https://api.kortix.com/v1/git/<workspace_id>.git`. Find it in two places:
 
 - `kortix workspaces info <workspace_id> --json`, field `git_origin_url`.
-- **Workspace admin** → **Git repo** → **Use your own Git client** → **Clone address**.
+- **Settings** → **Git** → **Work locally** → **Use your own Git client**.
 
 Clone `git_origin_url`, not `repo_url`. `repo_url` is the upstream repository that Kortix forwards to.
 
@@ -304,7 +304,7 @@ Optional: run `kortix init --force` to configure your local coding agents in the
 </Step>
 </Steps>
 
-**Workspace admin** → **Git repo** → **Work on this locally** shows the same three steps with the commands filled in.
+**Settings** → **Git** → **Work locally** shows the same steps with the commands filled in.
 
 The clone does three things:
 
@@ -914,7 +914,7 @@ Access to a folder covers everything inside it. The highest level that reaches a
 
 ### Manage the repository
 
-**Settings** → **Git** (`/workspaces/<workspace_id>/settings/git`) shows the repository, its **Status**, the **Base branch** and the **Manifest file**. It also holds **Work on this locally**, **Use your own Git client** and **People with access**. **Settings** → **Code** browses the files. The base branch is the branch new sessions and change requests start from.
+**Settings** → **Git** (`/workspaces/<workspace_id>/settings/git`) has three tabs. **Repository** shows the repository, whether it is connected, the **Base branch**, the **Manifest file** and your GitHub connections. **Invite people** invites people to the workspace or to its code. **Work locally** lists every command from install to push, and the clone address for your own Git client. **Settings** → **Code** browses the files. The base branch is the branch new sessions and change requests start from.
 
 From the CLI, `kortix workspaces set --branch <branch>` and `--manifest <path>` change the same fields. Both need `project.settings.write`. `--icon <emoji>` or `--glyph <Name>:<color>` sets the workspace icon; `kortix workspaces glyphs --json` lists every glyph name and color it takes.
 
@@ -969,7 +969,7 @@ GitHub uses the instance's GitHub App identity-proof flow. GitLab and Bitbucket 
 
 #### Give people direct access
 
-A managed repository lives on GitHub under Kortix. To let someone work on it on github.com, add their GitHub username under **People with access**, with **Can edit** or **Can view**. GitHub emails them an invite.
+A managed repository lives on GitHub under Kortix. To let someone work on it on github.com, add their GitHub username under **Settings** → **Git** → **Invite people** → **Invite to the code**, with **Can edit** or **Can view**. GitHub emails them an invite.
 
 This needs `project.members.manage`, and works on managed repositories only. For a repository you own, manage access on GitHub.
 

@@ -248,7 +248,7 @@ export function __resetConvergenceTriggersForTests(): void {
 
 function productionTriggers(): ConvergenceTriggers {
   triggers ??= createConvergenceTriggers({
-    converge: (sessionId) => convergeSessionConfig(sessionId, undefined, { schedule: 'trigger', refreshRepo: false }),
+    converge: (sessionId) => convergeSessionConfig(sessionId, undefined, { schedule: 'trigger', refreshRepo: false, mirrorInvalidated: true }),
     listRunningSessionsOnBase,
     listRunningSessionsOfProject,
     setTimer: (fn, ms) => {

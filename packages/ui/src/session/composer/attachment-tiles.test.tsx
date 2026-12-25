@@ -10,7 +10,7 @@ import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 
-import { TILE_SURFACE } from './attachment-tile';
+import { TILE_INTERACTIVE, TILE_SURFACE } from './attachment-tile';
 import { AttachmentTiles, attachmentTileCopy, subscribeWhenDue } from './attachment-tiles';
 import { textBlocks } from './pasted-text';
 import type { AttachedFile } from './types';
@@ -83,7 +83,7 @@ function trayAt(
 
 /** One composer tile unit: from its box `<div>` up to the closing `</li>`. */
 function tileUnit(markup: string): string {
-  const start = markup.indexOf('<div');
+  const start = markup.indexOf('<div', markup.indexOf('<li '));
   return markup.slice(start, markup.indexOf('</li>', start));
 }
 
@@ -197,7 +197,7 @@ describe('AttachmentTiles', () => {
       trayAt(400, [uploadingImage], [uploadOf(status)]),
     );
     const outer = states.map((markup) => classAttrs(tileUnit(markup)).slice(0, 2));
-    for (const classes of outer) expect(classes).toEqual(['group relative', TILE_SURFACE]);
+    for (const classes of outer) expect(classes).toEqual(['group relative', `${TILE_SURFACE} ${TILE_INTERACTIVE}`]);
     for (const markup of states) {
       // The tile, its remove control, and an empty live region. Nothing else.
       expect(tileUnit(markup)).toMatch(
@@ -418,21 +418,14 @@ describe('AttachmentTiles', () => {
     expect(markup).toContain('aria-label="Remove c.pdf"');
   });
 
-  test('the tile has no cursor-pointer / press-scale affordance (nothing to click)', () => {
-    // TILE_INTERACTIVE ships `cursor-pointer` + `active:scale-[0.96]` — a
-    // click promise. The composer tile has no click handler, so applying it
-    // unconditionally (as an earlier version of this component did) would be
-    // a broken promise, unlike the sent message's `canOpen && TILE_INTERACTIVE`
-    // (`user-message.tsx`), which only offers it when there is something to
-    // open.
-    const markup = renderToStaticMarkup(
-      <AttachmentTiles
-        files={[localDoc('notes.txt'), localImage('photo.png')]}
-        onRemove={() => {}}
-      />,
-    );
-    expect(markup).not.toContain('cursor-pointer');
-    expect(markup).not.toContain('active:scale-[0.96]');
+  test('a file the app can show opens on a press; any other makes no click promise', () => {
+    const tile = (name: string) => {
+      const file: AttachedFile = { kind: 'local', file: new File(['x'], name), localUrl: `blob:${name}`, isImage: false };
+      return renderToStaticMarkup(<AttachmentTiles files={[file]} onRemove={() => {}} />);
+    };
+    for (const name of ['notes.txt', 'report.pdf', 'tour.mov'])
+      expect(tile(name)).toContain(`<button type="button" title="${name}"`);
+    expect(tile('backup.zip')).not.toContain('cursor-pointer');
   });
 
   test('no element is both `contents` and `relative` — that combination is inert', () => {

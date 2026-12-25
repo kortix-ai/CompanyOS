@@ -371,6 +371,8 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'DELETE /v1/auth/mfa/factors/:factorId': { action: 'auth.mfa.factor.delete', title: 'Removed a second factor' },
   'POST /v1/auth/mfa/factors/:factorId/challenge': { action: 'auth.mfa.challenge.create', title: 'Started a second-factor challenge' },
   'POST /v1/auth/mfa/factors/:factorId/verify': { action: 'auth.mfa.factor.verify', title: 'Verified a second factor' },
+  'POST /v1/auth/mobile-handoff/exchange': { action: 'auth.mobile_handoff.exchange', title: 'Completed a mobile sign-in handoff' },
+  'POST /v1/auth/mobile-handoff/issue': { action: 'auth.mobile_handoff.issue', title: 'Started a mobile sign-in handoff' },
   'POST /v1/auth/oauth/exchange': { action: 'auth.social_sign_in.complete', title: 'Completed a social sign-in' },
   'POST /v1/auth/password/reset': { action: 'auth.password_reset.send', title: 'Requested a password reset' },
   'POST /v1/auth/password/update': { action: 'auth.password.update', title: 'Changed the password' },

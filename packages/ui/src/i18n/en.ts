@@ -384,14 +384,7 @@ const catalog = {
   },
   "settings": {
     "rail": {
-      "settings": "Preferences",
-      "backToApp": "Back to app",
-      "hideSidebar": "Hide sidebar",
-      "showSidebar": "Show sidebar",
-      "close": "Close",
       "docs": "Docs",
-      "search": "Search preferences",
-      "searchNoResults": "No matches",
       "groups": {
         "workspace": "Workspace",
         "personal": "Personal",
@@ -487,17 +480,14 @@ const catalog = {
       "localTitle": "Work on this locally",
       "localDescription": "Edit this workspace on your own computer.",
       "installTitle": "Install the Kortix command line",
-      "installHint": "A one-time setup on macOS or Linux. Skip this if you already have it.",
+      "installHint": "Paste this into Terminal on macOS or Linux.",
       "installCommand": "Install command",
       "cloneTitle": "Copy the workspace to your computer",
-      "cloneHint": "Downloads the code and links the folder.",
       "cloneCommand": "Clone command",
       "setupTitle": "Finish setup inside the new folder",
-      "setupHint": "Writes the local config and fetches secrets.",
       "setupCommand": "Setup command",
       "secretsCommand": "Secrets command",
       "ownClientTitle": "Use your own Git client",
-      "ownClientDescription": "Clone with plain <code>git</code> instead of the Kortix command line.",
       "ownClientHelp": "Clone with any Git client, using a Kortix API key as the password.",
       "cloneAddressDescription": "Clone from this address with any Git client. Kortix signs the request for you, so there is no access token to create, paste, or keep on your machine.",
       "cloneAddress": "Clone address",
@@ -517,7 +507,25 @@ const catalog = {
       "invite": "Invite",
       "title": "Git repo",
       "loadFailed": "Could not load this workspace's repository",
-      "retry": "Retry"
+      "retry": "Retry",
+      "steps": {
+        "login": "Sign in",
+        "loginHint": "Opens your browser. Approve it there.",
+        "cloneHint": "Puts the code in a new folder, <code>{folder}</code>.",
+        "setup": "Open the folder and set it up",
+        "setupHint": "Sets up your coding agent and writes a <code>.env</code> file with the name of each secret. Values stay in Kortix.",
+        "push": "Send your work back",
+        "pushHint": "After you commit. Gets the latest first, then sends your changes."
+      },
+      "people": {
+        "workspaceTitle": "Invite to the workspace",
+        "workspaceHint": "For most people. They chat with agents and see the work. No GitHub needed.",
+        "workspaceLabel": "Invite by email",
+        "workspaceAction": "Invite people",
+        "codeTitle": "Invite to the code",
+        "codeHint": "For developers. They need a GitHub account.",
+        "codeNext": "GitHub emails them an invite. They get access once they accept it."
+      }
     },
     "workspace": {
       "updateFailed": "Failed to update workspace",
@@ -2290,7 +2298,8 @@ const catalog = {
     "routeErrors": {
       "crossSite": "Cross-site request refused",
       "invalidRequest": "Invalid request",
-      "missingSession": "No session after verification"
+      "missingSession": "No session after verification",
+      "mobileHandoffFailed": "Could not complete the mobile handoff"
     }
   },
   "tools": {
@@ -8616,10 +8625,6 @@ const catalog = {
     "promoLabel": "Kortix in Chrome",
     "dismissPromo": "Dismiss",
     "steps": {
-      "open": {
-        "title": "Open in Chrome",
-        "description": "Use Chrome, Edge, Brave or Arc. Copy the link and open it there."
-      },
       "install": {
         "title": "Add the extension",
         "description": "From the Chrome Web Store.",
@@ -8635,12 +8640,22 @@ const catalog = {
         "description": "Your browser appears here."
       }
     },
+    "next": {
+      "install": {
+        "title": "Add Kortix to Chrome",
+        "description": "Agents work in your own browser, with your logins.",
+        "otherBrowsers": "Edge, Brave and Arc work too."
+      },
+      "connect": {
+        "title": "Sign in to Kortix",
+        "description": "This connects the browser to your account."
+      }
+    },
     "addToChrome": "Add to Chrome",
-    "finishInChrome": "Chrome opened a Kortix tab. Click Connect there.",
+    "finishInChrome": "Add it in the store. Then click Connect in the Kortix tab that opens.",
     "connect": "Connect",
     "connecting": "Connecting…",
     "done": "Done",
-    "unsupported": "Open Kortix in Chrome, Edge, Brave or Arc to connect it.",
     "connectFailed": "Could not connect the browser. Try again.",
     "online": "Online",
     "offline": "Offline",
@@ -8671,12 +8686,6 @@ const catalog = {
       "own": "Only tabs it opens",
       "all": "All tabs",
       "description": "Which tabs a session can see."
-    },
-    "how": {
-      "title": "How it works",
-      "group": "Each session works in its own tab group, with a glow on the page.",
-      "control": "Take over or Stop from the bar on the page at any time.",
-      "own": "Only your own sessions can use your browser."
     },
     "copyLink": "Copy link",
     "linkCopied": "Link copied",
@@ -9838,6 +9847,7 @@ const catalog = {
       "rows": {
         "general": "General",
         "instructions": "Instructions",
+        "memory": "Memory",
         "model": "Model",
         "people": "People",
         "channels": "Channels",
@@ -9895,6 +9905,10 @@ const catalog = {
       "instructionsUnavailable": "The instructions file could not be read. Try again later.",
       "usesTitle": "What it can use",
       "changeAvatar": "Change avatar"
+    },
+    "memory": {
+      "shared": "Shared with everyone who uses it.",
+      "personal": "Each person has their own."
     },
     "people": {
       "manage": "Manage access",
@@ -11293,8 +11307,9 @@ const catalog = {
         "explainChannel": "Kortix memory: what agents know about {place}. They read it before every reply.",
         "explainDm": "Kortix memory: what agents know about you and {place}. They read it before every reply."
       },
+      "back": "Memory",
       "allPages": "All pages",
-      "noMatches": "No page matches “{query}”.",
+      "noMatches": "Nothing matches “{query}”.",
       "loadError": "Could not load this memory.",
       "pageLoadError": "Could not load this page.",
       "retry": "Try again",
@@ -11308,6 +11323,10 @@ const catalog = {
       "delete": "Delete",
       "deleteTitle": "Delete “{title}”?",
       "deleteDescription": "This can't be undone.",
+      "noteDeleted": "Note deleted",
+      "noteDeleteFailed": "Could not delete the note. Try again.",
+      "undo": "Undo",
+      "actions": "More actions",
       "deleted": "Page deleted",
       "deleteFailed": "Could not delete the page. Try again.",
       "relatedPages": "Related pages",
@@ -11350,6 +11369,8 @@ const catalog = {
       },
       "remember": {
         "label": "Something for {place} to remember",
+        "title": "Add a note",
+        "saving": "Saving to memory…",
         "placeholder": "Tell {place} something to remember…",
         "hint": "Saved as a note with your name",
         "send": "Save to memory",
@@ -11357,13 +11378,14 @@ const catalog = {
           "secret": "That looks like a secret. Keep secrets in Secrets.",
           "readOnly": "This memory is read-only.",
           "failed": "Could not save. Try again."
-        },
-        "open": "Remember this…"
+        }
       },
       "empty": {
         "title": "No memory in {place} yet",
         "titleDm": "No memory with {place} yet",
+        "titleAgent": "{place} has no memory yet",
         "description": "Agents save what they learn here, and read it before every reply.",
+        "descriptionAgent": "What it learns as it works shows up here.",
         "titleCompany": "No Workspace memory yet",
         "openCompany": "Open Workspace memory · {count, plural, one {# page} other {# pages}}"
       },
@@ -12071,6 +12093,17 @@ const catalog = {
       "no": "No"
     }
   },
+  "mediaViewer": {
+    "title": "Preview",
+    "close": "Close preview",
+    "previous": "Previous",
+    "next": "Next",
+    "position": "{index} of {total}",
+    "loading": "Loading",
+    "imageUnavailable": "This image can't be shown here.",
+    "videoUnavailable": "This video can't be played here.",
+    "download": "Download"
+  },
   "imageGen": {
     "generating": "Generating image",
     "editing": "Editing image",
@@ -12088,11 +12121,13 @@ const catalog = {
   },
   "appsModal": {
     "mock": {
-      "group": "Kortix · Return my order",
-      "button": "Start return",
-      "working": "Kortix is working",
-      "takeOver": "Take over",
-      "stop": "Stop"
+      "working": "Working in Chrome",
+      "ask": "Get my latest invoice",
+      "invoices": "Invoices",
+      "download": "Download",
+      "saved": "Saved",
+      "file": "{month} invoice.pdf",
+      "composer": "Ask Kortix…"
     }
   },
   "sessionDesktop": {
@@ -12928,7 +12963,10 @@ const catalog = {
         "keys": "Keys",
         "folders": "Shared folders",
         "rules": "Rules",
-        "workspace": "Workspace"
+        "workspace": "Workspace",
+        "repository": "Repository",
+        "gitPeople": "Invite people",
+        "gitLocal": "Work locally"
       }
     },
     "models": {
@@ -13781,7 +13819,17 @@ const catalog = {
       },
       "showAll": "Show all templates",
       "customTitle": "An agent of your own",
-      "customizeAvatar": "Customize agent avatar"
+      "customizeAvatar": "Customize agent avatar",
+      "nameYourAgent": "Name your agent",
+      "modelLabel": "Model",
+      "modelDefault": "Workspace default",
+      "accessLabel": "Access",
+      "addPeople": "Add people or groups",
+      "searchPeople": "Search people and groups",
+      "loadingPeople": "Loading people",
+      "noPeople": "No people or groups found",
+      "owner": "Owner",
+      "addPeopleFailed": "The agent is created, but these people could not be added: {names}"
     },
     "chat": {
       "privateHint": "Private chat. Only you see it.",
@@ -14243,8 +14291,7 @@ const catalog = {
         "idle": "Idle",
         "archived": "Archived"
       },
-      "search": "Search agents",
-      "allAgents": "All agents and subagents"
+      "search": "Search agents"
     },
     "header": {
       "settings": "Settings",

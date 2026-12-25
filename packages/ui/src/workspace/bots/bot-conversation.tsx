@@ -33,7 +33,6 @@ import { approvalNoticeRows } from '../../session/prompts/session-approval-revie
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { BotAskCards, useBotAskPlan } from './bot-ask-cards';
 import { BotReviewCard } from './bot-review-card';
-import { NeedsInputLeadContext } from '../../session/prompts/needs-input-status';
 import { BotAsks, useBotAsk } from './bot-asks';
 import { BotComposer, focusBotComposer, type BotOutgoing, type BotReplyTarget } from './bot-composer';
 import {
@@ -54,7 +53,7 @@ import {
 } from './bot-conversation-items';
 import { dmConversation, dmKey } from './bot-conversation-dm';
 import { BotConversationEmpty } from './bot-conversation-empty';
-import { BotGroup, LineAvatar, RowView, UnreadLine } from './bot-conversation-rows';
+import { BotGroup, RowView, UnreadLine } from './bot-conversation-rows';
 import { BotEarlierSessions } from './bot-earlier-sessions';
 import { needsYouHref } from './bot-needs-you-section';
 
@@ -449,14 +448,13 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const runtimeSessionId = session.runtimeSessionId ?? undefined;
   const onReply = canChat ? startReply : undefined;
   const groupProps = useMemo(
-    () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, botId: bot.bot_id, agentName: bot.name, agent: bot, onReply, senderName }),
-    [enter, workHref, runtimeSessionId, session.sessionId, bot, onReply, senderName],
+    () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, botId: bot.bot_id, agentName: bot.name, onReply, senderName }),
+    [enter, workHref, runtimeSessionId, session.sessionId, bot.bot_id, bot.name, onReply, senderName],
   );
 
   // A chat with older sessions draws them at once: a session just switched has no log yet
   // (its box is booting), and a blank page there read as a brand-new Bot.
   // The DM's first page holds the chat too: the session log alone would draw, then jump to the DM.
-  const askLead = useMemo(() => <LineAvatar agent={bot} />, [bot]);
   const loading = (dmFlag && dm.isLoading) || (shown.length === 0 && !thread && !session.conversationEmpty && !session.isError && previousSessionIds.length === 0);
   if (loading) {
     return (
@@ -498,9 +496,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const askCards = (
     <>
       {canChat ? (
-        <NeedsInputLeadContext.Provider value={askLead}>
-          <BotAsks session={session} ask={ask} />
-        </NeedsInputLeadContext.Provider>
+        <BotAsks session={session} ask={ask} />
       ) : null}
       <BotAskCards projectId={session.projectId} plan={canChat ? others : { ...others, pages: [...others.work, ...others.pages] }} />
       {canChat ? (
@@ -512,9 +508,6 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   );
   return (
     <div data-composer-chat="" className="relative flex min-h-0 flex-1 flex-col">
-        {/* The top fade, the bottom fade mirrored: the page colour at the top, one plain ramp to clear a little
-            below the Bot's centred mark and name, so messages dissolve as they scroll under them. */}
-        <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 top-0 z-10 h-20 bg-linear-to-b to-transparent" />
         <div ref={scrollRef} onScroll={onScrollAndSee} className="min-h-0 flex-1 overflow-y-auto">
           {shown.length === 0 && !working && !history ? (
             <div className={cn(COLUMN, 'flex flex-col gap-4 pt-14', DOCK_CLEARANCE)}>

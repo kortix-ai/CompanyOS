@@ -147,7 +147,7 @@ export function registerTurnPermissionsRoutes(): void {
       // The agent re-runs a call a person approved while it was parked: it runs,
       // and nothing new waits on anyone.
       if (argsHash) {
-        const approved = await takeApprovedCall(sessionId, argsHash);
+        const approved = await takeApprovedCall(sessionId, argsHash, permission);
         if (approved) {
           return c.json({ ok: true, notified: false, approved: true, ...(approved.decision === 'always' ? { grant: approved.permission } : {}) }, 200);
         }

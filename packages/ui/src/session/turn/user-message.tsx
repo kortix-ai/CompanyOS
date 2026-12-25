@@ -1581,4 +1581,3 @@ export function UserMessage({
     </div>
   );
 }
-

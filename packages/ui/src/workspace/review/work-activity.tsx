@@ -128,7 +128,8 @@ export function WorkActivity({ work, agent, now: waitingFor, viewing, titled = t
         {event.delivery && event.delivery !== 'sent' && !(event.delivery === 'pending' && event.revision < work.revision) ? (
           <p className="flex items-center gap-2 ps-8 pb-2 text-xs">
             {t(`delivery.${event.delivery}`)}
-            {event.delivery === 'failed' && event.revision === work.revision && viewer === work.reviewer_id && onResend ? (
+            {/* A rejection can be kept from the agent on purpose: nothing was queued, so nothing can go again. */}
+            {event.delivery === 'failed' && event.kind !== 'reject' && event.revision === work.revision && viewer === work.reviewer_id && onResend ? (
               <Button variant="outline" size="xs" onClick={onResend}>{t('delivery.resend')}</Button>
             ) : null}
           </p>

@@ -508,15 +508,20 @@ describe('revision-bound review', () => {
   test('a check a restart cut off runs again; an answered, new or old one does not', async () => {
     await setFlag(true);
     const minutes = 60_000;
-    const { row } = await submitWork({ ...submission, work: { ...submission.work, key: 'cut-off' } });
+    const { row } = await submitWork({ ...submission, agentReviewer: { id: 'checker', name: 'Checker', decides: false }, work: { ...submission.work, key: 'cut-off' } });
+    // Nobody asked an agent about this one: it is never checked, only told about.
+    const { row: plain } = await submitWork({ ...submission, work: { ...submission.work, key: 'no-agent' } });
     const ran: string[] = [];
+    const told: string[] = [];
     const tick = async (after: number) => {
       ran.length = 0;
-      await runReviewAgentChecksTick(Date.now() + after, async (item) => void ran.push(item.reviewItemId));
+      await runReviewAgentChecksTick(Date.now() + after, async (item) => void ran.push(item.reviewItemId), async (id) => void told.push(id));
       return ran.includes(row.reviewItemId);
     };
     expect(await tick(1 * minutes)).toBe(false);
     expect(await tick(6 * minutes)).toBe(true);
+    expect(ran).not.toContain(plain.reviewItemId);
+    expect(told).toContain(plain.reviewItemId);
     expect(await tick(90 * minutes)).toBe(false);
     // The author's own reply is not the check's answer.
     const reply = { row, actorId: reviewerId, canTakeOver: false };

@@ -382,8 +382,8 @@ export function SubagentMessageBox({
   const t = useTranslations('multiAgent.subagent');
   const uploads = usePromptAttachments(projectId);
   const send = useSteerSession(projectId);
-  // A half-typed message is still there after the person looked at something else.
-  const draftScope = useMemo(() => ({ kind: 'session' as const, sessionId }), [sessionId]);
+  // A half-typed message is still there after the person looked at something else. Its own scope: the session's page keeps its draft.
+  const draftScope = useMemo(() => ({ kind: 'session' as const, sessionId: `side:${sessionId}` }), [sessionId]);
   // The main composer in its one-row `inline` mode: the same @ menu, paste and
   // attachments, growing into the card when the text wraps. A message steers
   // the sub-agent through the API's prompt route. Its scope is the sub-agent's,

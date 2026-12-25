@@ -323,25 +323,41 @@ export function checkAskedAt(work: ReviewWork, author: string): number | null {
   return Date.parse(work.events[start]!.at);
 }
 
-/** Run again each check whose process stopped before it answered. A check that did answer is a replay and changes nothing. */
-export async function runReviewAgentChecksTick(now = Date.now(), carry = carryReview): Promise<number> {
+/** Is an agent asked to look at this version at all? */
+async function checkIsAsked(row: ReviewWorkRow, work: ReviewWork): Promise<boolean> {
+  if (!row.originSessionId || heldByPerson(work)) return false;
+  return !!work.agent_reviewer || !!lookOf(work, row.agent, await settings(row.projectId, row.originSessionId));
+}
+
+/**
+ * Run again each check whose process stopped before it answered, and tell the
+ * reviewer again where only the notice was lost. A check that did answer is a
+ * replay, and a notice that was sent is a duplicate: neither changes anything.
+ */
+export async function runReviewAgentChecksTick(now = Date.now(), carry = carryReview, tell: (id: string) => Promise<unknown> = tellReviewer): Promise<number> {
   const rows = await db
     .select({ item: reviewItems, metadata: projectsView.metadata })
     .from(reviewItems)
     .innerJoin(projectsView, eq(projectsView.projectId, reviewItems.projectId))
     .where(and(eq(reviewItems.status, 'needs_you'), eq(reviewItems.kind, 'output'), gt(reviewItems.updatedAt, new Date(now - CHECK_GIVEN_UP_MS))))
     .orderBy(asc(reviewItems.updatedAt));
-  const overdue = rows.flatMap(({ item, metadata }) => {
+  const overdue: ReviewWorkRow[] = [];
+  const untold: ReviewWorkRow[] = [];
+  for (const { item, metadata } of rows) {
     const work = item.metadata?.work as ReviewWork | undefined;
-    if (!work || heldByPerson(work) || !resolveFeatureFlag(metadata, 'review_outcome')) return [];
+    if (!work || !resolveFeatureFlag(metadata, 'review_outcome')) continue;
     const asked = checkAskedAt(work, item.agent);
-    return asked !== null && asked < now - CHECK_OVERDUE_MS && asked > now - CHECK_GIVEN_UP_MS ? [item] : [];
-  }).slice(0, CHECKS_PER_TICK);
+    const due = asked !== null && asked < now - CHECK_OVERDUE_MS && asked > now - CHECK_GIVEN_UP_MS;
+    if (due && overdue.length < CHECKS_PER_TICK && (await checkIsAsked(item, work))) overdue.push(item);
+    // Nothing happened for one overdue period: say it once more, in the few passes after it.
+    else if (item.updatedAt.getTime() < now - CHECK_OVERDUE_MS && item.updatedAt.getTime() > now - 2 * CHECK_OVERDUE_MS) untold.push(item);
+  }
   await Promise.all(
     overdue.map((item) =>
       carry(item).catch((error) => logger.warn('[review] a check did not run again', { review_item_id: item.reviewItemId, error: loggedError(error) })),
     ),
   );
+  for (const item of untold) await tell(item.reviewItemId);
   return overdue.length;
 }
 

@@ -39,6 +39,13 @@ afterEach(() => {
 });
 
 describe('SessionBusyIndicator', () => {
+  test('draws nothing without an honest status — never the old Thinking fallback', () => {
+    act(() => {
+      tree = create(React.createElement(SessionBusyIndicator, {}));
+    });
+    expect(tree!.toJSON()).toBeNull();
+  });
+
   test('renders the dot matrix and a static label, no TextShimmer', () => {
     act(() => {
       tree = create(React.createElement(SessionBusyIndicator, { statusText: 'Reading files' }));

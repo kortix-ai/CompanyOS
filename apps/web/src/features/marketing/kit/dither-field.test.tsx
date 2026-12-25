@@ -11,9 +11,10 @@
 // KRTX-6059: a stub can also implement only SOME of the API. One had
 // `createProgram` but no `uniform3f`, passed a check of `createProgram` alone and
 // replaced the landing page with the error page. A context lost before or during
-// setup can do the same: some browsers then return null from the create calls. The partial-context tests record
-// the methods a canvas calls to mount, draw and unmount, then remove them one at a
-// time, so a new WebGL call on that path fails here until `openWebgl` checks for it.
+// setup can do the same: some browsers then return null from the create calls.
+// The partial-context tests record the methods a canvas calls to mount, draw and
+// unmount, then remove them one at a time, so a new WebGL call on that path fails
+// here until `openWebgl` checks for it.
 //
 // Harness: happy-dom globals, then the components via dynamic import, then createRoot
 // under `act`, with a boundary that stands in for `app/[locale]/error.tsx`.

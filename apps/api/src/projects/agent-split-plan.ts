@@ -34,7 +34,7 @@
  * The plan refuses, and nothing is saved (`AgentSplitRefusal`):
  * - 409 `agent_split_no_manifest`: the version has no manifest;
  * - 409 `agent_split_legacy_manifest`: `kortix.toml` or `kortix_version` 1 or 2
- *   (any write converts it first);
+ *   (the switch to the config volume converts it first, `config-switch/convert.ts`);
  * - 409 `agent_split_manifest_invalid`: the manifest or an import does not read;
  * - 409 `agent_name_not_file_stem`: an agent name the manifest's name rule
  *   (`SLUG_RE`) refuses, so no file name is invented for it;

@@ -29637,7 +29637,7 @@
     "sourceException": "Изузетак за {model}",
     "pickedByKortix": "Изабрао Kortix",
     "errorShown": "Приказује се грешка",
-    "errorShort": "Грешка",
+    "noBackups": "Нема резервних модела",
     "addBackup": "Додај резервни модел",
     "tryEarlier": "Пробај раније",
     "tryLater": "Пробај касније",

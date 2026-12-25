@@ -29637,7 +29637,7 @@
     "sourceException": "Eccezione per {model}",
     "pickedByKortix": "Scelto da Kortix",
     "errorShown": "Viene mostrato l’errore",
-    "errorShort": "Errore",
+    "noBackups": "Nessuna riserva",
     "addBackup": "Aggiungi una riserva",
     "tryEarlier": "Prova prima",
     "tryLater": "Prova dopo",

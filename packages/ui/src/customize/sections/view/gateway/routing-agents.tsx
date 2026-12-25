@@ -129,9 +129,8 @@ function AgentLine({
                   </span>
                 ) : null}
                 {wires.length ? null : (
-                  <span className="hidden shrink-0 items-center gap-2 sm:flex">
-                    <Then className="size-3" />
-                    {t('errorShort')}
+                  <span className="text-muted-foreground hidden shrink-0 text-xs sm:block">
+                    {t('noBackups')}
                   </span>
                 )}
               </>

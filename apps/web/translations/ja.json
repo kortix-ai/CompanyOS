@@ -29637,7 +29637,7 @@
     "sourceException": "{model} の例外",
     "pickedByKortix": "Kortix が選択",
     "errorShown": "エラーを表示",
-    "errorShort": "エラー",
+    "noBackups": "予備なし",
     "addBackup": "予備を追加",
     "tryEarlier": "先に試す",
     "tryLater": "後で試す",

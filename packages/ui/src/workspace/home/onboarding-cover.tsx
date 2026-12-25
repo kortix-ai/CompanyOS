@@ -80,7 +80,12 @@ function useOpeningStep(step: OnboardingStep, trial: boolean) {
             {last ? t(trial ? "finish.startTrial" : "finish.cta") : t("continue")}
             <ArrowRightIcon className="size-4 shrink-0" />
           </Button>
-          {last && trial ? <p className="text-muted-foreground text-center text-xs">{t("finish.trialNote")}</p> : null}
+          {last && trial ? (
+            <>
+              <p className="text-muted-foreground text-center text-xs">{t("finish.trialNote")}</p>
+              <SkipButton onClick={noop} />
+            </>
+          ) : null}
         </StepActions>
       </div>
     ),

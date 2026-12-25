@@ -424,8 +424,8 @@ Rules:
 
 Google Ads counts these conversions, uploaded from PostHog by the destination
 "Google Ads Conversions" (template `template-google-ads`, import from clicks).
-A person cannot use the app before the card is in, so the card is the goal the
-campaigns bid on (decision 2026-12-14); the sign-up is only observed.
+The card is the goal the campaigns bid on (decision 2026-12-14); the sign-up is
+only observed.
 
 | Google Ads conversion action | PostHog event | Consent read from | Role |
 |---|---|---|---|

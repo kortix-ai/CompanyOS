@@ -81,6 +81,13 @@ test("a setup underway is covered before anything has loaded, on its own step", 
   expect(cover()).not.toBeNull();
 });
 
+test("for a person who works alone, the apps end on the trial card and the way past it", async () => {
+  window.localStorage.setItem("kortix:signup-channel", "solo");
+  rememberDraftStep(PROJECT, "apps", { current: 2, total: 3, asked: 1, signOut: true });
+  await open();
+  expect(cover()?.textContent).toEndWith("Start free trialA card is required. No charge today.Skip for now");
+});
+
 test("no setup underway in this browser: nothing is covered", async () => {
   await open();
   expect(cover()).toBeNull();

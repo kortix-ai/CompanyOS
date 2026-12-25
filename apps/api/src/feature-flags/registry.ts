@@ -134,12 +134,12 @@ export type { FeatureFlagKey, FeatureFlagStability } from '@kortix/api-contract'
  *                   hides client surface. Requires `enforcementNote` naming
  *                   the decision. Use sparingly.
  */
-export type FeatureFlagEnforcement = 'routes' | 'behavioral' | 'ui-only';
+type FeatureFlagEnforcement = 'routes' | 'behavioral' | 'ui-only';
 
 /** The flags another flag can be withdrawn into: `chat` into `channels`, `kortix_bot` into `kortix_v2_ux`. */
-export type WithdrawnInto = Extract<FeatureFlagKey, 'channels' | 'kortix_v2_ux'>;
+type WithdrawnInto = Extract<FeatureFlagKey, 'channels' | 'kortix_v2_ux'>;
 
-export interface FeatureFlagDef {
+interface FeatureFlagDef {
   key: FeatureFlagKey;
   /** Short human label (Title Case). */
   name: string;
@@ -1297,7 +1297,7 @@ export function buildFeatureFlagCatalog(metadata: unknown): FeatureFlagView[] {
  * Platinum, because git cannot serve that version (`configSourceFor`).
  */
 /** KORTIX_MANAGED_PI: `off` is the kill switch for the `managed_pi` flag; anything else leaves it to each project. */
-export function managedPiSwitch(): 'on' | 'off' | null {
+function managedPiSwitch(): 'on' | 'off' | null {
   const value = (config.KORTIX_MANAGED_PI ?? '').trim().toLowerCase();
   if (/^(1|on|true|yes)$/.test(value)) return 'on';
   if (/^(0|off|false|no)$/.test(value)) return 'off';

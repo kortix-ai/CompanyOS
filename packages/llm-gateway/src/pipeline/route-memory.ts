@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import type { AuthedPrincipal, GatewayAttemptFailure, UpstreamDescriptor } from '../domain';
+import { credentialId } from './circuit-breaker';
 
 /**
  * A caller's routed model that could not serve, and the fallback model that
@@ -54,17 +54,6 @@ export function createRouteMemory(now: () => number = Date.now) {
 
 export type RouteMemory = ReturnType<typeof createRouteMemory>;
 
-/** A process-local opaque id for one login credential: the same key keeps its id, a new or reconnected key gets a new one. */
-const loginIds = new Map<string, string>();
-function loginId(apiKey: string): string {
-  let id = loginIds.get(apiKey);
-  if (id === undefined) {
-    id = randomUUID();
-    loginIds.set(apiKey, id);
-  }
-  return id;
-}
-
 /** One session (else one gateway key, else one user) in one project, per routed model. */
 export function routeMemoryKey(principal: AuthedPrincipal, routeModel: string): string {
   const caller = principal.sessionId ?? principal.keyId ?? principal.userId;
@@ -83,6 +72,6 @@ export function refusedLoginsKey(
   candidates: readonly UpstreamDescriptor[],
 ): string | null {
   if (!candidates.length || !candidates.every((candidate) => candidate.poolSecretId)) return null;
-  const logins = candidates.map((candidate) => loginId(candidate.apiKey)).sort().join(',');
+  const logins = candidates.map((candidate) => credentialId(candidate.apiKey)).sort().join(',');
   return ['logins', principal.accountId, principal.projectId ?? '', logins, routeModel].join('\u0000');
 }

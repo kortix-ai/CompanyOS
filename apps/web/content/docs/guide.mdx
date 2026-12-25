@@ -1087,7 +1087,7 @@ Open **Customize** → **Models** → **Routing** to list up to 8 models that th
 
 The fallback list also takes over when the requested model is unknown or retired, and when every Claude account of a session is at its plan limit. With the fallback condition **Any error**, it also takes over when the requested model's provider has no key connected or its account does not run that model. Every successful gateway answer names the model you asked for (`x-kortix-requested-model`) and the model that answered (`x-kortix-model`). When they differ, another model answered, and the response explains why:
 
-- `x-kortix-fallback-from` — the model that could not serve the request.
+- `x-kortix-fallback-from` — the model that could not serve the request (absent when project routing picked another model before any attempt).
 - `x-kortix-fallback-reason` — a stable code, for example `model_refused` (the provider account does not run this model), `model_not_found`, `provider_not_connected`, `rate_limited`, `upstream_unavailable`, or `route_policy` (the project routing chose another model).
 - `x-kortix-fallback-detail` — one readable line from the failed attempt.
 

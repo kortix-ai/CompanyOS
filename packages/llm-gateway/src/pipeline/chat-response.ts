@@ -313,7 +313,8 @@ export async function respond(input: ResponseInput): Promise<Response> {
       if (safe) headers.set(name, safe);
     }
     if (fallbackIdentity) {
-      const from = headerSafe(routeModel);
+      // A route_policy reroute had no failed model to name, so `from` is absent.
+      const from = attemptFailures.length ? headerSafe(routeModel) : null;
       if (from) headers.set('x-kortix-fallback-from', from);
       headers.set('x-kortix-fallback-reason', fallbackIdentity.fallback.reason);
       const detail = headerSafe(fallbackIdentity.fallback.detail);

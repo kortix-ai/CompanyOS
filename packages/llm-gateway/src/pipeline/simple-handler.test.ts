@@ -1432,6 +1432,28 @@ describe('model fallback chains (route.fallbackModels)', () => {
     expect(traces.at(-1)).not.toHaveProperty('fallbackFrom');
   });
 
+  test('a project route that picks another primary model reports route_policy with no failed model', async () => {
+    const { response } = await run({
+      policyId: 'project:default',
+      resolve: (model) => [model === 'primary-model' ? primaryUpstream : fallbackUpstream],
+      respond: () => ok('from routed model'),
+      requestBody: { model: 'requested-model', messages: [{ role: 'user', content: 'hi' }] },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-kortix-requested-model')).toBe('requested-model');
+    expect(response.headers.get('x-kortix-model')).toBe('primary-model');
+    expect(response.headers.get('x-kortix-fallback-from')).toBeNull();
+    expect(response.headers.get('x-kortix-fallback-reason')).toBe('route_policy');
+    expect(JSON.parse(await response.text()).kortix).toEqual({
+      requested_model: 'requested-model',
+      served_model: 'primary-model',
+      fallback: {
+        reason: 'route_policy',
+        detail: 'The request was routed to primary-model by the project routing policy.',
+      },
+    });
+  });
+
   test('a ChatGPT account refusal reports model_refused and its sentence to the caller', async () => {
     const refusal = "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.";
     const planUpstream: UpstreamDescriptor = { ...primaryUpstream, provider: 'openai-codex', billingMode: 'none', markup: 0 };

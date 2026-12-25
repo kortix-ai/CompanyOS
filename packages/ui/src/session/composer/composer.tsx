@@ -335,6 +335,8 @@ export interface SessionChatInputProps {
   /** The model catalog failed to load: the picker offers this retry. */
   onRetryModels?: () => void;
   autoFocus?: boolean;
+  /** False: typing on the page does not go to this input (`useComposerFocus`). */
+  typeAhead?: boolean;
   placeholder?: string;
   /**
    * The editor's accessible name, when a screen has more than one composer
@@ -703,6 +705,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   modelsLoading = false,
   onRetryModels,
   autoFocus,
+  typeAhead,
   placeholder = 'Ask anything…',
   hint,
   onArrowUpAtStart,
@@ -1613,6 +1616,7 @@ function ComposerImpl(props: SessionChatInputProps) {
     ref: composerFocusRef,
     autoFocus,
     disabled: editorDisabled,
+    typeAhead,
     onTypeAhead: handleTypeAhead,
   });
 

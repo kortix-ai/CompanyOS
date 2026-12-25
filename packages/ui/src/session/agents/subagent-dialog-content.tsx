@@ -402,6 +402,7 @@ export function SubagentMessageBox({
           // Static: the composer's rotating tips (⌘K, / commands) are for the main chat.
           hint={placeholder ?? t('messagePlaceholder', { name })}
           autoFocus={autoFocus && finePointer()}
+          typeAhead={autoFocus}
           isSending={send.isPending}
           clearOnSend
           cardClassName="rounded-xl"

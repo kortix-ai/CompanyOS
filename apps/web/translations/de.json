@@ -29730,7 +29730,6 @@
     "files": "{count, plural, one {# Datei} other {# Dateien}}"
   },
   "markdownSessionLinks": {
-    "working": "Arbeitet",
     "untitled": "Neue Sitzung"
   },
   "subscriptionUsage": {

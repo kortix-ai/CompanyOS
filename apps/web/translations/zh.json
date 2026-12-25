@@ -29730,7 +29730,6 @@
     "files": "{count, plural, other {# 个文件}}"
   },
   "markdownSessionLinks": {
-    "working": "工作中",
     "untitled": "新会话"
   },
   "subscriptionUsage": {

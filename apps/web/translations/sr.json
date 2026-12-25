@@ -29730,7 +29730,6 @@
     "files": "{count, plural, one {# датотека} few {# датотеке} other {# датотека}}"
   },
   "markdownSessionLinks": {
-    "working": "Ради",
     "untitled": "Нова сесија"
   },
   "subscriptionUsage": {

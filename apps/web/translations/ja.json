@@ -29730,7 +29730,6 @@
     "files": "{count, plural, other {# 件のファイル}}"
   },
   "markdownSessionLinks": {
-    "working": "作業中",
     "untitled": "新しいセッション"
   },
   "subscriptionUsage": {

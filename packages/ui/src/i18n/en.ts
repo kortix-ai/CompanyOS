@@ -12752,7 +12752,6 @@ const catalog = {
     "files": "{count, plural, one {# file} other {# files}}"
   },
   "markdownSessionLinks": {
-    "working": "Working",
     "untitled": "New session"
   },
   "subscriptionUsage": {

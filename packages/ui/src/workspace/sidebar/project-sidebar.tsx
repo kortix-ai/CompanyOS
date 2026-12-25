@@ -78,6 +78,7 @@ const ConnectMcpModal = lazy(() =>
 const SpaceFormModal = lazy(() =>
   import('../session-spaces/space-form-modal').then((m) => ({ default: m.SpaceFormModal })),
 );
+import { SidebarReviewButton } from './footer/project-review-nav';
 import { SidebarBalanceWarning } from './footer/project-balance-warning';
 import { SidebarUpgradeButton } from './footer/project-upgrade-button';
 import { SidebarGlyph as PanelLeft } from '../../icons/sidebar-toggle';
@@ -391,6 +392,9 @@ function StandardProjectSidebar({
     </Hint>
   ) : null;
 
+  // The sidebar of Agents has no Review row, so Review is an icon in the bottom bar.
+  const review = agentsOnly ? <SidebarReviewButton projectId={projectId} onNavigate={handleDrilledNavigate} /> : null;
+
   // What needs a fix: one icon before the gear.
   const alerts = <WorkspaceAlerts projectId={projectId} />;
 
@@ -692,6 +696,7 @@ function StandardProjectSidebar({
         <SidebarFooter className="flex-row items-center gap-1 pt-0">
           {menu ? <div className="min-w-0">{menu}</div> : null}
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            {review}
             {search}
             {help}
             {alerts}
@@ -699,11 +704,12 @@ function StandardProjectSidebar({
           </div>
         </SidebarFooter>
       ) : menuInFooter ? (
-        // The agent switcher, Spaces or the Agents: the workspace switcher is here, then search, Help and the gear.
+        // The agent switcher, Spaces or the Agents: the workspace switcher is here, then Review, search, Help and the gear.
         <SidebarFooter className="flex-row items-center gap-1 pt-0">
           <div className="min-w-0">{menu}</div>
           {help || gear ? (
             <div className="ml-auto flex shrink-0 items-center gap-0.5">
+              {review}
               {agentsHeader ? search : null}
               {help}
               {alerts}

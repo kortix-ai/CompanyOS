@@ -3,6 +3,7 @@
  * and web search results. Both are outside text. They reach the model framed
  * as such, and only as facts for a text the person who asked reads.
  */
+import { config } from '../../../config';
 import { scrapePage, webSearch } from '../../../router/services/web-read';
 import { parseLinkMeta } from '../../../shared/html-link-meta';
 
@@ -45,17 +46,19 @@ export interface SearchHit {
 }
 
 /** The top results of each query, one per page. Empty when search is off or fails. */
-export async function searchHits(queries: readonly string[], perQuery: number): Promise<SearchHit[]> {
+export async function searchHits(queries: readonly string[], perQuery: number, onSearch: () => void): Promise<SearchHit[]> {
+  if (!config.SERPER_API_KEY) return [];
   const answers = await Promise.all(
-    queries.map((query) =>
-      within(
+    queries.map((query) => {
+      onSearch();
+      return within(
         webSearch({ query: query.slice(0, 200), max_results: perQuery }).then(async (res) =>
           res ? ((await res.json()) as { results?: SearchHit[] }).results ?? [] : [],
         ),
         SEARCH_DEADLINE_MS,
         [],
-      ),
-    ),
+      );
+    }),
   );
   const seen = new Set<string>();
   return answers.flat().filter((hit) => /^https?:\/\//.test(hit.url) && !seen.has(hit.url) && Boolean(seen.add(hit.url)));
@@ -67,10 +70,10 @@ export const hitsText = (hits: readonly SearchHit[]): string =>
 /** Text about a company: its home page, or what search says when there is no address or the page has no text. Null when neither helps. */
 export async function readCompany(
   { host, name }: { host: string | null; name: string },
-  { search }: { search: boolean },
+  { search, onSearch }: { search: boolean; onSearch: () => void },
 ): Promise<string | null> {
   const page = host ? await within(readPage(host), PAGE_DEADLINE_MS, '') : '';
   if (page.length >= THIN_PAGE_CHARS || !search) return page || null;
-  const found = hitsText(await searchHits([host ?? `${name} company`], 5));
+  const found = hitsText(await searchHits([host ?? `${name} company`], 5, onSearch));
   return [page, found].filter(Boolean).join('\n') || null;
 }

@@ -4,6 +4,7 @@ import { config } from '../../../config';
 import type { ManagedModel } from '../../../llm-gateway/models/managed-models';
 import { onboardingJson, streamOnboardingText } from './model';
 import { languageOf, readDraftInput } from './service';
+import { DAILY_LIMIT_LINE, Spend } from './spend';
 import { websiteHost } from './website';
 
 const realFetch = globalThis.fetch;
@@ -15,7 +16,8 @@ afterEach(() => {
   mutable.PLATINUM_INFERENCE_API_KEY = before.key;
 });
 
-const MODELS = [{ id: 'model-a' }, { id: 'model-b' }] as ManagedModel[];
+const pricing = { inputPerMillion: 1, outputPerMillion: 2 };
+const MODELS = [{ id: 'model-a', pricing }, { id: 'model-b', pricing }] as ManagedModel[];
 const REQUEST = { system: 's', user: 'u', maxTokens: 77, timeoutMs: 5_000 };
 
 /** Answers per model id. An array is an SSE body, cut into chunks at odd places. */
@@ -62,6 +64,33 @@ describe('onboarding chat model calls', () => {
     const sent = serve({ 'model-a': 500, 'model-b': 500 });
     await expect(streamOnboardingText(REQUEST, () => {}, MODELS)).rejects.toThrow('500');
     expect(sent).toHaveLength(2);
+  });
+
+  test('an answer that is stopped or empty still counts what it cost; a refused one costs nothing', async () => {
+    serve({ 'model-a': 503, 'model-b': ['ok'] });
+    const spend = new Spend();
+    await streamOnboardingText({ ...REQUEST, onUsage: spend.onUsage }, () => {}, MODELS);
+    expect(spend.models.map(({ model }) => model)).toEqual(['model-b']);
+
+    const left = new Spend();
+    left.onSearch();
+    const person = new AbortController();
+    const waiting = new ReadableStream({
+      start: (controller) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta: { content: 'x'.repeat(300) } }] })}\n\n`)),
+    });
+    globalThis.fetch = (async (_url: string, { signal }: RequestInit) => {
+      const body = waiting.pipeThrough(new TransformStream(), { signal: signal! });
+      return new Response(body);
+    }) as unknown as typeof fetch;
+    const answer = streamOnboardingText({ ...REQUEST, user: 'u'.repeat(299), signal: person.signal, onUsage: left.onUsage }, () => person.abort(), MODELS);
+    await expect(answer).rejects.toThrow();
+    expect(left.models).toEqual([{ model: 'model-a', inputTokens: 100, outputTokens: 100, costUsd: 0.0003 }]);
+    expect(left.totalUsd).toBeCloseTo(0.0013, 6);
+  });
+
+  test('the alarm that opens the incident matches the line the limit logs', async () => {
+    const alarm = await Bun.file(new URL('../../../../../../infra/terraform/compliance-monitoring/onboarding-chat-alarm.tf', import.meta.url)).text();
+    expect(alarm).toContain(`onboarding_chat_limit_line = "${DAILY_LIMIT_LINE}"`);
   });
 
   test('reads JSON inside prose or a fence, and refuses an answer without it', async () => {

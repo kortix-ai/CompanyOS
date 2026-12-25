@@ -8,18 +8,21 @@
  *   (`signupTrialEligible`): one per person, never paid;
  * - at most `MAX_CALLS` calls in the workspace's life, counted in the database
  *   before the call runs;
- * - every call has a token cap and a deadline.
+ * - every call has a token cap and a deadline;
+ * - all workspaces together stop at a daily total (`spend.ts`).
  *
- * Nothing is stored but the count. The browser keeps the draft and hands it to
+ * Nothing is stored but the count and the total. The browser keeps the draft and hands it to
  * the first session after the card.
  */
 import { and, eq, sql } from 'drizzle-orm';
 
 import { accountDataBoundary } from '../../../accounts/data-boundary-core';
 import { signupTrialEligible } from '../../../billing/services/signup-trial-eligibility';
+import { logger } from '../../../lib/logger';
 import { captureProductEvent } from '../../../shared/product-analytics';
 import { projectsView, updateProjectRowsReturning } from '../../../workspaces/rows';
-import { type ModelUsage, onboardingChatAvailable, onboardingJson, streamOnboardingText } from './model';
+import { onboardingChatAvailable, onboardingJson, streamOnboardingText } from './model';
+import { addDailySpend, dailyLimitReached, Spend } from './spend';
 import { hitsText, readCompany, searchHits, websiteHost } from './website';
 
 /** Two company reads and a few drafts with a changed mind; never a free chat. */
@@ -42,12 +45,15 @@ export interface OnboardingCaller {
   projectId: string;
 }
 
-export type OnboardingRefusal = { status: 403 | 429; code: 'onboarding_chat_unavailable' | 'onboarding_chat_limit'; error: string };
+export type OnboardingRefusal = { status: 403 | 429; code: 'onboarding_chat_unavailable' | 'onboarding_chat_limit' | 'onboarding_chat_daily_limit'; error: string };
 
 /** Take one of the workspace's calls, or say why there is none. One statement: concurrent requests cannot pass the cap. */
 export async function takeOnboardingCall(caller: OnboardingCaller): Promise<OnboardingRefusal | null> {
   if (!onboardingChatAvailable() || !(await signupTrialEligible(caller.accountId, caller.userId))) {
     return { status: 403, code: 'onboarding_chat_unavailable', error: 'The onboarding chat is not available for this workspace.' };
+  }
+  if (await dailyLimitReached()) {
+    return { status: 429, code: 'onboarding_chat_daily_limit', error: 'The onboarding chat is closed for today.' };
   }
   const used = sql`coalesce((${projectsView.metadata} ->> ${CALLS_KEY})::int, 0)`;
   const taken = await updateProjectRowsReturning(
@@ -59,8 +65,8 @@ export async function takeOnboardingCall(caller: OnboardingCaller): Promise<Onbo
     : { status: 429, code: 'onboarding_chat_limit', error: 'This workspace has used its free onboarding drafts.' };
 }
 
-function report(caller: OnboardingCaller, kind: 'suggest' | 'draft', started: number, status: 'ok' | 'error', usage: ModelUsage[] = []): void {
-  const sum = (pick: (one: ModelUsage) => number) => usage.reduce((total, one) => total + pick(one), 0);
+/** One finished answer: into the day's total, and to PostHog. `stopped`: the person left or changed the job. */
+async function report(caller: OnboardingCaller, kind: 'suggest' | 'draft', started: number, status: 'ok' | 'error' | 'stopped', spend: Spend): Promise<void> {
   captureProductEvent({
     userId: caller.userId,
     accountId: caller.accountId,
@@ -68,13 +74,17 @@ function report(caller: OnboardingCaller, kind: 'suggest' | 'draft', started: nu
     properties: {
       kind,
       status,
-      model: usage.at(-1)?.model,
-      input_tokens: sum((one) => one.inputTokens),
-      output_tokens: sum((one) => one.outputTokens),
-      cost_usd: sum((one) => one.costUsd),
+      model: spend.models.at(-1)?.model,
+      input_tokens: spend.models.reduce((total, one) => total + one.inputTokens, 0),
+      output_tokens: spend.models.reduce((total, one) => total + one.outputTokens, 0),
+      searches: spend.searches,
+      search_cost_usd: spend.searchUsd,
+      cost_usd: spend.totalUsd,
       duration_ms: Date.now() - started,
     },
   });
+  // The person has their answer: a total that cannot be written must not take it away.
+  await addDailySpend(spend.totalUsd).catch((error) => logger.error('[onboarding-chat] daily total not written', { error: String(error) }));
 }
 
 const clip = (value: unknown, max: number): string =>
@@ -110,13 +120,14 @@ export async function suggestOnboardingJobs(
   input: SuggestInput,
 ): Promise<{ company: OnboardingCompany | null; jobs: string[] }> {
   const started = Date.now();
+  const spend = new Spend();
   const audience: OnboardingAudience = input.audience === 'personal' ? 'personal' : 'company';
   const host = audience === 'company' ? websiteHost(input.website) : null;
   // The person may type a name, not an address: search finds the company then.
   const named = audience === 'company' && !host ? clip(input.website, 80) : '';
   try {
-    const page = host || named ? await readCompany({ host, name: named }, { search: await searchAllowed(caller.accountId) }) : null;
-    const { value, usage } = await onboardingJson({
+    const page = host || named ? await readCompany({ host, name: named }, { search: await searchAllowed(caller.accountId), onSearch: spend.onSearch }) : null;
+    const { value } = await onboardingJson({
       system: SUGGEST_SYSTEM,
       user: [
         `The user's area of work: ${clip(input.work, 200) || 'not said'}. Kortix is for ${audience === 'personal' ? 'their own personal use' : 'their company'}.`,
@@ -129,6 +140,7 @@ export async function suggestOnboardingJobs(
       ].join('\n'),
       maxTokens: 500,
       timeoutMs: 12_000,
+      onUsage: spend.onUsage,
     });
     const found = value.company as Record<string, unknown> | null | undefined;
     const company =
@@ -142,10 +154,10 @@ export async function suggestOnboardingJobs(
           }
         : null;
     const jobs = (Array.isArray(value.jobs) ? value.jobs : []).map((job) => clip(job, 120)).filter(Boolean).slice(0, 3);
-    report(caller, 'suggest', started, 'ok', [usage]);
+    await report(caller, 'suggest', started, 'ok', spend);
     return { company, jobs };
   } catch (error) {
-    report(caller, 'suggest', started, 'error');
+    await report(caller, 'suggest', started, 'error', spend);
     throw error;
   }
 }
@@ -209,7 +221,7 @@ export async function draftOnboardingDocument(
   signal?: AbortSignal,
 ): Promise<void> {
   const started = Date.now();
-  const usage: ModelUsage[] = [];
+  const spend = new Spend();
   const about = [
     `Job: ${input.job}`,
     `Area of work: ${input.work || 'not said'}`,
@@ -229,30 +241,28 @@ export async function draftOnboardingDocument(
         maxTokens: 200,
         timeoutMs: 6_000,
         signal,
+        onUsage: spend.onUsage,
       })
-        .then(({ value, usage: used }) => {
-          usage.push(used);
-          return (Array.isArray(value.queries) ? value.queries : []).map((query) => clip(query, 200)).filter(Boolean).slice(0, 3);
-        })
+        .then(({ value }) => (Array.isArray(value.queries) ? value.queries : []).map((query) => clip(query, 200)).filter(Boolean).slice(0, 3))
         .catch(() => [input.job]);
-      found = hitsText(await searchHits(queries, 6));
+      signal?.throwIfAborted();
+      found = hitsText(await searchHits(queries, 6, spend.onSearch));
     }
     emit({ type: 'phase', phase: 'writing' });
-    usage.push(
-      await streamOnboardingText(
-        {
-          system: DRAFT_SYSTEM,
-          user: `${about}\n${found ? `Search results:\n${outside(found)}` : 'No search results.'}\nToday is ${new Date().toISOString().slice(0, 10)}. Write in ${languageOf(input.locale)}.`,
-          maxTokens: 1_400,
-          timeoutMs: 45_000,
-          signal,
-        },
-        (text) => emit({ type: 'text', text }),
-      ),
+    await streamOnboardingText(
+      {
+        system: DRAFT_SYSTEM,
+        user: `${about}\n${found ? `Search results:\n${outside(found)}` : 'No search results.'}\nToday is ${new Date().toISOString().slice(0, 10)}. Write in ${languageOf(input.locale)}.`,
+        maxTokens: 1_400,
+        timeoutMs: 45_000,
+        signal,
+        onUsage: spend.onUsage,
+      },
+      (text) => emit({ type: 'text', text }),
     );
-    report(caller, 'draft', started, 'ok', usage);
+    await report(caller, 'draft', started, 'ok', spend);
   } catch (error) {
-    report(caller, 'draft', started, 'error', usage);
+    await report(caller, 'draft', started, signal?.aborted ? 'stopped' : 'error', spend);
     throw error;
   }
 }

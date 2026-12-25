@@ -2,7 +2,8 @@
  * The onboarding chat before the signup trial: Kortix reads the new person's
  * company website, suggests three first jobs, and writes part one of the job
  * they pick. Only a workspace that may still start the trial can call it, a
- * fixed number of times (`429 onboarding_chat_limit`).
+ * fixed number of times (`429 onboarding_chat_limit`), and all workspaces
+ * together have a daily total (`429 onboarding_chat_daily_limit`).
  */
 import { ApiError, backendApi } from '../../http/api-client';
 import { unwrap } from './shared';
@@ -43,7 +44,12 @@ export async function suggestOnboardingJobs(
   input: SuggestOnboardingJobsInput,
 ): Promise<OnboardingSuggestion> {
   return unwrap(
-    await backendApi.post<OnboardingSuggestion>(`/workspaces/${workspaceId}/onboarding/suggest`, input),
+    await backendApi.post<OnboardingSuggestion>(
+      `/workspaces/${workspaceId}/onboarding/suggest`,
+      input,
+      // The caller goes on without suggestions: a message would only stop the person.
+      { showErrors: false },
+    ),
     'Failed to suggest first jobs',
   );
 }

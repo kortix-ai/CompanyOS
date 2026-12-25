@@ -262,7 +262,12 @@ runs and new workspaces stay on Free.
   suggests jobs (`POST /v1/workspaces/:id/onboarding/suggest`) and streams
   part one of a document (`.../onboarding/draft`). Kortix pays for both, so
   a workspace has a fixed number of them in its life (`429
-  onboarding_chat_limit`), and only while it may still start the trial. The
+  onboarding_chat_limit`), and only while it may still start the trial. All
+  workspaces together have a daily total in `kortix.platform_settings`
+  (`onboarding_chat_spend`, `DAILY_LIMIT_USD` in
+  `apps/api/src/projects/lib/onboarding-chat/spend.ts`): past it the calls
+  answer `429 onboarding_chat_daily_limit` until midnight UTC, the usual setup
+  takes over, and a Better Stack incident opens. The
   card form is the same Checkout with `embedded`, inside the chat; when
   Stripe's script cannot load, the button opens the hosted page. The return
   is the one below, with the job and part one as the kickoff.

@@ -23,6 +23,8 @@ export interface ModelRequest {
   maxTokens: number;
   timeoutMs: number;
   signal?: AbortSignal;
+  /** Every call that costs money, also one that failed or was stopped. */
+  onUsage?: (usage: ModelUsage) => void;
 }
 
 export class OnboardingModelError extends Error {}
@@ -61,42 +63,64 @@ async function* ssePayloads(body: ReadableStream<Uint8Array>): AsyncGenerator<Ch
   }
 }
 
+/** For an answer that ended before the provider counted it: about 3 characters a token, at the list price. */
+function estimatedUsage(model: ManagedModel, request: ModelRequest, written: number): ModelUsage {
+  const inputTokens = Math.ceil((request.system.length + request.user.length) / 3);
+  const outputTokens = Math.ceil(written / 3);
+  const costUsd = (inputTokens * model.pricing.inputPerMillion + outputTokens * model.pricing.outputPerMillion) / 1_000_000;
+  return { model: model.id, inputTokens, outputTokens, costUsd };
+}
+
 async function streamOne(model: ManagedModel, request: ModelRequest, onText: (text: string) => void): Promise<ModelUsage> {
   const upstream = managedCandidates(model)[0];
   if (!upstream) throw new OnboardingModelError('no managed transport');
   const timeout = AbortSignal.timeout(request.timeoutMs);
-  const res = await fetch(`${upstream.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${upstream.apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: upstream.resolvedModel,
-      stream: true,
-      stream_options: { include_usage: true },
-      max_tokens: request.maxTokens,
-      // The person is watching: the text starts in under a second without it.
-      reasoning_effort: 'none',
-      messages: [
-        { role: 'system', content: request.system },
-        { role: 'user', content: request.user },
-      ],
-    }),
-    signal: request.signal ? AbortSignal.any([request.signal, timeout]) : timeout,
-  });
-  if (!res.ok || !res.body) {
-    await res.body?.cancel().catch(() => {});
-    throw new OnboardingModelError(`upstream answered ${res.status}`);
-  }
-  const usage: ModelUsage = { model: model.id, inputTokens: 0, outputTokens: 0, costUsd: 0 };
-  for await (const chunk of ssePayloads(res.body)) {
-    const text = chunk.choices?.[0]?.delta?.content;
-    if (text) onText(text);
-    if (chunk.usage) {
-      usage.inputTokens = chunk.usage.prompt_tokens ?? 0;
-      usage.outputTokens = chunk.usage.completion_tokens ?? 0;
-      usage.costUsd = chunk.usage.cost ?? 0;
+  let usage: ModelUsage | null = null;
+  let written = 0;
+  let refused = false;
+  try {
+    const res = await fetch(`${upstream.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${upstream.apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: upstream.resolvedModel,
+        stream: true,
+        stream_options: { include_usage: true },
+        max_tokens: request.maxTokens,
+        // The person is watching: the text starts in under a second without it.
+        reasoning_effort: 'none',
+        messages: [
+          { role: 'system', content: request.system },
+          { role: 'user', content: request.user },
+        ],
+      }),
+      signal: request.signal ? AbortSignal.any([request.signal, timeout]) : timeout,
+    });
+    if (!res.ok || !res.body) {
+      refused = true;
+      await res.body?.cancel().catch(() => {});
+      throw new OnboardingModelError(`upstream answered ${res.status}`);
     }
+    for await (const chunk of ssePayloads(res.body)) {
+      const text = chunk.choices?.[0]?.delta?.content;
+      if (text) {
+        written += text.length;
+        onText(text);
+      }
+      if (chunk.usage) {
+        usage = {
+          model: model.id,
+          inputTokens: chunk.usage.prompt_tokens ?? 0,
+          outputTokens: chunk.usage.completion_tokens ?? 0,
+          costUsd: chunk.usage.cost ?? 0,
+        };
+      }
+    }
+    usage ??= estimatedUsage(model, request, written);
+    return usage;
+  } finally {
+    if (!refused) request.onUsage?.(usage ?? estimatedUsage(model, request, written));
   }
-  return usage;
 }
 
 /**

@@ -157,9 +157,15 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
     let live = true;
     const timer = setTimeout(() => {
       void suggestOnboardingJobs(projectId, { audience, work: workText, locale, ...(site ? { website: site } : {}) })
-        .catch(() => ({ company: null, jobs: [] as string[] }))
+        .catch((error: { code?: string }) => (error.code === 'onboarding_chat_daily_limit' ? null : { company: null, jobs: [] as string[] }))
         .then((found) => {
           if (!live) return;
+          // The chat is closed for the day: the usual setup takes over in the workspace.
+          if (!found) {
+            event('closed', 'job');
+            chat.stop();
+            return;
+          }
           const jobs = found.jobs.length > 0 ? found.jobs : ['first', 'second', 'third'].map((key) => t(`job.fallback.${audience}.${key}`));
           chat.setSuggestion({ company: found.company, jobs });
         });

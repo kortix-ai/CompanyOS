@@ -78,7 +78,7 @@ export const CONFIG_IMPORT_FILE_MAX_BYTES = 5 * 1024 * 1024;
 /** One config tree's bytes at most (plan decision D4). */
 export const CONFIG_IMPORT_TREE_MAX_BYTES = 100 * 1024 * 1024;
 /** Links one symlink chain follows at most. */
-const MAX_LINK_HOPS = 8;
+export const MAX_LINK_HOPS = 8;
 /** Git file reads in flight per import. */
 const READ_CONCURRENCY = 8;
 /** Paths a refusal carries at most. */
@@ -441,7 +441,7 @@ function storePathOk(path: string): boolean {
 }
 
 /** The text of each blob of `oids` (link targets: a few bytes each). */
-async function readSmallBlobs(repoPath: string, oids: readonly string[]): Promise<Map<string, string>> {
+export async function readSmallBlobs(repoPath: string, oids: readonly string[]): Promise<Map<string, string>> {
   await ensureStoreObjects(repoPath, oids, { maxBytes: 1024 * 1024 });
   const out = new Map<string, string>();
   await mapWithConcurrency([...new Set(oids)], READ_CONCURRENCY, async (oid) => {

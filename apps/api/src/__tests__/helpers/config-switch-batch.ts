@@ -8,7 +8,7 @@ import { sql } from 'drizzle-orm';
 import { ensureProjectDrive, openVolumeFor } from '../../drives/service';
 import { runConfigSwitchBatch, type ConfigSwitchBatchOptions } from '../../scripts/config-switch-batch';
 import { db } from '../../shared/db';
-import { platinum, putFakeFile } from './config-import';
+import { platinum, pushRaw, putFakeFile } from './config-import';
 import type { GitWorkspace } from './config-switch';
 
 type Record_ = Record<string, any>;
@@ -40,6 +40,11 @@ export async function rowsOf(ws: GitWorkspace): Promise<string> {
     'audit', (select count(*) from kortix.audit_events where account_id = ${accountId}::uuid)
   )::text as rows`);
   return row!.rows;
+}
+
+/** Commit a symlink at `path` with the text `target`. */
+export function commitLink(ws: GitWorkspace, path: string, target: string): void {
+  pushRaw(ws.repo, [['bash', '-c', 'mkdir -p "$(dirname "$1")" && ln -s "$2" "$1"', 'link', path, target]]);
 }
 
 /** What people keep in the workspace's Files before the switch. */

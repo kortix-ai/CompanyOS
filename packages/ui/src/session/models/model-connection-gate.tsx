@@ -60,7 +60,8 @@ export function ModelConnectionBar({ show }: { show: boolean }) {
  */
 function NoModelReason() {
   const t = useTranslations('sessionUi.modelGate');
-  const { canConnectProvider, openConnectProvider, openUpgrade, showUpgradeOption, modal } =
+  const tTrial = useTranslations('signupTrial');
+  const { canConnectProvider, openConnectProvider, openUpgrade, showUpgradeOption, trialOffer, modal } =
     useModelConnectionGate();
   return (
     <>
@@ -70,12 +71,13 @@ function NoModelReason() {
         data-testid="no-model-reason"
       >
         <span className="text-muted-foreground min-w-0 flex-1 text-xs">
-          {showUpgradeOption ? t('noModelUpgradeReason') : t('noModelKeyReason')}
+          {showUpgradeOption && !trialOffer ? t('noModelUpgradeReason') : t('noModelKeyReason')}
+          {trialOffer ? ` ${trialOffer.line}` : null}
         </span>
         {showUpgradeOption ? (
           <Button type="button" onClick={openUpgrade}>
             <CreditCardIcon className="size-3.5" />
-            {t('noModelUpgradePlan')}
+            {trialOffer ? tTrial('startAction') : t('noModelUpgradePlan')}
           </Button>
         ) : null}
         {canConnectProvider ? (

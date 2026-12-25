@@ -1,4 +1,6 @@
 import type { AccountState } from '@kortix/sdk';
+import { qk } from '@kortix/sdk/react';
+import { accountStateKeys } from '@kortix/ui/internal/billing/index';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, test } from 'bun:test';
 import { NextIntlClientProvider } from 'next-intl';
@@ -14,9 +16,9 @@ import { FreeGrantNotice, showsFreeGrantNotice } from './free-grant-notice';
  * credits" and never says why. The Plan tab, the hub's billing pane and the
  * billing modal print one line from `credits.free_grant`.
  */
-function render(node: ReactNode): string {
+function render(node: ReactNode, client = new QueryClient()): string {
   return renderToStaticMarkup(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <NextIntlClientProvider locale="en" messages={en} onError={() => {}}>
         {node}
       </NextIntlClientProvider>
@@ -50,6 +52,34 @@ describe('FreeGrantNotice', () => {
   test('the workspace that holds the free credits is not named before its record loads', () => {
     const html = text(render(<FreeGrantNotice state={freeState({ claimed: '11111111-1111-4111-8111-111111111111' })} />));
     expect(html).toContain('Each person gets monthly free credits in one workspace: the first one they create.');
+  });
+
+  describe('a further workspace names what the first workspace has', () => {
+    const FIRST = '11111111-1111-4111-8111-111111111111';
+    const ACCOUNT = '22222222-2222-4222-8222-222222222222';
+    const notice = (first: AccountState) => {
+      const client = new QueryClient();
+      client.setQueryData(accountStateKeys.state(FIRST), first);
+      client.setQueryData(qk.project.workspace(FIRST), { name: 'My workspace', account_id: ACCOUNT });
+      return render(<FreeGrantNotice state={freeState({ claimed: FIRST })} />, client);
+    };
+
+    test('monthly free credits', () => {
+      expect(text(notice(freeState({ eligible: true })))).toContain('Your monthly free credits are on My workspace.');
+    });
+
+    test('an unused signup trial, with the way to it, and no free credits it never had', () => {
+      const html = notice(freeState({ signup_trial: { days: 7, credits: 500, monthly_usd: 50 } }));
+      expect(text(html)).toContain('Try Kortix models free for 7 days in My workspace. A card is required.');
+      expect(html).toContain(`href="/workspaces/${FIRST}?signup_trial_resume=${ACCOUNT}"`);
+      expect(text(html)).not.toContain('monthly free credits');
+    });
+
+    test('neither, once the trial is used', () => {
+      const html = text(notice(freeState({ signup_trial: null })));
+      expect(html).toContain('This workspace has no free credits.');
+      expect(html).not.toContain('monthly free credits');
+    });
   });
 
   test('an eligible workspace, a paid plan and a comp print nothing', () => {

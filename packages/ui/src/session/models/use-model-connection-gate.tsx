@@ -2,9 +2,10 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useSessionIds } from '../../providers/session-ids';
-import { useUiComponents } from '../../providers/ui-provider';
+import { useUiComponents, useUiRouter } from '../../providers/ui-provider';
 import { useCallback, useMemo, useState } from 'react';
 
+import { useAccountState, useSignupTrialOffer } from '../../internal/billing';
 import { useOpenedOnce } from '../../internal/hooks/use-opened-once';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectPageCans } from '../../internal/lib/use-project-can';
@@ -144,13 +145,21 @@ export function useModelConnectionGate(
     [canConnectProvider],
   );
 
+  // A caller with a runnable model never needs the trial, so it does not read
+  // the account. Until the read answers, callers show the plain upgrade.
+  const accountId = projectRowQuery.data?.account_id;
+  const mayOfferTrial = !!accountId && !hasSelectableModels && !!platformConfig().billingEnabled;
+  const { data: accountState } = useAccountState({ accountId, enabled: mayOfferTrial });
+  const trialOffer = useSignupTrialOffer(mayOfferTrial ? accountState : null);
+  const trialHref = trialOffer?.href;
+  const router = useUiRouter();
   const openUpgrade = useCallback(() => {
-    openUpgradeDialog({
-      reason: 'subscription_required',
-      accountId: projectRowQuery.data?.account_id,
-      trigger: 'model_gate',
-    });
-  }, [openUpgradeDialog, projectRowQuery.data?.account_id]);
+    if (trialHref) {
+      router.push(trialHref);
+      return;
+    }
+    openUpgradeDialog({ reason: 'subscription_required', accountId, trigger: 'model_gate' });
+  }, [openUpgradeDialog, accountId, trialHref, router]);
 
   const providerModalOpened = useOpenedOnce(projectModalOpen);
   const modal =
@@ -183,7 +192,10 @@ export function useModelConnectionGate(
     /** The viewer holds `project.model.write`: the provider modal can change the project's models. */
     canWriteProviders,
     openConnectProvider,
+    /** Opens the billing modal (it leads with a trial this workspace can start), or the Checkout of the unused trial on the person's first workspace. */
     openUpgrade,
+    /** The signup trial `openUpgrade` leads to, else null: name it instead of a paid plan. */
+    trialOffer,
     modal,
     hasSelectableModels,
     isSelectableModel,

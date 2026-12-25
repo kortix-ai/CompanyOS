@@ -6,6 +6,9 @@ import { join, resolve } from 'node:path';
 const entry = resolve(import.meta.dir, '../index.ts');
 const project = '00000000-0000-4000-a000-000000000111';
 const session = '11111111-1111-4111-8111-111111111111';
+const account = '00000000-0000-4000-a000-000000000222';
+const firstWorkspace = '00000000-0000-4000-a000-000000000333';
+const firstAccount = '00000000-0000-4000-a000-000000000444';
 let root = '';
 let server: ReturnType<typeof Bun.serve>;
 let requests: string[];
@@ -13,6 +16,8 @@ let models: Record<string, unknown>;
 let catalogStatus: number;
 /** The workspace's kortix.yaml summary (`/detail` config); null answers 404. */
 let config: Record<string, unknown> | null;
+/** `/billing/account-state` by `account_id`; none answers 404 (billing off). */
+let accountStates: Record<string, unknown>;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'kortix-model-access-'));
@@ -20,10 +25,12 @@ beforeEach(() => {
   models = {};
   catalogStatus = 200;
   config = null;
+  accountStates = {};
   server = Bun.serve({
     port: 0,
     fetch(request) {
-      const path = new URL(request.url).pathname;
+      const url = new URL(request.url);
+      const path = url.pathname;
       requests.push(`${request.method} ${path}`);
       if (path.endsWith('/model-picker')) {
         return Response.json(catalogStatus === 200 ? { models } : { error: 'Unavailable' }, { status: catalogStatus });
@@ -39,7 +46,14 @@ beforeEach(() => {
         return Response.json({ error: 'create reached' }, { status: 409 });
       }
       if (path === `/v1/workspaces/${project}`) {
-        return Response.json({ project_id: project, metadata: { git: { managed: true } } });
+        return Response.json({ project_id: project, account_id: account, dashboard_url: `https://app.example.test/workspaces/${project}`, metadata: { git: { managed: true } } });
+      }
+      if (path === `/v1/workspaces/${firstWorkspace}`) {
+        return Response.json({ project_id: firstWorkspace, account_id: firstAccount, dashboard_url: `https://app.example.test/workspaces/${firstWorkspace}` });
+      }
+      if (path === '/v1/billing/account-state') {
+        const state = accountStates[url.searchParams.get('account_id') ?? ''];
+        return state ? Response.json(state) : Response.json({ error: 'Not found' }, { status: 404 });
       }
       return Response.json({ error: 'runtime reached' }, { status: 409 });
     },
@@ -80,6 +94,28 @@ for (const args of [
     expect(requests.filter((request) => !request.startsWith('GET '))).toEqual([]);
   });
 }
+
+test('an account that can start the signup trial is told where, in this workspace or its first one', async () => {
+  const trial = { days: 7, credits: 500, monthly_usd: 50 };
+  accountStates = { [account]: { signup_trial: trial } };
+  const here = await run(['new', '--prompt', 'Reply pong', '--json']);
+  expect(here.code).toBe(1);
+  expect(here.stderr).toContain('No model connected — connect one to start chatting');
+  expect(here.stderr).toContain(`7-day free trial of Kortix models (a card is required): https://app.example.test/workspaces/${project}?signup_trial_resume=${account}\n`);
+
+  accountStates = {
+    [account]: { signup_trial: null, credits: { free_grant: { eligible: false, claimed_workspace_id: firstWorkspace } } },
+    [firstWorkspace]: { signup_trial: trial },
+  };
+  const elsewhere = await run(['chat', '--new', '--prompt', 'Reply pong']);
+  expect(elsewhere.stderr).toContain(`https://app.example.test/workspaces/${firstWorkspace}?signup_trial_resume=${firstAccount}`);
+
+  accountStates[firstWorkspace] = { signup_trial: null };
+  const used = await run(['new', '--prompt', 'Reply pong']);
+  expect(used.stderr).toContain('No model connected');
+  expect(used.stderr).not.toContain('free trial');
+  expect(requests.filter((request) => !request.startsWith('GET '))).toEqual([]);
+});
 
 test('a program agent needs no model: an empty catalog leaves the create to the API, for --agent and for default_agent', async () => {
   config = {

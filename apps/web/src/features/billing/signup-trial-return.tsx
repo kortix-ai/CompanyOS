@@ -55,10 +55,11 @@ type Screen = 'setting_up' | 'pending' | 'failed' | 'offer' | 'resuming' | null;
  * workspace with no repository (a Checkout opened before 2026-12-14) is hidden
  * until it pays, so the offer stays on screen instead.
  *
- * `?signup_trial_resume=<account>&trial_reminder=<step>`: the button of a
- * reminder email (the Checkout was left without a card). The click is
- * counted (`trial_reminder_clicked`) and the trial Checkout opens again at
- * once. With no trial to start (the card is in, the trial is off) the
+ * `?signup_trial_resume=<account>`: the trial Checkout opens at once. A
+ * surface with no model to run links here (`useSignupTrialOffer`, the CLI), and
+ * so does the button of a reminder email (the Checkout was left without a
+ * card), which adds `trial_reminder=<step>`: only that click is counted
+ * (`trial_reminder_clicked`). With no trial to start (the card is in, the trial is off) the
  * markers go and the workspace opens as usual.
  * Mount once, app-wide, inside Suspense (it reads search params).
  */
@@ -154,7 +155,7 @@ export function SignupTrialReturnWatcher() {
   const resume = useCallback(
     async (account: string, route: string, step: number) => {
       setScreen('resuming');
-      track('trial_reminder_clicked', { step, account_id: account }, { beforeNavigation: true });
+      if (step) track('trial_reminder_clicked', { step, account_id: account }, { beforeNavigation: true });
       if (await openSignupTrialCheckout(route, account)) return;
       setScreen(null);
       stripParam(SIGNUP_TRIAL_RESUME_PARAM);

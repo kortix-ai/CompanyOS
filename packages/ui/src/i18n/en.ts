@@ -1829,7 +1829,9 @@ const catalog = {
       "stepBodyUpgrade": "Agents in {workspace} need a model to answer. Connect your ChatGPT or Claude plan, add a provider key, or upgrade to the Credits plan for Kortix models.",
       "stepBodyMember": "Agents in {workspace} need a model to answer. Connect your own ChatGPT or Claude plan or provider key, or ask someone who manages this workspace to connect a model for everyone.",
       "stepThisWorkspace": "this workspace",
-      "stepBack": "Back to workspaces"
+      "stepBack": "Back to workspaces",
+      "trialHere": "Try Kortix models free for {days} days. A card is required.",
+      "trialElsewhere": "Try Kortix models free for {days} days in {workspace}. A card is required."
     },
     "providerRecovery": {
       "savedPrompt": "Saved prompt",
@@ -14707,6 +14709,26 @@ const catalog = {
     "createTriggerFor": "Create a trigger on {event}",
     "appConnector": "App connector",
     "appConnectorWith": "App connector · {app}"
+  },
+  "signupTrial": {
+    "startedTitle": "Your free trial has started",
+    "startedDescription": "Your workspace is ready. Type your first prompt.",
+    "pendingTitle": "Your trial is still being set up",
+    "pendingDescription": "It can take a minute. Try again.",
+    "canceledTitle": "Your trial has not started",
+    "canceledDescription": "Nothing was charged. Start the 7-day free trial whenever you are ready.",
+    "resumingTitle": "Opening your free trial",
+    "resumingDescription": "No charge today.",
+    "startAction": "Start free trial",
+    "retryAction": "Try again",
+    "offerTitle": "Start your {days}-day free trial",
+    "offerDescription": "Get {credits} credits and managed models. A card is required. No charge today; after {days} days, {price} a month until you cancel.",
+    "offerFailed": "Could not open the trial checkout. Try again.",
+    "setupTitle": "Setting up your workspace",
+    "setupDescription": "Your 7-day trial has started. This takes a few seconds.",
+    "setupFailedTitle": "Your workspace is not ready yet",
+    "setupFailedDescription": "Your trial is active and nothing is lost. Try again to finish the setup.",
+    "invitesFailed": "Some invites were not sent: {emails}. Invite them again in Settings."
   },
   "connectorRulesDraft": {
     "unsaved": "Unsaved",

@@ -2410,7 +2410,9 @@
       "stepBodyUpgrade": "Agents in {workspace} need a model to answer. Connect your ChatGPT or Claude plan, add a provider key, or upgrade to the Credits plan for Kortix models.",
       "stepBodyMember": "Agents in {workspace} need a model to answer. Connect your own ChatGPT or Claude plan or provider key, or ask someone who manages this workspace to connect a model for everyone.",
       "stepThisWorkspace": "this workspace",
-      "stepBack": "Back to workspaces"
+      "stepBack": "Back to workspaces",
+      "trialHere": "Try Kortix models free for {days} days. A card is required.",
+      "trialElsewhere": "Try Kortix models free for {days} days in {workspace}. A card is required."
     },
     "providerRecovery": {
       "savedPrompt": "Saved prompt",

@@ -495,7 +495,9 @@ export function ModelSelector({
     modal: connectionModal,
     isSelectableModel,
     showUpgradeOption,
+    trialOffer,
   } = useModelConnectionGate(models);
+  const tTrial = useTranslations('signupTrial');
 
   const projectId = useSessionIds().projectId ?? null;
   // Bring your own ChatGPT subscription. Any member
@@ -785,15 +787,14 @@ export function ModelSelector({
     <div className="px-3 py-5 text-center">
       <div className="text-foreground text-sm font-medium">{tModel('empty.title')}</div>
       <p className="text-muted-foreground mx-auto mt-1 max-w-[220px] text-xs leading-5">
-        {showUpgradeOption
-          ? tModel('empty.upgradeDescription')
-          : tModel('empty.description')}
+        {trialOffer?.line ??
+          (showUpgradeOption ? tModel('empty.upgradeDescription') : tModel('empty.description'))}
       </p>
       <div className="mt-4 flex items-center justify-center gap-2">
         {showUpgradeOption && (
           <Button type="button" onClick={handleUpgrade}>
             <CreditCard className="size-3.5" />
-            {tModel('upgrade')}
+            {trialOffer ? tTrial('startAction') : tModel('upgrade')}
           </Button>
         )}
         {canConnectProvider && (

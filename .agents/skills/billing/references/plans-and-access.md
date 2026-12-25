@@ -267,6 +267,14 @@ runs and new workspaces stay on Free.
   opens the same chat) with the kickoff sent.
 - With no trial for this person (flag off, or used before) the wizard ends on
   "Open workspace", as for every other new workspace.
+- No model to run (KRTX-6076): the Models dialog, the composer, the model
+  picker and the CLI (`kortix sessions new|chat`) name the trial instead of a
+  paid plan while the person can start it. On a further workspace they name the
+  first one (`credits.free_grant.claimed_workspace_id`, whose own account state
+  carries `signup_trial`) and link to
+  `/workspaces/<first>?signup_trial_resume=<account>`, which opens its
+  Checkout. `trial_reminder=<step>` in that link marks a reminder email's
+  click; only that is counted as one. Free still gets no managed model.
 - A create by a person whose claim account is still unused provisions into
   that account (`unusedTrialAccount`, `new-workspace.ts`), so a person who
   left at the card keeps the trial. `POST /v1/workspaces/trial` (an account,

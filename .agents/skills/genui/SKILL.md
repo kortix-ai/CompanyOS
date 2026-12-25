@@ -23,7 +23,7 @@ Phase 0 (provisional, local stand-in models): GO (2026-10-09, prompt 00a9030e). 
 | `references/eval-results.md` | Phase 0 results: one summary table per eval run, appended by `scripts/eval.ts` |
 | `references/mobile-device-check.md` | On-device checklist for mobile (Jay runs it), the OTA publish procedure, the old-build check |
 | `scripts/eval.ts` | Phase 0 runner: every case against each model through the LLM gateway; writes `output/genui-eval/` and appends `eval-results.md`. `GENUI_EVAL_CASES` runs a subset; `GENUI_EVAL_EFFORT` sends `reasoning_effort`. A Codex model needs a project gateway key (`POST /v1/projects/{projectId}/gateway/keys`) as `GENUI_EVAL_TOKEN`: a PAT has no project, so the gateway answers `provider_not_connected` |
-| `scripts/eval-prompts.json` | The 60 synthetic eval cases: prompt, optional tool result (`context`), expected UI use (`expect`), forbidden components (`forbid`), richness bar (`rich`) |
+| `scripts/eval-prompts.json` | The 62 synthetic eval cases: prompt, optional tool result (`context`), expected UI use (`expect`), forbidden components (`forbid`), richness bar (`rich`) |
 | `scripts/score.ts`, `scripts/score.test.ts` | Scores one reply (valid blocks, overuse, underuse, forbidden components, images, foreign images, interleaving, prose share, thin) and applies the go/no-go gate |
 
 ## Rules that already hold
@@ -69,7 +69,11 @@ Phase 0 (provisional, local stand-in models): GO (2026-10-09, prompt 00a9030e). 
     without the OTA, and third-party hosts on an older `@kortix/sdk`. Ship order for a new component:
     publish the CLI on the new SDK and send the mobile OTA first; only then let the regenerated
     `kortix-genui` skill that teaches it reach sandboxes.
-13. The `kortix-genui` description leaves software installs and terminal steps out on purpose ("How do I
+13. `ConnectApps` holds no link and no status. The agent names the apps; `resolveConnectApp`
+    (`@kortix/sdk`) reads the state from the workspace's connectors, and the web and mobile cards start the
+    sign-in on a click. The sign-in names the session (`session_id` on the connect route), so its agent is
+    told when the account lands. A third-party host has no sign-in: the default component lists the names.
+14. The `kortix-genui` description leaves software installs and terminal steps out on purpose ("How do I
     install Node.js on macOS? Step by step." stays prose with code fences). `scripts/eval.ts` puts the skill
     in the system message, so it measures the reply shape, not whether the agent loads the skill: measure
     the trigger in a real session.

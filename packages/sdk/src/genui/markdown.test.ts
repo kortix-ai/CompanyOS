@@ -57,6 +57,14 @@ describe('markdown fallback', () => {
     );
   });
 
+  test('ConnectApps becomes one bullet per app, with its purpose', () => {
+    expect(
+      genuiToMarkdown(
+        '```openui\nroot = ConnectApps([a, b])\na = ConnectApp("gmail", "Gmail", "Read and send mail")\nb = ConnectApp("claude", "Claude")\n```',
+      ),
+    ).toBe('- **Gmail** — Read and send mail\n- **Claude**');
+  });
+
   test('an Image with text keeps the text under the picture', () => {
     expect(
       genuiToMarkdown('```openui\nroot = Image("https://example.com/photo.jpg", "A valid photo", null, "Plain light background, face forward.")\n```'),

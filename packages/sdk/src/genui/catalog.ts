@@ -470,11 +470,29 @@ component({
   toMarkdown: (p) => `**${inline(p.title)}**\n\n${(p.items as string[]).map((item) => `- [ ] ${inline(item)}`).join('\n')}`,
 });
 
+// ── Connect apps ────────────────────────────────────────────────────────────
+
+component({
+  name: 'ConnectApp',
+  description:
+    'One app inside ConnectApps. app is its connector slug, "claude" or "chatgpt". note says in under 40 characters what it is for. owner: me (default) or workspace',
+  block: false,
+  fields: { app: text(80), name: text(40), note: optText(120), owner: z.enum(['me', 'workspace']).optional() },
+  toMarkdown: (p) => `**${inline(p.name)}**${p.note ? ` — ${inline(p.note)}` : ''}`,
+});
+
+component({
+  name: 'ConnectApps',
+  description: 'Up to 12 apps to connect, each with its logo, live status, and a Connect button',
+  fields: { apps: { accepts: ['ConnectApp'], min: 1, max: 12 } },
+  toMarkdown: (p, child) => nodes(p.apps).map((app) => `- ${child(app)}`).join('\n'),
+});
+
 // ── Containers ──────────────────────────────────────────────────────────────
 
 export const GENUI_BLOCKS = [
   'Stack', 'Card', 'Stat', 'StatRow', 'Table', 'Compare', 'RankedList', 'BarChart', 'LineChart',
-  'PieChart', 'Map', 'Steps', 'Checklist', 'Tabs', 'Accordion', 'Badge', 'Callout', 'Image', 'Link',
+  'PieChart', 'Map', 'Steps', 'Checklist', 'ConnectApps', 'Tabs', 'Accordion', 'Badge', 'Callout', 'Image', 'Link',
 ] as const;
 const INNER_BLOCKS = GENUI_BLOCKS.filter((name) => name !== 'Tabs' && name !== 'Accordion');
 

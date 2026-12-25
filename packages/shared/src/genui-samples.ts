@@ -11,6 +11,7 @@ export const CHILD_ONLY: Readonly<Record<string, string>> = {
   Slice: 'PieChart',
   Marker: 'Map',
   Step: 'Steps',
+  ConnectApp: 'ConnectApps',
   Tab: 'Tabs',
   AccordionItem: 'Accordion',
 };
@@ -277,6 +278,16 @@ c = Step("Find your gate", "Check the screens: gates can change.")`,
   {
     component: 'Checklist',
     source: `root = Checklist("Your travel checklist", ["Valid passport", "Visa or entry permit", "Flight booking and boarding passes", "Hotel address", "Bank card and some cash"])`,
+  },
+  {
+    component: 'ConnectApps',
+    source: `root = ConnectApps([mail, pay, plan, gpt, photos, design])
+mail = ConnectApp("gmail", "Gmail", "Read and send email")
+pay = ConnectApp("stripe", "Stripe", "Look up payments")
+plan = ConnectApp("claude", "Claude", "Run agents on your plan")
+gpt = ConnectApp("chatgpt", "ChatGPT", "Run agents on your plan")
+photos = ConnectApp("unsplash", "Unsplash", "Find photos")
+design = ConnectApp("canva", "Canva", "Create and edit designs")`,
   },
   {
     component: 'Tabs',

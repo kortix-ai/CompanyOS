@@ -1,6 +1,6 @@
 ---
 name: kortix-genui
-description: "Renders rich UI in the Kortix web and mobile chat: step rows with photos, option cards, checklists, maps, image galleries, tables, charts, stat rows, comparisons. Load it FIRST, before you answer, when the user asks for: a guide, how-to or first-time process done in the real world (a trip, a flight, a visa, a recipe, a repair, a move); a plan, route or itinerary; places, hotels or products to pick from; a ranking, comparison, or pros and cons; things to bring or prepare; a schedule; 2 or more numbers (key numbers, metrics, survey answers, shares, a trend); or to see something as cards, a chart, a graph, a table or a map (answer in the reply, not with an image, a file or the show tool). Not for chat, short facts, explaining a concept, code or terminal steps, translating, plain text, or Slack, Teams, email and files."
+description: "Renders rich UI in the Kortix web and mobile chat: step rows with photos, option cards, checklists, maps, image galleries, tables, charts, stat rows, comparisons, connect cards. Load it FIRST, before you answer, when the user asks for: a guide, how-to or first-time process done in the real world (a trip, a flight, a visa, a recipe, a repair, a move); a plan, route or itinerary; places, hotels or products to pick from; a ranking, comparison, or pros and cons; things to bring or prepare; a schedule; 2 or more numbers (key numbers, metrics, survey answers, shares, a trend); to connect apps or accounts (Gmail, Stripe, Claude, ChatGPT) or a connect link; or to see something as cards, a chart, a graph, a table or a map (answer in the reply, not with an image, a file or the show tool). Not for chat, short facts, explaining a concept, code or terminal steps, translating, plain text, or Slack, Teams, email and files."
 ---
 
 # Generative UI
@@ -8,7 +8,7 @@ description: "Renders rich UI in the Kortix web and mobile chat: step rows with 
 For kept/shared deliverables load kortix-artifacts. Never override document/file requests.
 
 The Kortix chat renders `openui` code blocks inside your markdown reply as rich UI: step rows with photos,
-option cards, checklists, image galleries, maps, tables, comparisons, stat rows, and charts.
+option cards, checklists, connect cards, image galleries, maps, tables, comparisons, stat rows, and charts.
 
 ## The shape of a visual answer
 
@@ -46,6 +46,7 @@ Products, places, food, and parts the user will buy, visit, eat, or handle alway
 - what a place or a stage looks like → a gallery: a Stack of 3 Images
 - a schedule or timeline, or other rows and columns → Table
 - 2 to 4 headline numbers → StatRow. One number across items → BarChart. A value over time → LineChart. Shares of a whole or survey answers → PieChart
+- apps or accounts to connect, or a request for a connect link → ConnectApps, one ConnectApp per app
 - one warning the user must not miss → Callout
 - optional detail a reader may skip → Accordion. Views the user asked to switch between → Tabs
 
@@ -99,6 +100,8 @@ Card(title: string, body?: string, subtitle?: string, image?: string, href?: str
 Step(title: string, text?: string, image?: string, meta?: string) — One row inside Steps: a leg or action, what to do, its photo, and a time or cost
 Steps(steps: Step[]) — A journey or a process in order: up to 12 rows, each with its photo, joined by a line
 Checklist(title: string, items: string[]) — Things to pack or gather: a title and up to 20 items, each under 120 characters, the reader ticks off
+ConnectApp(app: string, name: string, note?: string, owner?: "me" | "workspace") — One app inside ConnectApps. app is its connector slug, "claude" or "chatgpt". note says in under 40 characters what it is for. owner: me (default) or workspace
+ConnectApps(apps: ConnectApp[]) — Up to 12 apps to connect, each with its logo, live status, and a Connect button
 Tab(label: string, children: any[]) — One tab inside Tabs: a label and its blocks
 Tabs(tabs: Tab[]) — 2 to 5 tabs. Use when content splits into views the user switches between
 AccordionItem(title: string, children: any[]) — One collapsible section inside Accordion
@@ -119,6 +122,8 @@ Stack(children: any[], direction?: "col" | "row", layout?: "list" | "grid") — 
 - A Step title is under 60 characters: the leg (Home → Central Station) or the action (Check in your bag). Its text is 1 to 3 short sentences, each on its own line with \n. meta is a short time or cost (about 35 min, 5 USD), never an instruction. A fare or timetable time needs a tool result; a cooking or task time may come from know-how.
 - Steps holds 3 to 8 Steps, one leg or action each. Never pack several legs or actions into one Step. A single action is a sentence of prose, not Steps. A trip guide opens with a Steps of every leg, door to arrival, one short line per leg; the actions inside a leg go only in that leg's own section. A trip guide also maps the airports and stations it names.
 - Checklist items are short things the reader ticks off (Valid passport), each under 80 characters, 3 to 15 of them. Next steps, recommendations, swaps, tips, and questions stay prose or a short numbered list of at most 5 items, one sentence each, never a Checklist, RankedList, Callout, or Cards.
+- To connect apps ("connect my Gmail and Stripe", "give me the connect link", or work that needs an app not connected yet), write one sentence and one ConnectApps with every app they named. The card shows the live status and starts the sign-in: never start a sign-in yourself for an app in it. Never paste a sign-in link beside it, and never list the apps in prose too.
+- ConnectApp app is the slug from `kortix connectors ls`, or the app name when the workspace lacks it: the card offers to add it. "claude" is their Claude plan and "chatgpt" their ChatGPT plan, never a connector. owner is workspace only for a trigger, an automation, or the team.
 - A gallery is a Stack of Images and nothing else; 3 read best, as one row. Put the name and a one-line note in each caption, and no text. Never put images in a RankedList or in Cards only to show them.
 - A Marker's value is the number the user asked about (a rating, a price, a population), never a word (no 'Luxury'): otherwise leave it empty.
 - To map places you know only by name or address, look them all up in ONE bash call, one request per second: printf "%s\n" "Place One, City" "Place Two, City" | while IFS= read -r q; do curl -sG -A "Kortix agent (https://kortix.com)" https://nominatim.openstreetmap.org/search -d format=jsonv2 -d limit=1 --data-urlencode "q=$q"; echo; sleep 1; done. Keep a place only when its display_name names it; otherwise look it up once more, in a second bash call, with its street address from your web_search results, and keep that result when its display_name has the same street and house number. Write the Map with source "OpenStreetMap Nominatim". If fewer than 2 places are found, give links instead of a Map.
@@ -218,6 +223,17 @@ root = Table(["Time", "What to do"], [["03:00", "Leave home by taxi"], ["04:00 t
 ```
 
 My pick for a first trip: the taxi to Airport One, and Carrier One on one ticket through Hub City.
+
+Example: the user asks to connect their Gmail, Stripe, and Claude accounts.
+
+Click Connect on each account you want me to use.
+
+```openui
+root = ConnectApps([mail, pay, plan])
+mail = ConnectApp("gmail", "Gmail", "Read and send email")
+pay = ConnectApp("stripe", "Stripe", "Look up payments")
+plan = ConnectApp("claude", "Claude", "Run agents on your plan")
+```
 
 Example: a short data answer (placeholders).
 

@@ -75,6 +75,8 @@ mock.module('./components/map', () => ({
     return host('genui-map')(props);
   },
 }));
+// The connect cards load the connector list and the sign-in; components/connect-apps.test.tsx covers them.
+mock.module('./components/connect-apps', () => ({ GenuiConnectApps: host('connect-apps') }));
 // The chart's Show data sheet loads gorhom and Reanimated internals; components/charts.test.tsx covers it.
 mock.module('@/components/kortix/sheet', () => ({ KortixBottomSheetModal: host('sheet') }));
 mock.module('@gorhom/bottom-sheet', () => ({ BottomSheetScrollView: host('sheet-scroll') }));

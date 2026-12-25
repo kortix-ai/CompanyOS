@@ -97,6 +97,13 @@ describe('prompt', () => {
   test('answers "show me as cards" in the reply, not with the show tool or a built page', () => {
     expect(prompt).toContain('When the user asks to see an answer as cards, a list, a chart, a table, or a map, write the block in this reply');
   });
+  test('teaches connect cards for every app the person asks to connect, never links', () => {
+    expect(prompt).toContain('ConnectApps(apps: ConnectApp[])');
+    expect(prompt).toContain('ConnectApp(app: string, name: string, note?: string, owner?: "me" | "workspace")');
+    expect(prompt).toContain('apps or accounts to connect, or a request for a connect link → ConnectApps, one ConnectApp per app');
+    expect(prompt).toContain('Never paste a sign-in link beside it');
+    expect(prompt).toContain('"claude" is their Claude plan and "chatgpt" their ChatGPT plan');
+  });
   test('puts the closing fence on its own line', () => {
     expect(prompt).toContain('Put the closing ``` on its own line, never right after the last statement.');
   });
@@ -210,7 +217,7 @@ describe('prompt', () => {
     }
   });
   test('size and version', () => {
-    expect(prompt.length).toBeLessThan(19000);
+    expect(prompt.length).toBeLessThan(20600);
     expect(GENUI_PROMPT_VERSION).toMatch(/^[0-9a-f]{8}$/);
   });
   test('GENUI_BLOCKS lists exactly the specs marked as blocks', () => {

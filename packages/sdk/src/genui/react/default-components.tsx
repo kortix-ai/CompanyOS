@@ -158,6 +158,18 @@ const Checklist = ({ props }: GenuiComponentProps) => (
   </div>
 );
 
+// Names only: signing in needs the Kortix host, so a third-party host passes its own component for a button.
+const ConnectApps = ({ props }: GenuiComponentProps) => (
+  <ul style={{ ...box, listStyle: 'none', margin: 0, display: 'grid', gap: 8 }}>
+    {kids(props.apps).map((app) => (
+      <li key={app.id}>
+        <strong>{String(app.props.name ?? '')}</strong>
+        {app.props.note ? <div style={muted}>{String(app.props.note)}</div> : null}
+      </li>
+    ))}
+  </ul>
+);
+
 const SeriesChart = ({ node, props }: GenuiComponentProps) => {
   const labels: string[] = props.categories ?? props.x ?? [];
   const series = kids(props.series);
@@ -278,6 +290,7 @@ export const defaultGenuiComponents: GenuiComponentMap = {
   Map,
   Steps,
   Checklist,
+  ConnectApps,
   Tabs,
   Accordion,
   Badge,

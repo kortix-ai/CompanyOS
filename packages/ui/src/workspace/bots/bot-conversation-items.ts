@@ -106,6 +106,8 @@ export type ConversationItem =
       answered?: true;
       /** The thread has no worker `START_GRACE_MS` after its last ask: the line says its start takes longer than usual. */
       slowStart?: true;
+      /** No model works on the thread yet: it has no worker, or its worker's computer boots. */
+      starting?: true;
       /** The plan of the session the Agent started (`BotRun.steps`), drawn under the line. Absent: it wrote none. */
       steps?: readonly BotRunStep[];
       /** The session the Agent started, when the line is about one (`about`): a click on the line can open it. */

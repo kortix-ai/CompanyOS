@@ -8,6 +8,7 @@ import { SidebarProvider } from '../../primitives/sidebar';
 import type { ChangeRequest, CreateSessionPromptInput, SessionLogMessage, SessionLogPage, SessionLogThread, SessionPrompt, SessionSentPrompt, SessionTurnOutcome } from '@kortix/sdk';
 import { defaultUiMessages as enMessages } from '../../i18n';
 import { TestUiHost } from '../../test-utils/ui-host';
+import { TranscriptRowsContext, type TranscriptRows } from './transcript-rows';
 import { sessionAuditKey } from '../panel/session-audit-shared';
 
 const ROUTE = { id: 'project-fixture', sessionId: 'project-session-fixture' };
@@ -58,6 +59,8 @@ mock.module('@kortix/sdk', () => ({
   listSessionPrompts: () => readInboxPrompts(),
 }));
 let busy = false;
+/** With `busy`: the prompt is only on its way to the runtime. */
+let pendingDelivery = false;
 let persistedOutcome: SessionTurnOutcome = {};
 let auditPending = false;
 /** The `useRuntimeCommands` query's `data`: `undefined` while it loads, the list once it has answered. */
@@ -110,6 +113,7 @@ mock.module('@kortix/sdk/react', () => ({
     state: busy ? 'working' : 'idle',
     turnId: busy ? 'user-fixture' : null,
     serverOpenTurnToken: null,
+    ...(pendingDelivery ? { pendingDelivery: true } : {}),
   }),
 }));
 // The viewer and the route come from TestUiHost.
@@ -276,22 +280,58 @@ describe('SessionChat turn error presentation', () => {
 });
 
 describe('SessionChat transcript rows', () => {
-  const renderChat = (client = new QueryClient()) =>
+  const renderChat = (client = new QueryClient(), rows: TranscriptRows | null = null) =>
     renderToStaticMarkup(
       <QueryClientProvider client={client}>
         <IntlTestProvider locale="en" messages={enMessages} onError={() => {}}>
           <TestUiHost params={ROUTE} viewerId="viewer-1">
             <SidebarProvider>
-              <SessionChat
-                sessionId="session-fixture"
-                projectId="project-fixture"
-                projectSessionId="project-session-fixture"
-              />
+              <TranscriptRowsContext.Provider value={rows}>
+                <SessionChat
+                  sessionId="session-fixture"
+                  projectId="project-fixture"
+                  projectSessionId="project-session-fixture"
+                />
+              </TranscriptRowsContext.Provider>
             </SidebarProvider>
           </TestUiHost>
         </IntlTestProvider>
       </QueryClientProvider>,
     );
+  describe('a prompt on its way, then running (KRTX-6061)', () => {
+    const ROWS: TranscriptRows = { agent: 'Kortix', owner: null, unknownAuthor: 'Someone', messagesOnly: true };
+    const markupOf = (messages: typeof fixtureMessages, pending: boolean, rows: TranscriptRows | null = ROWS) => {
+      busy = true;
+      pendingDelivery = pending;
+      fixtureMessages = messages;
+      try {
+        return renderChat(undefined, rows);
+      } finally {
+        busy = false;
+        pendingDelivery = false;
+        fixtureMessages = baseFixtureMessages;
+      }
+    };
+
+    test.each([
+      ['no message in the transcript yet', []],
+      ['an unanswered prompt', [baseFixtureMessages[0]]],
+    ] as const)('%s: the orb of a messages-only thread says it starts, then that the agent types', (_name, messages) => {
+      const waiting = markupOf([...messages], true);
+      expect(waiting).toContain('aria-label="Starting…"');
+      expect(waiting).not.toContain('Kortix is typing…');
+      const running = markupOf([...messages], false);
+      expect(running).toContain('aria-label="Kortix is typing…"');
+      expect(running).not.toContain('Starting…');
+    });
+
+    test('the scroll button says that the agent works only once it does', () => {
+      const LABEL = 'Scroll to the latest. The agent is working';
+      expect(markupOf([baseFixtureMessages[0]], true, null)).not.toContain(LABEL);
+      expect(markupOf([baseFixtureMessages[0]], false, null)).toContain(LABEL);
+    });
+  });
+
   test('persisted failures render without a transcript message and deduplicate last_ended', () => {
     fixtureMessages = [];
     persistedOutcome = {

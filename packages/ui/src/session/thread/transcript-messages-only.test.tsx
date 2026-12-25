@@ -7,7 +7,7 @@ import { TooltipProvider } from '../../primitives/tooltip';
 import { IntlTestProvider } from '../../test-utils/intl';
 import '../tool/tools/register';
 import { messageWorkerIds } from './show-work';
-import { messageOnlySegments, SessionTurn } from './transcript';
+import { messageOnlySegments, SessionTurn, TranscriptTurnRow } from './transcript';
 import { TranscriptRowsContext, type TranscriptRows } from './transcript-rows';
 
 // A space thread with `chat` on (`TranscriptRows.messagesOnly`): the thread shows
@@ -45,7 +45,7 @@ const ROWS: TranscriptRows = {
   unknownAuthor: 'Someone',
 };
 
-function render(turn: SessionLogTurn, rows: TranscriptRows, working = false): string {
+function render(turn: SessionLogTurn, rows: TranscriptRows, working = false, pendingDelivery = false): string {
   return renderToStaticMarkup(
     <IntlTestProvider locale="en" onError={() => {}}>
       <QueryClientProvider client={new QueryClient()}>
@@ -54,7 +54,7 @@ function render(turn: SessionLogTurn, rows: TranscriptRows, working = false): st
             <SessionTurn
               turn={turn} turnOutcome={{}} sessionId="synthetic" sessionStatus={undefined} isLast ownsPlan={false}
               permissions={[]} questions={[]} sessionWorking={working} isWorkingTurn={working}
-              suppressBusyIndicator={false} awaitingUser={false} pending={false} isFirstTurn
+              suppressBusyIndicator={false} awaitingUser={false} pendingDelivery={pendingDelivery} pending={false} isFirstTurn
               onPermissionReply={async () => {}} onRewind={() => {}} rewindDisabled
             />
           </TranscriptRowsContext.Provider>
@@ -147,6 +147,54 @@ describe('messages-only thread rows', () => {
       // The control: without the mode the running call is a row.
     expect(render(live, ROWS, true)).toContain('make synthetic');
     expect(render(live, ROWS, true)).not.toContain('typing-indicator');
+  });
+
+  test('a prompt still on its way holds the orb still and never reads as typing (KRTX-6061)', () => {
+    const waiting = turnOf([message('prompt', 'user', [{ type: 'text', id: 'q', text: 'Check the synthetic build' }])]);
+    const html = render(waiting, { ...ROWS, messagesOnly: true }, true, true);
+    expect(html).toContain('data-testid="typing-indicator"');
+    expect(html).toContain('aria-label="Starting…"');
+    expect(html).not.toContain('Kortix is typing…');
+    expect(render(waiting, { ...ROWS, messagesOnly: true }, true)).toContain('aria-label="Kortix is typing…"');
+  });
+
+  test('a finished answer above a prompt on its way does not type', () => {
+    const html = render(worked, { ...ROWS, messagesOnly: true }, true, true);
+    expect(html).toContain('aria-label="Starting…"');
+    expect(html).not.toContain('Kortix is typing…');
+  });
+
+  test('a turn with an open reply works, although its acceptance never arrived', () => {
+    const replied = turnOf([
+      message('prompt', 'user', [{ type: 'text', id: 'q', text: 'Check the synthetic build' }]),
+      message('reply', 'assistant', [
+        { ...call('sh-1', 'bash', { command: 'make synthetic' }, ''), status: 'running', result: undefined, ended_at: undefined } as SessionLogMessage['blocks'][number],
+      ], { reply_to: 'prompt', status: 'streaming', completed_at: null }),
+    ]);
+    expect(render(replied, { ...ROWS, messagesOnly: true }, true, true)).toContain('aria-label="Kortix is typing…"');
+  });
+
+  test("the session's own row under a turn says it starts, then that the agent types", () => {
+    const row = (pendingDelivery: boolean) =>
+      renderToStaticMarkup(
+        <IntlTestProvider locale="en" onError={() => {}}>
+          <QueryClientProvider client={new QueryClient()}>
+            <TooltipProvider>
+              <TranscriptRowsContext.Provider value={{ ...ROWS, messagesOnly: true }}>
+                <TranscriptTurnRow
+                  turn={worked} turnId={worked.id} turnOutcome={{}} sessionId="synthetic" sessionStatus={undefined} isLast ownsPlan={false}
+                  permissions={[]} questions={[]} sessionWorking={false} isWorkingTurn={false} pendingDelivery={pendingDelivery}
+                  suppressBusyIndicator={false} awaitingUser={false} pending={false} isFirstTurn viewportClassName="" suppressed={false}
+                  showBusyRow fullTextState="idle" onLoadFullText={() => {}}
+                  onPermissionReply={async () => {}} onRewind={() => {}} rewindDisabled
+                />
+              </TranscriptRowsContext.Provider>
+            </TooltipProvider>
+          </QueryClientProvider>
+        </IntlTestProvider>,
+      );
+    expect(row(true)).toContain('aria-label="Starting…"');
+    expect(row(false)).toContain('aria-label="Kortix is typing…"');
   });
 
   test('a settled message never offers "Show work": the work stays out of the chat', () => {

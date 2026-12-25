@@ -164,13 +164,14 @@ export async function openThreadedAgentChat(projectId: string, userId: string, a
     .limit(RECENT_WORKERS_MAX + AGENT_CHAT_WORKERS_LISTED_RUNNING_MAX);
   const running = rows.filter((row) => row.status === 'running');
   const finished = rows.filter((row) => row.status !== 'running').slice(0, RECENT_WORKERS_MAX);
-  const resumed = await readSessionsWorking(finished.filter((row) => row.status === 'done').map((row) => row.sessionId));
-  const isRunning = (row: (typeof rows)[number]) => row.status === 'running' || resumed.get(row.sessionId)?.state === 'working';
+  const working = await readSessionsWorking([...running, ...finished.filter((row) => row.status === 'done')].map((row) => row.sessionId));
+  const isRunning = (row: (typeof rows)[number]) => row.status === 'running' || (row.status === 'done' && working.get(row.sessionId)?.state === 'working');
   const workers = [...running, ...finished].map((row) => ({
     run_id: row.runId,
     session_id: row.sessionId,
     thread_root_id: row.threadRootId ?? '',
     status: (isRunning(row) ? 'running' : row.status === 'failed' ? 'failed' : 'done') as 'running' | 'done' | 'failed',
+    ...(isRunning(row) && working.get(row.sessionId)?.pending_delivery ? { starting: true } : {}),
     created_at: row.createdAt.toISOString(),
   }));
   const newest = [...rows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];

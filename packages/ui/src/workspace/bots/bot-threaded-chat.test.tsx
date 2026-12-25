@@ -211,6 +211,26 @@ describe('the working state', () => {
     expect(document.querySelector('[data-testid="working-step"]')?.textContent).toBe('Thinking');
   });
 
+  test('a message no worker runs on yet says it starts, never Thinking (KRTX-6061)', async () => {
+    stored = [message({ message_id: 'a', text: 'Close the month', created_at: new Date().toISOString() })];
+    await draw({ chat: { ...CHAT, waiting_thread_root_ids: ['a'] } });
+    expect(document.querySelector('[data-testid="working-step"]')?.textContent).toBe('Starting…');
+  });
+
+  test("a worker whose computer still boots says the same, until its log shows work", async () => {
+    stored = [ask];
+    activity = '';
+    const booting: BotChat = { ...working, workers: [{ ...working.workers![0]!, starting: true }] };
+    await draw({ chat: booting });
+    expect(document.querySelector('[data-testid="working-step"]')?.textContent).toBe('Starting…');
+    // The label of a still orb: it never says that the Agent types.
+    expect(document.querySelector('[data-testid="typing-indicator"]')?.getAttribute('aria-label')).toBe('Starting…');
+    // The list can be one read old: the log is the newer word.
+    activity = 'Reading files...';
+    await draw({ chat: { ...booting } });
+    expect(document.querySelector('[data-testid="working-step"]')?.textContent).toBe('Reading files');
+  });
+
   test('a worker that stops before its answer is read keeps the dots, and the answer takes their place', async () => {
     // Older than the wait a message alone gets: only the worker holds the dots.
     stored = [{ ...ask, created_at: new Date(Date.now() - 600_000).toISOString() }];

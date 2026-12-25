@@ -604,10 +604,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // it does before the runtime is bound.
   const streamBusy = sessionStatus?.type === 'busy' || sessionStatus?.type === 'retry';
   const isBusy = runtime && !isSubThread ? runtime.isBusy : streamBusy;
-  // A prompt waiting in the inbox/wake queue (pendingDelivery) is not a model
-  // turn: it draws no busy/thinking row until the agent really runs.
-  const turnBusy =
-    runtime && !isSubThread ? runtime.isBusy && !runtime.working?.pendingDelivery : streamBusy;
   // In a shared session only the member who prompted the running turn, the
   // owner or a project manager may stop it (`useSession().canStop`). Anyone
   // else gets no Stop; a send while the turn runs still queues.
@@ -1283,6 +1279,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // A turn whose messages did not change keeps its object, so memoized
   // SessionTurn rows skip stream renders; an unchanged list keeps its array.
   const prevTurnsRef = useRef<SessionLogTurn[]>(EMPTY_TURNS);
+  // A prompt waiting in the inbox/wake queue (pendingDelivery) is not a model
+  // turn: it draws no busy/thinking row until the agent really runs. A turn the
+  // server holds whose newest reply is open does run, although the word that
+  // the runtime accepted it was lost.
+  const working = runtime && !isSubThread ? runtime.working : null;
+  const newestReply = thread?.messages.findLast((message) => message.role === 'assistant');
+  const writes = !!working?.serverOpenTurnToken && newestReply?.completed_at === null && !newestReply.error;
+  const turnBusy = isBusy && (!working?.pendingDelivery || writes);
   const turns = useMemo(
     () => reuseStableTurns(prevTurnsRef.current, thread ? sessionLogTurns(thread, { busy: turnBusy }) : EMPTY_TURNS),
     [thread, turnBusy],

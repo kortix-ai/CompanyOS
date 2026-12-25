@@ -39,8 +39,9 @@ function promptSentence(text: string): string {
 /**
  * A prompt not yet in the transcript, as a channel thread draws it: the
  * author's row and, in a messages-only thread while it waits, the agent's row
- * with its typing dots. The thread panel's boot body and its first-prompt stand-in draw this one row, so
- * the hand-over to the transcript's own row does not move.
+ * with its typing orb. The thread panel's boot body and its first-prompt
+ * stand-in draw this one row, so the hand-over to the transcript's own row does
+ * not move.
  */
 export function PendingPromptRows({
   text,
@@ -68,12 +69,13 @@ export function PendingPromptRows({
 
 /**
  * A messages-only thread's agent row while it has drawn nothing yet: its pixel
- * mark, its name and its typing dots, where a working turn's answer row draws
- * them (`SessionTurn` in rows mode: the body opens `mt-0.5`). Null everywhere
- * else: a wait is not thinking, and the composer's Stop says that a prompt is
- * on its way (KRTX-6060).
+ * mark, its name and its typing orb, where a working turn's answer row draws
+ * them (`SessionTurn` in rows mode: the body opens `mt-0.5`). The orb moves only
+ * while a model works (`working`); a prompt on its way holds it still, and after
+ * 2 s says "Starting…" (KRTX-6061). Null everywhere else: a wait is not
+ * thinking, and the composer's Stop says that a prompt is on its way (KRTX-6060).
  */
-export function AgentBusyRow() {
+export function AgentBusyRow({ working = false }: { working?: boolean }) {
   const rows = useContext(TranscriptRowsContext);
   const tTurn = useTranslations('sessionUi.turn');
   if (!rows?.messagesOnly) return null;
@@ -83,8 +85,7 @@ export function AgentBusyRow() {
       name={rows.agent}
     >
       <div className="mt-0.5">
-        {/* The thread's computer is still coming up: after 2 s the dots say so. */}
-        <TypingIndicator name={rows.agent} detail={tTurn('starting')} detailDelayMs={2000} />
+        <TypingIndicator name={rows.agent} still={!working} detail={working ? null : tTurn('starting')} detailDelayMs={2000} />
       </div>
     </MessageRow>
   );

@@ -444,6 +444,8 @@ interface SessionTurnProps {
    * on screen at all: see `showTurnBusyIndicator`.
    */
   awaitingUser: boolean;
+  /** The prompt is only on its way to the runtime (`WorkingProjection.pendingDelivery`): no model works on it yet. */
+  pendingDelivery?: boolean;
   /**
    * A user message the agent has not reached yet — after the working turn,
    * with no assistant content. Drawn dimmed, like a queued prompt (it IS one:
@@ -2367,7 +2369,7 @@ function TurnErrorRows({
 /** The turn's footer: the working row, the error banner, the outcomes, the
  *  action bar, the connect-provider dialog, and who stopped the turn. */
 function TurnFooter(
-  props: Pick<SessionTurnProps, 'turn' | 'sessionId' | 'projectId' | 'projectSessionId' | 'suppressBusyIndicator' | 'awaitingUser' | 'providers' | 'servedModel' | 'stoppedBy' | 'modelOptions'> & {
+  props: Pick<SessionTurnProps, 'turn' | 'sessionId' | 'projectId' | 'projectSessionId' | 'suppressBusyIndicator' | 'awaitingUser' | 'pendingDelivery' | 'providers' | 'servedModel' | 'stoppedBy' | 'modelOptions'> & {
     /** The row's floating toolbar draws the action bar instead (`TranscriptRowsContext`). */
     hideActionBar?: boolean;
     /** The busy line says only that the agent works, never which tool runs (`messagesOnly`). */
@@ -2402,6 +2404,8 @@ function TurnFooter(
       <TurnBusyRow
         {...props}
         working={working}
+        // A turn with an open reply runs, although the word that the runtime accepted it was lost.
+        pendingDelivery={props.pendingDelivery && turn.assistant.at(-1)?.completed_at !== null}
         turnError={turnError}
         tHardcodedUi={tHardcodedUi}
         hasText={model.response.trim() !== ''}
@@ -2510,7 +2514,7 @@ function TurnFailedLine({
  * in its own row (`ActivityBurst`, KRTX-6060).
  */
 function TurnBusyRow(
-  props: Pick<SessionTurnProps, 'sessionId' | 'suppressBusyIndicator' | 'awaitingUser'> & {
+  props: Pick<SessionTurnProps, 'sessionId' | 'suppressBusyIndicator' | 'awaitingUser' | 'pendingDelivery'> & {
     working: boolean;
     turnError: string | undefined;
     retry: TurnRetryState;
@@ -2529,8 +2533,9 @@ function TurnBusyRow(
   const { statusPhrase, statusElapsedLabel } = status;
   const rows = useContext(TranscriptRowsContext);
   const tTurn = useTranslations('sessionUi.turn');
-  // The thread's computer is not up yet: the wait is a start, not work.
+  // The thread's computer is not up yet, or the prompt is on its way there: the wait is a start, not work.
   const runtimeReady = useRuntimeReady();
+  const starting = !runtimeReady || !!props.pendingDelivery;
   // The words streaming in are the busy signal: no dots under them. They return when the block
   // closes or the text goes quiet.
   const answerStreaming = useAnswerStreaming(props.openText);
@@ -2569,8 +2574,9 @@ function TurnBusyRow(
   return (
     <TypingIndicator
       name={rows.agent}
-      detail={runtimeReady ? workingDetail : tTurn('starting')}
-      detailDelayMs={runtimeReady ? 0 : 2000}
+      still={props.pendingDelivery}
+      detail={starting ? tTurn('starting') : workingDetail}
+      detailDelayMs={starting ? 2000 : 0}
     />
   );
 }
@@ -3166,7 +3172,7 @@ export const TranscriptTurnRow = memo(function TranscriptTurnRow({
       {/* Queued bubbles follow this turn. The waiting
           row stays above them, where the working turn
           draws its own, so it never jumps. */}
-      {showBusyRow && <AgentBusyRow />}
+      {showBusyRow && <AgentBusyRow working={!turnProps.pendingDelivery} />}
     </TurnViewport>
   );
 });

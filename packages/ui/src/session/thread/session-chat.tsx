@@ -762,6 +762,7 @@ function renderTranscriptTurnEntry(
         fullTextState={ctx.fullTextStates[turn.id] ?? 'idle'}
         onLoadFullText={ctx.onLoadFullText}
         showBusyRow={ctx.fallbackBusyRowTurnId === turn.id}
+        pendingDelivery={ctx.pendingDelivery && (rowLive || ctx.fallbackBusyRowTurnId === turn.id)}
         viewportClassName={switchesBefore && !ctx.transcriptRows ? 'mt-6' : turnGap}
         turn={turn}
         author={ctx.heldAuthor(turn.id, turnAuthor)}
@@ -2999,7 +3000,7 @@ export function SessionChat({
         ? heldByAsk === 'approval'
           ? 'permission'
           : 'access'
-        : lastTurnWorking
+        : lastTurnWorking && !working.pendingDelivery
           ? 'working'
           : scrollToLatestQuestion
             ? 'question'
@@ -6075,7 +6076,7 @@ export function SessionChat({
                     )}
                     {/* Active runtime work can precede its transcript turn: a
                         messages-only thread waits in the agent's answer row. */}
-                    {showFallbackBusyRow && fallbackBusyRowTurnId === null && <AgentBusyRow />}
+                    {showFallbackBusyRow && fallbackBusyRowTurnId === null && <AgentBusyRow working={!working.pendingDelivery} />}
                   </div>
                   {/* The room under the last turn (`roomUnderSent`, written by
                       use-auto-scroll.ts): one page under a message sent from here,

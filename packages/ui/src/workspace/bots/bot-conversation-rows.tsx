@@ -487,7 +487,7 @@ function ThreadWorkingItem({
   const live = useBotThreadLiveReply(projectId, item.sessionId, { enabled: showStep && item.sessionId !== null, threadRootId: item.rootId });
   const workSessionId = item.workSessionId;
   const open = about && workSessionId && onOpenWork ? () => onOpenWork(workSessionId, about) : undefined;
-  const line = about ? <BackgroundWorkLine about={about} goesOn={item.answered} onOpen={open} /> : <WorkingLine name={agentName} step={showStep ? workStepOf(live?.activity) : null} slow={showStep && item.slowStart} />;
+  const line = about ? <BackgroundWorkLine about={about} goesOn={item.answered} onOpen={open} /> : <WorkingLine name={agentName} step={showStep ? workStepOf(live?.activity) : null} slow={showStep && item.slowStart} starting={item.starting && !live?.activity} />;
   return (
     <div className={cn('flex max-w-full min-w-0 flex-col items-start gap-1', entering && ENTER)}>
       {/* Debugging only (`debugWorkLinks`): a person never opens the hidden session from the chat. */}
@@ -515,15 +515,16 @@ function ThreadWorkingItem({
  * The Agent works and writes no text yet: the orb, and beside it what it does
  * in plain words. No avatar: the Agent's face stands beside its introduction only.
  * A step the log names ("Reading files"), a slow start
- * (`slow`), or "Thinking" from the moment the message is sent. `quiet`: the
- * orb alone, for the pause between two messages of the introduction.
+ * (`slow`), "Starting…" with a still orb while no worker runs yet (`starting`),
+ * or "Thinking" while one does. `quiet`: the orb alone, for the pause between two messages of the introduction.
  */
-export function WorkingLine({ name = 'Kortix', step, slow = false, quiet = false, className }: { name?: string; step?: WorkStep | null; slow?: boolean; quiet?: boolean; className?: string }) {
+export function WorkingLine({ name = 'Kortix', step, slow = false, starting = false, quiet = false, className }: { name?: string; step?: WorkStep | null; slow?: boolean; starting?: boolean; quiet?: boolean; className?: string }) {
   const t = useTranslations('botPage.chat');
-  const detail = step ? t(`step.${step}`) : slow ? t('slowStart') : t('step.thinking');
+  const tTurn = useTranslations('sessionUi.turn');
+  const detail = step ? t(`step.${step}`) : slow ? t('slowStart') : starting ? tTurn('starting') : t('step.thinking');
   return (
     <div className={cn('relative flex min-h-7 max-w-full min-w-0 items-center gap-2', className)}>
-      <TypingIndicator name={name} state={slow && !step ? 'connecting' : orbOf(step)} />
+      <TypingIndicator name={name} state={slow && !step ? 'connecting' : orbOf(step)} still={starting && !step} />
       {quiet ? null : (
         // A new step fades in at the same place. No live region: a reader hears "typing", not every step.
         <span key={detail} data-testid="working-step" className={cn('text-muted-foreground min-w-0 truncate text-sm', ENTER)}>

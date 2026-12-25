@@ -110,9 +110,9 @@ describe('a transient provision failure on wake', () => {
   });
 
   // A GitHub outage fails the installation-token mint, the clone goes out with
-  // no credential, and git answers "could not read Username". The next attempt
-  // mints again, so one refusal is not a verdict on the project's credentials.
-  test('a refused Git credential is retried with a fresh one before /start gives up', async () => {
+  // no credential, and git answers "could not read Username". A failed mint is
+  // not cached: the next attempt mints again, so one refusal is not a verdict.
+  test('a refused Git credential is retried before /start gives up', async () => {
     const allocations: Array<Record<string, unknown> | undefined> = [];
     const deps = {
       claim: async () => true,
@@ -130,20 +130,20 @@ describe('a transient provision failure on wake', () => {
 
     const retried = await retryTransientProvisionFailure(ARGS, failedWakeRow(refusal), at(5_000), deps);
     expect(retried).toMatchObject({ stage: 'provisioning', retriable: true });
-    expect(allocations).toEqual([{ transientRetryCount: 1, platinumCreateAttempt: 302 }]);
+    expect(allocations).toEqual([{ transientRetryCount: 1, gitRetryCount: 1, platinumCreateAttempt: 302 }]);
 
     // A revoked credential fails every attempt. The person who must fix it hears
     // sooner than for a full fleet, and the answer names Git, not the provider.
     const beforeLast = await retryTransientProvisionFailure(
       ARGS,
-      failedWakeRow(refusal, { transientRetryCount: 2 }),
+      failedWakeRow(refusal, { transientRetryCount: 2, gitRetryCount: 2 }),
       at(3_600_000),
       deps,
     );
     expect(beforeLast?.stage).toBe('provisioning');
     const blocked = await retryTransientProvisionFailure(
       ARGS,
-      failedWakeRow(refusal, { transientRetryCount: 3 }),
+      failedWakeRow(refusal, { transientRetryCount: 3, gitRetryCount: 3 }),
       at(3_600_000),
       deps,
     );
@@ -155,16 +155,20 @@ describe('a transient provision failure on wake', () => {
   });
 
   // Every git read inside one start already repeats "not found" for about 10 s
-  // with the same credential, so an attempt costs over a minute. One more start,
-  // with a new credential, decides it.
+  // with the credential it resolved, so an attempt is slow. One more start,
+  // which resolves the credential again, decides it.
   test('a repository that is not found gets one more start, then its answer', async () => {
     const deps = { claim: async () => true, allocate: async () => {}, canAllocate: () => true };
     const lost = "fatal: repository 'https://github.com/acme/app.git/' not found";
     const again = await retryTransientProvisionFailure(ARGS, failedWakeRow(lost), at(5_000), deps);
     expect(again?.stage).toBe('provisioning');
-    const settled = await retryTransientProvisionFailure(ARGS, failedWakeRow(lost, { transientRetryCount: 1 }), at(3_600_000), deps);
+    const settled = await retryTransientProvisionFailure(ARGS, failedWakeRow(lost, { transientRetryCount: 1, gitRetryCount: 1 }), at(3_600_000), deps);
     expect(settled).toMatchObject({ stage: 'failed', retriable: false, failure: { category: 'git-auth' } });
     expect(settled?.failure?.message).toContain('after 2 attempts');
+
+    // Earlier capacity retries do not use up the Git ones.
+    const afterCapacity = await retryTransientProvisionFailure(ARGS, failedWakeRow(lost, { transientRetryCount: 3 }), at(3_600_000), deps);
+    expect(afterCapacity?.stage).toBe('provisioning');
   });
 
   // v0.18.17 closed a failed configuration read with no reason at all: 11 prod

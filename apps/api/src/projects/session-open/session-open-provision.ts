@@ -422,11 +422,10 @@ const TRANSIENT_PROVISION_RETRY_CAP_MS = 60_000;
 /**
  * Fewer for a refused Git credential (35 s of backoff): a revoked one needs a
  * person, who must hear it soon. Every git read of one attempt already repeats
- * "not found" (projects/git/mirror.ts), so that attempt costs over a minute:
- * one more, with a new credential, decides it.
+ * "not found" with the credential it resolved (projects/git/mirror.ts), so that
+ * attempt is slow: one more, which resolves the credential again, decides it.
  */
-function maxProvisionRetries(category: string, providerError: unknown): number {
-  if (category !== 'git-auth') return TRANSIENT_PROVISION_MAX_RETRIES;
+function maxGitRetries(providerError: unknown): number {
   return REPOSITORY_NOT_FOUND_PATTERN.test(String(providerError)) ? 1 : 3;
 }
 
@@ -502,6 +501,8 @@ export async function retryTransientProvisionFailure(
   const failure = sessionStartFailureFromSandbox(row);
   const category = failure?.category ?? 'sandbox-provider';
   const retries = Number(metadata.transientRetryCount ?? 0) || 0;
+  const gitRefused = category === 'git-auth';
+  const gitRetries = Number(metadata.gitRetryCount ?? 0) || 0;
   const failedAtMs = parseTimestampMs(metadata.initFailedAt) ?? row.updatedAt.getTime();
   const evidence = {
     check: typeof metadata.lastProvisioningError === 'string' ? metadata.lastProvisioningError.slice(0, 200) : category,
@@ -510,7 +511,11 @@ export async function retryTransientProvisionFailure(
     attempts: retries + 1,
   };
 
-  if (retries >= maxProvisionRetries(category, metadata.lastProvisioningError) || !canAllocate()) {
+  if (
+    retries >= TRANSIENT_PROVISION_MAX_RETRIES ||
+    (gitRefused && gitRetries >= maxGitRetries(metadata.lastProvisioningError)) ||
+    !canAllocate()
+  ) {
     return {
       stage: 'failed',
       agent_name: visible.row.agentName ?? 'default',
@@ -520,8 +525,8 @@ export async function retryTransientProvisionFailure(
       reason: 'provider_transient_retries_exhausted',
       failure: {
         category,
-        message: category === 'git-auth'
-          ? `Kortix could not access this workspace's Git repository after ${retries + 1} attempts. Check its connection in Git settings, then restart the session.`
+        message: gitRefused
+          ? `Kortix could not access this workspace's Git repository after ${gitRetries + 1} attempts. Check its connection in Git settings, then restart the session.`
           : `The sandbox provider could not start this session after ${retries + 1} attempts. Restart the session to try again.`,
         retryable: true,
         evidence: { ...evidence, next_retry_at: null },
@@ -558,6 +563,7 @@ export async function retryTransientProvisionFailure(
     const prevAttempt = Number(metadata.platinumCreateAttempt);
     await allocate(loaded, visible.row, projectId, sessionId, {
       transientRetryCount: retries + 1,
+      ...(gitRefused || gitRetries ? { gitRetryCount: gitRetries + Number(gitRefused) } : {}),
       platinumCreateAttempt: (Number.isFinite(prevAttempt) && prevAttempt > 0 ? prevAttempt : 1) + 1,
     });
   }

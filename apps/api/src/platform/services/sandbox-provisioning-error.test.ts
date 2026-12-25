@@ -74,12 +74,10 @@ describe('classifySandboxProvisioningFailure', () => {
 
     expect(result.category).toBe('git-auth');
     expect(result.userMessage).toContain('check its connection in Git settings');
-    // Every attempt mints a new credential, so one refusal is not permanent.
+    // A failed mint is not cached: the next attempt mints again.
     expect(result.transient).toBe(true);
   });
 
-  // What git prints when the credential lost access to the repository, or the
-  // repository was deleted. Unrecognized, these blamed the sandbox provider.
   // What git prints when the credential lost access to the repository, or the
   // repository is gone. Each start resolves the credential again, so it retries.
   test.each([

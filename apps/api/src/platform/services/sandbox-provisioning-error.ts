@@ -14,7 +14,7 @@ export interface SandboxProvisioningFailure {
   /**
    * The same input may succeed on a later attempt: the provider was at
    * capacity, rate limited, or answered a transient 5xx, or the Git host
-   * refused a credential the next attempt mints again. A transient failure
+   * refused a credential the next attempt resolves again. A transient failure
    * keeps the session's volume and is re-attempted by the next `/start`; every
    * other category is a configuration state that fails identically each time.
    */

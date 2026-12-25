@@ -173,6 +173,7 @@ import {
   type QuestionPromptHandle,
 } from '../prompts/question-prompt';
 import { SESSION_TRANSCRIPT_CLASS, SessionBodyRow } from './session-body';
+import { SessionTip } from './session-tip';
 import type { AttachedFile, TrackedMention } from '../composer/session-chat-input';
 import { SessionContextModal } from './session-context-modal';
 import { TurnErrorDisplay } from '../status/session-error-banner';
@@ -5963,6 +5964,17 @@ export function SessionChat({
                             className={turns.length === 0 || transcriptRows ? '' : 'mt-12'}
                           />
                         )}
+                        {/* Nothing sells beside an ask: a question, an approval or a review holds this place. */}
+                        {projectId && projectSessionId && !readOnly && !hideHeader && !transcriptRows && !isMobile &&
+                        !waitsOnPerson && !renderedQuestion && !decisionShown && !reviewCard && !turns.at(-1)?.error ? (
+                          <SessionTip
+                            projectId={projectId}
+                            sessionId={projectSessionId}
+                            turn={turns.at(-1)}
+                            working={lastTurnWorking}
+                            backupAnswered={sessionServedModel !== null}
+                          />
+                        ) : null}
                         {/* The agent's question: the last item of the transcript,
                             where the reply it waits for would land. The chat input
                             under the transcript stays plain and asks about it. */}

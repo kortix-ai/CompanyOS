@@ -1746,22 +1746,6 @@
     "referralShareTitle": "Referir Amigos",
     "referralShareSubtitle": "Obtén 400 créditos",
     "new": "Nuevo",
-    "mcpPromo": {
-      "title": "Usa Kortix en ChatGPT y Claude",
-      "description": "Añade Kortix al chat de IA que ya usas. Inicia agentes, sigue su trabajo y usa tus conectores desde allí.",
-      "cta": "Conectar"
-    },
-    "desktopPromo": {
-      "title": "Descarga la app de escritorio",
-      "description": "Encarga una tarea a Kortix desde cualquier app con Quick Entry y conecta este ordenador con un clic.",
-      "cta": "Descargar"
-    },
-    "phonePromo": {
-      "title": "Kortix en tu móvil",
-      "description": "Cada sesión en tu bolsillo. Un aviso te dice cuándo una termina o necesita tu respuesta.",
-      "cta": "Obtener la app"
-    },
-    "promos": "Formas de usar Kortix",
     "upgrade": "Mejorar",
     "chats": "Chats",
     "library": "Archivos",
@@ -23947,7 +23931,6 @@
     "connectTitle": "Añadir Kortix a Chrome",
     "connectDescription": "Deja que tus sesiones usen Chrome, con tus inicios de sesión. Ves lo que hacen y puedes detenerlas en cualquier momento.",
     "promoLabel": "Kortix en Chrome",
-    "dismissPromo": "Descartar",
     "steps": {
       "install": {
         "title": "Añade la extensión",
@@ -24089,14 +24072,6 @@
     "onlyYouDescription": "Solo tú, en todos los espacios de trabajo, en tus sesiones privadas.",
     "everyoneDescription": "Todos en el espacio de trabajo pueden usarlo, incluidas las automatizaciones.",
     "promoLine": "Deja que Kortix trabaje con tus archivos locales y controle tu ordenador.",
-    "promo": {
-      "title": "Conecta tu ordenador de trabajo",
-      "titleThis": "Conectar este ordenador",
-      "description": "Los agentes trabajan con tus archivos locales, ejecutan programas y usan las apps de tu pantalla. Tú decides qué pueden hacer.",
-      "cta": "Conectar",
-      "ctaOneClick": "Conectar con un clic"
-    },
-    "dismissPromo": "Descartar",
     "useCliInstead": "Usar la CLI en su lugar",
     "cliHint": "El comando muestra un código y abre una página donde apruebas este dispositivo. Después se ejecuta en segundo plano.",
     "localComputerTitle": "Tu ordenador",
@@ -32346,5 +32321,50 @@
     "soc2TypeII": "SOC 2 Tipo II verificado",
     "gdpr": "RGPD aplicado en la práctica",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Formas de usar Kortix",
+    "close": "Ocultar",
+    "desktop": {
+      "title": "Pregunta desde cualquier app",
+      "description": "Con la app de escritorio, {shortcut} le pasa una tarea a Kortix estés donde estés.",
+      "cta": "Descargar"
+    },
+    "phone": {
+      "title": "Responde desde el móvil",
+      "description": "Recibe un aviso cuando una sesión termine o te necesite, y responde ahí mismo.",
+      "cta": "Obtener la app"
+    },
+    "mcp": {
+      "title": "Kortix dentro de Claude y ChatGPT",
+      "description": "Inicia agentes y lee sus resultados en el chat que ya usas.",
+      "cta": "Conectar"
+    },
+    "chrome": {
+      "title": "Deja que Kortix use tu Chrome",
+      "description": "Funciona con tus sesiones iniciadas. Ves cada paso y puedes detenerlo.",
+      "cta": "Conectar"
+    },
+    "computer": {
+      "title": "Trabaja con archivos de este ordenador",
+      "description": "Los agentes pueden usar tus archivos y apps. Tú decides qué pueden hacer.",
+      "cta": "Conectar",
+      "ctaOneClick": "Conectar con un clic"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Sáltate la captura de pantalla",
+        "description": "En la app de escritorio, {shortcut} abre un cuadro que puede adjuntar tu pantalla."
+      },
+      "phone": {
+        "title": "No tienes que esperar aquí",
+        "description": "Escanea el código y recibe un aviso en el móvil cuando esto termine."
+      },
+      "backup": {
+        "title": "Elige quién toma el relevo",
+        "description": "Aquí respondió un modelo de respaldo. Puedes elegir cuál lo hace.",
+        "cta": "Elegir respaldo"
+      }
+    }
   }
 }

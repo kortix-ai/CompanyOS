@@ -1746,22 +1746,6 @@
     "referralShareTitle": "Freunde empfehlen",
     "referralShareSubtitle": "Erhalte 400 Credits",
     "new": "Neu",
-    "mcpPromo": {
-      "title": "Kortix in ChatGPT und Claude nutzen",
-      "description": "Füge Kortix zu dem KI-Chat hinzu, den du schon nutzt. Starte Agenten, verfolge ihre Arbeit und nutze deine Connectors von dort.",
-      "cta": "Verbinden"
-    },
-    "desktopPromo": {
-      "title": "Hol dir die Desktop-App",
-      "description": "Gib Kortix mit Quick Entry aus jeder App eine Aufgabe und verbinde diesen Computer mit einem Klick.",
-      "cta": "Herunterladen"
-    },
-    "phonePromo": {
-      "title": "Kortix auf deinem Handy",
-      "description": "Jede Session in deiner Tasche. Eine Push-Nachricht sagt dir, wenn eine fertig ist oder deine Antwort braucht.",
-      "cta": "App holen"
-    },
-    "promos": "Wege, Kortix zu nutzen",
     "upgrade": "Upgraden",
     "chats": "Chats",
     "library": "Dateien",
@@ -23947,7 +23931,6 @@
     "connectTitle": "Kortix zu Chrome hinzufügen",
     "connectDescription": "Lass deine Sitzungen Chrome mit deinen Logins nutzen. Du siehst, was sie tun, und kannst sie jederzeit stoppen.",
     "promoLabel": "Kortix in Chrome",
-    "dismissPromo": "Ausblenden",
     "steps": {
       "install": {
         "title": "Erweiterung hinzufügen",
@@ -24089,14 +24072,6 @@
     "onlyYouDescription": "Nur du, in jedem Workspace, in deinen privaten Sitzungen.",
     "everyoneDescription": "Alle im Workspace können ihn nutzen, auch Automatisierungen.",
     "promoLine": "Lass Kortix mit deinen lokalen Dateien arbeiten und deinen Computer steuern.",
-    "promo": {
-      "title": "Deinen Arbeitscomputer verbinden",
-      "titleThis": "Diesen Computer verbinden",
-      "description": "Agenten arbeiten mit deinen lokalen Dateien, führen Programme aus und bedienen die Apps auf deinem Bildschirm. Du entscheidest, was sie dürfen.",
-      "cta": "Verbinden",
-      "ctaOneClick": "Mit einem Klick verbinden"
-    },
-    "dismissPromo": "Ausblenden",
     "useCliInstead": "Stattdessen die CLI verwenden",
     "cliHint": "Der Befehl zeigt einen Code und öffnet eine Seite, auf der du dieses Gerät freigibst. Danach läuft er im Hintergrund.",
     "localComputerTitle": "Dein Computer",
@@ -32346,5 +32321,50 @@
     "soc2TypeII": "SOC 2 Typ II geprüft",
     "gdpr": "DSGVO in der Praxis umgesetzt",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Wege, Kortix zu nutzen",
+    "close": "Ausblenden",
+    "desktop": {
+      "title": "Aus jeder App fragen",
+      "description": "Mit der Desktop-App gibst du Kortix mit {shortcut} von überall eine Aufgabe.",
+      "cta": "Herunterladen"
+    },
+    "phone": {
+      "title": "Antworte vom Handy aus",
+      "description": "Du bekommst eine Push-Nachricht, wenn eine Session fertig ist oder dich braucht, und antwortest direkt dort.",
+      "cta": "App holen"
+    },
+    "mcp": {
+      "title": "Kortix in Claude und ChatGPT",
+      "description": "Starte Agenten und lies ihre Ergebnisse in dem Chat, den du schon nutzt.",
+      "cta": "Verbinden"
+    },
+    "chrome": {
+      "title": "Lass Kortix dein Chrome nutzen",
+      "description": "Es arbeitet mit deinen Logins. Du siehst jeden Schritt und kannst es stoppen.",
+      "cta": "Verbinden"
+    },
+    "computer": {
+      "title": "Mit Dateien auf diesem Computer arbeiten",
+      "description": "Agenten können deine Dateien und Apps nutzen. Du entscheidest, was sie dürfen.",
+      "cta": "Verbinden",
+      "ctaOneClick": "Mit einem Klick verbinden"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Spar dir den Screenshot",
+        "description": "In der Desktop-App öffnet {shortcut} ein Feld, das deinen Bildschirm anhängen kann."
+      },
+      "phone": {
+        "title": "Du musst hier nicht warten",
+        "description": "Scanne den Code und du bekommst eine Push-Nachricht, wenn das hier fertig ist."
+      },
+      "backup": {
+        "title": "Bestimme, wer einspringt",
+        "description": "Hier hat ein Ersatzmodell geantwortet. Du kannst festlegen, welches.",
+        "cta": "Ersatzmodell wählen"
+      }
+    }
   }
 }

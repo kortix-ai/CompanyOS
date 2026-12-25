@@ -1213,22 +1213,6 @@ const catalog = {
     "referralShareTitle": "Refer Friends",
     "referralShareSubtitle": "Get 400 credits",
     "new": "New",
-    "mcpPromo": {
-      "title": "Use Kortix in ChatGPT and Claude",
-      "description": "Add Kortix to the AI chat you already use. Start agents, follow their work and use your connectors from there.",
-      "cta": "Connect"
-    },
-    "desktopPromo": {
-      "title": "Get the desktop app",
-      "description": "Hand Kortix a task from any app with Quick Entry, and connect this computer in one click.",
-      "cta": "Download"
-    },
-    "phonePromo": {
-      "title": "Kortix on your phone",
-      "description": "Every session in your pocket. A push tells you when one finishes or needs your answer.",
-      "cta": "Get the app"
-    },
-    "promos": "Ways to use Kortix",
     "upgrade": "Upgrade",
     "chats": "Chats",
     "library": "Files",
@@ -6615,6 +6599,8 @@ const catalog = {
       "text9d2b6f0c41ae": "Rules",
       "openThreadAction": "Open thread",
       "untitledThread": "Untitled thread",
+      "textfe1a97562904": "Allow Kortix to use Work laptop?",
+      "text74deff8d23bc": "Allow for 1 hour",
       "text73738b374f4b": "Workspace admin",
       "textc08f99e3947d": "Loops",
       "text37737d817d12": "Back to workspace",
@@ -8570,7 +8556,6 @@ const catalog = {
     "connectTitle": "Add Kortix to Chrome",
     "connectDescription": "Let your sessions use Chrome, with your logins. You see what they do and can stop them at any time.",
     "promoLabel": "Kortix in Chrome",
-    "dismissPromo": "Dismiss",
     "steps": {
       "install": {
         "title": "Add the extension",
@@ -8712,14 +8697,6 @@ const catalog = {
     "onlyYouDescription": "Only you, in every workspace, in your private sessions.",
     "everyoneDescription": "Everyone in the workspace can use it, including automations.",
     "promoLine": "Let Kortix work with your local files and take control of your computer.",
-    "promo": {
-      "title": "Connect your work computer",
-      "titleThis": "Connect this computer",
-      "description": "Agents work with your local files, run programs and use the apps on your screen. You decide what they may do.",
-      "cta": "Connect",
-      "ctaOneClick": "Connect in one click"
-    },
-    "dismissPromo": "Dismiss",
     "useCliInstead": "Use the CLI instead",
     "cliHint": "The command shows a code and opens a page where you approve this device. It then runs in the background.",
     "localComputerTitle": "Your computer",
@@ -15078,6 +15055,51 @@ const catalog = {
     "iconFrame": "Icon frame",
     "color": "Color",
     "customColor": "Custom color"
+  },
+  "promo": {
+    "label": "Ways to use Kortix",
+    "close": "Put away",
+    "desktop": {
+      "title": "Ask from any app",
+      "description": "With the desktop app, {shortcut} hands Kortix a task from wherever you are.",
+      "cta": "Download"
+    },
+    "phone": {
+      "title": "Answer from your phone",
+      "description": "Get a push when a session finishes or needs you, and reply right there.",
+      "cta": "Get the app"
+    },
+    "mcp": {
+      "title": "Kortix inside Claude and ChatGPT",
+      "description": "Start agents and read their results in the chat you already use.",
+      "cta": "Connect"
+    },
+    "chrome": {
+      "title": "Let Kortix use your Chrome",
+      "description": "It works with your logins. You see every step and can stop it.",
+      "cta": "Connect"
+    },
+    "computer": {
+      "title": "Work with files on this computer",
+      "description": "Agents can use your files and apps. You decide what they may do.",
+      "cta": "Connect",
+      "ctaOneClick": "Connect in one click"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Skip the screenshot step",
+        "description": "In the desktop app, {shortcut} opens a box that can attach your screen."
+      },
+      "phone": {
+        "title": "You don’t have to wait here",
+        "description": "Scan the code to get a push on your phone when this finishes."
+      },
+      "backup": {
+        "title": "Choose who steps in",
+        "description": "A backup model answered here. You can pick which one does.",
+        "cta": "Choose a backup"
+      }
+    }
   }
 };
 

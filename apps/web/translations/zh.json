@@ -1746,22 +1746,6 @@
     "referralShareTitle": "推荐好友",
     "referralShareSubtitle": "获得 400 积分",
     "new": "新",
-    "mcpPromo": {
-      "title": "在 ChatGPT 和 Claude 中使用 Kortix",
-      "description": "把 Kortix 添加到你已在用的 AI 聊天中。在那里启动智能体、跟进它们的工作并使用你的连接器。",
-      "cta": "连接"
-    },
-    "desktopPromo": {
-      "title": "获取桌面应用",
-      "description": "用 Quick Entry 在任意应用中把任务交给 Kortix，并一键连接这台电脑。",
-      "cta": "下载"
-    },
-    "phonePromo": {
-      "title": "手机上的 Kortix",
-      "description": "每个会话都在你的口袋里。会话完成或需要你回答时，推送会告诉你。",
-      "cta": "获取应用"
-    },
-    "promos": "Kortix 的更多用法",
     "upgrade": "升级",
     "chats": "聊天",
     "library": "文件",
@@ -23947,7 +23931,6 @@
     "connectTitle": "将 Kortix 添加到 Chrome",
     "connectDescription": "让你的会话使用 Chrome，并沿用你的登录状态。你可以看到它们的操作，并随时停止。",
     "promoLabel": "Chrome 中的 Kortix",
-    "dismissPromo": "关闭",
     "steps": {
       "install": {
         "title": "添加扩展程序",
@@ -24089,14 +24072,6 @@
     "onlyYouDescription": "只有你，在每个工作区的私人会话中。",
     "everyoneDescription": "工作区中的所有人都可以使用，包括自动化。",
     "promoLine": "让 Kortix 处理你的本地文件并控制你的电脑。",
-    "promo": {
-      "title": "连接你的工作电脑",
-      "titleThis": "连接这台电脑",
-      "description": "智能体可以处理你的本地文件、运行程序并操作屏幕上的应用。由你决定它们能做什么。",
-      "cta": "连接",
-      "ctaOneClick": "一键连接"
-    },
-    "dismissPromo": "关闭",
     "useCliInstead": "改用 CLI",
     "cliHint": "该命令会显示一个代码，并打开一个页面供你批准此设备。之后它会在后台运行。",
     "localComputerTitle": "你的电脑",
@@ -32346,5 +32321,50 @@
     "soc2TypeII": "SOC 2 Type II 已验证",
     "gdpr": "按 GDPR 要求开展运营",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Kortix 的更多用法",
+    "close": "收起",
+    "desktop": {
+      "title": "在任意应用中提问",
+      "description": "使用桌面应用，无论你在哪里，按 {shortcut} 就能把任务交给 Kortix。",
+      "cta": "下载"
+    },
+    "phone": {
+      "title": "用手机回复",
+      "description": "会话完成或需要你时会收到推送，并可直接回复。",
+      "cta": "获取应用"
+    },
+    "mcp": {
+      "title": "在 Claude 和 ChatGPT 中使用 Kortix",
+      "description": "在你常用的聊天中启动智能体并查看结果。",
+      "cta": "连接"
+    },
+    "chrome": {
+      "title": "让 Kortix 使用你的 Chrome",
+      "description": "它使用你已登录的账号。你能看到每一步，也可以随时停止。",
+      "cta": "连接"
+    },
+    "computer": {
+      "title": "处理这台电脑上的文件",
+      "description": "智能体可以使用你的文件和应用。由你决定允许它们做什么。",
+      "cta": "连接",
+      "ctaOneClick": "一键连接"
+    },
+    "tip": {
+      "desktop": {
+        "title": "省去截图步骤",
+        "description": "在桌面应用中，按 {shortcut} 会打开一个可附上屏幕画面的输入框。"
+      },
+      "phone": {
+        "title": "不必在这里等待",
+        "description": "扫描二维码，完成时手机会收到推送。"
+      },
+      "backup": {
+        "title": "选择由谁接替",
+        "description": "这里由备用模型回答。你可以选择用哪一个。",
+        "cta": "选择备用模型"
+      }
+    }
   }
 }

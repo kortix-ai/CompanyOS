@@ -93,7 +93,6 @@ const openChromeSettings = () => useSettingsPanelStore.getState().openSettings('
 const ProjectSidebarConnectRows = memo(function ProjectSidebarConnectRows({
   projectId,
   accountId,
-  isMobile,
   chrome,
   onOpenMcp,
   onOpenComputer,
@@ -101,7 +100,6 @@ const ProjectSidebarConnectRows = memo(function ProjectSidebarConnectRows({
 }: {
   projectId: string;
   accountId: string | undefined;
-  isMobile: boolean;
   chrome: boolean;
   onOpenMcp: () => void;
   onOpenComputer: () => void;
@@ -109,20 +107,17 @@ const ProjectSidebarConnectRows = memo(function ProjectSidebarConnectRows({
 }) {
   return (
     <>
-      {/* One card for every promo: MCP, the computer, Chrome, the
-          desktop app, the phone app. An empty list collapses. */}
+      {/* One stack for every promo: the desktop app, the phone app, MCP,
+          Chrome, the computer. An empty list collapses. */}
       <li data-row-wrapper className="not-has-[li]:hidden">
         <ul className="pb-1">
-          {/* Phone only: desktop shows no promo card (see the TODO below). */}
-          {isMobile ? (
-            <ProjectPromoCards
-              projectId={projectId}
-              onOpenMcp={onOpenMcp}
-              onOpenComputer={onOpenComputer}
-              onOpenChrome={chrome ? openChromeSettings : undefined}
-              onOpenDownloadApp={onOpenDownloadApp}
-            />
-          ) : null}
+          <ProjectPromoCards
+            projectId={projectId}
+            onOpenMcp={onOpenMcp}
+            onOpenComputer={onOpenComputer}
+            onOpenChrome={chrome ? openChromeSettings : undefined}
+            onOpenDownloadApp={onOpenDownloadApp}
+          />
         </ul>
       </li>
       {/* Last (Jay, 2026-09-03). It is the only paid call to action in
@@ -137,7 +132,6 @@ const ProjectSidebarFooter = memo(function ProjectSidebarFooter({
   projectId,
   accountId,
   chat,
-  isMobile,
   chrome,
   onOpenMcp,
   onOpenComputer,
@@ -149,7 +143,6 @@ const ProjectSidebarFooter = memo(function ProjectSidebarFooter({
   /** Beside the icon rail: the gear and Help are not in this panel. */
   rail?: boolean;
   chat: boolean;
-  isMobile: boolean;
   chrome: boolean;
   onOpenMcp: () => void;
   onOpenComputer: () => void;
@@ -169,7 +162,6 @@ const ProjectSidebarFooter = memo(function ProjectSidebarFooter({
           <ProjectSidebarConnectRows
             projectId={projectId}
             accountId={accountId}
-            isMobile={isMobile}
             chrome={chrome}
             onOpenMcp={onOpenMcp}
             onOpenComputer={onOpenComputer}
@@ -297,10 +289,6 @@ export function ProjectSidebar({
         />
       )}
       <SettingsReturnTracker projectId={projectId} />
-      {/* TODO(jay): bring the promo cards back on desktop once they are improved.
-          They floated in the window's bottom-right corner, covered the page, and
-          closing one opened the next. Start from `ProjectPromoCards`
-          (`variant="floating"`); phones still show it in the sidebar. */}
       {computerConnectMounted ? (
         <Suspense fallback={null}>
           <ComputerConnectModal
@@ -658,7 +646,6 @@ function StandardProjectSidebar({
                         <ProjectSidebarConnectRows
                           projectId={projectId}
                           accountId={accountId}
-                          isMobile={isMobile}
                           chrome={chrome}
                           onOpenMcp={onOpenMcp}
                           onOpenComputer={onOpenComputer}
@@ -679,7 +666,6 @@ function StandardProjectSidebar({
             projectId={projectId}
             accountId={accountId}
             chat={chat}
-            isMobile={isMobile}
             chrome={chrome}
             onOpenMcp={onOpenMcp}
             onOpenComputer={onOpenComputer}
@@ -1075,7 +1061,6 @@ function RailedProjectSidebar({
               projectId={projectId}
               accountId={accountId}
               chat={chat}
-              isMobile={false}
               chrome={chrome}
               onOpenMcp={onOpenMcp}
               onOpenComputer={onOpenComputer}

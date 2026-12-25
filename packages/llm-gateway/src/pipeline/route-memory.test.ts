@@ -199,7 +199,7 @@ test('a refused login is remembered by a bounded per-process number, not by its 
   expect(key('first')).toBe(first);
   expect(key('second')).not.toBe(first);
   expect(key('second', 'first')).toBe(key('first', 'second'));
-  // More logins than the ids it keeps: the oldest credential is forgotten.
+  // More logins than the ids it keeps: earlier credentials are forgotten.
   for (let i = 0; i < 10_000; i++) key(`login-${i}`);
   expect(key('first')).not.toBe(first);
 });

@@ -44,7 +44,7 @@ const HASH_MAX_BYTES = 32 * 1024 * 1024
 
 async function currentDigest(path: string): Promise<string | null> {
   try {
-    // One open descriptor for the stat and the bytes, so the file cannot change between the check and the read.
+    // One open descriptor, so the stat and the bytes are of the same file even when the path is replaced.
     const file = await open(path, 'r')
     try {
       const { size, mtimeMs } = await file.stat()

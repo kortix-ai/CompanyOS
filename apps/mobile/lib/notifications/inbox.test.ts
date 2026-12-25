@@ -107,6 +107,10 @@ describe('inboxRowLabel', () => {
   test('a read row does not say unread', () => {
     expect(inboxRowLabel(row({ read: true, project_name: null }), NOW)).toBe('Question, Fix the login page, 5 minutes ago');
   });
+
+  test('an invalid created_at omits the time cleanly instead of NaN years ago (F2)', () => {
+    expect(inboxRowLabel(row({ created_at: '' }), NOW)).toBe('Question, Fix the login page, Website, unread');
+  });
 });
 
 describe('inboxOpenTarget', () => {

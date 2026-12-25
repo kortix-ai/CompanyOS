@@ -31,6 +31,7 @@ import { Icon } from '@/components/ui/icon';
 import { CaretRightIcon, CheckIcon, CopyIcon, type AppIcon } from '@/lib/icons';
 import { MOTION } from '@/lib/utils/theme';
 import { TURN_SPACE, useTurnPalette } from './styles';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 
 /**
  * A tool drawn in the activity sheet's detail view (`turn/activity-sheet.tsx`).
@@ -169,10 +170,12 @@ const TOOL_CARET_TIMING = { duration: MOTION.duration.normal, easing: Easing.bez
  * `FoldedSection` / `StructuredOutput`, `size-3.5` in `ToolListRow`.
  */
 export function ToolCaret({ open, color, size }: { open: boolean; color: string; size: number }) {
+  const reduceMotion = useReduceMotion();
   const rotation = useSharedValue(open ? 90 : 0);
   useEffect(() => {
-    rotation.value = withTiming(open ? 90 : 0, TOOL_CARET_TIMING);
-  }, [open, rotation]);
+    const target = open ? 90 : 0;
+    rotation.value = reduceMotion ? target : withTiming(target, TOOL_CARET_TIMING);
+  }, [open, reduceMotion, rotation]);
   const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
   return (
     <Animated.View style={[{ flexShrink: 0 }, style]}>

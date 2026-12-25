@@ -16,6 +16,7 @@ const none = () => null;
 const platform = { OS: 'android' };
 const webviewSources: unknown[] = [];
 
+mock.module('@/components/markdown/markdown-parse', () => ({ MARKDOWN_IT: { parse: () => [] } }));
 mock.module('react-native', () => ({
   Platform: platform,
   View: host('view'),

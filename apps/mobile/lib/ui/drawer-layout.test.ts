@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  ANDROID_DRAWER_EDGE_BEZEL_WIDTH,
+  DRAWER_EDGE_BEZEL_WIDTH,
   DRAWER_MAX_WIDTH,
   DRAWER_MIN_PEEK,
   PEEK_CARD_VEIL,
@@ -80,8 +82,19 @@ describe('sidebarDim', () => {
 });
 
 describe('drawerSwipeEdgeWidth', () => {
-  test('a thread: the left third, so sideways scrollers keep the rest', () => {
-    expect(drawerSwipeEdgeWidth('view', 393)).toBe(131);
+  test('a thread or artifacts page: crisp 28pt screen-edge bezel so text selection drags never open the sidebar', () => {
+    expect(drawerSwipeEdgeWidth('view', 393)).toBe(DRAWER_EDGE_BEZEL_WIDTH);
+    expect(drawerSwipeEdgeWidth('artifacts', 393)).toBe(DRAWER_EDGE_BEZEL_WIDTH);
+    expect(DRAWER_EDGE_BEZEL_WIDTH).toBe(28);
+    expect(drawerSwipeEdgeWidth('view', 20)).toBe(20);
+  });
+
+  test('android widens view and artifacts edge bezel to 56dp to clear system Gesture Back', () => {
+    expect(ANDROID_DRAWER_EDGE_BEZEL_WIDTH).toBe(56);
+    expect(drawerSwipeEdgeWidth('view', 393, 'android')).toBe(56);
+    expect(drawerSwipeEdgeWidth('artifacts', 393, 'android')).toBe(56);
+    expect(drawerSwipeEdgeWidth('view', 40, 'android')).toBe(40);
+    expect(drawerSwipeEdgeWidth('index', 393, 'android')).toBe(393);
   });
 
   test('every other project route: the whole page', () => {

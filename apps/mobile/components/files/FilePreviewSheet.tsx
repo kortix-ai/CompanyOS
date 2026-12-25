@@ -22,11 +22,10 @@ import * as React from 'react';
 import { View } from 'react-native';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useColorScheme } from 'nativewind';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { isSessionAttachmentRef } from '@kortix/sdk';
 import * as FileSystem from 'expo-file-system/legacy';
-import { useSessionFileSource } from '@/components/session/SessionFileScope';
+import { SessionFileSourceProvider, useSessionFileSource } from '@/components/session/SessionFileScope';
 import type { SandboxFile } from '@/api/types';
 import { FilePreview } from '@/components/files/FilePreviewRenderers';
 import { FilePreviewBottomInsetContext } from '@/components/files/file-preview-webview';
@@ -50,7 +49,8 @@ import { MOTION, THEME } from '@/lib/utils/theme';
 import type { FileCaption } from '@/stores/tool-file-preview-store';
 import { FilePreviewCaption } from '@/components/files/file-preview-caption';
 import { DisclosureContent } from '@/components/session/chain-of-thought';
-import { Easing, useReducedMotion } from 'react-native-reanimated';
+import { Easing } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 
 /** What the sheet needs of a file. A tool path knows only its name and path. */
 export interface PreviewFile {
@@ -62,7 +62,6 @@ export interface PreviewFile {
   caption?: FileCaption;
 }
 
-const SNAP_POINTS = ['100%'];
 /** `Button` default height: the pinned bar's row. */
 const BAR_CONTROL_HEIGHT = 40;
 /** kortix-brand motion: a disclosure enters at `moderate` and leaves faster at `normal`, ease-out. */
@@ -99,7 +98,6 @@ export const FilePreviewSheet = React.forwardRef<SheetRef, FilePreviewSheetProps
   ({ file, sandboxUrl, onAdd, onDismiss, pushed = false }, ref) => {
     const source = useSessionFileSource();
     const modalRef = React.useRef<BottomSheetModal>(null);
-    const insets = useSafeAreaInsets();
     const { colorScheme } = useColorScheme();
     const pageBackground = THEME[colorScheme === 'dark' ? 'dark' : 'light'].background;
     // The previewed file's text, once it has loaded: what the title row's Copy copies.
@@ -116,9 +114,7 @@ export const FilePreviewSheet = React.forwardRef<SheetRef, FilePreviewSheetProps
         title={file?.name}
         titleTrailing={copyText ? <CopyContentButton text={copyText} /> : undefined}
         {...(pushed ? { stackBehavior: 'push' as const } : null)}
-        snapPoints={SNAP_POINTS}
         enableDynamicSizing={false}
-        topInset={insets.top}
         enablePanDownToClose
         enableContentPanningGesture={false}
         backgroundStyle={{ backgroundColor: pageBackground }}
@@ -127,21 +123,23 @@ export const FilePreviewSheet = React.forwardRef<SheetRef, FilePreviewSheetProps
           onDismiss?.();
         }}>
         {file ? (
-          <FilePreviewBody
-            key={JSON.stringify([source?.key ?? sandboxUrl, file.path])}
-            file={file}
-            sandboxUrl={sandboxUrl}
-            onCopyTextChange={setCopyText}
-            onAdd={
-              onAdd
-                ? () => {
-                    haptics.selection();
-                    modalRef.current?.dismiss();
-                    onAdd(file);
-                  }
-                : undefined
-            }
-          />
+          <SessionFileSourceProvider source={source}>
+            <FilePreviewBody
+              key={JSON.stringify([source?.key ?? sandboxUrl, file.path])}
+              file={file}
+              sandboxUrl={sandboxUrl}
+              onCopyTextChange={setCopyText}
+              onAdd={
+                onAdd
+                  ? () => {
+                      haptics.selection();
+                      modalRef.current?.dismiss();
+                      onAdd(file);
+                    }
+                  : undefined
+              }
+            />
+          </SessionFileSourceProvider>
         ) : null}
       </KortixBottomSheetModal>
     );
@@ -169,7 +167,7 @@ export function FilePreviewBody({
   // toggle opens it, as on web; open, it sits above the bar and the preview ends at it.
   const { t } = useTranslation();
   const [captionOpen, setCaptionOpen] = React.useState(false);
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReduceMotion();
   // With a caption, the preview always ends at the caption band above the bar,
   // so only the caption's own height moves when it opens or closes.
   const contentInset = file.caption ? 0 : barInset;

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Kortix",
     "slug": "kortix",
-    "version": "1.6.142",
+    "version": "1.7.0",
     "orientation": "portrait",
     "icon": "./assets/images/AppIcon-Light.png",
     "scheme": "kortix",
@@ -22,7 +22,7 @@
         "webcredentials:kortix.com"
       ],
       "infoPlist": {
-        "UIViewControllerBasedStatusBarAppearance": false,
+        "UIViewControllerBasedStatusBarAppearance": true,
         "NSCameraUsageDescription": "Kortix needs camera access so you can attach photos to a session.",
         "NSPhotoLibraryUsageDescription": "Kortix needs access to your photo library so you can attach images to a session.",
         "NSMicrophoneUsageDescription": "Kortix uses the microphone when you dictate a message and when you record a video to attach to a session.",
@@ -145,9 +145,13 @@
         "expo-splash-screen",
         {
           "image": "./assets/images/splash.png",
-          "backgroundColor": "#ffffff",
+          "backgroundColor": "#fdfeff",
           "resizeMode": "contain",
-          "imageWidth": 80
+          "imageWidth": 80,
+          "dark": {
+            "image": "./assets/images/splash-dark.png",
+            "backgroundColor": "#000000"
+          }
         }
       ],
       [
@@ -169,6 +173,10 @@
         {
           "ios": {
             "useFrameworks": "static"
+          },
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true
           }
         }
       ],
@@ -179,7 +187,19 @@
           "microphonePermission": "Kortix uses the microphone when you dictate a message and when you record a video to attach to a session."
         }
       ],
-      "expo-font",
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/font/Roobert/Roobert-Regular.ttf",
+            "./assets/font/Roobert/Roobert-Medium.ttf",
+            "./assets/font/Roobert/Roobert-SemiBold.ttf",
+            "./assets/font/Roobert/Roobert-Italic.ttf",
+            "./assets/font/Roobert/Roobert-SemiBoldItalic.ttf",
+            "./assets/font/Roobert/RoobertMono-Regular.ttf"
+          ]
+        }
+      ],
       "expo-status-bar",
       "expo-web-browser",
       "expo-localization",
@@ -208,7 +228,7 @@
       }
     },
     "owner": "kortix",
-    "runtimeVersion": "1.6.142",
+    "runtimeVersion": "1.7.0",
     "updates": {
       "url": "https://u.expo.dev/9fca3cff-a291-41c9-88b9-feb8053b990f",
       "checkAutomatically": "ON_LOAD",

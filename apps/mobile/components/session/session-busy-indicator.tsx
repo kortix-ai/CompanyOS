@@ -1,10 +1,11 @@
 /**
- * SessionBusyIndicator — the working row under a live turn.
+ * SessionBusyIndicator — quiet monochrome status line shown only before a turn
+ * has an activity step burst or streaming reply text, or while a retry waits.
  *
- * Mirrors the web busy row: dot matrix + static status label (no invented
- * default, no rolling animation), elapsed label in its own span, retry label
- * replacing the phrase. It renders nothing without an honest label/clock.
- * `useTurnBusyStatus` supplies the throttled activity phrase and fallback.
+ * No dot matrix (`SessionDotMatrix`) and no shimmer sweep: once tool steps
+ * begin, the Signature Work Ledger (`Working · N steps ›`) owns progress, and
+ * once reply prose streams, no trailing status line competes with the text.
+ * It renders nothing without an honest label or clock.
  */
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -13,8 +14,7 @@ import type { SessionLogBlock } from '@kortix/sdk';
 import { busyStatusText } from '@/lib/session/turn-body';
 
 import { Text } from '@/components/ui/text';
-import { SessionDotMatrix } from '@/components/session/dot-matrix/session-dot-matrix';
-import { TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
+import { FONT_MEDIUM, TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
 import {
   BUSY_WORKING_LABEL,
   busyStatusLabels,
@@ -26,22 +26,21 @@ import { webSpace } from '@/lib/session/user-message';
 interface SessionBusyIndicatorProps {
   /** The live status phrase. Empty draws nothing unless elapsed is present. */
   statusText?: string;
-  /** Time on the current status, e.g. "24s". Never fold it into `statusText`. */
+  /** Time on the current status, e.g. "24s". */
   elapsedLabel?: string;
   /** Set while a retry is scheduled ("Waiting to retry"); replaces the label. */
   retryLabel?: string;
-  /** Keys the dot-matrix glyph. */
+  /** Kept for caller compatibility. */
   sessionId?: string;
   style?: StyleProp<ViewStyle>;
 }
 
-function SessionBusyIndicatorImpl({ statusText, elapsedLabel, retryLabel, sessionId, style }: SessionBusyIndicatorProps) {
+function SessionBusyIndicatorImpl({ statusText, elapsedLabel, retryLabel, style }: SessionBusyIndicatorProps) {
   const palette = useTurnPalette();
   const retryText = retryLabel?.trim();
   const status = statusText?.trim();
   const elapsed = elapsedLabel?.trim();
   const label = retryText || status;
-  const mutedLine = [TURN_TYPE.sm, { color: palette.muted70, fontVariant: ['tabular-nums' as const] }];
   if (!label && !elapsed) return null;
 
   return (
@@ -63,29 +62,38 @@ function SessionBusyIndicatorImpl({ statusText, elapsedLabel, retryLabel, sessio
         style,
       ]}
     >
-      <SessionDotMatrix sessionId={sessionId} size={14} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        {retryText ? (
-          <Text variant="muted" numberOfLines={1} style={mutedLine}>
-            {label}
-          </Text>
-        ) : (
-          <View style={{ flexDirection: 'row', alignItems: 'center', minWidth: 0, gap: webSpace(1.5) }}>
-            {label ? (
-              <View style={{ flex: 1, minWidth: 0, height: TURN_TYPE.sm.lineHeight, overflow: 'hidden' }}>
-                <Text variant="muted" style={[TURN_TYPE.sm, { color: palette.mutedForeground }]} numberOfLines={1}>
-                  {label}
-                </Text>
-              </View>
-            ) : null}
-            {elapsed ? (
-              <Text variant="muted" style={[mutedLine, { flexShrink: 0 }]}>
-                {elapsed}
-              </Text>
-            ) : null}
-          </View>
-        )}
-      </View>
+      {label ? (
+        <Text
+          variant="muted"
+          numberOfLines={1}
+          style={[
+            TURN_TYPE.sm,
+            {
+              flexShrink: 1,
+              fontFamily: FONT_MEDIUM,
+              color: palette.mutedForeground,
+            },
+          ]}
+        >
+          {label}
+        </Text>
+      ) : null}
+      {!retryText && elapsed ? (
+        <Text
+          variant="muted"
+          style={[
+            TURN_TYPE.sm,
+            {
+              flexShrink: 0,
+              fontFamily: FONT_MEDIUM,
+              color: palette.mutedForeground,
+              fontVariant: ['tabular-nums'],
+            },
+          ]}
+        >
+          {elapsed}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -94,15 +102,7 @@ export const SessionBusyIndicator = memo(SessionBusyIndicatorImpl);
 SessionBusyIndicator.displayName = 'SessionBusyIndicator';
 
 /**
- * Web session-chat.tsx's busy status for one turn:
- * - the SDK's activity line (`busyStatusText`) only once the turn has an assistant message (before that
- *   the row keeps "Thinking" — the fallback phrase would claim work that has
- *   not started);
- * - a new status applies at most once per 2.5s, measured from mount;
- * - after 20s on one status, `elapsedLabel` carries the time and the phrase
- *   drops its trailing ellipsis.
- *
- * Pass the result straight to `SessionBusyIndicator`.
+ * Busy status throttle and stall clock for one turn.
  */
 export function useTurnBusyStatus({
   blocks,
@@ -115,7 +115,6 @@ export function useTurnBusyStatus({
   hasAssistantContent: boolean;
 }): { statusText: string | undefined; elapsedLabel: string | undefined } {
   const rawStatus = useMemo(
-    // Only a working turn shows the line: a settled turn skips the whole-turn scan.
     () => (working && hasAssistantContent ? busyStatusText(blocks) : ''),
     [blocks, working, hasAssistantContent],
   );

@@ -55,9 +55,29 @@ const KEYS = [
   'artifacts.askAgentRemove',
   'artifacts.askAgentLoadError',
   'artifacts.askAgentLoading',
+  'artifacts.open',
+  'artifacts.close',
+  'library.urlCopied',
+  'library.copyUrl',
+  'library.allTypes',
+  'library.view.grid',
+  'library.view.list',
+  'library.filter',
+  'library.sortBy',
+  'library.sort.updated',
+  'library.sort.created',
+  'library.viewSection',
+  'library.sortSection',
+  'library.options',
+  'common.openLinkFailed',
 ];
-// "HTML" is the same word in every locale; Italian says "File" as English does.
-const SAME_IN_EVERY_LOCALE = ['artifacts.type.html', 'artifacts.type.file'];
+// "HTML" is the same word in every locale; Italian says "File", German says "Name", and several locales say "App".
+const SAME_IN_EVERY_LOCALE = [
+  'artifacts.type.html',
+  'artifacts.type.file',
+  'library.kind.appSingular',
+  'library.sort.name',
+];
 
 async function instanceFor(locale: string) {
   const i18n = i18next.createInstance();

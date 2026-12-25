@@ -23,8 +23,8 @@ const BOTTOM_INSET = 34;
 const COMPOSER = 64;
 // What the floating composer covers: its area, the safe area under it
 // (`composerSafeAreaPadding`: the inset less the card's own 12pt) and the
-// list's 12pt end gap.
-const CLEARANCE = COMPOSER + (BOTTOM_INSET - 12) + 12;
+// list's 32pt end gap (the last turn's actions clear the composer).
+const CLEARANCE = COMPOSER + (BOTTOM_INSET - 12) + 32;
 
 type HostProps = React.PropsWithChildren<Record<string, unknown>>;
 const host =
@@ -176,6 +176,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/session/tool/shared/connector-handoff-context': { ConnectorHandoffContext: React.createContext(null) },
   '@/lib/logger': { log: { log: noop, error: noop } },
   '@/components/markdown/inline-code': { MarkdownActionsProvider: Pass },
+  '@/components/session/find-in-chat': { FindScroll: Pass, FindUnit: Pass, FindInChatBar: () => null },
   '@/components/session/FloatingMenuButton': {
     FLOATING_MENU_CLEARANCE: 72,
     FloatingMenuButton: ({ title }: { title?: React.ReactNode }) => <>{title}</>,
@@ -209,6 +210,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     },
     useSessionLogRecord: () => null,
     useSessionStreamConnected: () => true,
+    useSessionLogOlder: () => ({ hasOlder: false, olderFailed: false, isLoadingOlder: false, loadOlder: noop, trim: noop }),
     useSessionSync: () => ({ hasOlder: false, isLoadingOlder: false, loadOlder: noop, retryTranscript: noop }),
     useRuntimeSession: () => query(),
     useRuntimeSessions: () => query(),
@@ -227,7 +229,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     useSessionWorkingStore: { getState: () => ({ noteSendReceipt: noop, acceptSendReceipt: noop, clearSendReceipt: noop }) },
     // Registered before the graph walk: every name the page imports must be here.
     ...Object.fromEntries(
-      ['abortRuntimeSession', 'answerPermission', 'answerQuestion', 'executeRuntimeCommand', 'extractSendErrorMessage', 'promptRuntimeMessage', 'rejectQuestion', 'useSessionLogOlder', 'usePermissionSelfHeal', 'useQuestionSelfHeal', 'useRuntimeConnectionStore'].map((name) => [name, noop]),
+      ['abortRuntimeSession', 'answerPermission', 'answerQuestion', 'executeRuntimeCommand', 'extractSendErrorMessage', 'promptRuntimeMessage', 'rejectQuestion', 'usePermissionSelfHeal', 'useQuestionSelfHeal', 'useRuntimeConnectionStore'].map((name) => [name, noop]),
     ),
   },
 };
@@ -243,6 +245,7 @@ await mockGraph(
     'lib/session/auto-scroll',
     'lib/session/stable-turns',
     'lib/session/turn-meta',
+    'lib/session/turn-timestamps',
     'lib/session/turn-body',
     'lib/session/user-message',
     'lib/session/agent-runs',

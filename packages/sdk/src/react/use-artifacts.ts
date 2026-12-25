@@ -30,7 +30,9 @@ import { qk } from './query-keys';
 export function useArtifacts(
   projectId: string | null | undefined,
   filter: ListArtifactsOptions = {},
+  options?: { poll?: boolean },
 ) {
+  const poll = options?.poll ?? true;
   return useQuery({
     queryKey: qk.project.artifactList(projectId ?? '', JSON.stringify(filter)),
     queryFn: () => listArtifacts(projectId as string, filter),
@@ -45,7 +47,7 @@ export function useArtifacts(
       return previousFolder === filter.folder_id || (rootScope(previousFolder) && rootScope(filter.folder_id)) ? prev : undefined;
     },
     ...contract('inventory'),
-    refetchInterval: 10_000,
+    refetchInterval: poll ? 10_000 : (false as const),
     refetchIntervalInBackground: false,
   });
 }

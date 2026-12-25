@@ -1,6 +1,8 @@
 // apps/mobile/components/kortix/sheet.tsx
 import * as React from 'react';
+import * as RN from 'react-native';
 import { Keyboard, Platform, View, useWindowDimensions, type ViewStyle } from 'react-native';
+import * as Gorhom from '@gorhom/bottom-sheet';
 import {
   ANIMATION_STATUS,
   BottomSheetModal,
@@ -19,17 +21,23 @@ import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import * as Clipboard from 'expo-clipboard';
 import { haptics } from '@/lib/haptics';
-import { CheckIcon, CopyIcon, XIcon } from '@/lib/icons';
+import { ArrowLeftIcon, CheckIcon, CopyIcon, XIcon } from '@/lib/icons';
 import { cn } from '@/lib/utils/utils';
 import { detentsKey, withFullDetent } from '@/lib/ui/sheet-detents';
 import { sheetScrimColor } from '@/lib/ui/sheet-scrim';
 import { SurfaceContext } from '@/components/kortix/surface-context';
 import { PinnedBarShiftContext } from '@/components/kortix/pinned-bar';
 import { SheetSettledContext } from '@/components/kortix/sheet-settled';
-import { GlassButtons, LIQUID_GLASS_AVAILABLE } from '@/components/kortix/liquid-glass';
+import * as liquidGlass from '@/components/kortix/liquid-glass';
+
+const useGlass = () =>
+  typeof liquidGlass.useLiquidGlassAvailable === 'function'
+    ? liquidGlass.useLiquidGlassAvailable()
+    : liquidGlass.LIQUID_GLASS_AVAILABLE;
 import { NATIVE_SHEET_AVAILABLE, NativeSheet } from '@/components/kortix/native-sheet';
 import { useNativeSheet } from '@/components/kortix/native-sheet-context';
-import { SheetView, useSheetDismiss } from '@/components/kortix/sheet-parts';
+import { SheetPageDismissContext, SheetView, useSheetDismiss } from '@/components/kortix/sheet-parts';
+import { opensOverSheet, trackSheet, untrackSheet, useSheetPage } from '@/components/kortix/sheet-page';
 
 /**
  * Shared bottom-sheet backdrop. Every gorhom sheet creator in the app
@@ -199,6 +207,8 @@ type TitleSlots = {
   trailing?: React.ReactNode;
   trailingGlass: boolean;
   center?: React.ReactNode;
+  /** Shown as a page over another sheet (Android): Back instead of the close button, no grabber. */
+  page?: boolean;
   onClose: () => void;
 };
 
@@ -243,10 +253,11 @@ function TitledHandle({
   const slots = React.useSyncExternalStore(store.subscribe, store.get);
   return (
     <View style={{ paddingTop: SHEET_DEFAULTS.handlePaddingTop }}>
-      <View style={[{ alignSelf: 'center' }, indicatorStyle]} />
+      <View style={[{ alignSelf: 'center' }, indicatorStyle, slots.page && { opacity: 0 }]} />
       <SheetTitleRow
         title={slots.title}
         hideClose={slots.hideClose}
+        back={slots.page}
         leading={slots.leading}
         trailing={slots.trailing}
         trailingGlass={slots.trailingGlass}
@@ -282,6 +293,7 @@ export function SheetTitleRow({
   title,
   onClose,
   hideClose = false,
+  back = false,
   leading,
   trailing,
   trailingGlass = true,
@@ -290,6 +302,8 @@ export function SheetTitleRow({
   title?: string;
   onClose?: () => void;
   hideClose?: boolean;
+  /** The close button reads as Back (a sheet shown as a page). */
+  back?: boolean;
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
   /** `false` when `trailing` is not a button: no glass behind it. */
@@ -297,7 +311,7 @@ export function SheetTitleRow({
   /** Replaces the centred title text (e.g. a tab list). */
   center?: React.ReactNode;
 }) {
-  const glass = LIQUID_GLASS_AVAILABLE;
+  const glass = useGlass();
   return (
     // `gap-3`: 12pt between the close button, the title (or `center`) and the
     // trailing slot, so a long title or a centred control never touches a
@@ -320,9 +334,9 @@ export function SheetTitleRow({
             size="icon"
             className="rounded-full"
             onPress={onClose}
-            accessibilityLabel="Close"
+            accessibilityLabel={back ? 'Go back' : 'Close'}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-            <Icon as={XIcon} size={22} className="text-foreground" />
+            <Icon as={back ? ArrowLeftIcon : XIcon} size={22} className="text-foreground" />
           </Button>
         </GlassSlot>
       )}
@@ -330,9 +344,9 @@ export function SheetTitleRow({
         <View className="flex-1 items-center">{center}</View>
       ) : (
         <Text
-          variant="large"
           accessibilityRole="header"
-          className="flex-1 text-center"
+          className="flex-1 text-center font-roobert-semibold text-[17px] leading-[22px] text-foreground"
+          style={{ letterSpacing: -0.25 }}
           numberOfLines={1}>
           {title ?? ''}
         </Text>
@@ -357,11 +371,35 @@ export function SheetTitleRow({
  * button becomes a glass circle). `className` carries the non-glass edge pull.
  */
 function GlassSlot({ children, className }: { children: React.ReactNode; className?: string }) {
+  const { GlassButtons } = liquidGlass;
   return (
     <View className={className}>
       <GlassButtons>{children}</GlassButtons>
     </View>
   );
+}
+
+interface SheetBackRegistry {
+  register: (handler: () => boolean) => () => void;
+}
+
+const SheetBackHandlerContext = React.createContext<SheetBackRegistry | null>(null);
+
+/**
+ * Registers an Android hardware Back handler inside the enclosing
+ * `KortixBottomSheetModal` (e.g. a pushed editor view such as `PromptEditView`)
+ * so Back pops that pushed view before the sheet dismisses, without creating a
+ * separate `BackHandler` subscription that races on LIFO order.
+ */
+export function useSheetBackHandler(handler: (() => boolean) | undefined) {
+  const registry = React.useContext(SheetBackHandlerContext);
+  const handlerRef = React.useRef(handler);
+  handlerRef.current = handler;
+
+  React.useEffect(() => {
+    if (!registry || !handlerRef.current) return;
+    return registry.register(() => handlerRef.current?.() ?? false);
+  }, [registry, Boolean(handler)]);
 }
 
 interface KortixBottomSheetModalProps extends BottomSheetModalProps {
@@ -386,6 +424,12 @@ interface KortixBottomSheetModalProps extends BottomSheetModalProps {
    * (the model sheet's Agent · Model tabs). gorhom ignores it.
    */
   nativeFullDetent?: boolean;
+  /**
+   * Android hardware/gesture Back intercept while this sheet is presented.
+   * Return `true` to handle Back (e.g. pop a pushed sub-view inside the sheet)
+   * instead of dismissing the sheet.
+   */
+  onBackPress?: () => boolean;
 }
 
 /**
@@ -403,7 +447,19 @@ KortixBottomSheetModal.displayName = 'KortixBottomSheetModal';
 
 /** The native sheet with the Kortix title row. The system draws the grabber. */
 const NativeKortixSheet = React.forwardRef<BottomSheetModal, KortixBottomSheetModalProps>(
-  ({ title, hideClose = false, titleLeading, titleTrailing, titleTrailingGlass = true, titleCenter, ...props }, ref) => (
+  (
+    {
+      title,
+      hideClose = false,
+      titleLeading,
+      titleTrailing,
+      titleTrailingGlass = true,
+      titleCenter,
+      onBackPress: _onBackPress,
+      ...props
+    },
+    ref
+  ) => (
     <NativeSheet
       {...props}
       ref={ref}
@@ -447,11 +503,25 @@ function NativeSheetHeader(slots: Omit<TitleSlots, 'onClose'>) {
   );
 }
 
+const PAGE_SNAP = ['100%'];
+const PAGE_PLACE = { duration: 1 };
+
 const GorhomSheetModal = React.forwardRef<
   BottomSheetModal,
   KortixBottomSheetModalProps
 >(({ title, hideClose = false, backgroundStyle, handleComponent, snapPoints, topInset, children, ...rest }, ref) => {
-  const { titleLeading, titleTrailing, titleTrailingGlass = true, titleCenter, nativeFullDetent: _native, onChange, onDismiss, ...props } = rest;
+  const {
+    titleLeading,
+    titleTrailing,
+    titleTrailingGlass = true,
+    titleCenter,
+    nativeFullDetent: _native,
+    onBackPress,
+    keyboardBlurBehavior,
+    onChange,
+    onDismiss,
+    ...props
+  } = rest;
   // gorhom sizes the content box to the HIGHEST detent, which is now always
   // 100%. A fixed-detent sheet shown at 92% would lay its content out
   // full-screen tall and push a bottom Save row off-screen, so its body is
@@ -466,6 +536,64 @@ const GorhomSheetModal = React.forwardRef<
   // expands any sheet. Keyed by value: most call sites pass an inline array.
   const key = detentsKey(snapPoints);
   const detents = React.useMemo(() => withFullDetent(snapPoints), [key]);
+  // False from mount (gorhom mounts the body on present) until the open
+  // animation first comes to rest; reset once the body is gone. Never reset
+  // on the way down: that would re-render a long list during the close.
+  const [settled, setSettled] = React.useState(false);
+  const [presented, setPresented] = React.useState(false);
+
+  // Android: opened from another sheet, it is a page over it (`sheet-page.tsx`).
+  const { colorScheme } = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  const background = getSheetBg(isDark);
+  const [asPage, setAsPage] = React.useState(false);
+  const asPageRef = React.useRef(false);
+  const pageBackground = RN.StyleSheet.flatten(backgroundStyle as ViewStyle | undefined)?.backgroundColor;
+  const page = useSheetPage(typeof pageBackground === 'string' ? pageBackground : background, () => setSettled(true));
+  const dismissSheet = React.useCallback(
+    (config?: Parameters<BottomSheetModal['dismiss']>[0]) => {
+      untrackSheet(innerRef);
+      if (asPageRef.current) page.pop(() => innerRef.current?.dismiss({ duration: 1 }));
+      else innerRef.current?.dismiss(config ?? SHEET_MOTION.close);
+    },
+    [page]
+  );
+  const dismissRef = React.useRef(dismissSheet);
+  dismissRef.current = dismissSheet;
+  React.useEffect(() => () => untrackSheet(innerRef), []);
+
+  const onBackPressRef = React.useRef(onBackPress);
+  onBackPressRef.current = onBackPress;
+  const childBackHandlersRef = React.useRef<Array<() => boolean>>([]);
+  const backRegistry = React.useMemo<SheetBackRegistry>(
+    () => ({
+      register: (handler) => {
+        childBackHandlersRef.current.push(handler);
+        return () => {
+          const idx = childBackHandlersRef.current.lastIndexOf(handler);
+          if (idx >= 0) childBackHandlersRef.current.splice(idx, 1);
+        };
+      },
+    }),
+    []
+  );
+
+  // Android hardware/gesture Back runs pushed inner handlers (LIFO), then the
+  // sheet's `onBackPress` intercept, before dismissing the sheet cleanly.
+  React.useEffect(() => {
+    if (Platform.OS !== 'android' || !presented) return;
+    const subscription = RN.BackHandler?.addEventListener?.('hardwareBackPress', () => {
+      const childHandlers = childBackHandlersRef.current;
+      for (let i = childHandlers.length - 1; i >= 0; i--) {
+        if (childHandlers[i]?.()) return true;
+      }
+      if (onBackPressRef.current?.()) return true;
+      dismissRef.current();
+      return true;
+    });
+    return () => subscription?.remove();
+  }, [presented]);
+
   // Opening a sheet closes the keyboard. A sheet is a new context: a keyboard
   // left up from the screen behind covers the sheet's lower half, and its field
   // keeps the focus. Set HERE so no call site has to remember it. A sheet's own
@@ -479,33 +607,41 @@ const GorhomSheetModal = React.forwardRef<
       ...(innerRef.current as BottomSheetModal),
       present: (...args: Parameters<BottomSheetModal['present']>) => {
         Keyboard.dismiss();
+        const over = Platform.OS === 'android' && opensOverSheet(innerRef);
+        asPageRef.current = over;
+        setAsPage(over);
+        trackSheet(innerRef);
+        setPresented(true);
         innerRef.current?.present(...args);
       },
       dismiss: (config?: Parameters<BottomSheetModal['dismiss']>[0]) =>
-        innerRef.current?.dismiss(config ?? SHEET_MOTION.close),
-      close: (config?: Parameters<BottomSheetModal['close']>[0]) =>
-        innerRef.current?.close(config ?? SHEET_MOTION.close),
+        dismissRef.current(config),
+      close: (config?: Parameters<BottomSheetModal['close']>[0]) => {
+        if (asPageRef.current) dismissRef.current();
+        else innerRef.current?.close(config ?? SHEET_MOTION.close);
+      },
     }),
     []
   );
-  // False from mount (gorhom mounts the body on present) until the open
-  // animation first comes to rest; reset once the body is gone. Never reset
-  // on the way down: that would re-render a long list during the close.
-  const [settled, setSettled] = React.useState(false);
   const handleChange = React.useCallback<NonNullable<BottomSheetModalProps['onChange']>>(
     (index, position, type) => {
-      if (index >= 0) setSettled(true);
+      if (index >= 0) {
+        setPresented(true);
+        // A page rests when it has slid in, not when gorhom has placed it.
+        if (!asPageRef.current) setSettled(true);
+      }
       onChange?.(index, position, type);
     },
     [onChange]
   );
   const handleDismiss = React.useCallback(() => {
+    untrackSheet(innerRef);
+    asPageRef.current = false;
+    setAsPage(false);
+    setPresented(false);
     setSettled(false);
     onDismiss?.();
   }, [onDismiss]);
-  const { colorScheme } = useColorScheme();
-  const isDark = colorScheme === 'dark';
-  const background = getSheetBg(isDark);
   const indicatorStyle = React.useMemo(() => sheetHandleIndicatorStyle(isDark), [isDark]);
 
   const titleStore = useTitleSlotStore({
@@ -515,7 +651,8 @@ const GorhomSheetModal = React.forwardRef<
     trailing: titleTrailing,
     trailingGlass: titleTrailingGlass,
     center: titleCenter,
-    onClose: () => innerRef.current?.dismiss(SHEET_MOTION.close),
+    page: asPage,
+    onClose: () => dismissRef.current(),
   });
   const titledHandle = React.useCallback(
     () => <TitledHandle store={titleStore} indicatorStyle={indicatorStyle} />,
@@ -531,7 +668,25 @@ const GorhomSheetModal = React.forwardRef<
       snapPoints={detents as BottomSheetModalProps['snapPoints']}
       topInset={topInset ?? insets.top}
       animationConfigs={SHEET_MOTION.open}
+      // A lower sheet stays where it is; gorhom's default sinks it as the next one rises.
+      stackBehavior={Platform.OS === 'android' ? 'push' : undefined}
       {...props}
+      {...(asPage
+        ? {
+            containerComponent: page.Container,
+            backdropComponent: undefined,
+            snapPoints: PAGE_SNAP,
+            index: 0,
+            enableDynamicSizing: false,
+            // One frame: the page's slide is the motion. (Not `animateOnMount: false`, which leaves the body off screen.)
+            animationConfigs: PAGE_PLACE,
+            enablePanDownToClose: false,
+            enableHandlePanningGesture: false,
+            enableContentPanningGesture: false,
+            enableOverDrag: false,
+          }
+        : null)}
+      keyboardBlurBehavior={keyboardBlurBehavior ?? 'restore'}
       onChange={handleChange}
       onDismiss={handleDismiss}
       // Android keyboard: ONE mode app-wide. The window is `adjustResize`
@@ -547,8 +702,8 @@ const GorhomSheetModal = React.forwardRef<
       backgroundStyle={[
         {
           backgroundColor: background,
-          borderTopLeftRadius: SHEET_DEFAULTS.radius,
-          borderTopRightRadius: SHEET_DEFAULTS.radius,
+          borderTopLeftRadius: asPage ? 0 : SHEET_DEFAULTS.radius,
+          borderTopRightRadius: asPage ? 0 : SHEET_DEFAULTS.radius,
         },
         backgroundStyle,
       ]}>
@@ -557,11 +712,15 @@ const GorhomSheetModal = React.forwardRef<
       ) : (
         // Rows inside know they sit on the sheet colour (`SettingsGroup`),
         // and whether the sheet is still opening (`useSheetRowLimit`).
-        <SurfaceContext.Provider value="sheet">
-          <SheetSettledContext.Provider value={settled}>
-            {fixedDetents ? <SheetFill>{children}</SheetFill> : children}
-          </SheetSettledContext.Provider>
-        </SurfaceContext.Provider>
+        <SheetBackHandlerContext.Provider value={backRegistry}>
+          <SurfaceContext.Provider value="sheet">
+            <SheetSettledContext.Provider value={settled}>
+              <SheetPageDismissContext.Provider value={asPage ? dismissSheet : null}>
+                {fixedDetents || asPage ? <SheetFill>{children}</SheetFill> : children}
+              </SheetPageDismissContext.Provider>
+            </SheetSettledContext.Provider>
+          </SurfaceContext.Provider>
+        </SheetBackHandlerContext.Provider>
       )}
     </BottomSheetModal>
   );
@@ -611,7 +770,9 @@ function GorhomSheetFill({ children, style }: { children: React.ReactNode; style
     animatedAnimationState,
     animatedContentGestureState,
     animatedHandleGestureState,
+    animatedKeyboardState,
   } = useBottomSheetInternal();
+  const isAndroid = Platform.OS === 'android';
   // The last laid-out height: the memory `sheetFillHeight` keeps across frames.
   const laidOut = useSharedValue<number | null>(null);
   // Derived values, not a reaction: `useDerivedValue` registers its mapper
@@ -623,20 +784,33 @@ function GorhomSheetFill({ children, style }: { children: React.ReactNode; style
   const height = useDerivedValue(() => {
     const dragging =
       isGestureLive(animatedContentGestureState.get()) || isGestureLive(animatedHandleGestureState.get());
+    const kb = isAndroid && animatedKeyboardState ? animatedKeyboardState.get() : null;
+    const keyboardHeight = kb && kb.status === KEYBOARD_SHOWN ? Math.max(0, kb.heightWithinContainer) : 0;
     const next = sheetFillHeight(
       animatedLayoutState.get(),
       animatedPosition.get(),
       animatedAnimationState.get(),
       dragging,
-      laidOut.get()
+      laidOut.get(),
+      keyboardHeight
     );
     if (next !== laidOut.get()) laidOut.set(next);
     return next;
-  }, [animatedLayoutState, animatedPosition, animatedAnimationState, animatedContentGestureState, animatedHandleGestureState, laidOut]);
-  const shift = useDerivedValue(
-    () => sheetFillShift(animatedLayoutState.get(), animatedPosition.get(), height.get()),
-    [animatedLayoutState, animatedPosition, height]
-  );
+  }, [
+    animatedLayoutState,
+    animatedPosition,
+    animatedAnimationState,
+    animatedContentGestureState,
+    animatedHandleGestureState,
+    animatedKeyboardState,
+    isAndroid,
+    laidOut,
+  ]);
+  const shift = useDerivedValue(() => {
+    const kb = isAndroid && animatedKeyboardState ? animatedKeyboardState.get() : null;
+    const keyboardHeight = kb && kb.status === KEYBOARD_SHOWN ? Math.max(0, kb.heightWithinContainer) : 0;
+    return sheetFillShift(animatedLayoutState.get(), animatedPosition.get(), height.get(), keyboardHeight);
+  }, [animatedLayoutState, animatedPosition, animatedKeyboardState, isAndroid, height]);
   const fill = useAnimatedStyle(() => {
     const h = height.get();
     return h === null ? {} : { height: h };
@@ -650,6 +824,7 @@ function GorhomSheetFill({ children, style }: { children: React.ReactNode; style
 
 // Plain numbers: a worklet captures them by value.
 const ANIMATION_RUNNING = ANIMATION_STATUS.RUNNING;
+const KEYBOARD_SHOWN = Gorhom.KEYBOARD_STATUS?.SHOWN ?? 1;
 const GESTURE_BEGAN = GestureState.BEGAN;
 const GESTURE_ACTIVE = GestureState.ACTIVE;
 
@@ -658,10 +833,14 @@ function isGestureLive(state: number): boolean {
   return state === GESTURE_BEGAN || state === GESTURE_ACTIVE;
 }
 
-/** The sheet below the handle, in points. */
-function visibleFill(layout: { containerHeight: number; handleHeight: number }, position: number): number {
+/** The sheet below the handle (and above the Android IME when shown), in points. */
+function visibleFill(
+  layout: { containerHeight: number; handleHeight: number },
+  position: number,
+  keyboardHeight = 0
+): number {
   'worklet';
-  return Math.max(0, layout.containerHeight - position - Math.max(0, layout.handleHeight));
+  return Math.max(0, layout.containerHeight - position - Math.max(0, layout.handleHeight) - Math.max(0, keyboardHeight));
 }
 
 /**
@@ -672,24 +851,30 @@ function visibleFill(layout: { containerHeight: number; handleHeight: number }, 
  * - An animation lays out once at `max(visible, its target)` when that is
  *   taller than `previous` (the open, a snap up, the keyboard lift), and keeps
  *   `previous` otherwise (the close, a snap down, the keyboard drop).
- * - A drag keeps `previous` going down, and grows with the drag past it going
- *   up, so no empty band shows between the content's end and the bar.
+ * - A drag keeps `previous` going down, and jumps once to the max-detent
+ *   height (`visibleFill(layout, 0)`) when dragged past `previous` going up so
+ *   Yoga height never mutates per frame during an upward drag while
+ *   `sheetFillShift` drives `PinnedBar` smoothly via UI-thread `translateY`.
  */
 export function sheetFillHeight(
   layout: { containerHeight: number; handleHeight: number },
   position: number,
   animation: { status: number; nextPosition?: number },
   dragging: boolean,
-  previous: number | null
+  previous: number | null,
+  keyboardHeight = 0
 ): number | null {
   'worklet';
   if (layout.containerHeight <= 0) return null;
-  const visible = visibleFill(layout, position);
+  const visible = visibleFill(layout, position, keyboardHeight);
   const running = animation.status === ANIMATION_RUNNING;
   if (!running && !dragging) return visible;
   let wanted = visible;
   if (running && animation.nextPosition !== undefined) {
-    wanted = Math.max(visible, visibleFill(layout, animation.nextPosition));
+    wanted = Math.max(visible, visibleFill(layout, animation.nextPosition, keyboardHeight));
+  }
+  if (dragging && (previous === null || wanted > previous)) {
+    wanted = Math.max(wanted, visibleFill(layout, 0, keyboardHeight));
   }
   return previous === null || wanted > previous ? wanted : previous;
 }
@@ -702,11 +887,12 @@ export function sheetFillHeight(
 export function sheetFillShift(
   layout: { containerHeight: number; handleHeight: number },
   position: number,
-  height: number | null
+  height: number | null,
+  keyboardHeight = 0
 ): number {
   'worklet';
   if (height === null || layout.containerHeight <= 0) return 0;
-  return visibleFill(layout, position) - height;
+  return visibleFill(layout, position, keyboardHeight) - height;
 }
 
 /** Copies `text`; the glyph is a check for 1.5 s after. For `titleTrailing`. */
@@ -728,11 +914,15 @@ export function CopyContentButton({
       hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
       accessibilityLabel={copied ? 'Copied' : label}
       onPress={async () => {
-        await Clipboard.setStringAsync(text);
-        haptics.success();
-        setCopied(true);
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setCopied(false), 1500);
+        try {
+          await Clipboard.setStringAsync(text);
+          haptics.success();
+          setCopied(true);
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = setTimeout(() => setCopied(false), 1500);
+        } catch {
+          // Ignore clipboard access failure cleanly instead of unhandled rejection.
+        }
       }}>
       <Icon as={copied ? CheckIcon : CopyIcon} size={20} className="text-foreground" />
     </Button>

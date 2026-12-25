@@ -14,7 +14,7 @@
  * Pure data: unit-tested under `bun test` (`drawer-layout.test.ts`).
  */
 
-import { PROJECT_VIEW_ROUTE } from '@/lib/session/project-stack';
+import { PROJECT_ARTIFACTS_ROUTE, PROJECT_VIEW_ROUTE } from '@/lib/session/project-stack';
 
 /** The sidebar's share of the window on a phone in portrait. */
 export const DRAWER_WIDTH_FRACTION = 0.82;
@@ -43,7 +43,7 @@ export function projectDrawerWidth(windowWidth: number): number {
  * display corners of a current iPhone (44–55pt), so the card reads as the
  * screen itself moved aside. Android displays vary; 28 stays inside them.
  */
-export const PEEK_CARD_RADIUS = { ios: 44, android: 28 } as const;
+export const PEEK_CARD_RADIUS = { ios: 55, android: 28 } as const;
 /**
  * The veil over the open card: the page's own colour at this alpha, so the
  * page's content fades toward the surface (Claude iOS; Jay, 2026-11-11). Not
@@ -104,18 +104,51 @@ export function sidebarDim(progress: number, max: number): number {
 }
 
 /**
+ * Screen-edge bezel width (pt) for routes with selectable text or horizontal
+ * scrollers (`view` threads/tools and `artifacts`): narrow enough that dragging
+ * a text-selection handle or scrolling sideways never accidentally opens the
+ * sidebar, while a crisp edge swipe still opens it reliably.
+ */
+export const DRAWER_EDGE_BEZEL_WIDTH = 28;
+
+/**
+ * Android screen-edge bezel width (dp) for `view` and `artifacts`: clears the
+ * system Gesture Back zone (24–32dp) so a left-edge swipe reliably opens the
+ * sidebar instead of being intercepted by OS Back.
+ */
+export const ANDROID_DRAWER_EDGE_BEZEL_WIDTH = 56;
+
+function isAndroidRuntime(): boolean {
+  try {
+    // Loaded lazily so pure unit tests (Bun) can import this module without
+    // mocking `react-native`. Metro resolves `require('react-native')` on device.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { Platform } = require('react-native') as { Platform?: { OS?: string } };
+    return Platform?.OS === 'android';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * How far from the left edge a rightward swipe may start to open the drawer,
  * for the project route on top (`topRoute`).
- * - Every route without horizontal scrollers: the whole page.
- * - `view` (a thread or a tool page): code blocks, carousels and diffs
- *   scroll sideways, so only the left third opens the drawer. A swipe right
- *   further in scrolls that content back.
+ * - Every route without horizontal scrollers or selectable document copy: the whole page.
+ * - `view` (a thread or a tool page) and `artifacts`: a 28pt screen-edge bezel
+ *   on iOS (56dp on Android to clear the system Gesture Back zone), so
+ *   rightward text-selection handle drags and horizontal scrollers keep the rest.
  * - `page` (a sub-page) never gets here: its left edge is the iOS swipe-back
  *   (`projectEdgeGesture`), and the drawer's swipe is off.
  */
-export function drawerSwipeEdgeWidth(topRoute: string | null, windowWidth: number): number {
-  if (topRoute === PROJECT_VIEW_ROUTE) return Math.round(windowWidth / 3);
-  return Math.max(0, Math.round(windowWidth));
+export function drawerSwipeEdgeWidth(topRoute: string | null, windowWidth: number, os?: string): number {
+  const clampedWidth = Math.max(0, Math.round(windowWidth));
+  if (topRoute === PROJECT_VIEW_ROUTE || topRoute === PROJECT_ARTIFACTS_ROUTE) {
+    const bezel = (os ? os === 'android' : isAndroidRuntime())
+      ? ANDROID_DRAWER_EDGE_BEZEL_WIDTH
+      : DRAWER_EDGE_BEZEL_WIDTH;
+    return Math.min(bezel, clampedWidth);
+  }
+  return clampedWidth;
 }
 
 /**

@@ -45,6 +45,34 @@ import { openLink } from '@/lib/utils/open-link';
 /** `false` inside a surface where tool rows must not navigate (sub-agent lists). */
 export const ToolNavigationContext = createContext(true);
 
+/**
+ * Optional handler to open a Kortix `ProjectSession` (UUID) by id, switching
+ * sandboxes cleanly through the project connect loop instead of swapping only
+ * the tab store. Provided by `ProjectScreen` via `ToolNavigationProvider`.
+ */
+const ToolProjectSessionOpenerContext = createContext<((sessionId: string) => void) | undefined>(undefined);
+
+/** Matches standard UUID prefixes used for Kortix `ProjectSession` ids. */
+const PROJECT_SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
+
+export function ToolNavigationProvider({
+  enabled = true,
+  onOpenProjectSessionById,
+  children,
+}: {
+  enabled?: boolean;
+  onOpenProjectSessionById?: (sessionId: string) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <ToolNavigationContext.Provider value={enabled}>
+      <ToolProjectSessionOpenerContext.Provider value={onOpenProjectSessionById}>
+        {children}
+      </ToolProjectSessionOpenerContext.Provider>
+    </ToolNavigationContext.Provider>
+  );
+}
+
 // ─── File preview (web `useFilePreviewStore`) ───────────────────────────────
 
 // The store lives in `stores/` so markdown can open a preview without importing
@@ -108,6 +136,7 @@ function openBrowserTab(url: string, display: string) {
 
 export function useToolNavigation() {
   const enabled = useContext(ToolNavigationContext);
+  const onOpenProjectSessionById = useContext(ToolProjectSessionOpenerContext);
   const openSessionFile = useOpenSessionFile();
 
   const openFile = useCallback(
@@ -121,9 +150,19 @@ export function useToolNavigation() {
   const openSession = useCallback(
     (sessionId: string) => {
       if (!enabled || !sessionId) return;
+      // Project sessions (UUIDs or any non-in-process id outside `ses_`) run
+      // on their own sandbox. Switch through `onOpenProjectSessionById` so
+      // SandboxContext & SessionRuntime re-bind cleanly instead of rendering
+      // a blank screen against the previous sandbox.
+      const isProjectSession =
+        PROJECT_SESSION_ID_RE.test(sessionId) || !sessionId.startsWith('ses_');
+      if (isProjectSession && onOpenProjectSessionById) {
+        onOpenProjectSessionById(sessionId);
+        return;
+      }
       useTabStore.getState().navigateToSession(sessionId);
     },
-    [enabled],
+    [enabled, onOpenProjectSessionById],
   );
 
   const openExternal = useCallback(

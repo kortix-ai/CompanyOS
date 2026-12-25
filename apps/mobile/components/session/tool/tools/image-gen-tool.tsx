@@ -36,7 +36,8 @@ import { useSessionFileSource } from '@/components/session/SessionFileScope';
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { useTranslation } from 'react-i18next';
 import {
   formatImageGenElapsed,
@@ -53,6 +54,7 @@ import { SessionDotMatrix } from '@/components/session/dot-matrix/session-dot-ma
 import { useSandboxImage, useSandboxUrl } from '@/components/session/turn/use-sandbox-image';
 import { imageCachePolicy, withContentKey } from '@/lib/files/image-cache';
 import { rememberSharedImage, useSharedImage } from '@/lib/files/shared-image';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { webSpace } from '@/lib/session/user-message';
@@ -124,7 +126,7 @@ function FadeInImage({ uri, headers, sha256, alt, openLabel, onLoaded, onError, 
   onError?: () => void;
   onPress?: () => void;
 }) {
-  const still = useReducedMotion();
+  const still = useReduceMotion();
   const opacity = useSharedValue(0);
   const style = useAnimatedStyle(() => ({ opacity: opacity.value }));
   const source = useMemo(() => withContentKey({ uri, headers }, sha256), [uri, headers, sha256]);
@@ -260,16 +262,20 @@ function FailureNote({ error, fill = false }: { error: ImageGenView['error']; fi
   const palette = useTurnPalette();
   const plate = usePlate();
   const wait = error?.retryAfterSeconds !== undefined ? imageGenRetryDelay(error.retryAfterSeconds) : null;
-  const xs = (color: string) => [TURN_TYPE.xs, { color }];
+  const xs = (color: string) => [TURN_TYPE.xs, { fontFamily: 'Roobert-Regular', color }];
   return (
     // In a tile the plate takes the slot's box and clips a long message.
     <View style={[plate, { alignItems: 'flex-start', gap: webSpace(1) }, fill && { flex: 1, overflow: 'hidden' }]}>
       {error ? (
         <>
-          <Text selectable style={xs(palette.foreground)}>
+          <MarkdownText selectable style={xs(palette.foreground)}>
             {error.message || t('imageGen.failed')}
-          </Text>
-          {error.suggestion ? <Text style={xs(palette.mutedForeground)}>{error.suggestion}</Text> : null}
+          </MarkdownText>
+          {error.suggestion ? (
+            <MarkdownText selectable style={xs(palette.mutedForeground)}>
+              {error.suggestion}
+            </MarkdownText>
+          ) : null}
           {wait ? <Text style={xs(palette.mutedForeground)}>{t(RETRY_KEY[wait.unit], { count: wait.value })}</Text> : null}
         </>
       ) : (
@@ -326,9 +332,9 @@ function ImageGenFrame({ image, seed, busy, model, fill }: {
     // A path the file API cannot read: name it instead of loading forever.
     return (
       <View style={[plate, fill && { flex: 1, overflow: 'hidden' }]}>
-        <Text selectable style={[TURN_TYPE.xs, { color: palette.mutedForeground, fontFamily: monoFont }]}>
+        <MarkdownText selectable style={[TURN_TYPE.xs, { color: palette.mutedForeground, fontFamily: monoFont }]}>
           {image.imagePath}
-        </Text>
+        </MarkdownText>
       </View>
     );
   }

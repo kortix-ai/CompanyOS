@@ -17,8 +17,8 @@
  * (`makeImageFromView`, Skia) and draws that picture in place of the frame,
  * which then unmounts. A row that comes back, or a list that regains focus,
  * shows the picture at once and loads nothing. The pictures live in memory
- * for the app session (sign-out clears them), one per preview key (an edit or a new release
- * captures again). A capture that fails or comes back blank
+ * for the app session (sign-out clears them), one per preview key and theme (an edit, a new
+ * release or a Light/Dark switch captures again). A capture that fails or comes back blank
  * (`isBlankSnapshot`) keeps the live frame, as before.
  *
  * An artifact page loads from its signed `view_url` as the viewer does
@@ -52,7 +52,6 @@ import {
 } from '@/lib/artifacts/artifacts';
 import type { AppIcon } from '@/lib/icons';
 import {
-  PREVIEW_ASPECT,
   PREVIEW_CONTENT_JS,
   PREVIEW_INJECTED_JS,
   PREVIEW_TIMEOUT_MS,
@@ -66,57 +65,135 @@ import {
 import { librarySnapshot, rememberLibrarySnapshot } from '@/lib/projects/library-snapshots';
 import { decidePreviewNavigation } from '@/lib/utils/html-embed';
 import { resolveLocalUrl } from '@/lib/utils/resolve-local-url';
+import { THEME, withAlpha } from '@/lib/utils/theme';
+import { useTone } from '@/lib/utils/tone';
 
-const THUMBNAIL_WIDTH = 56;
+const ROW_THUMBNAIL_WIDTH = 56;
+const ROW_THUMBNAIL_HEIGHT = 38;
+const CARD_PREVIEW_ASPECT = 16 / 9;
+const SNAPSHOT_JPEG_QUALITY = 75;
+
+/**
+ * At most this many Library thumbnail WebViews load concurrently: 1 on Android
+ * (heavy Chromium renderer surface per WebView) and 2 on iOS.
+ */
+export function libraryPreviewConcurrency(): number {
+  return Platform.OS === 'android' ? 1 : 2;
+}
+
+let snapshotFileSeq = 0;
+
+async function writeSnapshotCacheFile(bytes: Uint8Array): Promise<string | null> {
+  try {
+    const fs = (await import('expo-file-system')) as typeof import('expo-file-system');
+    if (!fs?.File || !fs?.Paths?.cache) return null;
+    const file = new fs.File(fs.Paths.cache, `library-thumb-${Date.now()}-${++snapshotFileSeq}.jpg`);
+    file.create({ overwrite: true });
+    await file.write(bytes);
+    return file.uri;
+  } catch {
+    return null;
+  }
+}
+
+export type LibraryThumbnailVariant = 'row' | 'card';
 
 /** One preview per saved state: an edit loads again (an App: per release, `previewKey`). */
-const artifactPreviewKey = (artifact: Artifact) => `${artifact.artifact_id}:${artifact.updated_at}`;
+export const artifactPreviewKey = (artifact: Pick<Artifact, 'artifact_id' | 'updated_at'>) =>
+  `${artifact.artifact_id}:${artifact.updated_at}`;
 
-/** The captured picture of `key`, and a setter that stores one and redraws the tile. */
-function useSnapshot(key: string) {
+/** A page follows Light/Dark, so its picture is kept once per theme. */
+const themedKey = (key: string, tone: ReturnType<typeof useTone>) => `${key}:${tone}`;
+
+/** Returns the best already-decoded snapshot for `key` (preferring high-res card capture). */
+export function getCachedLibrarySnapshot(
+  previewKeyStr: string,
+  tone: ReturnType<typeof useTone>
+): ImageRef | undefined {
+  const key = themedKey(previewKeyStr, tone);
+  return librarySnapshot(key) ?? librarySnapshot(`${key}:row`);
+}
+
+/**
+ * The captured picture of `key` in this theme, and a setter that stores one and redraws the tile.
+ * Card snapshots live under `key`; row snapshots live under `${key}:row` and reuse
+ * `key` whenever a crisp card capture already exists so switching list → grid never
+ * stretches a tiny 56pt bitmap.
+ */
+function useSnapshot(previewKeyStr: string, variant: LibraryThumbnailVariant) {
+  const key = themedKey(previewKeyStr, useTone());
   const [, redraw] = React.useReducer((n: number) => n + 1, 0);
+  const storeKey = variant === 'card' ? key : `${key}:row`;
   const save = React.useCallback(
     (picture: ImageRef) => {
-      rememberLibrarySnapshot(key, picture);
+      rememberLibrarySnapshot(storeKey, picture);
       redraw();
     },
-    [key]
+    [storeKey]
   );
-  return [librarySnapshot(key), save] as const;
+  const picture =
+    variant === 'card'
+      ? librarySnapshot(key)
+      : librarySnapshot(key) ?? librarySnapshot(`${key}:row`);
+  return [picture, save] as const;
 }
 
 type FrameView = React.ComponentRef<typeof View>;
 
 /** The page inside `view`, decoded; null when the capture fails or is blank. */
 async function captureSnapshot(view: React.RefObject<FrameView | null>): Promise<ImageRef | null> {
-  if (Platform.OS === 'web') return null;
+  // Skia is iOS-only (excluded from Android autolinking); Android keeps the live preview/emblem.
+  if (Platform.OS !== 'ios') return null;
   try {
     // Loaded on first capture: the Library screen does not pull Skia in at startup.
-    const { makeImageFromView } = await import('@shopify/react-native-skia');
+    const { ImageFormat, makeImageFromView } = await import('@shopify/react-native-skia');
     // Skia reads the ref's native tag (`findNodeHandle`); its type predates React Native's element refs.
     const shot = await makeImageFromView(view as unknown as React.RefObject<number>);
     if (!shot) return null;
-    const blank = isBlankSnapshot(shot.readPixels());
-    const png = blank ? null : shot.encodeToBase64();
-    shot.dispose();
-    return png ? await Image.loadAsync({ uri: `data:image/png;base64,${png}` }) : null;
+    const jpegFormat = ImageFormat?.JPEG;
+    let uri: string | null = null;
+    try {
+      if (!isBlankSnapshot(shot.readPixels())) {
+        const bytes =
+          typeof shot.encodeToBytes === 'function'
+            ? shot.encodeToBytes(jpegFormat, SNAPSHOT_JPEG_QUALITY)
+            : null;
+        if (bytes && bytes.length > 0) {
+          uri = await writeSnapshotCacheFile(bytes);
+        }
+        if (!uri) {
+          const jpeg = shot.encodeToBase64(jpegFormat, SNAPSHOT_JPEG_QUALITY);
+          if (jpeg) uri = `data:image/jpeg;base64,${jpeg}`;
+        }
+      }
+    } finally {
+      shot.dispose();
+    }
+    return uri ? await Image.loadAsync({ uri }) : null;
   } catch {
     return null;
   }
 }
 
 interface PreviewProps {
+  /** Layout variant: compact 56×38pt row tile (default) or full-width 16:9 editorial card preview. */
+  variant?: LibraryThumbnailVariant;
   /** The row is on screen and its page is in front: a frame may mount. */
   live: boolean;
-  /** Preview keys that drew nothing: those rows keep their glyph until a pull to refresh. */
-  failed: ReadonlySet<string>;
+  /** Preview failed flag (or set of failed keys for backward compatibility). */
+  failed: boolean | ReadonlySet<string>;
   slots: PreviewSlots;
   onFail: (key: string) => void;
 }
 
-export function ArtifactThumbnail({
+function isPreviewFailed(failed: boolean | ReadonlySet<string>, key: string): boolean {
+  return typeof failed === 'boolean' ? failed : failed.has(key);
+}
+
+export const ArtifactThumbnail = React.memo(function ArtifactThumbnail({
   artifact,
   icon,
+  variant = 'row',
   live,
   failed,
   slots,
@@ -124,13 +201,16 @@ export function ArtifactThumbnail({
 }: PreviewProps & { artifact: Artifact; icon: AppIcon }) {
   const url = artifactPreviewUrl(artifact);
   const key = artifactPreviewKey(artifact);
-  const [snapshot, onSnapshot] = useSnapshot(key);
+  const slotId = variant === 'card' ? `${key}:card` : key;
+  const [snapshot, onSnapshot] = useSnapshot(key, variant);
+  const previewFailed = isPreviewFailed(failed, key);
   return (
-    <Tile icon={icon} snapshot={url ? snapshot : undefined}>
-      {!snapshot && live && url && !failed.has(key) ? (
+    <Tile variant={variant} icon={icon} snapshot={url ? snapshot : undefined}>
+      {!snapshot && live && url && !previewFailed ? (
         <ArtifactPreview
-          key={key}
+          key={slotId}
           id={key}
+          slotId={slotId}
           url={url}
           slots={slots}
           onFail={onFail}
@@ -139,27 +219,35 @@ export function ArtifactThumbnail({
       ) : null}
     </Tile>
   );
-}
+});
 
-export function AppThumbnail({
+export const AppThumbnail = React.memo(function AppThumbnail({
   app,
   projectId,
   icon,
+  variant = 'row',
   live,
   failed,
   slots,
   onFail,
 }: PreviewProps & { app: App; projectId: string; icon: AppIcon }) {
   const key = previewKey(app);
-  const [snapshot, onSnapshot] = useSnapshot(key);
+  const slotId = variant === 'card' ? `${key}:card` : key;
+  const [snapshot, onSnapshot] = useSnapshot(key, variant);
   // A picture is shown only while the app may still be previewed.
   const previewable = appPreviewState(app) === 'live';
+  const previewFailed = isPreviewFailed(failed, key);
   return (
-    <Tile icon={icon} iconUri={app.icon_url ?? null} snapshot={previewable ? snapshot : undefined}>
-      {!snapshot && live && previewable && !failed.has(key) ? (
+    <Tile
+      variant={variant}
+      icon={icon}
+      iconUri={app.icon_url ?? null}
+      snapshot={previewable ? snapshot : undefined}>
+      {!snapshot && live && previewable && !previewFailed ? (
         <AppPreview
-          key={key}
+          key={slotId}
           id={key}
+          slotId={slotId}
           app={app}
           projectId={projectId}
           slots={slots}
@@ -169,19 +257,21 @@ export function AppThumbnail({
       ) : null}
     </Tile>
   );
-}
+});
 
 /**
- * The fixed tile: the glyph, and the page over it once it has drawn.
- * `iconUri` (an App's own icon, `app.icon_url`) takes the glyph's place; the
- * glyph comes back if it fails to load. Decorative: the row names the item.
+ * The fixed tile / editorial preview well: shows a refined kind emblem (or App
+ * icon) underneath, with the live WebView or cached retina snapshot drawn crisply
+ * over it. Decorative: the parent card/row names the item.
  */
 function Tile({
+  variant,
   icon,
   iconUri = null,
   snapshot,
   children,
 }: {
+  variant: LibraryThumbnailVariant;
   icon: AppIcon;
   iconUri?: string | null;
   snapshot?: ImageRef;
@@ -190,11 +280,108 @@ function Tile({
   // The URL that failed, not a flag: a new signed URL is tried again.
   const [failedUri, setFailedUri] = React.useState<string | null>(null);
   const showIcon = !!iconUri && failedUri !== iconUri;
+  const tone = useTone();
+  const isDark = tone === 'dark';
+  const palette = THEME[tone];
+  const outlineColor = withAlpha(palette.foreground, isDark ? 0.08 : 0.06);
+  const frameLineColor = withAlpha(palette.foreground, isDark ? 0.1 : 0.07);
+  const frameBorderColor = withAlpha(palette.foreground, isDark ? 0.11 : 0.08);
+
+  if (variant === 'card') {
+    return (
+      <View
+        testID="library-thumbnail"
+        className="w-full items-center justify-center overflow-hidden bg-card"
+        style={{
+          aspectRatio: CARD_PREVIEW_ASPECT,
+          borderRadius: 14,
+          borderCurve: 'continuous',
+        }}
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden>
+        {/* Subtle editorial preview sheet frame while loading or for non-previewable files (PDF/office). */}
+        <View
+          className="items-center justify-center bg-popover"
+          style={{
+            width: '58%',
+            height: '74%',
+            borderRadius: 10,
+            borderCurve: 'continuous',
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: frameBorderColor,
+            paddingHorizontal: 18,
+            paddingVertical: 14,
+            gap: 10,
+          }}>
+          <View className="items-center justify-center">
+            {showIcon ? (
+              <Image
+                testID="library-app-icon"
+                source={{ uri: iconUri }}
+                style={{ width: 28, height: 28, borderRadius: 6 }}
+                contentFit="contain"
+                onError={() => setFailedUri(iconUri)}
+              />
+            ) : (
+              <Icon as={icon} size={24} className="text-muted-foreground" />
+            )}
+          </View>
+          <View style={{ width: '100%', gap: 6, alignItems: 'center' }}>
+            <View
+              style={{
+                width: '72%',
+                height: 5,
+                borderRadius: 3,
+                backgroundColor: frameLineColor,
+              }}
+            />
+            <View
+              style={{
+                width: '48%',
+                height: 5,
+                borderRadius: 3,
+                backgroundColor: frameLineColor,
+              }}
+            />
+          </View>
+        </View>
+        {snapshot ? (
+          <Image
+            testID="library-snapshot"
+            source={snapshot}
+            contentFit="cover"
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        {children}
+        {/* Crisp 1px inner preview well outline, above image/WebView so light pages stay framed. */}
+        <View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              borderRadius: 14,
+              borderCurve: 'continuous',
+              borderWidth: 1,
+              borderColor: outlineColor,
+            },
+          ]}
+        />
+      </View>
+    );
+  }
+
   return (
     <View
       testID="library-thumbnail"
-      className="items-center justify-center overflow-hidden rounded-md bg-muted"
-      style={{ width: THUMBNAIL_WIDTH, aspectRatio: PREVIEW_ASPECT }}
+      className="items-center justify-center overflow-hidden bg-card"
+      style={{
+        width: ROW_THUMBNAIL_WIDTH,
+        height: ROW_THUMBNAIL_HEIGHT,
+        borderRadius: 10,
+        borderCurve: 'continuous',
+      }}
       accessible={false}
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden>
@@ -210,9 +397,26 @@ function Tile({
         <Icon as={icon} size={18} className="text-muted-foreground" />
       )}
       {snapshot ? (
-        <Image testID="library-snapshot" source={snapshot} style={StyleSheet.absoluteFill} />
+        <Image
+          testID="library-snapshot"
+          source={snapshot}
+          contentFit="cover"
+          style={StyleSheet.absoluteFill}
+        />
       ) : null}
       {children}
+      <View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          {
+            borderRadius: 10,
+            borderCurve: 'continuous',
+            borderWidth: 1,
+            borderColor: outlineColor,
+          },
+        ]}
+      />
     </View>
   );
 }
@@ -237,17 +441,19 @@ type SnapshotProps = { onSnapshot: (picture: ImageRef) => void };
 
 function ArtifactPreview({
   id,
+  slotId,
   url,
   slots,
   onFail,
   onSnapshot,
 }: SnapshotProps & {
   id: string;
+  slotId: string;
   url: string;
   slots: PreviewSlots;
   onFail: (key: string) => void;
 }) {
-  const turn = useLoadTurn(slots, id);
+  const turn = useLoadTurn(slots, slotId);
   const fail = React.useCallback(() => onFail(id), [id, onFail]);
   if (!turn.mayLoad) return null;
   return (
@@ -263,6 +469,7 @@ function ArtifactPreview({
 
 function AppPreview({
   id,
+  slotId,
   app,
   projectId,
   slots,
@@ -270,12 +477,13 @@ function AppPreview({
   onSnapshot,
 }: SnapshotProps & {
   id: string;
+  slotId: string;
   app: App;
   projectId: string;
   slots: PreviewSlots;
   onFail: (key: string) => void;
 }) {
-  const turn = useLoadTurn(slots, id);
+  const turn = useLoadTurn(slots, slotId);
   const fail = React.useCallback(() => onFail(id), [id, onFail]);
   // The same cached access session the Apps card and web's card use.
   const access = useAppAccess(projectId, app.app_id, { policy: false, session: turn.mayLoad });
@@ -332,9 +540,9 @@ function PreviewFrame({
     return () => clearTimeout(timer);
   }, []);
 
-  // Once the page shows, capture it once; the tile then draws the picture and drops this frame.
+  // Once the page shows on iOS, capture it once; the tile then draws the picture and drops this frame.
   React.useEffect(() => {
-    if (!shown) return;
+    if (!shown || Platform.OS !== 'ios') return;
     let alive = true;
     const timer = setTimeout(() => {
       void captureSnapshot(frameRef).then((picture) => {

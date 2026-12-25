@@ -49,6 +49,7 @@ export const PROJECT_PAGE_ROUTE = 'page';
  */
 export const SUB_PAGE_IDS = [
   'page:settings',
+  'page:goals',
   'page:schedules',
   'page:secrets-nav',
   'page:members',
@@ -72,7 +73,7 @@ export type ProjectDrawerRoute =
   | typeof PROJECT_NEEDS_YOU_ROUTE;
 
 /** A tab-store page the drawer opens: shown in the view route, not a route of its own. */
-export type DrawerPageId = 'page:review' | 'page:apps' | `page:agent:${string}`;
+export type DrawerPageId = 'page:review' | 'page:apps' | 'page:goals' | `page:agent:${string}`;
 
 /**
  * The drawer opens `route`. `stack` is the project stack's route names,

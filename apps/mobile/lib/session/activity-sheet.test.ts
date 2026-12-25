@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { toolCallBlock, type ToolCallBlock, type ToolPart } from '@kortix/sdk';
+import { sessionLogOfV1Rows, sessionLogTurns, toolCallBlock, type ToolCallBlock, type ToolPart } from '@kortix/sdk';
 import { blocksOf } from '@/lib/testing/session-log';
 
 import { burstView } from './activity';
@@ -7,6 +7,7 @@ import {
   activitySheetEntries,
   burstHasPendingPermission,
   ownsBurst,
+  runWorkSheetSteps,
   sheetCallIds,
   toolHasDetail,
   workSheetSteps,
@@ -224,5 +225,131 @@ describe('workSheetSteps', () => {
       (bash as ToolCallBlock).call_id,
       (agent as ToolCallBlock).call_id,
     ]);
+  });
+});
+
+describe('runWorkSheetSteps', () => {
+  type V1MessageRow = Parameters<typeof sessionLogOfV1Rows>[2][number];
+
+  function reportTurn(
+    id: string,
+    parts: unknown[],
+    options: { live?: boolean } = {},
+  ) {
+    const rows: V1MessageRow[] = [
+      {
+        info: {
+          id,
+          sessionID: 's',
+          role: 'user',
+          agent: 'build',
+          model: { providerID: 'test', modelID: 'test' },
+          time: { created: 1000 },
+        },
+        parts: [{ id: `${id}-u`, sessionID: 's', messageID: id, type: 'text', synthetic: true, text: 'report' }],
+      } as V1MessageRow,
+      {
+        info: {
+          id: `${id}-a`,
+          sessionID: 's',
+          role: 'assistant',
+          agent: 'build',
+          modelID: 'test',
+          providerID: 'test',
+          mode: 'build',
+          path: { cwd: '/', root: '/' },
+          cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          parentID: id,
+          time: options.live ? { created: 1000 } : { created: 1000, completed: 2000 },
+        },
+        parts,
+      } as V1MessageRow,
+    ];
+    return sessionLogTurns(sessionLogOfV1Rows('p', 's', rows).threads[0]!, { busy: Boolean(options.live) })[0]!;
+  }
+
+  test('hosted run collects host work first, then each settled report turn in chronological order (stripping relays)', () => {
+    const [hostAgent, hostRead] = blocksOf([
+      tool('agent', 'completed', { description: 'Draft launch post' }),
+      tool('read', 'completed', { filePath: '/workspace/brief.md' }),
+    ]);
+    const r1 = reportTurn('r1', [
+      tool('read', 'completed', { filePath: '/workspace/notes-1.md' }),
+      tool('send_message', 'completed', { to: 'peer', body: 'relay' }),
+      { id: 'r1-interim', sessionID: 's', messageID: 'r1-a', type: 'text', text: 'Checking tests next.' },
+      tool('bash', 'completed', { command: 'bun test' }),
+      { id: 'r1-final', sessionID: 's', messageID: 'r1-a', type: 'text', text: 'Report 1 answer.' },
+    ]);
+    const r2 = reportTurn('r2', [
+      tool('read', 'completed', { filePath: '/workspace/notes-2.md' }),
+      { id: 'r2-final', sessionID: 's', messageID: 'r2-a', type: 'text', text: 'Report 2 answer.' },
+    ]);
+
+    const steps = runWorkSheetSteps(
+      [
+        { kind: 'burst', blocks: [hostRead!] },
+        { kind: 'standalone', block: hostAgent as ToolCallBlock },
+      ],
+      [r1, r2],
+    );
+    const entries = activitySheetEntries({ running: false, steps });
+
+    expect(entries.map((e) => [e.kind, e.title])).toEqual([
+      ['tool', 'Read brief.md'],
+      ['tool', entries[1]!.title],
+      ['tool', 'Read notes-1.md'],
+      ['text', 'Checking tests next.'],
+      ['tool', 'Ran bun test'],
+      ['tool', 'Read notes-2.md'],
+    ]);
+    expect(entries[1]?.block?.id).toBe(hostAgent!.id);
+    // Relay calls (`send_message`) never appear in the run sheet.
+    expect(entries.some((e) => e.title.toLowerCase().includes('message'))).toBe(false);
+  });
+
+  test('skips still-live report turns while preserving host work and earlier settled reports', () => {
+    const [hostAgent] = blocksOf([tool('agent', 'completed', { description: 'Draft launch post' })]);
+    const settled = reportTurn('r1', [
+      tool('read', 'completed', { filePath: '/workspace/notes-1.md' }),
+      { id: 'r1-final', sessionID: 's', messageID: 'r1-a', type: 'text', text: 'Answer 1.' },
+    ]);
+    const live = reportTurn(
+      'r2',
+      [tool('read', 'running', { filePath: '/workspace/notes-2.md' })],
+      { live: true },
+    );
+
+    const steps = runWorkSheetSteps(
+      [{ kind: 'standalone', block: hostAgent as ToolCallBlock }],
+      [settled, live],
+    );
+    const entries = activitySheetEntries({ running: false, steps });
+    expect(entries.map((e) => e.title)).toEqual([entries[0]!.title, 'Read notes-1.md']);
+    expect(entries[0]?.block?.id).toBe(hostAgent!.id);
+  });
+
+  test('non-hosted anchor puts earlier settled reports before the anchor turn work', () => {
+    const [anchorRead] = blocksOf([tool('read', 'completed', { filePath: '/workspace/final.md' })]);
+    const earlier = reportTurn('r1', [
+      tool('read', 'completed', { filePath: '/workspace/first.md' }),
+      { id: 'r1-final', sessionID: 's', messageID: 'r1-a', type: 'text', text: 'First answer.' },
+    ]);
+
+    const steps = runWorkSheetSteps(
+      [{ kind: 'burst', blocks: [anchorRead!] }],
+      [earlier],
+      false,
+    );
+    const entries = activitySheetEntries({ running: false, steps });
+    expect(entries.map((e) => e.title)).toEqual(['Read first.md', 'Read final.md']);
+  });
+
+  test('handles empty or undefined inputs and report turns with no work', () => {
+    const textOnly = reportTurn('r0', [
+      { id: 'r0-final', sessionID: 's', messageID: 'r0-a', type: 'text', text: 'Only text.' },
+    ]);
+    expect(runWorkSheetSteps(undefined, undefined)).toEqual([]);
+    expect(runWorkSheetSteps([], [textOnly])).toEqual([]);
   });
 });

@@ -27,6 +27,11 @@ export function SessionFileScope({ projectId, sessionId, userId, children }: {
   return <Context.Provider value={source}>{children}</Context.Provider>;
 }
 
+/** Hands a captured source to content a sheet draws in its portal, outside the scope. */
+export function SessionFileSourceProvider({ source, children }: { source: SessionFileSource | null; children: ReactNode }) {
+  return <Context.Provider value={source}>{children}</Context.Provider>;
+}
+
 export function useSessionFileSource() {
   return useContext(Context);
 }

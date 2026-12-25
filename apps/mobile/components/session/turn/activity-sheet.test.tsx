@@ -22,13 +22,22 @@ const RUNNING = [
   { kind: 'tool', key: 'd', title: 'Reading d.ts', running: true, failed: false, openable: false },
 ];
 let sheet: Record<string, unknown> = { context: { sessionId: 's-1' }, view: {}, callIds: [] };
+const FileSource = React.createContext<{ key: string } | null>(null);
+let seenFileSource: { key: string } | null = null;
+// The real sheet draws its content in a portal, outside the transcript's providers.
 const Modal = (props: React.PropsWithChildren<Record<string, unknown>>) =>
-  React.createElement('rn-sheet', { title: props.title, dynamic: props.enableDynamicSizing, snapPoints: props.snapPoints }, props.children);
-const Shimmer = ({ children }: React.PropsWithChildren) =>
-  React.createElement('rn-shimmer', { title: children, loop: React.useContext(LoopMotion) });
+  React.createElement(
+    'rn-sheet',
+    { title: props.title, dynamic: props.enableDynamicSizing, snapPoints: props.snapPoints },
+    <FileSource.Provider value={null}>{props.children}</FileSource.Provider>,
+  );
+const Shimmer = ({ children }: React.PropsWithChildren) => {
+  seenFileSource = React.useContext(FileSource);
+  return React.createElement('rn-shimmer', { title: children, loop: React.useContext(LoopMotion) });
+};
 
-const Plain = (name: string) => (props: React.PropsWithChildren<{ style?: unknown }>) =>
-  React.createElement(name, { style: props.style }, props.children);
+const Plain = (name: string) => (props: React.PropsWithChildren<{ style?: unknown; selectable?: boolean }>) =>
+  React.createElement(name, { style: props.style, selectable: props.selectable }, props.children);
 mock.module('react-native', () => ({
   BackHandler: { addEventListener: () => ({ remove() {} }) },
   Pressable: Box,
@@ -47,6 +56,7 @@ mock.module('@/components/kortix/sheet-push', () => ({ POP_IN: null, PUSH_IN: nu
 mock.module('@/components/kortix/text-shimmer', () => ({ TextShimmer: Shimmer, LoopMotionContext: LoopMotion }));
 mock.module('@/components/markdown/code-block', () => ({ CodeBlockFullHeightContext: React.createContext(false) }));
 mock.module('@/components/markdown/inline-code', () => ({ MarkdownActionsProvider: Box }));
+mock.module('@/components/markdown/markdown-text', () => ({ MarkdownText: Plain('rn-text') }));
 mock.module('@/lib/session/session-store', () => ({ usePendingPermissions: () => [] }));
 mock.module('@/lib/session/activity-sheet', () => ({ activitySheetEntries: () => entries, burstHasPendingPermission: () => false }));
 mock.module('@/lib/session/activity-sheet-store', () => ({
@@ -55,9 +65,16 @@ mock.module('@/lib/session/activity-sheet-store', () => ({
   }),
 }));
 mock.module('@/stores/tab-store', () => ({ useTabStore: { subscribe: () => () => {} } }));
+mock.module('@/components/session/SessionFileScope', () => ({
+  useSessionFileSource: () => React.useContext(FileSource),
+  SessionFileSourceProvider: ({ source, children }: React.PropsWithChildren<{ source: { key: string } | null }>) => (
+    <FileSource.Provider value={source}>{children}</FileSource.Provider>
+  ),
+}));
 mock.module('@/components/session/tool/tool-part-renderer', () => ({ ToolPartRenderer: Box }));
 mock.module('@/components/session/tool/tools/register', () => ({}));
 mock.module('@/components/session/tool/shared/styles', () => ({
+  FONT_MEDIUM: 'Roobert-Medium',
   TURN_TYPE: { sheetStep: { fontSize: 17, lineHeight: 26 }, sheetStepNote: { fontSize: 15, lineHeight: 22 } },
   useTurnPalette: () => ({ foreground: 'fg', mutedForeground: 'muted', destructive: 'red', border: 'line' }),
 }));
@@ -127,6 +144,20 @@ test('a failed step has a destructive dot and its error as a muted second line',
   const root = await render();
   expect(root.root.findByType('rn-sheet' as never).props.title).toBe('Activity');
   expect(viewsWith(root, { width: 8, height: 8, backgroundColor: 'red' })).toHaveLength(1);
-  const texts = root.root.findAll((node) => node.type === ('rn-text' as never)).map((node) => node.props.children);
-  expect(texts).toEqual(['Searched kortix', 'Rate limited']);
+  const textNodes = root.root.findAll((node) => node.type === ('rn-text' as never));
+  expect(textNodes.map((node) => node.props.children)).toEqual(['Searched kortix', 'Rate limited']);
+  expect(textNodes.every((node) => node.props.selectable === true)).toBe(true);
+  expect(textNodes.every((node) => Object.assign({}, ...[node.props.style].flat()).fontFamily === 'Roobert-Medium')).toBe(true);
+});
+
+test('a step in the sheet keeps the session file source, so its files open', async () => {
+  entries = RUNNING;
+  await act(async () => {
+    tree = create(
+      <FileSource.Provider value={{ key: 'session-files' }}>
+        <ActivitySheetHost sessionId="s-1" />
+      </FileSource.Provider>,
+    );
+  });
+  expect(seenFileSource).toEqual({ key: 'session-files' });
 });

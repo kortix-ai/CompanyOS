@@ -3,8 +3,8 @@
  * at `/projects/[id]/inbox`: the bell at the top right of project home. Layout rules:
  * apps/mobile/design.md → Notifications page.
  *
- *   header  `SettingsHeader` with the hamburger, "Notifications", and
- *           "Mark all as read" while a notification is unread.
+ *   header  `PageHeader` with the hamburger, "Notifications", and
+ *           a "Mark all as read" action while a notification is unread.
  *   list    One `SettingsGroup`, newest first (the newest 50): unread dot ·
  *           title over "kind · project" · time. Pull to refresh.
  *   tap     Marks the row read and opens its session, or its project for an
@@ -14,19 +14,22 @@
  */
 
 import * as React from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
-import { useColorScheme } from 'nativewind';
+import { View } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import type { InboxNotification } from '@kortix/sdk';
 import { useNotificationInbox } from '@kortix/sdk/react';
 
 import { Button } from '@/components/ui/button';
-import { Text } from '@/components/ui/text';
-import { KortixLoader } from '@/components/kortix/kortix-loader';
-import { SettingsGroup, SettingsHeader, SettingsPage, SettingsRow } from '@/components/kortix/settings-list';
+import { Icon } from '@/components/ui/icon';
+import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
+import { PageHeader } from '@/components/kortix/page-header';
+import { PageList } from '@/components/kortix/page-list';
+import { SettingsGroupItem, SettingsRow } from '@/components/kortix/settings-list';
 import { useToast } from '@/components/kortix/toast-provider';
 import { useCoveringRoute, useProjectDrawerOpen, useProjectRoute } from '@/components/session/ProjectRoutes';
 import { useAuthContext } from '@/contexts';
 import { haptics } from '@/lib/haptics';
+import { ListChecksIcon } from '@/lib/icons';
 import {
   NOTIFICATION_INBOX_LIMIT,
   inboxOpenTarget,
@@ -36,10 +39,10 @@ import {
 } from '@/lib/notifications/inbox';
 import { shortRelative } from '@/lib/session/session-list';
 import { cn } from '@/lib/utils/index';
-import { THEME } from '@/lib/utils/theme';
 import { usePushStore } from '@/stores/push-store';
 
 const EMPTY_INBOX_ROWS: InboxNotification[] = [];
+const inboxKeyExtractor = (row: InboxNotification) => row.id;
 
 /** The unread marker, the "needs-you" blue (`SessionStatusMark`). A read row keeps the slot, so titles align. */
 function UnreadDot({ unread }: { unread: boolean }) {
@@ -62,7 +65,7 @@ const InboxRow = React.memo(function InboxRow({
       leading={leading}
       label={inboxRowTitle(row)}
       description={inboxRowDetail(row)}
-      value={shortRelative(Date.parse(row.created_at), now)}
+      value={shortRelative(Date.parse(row.created_at), now) || undefined}
       right={null}
       onPress={handlePress}
       accessibilityLabel={inboxRowLabel(row, now)}
@@ -74,31 +77,32 @@ const InboxRow = React.memo(function InboxRow({
 export function InboxPage() {
   const { openDrawer } = useProjectRoute();
   const isDrawerOpen = useProjectDrawerOpen();
+  const isFocused = useIsFocused();
   // A session opened from the drawer or from a row replaces this page with the view.
   useCoveringRoute();
   const { user } = useAuthContext();
-  const inbox = useNotificationInbox({ userId: user?.id, limit: NOTIFICATION_INBOX_LIMIT });
+  const inbox = useNotificationInbox({ userId: user?.id, limit: NOTIFICATION_INBOX_LIMIT, poll: isFocused });
   const toast = useToast();
-  const { colorScheme } = useColorScheme();
 
-  const [refreshing, setRefreshing] = React.useState(false);
   // `refetch` is stable; the query object is new on every render.
   const refetch = inbox.refetch;
-  const onRefresh = React.useCallback(async () => {
-    setRefreshing(true);
-    try {
-      await refetch();
-    } finally {
-      setRefreshing(false);
-    }
-  }, [refetch]);
-
   const inboxRef = React.useRef(inbox);
   inboxRef.current = inbox;
 
+  const [markingAll, setMarkingAll] = React.useState(false);
+  const markingAllRef = React.useRef(false);
   const markAllRead = React.useCallback(() => {
+    if (markingAllRef.current) return;
+    markingAllRef.current = true;
+    setMarkingAll(true);
     haptics.tap();
-    inboxRef.current.markAllRead().catch(() => toast.error('Unable to mark notifications as read. Try again.'));
+    inboxRef.current
+      .markAllRead()
+      .catch(() => toast.error('Unable to mark notifications as read. Try again.'))
+      .finally(() => {
+        markingAllRef.current = false;
+        setMarkingAll(false);
+      });
   }, [toast]);
 
   const open = React.useCallback((row: InboxNotification) => {
@@ -113,64 +117,49 @@ export function InboxPage() {
   // Re-computed when the inbox data updates (each 60 s poll keeps relative times current).
   const now = React.useMemo(() => Date.now(), [inbox.data]);
 
-  const refreshControl = React.useMemo(
-    () => (
-      <RefreshControl
-        refreshing={refreshing}
-        onRefresh={onRefresh}
-        tintColor={colorScheme === 'dark' ? THEME.dark.mutedForeground : THEME.light.mutedForeground}
-      />
+  const renderInboxItem = React.useCallback(
+    (row: InboxNotification, index: number) => (
+      <View className="px-4">
+        <SettingsGroupItem index={index} count={rows.length}>
+          <InboxRow row={row} now={now} onOpen={open} />
+        </SettingsGroupItem>
+      </View>
     ),
-    [refreshing, onRefresh, colorScheme],
+    [now, open, rows.length],
   );
 
   return (
     <View className="flex-1 bg-background">
-      <SettingsHeader
+      <PageHeader
         title="Notifications"
-        onOpenMenu={openDrawer}
-        right={
+        onOpenDrawer={openDrawer}
+        rightActions={
           inbox.unreadCount > 0 ? (
-            <Button variant="ghost" size="sm" className="rounded-full" onPress={markAllRead}>
-              <Text>Mark all as read</Text>
+            <Button
+              variant="ghost"
+              size={HEADER_BUTTON_SIZE}
+              className="rounded-full"
+              disabled={markingAll}
+              onPress={markAllRead}
+              accessibilityLabel="Mark all as read"
+              hitSlop={{ top: 10, bottom: 10 }}>
+              <Icon as={ListChecksIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
             </Button>
-          ) : null
+          ) : undefined
         }
       />
-      {rows.length > 0 ? (
-        <SettingsPage refreshControl={refreshControl}>
-          <SettingsGroup>
-            {rows.map((row) => (
-              <InboxRow key={row.id} row={row} now={now} onOpen={open} />
-            ))}
-          </SettingsGroup>
-        </SettingsPage>
-      ) : (
-        // Empty or failed, a pull still reloads.
-        <ScrollView
-          className="flex-1"
-          contentContainerClassName="flex-grow items-center justify-center gap-3 px-8"
-          showsVerticalScrollIndicator={false}
-          refreshControl={refreshControl}>
-          {inbox.isPending ? (
-            // One loader at a time: none under the open drawer.
-            isDrawerOpen ? null : <KortixLoader />
-          ) : inbox.isError ? (
-            <>
-              <Text variant="muted" className="text-center">
-                Unable to load notifications.
-              </Text>
-              <Button variant="secondary" size="sm" className="rounded-full" onPress={() => void refetch()}>
-                <Text>Try again</Text>
-              </Button>
-            </>
-          ) : (
-            <Text variant="muted" className="text-center">
-              No notifications yet
-            </Text>
-          )}
-        </ScrollView>
-      )}
+      <PageList<InboxNotification>
+        // One loader at a time: none under the open drawer.
+        isLoading={inbox.isPending && rows.length === 0 && !isDrawerOpen}
+        errorMessage={inbox.isError && rows.length === 0 ? 'Unable to load notifications.' : null}
+        onRetry={() => void refetch()}
+        onRefresh={() => refetch()}
+        emptyLabel={!inbox.isPending && !inbox.isError && rows.length === 0 ? 'No notifications yet' : null}
+        header={<View className="h-1" />}
+        data={rows}
+        keyExtractor={inboxKeyExtractor}
+        renderItem={renderInboxItem}
+      />
     </View>
   );
 }

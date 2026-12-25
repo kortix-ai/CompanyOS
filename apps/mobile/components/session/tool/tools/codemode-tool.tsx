@@ -12,6 +12,7 @@ import { getToolPrimaryArg } from '@kortix/sdk';
 import { useContext } from 'react';
 import { View } from 'react-native';
 import { TextShimmer } from '@/components/kortix/text-shimmer';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Text } from '@/components/ui/text';
 import { CheckIcon, FileCodeIcon, MinusIcon, ProhibitIcon, WarningIcon } from '@/lib/icons';
 import { disclosureKey } from '@/lib/session/disclosure-store';
@@ -145,12 +146,12 @@ function CallList({ calls }: { calls: ScriptCall[] }) {
             ) : null}
           </View>
           {call.error ? (
-            <Text
+            <MarkdownText
               selectable
               style={[TURN_TYPE.xsRelaxed, { paddingLeft: webSpace(5), fontFamily: monoFont, color: palette.mutedForeground }]}
             >
               {call.error}
-            </Text>
+            </MarkdownText>
           ) : null}
         </View>
       ))}
@@ -234,7 +235,7 @@ export function CodemodeTool({ call, defaultOpen, forceOpen, locked }: ToolProps
             <View style={{ position: 'relative', borderTopWidth: 1, borderTopColor: palette.border60 }}>
               <ToolScroll maxHeight={BASH_PANE.outputMaxHeight} showsVerticalScrollIndicator>
                 <View style={inset}>
-                  <Text
+                  <MarkdownText
                     selectable
                     style={[
                       TURN_TYPE.xsRelaxed,
@@ -242,7 +243,7 @@ export function CodemodeTool({ call, defaultOpen, forceOpen, locked }: ToolProps
                     ]}
                   >
                     {result || TEXT.noOutput}
-                  </Text>
+                  </MarkdownText>
                 </View>
               </ToolScroll>
               {result ? <ToolCopyButton text={result} /> : null}

@@ -118,11 +118,17 @@ describe('notificationInboxQueryOptions', () => {
     expect(notificationInboxQueryOptions(undefined, 20).enabled).toBe(false);
     expect(notificationInboxQueryOptions(USER, 20, false).enabled).toBe(false);
   });
+
+  test('poll: false pauses only the 60 s interval while keeping the query enabled', () => {
+    const options = notificationInboxQueryOptions(USER, 20, true, false);
+    expect(options.enabled).toBe(true);
+    expect(options.refetchInterval).toBe(false);
+  });
 });
 
 describe('useNotificationInbox', () => {
   let inbox: ReturnType<typeof useNotificationInbox>;
-  function Inbox(props: { userId: string | null; limit?: number }) {
+  function Inbox(props: { userId: string | null; limit?: number; poll?: boolean }) {
     inbox = useNotificationInbox(props);
     return null;
   }
@@ -211,6 +217,22 @@ describe('useNotificationInbox', () => {
     await act(async () => {
       for (const request of held) request.respond(200, PAGE);
     });
+  });
+
+  test('poll: false pauses the interval while keeping cached notifications visible', async () => {
+    answer = () => ({ status: 200, body: PAGE });
+    await mount(React.createElement(Inbox, { userId: USER, limit: 10, poll: true }));
+    const key = qk.notifications.inbox(USER, 10);
+    expect(inbox!.data).toEqual(PAGE);
+    expect(client.getQueryCache().find({ queryKey: key })?.observers[0]?.options.refetchInterval).toBe(60_000);
+
+    await act(async () => {
+      renderer!.update(
+        React.createElement(QueryClientProvider, { client }, React.createElement(Inbox, { userId: USER, limit: 10, poll: false })),
+      );
+    });
+    expect(inbox!.data).toEqual(PAGE);
+    expect(client.getQueryCache().find({ queryKey: key })?.observers[0]?.options.refetchInterval).toBe(false);
   });
 });
 

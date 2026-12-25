@@ -51,6 +51,7 @@ mock.module('react-i18next', () => ({
       (EN[key] ?? key).replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(values?.[name])),
   }),
 }));
+mock.module('@/components/markdown/markdown-text', () => ({ MarkdownText: Text }));
 mock.module('@/components/ui/text', () => ({ Text }));
 mock.module('@/components/ui/button', () => ({ Button: host('button') }));
 mock.module('@/components/kortix/text-shimmer', () => ({ TextShimmer: Text }));

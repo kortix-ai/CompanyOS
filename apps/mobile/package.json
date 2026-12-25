@@ -127,6 +127,7 @@
     "@babel/plugin-transform-classes": "^7.28.4",
     "@babel/plugin-transform-react-jsx": "^7.26.0",
     "@babel/plugin-transform-unicode-regex": "^7.26.0",
+    "@iconify-json/keyline-icons": "^1.2.31",
     "@types/react": "~19.2.18",
     "@types/react-test-renderer": "19.1.0",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
@@ -145,6 +146,25 @@
     "typescript": "~6.0.3"
   },
   "private": true,
+  "expo": {
+    "autolinking": {
+      "android": {
+        "exclude": [
+          "@expo/ui",
+          "@expensify/react-native-live-markdown",
+          "react-native-uitextview",
+          "expo-glass-effect",
+          "expo-blur",
+          "lottie-react-native",
+          "expo-apple-authentication",
+          "expo-tracking-transparency",
+          "expo-localization",
+          "@shopify/react-native-skia",
+          "@react-native-masked-view/masked-view"
+        ]
+      }
+    }
+  },
   "overrides": {
     "html-entities": "2.5.3"
   }

@@ -8,6 +8,7 @@ import {
   archiveBot,
   createBot,
   createBotImessagePairing,
+  deleteBot,
   getBot,
   getNeedsYou,
   listAllBotRuns,
@@ -28,6 +29,7 @@ import {
   updateBot,
   type Bot,
   type BotCreateInput,
+  type BotDeleteResponse,
   type BotImessageHandleList,
   type BotInboxItem,
   type BotInboxStatus,
@@ -40,6 +42,7 @@ import {
 import { addWorkspaceMemoryNote } from '../core/rest/projects-client/memory';
 import { prefetchSessionOpen } from './prefetch-session-open';
 import { contract } from './query-contracts';
+import { invalidateProject } from './invalidate-project';
 import { qk } from './query-keys';
 
 // Every hook takes `null` ids while the project's `kortix_v2_ux` flag is off: nothing loads.
@@ -97,7 +100,7 @@ export function useBots(projectId: Id, options?: ReadOptions & { archived?: bool
   const archived = options?.archived === true;
   return useQuery({
     queryKey: qk.project.botList(projectId ?? '', archived),
-    queryFn: () => listBots(projectId as string, { archived }),
+    queryFn: async () => withoutDeleted(projectId as string, await listBots(projectId as string, { archived })),
     enabled: on(options, projectId),
     ...inventory,
     refetchInterval: NEEDS_YOU_POLL_MS,
@@ -338,6 +341,7 @@ export function useCreateBot(projectId: string) {
     mutationFn: (input: BotCreateInput) => createBot(projectId, input),
     onError: callerShowsError,
     onSuccess: (bot: Bot) => {
+      deletedBots(projectId).delete(bot.bot_id);
       // The new Bot joins every cached list at once (newest first), after My Kortix, which the server lists first.
       queryClient.setQueriesData<Bot[]>({ queryKey: qk.project.botLists(projectId) }, (list) => {
         if (!list) return list;
@@ -346,6 +350,81 @@ export function useCreateBot(projectId: string) {
         return at < 0 ? [...rest, bot] : [...rest.slice(0, at), bot, ...rest.slice(at)];
       });
       written(bot);
+    },
+  });
+}
+
+/**
+ * The Bots this client deletes, per project: `running` while the request is
+ * out, then `gone`. A list read that started earlier, or one that a server
+ * answers from an older config, still names them: `withoutDeleted` takes them
+ * out, so a deleted Bot never comes back for a moment.
+ */
+const deletions = new Map<string, Map<string, 'running' | 'gone'>>();
+function deletedBots(projectId: string) {
+  let bots = deletions.get(projectId);
+  if (!bots) deletions.set(projectId, (bots = new Map()));
+  return bots;
+}
+const withoutDeleted = (projectId: string, list: Bot[]): Bot[] => {
+  const deleted = deletedBots(projectId);
+  return deleted.size > 0 ? list.filter((bot) => !deleted.has(bot.bot_id)) : list;
+};
+/** How long a deleted Bot stays out of the lists after the server's answer. After that the server's list decides. */
+const DELETED_BOT_HIDDEN_MS = 60_000;
+
+/**
+ * Delete a Bot, by Bot id (its slug); needs `access.configure`. The Bot leaves
+ * every list at once. Several deletes in a row run side by side, and the
+ * server saves them together; a refused one puts back only its own Bot. A Bot
+ * that is gone already counts as deleted. The caller shows the refusal
+ * (`bot_is_default`, `bot_triggers_need_delete`, `bot_forbidden`).
+ */
+export function useDeleteBot(projectId: string) {
+  const queryClient = useQueryClient();
+  const lists = { queryKey: qk.project.botLists(projectId) };
+  return useMutation<BotDeleteResponse, unknown, string, Snapshot>({
+    mutationFn: async (botId) => {
+      try {
+        return await deleteBot(projectId, botId);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404 && error.code === 'bot_not_found') return { bot_id: botId, removed_triggers: [] };
+        throw error;
+      }
+    },
+    onMutate: async (botId) => {
+      deletedBots(projectId).set(botId, 'running');
+      const before = queryClient.getQueriesData<Bot[]>(lists);
+      queryClient.setQueriesData<Bot[]>(lists, (list) => list?.filter((bot) => bot.bot_id !== botId));
+      return before;
+    },
+    onError: (_error, botId, before) => {
+      deletedBots(projectId).delete(botId);
+      // Only this Bot returns, before the first Bot that followed it and is still listed: other deletes may still run.
+      for (const [key, list] of before ?? []) {
+        const old = list as Bot[] | undefined;
+        const at = old?.findIndex((bot) => bot.bot_id === botId) ?? -1;
+        if (!old || at < 0) continue;
+        queryClient.setQueryData<Bot[]>(key, (now) => {
+          if (!now || now.some((bot) => bot.bot_id === botId)) return now;
+          const next = old.slice(at + 1).map((bot) => now.findIndex((entry) => entry.bot_id === bot.bot_id)).find((i) => i >= 0) ?? now.length;
+          return [...now.slice(0, next), old[at]!, ...now.slice(next)];
+        });
+      }
+    },
+    onSuccess: (_answer, botId) => {
+      const deleted = deletedBots(projectId);
+      deleted.set(botId, 'gone');
+      setTimeout(() => {
+        if (deleted.get(botId) === 'gone') deleted.delete(botId);
+      }, DELETED_BOT_HIDDEN_MS);
+      queryClient.removeQueries({ queryKey: qk.project.bot(projectId, botId) });
+    },
+    onSettled: (): void => {
+      // The last delete of a burst reads the workspace again, once for all of them.
+      if ([...deletedBots(projectId).values()].includes('running')) return;
+      refresh(queryClient, qk.project.botLists(projectId));
+      void invalidateProject(queryClient, projectId);
     },
   });
 }

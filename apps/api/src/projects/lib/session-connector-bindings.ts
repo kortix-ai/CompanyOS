@@ -1355,14 +1355,16 @@ export async function listEntitledConnectorConnectionsBatch(input: {
   if (eligible.length === 0) return result;
 
   const actingUserId = input.actingUserId ?? '';
-  let actingPrincipalIsServiceAccount = input.actingPrincipalIsServiceAccount ?? false;
   const visibility: 'private' | 'project' | 'restricted' = input.visibility ?? 'private';
 
-  if (
-    !input.agentPrincipal &&
-    input.actingPrincipalIsServiceAccount === undefined &&
-    actingUserId.length > 0
-  ) {
+  const readServiceAccount = async (): Promise<boolean> => {
+    if (
+      input.agentPrincipal ||
+      input.actingPrincipalIsServiceAccount !== undefined ||
+      actingUserId.length === 0
+    ) {
+      return input.actingPrincipalIsServiceAccount ?? false;
+    }
     const [serviceAccount] = await db
       .select({ id: serviceAccounts.serviceAccountId })
       .from(serviceAccounts)
@@ -1373,14 +1375,28 @@ export async function listEntitledConnectorConnectionsBatch(input: {
         ),
       )
       .limit(1);
-    actingPrincipalIsServiceAccount = serviceAccount !== undefined;
-  }
+    return serviceAccount !== undefined;
+  };
+  const readPrincipal = async () => {
+    const actingPrincipalIsServiceAccount = await readServiceAccount();
+    const audienceOf = await loadConnectionAudience({
+      projectId: input.projectId,
+      accountId: input.accountId,
+      userId: audiencePersonId({
+        actingUserId,
+        actingPrincipalIsServiceAccount,
+        agentPrincipal: input.agentPrincipal,
+      }),
+      agentId: input.agentPrincipal?.agentId ?? null,
+    });
+    return { actingPrincipalIsServiceAccount, audienceOf };
+  };
 
   const connectorIds = eligible.map((c) => c.connectorId);
   // No status filter: a revoked project row still decides which row is the
   // connector's effective default (the legacy-credential inheritance in
   // `deriveConnectorConnectionIdSets`); the loop below skips non-active rows.
-  const rows = await db
+  const readConnections = db
     .select({
       connectorId: connectorConnections.connectorId,
       connectionId: connectorConnections.connectionId,
@@ -1407,7 +1423,10 @@ export async function listEntitledConnectorConnectionsBatch(input: {
   // n=64-73 db queries for one admin list on prod (KRTX-4750). Derive the
   // same `connectedConnectionIds` set the session snapshot uses, once, from
   // two bounded queries.
-  const [credentialRows, secretRows] = await Promise.all([
+  // Only the audience waits for another read here: whether the caller is a service account.
+  const [{ actingPrincipalIsServiceAccount, audienceOf }, rows, credentialRows, secretRows] = await Promise.all([
+    readPrincipal(),
+    readConnections,
     db
       .select({
         connectorId: connectionCredentials.connectorId,
@@ -1456,17 +1475,6 @@ export async function listEntitledConnectorConnectionsBatch(input: {
     if (list) list.push(row);
     else rowsByConnector.set(row.connectorId, [row]);
   }
-
-  const audienceOf = await loadConnectionAudience({
-    projectId: input.projectId,
-    accountId: input.accountId,
-    userId: audiencePersonId({
-      actingUserId,
-      actingPrincipalIsServiceAccount,
-      agentPrincipal: input.agentPrincipal,
-    }),
-    agentId: input.agentPrincipal?.agentId ?? null,
-  });
 
   for (const connector of eligible) {
     const alias = canonicalConnectorAlias(connector.slug);

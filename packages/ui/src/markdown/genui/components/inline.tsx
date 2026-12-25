@@ -6,32 +6,17 @@ import { createContext, useContext } from 'react';
 import { MarkdownImage, MarkdownLink } from '../../unified-markdown';
 import { useTranslations } from '../../../i18n';
 import { cn } from '../../../lib/utils';
+import { badgeTone, type BadgeTone, genuiBadgeClass } from '../badge-class';
 
 import type { GenuiComponentProps } from '../sdk';
 
-// An informational chip: the hue is the /15 tint, the label stays ink (color.md D5).
-export const BADGE_TONE = { neutral: 'neutral', good: 'success', warn: 'warning', bad: 'destructive' } as const;
-export type BadgeTone = (typeof BADGE_TONE)[keyof typeof BADGE_TONE];
+export { BADGE_TONE, badgeTone, genuiBadgeClass, type BadgeTone } from '../badge-class';
 // Paper Callout 14 (semibold title): the tone is the /15 fill and the solid 16px glyph; title and body stay ink (D5).
 const CALLOUT = {
   info: { icon: InfoIcon, well: 'bg-kortix-blue/15', glyph: 'text-kortix-blue' },
   warn: { icon: WarningIcon, well: 'bg-kortix-orange/15', glyph: 'text-kortix-orange' },
   success: { icon: CheckCircleIcon, well: 'bg-kortix-green/15', glyph: 'text-kortix-green' },
 } as const;
-
-export const badgeTone = (tone: unknown): BadgeTone => BADGE_TONE[(tone ?? 'neutral') as keyof typeof BADGE_TONE] ?? 'neutral';
-
-// The tone paints the /15 tint; the 12px label stays ink, as GenuiCallout does (D5): an accent never paints text.
-const BADGE_CLASS: Record<BadgeTone, string> = {
-  neutral: 'bg-muted text-foreground',
-  success: 'bg-kortix-green/15 text-foreground',
-  warning: 'bg-kortix-orange/15 text-foreground',
-  destructive: 'bg-kortix-red/15 text-foreground',
-};
-
-/** The badge's classes, for a host chip that must look exactly like a genui badge. */
-export const genuiBadgeClass = (tone: BadgeTone) =>
-  cn('inline-flex w-fit items-center rounded-lg px-2 py-0.5 text-xs font-medium whitespace-nowrap', BADGE_CLASS[tone]);
 
 export function GenuiBadge({ props }: GenuiComponentProps) {
   return (

@@ -80,8 +80,10 @@ export async function forwardWithRetry(
     // providers there is no such signal, so the preview proxy never errors the row;
     // liveness is owned by the health-check loop + reconciler, not a port request.
     sawDeadSignal: false,
-    // False until this request reaches the non-idempotent upstream fetch.
-    // Failures before it, such as env synchronization, are safe to retry.
+    // False until this request reaches the non-idempotent upstream fetch, and
+    // again once that attempt PROVED the box never saw the body: a later
+    // attempt that fails before its own fetch is then no ambiguous failure.
+    // Failures before the fetch, such as env synchronization, are safe to retry.
     promptDeliveryMayHaveReachedUpstream: false,
     // A blocking session-turn (`POST /session/:id/message`) whose single attempt
     // (it gets ~the whole remaining budget, see proxyAttemptTimeoutMs) still hit
@@ -454,6 +456,7 @@ async function handleUpstreamFailureStatus(
       port,
       attempt: attempt + 1,
     });
+    state.promptDeliveryMayHaveReachedUpstream = false;
     invalidatePreviewLink(sandboxId, port);
     await upstream.body?.cancel().catch(() => {});
     await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
@@ -498,6 +501,7 @@ async function handleUpstreamFailureStatus(
       logger.info(
         `[PREVIEW] Sandbox ${sandboxId}:${port} returned ${upstream.status} (port not ready, attempt ${attempt + 1}/${MAX_RETRIES + 1})`,
       );
+      state.promptDeliveryMayHaveReachedUpstream = false;
       invalidatePreviewLink(sandboxId, port);
       await upstream.body?.cancel().catch(() => {});
       await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
@@ -608,6 +612,8 @@ async function recoverFromAttemptError(
     state.promptDeliveryMaybeAccepted = true;
     return 'stop';
   }
+  // Refused, or never dialled: the box does not hold the body.
+  state.promptDeliveryMayHaveReachedUpstream = false;
 
   // The proxy's own connect timer fired: the dial never reached the box.
   // A stale cached ingress times out exactly once and the retry below

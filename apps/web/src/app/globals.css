@@ -1279,9 +1279,8 @@ html[data-desktop-titlebar='overlay'][data-desktop-fullscreen='true'] .kx-deskto
   display: none;
 }
 /* Only a row that reaches the window's right edge shares it with the caption
-   buttons. Rows in a left sidebar (the project sidebar, the Settings
-   sidebar) never do; the right sidebar's header does whenever it is open. */
-html[data-desktop-titlebar='overlay'] :is([data-side='left'] .kx-titlebar-row, .kx-overlay-sidebar-titlebar) {
+   buttons. Rows in a left sidebar never do; the right sidebar's header does whenever it is open. */
+html[data-desktop-titlebar='overlay'] [data-side='left'] .kx-titlebar-row {
   padding-right: 0.5rem;
 }
 html[data-desktop-titlebar='overlay'] [data-side='right'] [data-sidebar='header'] {
@@ -1656,27 +1655,6 @@ html[data-desktop='true'] [data-kx-desktop-tabs-on] {
   max-height: 100svh;
 }
 
-/* Overlay sidebars share the native-light row instead of adding a blank strip.
-   Keep their controls out of AppKit's hit area at every renderer zoom. */
-html[data-desktop-titlebar='overlay'] .kx-overlay-sidebar-titlebar,
-html[data-desktop-platform='macos'] .kx-overlay-sidebar-titlebar {
-  padding-left: var(--kx-titlebar-control-left);
-  justify-content: flex-end;
-}
-html[data-desktop-titlebar='overlay'][data-desktop-fullscreen='true'] .kx-overlay-sidebar-titlebar,
-html[data-desktop-platform='macos'][data-desktop-fullscreen='true'] .kx-overlay-sidebar-titlebar {
-  padding-left: 0.5rem;
-}
-/* The mobile Settings headers (list and pane) share the native titlebar band:
-   the close control takes the band's control size. */
-html[data-desktop-titlebar='overlay'] .kx-settings-mobile-titlebar .kx-settings-mobile-close,
-html[data-desktop-platform='macos'] .kx-settings-mobile-titlebar .kx-settings-mobile-close {
-  height: var(--kx-titlebar-control-size);
-}
-html[data-desktop-titlebar='overlay'] .kx-settings-mobile-titlebar .kx-settings-mobile-close,
-html[data-desktop-platform='macos'] .kx-settings-mobile-titlebar .kx-settings-mobile-close {
-  width: var(--kx-titlebar-control-size);
-}
 /* Below the sidebar breakpoint, its docked cookie does not describe the
    visible layout. Every top row clears the native controls and shell opener. */
 @media (max-width: 767px) {

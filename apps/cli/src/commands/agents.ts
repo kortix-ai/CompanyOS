@@ -70,7 +70,8 @@ Subcommands:
                                   ref: the name, link or id of an artifact, App
                                   or goal (an artifact also by Files path), or a
                                   page: drive | review | skills | triggers |
-                                  connectors. Look one up: kortix artifacts ls
+                                  connectors | artifacts | apps | goals.
+                                  Look one up: kortix artifacts ls
                                   --search <title>, kortix apps ls.
   tabs [<agent>] rm <id|title>    Remove a tab.
   tabs [<agent>] move <id|title> <position>

@@ -1,6 +1,7 @@
 'use client';
 
 /**
+ * The flag-off Channels row (`kortix_v2_ux` on: Identity holds all of it).
  * The channels an agent answers on: its phone numbers, email inboxes and chat
  * threads (Slack, Teams). Each is the agent's own resource: changing or moving
  * one is configuring the agent, which another agent may do only as the agent
@@ -20,7 +21,7 @@ import { useChannelBindings } from '../../internal/hooks/use-channel-bindings';
 import { useEmailInboxes } from '../../internal/hooks/channels/use-email-inboxes';
 import { usePhoneNumbers } from '../../internal/hooks/channels/use-phone-numbers';
 import { Button } from '../../primitives/button';
-import { Skeleton } from '../../primitives/skeleton';
+import { SettingsListSkeleton } from '../shared/settings-list-skeleton';
 import { ChannelsSection } from '../sections/view/channels-view';
 
 export interface ChannelRow {
@@ -85,6 +86,29 @@ export function useAgentChannelRows(projectId: string, agentName: string) {
   };
 }
 
+/** One platform's own page, opened in place of the list that names it: connect it, manage it, disconnect it. */
+export function ChannelPlatformPane({
+  projectId,
+  platform,
+  backLabel,
+  onBack,
+}: {
+  projectId: string;
+  platform: ChannelPlatformId;
+  backLabel: string;
+  onBack: () => void;
+}) {
+  return (
+    <div className="space-y-6" data-testid="agent-channels-platform">
+      <Button variant="ghost" size="sm" className="-ml-2" onClick={onBack}>
+        <CaretLeftIcon />
+        {backLabel}
+      </Button>
+      <ChannelsSection projectId={projectId} platform={platform} />
+    </div>
+  );
+}
+
 export function AgentChannels({ projectId, agentName, agentLabel }: { projectId: string; agentName: string; agentLabel: string }) {
   const t = useTranslations('agentChannels');
   const { phone: phoneRows, email: inboxRows, threads: threadRows, loading } = useAgentChannelRows(projectId, agentName);
@@ -94,17 +118,7 @@ export function AgentChannels({ projectId, agentName, agentLabel }: { projectId:
   const platforms = CHANNEL_PLATFORM_IDS.filter((pf) => (pf !== 'email' || emailEnabled) && (pf !== 'phone' || phoneEnabled));
   const [open, setOpen] = useState<ChannelPlatformId | null>(null);
 
-  if (open) {
-    return (
-      <div className="space-y-6" data-testid="agent-channels-platform">
-        <Button variant="ghost" size="sm" className="-ml-2" onClick={() => setOpen(null)}>
-          <CaretLeftIcon />
-          {t('title')}
-        </Button>
-        <ChannelsSection projectId={projectId} platform={open} />
-      </div>
-    );
-  }
+  if (open) return <ChannelPlatformPane projectId={projectId} platform={open} backLabel={t('title')} onBack={() => setOpen(null)} />;
 
   const group = (title: string, rows: readonly ChannelRow[]): ReactNode =>
     rows.length === 0 ? null : (
@@ -129,7 +143,7 @@ export function AgentChannels({ projectId, agentName, agentLabel }: { projectId:
           <p className="text-muted-foreground text-xs text-pretty">{t('description', { agent: agentLabel })}</p>
         </div>
         {loading ? (
-          <Skeleton className="h-12 rounded-lg" />
+          <SettingsListSkeleton rows={1} line className="sm:mx-0" />
         ) : phoneRows.length + inboxRows.length + threadRows.length === 0 ? (
           <p className="text-muted-foreground text-sm" data-testid="agent-channels-empty">
             {t('empty', { agent: agentLabel })}

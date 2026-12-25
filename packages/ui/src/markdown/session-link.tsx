@@ -2,7 +2,7 @@
 
 import { getWorkspaceSession, sessionWorkState } from '@kortix/sdk';
 import { findCachedWorkspaceSession, qk, useFeatureFlag } from '@kortix/sdk/react';
-import { ChatCircleIcon } from '@phosphor-icons/react';
+import { ChatTeardropTextIcon } from '@phosphor-icons/react';
 import { QueryClientContext, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useContext, type ReactElement, type ReactNode } from 'react';
 
@@ -28,9 +28,9 @@ type SessionLinkProps = {
   children: (label: ReactNode, lead: ReactNode | undefined) => ReactElement;
 };
 
-/** The ink of the sentence and a dotted underline that turns solid on hover: no chip, so a full stop sits right after it. */
+/** The accent blue, the glyph too, and a dotted underline that turns solid on hover: no chip, so a full stop sits right after it. */
 export const SESSION_LINK_CLASS = cn(
-  'text-foreground font-medium underline decoration-muted-foreground decoration-dotted underline-offset-4 transition-colors',
+  'text-ring font-medium underline decoration-current/60 decoration-dotted underline-offset-4 transition-colors',
   'hover:decoration-current hover:decoration-solid [overflow-wrap:anywhere]',
 );
 
@@ -42,8 +42,8 @@ const SESSION_PATH = new RegExp(
 );
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
-/** The hosts `isArtifactLink` enriches. A relative link must start at the root. */
-function onKortix(href: string, url: URL): boolean {
+/** The hosts `isArtifactLink` and `isChangeRequestLink` enrich. A relative link must start at the root. */
+export function onKortix(href: string, url: URL): boolean {
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return false;
   if (href.startsWith('/')) return url.origin === 'https://kortix.com';
   if (!/^https?:\/\//i.test(href)) return false;
@@ -112,7 +112,7 @@ function ResolvedSessionLink({ href, raw, children }: SessionLinkProps) {
   return (
     <HoverCard openDelay={300} closeDelay={100}>
       <HoverCardTrigger asChild>
-        {children(raw ? label : undefined, <ChatCircleIcon ref={nearRef} weight="fill" className="block size-full" />)}
+        {children(raw ? label : undefined, <ChatTeardropTextIcon ref={nearRef} weight="bold" className="block size-full" />)}
       </HoverCardTrigger>
       <HoverCardContent side="top" align="start" animated={false} className="text-xs">
         <p className="text-foreground text-sm font-medium break-words">{label}</p>

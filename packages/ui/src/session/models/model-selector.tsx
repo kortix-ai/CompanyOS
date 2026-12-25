@@ -495,7 +495,9 @@ export function ModelSelector({
     modal: connectionModal,
     isSelectableModel,
     showUpgradeOption,
-  } = useModelConnectionGate(models);
+    trialOffer,
+  } = useModelConnectionGate(models, { offerTrial: true });
+  const tTrial = useTranslations('signupTrial');
 
   const projectId = useSessionIds().projectId ?? null;
   // Bring your own ChatGPT subscription. Any member
@@ -785,15 +787,14 @@ export function ModelSelector({
     <div className="px-3 py-5 text-center">
       <div className="text-foreground text-sm font-medium">{tModel('empty.title')}</div>
       <p className="text-muted-foreground mx-auto mt-1 max-w-[220px] text-xs leading-5">
-        {showUpgradeOption
-          ? tModel('empty.upgradeDescription')
-          : tModel('empty.description')}
+        {trialOffer?.line ??
+          (showUpgradeOption ? tModel('empty.upgradeDescription') : tModel('empty.description'))}
       </p>
       <div className="mt-4 flex items-center justify-center gap-2">
         {showUpgradeOption && (
           <Button type="button" onClick={handleUpgrade}>
             <CreditCard className="size-3.5" />
-            {tModel('upgrade')}
+            {trialOffer ? tTrial('startAction') : tModel('upgrade')}
           </Button>
         )}
         {canConnectProvider && (
@@ -1033,6 +1034,7 @@ export function ModelSelector({
           <Button
             type="button"
             aria-label={triggerLoading ? tModel('loading') : undefined}
+            disabled={disabled}
             variant={triggerVariant}
             size={triggerSize === 'md' ? 'lg' : 'default'}
             // `min-w-0 shrink`: in a narrow toolbar (a channel's thread panel) the
@@ -1049,12 +1051,14 @@ export function ModelSelector({
                     {currentEffort ? effortLabel(currentEffort) : t('auto')}
                   </span>
                 )}
-                <ChevronDown
-                  className={cn(
-                    'duration-moderate size-3 transition-transform ease-out',
-                    open && 'rotate-180',
-                  )}
-                />
+                {disabled ? null : (
+                  <ChevronDown
+                    className={cn(
+                      'duration-moderate size-3 transition-transform ease-out',
+                      open && 'rotate-180',
+                    )}
+                  />
+                )}
               </>
             )}
           </Button>

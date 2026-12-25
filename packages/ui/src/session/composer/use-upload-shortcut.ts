@@ -18,7 +18,8 @@ export function useUploadShortcut(anchorRef: RefObject<HTMLElement | null>, onUp
   useEffect(() => {
     if (!enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'u' || event.shiftKey || event.altKey) return;
+      // A `keydown` can arrive with no `key`, whatever the type says.
+      if (event.key?.toLowerCase() !== 'u' || event.shiftKey || event.altKey) return;
       if (!(IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
       const anchor = anchorRef.current;
       if (!anchor) return;

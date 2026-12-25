@@ -1011,11 +1011,12 @@ export async function driveSubjectFor(
    */
   projectRights?: (action: ProjectFolderRight) => Promise<boolean>,
   /**
-   * The person holds `project.agent.write` (the request's own credential);
-   * absent: no. With `kortix_v2_ux` on it gives write on every primary agent's
-   * own folder (`agentFolderGrantsFor`).
+   * Of these agents, the ones the person may write (the request's own
+   * credential, drives/agent-drives.ts `writableDriveAgents`); absent: none.
+   * With `kortix_v2_ux` on it gives write on their own folders
+   * (`agentFolderGrantsFor`).
    */
-  mayWriteAgents: () => Promise<boolean> = async () => false,
+  writableAgents: (agents: readonly string[]) => Promise<readonly string[]> = async () => [],
   /** What this request read already: the project row's drive state, and the session `bound` names. Absent: read here. */
   known: { state?: ProjectDriveState; session?: SessionFacts } = {},
 ): Promise<DriveCaller> {
@@ -1081,7 +1082,7 @@ export async function driveSubjectFor(
     } else if (!admin) {
       // As AD83 reads them with `path_access` on (`agents`, `shared_drives` on or off); else, without it, as before.
       const usable = shared || state.pathAccess ? async () => agents : usableAgents;
-      for (const g of await agentFolderGrantsFor({ projectId: drive.projectId, userId, usable, mayWriteAgents })) grants = [...grants, own(g.path, g.level)];
+      for (const g of await agentFolderGrantsFor({ projectId: drive.projectId, userId, usable, writable: writableAgents })) grants = [...grants, own(g.path, g.level)];
     }
   }
   const privateChannelFolders = folders.all;
@@ -1651,9 +1652,14 @@ export async function sessionFilesScopeFor(
 }
 
 /** Whether the session is the caller's own (its person's folder mounts in it). */
-export async function isCallersPersonalSession(sessionId: string, callerId: string | null): Promise<boolean> {
+export async function isCallersPersonalSession(
+  sessionId: string,
+  callerId: string | null,
+  /** `kortix_v2_ux` of the session's project, when the caller holds its row. Absent: read here. */
+  botsOn?: boolean,
+): Promise<boolean> {
   const session = await sessionFacts(sessionId);
-  return isPersonalSession(session, callerId) && !(await isBotSession(session!.projectId, sessionId));
+  return isPersonalSession(session, callerId) && !(await isBotSession(session!.projectId, sessionId, botsOn));
 }
 
 /** The Bot folder of a Bot session (its chat, or a child it started), or null. Loaded on use: the Bot module reaches this file through its own imports. */
@@ -1949,6 +1955,8 @@ export function recordedDriveMounts(metadata: unknown): RecordedDriveMount[] {
   );
 }
 
+type SessionSandboxRow = Awaited<ReturnType<typeof sessionSandboxRow>>;
+
 async function sessionSandboxRow(sessionId: string) {
   const [row] = await db
     .select({
@@ -2049,7 +2057,10 @@ export interface SessionDriveView extends RecordedDriveMount {
 
 /** The folders the session's current sandbox mounts, with their open conflicts. */
 export async function readSessionDriveMounts(sessionId: string): Promise<SessionDriveView[]> {
-  const row = await sessionSandboxRow(sessionId);
+  return driveMountsOf(await sessionSandboxRow(sessionId));
+}
+
+async function driveMountsOf(row: SessionSandboxRow): Promise<SessionDriveView[]> {
   const mounts = recordedDriveMounts(row?.metadata);
   if (!mounts.length) return [];
   const driveIds = [...new Set(mounts.map((m) => m.driveId))];
@@ -2073,7 +2084,17 @@ export async function readSessionDriveMounts(sessionId: string): Promise<Session
 export async function readSkippedSessionDrives(
   sessionId: string,
 ): Promise<{ skipped: SkippedDrive[]; message: string | null }> {
+  return skippedDrivesOf(await sessionSandboxRow(sessionId));
+}
+
+/** {@link readSessionDriveMounts} and {@link readSkippedSessionDrives} from one read of the sandbox row. */
+export async function readSessionDrives(sessionId: string) {
   const row = await sessionSandboxRow(sessionId);
+  const [mounts, skipped] = await Promise.all([driveMountsOf(row), skippedDrivesOf(row)]);
+  return { mounts, skipped };
+}
+
+async function skippedDrivesOf(row: SessionSandboxRow): Promise<{ skipped: SkippedDrive[]; message: string | null }> {
   const md = row?.metadata as Record<string, unknown> | null | undefined;
   const raw = md?.[DRIVE_SKIPPED_METADATA_KEY];
   const recorded = Array.isArray(raw)

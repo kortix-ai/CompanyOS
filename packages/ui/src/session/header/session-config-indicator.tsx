@@ -26,7 +26,7 @@ import Hint from '../../primitives/hint';
 import Loading from '../../primitives/loading';
 import { Popover, PopoverContent, PopoverTrigger } from '../../primitives/popover';
 import { errorToast, successToast } from '../../primitives/toast';
-import { genuiBadgeClass } from '../../markdown/genui/components/inline';
+import { genuiBadgeClass } from '../../markdown/genui/badge-class';
 import { SolidCheckIcon } from '../../internal/icons/solid-check-icon';
 import { buildAgentGitReconciliationPrompt } from '../status/agent-git-reconciliation';
 import { reloadProgressText } from '../../internal/hooks/projects/session-reload-progress';

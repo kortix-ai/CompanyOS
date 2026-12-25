@@ -14,8 +14,8 @@
  *   workspace's; nothing is saved; exit 1. A held change prints its change
  *   request; exit 3; the edits stay unsaved here until a person decides.
  */
-import { lstat, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
-import { existsSync, realpathSync } from 'node:fs';
+import { lstat, mkdir, mkdtemp, open, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { constants, existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { SESSION_TREE_DIR, SESSION_TREE_SAVE_MAX_BYTES, SESSION_TREE_SAVE_MAX_FILES, type SessionTreeEdits, type SessionTreeEntry, type SessionTreeMode, type SessionTreeState } from '@kortix/shared/workspace-tree';
@@ -261,8 +261,16 @@ const modeOf = (entry: { mode: number }): SessionTreeMode => ((entry.mode & 0o11
 /** One local file as the API takes it: its text, or its bytes in base64. */
 async function fileToSend(root: string, path: string): Promise<SentFile> {
   const full = join(root, ...path.split('/'));
-  const before = await lstat(full);
-  const bytes = await readFile(full);
+  // One handle: the size, the mode and the bytes are of the same file. A path that is a link by now is refused.
+  const handle = await open(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  let before: Awaited<ReturnType<typeof handle.stat>>;
+  let bytes: Buffer;
+  try {
+    before = await handle.stat();
+    bytes = await handle.readFile();
+  } finally {
+    await handle.close();
+  }
   const mode = modeOf(before);
   let text: string | null;
   try {

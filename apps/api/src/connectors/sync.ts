@@ -1529,15 +1529,16 @@ export async function ensureComputerConnector(
  * that exists in any state is left alone, so an account the owner revoked in
  * this project, or one revoked by unpairing, never comes back by itself.
  * `userId` null (API keys, service accounts) ensures only the connector.
+ * True when it may have written: a list read before it finished is stale.
  */
 export async function ensureProjectComputer(
   projectId: string,
   userId: string | null,
-): Promise<void> {
+): Promise<boolean> {
   // An operator acting as a customer (impersonation) must never write their
   // own machines, or anything else, into the customer's project: the grant
   // allows reads, and the rows would outlive it.
-  if (!config.TUNNEL_ENABLED || getImpersonationContext()) return;
+  if (!config.TUNNEL_ENABLED || getImpersonationContext()) return false;
   const [project] = await db
     .select({ accountId: projectsView.accountId, existing: connectors.connectorId })
     .from(projectsView)
@@ -1548,10 +1549,11 @@ export async function ensureProjectComputer(
     .where(eq(projectsView.projectId, projectId))
     .orderBy(sql`${connectors.slug} = ${COMPUTER_SLUG} desc`, connectors.createdAt)
     .limit(1);
-  if (!project) return;
+  if (!project) return false;
+  const connectorMade = !project.existing;
   const connectorId =
     project.existing ?? (await ensureComputerConnector(projectId, project.accountId));
-  if (!userId) return;
+  if (!userId) return connectorMade;
 
   type Reader = Pick<typeof db, 'select'>;
   // Held: the owner's own account in any state (a revoked one stays revoked),
@@ -1587,7 +1589,7 @@ export async function ensureProjectComputer(
         ),
       )
       .orderBy(tunnelConnections.createdAt);
-  if ((await missing(db)).length === 0) return;
+  if ((await missing(db)).length === 0) return connectorMade;
 
   await db.transaction(async (tx) => {
     await tx
@@ -1610,6 +1612,7 @@ export async function ensureProjectComputer(
       });
     }
   });
+  return true;
 }
 
 /** Fetch + normalize a connector's catalog. Best-effort; never throws. */

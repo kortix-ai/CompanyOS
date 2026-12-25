@@ -12,6 +12,7 @@ import {
   type ComposerChatCall,
   type ComposerOptions,
 } from '../../session/composer/composer-chat-input';
+import { COMPOSER_RAISED_CARD_CLASS } from '../../session/composer/composer';
 import { ComposerDropZone } from '../../session/composer/composer-drop-zone';
 import type { DraftScope } from '../../session/composer/draft/composer-draft';
 import type { AttachedFile } from '../../session/composer/session-chat-input';
@@ -487,6 +488,7 @@ function ProjectHomeView({
 
   const composer = (
     <ComposerChatInput
+      cardClassName={COMPOSER_RAISED_CARD_CLASS}
       onSend={handleSend}
       onCommand={handleCommand}
       projectId={projectId}

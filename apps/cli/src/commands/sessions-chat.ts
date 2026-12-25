@@ -726,7 +726,7 @@ export async function runSessionsLog(argv: string[]): Promise<number> {
   let stored: StoredSessionLog | null = null;
   const handle = kortixFromAuth(auth).session(projectId, session.session_id);
   try {
-    stored = await readStoredSessionLog((query) => withKortixScope(auth, () => handle.log(query)), limit);
+    stored = await readStoredSessionLog((query) => withKortixScope(auth, () => handle.log(query)), limit, { rootOnly: !json });
   } catch (err) {
     return surfaceApiError(err);
   }
@@ -817,7 +817,7 @@ export function liveThreadOf(live: { thread_id: string; messages: SessionLogMess
 export interface StoredSessionLog {
   /** The session record without its threads. */
   session: SessionLogPage['session'];
-  /** Every thread the log holds, in the page's order, each with its newest messages. */
+  /** Every thread the log holds (the root thread alone with `rootOnly`), in the page's order, each with its newest messages. */
   threads: LogThread[];
 }
 
@@ -826,12 +826,13 @@ export interface StoredSessionLog {
  * messages, oldest first. A thread pages back by `before_seq` in windows of at
  * most `pageMax` (the route's limit). Null when the session has no stored log,
  * and when the route refuses the credential (403: an API before P4.2b refuses a
- * session-bound token).
+ * session-bound token). `rootOnly`: the root thread alone, for a caller that shows
+ * no other. Every other thread costs a request, and a session can hold hundreds.
  */
 export async function readStoredSessionLog(
   log: (query?: SessionLogPageQuery) => Promise<SessionLogPage | null>,
   limit: number,
-  pageMax = SAVED_WINDOW_MAX,
+  { pageMax = SAVED_WINDOW_MAX, rootOnly = false }: { pageMax?: number; rootOnly?: boolean } = {},
 ): Promise<StoredSessionLog | null> {
   const readThread = async (thread?: string) => {
     const messages: SessionLogMessage[] = [];
@@ -858,8 +859,9 @@ export async function readStoredSessionLog(
     throw error;
   }
   if (!root) return null;
+  const heads = rootOnly ? root.page.threads.filter((head) => head.thread_id === root.page.thread_id) : root.page.threads;
   const threads = await Promise.all(
-    root.page.threads.map(async (head) => {
+    heads.map(async (head) => {
       const read = head.thread_id === root.page.thread_id ? root : await readThread(head.thread_id);
       return { ...head, messages: read?.messages ?? [], has_more: read?.has_more ?? false };
     }),

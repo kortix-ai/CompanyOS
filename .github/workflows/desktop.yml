@@ -140,7 +140,6 @@ jobs:
             AZURE_SIGNING_ENDPOINT?
             AZURE_SIGNING_ACCOUNT?
             AZURE_SIGNING_PROFILE?
-            KORTIX_DESKTOP_SENTRY_DSN?
             # The dev site's HTTP Basic password, for the Windows chrome screenshot below.
             WEB_PROTECTION_PASSWORD=kortix-dev-use2-web-env:WEB_PROTECTION_PASSWORD?
 
@@ -205,14 +204,12 @@ jobs:
             --publish never \
             --config.extraMetadata.version="${{ steps.ver.outputs.version }}" \
             --config.extraMetadata.kortixDefaultUrl="$DESKTOP_URL" \
-            --config.extraMetadata.kortixDesktopSentryDsn="$KORTIX_DESKTOP_SENTRY_DSN" \
             --config.extraMetadata.kortixUpdateChannel="$CHANNEL" \
             --config.productName="$PRODUCT_NAME" \
             --config.extraMetadata.productName="$PRODUCT_NAME" \
             --config.appId="$DESKTOP_APP_ID"
         env:
           # macOS signing + notarization (electron-builder conventions).
-          KORTIX_DESKTOP_SENTRY_DSN: ${{ env.KORTIX_DESKTOP_SENTRY_DSN || secrets.KORTIX_DESKTOP_SENTRY_DSN }}
           CSC_LINK: ${{ steps.sign.outputs.enabled == 'true' && (env.APPLE_CERTIFICATE || secrets.APPLE_CERTIFICATE) || '' }}
           CSC_KEY_PASSWORD: ${{ steps.sign.outputs.enabled == 'true' && (env.APPLE_CERTIFICATE_PASSWORD || secrets.APPLE_CERTIFICATE_PASSWORD) || '' }}
           APPLE_API_KEY_ID: ${{ steps.sign.outputs.enabled == 'true' && env.APPLE_API_KEY_ID || '' }}
@@ -233,6 +230,11 @@ jobs:
           # Never let an unsigned build fail the job.
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ steps.sign.outputs.enabled }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: The Windows installer is built with NSIS 3.12 or newer
+        if: runner.os == 'Windows'
+        shell: bash
+        run: node apps/desktop-electron/scripts/check-installer-nsis.js apps/desktop-electron/dist/*.exe
 
       - name: The Windows installer is signed by Kortix AI Corp
         if: runner.os == 'Windows' && steps.sign.outputs.enabled == 'true'

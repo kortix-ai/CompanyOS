@@ -22,8 +22,7 @@ import { listProjectsForAccount } from '@kortix/sdk';
 import { contract, qk } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
 
-import { Skeleton } from '@kortix/ui/skeleton';
-import { AccessProjectsTab, ProjectAccessPanel } from '@/components/iam/access-projects-tab';
+import { AccessProjectsTab, ProjectListSkeleton, ProjectAccessPanel } from '@/components/iam/access-projects-tab';
 import { useTranslations } from '@/i18n/use-translations';
 
 export function WorkspaceAccessSection({
@@ -52,7 +51,7 @@ export function WorkspaceAccessSection({
   const active = (projectsQuery.data ?? []).filter((project) => project.status !== 'archived');
 
   if (projectsQuery.isLoading) {
-    return <Skeleton className="h-64 w-full rounded-lg" />;
+    return <ProjectListSkeleton />;
   }
 
   if (active.length === 1 && active[0]) {

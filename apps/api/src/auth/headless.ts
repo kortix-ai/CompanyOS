@@ -26,6 +26,9 @@ import type { AppEnv } from '../types';
 import { TokenBucketRateLimiter } from '../shared/rate-limit';
 import { auditLoginFail } from '../middleware/auth-audit';
 import { gotrue, gotrueAuthorizeUrl, sessionFrom, type GoTrueUser } from './gotrue';
+import { mobileHandoffCodeHash, openMobileHandoff, sealMobileHandoff, verifyMobileHandoffPkce } from './mobile-handoff';
+import { bearerToken } from '../shared/bearer-token';
+import { parseMobileHandoffState } from '@kortix/shared/mobile-handoff';
 import { authEmailState } from './email-cooldown';
 import { ssoEnforcedForEmail } from '../repositories/sso';
 import { isLoopbackHost } from '../repositories/oauth-clients';
@@ -505,6 +508,136 @@ headlessAuthRouter.openapi(
       return upstreamError(c, result);
     }
     return sessionResponse(c, result.body, 200, oauthProvider(result.body));
+  },
+);
+
+// ─── POST /mobile-handoff/issue ─────────────────────────────────────────────
+
+headlessAuthRouter.openapi(
+  createRoute({
+    method: 'post',
+    path: '/mobile-handoff/issue',
+    operationId: 'auth.mobile_handoff.issue',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
+    tags: ['auth'],
+    summary: 'Seal a signed-in web session behind a one-time PKCE-bound mobile handoff code',
+    request: {
+      body: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: z.object({
+              refresh_token: z.string().min(1).max(4096),
+              state: z.string().min(1).max(2048),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      200: json(z.object({ code: z.string() }), 'The one-time handoff code'),
+      ...errors(400, 401, 429),
+    },
+  }),
+  async (c): Promise<any> => {
+    const limited = throttled(c);
+    if (limited) return limited;
+    const bearer = bearerToken(c.req.header('Authorization'))?.trim();
+    const user = bearer ? await gotrue<{ id?: string }>('/user', { bearer, clientIp: requestClientIp(c) }) : null;
+    if (!bearer || !user?.ok || typeof user.body.id !== 'string' || !user.body.id) {
+      auditLoginFail({ c, reason: 'mobile_handoff_issue_unauthenticated', authType: 'supabase' });
+      return c.json({ error: 'invalid_token', error_description: 'A signed-in session bearer is required' }, 401);
+    }
+    const body = c.req.valid('json');
+    const parsed = parseMobileHandoffState(body.state);
+    if (!parsed) {
+      return c.json({ error: 'invalid_request', error_description: 'state must carry a PKCE code challenge' }, 400);
+    }
+    const code = sealMobileHandoff({
+      refreshToken: body.refresh_token,
+      userId: user.body.id,
+      state: parsed.state,
+      codeChallenge: parsed.codeChallenge,
+    });
+    c.header('Cache-Control', 'no-store');
+    return c.json({ code });
+  },
+);
+
+// ─── POST /mobile-handoff/exchange ──────────────────────────────────────────
+
+headlessAuthRouter.openapi(
+  createRoute({
+    method: 'post',
+    path: '/mobile-handoff/exchange',
+    operationId: 'auth.mobile_handoff.exchange',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
+    tags: ['auth'],
+    summary: 'Exchange a one-time PKCE-bound mobile handoff code for a session',
+    request: {
+      body: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: z.object({
+              code: z.string().min(1).max(8192),
+              code_verifier: z.string().min(1).max(256),
+              state: z.string().min(1).max(2048),
+            }),
+          },
+        },
+      },
+    },
+    responses: { 200: json(SessionResponse, 'The session'), ...errors(400, 429, 503) },
+  }),
+  async (c): Promise<any> => {
+    const limited = throttled(c);
+    if (limited) return limited;
+    const body = c.req.valid('json');
+    const payload = openMobileHandoff(body.code);
+    if (
+      !payload ||
+      payload.state !== body.state ||
+      !verifyMobileHandoffPkce(body.code_verifier, payload.codeChallenge)
+    ) {
+      auditLoginFail({ c, reason: 'mobile_handoff_exchange_rejected', authType: 'supabase' });
+      return c.json({ error: 'invalid_grant', error_description: 'This sign-in handoff is invalid or has expired' }, 400);
+    }
+    const digest = mobileHandoffCodeHash(body.code);
+    let claimed: { token_hash: string }[];
+    try {
+      claimed = await db.execute<{ token_hash: string }>(sql`
+        INSERT INTO kortix.used_refresh_tokens (token_hash, expires_at)
+        VALUES (${digest}, now() + interval '1 day')
+        ON CONFLICT DO NOTHING RETURNING token_hash
+      `);
+    } catch (error) {
+      if (!isTransientDatabaseError(error)) throw error;
+      logger.warn('[auth] mobile-handoff ledger unavailable', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return c.json({ error: 'auth_unavailable', error_description: 'Handoff temporarily unavailable' }, 503);
+    }
+    if (!claimed.length) {
+      return c.json({ error: 'invalid_grant', error_description: 'This sign-in handoff was already used' }, 400);
+    }
+    const result = await gotrue<Record<string, unknown>>('/token', {
+      body: { refresh_token: payload.refreshToken },
+      clientIp: requestClientIp(c),
+      query: { grant_type: 'refresh_token' },
+    });
+    if (!result.ok) {
+      auditLoginFail({ c, reason: `mobile_handoff_exchange_rejected:${result.body.error ?? result.status}`, authType: 'supabase' });
+      return upstreamError(c, result);
+    }
+    const sessionUser = (result.body.user as { id?: unknown } | undefined)?.id;
+    if (typeof sessionUser !== 'string' || sessionUser !== payload.userId) {
+      auditLoginFail({ c, reason: 'mobile_handoff_user_mismatch', authType: 'supabase' });
+      return c.json({ error: 'invalid_grant', error_description: 'This sign-in handoff is invalid or has expired' }, 400);
+    }
+    return sessionResponse(c, result.body);
   },
 );
 

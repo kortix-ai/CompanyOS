@@ -82,7 +82,8 @@ export function SessionCloudBrowser({
 }: {
   projectId: string;
   projectSessionId: string;
-  onClose: () => void;
+  /** Absent: a tab of a panel that names it, widens it and closes it itself. */
+  onClose?: () => void;
 }) {
   const t = useTranslations('sessionCloudBrowser');
   const isMobile = useIsMobile();
@@ -228,10 +229,14 @@ export function SessionCloudBrowser({
   return (
     <div className="bg-background @container/cloudbrowser flex h-full min-h-0 min-w-0 flex-col">
       <div className={cn(SESSION_BAR_CLASS, 'gap-1 px-2')}>
-        <DetailSidebarToggle />
-        <BrowserIcon className="text-muted-foreground ml-1 size-3.5 shrink-0" />
-        <span className="truncate text-sm font-medium">{t('title')}</span>
-        {subtitle && <span className="text-muted-foreground hidden truncate text-xs @md/cloudbrowser:inline">{subtitle}</span>}
+        {onClose ? (
+          <>
+            <DetailSidebarToggle className="ml-1.5" />
+            <BrowserIcon className="text-muted-foreground ml-1 size-3.5 shrink-0" />
+            <span className="truncate text-sm font-medium">{t('title')}</span>
+          </>
+        ) : null}
+        {subtitle && <span className={cn('text-muted-foreground truncate text-xs', onClose ? 'hidden @md/cloudbrowser:inline' : 'px-1')}>{subtitle}</span>}
         <div className="flex-1" />
         <ButtonGroup className="shrink-0">
           <Button
@@ -244,8 +249,12 @@ export function SessionCloudBrowser({
           >
             <ArrowSquareOutIcon className="size-3.5" />
           </Button>
-          <PanelWidthButton isMobile={isMobile} />
-          <CloseButton onClose={onClose} />
+          {onClose ? (
+            <>
+              <PanelWidthButton isMobile={isMobile} />
+              <CloseButton onClose={onClose} />
+            </>
+          ) : null}
         </ButtonGroup>
       </div>
 
@@ -306,6 +315,33 @@ export function SessionCloudBrowser({
             {error}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** The panel with no browser to show: the same bar, then why and what to do. */
+export function CloudBrowserEmpty({ title, hint, onClose, children }: { title: string; hint: ReactNode; /** Absent: as in `SessionCloudBrowser`. */ onClose?: () => void; children?: ReactNode }) {
+  const t = useTranslations('sessionCloudBrowser');
+  const isMobile = useIsMobile();
+  return (
+    <div className="bg-background flex h-full min-h-0 min-w-0 flex-col">
+      {onClose ? (
+        <div className={cn(SESSION_BAR_CLASS, 'gap-1 px-2')}>
+          <DetailSidebarToggle className="ml-1.5" />
+          <BrowserIcon className="text-muted-foreground ml-1 size-3.5 shrink-0" />
+          <span className="truncate text-sm font-medium">{t('title')}</span>
+          <div className="flex-1" />
+          <ButtonGroup className="shrink-0">
+            <PanelWidthButton isMobile={isMobile} />
+            <CloseButton onClose={onClose} />
+          </ButtonGroup>
+        </div>
+      ) : null}
+      <div className="bg-muted min-h-0 flex-1">
+        <Notice title={title} hint={hint}>
+          {children}
+        </Notice>
       </div>
     </div>
   );

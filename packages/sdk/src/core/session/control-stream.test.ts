@@ -769,3 +769,31 @@ test('a host retry reconnects at once, past the backoff and over a connection th
   await tick();
   expect(connections).toHaveLength(4);
 });
+
+test('a chat draft reaches the subscribers that read drafts, and never the runtime events', async () => {
+  const drafts: unknown[] = [];
+  const events: unknown[] = [];
+  const stream = openSessionStream({
+    projectId: 'p1',
+    sessionId: 's1',
+    runtime: true,
+    onChatDraft: (draft) => drafts.push(draft),
+    onRuntimeEvent: (event) => events.push(event),
+    timing: TIMING,
+  });
+  await tick();
+  const push = (seq: number, payload: unknown) => connections[0]!.push({ channel: 'runtime', epoch: 'e1', seq, type: 'kortix.chat.draft', payload });
+  push(1, { runtime_session_id: 'ses_a', draft_id: 'call_1', state: 'writing', text: 'Hel' });
+  push(2, { runtime_session_id: 'ses_a', draft_id: 'call_1', state: 'sent', text: 'Hello' });
+  // A frame this SDK cannot read is skipped.
+  push(3, { draft_id: 'call_1', state: 'paused', text: 'x' });
+  push(4, { state: 'writing', text: 'x' });
+  push(5, null);
+  await tick();
+  expect(drafts).toEqual([
+    { draftId: 'call_1', state: 'writing', text: 'Hel' },
+    { draftId: 'call_1', state: 'sent', text: 'Hello' },
+  ]);
+  expect(events).toEqual([]);
+  stream.close();
+});

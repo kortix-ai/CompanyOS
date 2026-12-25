@@ -541,7 +541,7 @@ function ChatStep({
           </a>
         ) : (
           <UiLink
-            href={`/workspaces/${projectId}/admin/connectors?scope=channels`}
+            href={`/workspaces/${projectId}/settings/connectors?scope=channels`}
             target="_blank"
             rel="noopener noreferrer"
           >

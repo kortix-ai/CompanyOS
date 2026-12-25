@@ -5,7 +5,6 @@ import { useAllBotRuns, useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk
 import { PlusIcon } from '@phosphor-icons/react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { projectAdminHref } from '../../customize/project-settings/project-admin-sections';
 import { CatalogNoMatch } from '../../customize/shared/catalog/catalog-empty-state';
 import { FeatureGateScreen } from '../../customize/shared/feature-gate-screen';
 import { useLocale, useTranslations } from '../../i18n';
@@ -19,6 +18,7 @@ import { CountBadge } from '../../primitives/count-badge';
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
 import { ExpandableSearch } from '../../primitives/expandable-search';
+import { InlineMeta } from '../../primitives/inline-meta';
 import { useLoadReveal } from '../../primitives/load-reveal';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar';
@@ -26,7 +26,7 @@ import { UiLink as Link, useUiRouter } from '../../providers/ui-provider';
 import { SessionStatusMark } from '../../session/list/session-status-mark';
 import { BotHomeCard } from './bot-home-card';
 import { needsYouHref } from './bot-needs-you-section';
-import { BOTS_HOME_GRID, BOTS_HOME_PAGE as HOME_PAGE, BotsGridSkeleton } from './bots-home-skeleton';
+import { BOTS_HOME_GRID, BOTS_HOME_HEADER, BOTS_HOME_PAGE as HOME_PAGE, BotsGridSkeleton } from './bots-home-skeleton';
 import {
   botMatches,
   botsInTab,
@@ -189,13 +189,11 @@ function BotsColumnHeader({ projectId, onCreate }: { projectId: string; onCreate
 
 /**
  * `/agent` with no Bot open: the Agents page, in the shape of the Artifacts
- * page. No header bar: the title is the page heading, and the sidebar opener
- * floats in the top corner while the sidebar is hidden. Under the title one
- * row: on the left, while any of the caller's tasks needs them, "N tasks need
- * you · Open Tasks"; on the right, a quiet link to the full agent catalog
- * (subagents included) for a person who may configure an Agent, search and
- * New agent (the one filled button). Then one grid with every Agent the caller may use, My Kortix and
- * their own first (`botsInTab` order), with no Personal or Team split.
+ * page. No header bar: the sidebar opener floats in the top corner while the
+ * sidebar is hidden. One row holds the page heading on the left, search and
+ * New agent (the one filled button) on the right. Then one grid with every
+ * Agent the caller may use, My Kortix and their own first (`botsInTab` order),
+ * with no Personal or Team split.
  * `live`: false while the flag loads, so no read starts before the flag says yes.
  */
 function BotsHome({
@@ -225,9 +223,6 @@ function BotsHome({
   const all = useMemo(() => [...botsInTab(bots, 'personal'), ...botsInTab(bots, 'team')], [bots]);
   const needle = query.trim().toLowerCase();
   const shown = useMemo(() => (needle ? all.filter((bot) => botMatches(bot, needle)) : all), [all, needle]);
-  // The full agent catalog, subagents included: any query keeps `/admin/agents` from moving here.
-  const canConfigure = bots.some((bot) => bot.access.configure);
-  const catalogHref = projectAdminHref(projectId, 'agents', { all: '1' });
   const tasksByBot = useMemo(() => {
     const map = new Map<string, number>();
     for (const group of groupRunsByBot(runs.data ?? EMPTY_RUNS)) map.set(group.botId, group.runs.length);
@@ -272,21 +267,14 @@ function BotsHome({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       {/* No header bar: the opener shows only while the sidebar is hidden. */}
-      <div className="absolute start-3 top-2 z-20">
+      <div className="absolute start-3.5 top-1.5 z-20">
         <SidebarToggle />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn(HOME_PAGE, 'pt-14 pb-1')}>
-          <h1 className="text-foreground text-2xl font-medium tracking-tight">{t('title')}</h1>
-        </div>
-        <div className={cn(HOME_PAGE, 'flex min-h-12 items-center gap-3 py-2')}>
+        <div className={cn(HOME_PAGE, BOTS_HOME_HEADER)}>
+          <h1 className="text-foreground min-w-0 flex-1 truncate text-2xl font-medium tracking-tight">{t('title')}</h1>
           {/* While the list loads, Search and New agent hold their place (hidden), so the row does not move. */}
-          <div aria-hidden={!ready || undefined} className={cn('ms-auto flex min-w-0 items-center gap-1', !ready && 'invisible')}>
-            {canConfigure ? (
-              <Link href={catalogHref} className="text-muted-foreground hover:text-foreground me-2 truncate text-sm underline-offset-4 hover:underline">
-                {t('home.allAgents')}
-              </Link>
-            ) : null}
+          <div aria-hidden={!ready || undefined} className={cn('flex shrink-0 items-center gap-1', !ready && 'invisible')}>
             <ExpandableSearch value={query} onValueChange={setQuery} label={t('home.search')} size="sm" buttonVariant="ghost" className="w-40 sm:w-56" />
             <Button className="gap-1.5" disabled={!ready} onClick={() => onCreate()}>
               <PlusIcon />
@@ -339,9 +327,10 @@ function BotsNeedsYou({ projectId, bots }: { projectId: string; bots: Bot[] }) {
                 <SessionStatusMark status="needs-you" waitingOn={/^(review|cr):/.test(item.id) ? 'review' : 'answer'} />
               </span>
               <span className="text-foreground min-w-0 flex-1 truncate">{item.title}</span>
-              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                {[from, relativeTime(item.created_at, locale)].filter(Boolean).join(' · ')}
-              </span>
+              <InlineMeta className="shrink-0 flex-nowrap tabular-nums">
+                {from ? <span>{from}</span> : null}
+                <span>{relativeTime(item.created_at, locale)}</span>
+              </InlineMeta>
             </>
           );
           const row = 'flex h-9 items-center gap-2 rounded-lg px-2 text-sm';

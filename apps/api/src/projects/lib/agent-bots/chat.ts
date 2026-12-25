@@ -38,6 +38,7 @@ import type { ProjectRow } from '../serializers';
 import { moveActiveSessionReminders } from '../session-reminders';
 import { loadSessionRuntimeContext } from '../session-runtime-context';
 import { sessionIsTombstoned } from '../session-visibility';
+import { readSessionsWorking } from '../session-working-read';
 import { agentChatCreateKey } from './chat-key';
 import { agentChatPointerNote } from './chat-note';
 import { AGENT_CHAT_VERSION_CONTEXT_KEY } from './session-hooks';
@@ -138,7 +139,9 @@ const RECENT_WORKERS_MAX = 10;
 /**
  * The caller's chat with an agent, created on first use, as the threaded chat
  * answers it: no session is created or replaced. `workers`: the sessions on
- * the chat's threads, every running one, then the newest finished ones.
+ * the chat's threads, every running one, then the newest finished ones. A
+ * finished one whose session holds a turn again (a decided approval, a
+ * reminder: no chat message reopened it) reads as running.
  * `waiting_thread_root_ids`: the threads whose worker has not started yet.
  * `session_id`: the newest worker, else the chat's session from before
  * threads, else `''` (kept for older clients).
@@ -161,11 +164,14 @@ export async function openThreadedAgentChat(projectId: string, userId: string, a
     .limit(RECENT_WORKERS_MAX + AGENT_CHAT_WORKERS_LISTED_RUNNING_MAX);
   const running = rows.filter((row) => row.status === 'running');
   const finished = rows.filter((row) => row.status !== 'running').slice(0, RECENT_WORKERS_MAX);
+  const working = await readSessionsWorking([...running, ...finished.filter((row) => row.status === 'done')].map((row) => row.sessionId));
+  const isRunning = (row: (typeof rows)[number]) => row.status === 'running' || (row.status === 'done' && working.get(row.sessionId)?.state === 'working');
   const workers = [...running, ...finished].map((row) => ({
     run_id: row.runId,
     session_id: row.sessionId,
     thread_root_id: row.threadRootId ?? '',
-    status: (row.status === 'running' ? 'running' : row.status === 'failed' ? 'failed' : 'done') as 'running' | 'done' | 'failed',
+    status: (isRunning(row) ? 'running' : row.status === 'failed' ? 'failed' : 'done') as 'running' | 'done' | 'failed',
+    ...(isRunning(row) && working.get(row.sessionId)?.pending_delivery ? { starting: true } : {}),
     created_at: row.createdAt.toISOString(),
   }));
   const newest = [...rows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];

@@ -117,7 +117,7 @@ export function MyKortixGeneralInfo({ projectId }: { projectId: string }) {
       <section className="space-y-3">
         <SettingsSubsectionHeader title={t('aboutTitle')} />
         <SettingsRowGroup>
-          <div className="space-y-1.5 p-4 text-sm leading-relaxed text-pretty">
+          <div className="space-y-1.5 px-4 py-3 text-sm leading-relaxed text-pretty">
             <p className="text-foreground font-medium">{t('title')}</p>
             <p className="text-muted-foreground">{t('worksAsYou')}</p>
             <p className="text-muted-foreground">{t('showsAsYou')}</p>
@@ -133,10 +133,12 @@ export function MyKortixGeneralInfo({ projectId }: { projectId: string }) {
             <Link
               key={key}
               href={href}
-              className="hover:bg-hover focus-visible:ring-ring duration-fast flex items-center justify-between gap-4 p-4 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset"
+              className="hover:bg-hover focus-visible:ring-ring duration-fast flex items-center justify-between gap-6 px-4 py-3 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset"
             >
               <span className="flex min-w-0 flex-1 items-center gap-3">
-                <Icon aria-hidden className="text-muted-foreground size-4 shrink-0" />
+                <span className="flex h-5 w-6 shrink-0 items-center justify-center">
+                  <Icon aria-hidden className="text-muted-foreground size-4" />
+                </span>
                 <span className="text-foreground min-w-0 truncate text-sm font-medium">
                   {t(`reach.${key}`)}
                 </span>
@@ -144,7 +146,7 @@ export function MyKortixGeneralInfo({ projectId }: { projectId: string }) {
               <span className="flex shrink-0 items-center gap-2">
                 {loading ? (
                   <Skeleton className="h-4 w-8 rounded-md py-0" />
-                ) : (
+                ) : count === 0 ? null : (
                   <span className="text-muted-foreground text-sm tabular-nums">
                     {count === null ? '—' : count.toLocaleString()}
                   </span>

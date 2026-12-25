@@ -44,6 +44,8 @@ import type { ExtensionStatus, InlineExtension, PiSession, RunnerRef } from './e
 import { CODEMODE_TOOL, type CodemodeMode } from './codemode'
 import { SUBAGENT_SPEC_REQUIRED, TASK_STOP_TOOL, type KortixHost, type SpawnSessionInput, type SpawnSessionResult } from './extensions/subagents'
 import { agentChatSection } from './agent-chat'
+import { CHAT_DRAFT_EVENT, ChatDrafts } from './chat-draft'
+import { isChatReply } from './chat-reply'
 import { FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, dispatchAgentsSection, fetchFrontAgents, frontAgentsSection, frontThreadFilesFrom, withDispatchNote, type FrontAgent, type FrontThreadFiles } from './front'
 import { WATCHER_PROMPT } from './watcher'
 import { frontSpaceAgentsFrom, frontSpaceRoster, frontSpaceRosterSection } from './front-space'
@@ -701,6 +703,10 @@ export class PiRuntime {
   private codemodeMode: CodemodeMode = 'on'
   private policy: PermissionPolicy = {}
   private adapter: PiTurnEvents | null = null
+  /** The chat message being written, live on the event stream (`chat-draft.ts`). Only a chat session's own agent posts to it. */
+  private readonly chatDrafts = new ChatDrafts((draft) => {
+    kortixEventBus().publishDaemon(CHAT_DRAFT_EVENT, { runtime_session_id: this.rootId, ...draft }, this.rootId)
+  })
   private queue: Promise<unknown> = Promise.resolve()
   private reconfigurePending = false
   private active: Turn | null = null
@@ -2012,11 +2018,20 @@ export class PiRuntime {
     if (event.type === 'tool_execution_end') this.runningTools = Math.max(0, this.runningTools - 1)
     if (event.type === 'tool_execution_start' || event.type === 'tool_execution_end' || event.type === 'message_update') this.resetProgressWatchdog?.()
     this.translateAndPublish(event)
+    if (this.subagentContext.chatNote && this.subagentContext.depth === 0) this.chatDrafts.handle(event)
   }
 
-  /** The root agent's rule for a call: its tool access, then the permission policy. */
+  /** The root agent's rule for a call: its tool access, then the permission policy. Its own chat reply never asks. */
   private rootRule(tool: string, args: unknown): PermissionRule {
-    return this.rootToolAllowed(tool) ? this.permissions.rule(tool, args) : 'deny'
+    if (!this.rootToolAllowed(tool)) return 'deny'
+    const rule = this.permissions.rule(tool, args)
+    return rule === 'ask' && this.repliesInChat(tool, args) ? 'allow' : rule
+  }
+
+  /** A bash call of a chat session that only posts to, or reads, that chat (`chat-reply.ts`). */
+  private repliesInChat(tool: string, args: unknown): boolean {
+    const line = (args as { command?: unknown } | null | undefined)?.command
+    return tool === 'bash' && !!this.subagentContext.chatNote && this.subagentContext.depth === 0 && typeof line === 'string' && isChatReply(line)
   }
 
   /** Permission policy first, then extension `tool_call` handlers (`next`). Root and child agents share it. */
@@ -2503,17 +2518,10 @@ export class PiRuntime {
         const cloud = this.cloudTarget()
         const depth = cloud?.depth ?? this.subagentContext.depth
         const maxDepth = cloud?.maxDepth ?? this.cfg.piCloudSubagentsMaxDepth
-        const limits = {
-          maxParallel: Math.min(this.cfg.workflowMaxConcurrent, cloud?.maxLive ?? this.cfg.piCloudSubagentsMax),
-          maxAgents: this.cfg.workflowMaxAgents,
-          depth,
-          maxDepth,
-          controlPlane: cloud !== null,
-        }
+        const limits = { depth, maxDepth, controlPlane: cloud !== null }
         if (cloud && cloud.depth >= cloud.maxDepth) {
           return {
             ...limits,
-            maxParallel: 0,
             refusal: `Separate subagent sessions nest at most ${cloud.maxDepth} levels and this session is level ${cloud.depth}, so it cannot run a workflow. Do the work here, or use the agent tool with session: "same".`,
           }
         }
@@ -2542,7 +2550,7 @@ export class PiRuntime {
     }
   }
 
-  /** The separate-session target, built once per box: its live-child counter is the per-parent cap. Null without a control plane. */
+  /** The separate-session target, built once per box. Null without a control plane. */
   private cloudTarget(): CloudSubagentApi | null {
     this.cloudSubagents ??= cloudSubagentApiFrom({
       apiUrl: this.cfg.apiUrl,
@@ -2550,7 +2558,6 @@ export class PiRuntime {
       sandboxToken: this.cfg.sandboxToken,
       sessionId: this.env.KORTIX_SESSION_ID,
       context: this.subagentContext,
-      maxLive: this.cfg.piCloudSubagentsMax,
       maxDepth: this.cfg.piCloudSubagentsMaxDepth,
     })
     return this.cloudSubagents

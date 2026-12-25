@@ -83,7 +83,7 @@ describe('buildMentionSections with categories', () => {
       skills: [{ name: 'release' }],
       query: 'e',
     });
-    expect(sections.map((s) => s.kind)).toEqual(['file', 'skill', 'artifact', 'app']);
+    expect(sections.map((s) => s.kind)).toEqual(['artifact', 'app', 'skill', 'file']);
   });
 });
 

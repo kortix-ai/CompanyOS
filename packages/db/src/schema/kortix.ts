@@ -10492,6 +10492,30 @@ export const agentFileDefaults = kortixSchema.table('agent_file_defaults', {
   check('agent_file_defaults_paths_array', sql`${table.paths} is null or jsonb_typeof(${table.paths}) = 'array'`),
 ]).enableRLS();
 
+/** `agent_list_layouts.layout`: `BotLayout` of @kortix/api-contract, checked by the API. */
+export interface AgentListLayoutRecord {
+  sections: { id: string; name: string; agents: string[] }[];
+  pins: { top: string[]; rail: string[] };
+}
+
+/**
+ * A person's own arrangement of the Agents list (`kortix_v2_ux`): their
+ * sections in order with the Agents in each, and their pins. One row per
+ * (workspace, person). Only that person reads and writes it
+ * (`/v1/workspaces/:id/bot-layout`).
+ *
+ * The workspace twin is SQL-managed: agent_list_layouts_project_id_workspaces_fk
+ * is NO ACTION, DEFERRABLE INITIALLY DEFERRED (not expressible in Drizzle).
+ */
+export const agentListLayouts = kortixSchema.table('agent_list_layouts', {
+  projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull(),
+  layout: jsonb('layout').$type<AgentListLayoutRecord>().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.projectId, table.userId] }),
+]).enableRLS();
+
 /** A Postgres `tsvector`, read and written only by SQL (`drive_index_entries.search`). */
 const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
 

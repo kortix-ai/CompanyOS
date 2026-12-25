@@ -111,7 +111,7 @@ export function BotPanel({ projectId, bot, folder, onClose }: { projectId: strin
  * folder that holds it). A folder the Bot has not written yet reads as empty.
  * When the folder is switched off, one line says so.
  */
-function BotFiles({ projectId, bot, path }: { projectId: string; bot: Bot; path: string }) {
+export function BotFiles({ projectId, bot, path }: { projectId: string; bot: Bot; path: string }) {
   const t = useTranslations('bots.page.files');
   const tPage = useTranslations('botPage');
   const drive = useProjectDrive(projectId);

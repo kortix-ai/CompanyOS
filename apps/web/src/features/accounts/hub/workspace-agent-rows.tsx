@@ -12,7 +12,6 @@
  */
 
 import type { IamRole } from '@kortix/sdk';
-import { workspaceSettingsPath } from '@kortix/shared/workspace-settings';
 import {
   AgentRoleDialog,
   agentRoleLabel,
@@ -69,7 +68,7 @@ export function WorkspaceAgentRows({
   // The agents load after the people: their rows hold the space they will take, so the table does not grow under the reader.
   if (isLoading) return <MemberTableSkeletonRows rows={2} />;
   const rows = matchingAgents(roles, search);
-  const open = (name: string) => router.push(`${workspaceSettingsPath(workspaceId, 'agents')}/${encodeURIComponent(name)}`);
+  const open = (name: string) => router.push(`/workspaces/${workspaceId}/settings/agents/${encodeURIComponent(name)}`);
 
   return (
     <>

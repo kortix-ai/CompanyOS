@@ -748,6 +748,7 @@ export const AGENT_CALL_EXEMPT: ReadonlySet<string> = new Set([
   'session_groups.tabs.set',
   'session_groups.update',
   'sessions.attachments.create',
+  'sessions.cancelCreate',
   'sessions.group.set',
   'sessions.prompts.delete',
   'sessions.update',

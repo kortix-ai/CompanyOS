@@ -14,6 +14,7 @@ import type { AttachedFile } from '../types';
 import {
   type DraftScope,
   type StoredDraft,
+  type StoredPaste,
   type StoredUpload,
   draftScopeKey,
   serializeDraft,
@@ -31,6 +32,7 @@ const SAVE_DEBOUNCE_MS = 400;
 const NO_QUOTES: readonly string[] = [];
 const NO_PASTES: readonly PastedContent[] = [];
 const NO_UPLOADS: readonly StoredUpload[] = [];
+const NO_STORED_PASTES: readonly StoredPaste[] = [];
 
 /** A composer's sendable content, compared to tell a sent message from a new draft. */
 function sentKey(doc: JSONContent, quotes: readonly string[], pastes: readonly PastedContent[]): string {
@@ -61,6 +63,8 @@ export interface UseComposerDraftInput {
    * progress tick is not.
    */
   uploads?: readonly StoredUpload[];
+  /** The pastes the draft names and does not hold. Saved and scheduled like `uploads`. */
+  storedPastes?: readonly StoredPaste[];
   /** An explicit prefill outranks a stored draft — see `shouldRestoreDraft`. */
   hasPrefill: boolean;
   /** Called once, with the validated draft, when it is this draft's turn. */
@@ -101,6 +105,7 @@ export function useComposerDraft({
   quotes = NO_QUOTES,
   pastes = NO_PASTES,
   uploads = NO_UPLOADS,
+  storedPastes = NO_STORED_PASTES,
   hasPrefill,
   onRestore,
 }: UseComposerDraftInput): UseComposerDraftResult {
@@ -122,7 +127,11 @@ export function useComposerDraft({
   const quotesRef = useRef(quotes);
   const pastesRef = useRef(pastes);
   const uploadsRef = useRef(uploads);
-  const uploadsKey = uploads.map((upload) => upload.attachment_id).join(',');
+  const storedPastesRef = useRef(storedPastes);
+  const uploadsKey = [
+    ...uploads.map((upload) => upload.attachment_id),
+    ...storedPastes.map((paste) => `${paste.id}:${paste.upload?.attachment_id ?? ''}`),
+  ].join(',');
   const uploadsKeyRef = useRef(uploadsKey);
   const pendingRef = useRef<{ doc: DraftDocInput; isEmpty: boolean } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -167,6 +176,7 @@ export function useComposerDraft({
         quotes: quotesRef.current,
         pastes: pastesRef.current,
         uploads: uploadsRef.current,
+        storedPastes: storedPastesRef.current,
         userId: userIdRef.current,
       }),
     );
@@ -226,6 +236,7 @@ export function useComposerDraft({
    */
   useEffect(() => {
     uploadsRef.current = uploads;
+    storedPastesRef.current = storedPastes;
     if (
       quotesRef.current === quotes &&
       pastesRef.current === pastes &&
@@ -245,7 +256,7 @@ export function useComposerDraft({
       submittedRef.current ? { type: 'doc', content: [{ type: 'paragraph' }] } : doc,
       submittedRef.current || editor.isEmpty(),
     );
-  }, [quotes, pastes, uploads, uploadsKey, editorReady, editorRef, scheduleSave]);
+  }, [quotes, pastes, uploads, storedPastes, uploadsKey, editorReady, editorRef, scheduleSave]);
 
   const clearSavedDraft = useCallback(() => {
     submittedRef.current = true;

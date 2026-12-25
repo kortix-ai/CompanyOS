@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from 'bun:test';
-import { connectorConnections, connectors, projectSessions, projects } from '@kortix/db';
+import { accountSecretResources, connectorConnections, connectors, projectSecrets, projectSessions, projects, roleAssignments } from '@kortix/db';
 import { mockConfigModule } from '../projects/reaping/test-support/mock-config';
 
 const realConfig = await import('../config');
@@ -34,31 +34,86 @@ let sessionRows: Array<Record<string, unknown>> = [];
 let projectRows: Array<Record<string, unknown>> = [];
 let connectorRows: Array<Record<string, unknown>> = [];
 let connectionRows: Array<Record<string, unknown>> = [];
+let secretRows: Array<Record<string, unknown>> = [];
+let objectGrantRows: Array<Record<string, unknown>> = [];
+let namedSecretRows: Array<Record<string, unknown>> = [];
+let workspaceAccount: string | null = null;
+const providerKeyWrites: Array<Record<string, unknown>> = [];
 mock.module('../shared/db', () => ({
   withDbTransaction: async <T>(action: () => Promise<T>) => action(),
   db: {
-    select: () => ({
+    select: (fields?: Record<string, unknown>) => ({
       from: (table: unknown) => ({
-        // Awaited directly: the env budget read (secret-env-budget.ts); no other secret is stored.
-        where: () => Object.assign(Promise.resolve([]), {
+        // Awaited directly: the object-grant map (iam/authorize.ts) reads roleAssignments without limit; the env budget read expects nothing.
+        where: (condition?: unknown) => {
+          const params = whereStrings(condition);
+          return Object.assign(Promise.resolve(table === roleAssignments ? objectGrantRows : []), {
           limit: () => {
-            const rows =
-            table === projectSessions
-              ? sessionRows
-              : table === projects
-                ? projectRows
-                : table === connectors
-                  ? connectorRows
-                  : table === connectorConnections
-                    ? connectionRows
-                    : [];
+            let rows =
+              table === projectSessions
+                ? sessionRows
+                : table === projects
+                  ? projectRows
+                  : table === connectors
+                    ? connectorRows
+                    : table === connectorConnections
+                      ? connectionRows
+                      : table === projectSecrets
+                        ? secretRows
+                        : table === accountSecretResources
+                          ? namedSecretRows
+                          : table === roleAssignments
+                            ? objectGrantRows
+                            : [];
+            const rowUpdatedMs = (row: Record<string, unknown>) =>
+              row.updatedAt instanceof Date
+                ? row.updatedAt.getTime()
+                : new Date(String(row.updatedAt)).getTime();
+            // A keyed lookup (the setup-link preflight asks by identifier): keep only
+            // the fixtures for that identifier. Rows without an identifier are older
+            // single-row fixtures, which every lookup sees.
+            if (table === projectSecrets && rows.some((row) => typeof row.identifier === 'string')) {
+              rows = rows.filter((row) => row.identifier === undefined || params.includes(String(row.identifier)));
+            }
+            // The single-use lookup selects only an id and filters updatedAt > mintedAt.
+            if (fields && Object.keys(fields).length === 1 && 'id' in fields
+              && (table === projectSecrets || table === accountSecretResources)) {
+              rows = rows.filter((row) => rowUpdatedMs(row) > Date.now());
+            }
+            // The deduped lookup asks Postgres for updatedAt > mintedAt as `spent`.
+            if (fields && 'spent' in fields && table === projectSecrets) {
+              rows = rows.map((row) => ({
+                ...row,
+                spent: rowUpdatedMs(row) > Date.now(),
+              }));
+            }
             return Object.assign(Promise.resolve(rows), { for: async () => rows });
           },
-        }),
+          });
+        },
       }),
     }),
   },
 }));
+
+/** The string parameters a drizzle condition carries (the identifier a keyed lookup asks for). */
+function whereStrings(condition: unknown): string[] {
+  const out: string[] = [];
+  const seen = new Set<object>();
+  const walk = (node: unknown, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 6 || seen.has(node)) return;
+    seen.add(node);
+    if ((node as { constructor?: { name?: string } }).constructor?.name === 'Param') {
+      const value = (node as { value?: unknown }).value;
+      if (typeof value === 'string') out.push(value);
+      return;
+    }
+    const chunks = (node as { queryChunks?: unknown[] }).queryChunks;
+    if (Array.isArray(chunks)) for (const child of chunks) walk(child, depth + 1);
+  };
+  walk(condition);
+  return out;
+}
 
 mock.module('../shared/rate-limit', () => ({
   TokenBucketRateLimiter: class {},
@@ -74,6 +129,20 @@ mock.module('../projects/lib/sandbox-env-sync', () => ({
   ...realSync,
   propagateProjectSecretsToActiveSandboxes: async (projectId: string) => {
     propagated.push(projectId);
+  },
+}));
+
+const realWorkspacesRows = await import('../workspaces/rows');
+mock.module('../workspaces/rows', () => ({
+  ...realWorkspacesRows,
+  accountKeyOfWorkspace: async () => workspaceAccount,
+}));
+const realLlmCredentialMove = await import('../secrets/llm-credential-move');
+mock.module('../secrets/llm-credential-move', () => ({
+  ...realLlmCredentialMove,
+  writeWorkspaceProviderKey: async (input: Record<string, unknown>) => {
+    providerKeyWrites.push(input);
+    return 'named-resource';
   },
 }));
 
@@ -161,13 +230,14 @@ const T0 = new Date('2026-08-07T12:00:00.000Z');
 function mintToken(opts?: {
   expiresInMinutes?: number;
   sid?: string | null;
-  scope?: 'runtime' | 'connector';
+  scope?: 'runtime' | 'connector' | 'provider';
+  fields?: Array<{ name: string }>;
 }) {
   return mintSetupLink(
     PROJECT_ID,
     {
       kind: 'secret',
-      fields: [{ name: 'DRATA_API_KEY' }],
+      fields: opts?.fields ?? [{ name: 'DRATA_API_KEY' }],
       scope: opts?.scope ?? 'runtime',
       uid: 'user-1',
       sid: opts?.sid === undefined ? SESSION_ID : opts.sid,
@@ -201,7 +271,9 @@ function finalize(token: string) {
   return setupLinksPublicApp.request(`/connectors/${token}/finalize`, { method: 'POST' });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  const { loadObjectGrants } = await import('../iam/authorize');
+  loadObjectGrants.clear();
   setSystemTime(T0);
   memberRows = [{ found: 1 }];
   writes.length = 0;
@@ -216,6 +288,11 @@ beforeEach(() => {
     { connectorId: CONNECTOR_ID, providerType: 'composio', authorizationStrategy: 'project' },
   ];
   connectionRows = [];
+  secretRows = [];
+  objectGrantRows = [];
+  namedSecretRows = [];
+  workspaceAccount = null;
+  providerKeyWrites.length = 0;
   setComposio(false);
   credentialLandedSince = false;
   landedLookups.length = 0;
@@ -535,6 +612,154 @@ describe('POST /secret/:token', () => {
     const res = await submit(token);
     expect(res.status).toBe(410);
     expect(writes).toHaveLength(0);
+  });
+});
+
+describe('POST /secret/:token shared-secret checks', () => {
+  function submit(token: string, values: Record<string, string> = { DRATA_API_KEY: 'v-1' }) {
+    return setupLinksPublicApp.request(`/secret/${token}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ values }),
+    });
+  }
+
+  test('an only-me choice for an existing shared secret is refused (409) and saves nothing', async () => {
+    secretRows = [{ secretId: 'shared-1', consumer: 'runtime', strategy: null, strategyLocked: false, updatedAt: T0 }];
+    const res = await setupLinksPublicApp.request(`/secret/${mintToken()}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ values: { DRATA_API_KEY: 'v-1' }, only_requester: true }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'DRATA_API_KEY is shared with everyone in the project. Save it for everyone, or ask the agent for a secret under another name.',
+    });
+    expect(writes).toHaveLength(0);
+  });
+
+  test('a everyone-link cannot overwrite a secret kept to one person (409)', async () => {
+    secretRows = [{ secretId: 'private-1', consumer: 'runtime', strategy: null, strategyLocked: false, updatedAt: T0 }];
+    objectGrantRows = [{ objectId: 'private-1', principalType: 'user', principalId: 'user-1' }];
+    const res = await setupLinksPublicApp.request(`/secret/${mintToken()}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ values: { DRATA_API_KEY: 'v-1' } }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'DRATA_API_KEY is a secret kept to one person. Ask the agent for a secret under another name.',
+    });
+    expect(writes).toHaveLength(0);
+  });
+
+  test('an only-me choice may update a secret already kept to the same person (200)', async () => {
+    secretRows = [{ secretId: 'private-1', consumer: 'runtime', strategy: null, strategyLocked: false, updatedAt: T0 }];
+    objectGrantRows = [{ objectId: 'private-1', principalType: 'user', principalId: 'user-1' }];
+    const res = await setupLinksPublicApp.request(`/secret/${mintToken()}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ values: { DRATA_API_KEY: 'v-1' }, only_requester: true }),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, saved: ['DRATA_API_KEY'] });
+    expect(writes).toHaveLength(1);
+  });
+
+  test('a multi-field link refused on a later key writes none of its values', async () => {
+    secretRows = [{ secretId: 'private-2', identifier: 'ZETA_API_KEY', consumer: 'runtime', strategy: null, strategyLocked: false, updatedAt: T0 }];
+    objectGrantRows = [{ objectId: 'private-2', principalType: 'user', principalId: 'user-1' }];
+    const token = mintToken({ fields: [{ name: 'DRATA_API_KEY' }, { name: 'ZETA_API_KEY' }] });
+    const res = await setupLinksPublicApp.request(`/secret/${token}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ values: { DRATA_API_KEY: 'v-1', ZETA_API_KEY: 'v-2' } }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'ZETA_API_KEY is a secret kept to one person. Ask the agent for a secret under another name.',
+    });
+    expect(writes).toHaveLength(0);
+  });
+
+  test('an only-me choice on a secret kept to someone else reports that truthfully (409)', async () => {
+    secretRows = [{ secretId: 'private-other', identifier: 'DRATA_API_KEY', consumer: 'runtime', strategy: null, strategyLocked: false, updatedAt: T0 }];
+    objectGrantRows = [{ objectId: 'private-other', principalType: 'user', principalId: 'user-2' }];
+    const res = await setupLinksPublicApp.request(`/secret/${mintToken()}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ values: { DRATA_API_KEY: 'v-1' }, only_requester: true }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'DRATA_API_KEY is kept to someone else in the project. Ask the agent for a secret under another name.',
+    });
+    expect(writes).toHaveLength(0);
+  });
+
+  test('refuses to replace a website login (409) and saves nothing', async () => {
+    secretRows = [{ consumer: 'browser', strategy: null, strategyLocked: false, updatedAt: T0 }];
+    const res = await submit(mintToken());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'DRATA_API_KEY is a website login. Ask the agent for a login link instead.',
+    });
+    expect(writes).toHaveLength(0);
+  });
+
+  test('refuses to replace an App-only credential (409) and saves nothing', async () => {
+    secretRows = [{ consumer: 'connector', strategy: 'runtime', strategyLocked: true, updatedAt: T0 }];
+    const res = await submit(mintToken());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'DRATA_API_KEY is an App-only credential and cannot be replaced through this link.',
+    });
+    expect(writes).toHaveLength(0);
+  });
+
+  test('a key written after minting is spent, including one millisecond after', async () => {
+    secretRows = [{ consumer: 'runtime', strategy: null, strategyLocked: false, updatedAt: new Date(T0.getTime() + 1) }];
+    const res = await submit(mintToken());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'This link was already used — ask the agent for a fresh one' });
+    expect(writes).toHaveLength(0);
+  });
+
+  test('a key updated at the exact mint time is not spent', async () => {
+    secretRows = [{ consumer: 'runtime', strategy: null, strategyLocked: false, updatedAt: T0 }];
+    const res = await submit(mintToken());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, saved: ['DRATA_API_KEY'] });
+    expect(writes).toHaveLength(1);
+  });
+
+  test('an existing provider key is saved as a named provider key, not a shared secret', async () => {
+    workspaceAccount = 'acct-1';
+    secretRows = [{ consumer: 'llm_gateway', strategy: null, strategyLocked: false, updatedAt: T0 }];
+    const res = await submit(mintToken());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, saved: ['DRATA_API_KEY'] });
+    expect(writes).toHaveLength(0);
+    expect(providerKeyWrites).toEqual([{
+      accountId: 'acct-1',
+      projectId: PROJECT_ID,
+      userId: 'user-1',
+      name: 'DRATA_API_KEY',
+      value: 'v-1',
+    }]);
+  });
+
+  test('a provider link saves as a named provider key and its named-resource write is single use', async () => {
+    workspaceAccount = 'acct-1';
+    const token = mintToken({ scope: 'provider' });
+    const first = await submit(token);
+    expect(first.status).toBe(200);
+    expect(providerKeyWrites).toHaveLength(1);
+    namedSecretRows = [{ secretId: 'named-1', updatedAt: new Date(T0.getTime() + 1) }];
+    const second = await submit(token);
+    expect(second.status).toBe(409);
+    expect(second ? await second.json() : null).toEqual({ error: 'This link was already used — ask the agent for a fresh one' });
+    expect(providerKeyWrites).toHaveLength(1);
   });
 });
 

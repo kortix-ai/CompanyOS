@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (a config save whose caller shows the failure)
+- `updateAgentConfig(id, agent, block, { showErrors: false })`: a refused save rejects with the `ApiError` and
+  does not reach `onError`. Without the option nothing changes.
+
 ### Added (upload progress while a send holds the files)
 - `submit(ids, { keepListed: true })` on the prompt attachment controller and `usePromptAttachments`: the
   handed-off entries stay in `attachments`, marked `submitted`, so a composer that keeps its draft on screen

@@ -187,6 +187,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'agent_connector_access',
     // The files a person picks for new sessions of an agent (2026-12-13, #14462): project_id only.
     'agent_file_defaults',
+    // Each person's sections and pins of the Agents list (2026-12-24): project_id only.
+    'agent_list_layouts',
     // Board channels (2026-12-15, #14620): a channel's name and topic carry project_id only.
     'agent_chat_channels',
     // Bots v1 (2026-12-11): a primary agent's profile switches and each person's 1:1 chat with it.

@@ -33,7 +33,7 @@ import { PROJECT_FOLDER_DIR, projectFolderMade } from '../../drives/project-fold
 import { FOLDER_MARKER } from '../../drives/folders';
 import { FilesReservedNameError, memoryFolderName } from '../../drives/reserved-names';
 import { type DriveRow, ensureProjectDrive, findProjectDrive, listFolderGrants, listFolderListRows, readDriveVolume, setFolderGrant, setFolderListRow } from '../../drives/service';
-import { DriveStorageError, listVolumeFiles } from '../../drives/volumes';
+import { DriveHeadMovedError, DriveStorageError, listVolumeFiles } from '../../drives/volumes';
 import { noteDriveWrite } from '../../drives/conflicts';
 import { assertDriveWriteFits, forgetDriveUsage } from '../../drives/limits';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
@@ -431,7 +431,12 @@ async function land<T>(s: Switch, p: Plan, drive: DriveRow, write: () => Promise
   const { projectId } = project;
   const files: ConfigFileBytes[] = p.add.map(({ path, bytes, mode }) => ({ path, bytes, mode }));
   await alive();
-  const staged = files.length ? await stageConfigVersionBytes(cv, { files, base: p.head, author: MOVE_AUTHOR, message: MOVE_MESSAGE }) : null;
+  // A config save between the plan and this: storage refuses the base at the upload plan already, as at the commit.
+  const staged = files.length
+    ? await stageConfigVersionBytes(cv, { files, base: p.head, author: MOVE_AUTHOR, message: MOVE_MESSAGE }).catch((err: unknown) => {
+        throw err instanceof DriveHeadMovedError ? new MovedError() : err;
+      })
+    : null;
   try {
     if (!sameListing(p.folder, await listProjectFolder(drive))) throw new MovedError();
     await alive();

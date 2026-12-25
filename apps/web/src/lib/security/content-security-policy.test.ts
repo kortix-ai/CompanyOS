@@ -31,11 +31,13 @@ describe('content security policy', () => {
 
   test('the embed policy opens framing for host pages and keeps the other enforced directives', () => {
     const policy = directives(embedContentSecurityPolicy());
+    const enforced = directives(enforcedContentSecurityPolicy());
 
     expect(policy.get('frame-ancestors')).toEqual(["'self'", 'https://kortix.com', 'https://*.kortix.com']);
     expect(policy.get('object-src')).toEqual(["'none'"]);
     expect(policy.get('base-uri')).toEqual(["'self'"]);
-    expect(policy.has('script-src')).toBe(false);
+    expect(policy.get('script-src')).toEqual(enforced.get('script-src'));
+    expect(policy.get('report-uri')).toEqual([CSP_REPORT_PATH]);
   });
 
   test('the enforced policy allowlists script hosts and reports to the collector', () => {

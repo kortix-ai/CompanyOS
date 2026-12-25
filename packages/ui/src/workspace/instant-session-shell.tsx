@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 
 import { errorToast } from '../primitives/toast';
+import { COMPOSER_RAISED_CARD_CLASS } from '../session/composer/composer';
 import { ComposerChatInput, type ComposerOptions } from '../session/composer/composer-chat-input';
 import type { DraftScope } from '../session/composer/draft/composer-draft';
 import { QueuedPromptList } from '../session/composer/queued-prompt-list';
@@ -54,9 +55,8 @@ const subscribeToNothing = () => () => {};
  * The thread it paints while waiting is not a lookalike of the real one — it is
  * the real one's {@link OptimisticTurn}, in a scroll area with the same
  * geometry. So the crossfade into {@link SessionChat} has nothing to give it
- * away: same bubble, same waiting row, same position. The row says "Thinking"
- * and keeps saying it until the agent has a real status of its own; the boot
- * stage is reported in the side panel, for anyone who opens it (never
+ * away: same bubble, same position. No row claims that the agent thinks while
+ * its computer boots (KRTX-6060); the boot stage is reported in the side panel, for anyone who opens it (never
  * auto-opened), and once the runtime is ready the panel falls back to the real
  * (empty) Actions view.
  */
@@ -96,9 +96,7 @@ export function InstantSessionShell({
   const tI18nHardcoded = useTranslations('hardcodedUi');
   const tQueue = useTranslations('threads');
   // `ready` is the backend's authoritative "runtime is up" signal (POST /start).
-  // Only the side panel reads it now: the thread deliberately shows the SAME
-  // waiting row at every boot stage (see below), so there is nothing there to
-  // switch on.
+  // Only the side panel reads it: the thread looks the same at every boot stage.
   const ready = stage === 'ready';
 
   // File-mention clicks come from the same store SessionChat reads. Passing the
@@ -295,9 +293,8 @@ export function InstantSessionShell({
       onArrowUpAtStart={() => queueEdit.takeBack()}
       call={call}
       autoFocus
-      // Hero radius pre-submit (matches the project home); back to the default
-      // card radius once docked so the crossfade into SessionChat doesn't pop.
-      cardClassName={submitted ? undefined : 'rounded-2xl'}
+      // The same card as the project home and SessionChat, so neither crossfade pops.
+      cardClassName={COMPOSER_RAISED_CARD_CLASS}
     />
   );
 
@@ -366,9 +363,6 @@ export function InstantSessionShell({
                   className="flex min-w-0 flex-col"
                   data-queue-tone={firstPromptRow?.state === 'failed' ? 'failed' : 'pending'}
                 >
-                  {/* The composer shows Stop from this send on, so the one
-                      Thinking row sits here, above any queued bubbles. A failed
-                      delivery shows its cause instead. */}
                   <OptimisticTurn
                     text={buildOptimisticPromptTextWithUploads(
                       effectiveSubmission.text,
@@ -379,8 +373,6 @@ export function InstantSessionShell({
                     agentNames={agentNames}
                     onFileClick={openFileInComputer}
                     deferPreview
-                    sessionId={sessionId}
-                    busy={firstPromptRow?.state !== 'failed'}
                     deliveryStatus={
                       firstPromptRow?.state === 'failed' ? (
                         <QueuedPromptFailure
@@ -408,7 +400,6 @@ export function InstantSessionShell({
                       attachments={entry.attachments}
                       agentNames={agentNames}
                       deferPreview
-                      busy={false}
                       className={QUEUED_BUBBLE_OPACITY_CLASS}
                       deliveryStatus={
                         entry.prompt?.state === 'failed' ? (

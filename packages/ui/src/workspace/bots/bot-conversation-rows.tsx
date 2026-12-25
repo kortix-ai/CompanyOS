@@ -1,12 +1,13 @@
 'use client';
 
-import type { BotRun, BotTask, ToolCallBlock } from '@kortix/sdk';
-import { useBotTasks, useBotThreadLiveReply, useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
+import type { Bot, BotRun, BotTask, ToolCallBlock } from '@kortix/sdk';
+import { useBotTasks, useBotThreadLiveReply, useFeatureFlag, useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
 import { ArrowBendDownRightIcon, BellSimpleIcon, GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
 import { Fragment, memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
+import { BotMarkTile } from '../../internal/components/bot-mark';
 import { ChatOutcomeTile } from '../../internal/components/chat-outcome-card';
 import { PostedFileOwnerContext } from '../../internal/stores/file-preview-store';
 import { useSessionIds } from '../../providers/session-ids';
@@ -26,11 +27,14 @@ import { ApprovalNoticeRow } from '../../session/turn/approval-notice-row';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
-import { messageTime, parseReply, postParts, runPartCorners, sendFailureIsTransient, taskTitle, type AnswersMessage, type ConversationItem, type ConversationRow, type PostPart } from './bot-conversation-items';
+import { bubbleCorners, messageTime, originIsButton, originsOnce, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type PostPart, type WorkStep } from './bot-conversation-items';
+import { dmKey } from './bot-conversation-dm';
 import { shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
+import { MessageOrigin } from './message-origin';
 import { BotMessageActions } from './bot-message-actions';
 import { TaskStatusGlyph, useTaskStatusWord, useTaskWhen } from './tasks/task-status';
 import { BotFileCard } from './bot-result-card';
+import { useWrittenText } from './use-written-text';
 import { FailureNoticeRow, NoticeRow } from './bot-thread-summary';
 import { ChatTaskList } from './chat-task-list';
 import { uiRoutes } from '../../lib/routes';
@@ -67,8 +71,8 @@ const REPLY_CLASS = cn(
 const ENTER = 'motion-safe:animate-in motion-safe:fade-in-0 duration-(--duration-normal) ease-out';
 /** A bubble's width: four fifths of the column, so the hover actions always fit beside it. */
 const BUBBLE_WIDTH = 'max-w-[80%] min-w-0';
-/** Where a message stops when scrolled into view (an opened thread's root): clear of the header's fade and the composer. */
-const ITEM_SCROLL_MARGIN = 'scroll-mt-28 scroll-mb-40';
+/** Where a message stops when scrolled into view (an opened thread's root): clear of the header and the composer. */
+const ITEM_SCROLL_MARGIN = 'scroll-mt-28 scroll-mb-[calc(var(--composer-dock,5rem)+--spacing(16))]';
 /** A chip of the chat: an outline control as wide as its text, never wider than the bubble column. */
 const CHIP = 'max-w-full min-w-0 shrink justify-start gap-2 font-normal';
 /** The same chip with nothing to open. */
@@ -83,6 +87,7 @@ export interface UnreadMarker {
 /** No "New" line: history read later (`BotEarlierSessions`). */
 export const NO_UNREAD: UnreadMarker = { key: null, lineRef: () => {} };
 
+
 export interface GroupProps {
   enter: ReadonlySet<string>;
   /** The chat's session page. Unused since the reply menu lost "View tasks": a task's chip opens the task. */
@@ -96,6 +101,8 @@ export interface GroupProps {
   agentName?: string;
   /** The Bot works and no reply streams in yet: this group ends in the session's working indicator. */
   typing: boolean;
+  /** What the Bot does now, read from its log, beside the typing dots. Null or absent: the dots alone. */
+  step?: WorkStep | null;
   /** The Retry of a failed reply: it sends that turn's own message again. Undefined when there is none; offered only for a transient failure. `'reattach'`: only a file blocks it. */
   retry?: (item: ConversationItem) => (() => void) | 'reattach' | undefined;
   unread: UnreadMarker;
@@ -189,10 +196,11 @@ function withUnread(item: ConversationItem, index: number, unread: UnreadMarker,
 export function BotGroup({
   sessionId,
   botId,
-  items,
+  items: run,
   enter,
   runtimeSessionId,
   typing,
+  step,
   retry,
   unread,
   onReply,
@@ -200,10 +208,11 @@ export function BotGroup({
   onShowMessage,
   onOpenWork,
 }: GroupProps & { items: ConversationItem[] }) {
+  const items = originsOnce(run);
   const last = items[items.length - 1];
   const shapes = runPartCorners(items, 'start');
   return (
-    <div className="flex flex-col items-start gap-1">
+    <div className="flex flex-col items-start gap-0.5">
       {items.map((item, index) => {
         const node = (
           <BotItem
@@ -222,7 +231,7 @@ export function BotGroup({
         );
         return withUnread(item, index, unread, node);
       })}
-      {typing ? <TypingBubble name={agentName} /> : null}
+      {typing ? <WorkingLine name={agentName} step={step} className={items.length > 0 ? 'mt-1.5' : undefined} /> : null}
     </div>
   );
 }
@@ -278,7 +287,6 @@ function BotItem({
   onOpenWork?: (sessionId: string, title: string) => void;
 }) {
   const t = useTranslations('botPage');
-  const { projectId } = useSessionIds();
   const shape = shapes[0] ?? '';
   if (item.kind === 'result') {
     // Files and links the Bot handed over: one compact card each (icon, title, kind, Preview),
@@ -286,14 +294,14 @@ function BotItem({
     const results = shownResults(item.calls, item.at);
     // A call with nothing to open (inline content, or still running) keeps the show viewer, above the files.
     const viewer = results.length > 0 ? item.calls.filter((call) => shownResults([call], item.at).length === 0) : item.calls;
-    if (results.length > 0 && viewer.length === 0) return <ResultItems items={results} entering={entering} />;
+    if (results.length > 0 && viewer.length === 0) return <ResultItems items={results} shapes={shapes} entering={entering} />;
     if (results.length > 0)
       return (
-        <div className={cn('flex w-full flex-col gap-1', BUBBLE_WIDTH)}>
-          <div className={cn('w-full rounded-2xl *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', entering && ENTER)}>
+        <div className={cn('flex w-full flex-col gap-0.5', BUBBLE_WIDTH)}>
+          <div className={cn('w-full *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', shape, entering && ENTER)}>
             <ResultCards calls={viewer} runtimeSessionId={runtimeSessionId} />
           </div>
-          <ResultItems items={results} entering={entering} />
+          <ResultItems items={results} shapes={shapes.slice(1)} entering={entering} />
         </div>
       );
     return (
@@ -336,9 +344,35 @@ function BotItem({
     );
   }
   if (item.kind !== 'bot') return null;
+  return <PostItem item={item} shapes={shapes} entering={entering} onReply={onReply} onShowMessage={onShowMessage} />;
+}
+
+/**
+ * One message of the Agent: its words, then what it hands over. The words are
+ * written out as they come in, one that lands whole while the reader watches
+ * too (`useWrittenText`).
+ */
+function PostItem({
+  item,
+  shapes,
+  entering,
+  onReply,
+  onShowMessage,
+}: {
+  item: Extract<ConversationItem, { kind: 'bot' }>;
+  shapes: readonly string[];
+  entering: boolean;
+  onReply?: (item: ConversationItem) => void;
+  onShowMessage?: (messageId: string) => void;
+}) {
+  const { projectId } = useSessionIds();
+  const written = useWrittenText(item.key, item.text, { live: item.streaming, fresh: entering && (item.streaming || item.post === 'stored') });
+  const writing = written !== null;
+  // The stored message, for a link, a quote or a reply that points at it.
+  const target = item.messageId ? dmKey(item.messageId) : item.key;
   // A post that only hands over files has no bubble. Its ```openui blocks stand on the page, between the bubbles of its words.
-  const parts = postParts(item.text);
-  const actions = item.streaming ? null : (
+  const parts = postParts(written ?? item.text);
+  const actions = writing ? null : (
     <BotMessageActions
       text={item.text}
       reply
@@ -351,7 +385,7 @@ function BotItem({
   );
   const draw = (part: PostPart, index: number) => {
     const last = index === parts.length - 1;
-    const streaming = item.streaming && last;
+    const streaming = writing && last;
     const markdown = (
       <div className={REPLY_CLASS}>
         <ThrottledMarkdown content={part.text} isStreaming={streaming} revealKey={streaming ? `${item.key}:${index}` : undefined} />
@@ -375,24 +409,31 @@ function BotItem({
   const message =
     parts.length > 0 ? (
       <div
-        data-item-key={item.key}
-        className={cn('group/message flex w-full flex-col gap-1', ITEM_SCROLL_MARGIN, entering && ENTER)}
+        data-item-key={target}
+        className={cn('group/message flex w-full flex-col gap-0.5', ITEM_SCROLL_MARGIN, entering && ENTER)}
       >
         {parts.map(draw)}
       </div>
     ) : null;
   const artifacts = item.artifacts ?? [];
   const files = item.files?.length ? postFiles(item.files, item.at) : [];
-  if (artifacts.length === 0 && files.length === 0 && !item.answers) return <PostedBy sessionId={item.workSessionId}>{message}</PostedBy>;
-  // Under its text, what the post hands over: the artifacts (the outcome itself) first, then the files, one card each.
+  // Under its text, once that is all there, what the post hands over: the artifacts (the outcome itself) first, then the files, one card each.
+  // One shape for every post: a draft whose message brings cards keeps its bubble in place.
   const cards = shapes.slice(parts.length);
   return (
     <PostedBy sessionId={item.workSessionId}>
-      <div data-item-key={message ? undefined : item.key} className={cn('flex w-full flex-col items-start gap-1', !message && ITEM_SCROLL_MARGIN)}>
-        {item.answers ? <AnswersLine answers={item.answers} onShow={onShowMessage} align="start" /> : null}
+      <div data-item-key={message ? undefined : target} className={cn('flex w-full flex-col items-start gap-0.5', item.origin && 'not-first:mt-3', !message && ITEM_SCROLL_MARGIN)}>
+        {item.origin ? (
+          <div className={cn('flex', BUBBLE_WIDTH, entering && ENTER)}>
+            {/* The first part of the stack: tight where the bubble under it joins (`runPartCorners`). */}
+            <MessageOrigin origin={item.origin} corners={shapes[0] && originIsButton(item.origin) ? bubbleCorners(0, 2, 'start') : undefined} />
+          </div>
+        ) : item.answers ? (
+          <AnswersLine answers={item.answers} onShow={onShowMessage} align="start" />
+        ) : null}
         {message}
-        {artifacts.length > 0 ? <MessageArtifacts urls={artifacts} shapes={cards} entering={entering} /> : null}
-        {files.length > 0 ? <ResultItems items={files} shapes={cards.slice(artifacts.length)} entering={entering} /> : null}
+        {!writing && artifacts.length > 0 ? <MessageArtifacts urls={artifacts} shapes={cards} entering={entering} /> : null}
+        {!writing && files.length > 0 ? <ResultItems items={files} shapes={cards.slice(artifacts.length)} entering={entering} /> : null}
       </div>
     </PostedBy>
   );
@@ -411,7 +452,7 @@ function PostedBy({ sessionId, children }: { sessionId?: string; children: React
  */
 function MessageArtifacts({ urls, shapes, entering = false }: { urls: readonly string[]; shapes?: readonly string[]; entering?: boolean }) {
   return (
-    <div className={cn('flex w-full min-w-0 flex-col gap-1', entering && ENTER)}>
+    <div className={cn('flex w-full min-w-0 flex-col gap-0.5', entering && ENTER)}>
       {urls.map((url, index) => (
         <ArtifactChatCard key={url} url={url} shape={shapes?.[index]} />
       ))}
@@ -421,9 +462,9 @@ function MessageArtifacts({ urls, shapes, entering = false }: { urls: readonly s
 
 /**
  * What the Agent works on now, at the end of a threaded 1:1: ONE line,
- * however many things work. A thread's line says what its worker does
- * (`useBotThreadLiveReply`) and opens that session; a start that takes longer
- * than usual says so. The text the worker writes stays in its session: the
+ * however many things work. A thread's line is the typing dots, and beside
+ * them the step its worker's log names now (`useBotThreadLiveReply`), or that
+ * its start takes longer than usual; with neither, the dots alone. The text the worker writes stays in its session: the
  * chat shows only what it posts. A session the Agent started shows its plan
  * under the line (`ChatTaskList`).
  */
@@ -441,9 +482,12 @@ function ThreadWorkingItem({
   const t = useTranslations('botPage.chat');
   const { projectId } = useSessionIds();
   const about = item.about;
+  // The orb's line only: a line that names its work (`about`) reads no log.
+  const showStep = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true && !about;
+  const live = useBotThreadLiveReply(projectId, item.sessionId, { enabled: showStep && item.sessionId !== null, threadRootId: item.rootId });
   const workSessionId = item.workSessionId;
   const open = about && workSessionId && onOpenWork ? () => onOpenWork(workSessionId, about) : undefined;
-  const line = about ? <BackgroundWorkLine about={about} goesOn={item.answered} onOpen={open} /> : <WorkingLine name={agentName} />;
+  const line = about ? <BackgroundWorkLine about={about} goesOn={item.answered} onOpen={open} /> : <WorkingLine name={agentName} step={showStep ? workStepOf(live?.activity) : null} slow={showStep && item.slowStart} starting={item.starting && !live?.activity} />;
   return (
     <div className={cn('flex max-w-full min-w-0 flex-col items-start gap-1', entering && ENTER)}>
       {/* Debugging only (`debugWorkLinks`): a person never opens the hidden session from the chat. */}
@@ -468,24 +512,25 @@ function ThreadWorkingItem({
 }
 
 /**
- * The Agent works on its first answer: a bubble on its side with three
- * dots that pulse one after another, the way a person's chat shows typing. It
- * never names a step: what the Agent does stays in its session.
+ * The Agent works and writes no text yet: the orb, and beside it what it does
+ * in plain words. No avatar: the Agent's face stands beside its introduction only.
+ * A step the log names ("Reading files"), a slow start
+ * (`slow`), "Starting…" with a still orb while no worker runs yet (`starting`),
+ * or "Thinking" while one does. `quiet`: the orb alone, for the pause between two messages of the introduction.
  */
-function TypingBubble({ name = 'Kortix' }: { name?: string }) {
+export function WorkingLine({ name = 'Kortix', step, slow = false, starting = false, quiet = false, className }: { name?: string; step?: WorkStep | null; slow?: boolean; starting?: boolean; quiet?: boolean; className?: string }) {
+  const t = useTranslations('botPage.chat');
+  const tTurn = useTranslations('sessionUi.turn');
+  const detail = step ? t(`step.${step}`) : slow ? t('slowStart') : starting ? tTurn('starting') : t('step.thinking');
   return (
-    <div className="bg-secondary flex h-9 items-center rounded-2xl px-3.5">
-      <TypingIndicator name={name} />
-    </div>
-  );
-}
-
-/** The Agent works and writes no text yet: the typing bubble. */
-export function WorkingLine({ name, className }: { name?: string; className?: string }) {
-  return (
-    <div className={cn('flex max-w-full min-w-0 items-center gap-2', className)}>
-      {/* The bubble is its own `role="status"` region: a second one around it would announce twice. */}
-      <TypingBubble name={name} />
+    <div className={cn('relative flex min-h-7 max-w-full min-w-0 items-center gap-2', className)}>
+      <TypingIndicator name={name} state={slow && !step ? 'connecting' : orbOf(step)} still={starting && !step} />
+      {quiet ? null : (
+        // A new step fades in at the same place. No live region: a reader hears "typing", not every step.
+        <span key={detail} data-testid="working-step" className={cn('text-muted-foreground min-w-0 truncate text-sm', ENTER)}>
+          {detail}
+        </span>
+      )}
     </div>
   );
 }
@@ -572,7 +617,7 @@ function PersonGroup({
   const people = items.filter((item) => item.kind === 'person');
   const shapes = runPartCorners(people, align).map((parts) => parts[0] ?? '');
   return (
-    <div className={cn('flex flex-col gap-1', align === 'end' ? 'items-end' : 'items-start')}>
+    <div className={cn('flex flex-col gap-0.5', align === 'end' ? 'items-end' : 'items-start')}>
       {sender ? <p className="text-muted-foreground max-w-[80%] truncate text-xs">{sender}</p> : null}
       {items.map((item, index) =>
         item.kind === 'person'
@@ -665,6 +710,9 @@ function PersonItem({
   );
 }
 
+/** The viewer's own bubble: the light tint of the Agent's color (`agentBubbleStyle`), else the plain fill. */
+const OWN_BUBBLE_CLASS = 'bg-[var(--agent-bubble,var(--muted))]';
+
 /** The bubble of a person message: the quote strip when it is a reply, then the person's own text. */
 function PersonBubble({
   align,
@@ -682,9 +730,10 @@ function PersonBubble({
   /** The bubble's width cap: the column's 80% on its own, the files column's width under files. */
   width: string;
 }) {
+  const own = align === 'end' && OWN_BUBBLE_CLASS;
   if (!quote) {
     return (
-      <Bubble align={align} className={cn(edge, shape, width)}>
+      <Bubble align={align} className={cn(own, edge, shape, width)}>
         {text ? <BubbleContent className={MESSAGE_TEXT_CLASS}>{text}</BubbleContent> : null}
       </Bubble>
     );
@@ -692,7 +741,7 @@ function PersonBubble({
   // A reply: a tight inset holds the quote, one line in a page-coloured block, then the
   // person's words on the quote text's left edge.
   return (
-    <Bubble align={align} className={cn(edge, 'flex flex-col gap-0.5 p-1 pb-1.5', shape, width)}>
+    <Bubble align={align} className={cn(own, edge, 'flex flex-col gap-0.5 p-1 pb-1.5', shape, width)}>
       <blockquote
         className={cn(
           'bg-background min-w-0 rounded-b-md px-2 py-1',
@@ -719,7 +768,7 @@ function ResultItems({
   entering,
 }: {
   items: BotMediaItem[];
-  /** Each file card's corners in its run (`runPartCorners`). Absent: every card is round. */
+  /** Each card's corners in its run (`runPartCorners`): the files, then the links. Absent: every card is round. */
   shapes?: readonly string[];
   entering: boolean;
 }) {
@@ -727,13 +776,14 @@ function ResultItems({
   const files = items.filter((item): item is Extract<BotMediaItem, { kind: 'file' }> => item.kind === 'file');
   const links = items.filter((item): item is Extract<BotMediaItem, { kind: 'link' }> => item.kind === 'link');
   return (
-    <div className={cn('flex w-full min-w-0 flex-col gap-1', entering && ENTER)}>
+    <div className={cn('flex w-full min-w-0 flex-col gap-0.5', entering && ENTER)}>
       {files.map((result, index) => (
         <BotFileCard key={result.key} result={result} shape={shapes?.[index]} />
       ))}
-      {links.map((result) => (
+      {links.map((result, index) => (
         <ChatOutcomeTile
           key={result.key}
+          shape={shapes?.[files.length + index]}
           open={{ href: result.url, label: t('openLink', { name: result.name }), title: result.url }}
           glyph={<span className="text-muted-foreground">{shownResultGlyph(result)}</span>}
           title={result.name}
@@ -1024,25 +1074,29 @@ function FullTime({ at }: { at: string }) {
 
 /** The centred time over a run that starts the chat, a new day, or follows a quiet gap: "Today 2:09 AM", "Nov 28 12:47 PM". */
 export function TimeLine({ at }: { at: string }) {
+  return (
+    <p className="text-muted-foreground text-center text-xs tabular-nums">
+      <time dateTime={messageTime(at)}>{useDayTime(at).full}</time>
+    </p>
+  );
+}
+
+/** A time in the reader's words: `time`, the clock; `full`, the day and the clock. */
+function useDayTime(at: string): { time: string; full: string } {
   const t = useTranslations('botPage');
   const locale = useLocale();
-  const iso = messageTime(at);
-  const date = new Date(iso);
+  const date = new Date(messageTime(at));
   const today = new Date();
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
   const time = getShortTimeFormat(locale).format(date);
-  const label =
+  const full =
     date.toDateString() === today.toDateString()
       ? t('chat.today', { time })
       : date.toDateString() === yesterday.toDateString()
         ? t('chat.yesterday', { time })
         : `${getShortDateFormat(locale, date.getFullYear() !== today.getFullYear()).format(date)} ${time}`;
-  return (
-    <p className="text-muted-foreground text-center text-xs tabular-nums">
-      <time dateTime={iso}>{label}</time>
-    </p>
-  );
+  return { time, full };
 }
 
 /** The line above messages that arrived while the reader was away. Blue means unread, as on agent rows. */

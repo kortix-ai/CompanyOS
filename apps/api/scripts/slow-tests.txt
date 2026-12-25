@@ -1,5 +1,6 @@
 # API unit test files that take 1 s or more, slowest first. scripts/test.sh
-# runs them in the first batch so no later batch waits on one slow file.
+# runs them first and deals them round-robin across batches so no batch waits
+# on a pile of slow files.
 # Regenerate from a junit run: bun test --reporter=junit --reporter-outfile=<f>
 # per batch, then list each <testsuite file> whose time is >= 1, slowest first.
 src/snapshots/cli-build-fingerprint.test.ts

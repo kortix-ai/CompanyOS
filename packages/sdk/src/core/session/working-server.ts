@@ -68,11 +68,12 @@ export function projectServerWorking(input: ServerWorkingInput): WorkingProjecti
     predates(atMs, abort.settledAtMs)
   ) {
     return {
+      ...(working.pending_delivery ? { pendingDelivery: true as const } : {}),
       state: 'idle',
       source: 'optimistic',
       turnId: null,
       since: abort.atMs,
-      serverOpenTurnToken: working.pending_delivery ? null : working.turn_token,
+      serverOpenTurnToken: working.turn_token,
     };
   }
   if (
@@ -82,6 +83,8 @@ export function projectServerWorking(input: ServerWorkingInput): WorkingProjecti
     predates(atMs, optimistic.acceptedAtMs)
   ) {
     return {
+      // A send the server has not answered for runs nowhere yet.
+      pendingDelivery: true,
       state: 'working',
       source: 'optimistic',
       turnId: optimistic.turnId === undefined ? optimistic.messageId : optimistic.turnId,
@@ -95,7 +98,7 @@ export function projectServerWorking(input: ServerWorkingInput): WorkingProjecti
     source: 'server',
     turnId: working.turn_token,
     since: Number.isFinite(sinceMs) ? sinceMs : atMs,
-    serverOpenTurnToken: serverWorking && !working.pending_delivery ? working.turn_token : null,
+    serverOpenTurnToken: serverWorking ? working.turn_token : null,
   };
 }
 

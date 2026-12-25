@@ -69,6 +69,16 @@ export async function usableDriveAgents(actor: Actor | null, projectId: string, 
 }
 
 /**
+ * Of `agents`, the ones `actor` may write: the right to write agents
+ * (`mayWrite`), on the agents they may run. An agent whose grants leave the
+ * actor out is hidden from them, whatever they may edit elsewhere.
+ */
+export async function writableDriveAgents(actor: Actor | null, projectId: string, agents: readonly string[], mayWrite: () => Promise<boolean>): Promise<string[]> {
+  if (!actor || agents.length === 0 || !(await mayWrite())) return [];
+  return filterAccessibleObjects(actor, projectId, 'agent', [...agents]);
+}
+
+/**
  * A person's own credential: a JWT, or a personal token whose row carries no
  * session and no agent grant (iam/path-access.ts `configPrincipalKindOf`,
  * the config reads' test). A key or a token of an agent acts for that agent.

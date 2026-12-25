@@ -205,7 +205,8 @@ function GenuiCardList({ cards, layout }: { cards: GenuiNode[]; layout?: 'list' 
 
   const columns = width >= CARD_TWO_COLUMNS_MIN ? 2 : 1;
   const columnWidth = width > 0 ? (width - GRID_GAP * (columns - 1)) / columns : 0;
-  const heights = cards.map(({ id, props }) => (props.image && !failed.has(id) ? (shapes[id]?.ratio ?? UNKNOWN_RATIO) : 0) + CARD_TEXT_RATIO);
+  // The estimate ignores the loaded sizes on purpose: with them, a card hops to the other column as photos arrive.
+  const heights = cards.map(({ props }) => (props.image ? UNKNOWN_RATIO : 0) + CARD_TEXT_RATIO);
   return (
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} className="flex-row items-start" style={{ gap: GRID_GAP }}>
       {columnWidth > 0

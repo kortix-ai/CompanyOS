@@ -283,7 +283,8 @@ function GenuiCardList({ cards: given, layout }: { cards: GenuiNode[]; layout?: 
     );
   }
 
-  const heights = cards.map(({ id, props }) => (props.image && !failed.has(props.image) ? (shapes[id]?.ratio ?? UNKNOWN_RATIO) : 0) + CARD_TEXT_RATIO);
+  // The estimate ignores the loaded sizes on purpose: with them, a card hops to the other column as photos arrive.
+  const heights = cards.map(({ props }) => (props.image ? UNKNOWN_RATIO : 0) + CARD_TEXT_RATIO);
   return (
     <div className="flex flex-col gap-4">
     <div ref={listRef} className="flex items-start gap-4">

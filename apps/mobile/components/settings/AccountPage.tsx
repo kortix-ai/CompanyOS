@@ -25,6 +25,7 @@ import {
   CaretRightIcon as ChevronRight,
   GlobeIcon as Globe,
   LifebuoyIcon as LifeBuoy,
+  ReduceMotionIcon as Motion,
   SignOutIcon as LogOut,
   SpeakerHighIcon as Volume2,
   SquaresFourIcon as SquaresFour,
@@ -58,6 +59,7 @@ import { haptics } from '@/lib/haptics';
 import { openLink } from '@/lib/utils/open-link';
 import { LANGUAGE_PICKER_ENABLED } from '@/lib/utils/locale-config';
 import { useGenuiStore } from '@/stores/genui-store';
+import { useMotionStore } from '@/stores/motion-store';
 import type { AccountSettingsPage } from '@/components/settings/settings-sheet-context';
 
 export interface AccountPageProps {
@@ -98,6 +100,9 @@ export function AccountPage({
   // Rich answers: render generative UI blocks as UI, or as their markdown.
   const genuiEnabled = useGenuiStore((s) => s.enabled);
   const setGenuiEnabled = useGenuiStore((s) => s.setEnabled);
+
+  const reduceAnimation = useMotionStore((s) => s.reduceAnimation);
+  const setReduceAnimation = useMotionStore((s) => s.setReduceAnimation);
 
   const { data: deletionStatus } = useAccountDeletionStatus({ enabled: !!user });
   // Hidden when the backend endpoint is unsupported (web parity).
@@ -203,6 +208,17 @@ export function AccountPage({
                 checked={genuiEnabled}
                 onCheckedChange={setGenuiEnabled}
                 accessibilityLabel={t('account.richAnswers', 'Rich answers')}
+              />
+            }
+          />
+          <SettingsRow
+            icon={Motion}
+            label={t('account.reduceAnimation', 'Reduce animation')}
+            right={
+              <Switch
+                checked={reduceAnimation}
+                onCheckedChange={setReduceAnimation}
+                accessibilityLabel={t('account.reduceAnimation', 'Reduce animation')}
               />
             }
           />

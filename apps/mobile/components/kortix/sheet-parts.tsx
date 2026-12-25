@@ -241,15 +241,20 @@ export function useInSheet(): boolean {
   return native !== null || gorhom !== null;
 }
 
+/** The closing move of a sheet shown as a page (Android, `sheet-page.tsx`); null in every other sheet. */
+export const SheetPageDismissContext = React.createContext<(() => void) | null>(null);
+
 /**
  * Dismisses the sheet this subtree renders in: the native sheet, or the
  * top-most gorhom modal (gorhom's `useBottomSheetModal().dismiss()`).
  */
 export function useSheetDismiss(): () => void {
   const native = useNativeSheet();
+  const page = React.useContext(SheetPageDismissContext);
   const { dismiss } = Gorhom.useBottomSheetModal();
   return React.useCallback(() => {
     if (native) native.dismiss();
+    else if (page) page();
     else dismiss();
-  }, [native, dismiss]);
+  }, [native, page, dismiss]);
 }

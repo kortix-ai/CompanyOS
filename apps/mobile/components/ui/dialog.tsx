@@ -88,6 +88,7 @@ function DialogContent({
             'bg-popover z-50 mx-auto flex w-full max-w-[calc(100%-2rem)] flex-col gap-4 rounded-lg p-4 py-5 shadow-lg shadow-black/5 sm:max-w-lg',
             Platform.select({
               web: 'animate-in fade-in-0 zoom-in-95 duration-200',
+              android: 'rounded-[28px] p-6',
             }),
             className
           )}

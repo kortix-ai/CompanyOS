@@ -16,19 +16,7 @@ import {
   useSandboxReachability,
 } from '@/hooks/useSandboxReachability';
 import { ComposerStatusAction, ComposerStatusPill } from './ComposerStatusPill';
-
-// Resolve Reanimated's `useReducedMotion` once at module load so React Native
-// builds honor the system reduced-motion setting while minimal bun test
-// harnesses that stub `react-native` without `StyleSheet` still load cleanly.
-const useSafeReducedMotion: () => boolean = (() => {
-  try {
-    const mod = require('react-native-reanimated') as { useReducedMotion?: () => boolean };
-    if (typeof mod?.useReducedMotion === 'function') return mod.useReducedMotion;
-  } catch {
-    // Minimal test stub without react-native-reanimated.
-  }
-  return () => false;
-})();
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 
 interface SandboxHealthPillProps {
   /** Optional — opens a detailed health sheet. Hidden when omitted. */
@@ -43,7 +31,7 @@ export function SandboxHealthPill({ onHealth }: SandboxHealthPillProps) {
   const wording = sessionConnectionLabel(connection);
   const faulted = wording?.tone === 'danger';
   const dotColor = THEME.accent[useTone()].orange;
-  const reduceMotion = useSafeReducedMotion();
+  const reduceMotion = useReduceMotion();
 
   const show = checked && !reachable && faulted;
 

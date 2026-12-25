@@ -104,18 +104,6 @@ import {
 import { useToast } from '@/components/kortix/toast-provider';
 import { NativeContextMenu, type NativeContextMenuAction } from '@/modules/kortix-context-menu';
 
-// Resolve Reanimated's `useReducedMotion` once at module load so minimal bun
-// test harnesses that stub `react-native-reanimated` without it still link.
-const useSafeReducedMotion: () => boolean = (() => {
-  try {
-    const mod = require('react-native-reanimated') as { useReducedMotion?: () => boolean };
-    if (typeof mod?.useReducedMotion === 'function') return mod.useReducedMotion;
-  } catch {
-    // Minimal test stub without react-native-reanimated.
-  }
-  return () => false;
-})();
-
 /** A message sent this recently is the reader's own send, not history scrolling in. */
 const SEND_FRESH_MS = 1500;
 /** How far below its place a sent bubble starts: it leaves the chat input and rises into the thread. */
@@ -156,6 +144,7 @@ function useSentEntrance(sentAt: number | null, text: string, reduceMotion: bool
 }
 
 import type { ResolvedAccentTint } from '@/lib/ui/accent-tint';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 
 const DEFAULT_ACCENT_TINT: ResolvedAccentTint = {
   id: 'default',
@@ -574,7 +563,7 @@ function UserMessageImpl({
   }, [agentNotice, message.blocks]);
 
   // Queued dim: `duration-slow transition-opacity` + `opacity-50`.
-  const reduceMotion = useSafeReducedMotion();
+  const reduceMotion = useReduceMotion();
   const dim = useSharedValue(queueState ? 0.5 : 1);
   useEffect(() => {
     const target = queueState ? 0.5 : 1;

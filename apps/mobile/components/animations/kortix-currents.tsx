@@ -19,7 +19,7 @@
  */
 
 import * as React from 'react';
-import { AccessibilityInfo, Platform, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { Platform, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import type * as SkiaModule from '@shopify/react-native-skia';
 import type { SkImage, SkRSXform, SkRect } from '@shopify/react-native-skia';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -27,6 +27,7 @@ import { useFrameCallback, useSharedValue } from 'react-native-reanimated';
 
 import { KORTIX_SYMBOL_PATH, SYMBOL_ASPECT, SYMBOL_HEIGHT, clamp01, flowAngle } from '@/lib/effects/mark-math';
 import { THEME, withAlpha } from '@/lib/utils/theme';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 
 type SkiaRuntime = typeof SkiaModule;
 
@@ -595,19 +596,7 @@ function SkiaKortixCurrents({
   paused: boolean;
 }) {
   const [{ width, height }, setSize] = React.useState({ width: 0, height: 0 });
-  const [reduceMotion, setReduceMotion] = React.useState(false);
-
-  React.useEffect(() => {
-    let alive = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (alive) setReduceMotion(enabled);
-    });
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => {
-      alive = false;
-      sub.remove();
-    };
-  }, []);
+  const reduceMotion = useReduceMotion();
 
   const onLayout = React.useCallback((e: LayoutChangeEvent) => {
     const { width: w, height: h } = e.nativeEvent.layout;

@@ -27,20 +27,9 @@ import Svg, { Circle, Defs, Mask, Path } from 'react-native-svg';
 import { LoopMotionContext, ToolMotionContext } from '@/components/kortix/text-shimmer';
 import { TURN_SPACE, useTurnPalette } from './styles';
 
-// Resolve Reanimated's `useReducedMotion` once at module load so minimal bun
-// test harnesses that stub `react-native-reanimated` without it still link.
-const useSafeReducedMotion: () => boolean = (() => {
-  try {
-    const mod = require('react-native-reanimated') as { useReducedMotion?: () => boolean };
-    if (typeof mod?.useReducedMotion === 'function') return mod.useReducedMotion;
-  } catch {
-    // Minimal test stub without react-native-reanimated.
-  }
-  return () => false;
-})();
-
 export { parseTodos, type TodoItem } from '@/lib/session/tool-output-parsers';
 import type { TodoItem } from '@/lib/session/tool-output-parsers';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 
 export const STATUS_RING = { BOX: 16, CENTER: 8, RADIUS: 6.3, STROKE: 1.5, DASH: 3, GAP: 3.4 } as const;
 export const STATUS_RING_OUTER_RADIUS = STATUS_RING.RADIUS + STATUS_RING.STROKE / 2;
@@ -69,7 +58,7 @@ function KnockoutDisc({ path, transform, color, size, maskId }: { path: string; 
 }
 
 function OrbitRing({ color, size }: { color: string; size: number }) {
-  const reduceMotion = useSafeReducedMotion();
+  const reduceMotion = useReduceMotion();
   const loopMotion = useContext(LoopMotionContext);
   const toolMotion = useContext(ToolMotionContext);
   const animate = !reduceMotion && loopMotion && toolMotion;

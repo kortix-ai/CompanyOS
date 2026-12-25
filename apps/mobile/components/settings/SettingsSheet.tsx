@@ -44,12 +44,14 @@ import { useLanguage } from '@/contexts';
 import { haptics } from '@/lib/haptics';
 import { useProject } from '@/lib/projects/hooks';
 import { isSubPageId, subPageOpenMove, type SubPageId } from '@/lib/session/project-stack';
+import { useStackMotion } from '@/lib/ui/reduce-motion';
 import { THEME } from '@/lib/utils/theme';
 
 /** `app/projects/[id]/account/_layout.tsx` — the sheet and its stack. */
 export function SettingsSheetLayout() {
   const { projectId, viewKey } = useProjectRoute();
   const { t } = useLanguage();
+  const stackMotion = useStackMotion();
   const { colorScheme } = useColorScheme();
   // The project stack's screen of the sheet (a layout's navigation is its
   // parent's): goBack removes the whole sheet.
@@ -98,6 +100,7 @@ export function SettingsSheetLayout() {
           <BottomSheetModalProvider>
             <Stack
               screenOptions={{
+                ...stackMotion,
                 headerShown: false,
                 gestureEnabled: true,
                 fullScreenGestureEnabled: true,

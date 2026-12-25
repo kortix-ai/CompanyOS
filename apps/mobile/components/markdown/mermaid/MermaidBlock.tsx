@@ -23,10 +23,10 @@ import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-nativ
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import Reanimated, {
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
@@ -226,7 +226,7 @@ function DiagramToggle({
   size?: 'inline' | 'header';
 }) {
   const glassAvailable = useLiquidGlassAvailable();
-  const reduced = useReducedMotion();
+  const reduced = useReduceMotion();
   const activeIndex = view === 'code' ? 0 : 1;
   const height = size === 'header' ? 40 : 32;
   const padding = size === 'header' ? 4 : 3;

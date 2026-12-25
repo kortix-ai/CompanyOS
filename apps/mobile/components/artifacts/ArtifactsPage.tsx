@@ -33,10 +33,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, {
   Easing,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { useIsFocused } from 'expo-router';
@@ -1184,7 +1184,7 @@ function artifactKindLabel(
 }
 
 function usePressScale(targetScale: number, enabled = true) {
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useReduceMotion() ?? false;
   const scale = useSharedValue(1);
 
   const onPressIn = React.useCallback(() => {

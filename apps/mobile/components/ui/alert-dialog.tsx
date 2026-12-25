@@ -79,6 +79,7 @@ function AlertDialogContent({
             'bg-popover z-50 flex w-full max-w-[calc(100%-2rem)] flex-col gap-4 rounded-lg p-6 shadow-lg shadow-black/5 sm:max-w-lg',
             Platform.select({
               web: 'animate-in fade-in-0 zoom-in-95 duration-200',
+              android: 'rounded-[28px] p-6',
             }),
             className
           )}
@@ -97,12 +98,23 @@ function AlertDialogHeader({ className, ...props }: ViewProps) {
   );
 }
 
-function AlertDialogFooter({ className, ...props }: ViewProps) {
+/** Android: two equal pills in a row; a label too long for half the row takes its own. */
+function AlertDialogFooter({ className, children, ...props }: ViewProps) {
+  if (Platform.OS === 'android') {
+    return (
+      <View className={cn('flex-row flex-wrap gap-2', className)} {...props}>
+        {React.Children.map(children, (child) =>
+          child ? <View style={{ flexGrow: 1, minWidth: '45%' }}>{child}</View> : null
+        )}
+      </View>
+    );
+  }
   return (
     <View
       className={cn('flex flex-col-reverse gap-2 sm:flex-row sm:justify-end', className)}
-      {...props}
-    />
+      {...props}>
+      {children}
+    </View>
   );
 }
 
@@ -136,8 +148,11 @@ function AlertDialogDescription({
 
 function AlertDialogCancel({
   className,
+  asChild,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Cancel>) {
+  // The child `Button` brings its own look; the outline classes merged over it drew a border.
+  if (asChild) return <AlertDialogPrimitive.Cancel asChild className={className} {...props} />;
   return (
     <TextClassContext.Provider value={buttonTextVariants({ className, variant: 'outline' })}>
       <AlertDialogPrimitive.Cancel

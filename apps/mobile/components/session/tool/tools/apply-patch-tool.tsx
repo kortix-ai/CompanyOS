@@ -26,12 +26,12 @@ import Animated, {
   Easing,
   cancelAnimation,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { isErrorOutput } from '@kortix/sdk';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { LoopMotionContext, TextShimmer, ToolMotionContext } from '@/components/kortix/text-shimmer';
@@ -85,7 +85,7 @@ const PULSE_TIMING = { duration: 1000, easing: Easing.bezier(0.4, 0, 0.6, 1) };
 
 /** Web `StatusDot` inside a badge: `size-[0.45em]` round, in the tone colour, optionally pulsing. */
 function BadgeDot({ color, pulse }: { color: string; pulse: boolean }) {
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReduceMotion();
   const loopMotion = useContext(LoopMotionContext);
   const toolMotion = useContext(ToolMotionContext);
   const active = pulse && loopMotion && toolMotion && !reduceMotion;

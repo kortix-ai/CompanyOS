@@ -31,18 +31,7 @@ import { Icon } from '@/components/ui/icon';
 import { CaretRightIcon, CheckIcon, CopyIcon, type AppIcon } from '@/lib/icons';
 import { MOTION } from '@/lib/utils/theme';
 import { TURN_SPACE, useTurnPalette } from './styles';
-
-// Resolve Reanimated's `useReducedMotion` once at module load so minimal bun
-// test harnesses that stub `react-native-reanimated` without it still link.
-const useSafeReducedMotion: () => boolean = (() => {
-  try {
-    const mod = require('react-native-reanimated') as { useReducedMotion?: () => boolean };
-    if (typeof mod?.useReducedMotion === 'function') return mod.useReducedMotion;
-  } catch {
-    // Minimal test stub without react-native-reanimated.
-  }
-  return () => false;
-})();
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 
 /**
  * A tool drawn in the activity sheet's detail view (`turn/activity-sheet.tsx`).
@@ -181,7 +170,7 @@ const TOOL_CARET_TIMING = { duration: MOTION.duration.normal, easing: Easing.bez
  * `FoldedSection` / `StructuredOutput`, `size-3.5` in `ToolListRow`.
  */
 export function ToolCaret({ open, color, size }: { open: boolean; color: string; size: number }) {
-  const reduceMotion = useSafeReducedMotion();
+  const reduceMotion = useReduceMotion();
   const rotation = useSharedValue(open ? 90 : 0);
   useEffect(() => {
     const target = open ? 90 : 0;

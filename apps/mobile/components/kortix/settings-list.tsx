@@ -71,6 +71,7 @@ import { haptics } from '@/lib/haptics';
 import { cn } from '@/lib/utils/index';
 import { withAlpha } from '@/lib/utils/theme';
 import { useThemePalette } from '@/lib/utils/use-theme-palette';
+import { TILES, tileStyle } from '@/components/kortix/row-tiles';
 import { SHEET_ROW_SURFACE, SurfaceContext, rowSurface } from '@/components/kortix/surface-context';
 import { useThemeStore, type ThemePreference } from '@/stores/theme-store';
 
@@ -205,16 +206,16 @@ export function SettingsPage({
 }
 
 /** Space between two groups on a page. */
-const GROUP_GAP = 24;
+const GROUP_GAP = TILES ? 20 : 24;
 /** The card's corner radius (20pt continuous inset card matching OLED dark mode). */
 const CARD_RADIUS = 20;
 /** Row insets inside the card: the leading edge, the trailing edge (the separator ends here too). */
-const ROW_PAD_START = 22;
-const ROW_PAD_END = 20;
+const ROW_PAD_START = TILES ? 16 : 22;
+const ROW_PAD_END = TILES ? 16 : 20;
 /** Leading slot width and the gap after it: an icon row's label starts 61pt into the card. */
 const LEADING_SLOT = 20;
-const LEADING_GAP = 19;
-const ROW_MIN_HEIGHT = 52;
+const LEADING_GAP = TILES ? 16 : 19;
+const ROW_MIN_HEIGHT = TILES ? 56 : 52;
 /** A `dense` row (the transcript) keeps the tighter 16pt insets and 12pt leading gap. */
 const DENSE_PAD = 16;
 const DENSE_LEADING_GAP = 12;
@@ -297,6 +298,8 @@ export function SettingsGroup({
   const rows = React.Children.toArray(children).filter(React.isValidElement);
   const surface = React.useContext(SurfaceContext);
   if (rows.length === 0) return null;
+  // A caller's own `rounded-*` (a transcript card) stays one card.
+  const tiles = TILES && cardStyle(parentClassName) !== undefined;
 
   return (
     <View>
@@ -308,6 +311,19 @@ export function SettingsGroup({
           {title}
         </Text>
       ) : null}
+      {tiles ? (
+        <View className={parentClassName}>
+          {rows.map((row, i) => (
+            <RowSeparatorContext.Provider key={row.key ?? i} value={false}>
+              <View
+                className={cn('overflow-hidden', rowSurface(surface), className)}
+                style={tileStyle(i === 0, i === rows.length - 1, CARD_RADIUS)}>
+                {row}
+              </View>
+            </RowSeparatorContext.Provider>
+          ))}
+        </View>
+      ) : (
       <View
         className={cn('overflow-hidden', rowSurface(surface), className, parentClassName)}
         style={cardStyle(parentClassName)}>
@@ -327,6 +343,7 @@ export function SettingsGroup({
           );
         })}
       </View>
+      )}
     </View>
   );
 }
@@ -357,14 +374,14 @@ export function SettingsGroupItem({
   return (
     <View
       className={cn('overflow-hidden', rowSurface(surface), className)}
-      style={{
+      style={TILES ? tileStyle(first, last, CARD_RADIUS) : {
         borderCurve: 'continuous',
         borderTopLeftRadius: first ? CARD_RADIUS : 0,
         borderTopRightRadius: first ? CARD_RADIUS : 0,
         borderBottomLeftRadius: last ? CARD_RADIUS : 0,
         borderBottomRightRadius: last ? CARD_RADIUS : 0,
       }}>
-      <RowSeparatorContext.Provider value={!first}>{children}</RowSeparatorContext.Provider>
+      <RowSeparatorContext.Provider value={!TILES && !first}>{children}</RowSeparatorContext.Provider>
     </View>
   );
 }

@@ -1,6 +1,7 @@
 import { NativeOnlyAnimatedView } from '@/components/ui/native-only-animated-view';
 import { Text, TextClassContext } from '@/components/ui/text';
 import { cn } from '@/lib/utils/index';
+import { MENU_BORDER } from '@/components/kortix/menu-border';
 import * as ContextMenuPrimitive from '@rn-primitives/context-menu';
 import * as React from 'react';
 import * as RN from 'react-native';
@@ -78,7 +79,8 @@ function ContextMenuContent({
             <TextClassContext.Provider value="text-popover-foreground">
               <ContextMenuPrimitive.Content
                 className={cn(
-                  'bg-popover border-border min-w-[8rem] overflow-hidden rounded-xl border p-1 shadow-md shadow-black/5',
+                  MENU_BORDER,
+                  'bg-popover min-w-[8rem] overflow-hidden rounded-xl p-1 shadow-md shadow-black/5',
                   Platform.select({
                     web: cn(
                       'animate-in fade-in-0 zoom-in-95 max-h-(--radix-context-menu-content-available-height) origin-(--radix-context-menu-content-transform-origin) z-50 cursor-default',

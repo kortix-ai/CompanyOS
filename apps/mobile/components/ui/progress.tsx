@@ -8,18 +8,7 @@ import Animated, {
   useDerivedValue,
   withSpring,
 } from 'react-native-reanimated';
-
-// Resolve Reanimated's `useReducedMotion` once at module load so minimal bun
-// test harnesses that stub `react-native-reanimated` without it still link.
-const useSafeReducedMotion: () => boolean = (() => {
-  try {
-    const mod = require('react-native-reanimated') as { useReducedMotion?: () => boolean };
-    if (typeof mod?.useReducedMotion === 'function') return mod.useReducedMotion;
-  } catch {
-    // Minimal test stub without react-native-reanimated.
-  }
-  return () => false;
-})();
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 
 function Progress({
   className,
@@ -59,7 +48,7 @@ function WebIndicator({ value, className }: IndicatorProps) {
 }
 
 function NativeIndicator({ value, className }: IndicatorProps) {
-  const reduceMotion = useSafeReducedMotion();
+  const reduceMotion = useReduceMotion();
   const progress = useDerivedValue(() => value ?? 0);
 
   const indicator = useAnimatedStyle(() => {

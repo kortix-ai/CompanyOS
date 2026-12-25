@@ -226,3 +226,21 @@ export function formatTurnTimestamp(
   const datePart = normalizeSpaces(formatters.monthDayYear.format(date));
   return { display: `${datePart}, ${timeStr}`, accessibilityLabel };
 }
+
+/** The divider above each turn that has one, by turn id. `turns` in thread order; a null time is skipped. */
+export function turnTimestampMap(
+  turns: readonly { id: string; ms: number | null }[],
+  options: TurnTimestampFormatOptions = {},
+): Map<string, FormattedTurnTimestamp> {
+  const map = new Map<string, FormattedTurnTimestamp>();
+  let previousMs: number | null = null;
+  for (const { id, ms } of turns) {
+    if (ms === null || !Number.isFinite(ms) || ms <= 0) continue;
+    if (shouldShowTurnTimestamp(ms, previousMs)) {
+      const formatted = formatTurnTimestamp(ms, options);
+      if (formatted?.display) map.set(id, formatted);
+    }
+    previousMs = ms;
+  }
+  return map;
+}

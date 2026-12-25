@@ -13,7 +13,7 @@ const buttonVariants = cva(
   cn(
     'group shrink-0 flex-row items-center justify-center gap-2 rounded-md shadow-none',
     Platform.select({
-      android: 'overflow-hidden',
+      android: 'overflow-hidden rounded-full',
       web: "focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 aria-invalid:border-destructive whitespace-nowrap outline-none transition-colors focus-visible:ring-[3px] disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0",
     })
   ),
@@ -52,9 +52,9 @@ const buttonVariants = cva(
       },
       size: {
         default: cn('h-11 px-4 py-2', Platform.select({ web: 'has-[>svg]:px-3' })),
-        sm: cn('h-10 gap-1.5 rounded-md px-3.5', Platform.select({ web: 'has-[>svg]:px-2.5' })),
-        lg: cn('h-12 rounded-md px-6', Platform.select({ web: 'has-[>svg]:px-4' })),
-        xl: cn('h-[52px] rounded-md px-6', Platform.select({ web: 'has-[>svg]:px-4' })),
+        sm: cn('h-10 gap-1.5 px-3.5', Platform.select({ web: 'has-[>svg]:px-2.5' })),
+        lg: cn('h-12 px-6', Platform.select({ web: 'has-[>svg]:px-4' })),
+        xl: cn('h-[52px] px-6', Platform.select({ web: 'has-[>svg]:px-4' })),
         icon: 'h-11 w-11',
         'icon-lg': 'h-11 w-11',
         /** The round 56pt actions of the Review deck. */

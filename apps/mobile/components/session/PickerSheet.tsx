@@ -35,6 +35,7 @@ import {
   useSheetHandle,
 } from '@/components/kortix/sheet';
 import { SheetTextInput } from '@/components/kortix/SheetInput';
+import { TILES, tileStyle } from '@/components/kortix/row-tiles';
 import { SurfaceContext, rowSurface } from '@/components/kortix/surface-context';
 import { PinnedBar, usePinnedBarInset } from '@/components/kortix/pinned-bar';
 import { FloatingTabCapsule, type FloatingTabItem } from '@/components/navigation/FloatingTabBar';
@@ -59,7 +60,7 @@ const FULL_SCREEN_SNAP = ['100%'];
 
 const CARD_RADIUS = 22;
 const ROW_PADDING_X = 18;
-const ROW_MIN_HEIGHT = 52;
+const ROW_MIN_HEIGHT = TILES ? 56 : 52;
 const TOP_FADE_HEIGHT = 16;
 const TAB_BOTTOM_FADE_HEIGHT = 20;
 
@@ -268,17 +269,29 @@ function PickerSections({
           </Text>
         ) : null}
         <View
-          className={cn('overflow-hidden', rowSurface(surface))}
-          style={{ borderRadius: CARD_RADIUS, borderCurve: 'continuous' }}>
-          {rows.map((option, index) => (
-            <PickerOptionRow
-              key={option.key}
-              option={option}
-              checked={option.key === activeKey}
-              separated={index > 0}
-              onPress={() => onPick(option.key)}
-            />
-          ))}
+          className={TILES ? undefined : cn('overflow-hidden', rowSurface(surface))}
+          style={TILES ? undefined : { borderRadius: CARD_RADIUS, borderCurve: 'continuous' }}>
+          {rows.map((option, index) => {
+            const row = (
+              <PickerOptionRow
+                key={option.key}
+                option={option}
+                checked={option.key === activeKey}
+                separated={!TILES && index > 0}
+                onPress={() => onPick(option.key)}
+              />
+            );
+            return TILES ? (
+              <View
+                key={option.key}
+                className={cn('overflow-hidden', rowSurface(surface))}
+                style={tileStyle(index === 0, index === section.options.length - 1, CARD_RADIUS)}>
+                {row}
+              </View>
+            ) : (
+              row
+            );
+          })}
         </View>
       </View>
     );

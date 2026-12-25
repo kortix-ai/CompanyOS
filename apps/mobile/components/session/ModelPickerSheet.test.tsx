@@ -30,7 +30,7 @@ mock.module('react-native', () => ({
 const gestureStub = () => {
   const chain: Record<string, unknown> = {};
   const self = () => chain;
-  for (const m of ['activeOffsetX', 'failOffsetY', 'onStart', 'onUpdate', 'onEnd']) chain[m] = self;
+  for (const m of ['activeOffsetX', 'failOffsetY', 'onStart', 'onUpdate', 'onEnd', 'onFinalize']) chain[m] = self;
   return chain;
 };
 mock.module('react-native-gesture-handler', () => ({
@@ -51,6 +51,8 @@ mock.module('react-native-reanimated', () => ({
   withSpring: (v: unknown) => v,
   withTiming: (v: unknown) => v,
   Easing: { bezier: () => [], out: (e: unknown) => e, cubic: () => 0 },
+  FadeInUp: { duration: () => ({ easing: () => ({ withInitialValues: () => ({}) }) }) },
+  withSequence: (v: unknown) => v,
   FadeInDown: { duration: () => ({ easing: () => ({ withInitialValues: () => ({}) }) }) },
 }));
 mock.module('@/components/session/ThinkingSparkles', () => ({ ThinkingSparkles: host('thinking-sparkles') }));

@@ -677,3 +677,15 @@ popover, select) and progress/badge carry the deltas below. Re-apply after any
   lift above the soft keyboard on iOS and Android edge-to-edge instead of having
   the input and footer buttons covered. No visual change when the keyboard is
   closed. Re-apply after any `add --all --overwrite`.
+
+## 2026-12-25 — Android shapes and the menu border (owner request)
+
+iOS keeps every value above. Android differs in the registry files, so no screen sets a shape:
+
+- `button.tsx`: the base is `rounded-full`; `sm`, `lg` and `xl` no longer restate `rounded-md`.
+- `input.tsx`: `h-12 rounded-2xl px-4` (48dp touch height).
+- `dialog.tsx`, `alert-dialog.tsx`: `rounded-[28px] p-6`. `AlertDialogFooter` lays its buttons out
+  as two equal pills in a row that wraps. `AlertDialogCancel asChild` adds no outline classes.
+- `select.tsx`, `context-menu.tsx`: the content border is `MENU_BORDER`
+  (`components/kortix/menu-border.ts`) on both platforms, the same edge as `AnchoredMenu`.
+- `progress.tsx`: the reduced-motion check is `useReduceMotion` (`lib/ui/reduce-motion.tsx`), so the in-app switch applies.

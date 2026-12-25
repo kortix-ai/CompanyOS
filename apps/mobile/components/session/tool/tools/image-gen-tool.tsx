@@ -36,7 +36,8 @@ import { useSessionFileSource } from '@/components/session/SessionFileScope';
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { useTranslation } from 'react-i18next';
 import {
   formatImageGenElapsed,
@@ -125,7 +126,7 @@ function FadeInImage({ uri, headers, sha256, alt, openLabel, onLoaded, onError, 
   onError?: () => void;
   onPress?: () => void;
 }) {
-  const still = useReducedMotion();
+  const still = useReduceMotion();
   const opacity = useSharedValue(0);
   const style = useAnimatedStyle(() => ({ opacity: opacity.value }));
   const source = useMemo(() => withContentKey({ uri, headers }, sha256), [uri, headers, sha256]);

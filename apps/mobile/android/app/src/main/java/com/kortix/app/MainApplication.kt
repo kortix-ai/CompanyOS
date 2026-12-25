@@ -1,6 +1,7 @@
 package com.kortix.app
 
 import android.app.Application
+import android.content.Context
 import android.content.res.Configuration
 
 import com.facebook.react.PackageList
@@ -25,6 +26,10 @@ class MainApplication : Application(), ReactApplication {
           // add(MyReactNativePackage())
         }
     )
+  }
+
+  override fun attachBaseContext(base: Context) {
+    super.attachBaseContext(TextScale.wrap(base))
   }
 
   override fun onCreate() {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useReducedMotion } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 
 import { REVEAL_FADE_MS, revealRamp, type RevealRamp, type RevealStep } from '@/lib/markdown/reveal-fade';
 
@@ -22,7 +22,7 @@ function isAndroidRuntime(): boolean {
  * skipping the 40 ms repaint loop cuts streaming renders roughly in half).
  */
 export function useRevealRamp(text: string, streaming: boolean): RevealRamp | null {
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReduceMotion();
   const [, repaint] = useState(0);
   const previous = useRef(text);
   const steps = useRef<RevealStep[]>([]);

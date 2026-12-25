@@ -12,25 +12,13 @@
  *   with native Apple iOS 26 Liquid Glass pull-down morphing, native `Section`
  *   headers/dividers, and `Toggle` items that display both the checkmark and
  *   each option's SF Symbol simultaneously.
- * - Android / fallback: elevated RN popover dropdown anchored below the funnel
- *   button with `<SessionStatusMark>` glyphs and hardware Back dismissal.
+ * - Android / fallback: the shared `AnchoredMenu` under the funnel. It stays open
+ *   while several filters are picked.
  */
 import * as React from 'react';
-import * as RN from 'react-native';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import * as PopoverPrimitive from '@rn-primitives/popover';
-import Reanimated, {
-  Easing,
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useColorScheme } from 'nativewind';
 import { useTranslation } from 'react-i18next';
 
-import { FullWindowOverlay } from '@/components/kortix/full-window-overlay';
+import { AnchoredMenu, MenuLabel, MenuRow, MenuSeparator } from '@/components/kortix/anchored-menu';
 import { HEADER_BUTTON_PT, HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
 import {
   NATIVE_MENU_AVAILABLE,
@@ -41,13 +29,10 @@ import {
 import { SessionStatusMark } from '@/components/session/SessionStatusMark';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
-import { Separator } from '@/components/ui/separator';
-import { Text } from '@/components/ui/text';
 import { haptics } from '@/lib/haptics';
 import {
   ArchiveIcon,
   ArrowCounterClockwiseIcon,
-  CheckIcon,
   FunnelIcon,
   LightningIcon,
   SquaresFourIcon,
@@ -61,14 +46,6 @@ import {
   type SessionStatusFilter,
 } from '@/lib/session/session-list';
 import { SESSION_SCOPES, type SessionScope } from '@/lib/session/session-tree';
-import { OVERLAY_PORTAL_HOST } from '@/lib/ui/portal-hosts';
-import { THEME, withAlpha } from '@/lib/utils/theme';
-
-const POPOVER_RADIUS = 20;
-const POPOVER_MIN_WIDTH = 236;
-const POPOVER_SIDE_OFFSET = 8;
-const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
-const LIGHT_POPOVER_SHADOW = `0px 10px 30px ${withAlpha(THEME.light.foreground, 0.14)}`;
 
 const SCOPE_ICON: Record<SessionScope, AppIcon> = {
   all: SquaresFourIcon,
@@ -110,9 +87,7 @@ export function SessionsFilterDropdown(props: SessionsFilterDropdownProps) {
     return <NativeIosFilterMenu {...props} />;
   }
   return (
-    <PopoverPrimitive.Root>
-      <FallbackFilterDropdownInner {...props} />
-    </PopoverPrimitive.Root>
+    <FallbackFilterMenu {...props} />
   );
 }
 
@@ -206,7 +181,7 @@ function NativeIosFilterMenu({
   );
 }
 
-function FallbackFilterDropdownInner({
+function FallbackFilterMenu({
   scope,
   statuses,
   archived,
@@ -216,62 +191,27 @@ function FallbackFilterDropdownInner({
   onToggleArchived,
   onReset,
 }: SessionsFilterDropdownProps) {
-  const { open, onOpenChange, setTriggerPosition, setContentLayout } = PopoverPrimitive.useRootContext();
-  const anchorRef = React.useRef<React.ComponentRef<typeof View>>(null);
-  const insets = useSafeAreaInsets();
-  const { colorScheme } = useColorScheme();
-  const isDark = colorScheme === 'dark';
   const { t } = useTranslation();
-
-  const closeMenu = React.useCallback(() => {
-    setTriggerPosition(null);
-    setContentLayout(null);
-    onOpenChange(false);
-  }, [onOpenChange, setContentLayout, setTriggerPosition]);
-
-  const toggleMenu = React.useCallback(() => {
-    haptics.tap();
-    if (open) {
-      closeMenu();
-      return;
-    }
-    const node = anchorRef.current;
-    if (node && typeof node.measureInWindow === 'function') {
-      node.measureInWindow((x, y, width, height) => {
-        setTriggerPosition({ width, height, pageX: x, pageY: y });
-        onOpenChange(true);
-      });
-    } else if (node && typeof node.measure === 'function') {
-      node.measure((_x, _y, width, height, pageX, pageY) => {
-        setTriggerPosition({ width, height, pageX, pageY });
-        onOpenChange(true);
-      });
-    } else {
-      const windowWidth = RN.Dimensions?.get?.('window')?.width ?? 390;
-      setTriggerPosition({
-        width: HEADER_BUTTON_PT,
-        height: HEADER_BUTTON_PT,
-        pageX: windowWidth - HEADER_BUTTON_PT - 16,
-        pageY: insets.top + 8,
-      });
-      onOpenChange(true);
-    }
-  }, [open, closeMenu, setTriggerPosition, onOpenChange, insets.top]);
-
-  const windowHeight = RN.Dimensions?.get?.('window')?.height ?? 800;
-  const maxMenuHeight = Math.max(260, windowHeight - insets.top - insets.bottom - 120);
-
+  const select = (action: () => void) => () => {
+    haptics.selection();
+    action();
+  };
   return (
-    <>
-      <View ref={anchorRef} collapsable={false}>
+    <AnchoredMenu
+      align="end"
+      accessibilityLabel="Filter sessions"
+      trigger={(open, expanded) => (
         <Button
           variant="ghost"
           size={HEADER_BUTTON_SIZE}
           className="rounded-full"
-          onPress={toggleMenu}
+          onPress={() => {
+            haptics.tap();
+            open();
+          }}
           accessibilityLabel="Filter sessions"
           accessibilityHint="Opens the session filter menu"
-          accessibilityState={{ expanded: open }}>
+          accessibilityState={{ expanded }}>
           <Icon
             as={FunnelIcon}
             size={HEADER_ICON_SIZE}
@@ -279,213 +219,42 @@ function FallbackFilterDropdownInner({
             weight={active ? 'fill' : undefined}
           />
         </Button>
-      </View>
-
-      <PopoverPrimitive.Portal hostName={OVERLAY_PORTAL_HOST}>
-        <FullWindowOverlay>
-          <PopoverPrimitive.Overlay style={StyleSheet.absoluteFill} closeOnPress>
-            <PopoverPrimitive.Content
-              side="bottom"
-              align="end"
-              sideOffset={POPOVER_SIDE_OFFSET}
-              avoidCollisions
-              insets={{ top: insets.top + 8, bottom: insets.bottom + 12, left: 16, right: 16 }}>
-              <AnimatedDropdownCard
-                isDark={isDark}
-                maxHeight={maxMenuHeight}
-                onClose={closeMenu}>
-                <DropdownSectionHeader label="Show" />
-                {SESSION_SCOPES.map(({ value, label }) => (
-                  <DropdownItemRow
-                    key={value}
-                    leading={<Icon as={SCOPE_ICON[value]} size={16} className="text-foreground" />}
-                    label={label}
-                    checked={scope === value}
-                    isDark={isDark}
-                    onPress={() => {
-                      haptics.selection();
-                      onSelectScope(value);
-                    }}
-                  />
-                ))}
-
-                <Separator className="mx-3.5 my-1.5 w-auto" />
-
-                <DropdownSectionHeader label="Status" />
-                {SESSION_STATUS_FILTERS.map((status) => (
-                  <DropdownItemRow
-                    key={status}
-                    leading={
-                      <SessionStatusMark
-                        status={status}
-                        waitingOn={status === 'needs-you' ? 'answer' : undefined}
-                      />
-                    }
-                    label={sessionStatusLabel(status)}
-                    checked={statuses.has(status)}
-                    isDark={isDark}
-                    onPress={() => onToggleStatus(status)}
-                  />
-                ))}
-
-                <Separator className="mx-3.5 my-1.5 w-auto" />
-
-                <DropdownItemRow
-                  leading={<Icon as={ArchiveIcon} size={16} className="text-foreground" />}
-                  label={t('sessions.archivedView')}
-                  checked={archived}
-                  isDark={isDark}
-                  onPress={onToggleArchived}
-                />
-
-                {active ? (
-                  <>
-                    <Separator className="mx-3.5 my-1.5 w-auto" />
-                    <DropdownItemRow
-                      leading={<Icon as={ArrowCounterClockwiseIcon} size={16} className="text-muted-foreground" />}
-                      label="Reset"
-                      muted
-                      isDark={isDark}
-                      onPress={() => {
-                        onReset();
-                        closeMenu();
-                      }}
-                    />
-                  </>
-                ) : null}
-              </AnimatedDropdownCard>
-            </PopoverPrimitive.Content>
-          </PopoverPrimitive.Overlay>
-        </FullWindowOverlay>
-      </PopoverPrimitive.Portal>
-    </>
-  );
-}
-
-function DropdownSectionHeader({ label }: { label: string }) {
-  return (
-    <View className="px-4 pb-1 pt-1.5">
-      <Text
-        variant="muted"
-        className="font-roobert-medium text-muted-foreground"
-        style={{ fontSize: 12, lineHeight: 16 }}
-        numberOfLines={1}>
-        {label}
-      </Text>
-    </View>
-  );
-}
-
-function AnimatedDropdownCard({
-  isDark,
-  maxHeight,
-  onClose,
-  children,
-}: {
-  isDark: boolean;
-  maxHeight: number;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
-  const reduced = useReducedMotion();
-  const progress = useSharedValue(0);
-
-  React.useEffect(() => {
-    progress.value = withTiming(1, {
-      duration: reduced ? 100 : 160,
-      easing: EASE_OUT,
-    });
-  }, [progress, reduced]);
-
-  // LIFO Android Back dismissal so pressing Back closes the dropdown before the screen.
-  React.useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    const subscription = RN.BackHandler?.addEventListener?.('hardwareBackPress', () => {
-      onClose();
-      return true;
-    });
-    return () => subscription?.remove();
-  }, [onClose]);
-
-  const animatedStyle = useAnimatedStyle(() => {
-    const p = progress.value;
-    if (reduced) return { opacity: p };
-    return {
-      opacity: p,
-      transform: [{ translateY: -6 * (1 - p) }, { scale: 0.94 + 0.06 * p }],
-    };
-  }, [reduced]);
-
-  return (
-    <Reanimated.View
-      className="overflow-hidden border-border bg-popover"
-      style={[
-        {
-          minWidth: POPOVER_MIN_WIDTH,
-          borderRadius: POPOVER_RADIUS,
-          borderCurve: 'continuous',
-          borderWidth: StyleSheet.hairlineWidth,
-          transformOrigin: 'right top',
-          ...(Platform.OS === 'android'
-            ? { elevation: 8 }
-            : isDark
-              ? undefined
-              : { boxShadow: LIGHT_POPOVER_SHADOW }),
-        },
-        animatedStyle,
-      ]}>
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        bounces={false}
-        style={{ maxHeight }}
-        contentContainerStyle={{ paddingVertical: 6 }}>
-        {children}
-      </ScrollView>
-    </Reanimated.View>
-  );
-}
-
-function DropdownItemRow({
-  leading,
-  label,
-  checked = false,
-  muted = false,
-  isDark,
-  onPress,
-}: {
-  leading: React.ReactNode;
-  label: string;
-  checked?: boolean;
-  muted?: boolean;
-  isDark: boolean;
-  onPress: () => void;
-}) {
-  const colors = THEME[isDark ? 'dark' : 'light'];
-  const ripple = React.useMemo(
-    () =>
-      Platform.OS === 'android'
-        ? { color: withAlpha(colors.foreground, 0.1), borderless: false, foreground: true }
-        : undefined,
-    [colors.foreground],
-  );
-
-  return (
-    <Pressable
-      onPress={onPress}
-      android_ripple={ripple}
-      accessibilityRole="menuitem"
-      accessibilityState={{ selected: checked }}
-      accessibilityLabel={label}
-      className="flex-row items-center gap-3 px-4 py-2 active:bg-accent"
-      style={{ minHeight: 40 }}>
-      <View className="h-5 w-5 items-center justify-center">{leading}</View>
-      <Text
-        className={muted ? 'flex-1 text-muted-foreground' : 'flex-1 text-popover-foreground'}
-        style={{ fontSize: 15, lineHeight: 20 }}
-        numberOfLines={1}>
-        {label}
-      </Text>
-      {checked ? <Icon as={CheckIcon} size={15} className="text-foreground" /> : null}
-    </Pressable>
+      )}>
+      <MenuLabel>Show</MenuLabel>
+      {SESSION_SCOPES.map(({ value, label }) => (
+        <MenuRow
+          key={value}
+          radio
+          keepOpen
+          icon={SCOPE_ICON[value]}
+          label={label}
+          checked={scope === value}
+          onPress={select(() => onSelectScope(value))}
+        />
+      ))}
+      <MenuSeparator />
+      <MenuLabel>Status</MenuLabel>
+      {SESSION_STATUS_FILTERS.map((status) => (
+        <MenuRow
+          key={status}
+          keepOpen
+          leading={
+            <SessionStatusMark status={status} waitingOn={status === 'needs-you' ? 'answer' : undefined} />
+          }
+          label={sessionStatusLabel(status)}
+          checked={statuses.has(status)}
+          onPress={select(() => onToggleStatus(status))}
+        />
+      ))}
+      <MenuSeparator />
+      <MenuRow
+        keepOpen
+        icon={ArchiveIcon}
+        label={t('sessions.archivedView')}
+        checked={archived}
+        onPress={select(onToggleArchived)}
+      />
+      {active ? <MenuRow icon={ArrowCounterClockwiseIcon} label="Reset" onPress={onReset} /> : null}
+    </AnchoredMenu>
   );
 }

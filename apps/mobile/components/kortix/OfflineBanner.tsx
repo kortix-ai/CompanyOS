@@ -13,7 +13,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
 import { WifiSlashIcon as WifiOff, WifiHighIcon as Wifi } from '@/lib/icons';
@@ -40,7 +40,7 @@ function OfflineBannerActive() {
   const insets = useSafeAreaInsets();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReduceMotion();
 
   const [mode, setMode] = useState<Mode>('hidden');
   const [rendered, setRendered] = useState(false);

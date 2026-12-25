@@ -50,9 +50,13 @@ import Animated, {
   LayoutAnimationConfig,
   interpolate,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
   withSpring,
+  withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import {
   ArrowUpIcon as ArrowUp,
   ArrowsInSimpleIcon as ArrowsIn,
@@ -120,6 +124,12 @@ const CARD_PADDING = 8;
  * Reduce Motion jumps to the end (Reanimated's default).
  */
 const FOLD_SPRING = { mass: 3, stiffness: 1000, damping: 110 } as const;
+/** Android, when no keyboard carries the card (it holds text, or a hardware keyboard is used). */
+const FOLD_TIMING = { duration: 200, easing: Easing.bezier(0.23, 1, 0.32, 1) } as const;
+/** A focused field whose keyboard has not started by then has none on screen. */
+const KEYBOARD_START_MS = 150;
+/** Longer than the keyboard's own hide. */
+const KEYBOARD_END_MS = 350;
 const INPUT_LINE_HEIGHT = 23;
 const INPUT_MAX_FONT_SCALE = 1.35;
 
@@ -310,6 +320,64 @@ interface ComposerProps {
   collapsible?: boolean;
 }
 
+/** The keyboard's progress, 0 to 1, on the UI thread. Android only; null elsewhere. */
+const useAndroidKeyboardProgress: () => SharedValue<number> | null = (() => {
+  if (Platform.OS !== 'android') return () => null;
+  try {
+    const { useReanimatedKeyboardAnimation } =
+      require('react-native-keyboard-controller') as typeof import('react-native-keyboard-controller');
+    if (!useReanimatedKeyboardAnimation) return () => null;
+    return () => useReanimatedKeyboardAnimation().progress;
+  } catch {
+    return () => null;
+  }
+})();
+
+/**
+ * How open the card is, 0 (the pill) to 1.
+ *
+ * iOS: one spring with the keyboard's own curve. Android's keyboard moves on a
+ * curve of its own that differs per keyboard app, so there the card reads the
+ * keyboard's progress: the two are one motion, and turn around together.
+ * `held` keeps it open for content, whatever the keyboard does.
+ */
+function useFold(compact: boolean, held: boolean): SharedValue<number> {
+  const keyboard = useAndroidKeyboardProgress();
+  const reduced = useReduceMotion();
+  const hold = useSharedValue(compact ? 0 : 1);
+  const follows = useSharedValue(0);
+  React.useEffect(() => {
+    if (!keyboard) {
+      hold.value = withSpring(compact ? 0 : 1, FOLD_SPRING);
+      return;
+    }
+    if (held) {
+      hold.value = withTiming(1, FOLD_TIMING);
+      return;
+    }
+    const carried = follows.value === 1 && keyboard.value > 0.95;
+    if (compact) {
+      hold.value = carried ? 0 : withTiming(0, FOLD_TIMING);
+      // Another field took the keyboard: it stays up, and this card still folds.
+      const timer = setTimeout(() => {
+        follows.value = withTiming(0, FOLD_TIMING);
+      }, KEYBOARD_END_MS);
+      return () => clearTimeout(timer);
+    }
+    follows.value = 1;
+    if (keyboard.value > 0.95) hold.value = 0;
+    const timer = setTimeout(() => {
+      if (keyboard.value === 0) hold.value = withTiming(1, FOLD_TIMING);
+    }, KEYBOARD_START_MS);
+    return () => clearTimeout(timer);
+  }, [compact, follows, held, hold, keyboard]);
+  return useDerivedValue(() => {
+    if (!keyboard) return hold.value;
+    const progress = reduced ? (keyboard.value > 0 ? 1 : 0) : keyboard.value;
+    return Math.max(hold.value, follows.value * progress);
+  });
+}
+
 export const Composer = React.memo(function Composer({
   value,
   projectId,
@@ -392,12 +460,10 @@ export const Composer = React.memo(function Composer({
   const handleBlur = React.useCallback(() => setFocused(false), []);
   const hasContent =
     value.length > 0 || attachments.length > 0 || pastes.length > 0 || !!header || !!keptClip;
-  const compact = collapsible && !focused && !attachHold && !hasContent && !dictation.active;
+  const held = !collapsible || attachHold || hasContent || dictation.active;
+  const compact = !held && !focused;
   compactRef.current = compact;
-  const open = useSharedValue(compact ? 0 : 1);
-  React.useEffect(() => {
-    open.value = withSpring(compact ? 0 : 1, FOLD_SPRING);
-  }, [compact, open]);
+  const open = useFold(compact, held);
   // The field's height comes from a hidden copy of the text, laid out in the
   // same box. `onContentSizeChange` misses a value set in code (a picked
   // suggestion, a restored draft), and the field then kept its old height.
@@ -476,7 +542,7 @@ export const Composer = React.memo(function Composer({
   }));
   // The chip stands where the folded text was: it fades in once the text has
   // left, and out before the text is back.
-  const chipStyle = useAnimatedStyle(() => ({ opacity: interpolate(open.value, [0.6, 1], [0, 1], 'clamp') }));
+  const chipStyle = useAnimatedStyle(() => ({ opacity: interpolate(open.value, [0.5, 0.9], [0, 1], 'clamp') }));
 
   const wiredAttachControl = React.useMemo(() => {
     if (!React.isValidElement<{ onMenuOpenChange?: (open: boolean) => void; menuInset?: number }>(attachControl)) {

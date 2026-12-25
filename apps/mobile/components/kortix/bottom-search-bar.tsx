@@ -41,7 +41,7 @@
  * Smooth expand/collapse transitions: the collapsed and expanded rows
  * crossfade (`180ms` in / `130ms` out) with a `220ms` ease-out layout
  * transition on the container and field slots. All motion skips cleanly under
- * `useReducedMotion()`.
+ * `useReduceMotion()`.
  *
  * The page pads its list's end by `useBottomSearchInset()`, so the last row
  * clears the bar.
@@ -54,8 +54,8 @@ import Animated, {
   FadeOut,
   LayoutAnimationConfig,
   LinearTransition,
-  useReducedMotion,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -183,7 +183,7 @@ export function BottomSearchBar({
   const isDark = colorScheme === 'dark';
   const insets = useSafeAreaInsets();
   const glassy = useGlass();
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useReduceMotion() ?? false;
   const inputRef = React.useRef<TextInputInstance>(null);
   // `open`: the user asked for the field (a tap, the mount focus, or a focus trigger).
   // Text keeps it expanded after the keyboard closes.
@@ -401,7 +401,7 @@ export function GlassSearchField({
 }) {
   const [focused, setFocused] = React.useState(false);
   const glassy = useGlass();
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useReduceMotion() ?? false;
   if (!usesBottomSearch()) {
     // `SearchPill` is `flex-1` for a row: in the caller's column it would
     // shrink to a sliver under the list (the Android workspace switcher).

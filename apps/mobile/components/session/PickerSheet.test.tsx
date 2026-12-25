@@ -13,6 +13,7 @@ const host = (name: string) => {
 };
 mock.module('react-native', () => ({
   Pressable: host('pressable'),
+  Platform: { OS: 'ios' },
   StyleSheet: { hairlineWidth: 1 },
   View: host('view'),
   useWindowDimensions: () => ({ height: 800 }),

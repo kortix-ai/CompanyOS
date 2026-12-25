@@ -3,6 +3,7 @@ import { useColorScheme } from 'nativewind';
 import { useAuthContext } from '@/contexts';
 import { authRedirect } from '@/lib/auth/mfa';
 import { log } from '@/lib/logger';
+import { useStackMotion } from '@/lib/ui/reduce-motion';
 import { THEME } from '@/lib/utils/theme';
 
 /**
@@ -21,6 +22,7 @@ import { THEME } from '@/lib/utils/theme';
  */
 export default function AuthLayout() {
   const { colorScheme } = useColorScheme();
+  const stackMotion = useStackMotion();
   const { isAuthenticated, mfaRequired, passwordRecoveryRequired } = useAuthContext();
   const segments = useSegments();
 
@@ -36,6 +38,7 @@ export default function AuthLayout() {
   return (
     <Stack
       screenOptions={{
+        ...stackMotion,
         headerShown: false,
         contentStyle: {
           backgroundColor: colorScheme === 'dark' ? THEME.dark.background : THEME.light.background,

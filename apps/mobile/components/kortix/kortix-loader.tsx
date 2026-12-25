@@ -4,12 +4,12 @@ import Animated, {
   Easing,
   cancelAnimation,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { useColorScheme } from 'nativewind';
 import { KortixLogo } from '@/components/kortix/KortixLogo';
 import { cn } from '@/lib/utils';
@@ -101,7 +101,7 @@ const PULSE_DURATION_MS = 750;
 export function KortixBrandLoader() {
   const { colorScheme } = useColorScheme();
   const theme = colorScheme === 'dark' ? 'dark' : 'light';
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useReduceMotion();
   const scale = useSharedValue(1);
   const opacity = useSharedValue(1);
 

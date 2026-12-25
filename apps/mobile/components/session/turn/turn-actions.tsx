@@ -30,18 +30,7 @@ import { useTone } from '@/lib/utils/tone';
 
 import { SessionTurnMeta } from './session-turn-meta';
 import { TurnSources } from './turn-sources';
-
-// Resolve Reanimated's `useReducedMotion` once at module load so minimal bun
-// test harnesses that stub `react-native-reanimated` without it still link.
-const useSafeReducedMotion: () => boolean = (() => {
-  try {
-    const mod = require('react-native-reanimated') as { useReducedMotion?: () => boolean };
-    if (typeof mod?.useReducedMotion === 'function') return mod.useReducedMotion;
-  } catch {
-    // Minimal test stub without react-native-reanimated.
-  }
-  return () => false;
-})();
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 
 const NO_SOURCES: readonly TurnSource[] = [];
 
@@ -82,7 +71,7 @@ export function TurnActions({ response, turn, costInfo, sources = NO_SOURCES }: 
 function CopyResponseButton({ response }: { response: string }) {
   const tone = useTone();
   const color = THEME[tone].mutedForeground;
-  const reduceMotion = useSafeReducedMotion();
+  const reduceMotion = useReduceMotion();
   const [copied, setCopied] = React.useState(false);
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   // 0 = Copy showing, 1 = Check showing. Starts settled: web `initial={false}`.

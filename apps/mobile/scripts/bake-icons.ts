@@ -177,6 +177,7 @@ const KEYLINE_MAP: Readonly<Record<string, string | null>> = {
   PushPinSlash: 'pin-off',
   Question: 'circle-question',
   ReadCvLogo: 'book-open-text',
+  ReduceMotion: 'reduce-motion',
   RedditLogo: null,
   Robot: 'bot',
   Scissors: 'scissors',

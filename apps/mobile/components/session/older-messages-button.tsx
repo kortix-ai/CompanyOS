@@ -12,7 +12,7 @@ export const OlderMessagesButton = memo(function OlderMessagesButton({
   const control = olderHistoryControl(input);
   if (!control) return null;
   return (
-    <View className="items-center px-4 pb-6">
+    <View className="items-center px-4 pb-6 pt-2">
       <Button variant="secondary" size="sm" className="rounded-full" disabled={control.disabled} onPress={onPress}>
         <Text>{control.label}</Text>
       </Button>

@@ -45,18 +45,7 @@ import {
 import { plainMessage } from '@/lib/session/session-issue';
 import { webSpace } from '@/lib/session/user-message';
 import { MOTION, THEME, withAlpha } from '@/lib/utils/theme';
-
-// Resolve Reanimated's `useReducedMotion` once at module load so minimal bun
-// test harnesses that stub `react-native-reanimated` without it still link.
-const useSafeReducedMotion: () => boolean = (() => {
-  try {
-    const mod = require('react-native-reanimated') as { useReducedMotion?: () => boolean };
-    if (typeof mod?.useReducedMotion === 'function') return mod.useReducedMotion;
-  } catch {
-    // Minimal test stub without react-native-reanimated.
-  }
-  return () => false;
-})();
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 
 /** `text-xs tracking-wide` (0.025em). */
 const PILL_LABEL_TYPE = { ...TURN_TYPE.xs, letterSpacing: TURN_TYPE.xs.fontSize * 0.025 } as const;
@@ -157,7 +146,7 @@ function SummaryPill({
   children: React.ReactNode;
 }) {
   const palette = useTurnPalette();
-  const reduceMotion = useSafeReducedMotion();
+  const reduceMotion = useReduceMotion();
   const { onPressIn, onPressOut, animatedStyle } = usePressScale(0.96);
   const caretTurn = useSharedValue(open ? 1 : 0);
   useEffect(() => {

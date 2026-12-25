@@ -56,6 +56,7 @@ let reachability: { reachable: boolean; downSince: number | null; checked: boole
 };
 
 mock.module('react-native', () => reactNative);
+mock.module('@/lib/ui/reduce-motion', () => ({ useReduceMotion: () => false }));
 // The pills import the real `@/lib/utils/theme`, whose graph goes through
 // expo-router's react-navigation barrel — the barrel needs a `Platform`, and
 // the real react-native entry is unparsable for bun. Mock the barrel with

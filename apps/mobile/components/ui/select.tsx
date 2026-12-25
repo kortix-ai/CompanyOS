@@ -2,6 +2,7 @@ import { Icon } from '@/components/ui/icon';
 import { NativeOnlyAnimatedView } from '@/components/ui/native-only-animated-view';
 import { TextClassContext } from '@/components/ui/text';
 import { cn } from '@/lib/utils/index';
+import { MENU_BORDER } from '@/components/kortix/menu-border';
 import * as SelectPrimitive from '@rn-primitives/select';
 import { CheckIcon as Check, CaretDownIcon as ChevronDown, CaretUpIcon as ChevronUpIcon } from '@/lib/icons';
 import * as React from 'react';
@@ -117,7 +118,8 @@ function SelectContent({
             <TextClassContext.Provider value="text-popover-foreground">
               <SelectPrimitive.Content
                 className={cn(
-                  'bg-popover border-border relative z-50 min-w-[8rem] rounded-md border shadow-md shadow-black/5',
+                  MENU_BORDER,
+                  'bg-popover relative z-50 min-w-[8rem] rounded-md shadow-md shadow-black/5',
                   Platform.select({
                     web: cn(
                       'animate-in fade-in-0 zoom-in-95 origin-(--radix-select-content-transform-origin) max-h-52 overflow-y-auto overflow-x-hidden',

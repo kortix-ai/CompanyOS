@@ -25,7 +25,7 @@ import * as Clipboard from 'expo-clipboard';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Updates from 'expo-updates';
-import { useReducedMotion } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { useColorScheme } from 'nativewind';
 
 import { Composer } from '@/components/kortix/composer';
@@ -44,7 +44,7 @@ const yesNo = (value: boolean) => (value ? 'Yes' : 'No');
 
 function useDetectRows(): Row[] {
   const insets = useSafeAreaInsets();
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useReduceMotion();
   const { colorScheme } = useColorScheme();
   const [reduceTransparency, setReduceTransparency] = React.useState<boolean | null>(null);
 

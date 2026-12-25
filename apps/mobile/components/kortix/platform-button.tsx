@@ -24,10 +24,10 @@ import { useColorScheme } from 'nativewind';
 import Animated, {
   Easing,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { type AppIcon } from '@/lib/icons';
 
 import { Button, buttonTextVariants, buttonVariants } from '@/components/ui/button';
@@ -194,7 +194,7 @@ export function PlatformFullWidthButton({
   disabled,
   onPress,
 }: PlatformFullWidthButtonProps) {
-  const reduced = useReducedMotion();
+  const reduced = useReduceMotion();
   const scale = useSharedValue(1);
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],

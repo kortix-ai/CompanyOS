@@ -4,8 +4,8 @@
  * - iOS: one Skia runtime shader with a left-to-right gradient and subtle
  *   drifting sparkles. When `still` is true (Reduce Motion), renders a static
  *   child without calling `useClock()` so no Skia frame loop runs.
- * - Android: skips Skia completely and renders a crisp `LinearGradient` with a
- *   lightweight GPU-composited Reanimated shimmer sweep (static when `still`).
+ * - Android: no Skia. A gradient with a few sparks drifting across it, all read
+ *   from one clock on the UI thread (they stand still when `still`).
  */
 import * as React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
@@ -18,8 +18,8 @@ import Animated, {
   useDerivedValue,
   useSharedValue,
   withRepeat,
-  withSequence,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
 
 const SKSL = `
@@ -52,10 +52,9 @@ half4 main(float2 xy) {
 }
 `;
 
-// hex-allowlist: translucent white sheen over the accent gradient
-const SHEEN_COLORS = ['rgba(255,255,255,0)', 'rgba(255,255,255,0.28)', 'rgba(255,255,255,0)'] as const;
-const SHEEN_WIDTH = 56;
-const SHEEN_SWEEP_MS = 2200;
+/** Android: sparks per track, and how long one takes to drift across it. */
+const SPARK_COUNT = 14;
+const SPARK_DRIFT_MS = 5200;
 
 type SkiaRuntime = typeof SkiaModule;
 type SkiaEffect = NonNullable<ReturnType<SkiaRuntime['Skia']['RuntimeEffect']['Make']>>;
@@ -90,34 +89,25 @@ function rgba(skia: SkiaRuntime, color: string): number[] {
 
 function FallbackSparkles({
   width,
+  height,
   from,
   to,
   still,
 }: {
   width: number;
+  height: number;
   from: string;
   to: string;
   still: boolean;
 }) {
-  const sheenX = useSharedValue(-SHEEN_WIDTH);
-
+  // One clock for every spark.
+  const clock = useSharedValue(0);
   React.useEffect(() => {
     if (still || width <= 0) return;
-    sheenX.value = -SHEEN_WIDTH;
-    sheenX.value = withRepeat(
-      withSequence(
-        withTiming(width, { duration: SHEEN_SWEEP_MS, easing: Easing.linear }),
-        withTiming(-SHEEN_WIDTH, { duration: 0 }),
-      ),
-      -1,
-      false,
-    );
-    return () => cancelAnimation(sheenX);
-  }, [still, width, sheenX]);
-
-  const sheenStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: sheenX.value }],
-  }));
+    clock.value = 0;
+    clock.value = withRepeat(withTiming(1, { duration: SPARK_DRIFT_MS, easing: Easing.linear }), -1, false);
+    return () => cancelAnimation(clock);
+  }, [still, width, clock]);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -127,18 +117,38 @@ function FallbackSparkles({
         end={{ x: 1, y: 0.5 }}
         style={StyleSheet.absoluteFill}
       />
-      {!still ? (
-        <Animated.View style={[styles.sheen, sheenStyle]}>
-          <LinearGradient
-            colors={[...SHEEN_COLORS]}
-            start={{ x: 0, y: 0.5 }}
-            end={{ x: 1, y: 0.5 }}
-            style={StyleSheet.absoluteFill}
-          />
-        </Animated.View>
-      ) : null}
+      {Array.from({ length: SPARK_COUNT }, (_, i) => (
+        <Spark key={i} seed={i} clock={clock} width={width} height={height} />
+      ))}
     </View>
   );
+}
+
+/** Drifts right once per clock turn (some twice), twinkling; fades at both ends so the loop has no seam. */
+function Spark({
+  seed,
+  clock,
+  width,
+  height,
+}: {
+  seed: number;
+  clock: SharedValue<number>;
+  width: number;
+  height: number;
+}) {
+  const start = (seed * 0.618) % 1;
+  const lap = seed % 3 === 0 ? 2 : 1;
+  const size = 2 + (seed % 3) * 0.8;
+  const top = 5 + ((seed * 0.377) % 1) * (height - 10 - size);
+  const style = useAnimatedStyle(() => {
+    const at = (start + clock.value * lap) % 1;
+    const twinkle = 0.55 + 0.45 * Math.sin((clock.value * (3 + (seed % 4)) + start) * Math.PI * 2);
+    return {
+      opacity: Math.min(1, at * 8, (1 - at) * 8) * twinkle,
+      transform: [{ translateX: at * width }],
+    };
+  });
+  return <Animated.View className="absolute left-0 rounded-full bg-white" style={[{ top, width: size, height: size }, style]} />;
 }
 
 /** Static iOS shader frame — mounts no `useClock()` so Reduce Motion runs zero frames. */
@@ -270,7 +280,7 @@ export function ThinkingSparkles({
   const skia = Platform.OS === 'android' ? null : loadSkia();
   const source = skia ? getEffect(skia) : null;
   if (!skia || !source) {
-    return <FallbackSparkles width={width} from={from} to={to} still={still} />;
+    return <FallbackSparkles width={width} height={height} from={from} to={to} still={still} />;
   }
   return (
     <SkiaThinkingSparkles
@@ -284,7 +294,3 @@ export function ThinkingSparkles({
     />
   );
 }
-
-const styles = StyleSheet.create({
-  sheen: { position: 'absolute', top: 0, bottom: 0, left: 0, width: SHEEN_WIDTH },
-});

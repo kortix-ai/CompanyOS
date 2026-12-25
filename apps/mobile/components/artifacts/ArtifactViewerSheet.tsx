@@ -43,11 +43,11 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useTranslation } from 'react-i18next';
@@ -154,7 +154,7 @@ export function ArtifactViewerSheet({
   const palette = THEME[tone];
   const background = palette.background;
   const glassy = useLiquidGlassAvailable();
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useReduceMotion() ?? false;
 
   const isLandscape = windowSize.width > windowSize.height;
   const isLandscapeRef = React.useRef(isLandscape);
@@ -817,7 +817,7 @@ function ArtifactBody({
   const { t } = useTranslation();
   const tone = useTone();
   const palette = THEME[tone];
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useReduceMotion() ?? false;
   const [pageError, setPageError] = React.useState(false);
   const [underlayHidden, setUnderlayHidden] = React.useState(false);
   const retriedRef = React.useRef(false);

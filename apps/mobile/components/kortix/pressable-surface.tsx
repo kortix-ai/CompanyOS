@@ -24,10 +24,10 @@ import Animated, {
   Easing,
   interpolateColor,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 
 import { withAlpha } from '@/lib/utils/theme';
 
@@ -272,7 +272,7 @@ export function PressableSurface({
   ...props
 }: PressableSurfaceProps) {
   const pressed = useSharedValue(0);
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useReduceMotion() ?? false;
   const rawRestStyle = flattenStyle(style({ pressed: false }));
   const nextRestStyle =
     Platform.OS === 'android' &&

@@ -23,18 +23,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-
-// Resolve Reanimated's `useReducedMotion` once at module load so minimal bun
-// test harnesses that stub `react-native-reanimated` without it still link.
-const useSafeReducedMotion: () => boolean = (() => {
-  try {
-    const mod = require('react-native-reanimated') as { useReducedMotion?: () => boolean };
-    if (typeof mod?.useReducedMotion === 'function') return mod.useReducedMotion;
-  } catch {
-    // Minimal test stub without react-native-reanimated.
-  }
-  return () => false;
-})();
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 
 // ─── Disclosure body ─────────────────────────────────────────────────────────
 
@@ -71,7 +60,7 @@ export function DisclosureContent({
   // open animation lands — nested opens, streamed steps, and markdown re-layout
   // grow it without waiting on a JS round trip. Content height is re-measured on
   // every layout, so a close always starts from the current height.
-  const reduceMotion = useSafeReducedMotion();
+  const reduceMotion = useReduceMotion();
   const isStill = still || reduceMotion;
   const [mounted, setMounted] = useState(open);
   const [prevOpen, setPrevOpen] = useState(open);
@@ -143,7 +132,7 @@ const CARET_TIMING = {
 };
 
 export function DisclosureCaret({ open, color }: { open: boolean; color: string }) {
-  const reduceMotion = useSafeReducedMotion();
+  const reduceMotion = useReduceMotion();
   const rotation = useSharedValue(open ? 90 : 0);
   useEffect(() => {
     const target = open ? 90 : 0;

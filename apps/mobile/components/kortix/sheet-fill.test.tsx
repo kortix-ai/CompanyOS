@@ -137,6 +137,8 @@ const registry = (() => {
 type AnimatedStyle = { __animated: true; current: Record<string, unknown> };
 mock.module('react-native-reanimated', () => ({
   default: { View: host('animated-view') },
+  interpolate: (v: number) => v,
+  withTiming: (to: number) => to,
   // `SHEET_MOTION.close` builds its curve at module load.
   Easing: { bezier: () => (t: number) => t },
   useSharedValue: <T,>(value: T) => React.useRef(shared(value)).current,
@@ -181,7 +183,7 @@ mock.module('@/components/ui/icon', () => ({ Icon: host('icon') }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('expo-clipboard', () => ({ setStringAsync: async () => {} }));
 mock.module('@/lib/haptics', () => ({ haptics: { success: () => {} } }));
-mock.module('@/lib/icons', () => ({ CheckIcon: 'check', CopyIcon: 'copy', XIcon: 'x' }));
+mock.module('@/lib/icons', () => ({  ArrowLeftIcon: host('icon-arrow-left'),  CheckIcon: 'check', CopyIcon: 'copy', XIcon: 'x' }));
 mock.module('@/components/kortix/liquid-glass', () => ({
   LIQUID_GLASS_AVAILABLE: false,
   LiquidGlass: ({ children }: { children: React.ReactNode }) => children,

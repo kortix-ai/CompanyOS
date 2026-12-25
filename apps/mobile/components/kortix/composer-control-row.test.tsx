@@ -48,14 +48,16 @@ mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light'
 const entering = { duration: () => entering, easing: () => entering, build: () => ({}) } as never;
 mock.module('react-native-reanimated', () => ({
   default: { View: host('animated-view') },
-  Easing: { out: (f: unknown) => f, quad: (f: unknown) => f },
+  Easing: { out: (f: unknown) => f, quad: (f: unknown) => f, bezier: () => (t: number) => t },
   FadeIn: entering,
   FadeOut: entering,
   LayoutAnimationConfig: ({ children }: HostProps) => children,
   interpolate: (v: number, [a, b]: number[], [from, to]: number[]) => from + ((v - a) / (b - a)) * (to - from),
   useAnimatedStyle: (f: () => unknown) => f(),
   useSharedValue: (value: unknown) => React.useRef({ value }).current,
+  useDerivedValue: (f: () => unknown) => ({ value: f() }),
   withSpring: (to: number) => to,
+  withTiming: (to: number) => to,
 }));
 mock.module('@/lib/icons', () => ({
   ArrowUpIcon: host('icon-arrow-up'),

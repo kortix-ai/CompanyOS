@@ -19,10 +19,10 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useDerivedValue,
-  useReducedMotion,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 
 /**
  * Light tints of the ring blue (`--ring`, #0099ff), shaded toward the page: on
@@ -83,7 +83,7 @@ interface DictationGlowProps {
 
 /** Lightweight GPU-composited bottom-edge glow for Android (no Skia). */
 function FallbackDictationGlow({ levels, active, radius, dark }: DictationGlowProps) {
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReduceMotion();
   const level = useDerivedValue(() => {
     if (reduceMotion) return STILL_LEVEL;
     const history = levels.value;
@@ -122,7 +122,7 @@ function SkiaDictationGlow({
   dark,
 }: DictationGlowProps & { skia: SkiaRuntime }) {
   const { Canvas, Circle, Group, RadialGradient, vec } = skia;
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReduceMotion();
   const [size, setSize] = React.useState({ width: 0, height: 0 });
   const onLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;

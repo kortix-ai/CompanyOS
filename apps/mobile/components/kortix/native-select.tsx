@@ -10,10 +10,9 @@
  *   Roobert and `chevron.up.chevron.down`; the iOS Settings pattern,
  *   Jay, 2026-12-08). `SettingsSelectRow` in `settings-list` draws that row.
  *   `ios.field` draws a full-width form field.
- * - Android: an anchored dropdown through `@/components/ui/select`
- *   (`@rn-primitives/select`), rendered in `OVERLAY_PORTAL_HOST` over the
- *   React Native trigger the caller draws (`renderTrigger`), with the chosen
- *   row checked. Zero `@expo/ui` or Jetpack Compose is loaded on Android.
+ * - Android: the app's own `AnchoredMenu` over the React Native trigger the
+ *   caller draws (`renderTrigger`), with the chosen row checked. Zero `@expo/ui`
+ *   or Jetpack Compose is loaded on Android.
  *
  * `@expo/ui` is required, not imported, and only on iOS where the binary has
  * the `ExpoUI` native module, so Android, bun tests, and older iOS binaries
@@ -23,8 +22,7 @@
  * (`NATIVE_SELECT_AVAILABLE`).
  */
 import * as React from 'react';
-import * as RN from 'react-native';
-import { Platform, ScrollView, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useColorScheme } from 'nativewind';
 
 import { HEADER_BUTTON_PT } from '@/components/kortix/header-button';
@@ -43,10 +41,7 @@ type SwiftUIModule = typeof import('@expo/ui/swift-ui');
 type SwiftUIModifiers = typeof import('@expo/ui/swift-ui/modifiers');
 type ThemeModule = typeof import('@/lib/utils/theme');
 type LiquidGlassModule = typeof import('@/components/kortix/liquid-glass');
-type SelectUIModule = typeof import('@/components/ui/select');
-type SelectPrimitiveModule = typeof import('@rn-primitives/select');
-type SafeAreaModule = typeof import('react-native-safe-area-context');
-type PortalHostsModule = typeof import('@/lib/ui/portal-hosts');
+type AnchoredMenuModule = typeof import('@/components/kortix/anchored-menu');
 type SFSymbol = NonNullable<React.ComponentProps<SwiftUIModule['Image']>['systemName']>;
 
 const native: {
@@ -56,12 +51,7 @@ const native: {
     theme: ThemeModule;
     liquidGlass: LiquidGlassModule | null;
   } | null;
-  android: {
-    select: SelectUIModule;
-    primitive: SelectPrimitiveModule;
-    safeArea: SafeAreaModule;
-    portalHosts: PortalHostsModule;
-  } | null;
+  android: AnchoredMenuModule | null;
 } = (() => {
   const none = { ios: null, android: null };
   const os = Platform?.OS;
@@ -69,12 +59,7 @@ const native: {
     try {
       return {
         ios: null,
-        android: {
-          select: require('@/components/ui/select') as SelectUIModule,
-          primitive: require('@rn-primitives/select') as SelectPrimitiveModule,
-          safeArea: require('react-native-safe-area-context') as SafeAreaModule,
-          portalHosts: require('@/lib/ui/portal-hosts') as PortalHostsModule,
-        },
+        android: require('@/components/kortix/anchored-menu') as AnchoredMenuModule,
       };
     } catch {
       return none;
@@ -352,59 +337,6 @@ function IosSelect<T extends string>({ value, options, onChange, accessibilityLa
   );
 }
 
-function AndroidSelectAnchor({
-  optionCount,
-  renderTrigger,
-  useRootContext,
-  onResolveSide,
-}: {
-  optionCount: number;
-  renderTrigger: (open: () => void) => React.ReactElement;
-  useRootContext: SelectPrimitiveModule['useRootContext'];
-  onResolveSide: (side: 'top' | 'bottom') => void;
-}) {
-  const { open, onOpenChange, setTriggerPosition, setContentLayout } = useRootContext();
-  const anchorRef = React.useRef<React.ComponentRef<typeof View>>(null);
-
-  const openMenu = React.useCallback(() => {
-    if (optionCount === 0) return;
-    if (open) {
-      setTriggerPosition(null);
-      setContentLayout(null);
-      onOpenChange(false);
-      return;
-    }
-    const node = anchorRef.current;
-    if (node && typeof node.measureInWindow === 'function') {
-      node.measureInWindow((x, y, width, height) => {
-        const windowHeight = RN.Dimensions?.get?.('window')?.height ?? 800;
-        const spaceBelow = windowHeight - (y + height);
-        onResolveSide(spaceBelow < 240 && y > spaceBelow ? 'top' : 'bottom');
-        setTriggerPosition({ width, height, pageX: x, pageY: y });
-        onOpenChange(true);
-      });
-    } else if (node && typeof node.measure === 'function') {
-      node.measure((_x, _y, width, height, pageX, pageY) => {
-        const windowHeight = RN.Dimensions?.get?.('window')?.height ?? 800;
-        const spaceBelow = windowHeight - (pageY + height);
-        onResolveSide(spaceBelow < 240 && pageY > spaceBelow ? 'top' : 'bottom');
-        setTriggerPosition({ width, height, pageX, pageY });
-        onOpenChange(true);
-      });
-    } else {
-      onResolveSide('bottom');
-      setTriggerPosition({ width: 120, height: 44, pageX: 0, pageY: 0 });
-      onOpenChange(true);
-    }
-  }, [optionCount, open, onOpenChange, onResolveSide, setTriggerPosition, setContentLayout]);
-
-  return (
-    <View ref={anchorRef} collapsable={false}>
-      {renderTrigger(openMenu)}
-    </View>
-  );
-}
-
 function AndroidSelect<T extends string>({
   value,
   options,
@@ -413,73 +345,30 @@ function AndroidSelect<T extends string>({
   renderTrigger,
   ios,
 }: NativeSelectProps<T>) {
-  const androidNative = native.android!;
-  const { Select, SelectContent, SelectItem } = androidNative.select;
-  const { useRootContext } = androidNative.primitive;
-  const { useSafeAreaInsets } = androidNative.safeArea;
-  const { OVERLAY_PORTAL_HOST } = androidNative.portalHosts;
-  const insets = useSafeAreaInsets();
-  const [side, setSide] = React.useState<'top' | 'bottom'>('bottom');
-
-  const selected = React.useMemo(() => {
-    const match = options.find((option) => option.value === value);
-    return match ? { value: match.value, label: match.label } : undefined;
-  }, [options, value]);
-
-  const align = ios.kind === 'value' || ios.kind === 'icon' ? 'end' : 'start';
-
+  const { AnchoredMenu, MenuRow } = native.android!;
   return (
-    <Select
-      value={selected}
-      onValueChange={(next) => {
-        if (!next || next.value === value) return;
-        onChange(next.value as T);
-      }}>
-      <AndroidSelectAnchor
-        optionCount={options.length}
-        renderTrigger={renderTrigger}
-        useRootContext={useRootContext}
-        onResolveSide={setSide}
-      />
-      <SelectContent
-        portalHost={OVERLAY_PORTAL_HOST}
-        side={side}
-        align={align}
-        sideOffset={6}
-        insets={{ top: insets.top + 8, bottom: insets.bottom + 12, left: 16, right: 16 }}
-        accessibilityLabel={accessibilityLabel}
-        className="min-w-[180px] max-w-[280px]"
-        style={{ borderRadius: 16, borderCurve: 'continuous' }}>
-        <ScrollView
-          style={{ maxHeight: 320 }}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}>
-          {options.map((option) =>
+    <AnchoredMenu
+      align={ios.kind === 'value' || ios.kind === 'icon' ? 'end' : 'start'}
+      accessibilityLabel={accessibilityLabel}
+      disabled={options.length === 0}
+      trigger={renderTrigger}>
+      {options.map((option) => (
+        <MenuRow
+          key={option.value}
+          radio
+          checked={option.value === value}
+          label={option.label}
+          leading={
             option.tint ? (
-              <View key={option.value} className="relative justify-center">
-                <SelectItem
-                  value={option.value}
-                  label={option.label}
-                  className="rounded-xl py-2.5 pl-8 pr-9"
-                />
-                <View
-                  pointerEvents="none"
-                  className="size-2.5 rounded-full border border-border"
-                  style={{ position: 'absolute', left: 12, backgroundColor: option.tint }}
-                />
-              </View>
-            ) : (
-              <SelectItem
-                key={option.value}
-                value={option.value}
-                label={option.label}
-                className="rounded-xl py-2.5 pl-3 pr-9"
-              />
-            )
-          )}
-        </ScrollView>
-      </SelectContent>
-    </Select>
+              <View className="size-3 rounded-full border border-border" style={{ backgroundColor: option.tint }} />
+            ) : undefined
+          }
+          onPress={() => {
+            if (option.value !== value) onChange(option.value);
+          }}
+        />
+      ))}
+    </AnchoredMenu>
   );
 }
 

@@ -6,7 +6,8 @@
  */
 import * as React from 'react';
 import { BackHandler, Dimensions, Keyboard, Pressable, View, type FlatList } from 'react-native';
-import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { useTranslation } from 'react-i18next';
 import type { SessionLogTurn } from '@kortix/sdk';
 
@@ -238,7 +239,7 @@ export function FindScroll({
   failureRef: React.RefObject<((failure: ScrollToIndexFailure) => boolean) | null>;
   children: React.ReactNode;
 }) {
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReduceMotion();
   const jump = useFindInChat((state) => (state.place ? state.jump : 0));
   const pending = React.useRef<{ key: string; answered: boolean; far: boolean; tries: number } | null>(null);
   const timers = React.useRef<ReturnType<typeof setTimeout>[]>([]);

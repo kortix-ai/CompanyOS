@@ -64,7 +64,7 @@ import { accessAsksFrom, mergePendingPermissions, parkedAskIdMap } from '@/lib/s
 import { ToolFilePreviewHost } from '@/components/session/tool/shared/navigation';
 import { ActivitySheetHost } from '@/components/session/turn/activity-sheet';
 import { ConnectorHandoffContext } from '@/components/session/tool/shared/connector-handoff-context';
-import { AT_END_PX, turnTopGap, waitForMomentumEnd } from '@/lib/session/auto-scroll';
+import { AT_END_PX, LIST_END_GAP, turnTopGap, waitForMomentumEnd } from '@/lib/session/auto-scroll';
 import { THEME } from '@/lib/utils/theme';
 import { useTone } from '@/lib/utils/tone';
 import type { AttachedFile } from '@/lib/session/attachments';
@@ -74,6 +74,8 @@ import { openPastedText } from '@/stores/pasted-text-store';
 import { webSpace } from '@/lib/session/user-message';
 import { useSessionMessageAuthors, useSessionParticipants } from '@/lib/projects/hooks';
 import { hasMultipleMemberAuthors, messageAvatarPerson } from '@/lib/session/participants';
+import { recordTimeMs } from '@/lib/session/turn-meta';
+import { resolveTurnTimestampLocale, turnTimestampMap } from '@/lib/session/turn-timestamps';
 import { turnStoppedBy } from '@/lib/session/turn-stop';
 import { OLDER_HOLD_POSITION_MS } from '@/lib/session/older-history';
 import type { SessionConnectError } from '@/lib/session/session-issue';
@@ -474,10 +476,30 @@ function SavedThread({
     [],
   );
   const listContentContainerStyle = React.useMemo(
-    () => ({ paddingTop: insets.top + FLOATING_MENU_CLEARANCE, paddingBottom: bottomHeight + 12 }),
+    () => ({ paddingTop: insets.top + FLOATING_MENU_CLEARANCE, paddingBottom: bottomHeight + LIST_END_GAP }),
     [insets.top, bottomHeight],
   );
   const sharedSession = React.useMemo(() => hasMultipleMemberAuthors(messageAuthors), [messageAuthors]);
+  // The live thread's date lines, so the text does not jump down when it takes over.
+  const { i18n } = useTranslation();
+  const timestampLocale = resolveTurnTimestampLocale(i18n?.language) ?? undefined;
+  const timestamps = React.useMemo(
+    () =>
+      turnTimestampMap(
+        turns.flatMap((turn) =>
+          turn.compaction || turn.internal
+            ? []
+            : [
+                {
+                  id: turn.id,
+                  ms: recordTimeMs(turn.user.created_at) ?? recordTimeMs(turn.assistant[0]?.created_at) ?? null,
+                },
+              ],
+        ),
+        { locale: timestampLocale },
+      ),
+    [turns, timestampLocale],
+  );
   const renderTurn = React.useCallback(
     ({ item: turn, index }: { item: SessionLogTurn; index: number }) => {
       const gap = turnTopGap({ index, working: false, pending: false, previousPending: false });
@@ -486,6 +508,8 @@ function SavedThread({
           <SessionTurn
             turn={turn}
             sessionId={sessionId}
+            timestampLabel={timestamps.get(turn.id)?.display}
+            timestampA11yLabel={timestamps.get(turn.id)?.accessibilityLabel}
             onFileMention={openFilePreview}
             rewindDisabled
             sender={sharedSession ? messageAvatarPerson(messageAuthors, turn.id) : null}
@@ -494,7 +518,7 @@ function SavedThread({
         </View>
       );
     },
-    [messageAuthors, sharedSession, sessionId, viewerId, openFilePreview],
+    [messageAuthors, sharedSession, sessionId, viewerId, openFilePreview, timestamps],
   );
   // A paused session is still a conversation to read back: its older pages
   // come from the server, no computer needed. As in `SessionPage`, the list

@@ -245,6 +245,7 @@ await mockGraph(
     'lib/session/auto-scroll',
     'lib/session/stable-turns',
     'lib/session/turn-meta',
+    'lib/session/turn-timestamps',
     'lib/session/turn-body',
     'lib/session/user-message',
     'lib/session/agent-runs',

@@ -29,11 +29,11 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, {
   Easing,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useColorScheme } from 'nativewind';
 
@@ -157,7 +157,7 @@ export function FloatingTabCapsule({
   /** Liquid Glass capsule where the platform supports it. */
   glass?: boolean;
 }) {
-  const reduced = useReducedMotion();
+  const reduced = useReduceMotion();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const glassAvailable = useLiquidGlassAvailable();

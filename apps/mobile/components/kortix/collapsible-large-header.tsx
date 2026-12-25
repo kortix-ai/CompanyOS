@@ -14,10 +14,10 @@ import Animated, {
   interpolate,
   useAnimatedScrollHandler,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   type SharedValue,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BackButton } from '@/components/kortix/back-button';
@@ -137,7 +137,7 @@ export function CollapsibleLargeHeader({
 }: CollapsibleLargeHeaderProps) {
   const insets = useSafeAreaInsets();
   const glassy = useLiquidGlassAvailable();
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useReduceMotion() ?? false;
   const palette = useThemePalette();
   const hasLeft = !!(onOpenDrawer || onBack);
   const hasRight = !!(rightActions || onAdd);
@@ -292,7 +292,7 @@ export interface CollapsibleLargeTitleProps {
  * fades/lifts out on the UI thread as the floating bar's compact title enters.
  */
 export function CollapsibleLargeTitle({ title, scrollY, trailing, className }: CollapsibleLargeTitleProps) {
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useReduceMotion() ?? false;
   const titleStyle = useAnimatedStyle(() => {
     const p = computeCollapsibleHeaderProgress(scrollY.value, reducedMotion);
     return {

@@ -52,6 +52,7 @@
  * - gorhom's `stackBehavior` ("switch": hide the lower sheet) has no
  *   counterpart: native sheets stack.
  */
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import * as React from 'react';
 // A namespace import: a component test that mocks `react-native` with only the
 // names its own graph uses still loads this module. `Platform` is imported
@@ -526,7 +527,7 @@ function SheetBox({
   const estimate = nativeSheetHiddenBottom({ boxHeight: boxHeight ?? 0, fraction, maxHeight, bottomInset });
   // Full detent (`fraction >= 1`) never hides content below the screen.
   const hidden = fraction >= 1 ? 0 : measured && measured.fraction === fraction ? measured.below : estimate;
-  const reducedMotion = Reanimated.useReducedMotion();
+  const reducedMotion = useReduceMotion();
   const animatedHidden = Reanimated.useSharedValue(hidden);
   const hasLaidOutRef = React.useRef(false);
 

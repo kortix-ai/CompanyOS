@@ -83,6 +83,7 @@ import {
   consumeAuthCallbackPkce,
   grantWebRegistrationHandoff,
 } from '@/lib/auth/callback-state';
+import { ReduceMotionRoot, useStackMotion } from '@/lib/ui/reduce-motion';
 import { exchangeMobileHandoff, readMobileHandoffCode } from '@/lib/auth/mobile-handoff';
 import {
   isMobileAuthCallbackUrl,
@@ -353,15 +354,17 @@ export default function RootLayout() {
   // above. UIKit asks the top native screen instead, and a screen with no style
   // follows the phone's Light/Dark, not the app's (black clock on a black page).
   // Needs `UIViewControllerBasedStatusBarAppearance: true` in app.json.
+  const stackMotion = useStackMotion();
   const rootScreenOptions = React.useMemo(
     () =>
       Platform.OS === 'ios'
         ? {
             ...ROOT_STACK_SCREEN_OPTIONS,
+            ...stackMotion,
             statusBarStyle: activeColorScheme === 'dark' ? ('light' as const) : ('dark' as const),
           }
-        : ROOT_STACK_SCREEN_OPTIONS,
-    [activeColorScheme]
+        : { ...ROOT_STACK_SCREEN_OPTIONS, ...stackMotion },
+    [activeColorScheme, stackMotion]
   );
 
   const fontsReady = fontsLoaded || Boolean(fontError);
@@ -369,6 +372,7 @@ export default function RootLayout() {
   return (
     <QueryClientProvider client={queryClient}>
       <GestureHandlerRootView style={{ flex: 1 }}>
+        <ReduceMotionRoot />
         <KeyboardProvider statusBarTranslucent navigationBarTranslucent preserveEdgeToEdge enabled>
           <LanguageProvider>
             <AuthProvider>

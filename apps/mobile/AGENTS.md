@@ -53,7 +53,7 @@ styling inline. If a primitive is missing a capability, extend the primitive
 
 `components/ui/` is unmodified React Native Reusables (RNR) registry output —
 19 files, no barrel, no capitalized filenames. `components/kortix/` is
-Kortix-specific: 39 files, built on top of `components/ui/`. **There is no
+Kortix-specific, built on top of `components/ui/`. **There is no
 `@/components/ui` barrel.** Import direct paths only, e.g.
 `@/components/ui/button`, `@/components/kortix/avatar`.
 
@@ -73,7 +73,7 @@ Kortix-specific: 39 files, built on top of `components/ui/`. **There is no
 | Skeleton loading state | `@/components/ui/skeleton` → `<Skeleton>` | ad-hoc `animate-pulse` boxes — see also **Loading** rule below |
 | Switch | `@/components/kortix/switch` → `<Switch checked onCheckedChange>`: native `UISwitch` on iOS, the registry `@/components/ui/switch` on Android (Jay, 2026-10-20) | importing `@/components/ui/switch` or RN `Switch` in a screen |
 | Tabs | `@/components/ui/tabs` → `<Tabs>` + `TabsList` / `TabsTrigger` / `TabsContent` | custom tab bars |
-| Select | `SheetSelectField` for sheet forms (iOS system menu; RNR `Select` elsewhere); `SettingsSelectRow` for pick-one settings | custom picker menus |
+| Select | `SheetSelectField` for sheet forms (iOS system menu; `AnchoredMenu` on Android); `SettingsSelectRow` for pick-one settings | custom picker menus |
 | Popover | `@/components/ui/popover` → `<Popover>` + parts | custom anchored overlays |
 | Progress | `@/components/ui/progress` → `<Progress>` | custom progress bars |
 | Separator | `@/components/ui/separator` → `<Separator>` | ad-hoc `border-b` / hairline `View`s |
@@ -81,10 +81,13 @@ Kortix-specific: 39 files, built on top of `components/ui/`. **There is no
 | Native-only animated wrapper | `@/components/ui/native-only-animated-view` → `<NativeOnlyAnimatedView>` | animating a view that must also render inertly on web |
 | Context menu (long press, anchored to its trigger) | `@/components/ui/context-menu` → `<ContextMenu relativeTo="trigger">` + `ContextMenuTrigger` / `ContextMenuContent` / `ContextMenuItem` / `ContextMenuLabel` (Android; on iOS the user message menu, `turn/user-message.tsx`, is the system context menu: `NativeContextMenu` from the local module `modules/kortix-context-menu`, a plain UIKit container with `UIContextMenuInteraction` around the React Native bubble, Liquid Glass on iOS 26. A binary without the module keeps the RNR menu. Never `@expo/ui` `ContextMenu` + `RNHostView` around a transcript row: SwiftUI sized the row a pass late and broke the thread's layout twice — Jay, 2026-10-20) | a bottom sheet for a short action list on one element; `react-native-context-menu-view` (native module, absent in Expo Go) |
 
-## Kortix-specific components — `components/kortix/` (39 files)
+## Kortix-specific components — `components/kortix/`
 
 | File | Purpose |
 | --- | --- |
+| `anchored-menu.tsx` | `AnchoredMenu`, `MenuRow`, `MenuLabel`, `MenuSeparator` — the one Android dropdown (selects, filters, the composer's `+`). iOS uses the system menu. |
+| `row-tiles.ts` | `TILES`, `tileStyle` — Android's row tiles: 2dp apart, outer corners round, no hairlines. |
+| `sheet-page.tsx` | The page a nested sheet becomes on Android. |
 | `avatar.tsx` | The single-prop avatar most screens use (agent/model/thread/trigger/custom). See **Avatar** section. |
 | `sheet.tsx` | `KortixBottomSheetModal`, `<Sheet>` bottom-sheet wrapper + `SheetHeader`/`SheetBody`, and the shared gorhom chrome — `SheetBackdrop`, `sheetHandleIndicatorStyle(isDark)`, `useSheetBackground()`. See **Bottom sheets** invariant below. |
 | `native-sheet.tsx` | `NativeSheet` — `KortixBottomSheetModal` on iOS: the system sheet (`FormSheet`, react-native-screens) behind gorhom's ref. `NATIVE_SHEET_AVAILABLE` picks it per binary. See **Native sheet on iOS** below. |
@@ -157,7 +160,8 @@ ships exactly these 12 — there is **no** `label` variant:
 
 ## Button
 
-`components/ui/button.tsx` is `rounded-md` (not `rounded-full`). Children are
+`components/ui/button.tsx` is `rounded-md` on iOS and a pill (`rounded-full`) on
+Android, set in the base class: never per screen. Children are
 styled through `TextClassContext`, so pass a plain `<Text>` (and `<Icon>`) as
 children.
 
@@ -202,13 +206,13 @@ change `buttonTextVariants` (and check every consumer), don't patch around it.
 
 - `<Input>` — stock `TextInputProps`, **no `variant` prop**. Filled
   `bg-secondary`, **no border**, `font-roobert text-base` (16px Roobert
-  Regular), `rounded-xl`, `h-11`, muted placeholder. No input in the app has
+  Regular), `rounded-xl`, `h-11` (Android: `rounded-2xl`, `h-12`), muted placeholder. No input in the app has
   a border (Jay, 2026-09-14) — never add one back by class. It is a plain function component,
   **not `forwardRef`** — `ref.focus()` does not work. A screen that needs
   focus-chaining keeps a raw `TextInput` for that field and says why in a
   comment; do not silently drop the chaining.
 - `<Textarea>` — multiline field, same non-`forwardRef` caveat applies.
-- For a pill field on a full screen (44pt, matches `Button size="lg"`), use
+- For a pill field on a full screen (44pt on iOS, 48dp on Android), use
   `@/components/kortix/pill-input` → `<PillInput>`. It forwards its ref, so
   it supports focus-chaining. `BottomSheetTextInput` throws outside a sheet,
   so never reuse `SheetTextInput` there.
@@ -322,6 +326,8 @@ a binary built without it: that binary keeps gorhom. Android keeps gorhom.
   is `KeyboardAwareScrollView` there (`react-native-keyboard-controller`,
   insets mode), so a focused field scrolls above the keyboard. A field in a
   `SheetView` that the keyboard covers is not moved.
+- **Stacking on Android.** A sheet opened over another becomes a full page with a
+  Back arrow (`sheet-page.tsx`); `present()` decides, the call site does nothing.
 - **Stacking.** A sheet opened while another is up presents from the top-most
   presented view controller (it stacks; gorhom's "switch" has no counterpart).
   Dialogs, popovers and toasts draw in a `FullWindowOverlay` window, above

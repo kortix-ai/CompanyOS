@@ -23,11 +23,11 @@ import Reanimated, {
   interpolate,
   type SharedValue,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useColorScheme } from 'nativewind';
 import type { ReviewItem, ReviewVerdict } from '@kortix/sdk';
@@ -536,7 +536,7 @@ const SwipeCard = React.forwardRef<
   const { width } = useWindowDimensions();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
-  const reduced = useReducedMotion();
+  const reduced = useReduceMotion();
   const tx = useSharedValue(0);
   const gone = useSharedValue(0);
   // Set once a verdict is accepted: the card is leaving, and a second drag

@@ -46,11 +46,11 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useDerivedValue,
-  useReducedMotion,
   useSharedValue,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { KortixLogo } from '@/components/kortix/KortixLogo';
@@ -175,7 +175,7 @@ export function MetalKortixLogo(props: MetalKortixLogoProps) {
 
 function SkiaMetalKortixLogo({ runtime, ...props }: MetalKortixLogoProps & { runtime: MetalLogoRuntime }) {
   const { size, tone, style, palette, front } = props;
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReduceMotion();
   const [previous, setPrevious] = React.useState<{ style: LogoStyleId; props: MetalKortixLogoProps } | null>(null);
   const fade = useSharedValue(1);
   // Plain refs, not state: they only feed the plain-JS comparison below, and
@@ -250,7 +250,7 @@ function ShaderLogo({
   effect,
   runtime,
 }: MetalKortixLogoProps & { image: SkiaImage; effect: SkiaEffect; runtime: MetalLogoRuntime }) {
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReduceMotion();
   const isFocused = useIsFocused();
   const appActive = useAppActive();
   const running = isFocused && appActive && !reduceMotion;

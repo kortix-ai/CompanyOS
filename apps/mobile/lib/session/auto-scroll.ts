@@ -15,6 +15,15 @@
  * flight is re-aimed, never cut short.
  */
 
+/**
+ * Clear space between the last line of the thread and the composer's top edge.
+ * The composer is translucent (Liquid Glass on iOS): without it the last line
+ * rests flush on the card and reads as text under the input. The saved copy
+ * uses the same gap, so the text does not move when the live thread replaces it. 32pt (Jay,
+ * 2026-12-21): the last turn's copy and ⋯ buttons sit clear of the input.
+ */
+export const LIST_END_GAP = 32;
+
 /** Within this distance of the end the reader counts as AT the end. */
 export const AT_END_PX = 4;
 /** Distance from the end past which the button shows. */

@@ -166,6 +166,7 @@ export const PushPinSlashIcon = withAppWeight('PushPinSlash', 'PushPinSlashIcon'
 export const QuestionIcon = withAppWeight('Question', 'QuestionIcon');
 export const ReadCvLogoIcon = withAppWeight('ReadCvLogo', 'ReadCvLogoIcon');
 export const RedditLogoIcon = withAppWeight('RedditLogo', 'RedditLogoIcon');
+export const ReduceMotionIcon = withAppWeight('ReduceMotion', 'ReduceMotionIcon');
 export const RobotIcon = withAppWeight('Robot', 'RobotIcon');
 export const ScissorsIcon = withAppWeight('Scissors', 'ScissorsIcon');
 export const ShareNetworkIcon = withAppWeight('ShareNetwork', 'ShareNetworkIcon');

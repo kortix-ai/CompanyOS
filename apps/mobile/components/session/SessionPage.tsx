@@ -41,12 +41,12 @@ import Reanimated, {
   Easing as ReanimatedEasing,
   useAnimatedReaction,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
@@ -180,14 +180,14 @@ import {
   settleMotion,
   turnTopGap,
   waitForMomentumEnd,
+  LIST_END_GAP,
 } from '@/lib/session/auto-scroll';
 import { mintWireMessageId } from '@/lib/session/wire-message-id';
 import { TRANSCRIPT_LOAD_TIMEOUT_MS, transcriptPlaceholder } from '@/lib/session/transcript-placeholder';
 import { recordTimeMs } from '@/lib/session/turn-meta';
 import {
-  formatTurnTimestamp,
   resolveTurnTimestampLocale,
-  shouldShowTurnTimestamp,
+  turnTimestampMap,
 } from '@/lib/session/turn-timestamps';
 import {
   sendIdsFor,
@@ -387,13 +387,6 @@ const PULL_REFRESH_SPINNER_MS = 800;
  */
 const MAINTAIN_FIRST_VISIBLE = { minIndexForVisible: 0 } as const;
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 1 } as const;
-/**
- * Clear space between the last line of the thread and the composer's top edge.
- * The composer is translucent (Liquid Glass on iOS): without it the last line
- * rests flush on the card and reads as text under the input. 32pt (Jay,
- * 2026-12-21): the last turn's copy and ⋯ buttons sit clear of the input.
- */
-const LIST_END_GAP = 32;
 /**
  * iOS: the list draws past its bottom edge. The keyboard is Liquid Glass and
  * shows what lies under it; the list ends at the keyboard, so without this
@@ -1768,6 +1761,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   }, [retryTranscript]);
   const showFreshHero =
     isFreshSession && placeholder === 'none' && !hasQuestion && queuedMessages.length === 0 && !isBusy;
+  const reduceMotion = useReduceMotion();
   const heroOpacity = useRef(new Animated.Value(showFreshHero ? 1 : 0)).current;
   // The hero stays mounted only while it shows or fades out: its logo shader
   // and tilt sensor run while mounted, even at opacity 0.
@@ -1779,13 +1773,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   useEffect(() => {
     Animated.timing(heroOpacity, {
       toValue: showFreshHero ? 1 : 0,
-      duration: HERO_FADE_MS,
+      duration: reduceMotion ? 0 : HERO_FADE_MS,
       useNativeDriver: true,
     }).start(({ finished }) => {
       // An interrupted fade-out (the hero shows again) keeps it mounted.
       if (finished && !showFreshHero) setHeroMounted(false);
     });
-  }, [showFreshHero, heroOpacity]);
+  }, [showFreshHero, heroOpacity, reduceMotion]);
 
   // ── Transcript scroll physics ──────────────────────────────────────────
   // A port of apps/web `use-auto-scroll.ts`. The decisions are pure and tested
@@ -1857,7 +1851,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     [scrollButtonVisible],
   );
 
-  const reduceMotion = useReducedMotion();
   const reduceMotionRef = useRef(reduceMotion);
   reduceMotionRef.current = reduceMotion;
 
@@ -2651,24 +2644,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // "Today" is read again when the day changes under an open session.
   const today = useToday();
   const timestampsByTurn = useMemo(() => {
-    const map = new Map<string, { display: string; accessibilityLabel: string }>();
-    const nowMs = Date.now();
-    let previousMs: number | null = null;
-    for (const timed of timedTurns) {
-      if (!timed) continue;
-      const id = 'message_id' in timed ? timed.message_id : timed.id;
-      const currentMs = 'message_id' in timed ? recordTimeMs(timed.created_at) : turnTimestampMs(timed);
-      if (currentMs != null && Number.isFinite(currentMs) && currentMs > 0) {
-        if (shouldShowTurnTimestamp(currentMs, previousMs)) {
-          const formatted = formatTurnTimestamp(currentMs, { nowMs, locale: timestampLocale });
-          if (formatted?.display) {
-            map.set(id, formatted);
-          }
-        }
-        previousMs = currentMs;
-      }
-    }
-    return map;
+    const times = timedTurns.flatMap((timed) => {
+      if (!timed) return [];
+      return 'message_id' in timed
+        ? [{ id: timed.message_id, ms: recordTimeMs(timed.created_at) }]
+        : [{ id: timed.id, ms: turnTimestampMs(timed) }];
+    });
+    return turnTimestampMap(times, { nowMs: Date.now(), locale: timestampLocale });
   }, [timedTurns, timestampLocale, today]);
 
   const renderTurnBody = useCallback<TurnBodyRender>(
@@ -3449,7 +3431,7 @@ function FreshSessionHero({
   opacity: Animated.Value;
   visible: boolean;
 }) {
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useReduceMotion();
   const translateY = useRef(new Animated.Value(reduceMotion ? 0 : 10)).current;
 
   useEffect(() => {

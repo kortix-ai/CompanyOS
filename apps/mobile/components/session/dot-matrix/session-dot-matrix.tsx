@@ -26,9 +26,9 @@ import type { SkPicture } from '@shopify/react-native-skia';
 import {
   useDerivedValue,
   useFrameCallback,
-  useReducedMotion,
   useSharedValue,
 } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/ui/reduce-motion';
 
 import { LoopMotionContext } from '@/components/kortix/text-shimmer';
 import { useTurnPalette } from '@/components/session/tool/shared/styles';
@@ -327,7 +327,7 @@ function FallbackDotMatrix({
 
 function SessionDotMatrixImpl({ sessionId, size = 14, color, style }: SessionDotMatrixProps) {
   const palette = useTurnPalette();
-  const still = useReducedMotion();
+  const still = useReduceMotion();
   const loopMotion = useContext(LoopMotionContext);
   const looping = !still && loopMotion;
   const entry = useMemo(() => sessionDotMatrixVariant(sessionId), [sessionId]);

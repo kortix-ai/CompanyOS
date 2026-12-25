@@ -24,6 +24,8 @@
  * different one (see ProjectRoutes).
  */
 
+import { useStackMotion } from '@/lib/ui/reduce-motion';
+import { useMotionStore } from '@/stores/motion-store';
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { useProjectSessionConnect } from '@/lib/session/project-connect';
 import { markComposerFocus } from '@/lib/onboarding/composer-handoff';
@@ -199,7 +201,7 @@ const Pages = {
 
 /** A covering route's options: a drawer swap shows it with no push slide. */
 const coveringRouteOptions = ({ route }: { route: { params?: object } }) => ({
-  animation: projectRouteAnimation(route.params),
+  animation: useMotionStore.getState().reduceAnimation ? ('none' as const) : projectRouteAnimation(route.params),
 });
 
 /** Shared empty list: a fresh `[]` per render would re-render the thread. */
@@ -1389,10 +1391,11 @@ export function ProjectScreen() {
   );
   // Memoized separately from content providers so `homeContent` / `viewContent`
   // provider updates never re-reconcile the `<Stack>` element tree.
+  const stackMotion = useStackMotion();
   const projectStack = useMemo(
     () => (
       <Stack
-        screenOptions={PROJECT_STACK_SCREEN_OPTIONS}
+        screenOptions={{ ...PROJECT_STACK_SCREEN_OPTIONS, ...stackMotion }}
         // The focused route is the top of the stack.
         screenListeners={stackScreenListeners}>
         <Stack.Screen name={PROJECT_HOME_ROUTE} />
@@ -1411,7 +1414,7 @@ export function ProjectScreen() {
         <Stack.Screen name={PROJECT_PAGE_ROUTE} options={SUB_PAGE_ROUTE_OPTIONS} />
       </Stack>
     ),
-    [stackScreenListeners]
+    [stackScreenListeners, stackMotion]
   );
   const drawerPage = useMemo(
     () => (

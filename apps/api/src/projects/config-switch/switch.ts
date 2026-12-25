@@ -15,6 +15,7 @@
  * on the volume and in `/Project` serves nobody yet, and the next try makes
  * both equal to git again (`keptVolumeHead`, ./folder.ts).
  */
+import { failureText } from '../../shared/error-cause';
 import { sessionSandboxes } from '@kortix/db';
 import { and, eq, inArray } from 'drizzle-orm';
 import { logger } from '../../lib/logger';
@@ -166,7 +167,7 @@ export async function settleConfigSwitch(projectId: string, prepared: PreparedSw
     logger.info(`[config-switch] project ${projectId}: git moved during the switch; its changes up to ${commit.slice(0, 10)} came in, ${paths.length} need a look`);
     if (paths.length) await reportLateChanges(project, commit, paths, problems.map((problem) => problem.code));
   } catch (err) {
-    logger.error(`[config-switch] project ${projectId}: a commit may have landed during the switch and could not be read; compare the default branch with ${prepared.sha.slice(0, 10)}`, { error: err instanceof Error ? err.message : String(err) });
+    logger.error(`[config-switch] project ${projectId}: a commit may have landed during the switch and could not be read; compare the default branch with ${prepared.sha.slice(0, 10)}`, { error: failureText(err) });
   }
 }
 

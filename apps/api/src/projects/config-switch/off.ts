@@ -14,6 +14,7 @@
  * `/Project` and the config volume stay in storage. The next switch to on
  * starts from git and brings both up to date.
  */
+import { failureText } from '../../shared/error-cause';
 import { configGitExports } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { logger } from '../../lib/logger';
@@ -62,7 +63,7 @@ export async function leaveConfigVolume(project: ProjectRow, opts: { leaveBehind
     }
   } catch (err) {
     if (!opts.leaveBehind) throw err instanceof RepoSyncError ? refusedOff(`The repository did not get the changes made while the flag was on: ${err.message}`, err.paths) : err;
-    logger.error(`[config-switch] project ${project.projectId}: config_volume goes off, and git did not get the changes made while it was on`, { error: err instanceof Error ? err.message : String(err) });
+    logger.error(`[config-switch] project ${project.projectId}: config_volume goes off, and git did not get the changes made while it was on`, { error: failureText(err) });
     await auditOff(project, done({}), err instanceof RepoSyncError ? err.code : 'failed');
     return done({});
   }
@@ -100,7 +101,7 @@ export async function settleConfigOff(project: ProjectRow): Promise<void> {
     const { unsent } = await syncOnce(project, 'outbound');
     if (unsent.length) logger.error(`[config-switch] project ${project.projectId}: ${unsent.length} file(s) of /Project written while config_volume went off are not in git`);
   } catch (err) {
-    logger.error(`[config-switch] project ${project.projectId}: what the last sessions wrote to /Project may not be in git`, { error: err instanceof Error ? err.message : String(err) });
+    logger.error(`[config-switch] project ${project.projectId}: what the last sessions wrote to /Project may not be in git`, { error: failureText(err) });
   }
 }
 

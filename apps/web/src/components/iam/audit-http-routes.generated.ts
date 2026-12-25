@@ -498,6 +498,7 @@ const AUDIT_HTTP_ROUTE_KEYS = [
   "GET|v1|drives|:driveId|files",
   "GET|v1|drives|:driveId|files|content",
   "PUT|v1|drives|:driveId|files|content",
+  "GET|v1|drives|:driveId|files|history",
   "POST|v1|drives|:driveId|files|mkdir",
   "POST|v1|drives|:driveId|files|move",
   "POST|v1|drives|:driveId|files|upload",

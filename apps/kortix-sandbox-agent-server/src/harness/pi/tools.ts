@@ -9,6 +9,8 @@
  * ask the product renders. The hosted tools (the Kortix tools the project
  * loads and the project's own, services/tools) run here in-process.
  */
+import { homedir } from 'node:os'
+import { resolve } from 'node:path'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import {
   DEFAULT_MAX_BYTES,
@@ -28,6 +30,7 @@ import type { RuntimeQuestion } from '@kortix/api-contract/transcript'
 import { runTool, sessionEnv, type HostedTool } from '@/services/tools/host'
 import { AGENT_SHELL_ENV } from '../shared/agent-env-file'
 import { PARKED, type QuestionBroker } from './interactions'
+import { createSharedFiles, type SharedFiles } from './shared-files'
 
 /** pi's own grep cap for one matching line. */
 const GREP_MAX_LINE_LENGTH = 500
@@ -249,18 +252,33 @@ function hostedAgentTool(tool: HostedTool, cwd: string, caller: () => { sessionI
   }
 }
 
+/** pi's `read`, noting what the session saw of a file in a shared folder (./shared-files.ts). */
+function sharedReadTool(cwd: string, files: SharedFiles): AgentTool<any, any> {
+  const read = agentTool(createReadToolDefinition(cwd))
+  return {
+    ...read,
+    async execute(toolCallId, params, signal, onUpdate) {
+      const path = (params as { path?: unknown }).path
+      // The path as pi resolves it (`@` and `~`).
+      if (typeof path === 'string') await files.noteRead(resolve(cwd, path.replace(/^@/, '').replace(/^~(?=\/|$)/, homedir()))).catch(() => undefined)
+      return read.execute(toolCallId, params, signal, onUpdate)
+    },
+  }
+}
+
 /** Every tool a root agent and a subagent can be given: pi's workspace tools on this sandbox, then the hosted tools. */
 export function createWorkspaceTools(
   cwd: string,
   hosted: readonly HostedTool[] = [],
   caller: () => { sessionId: string; agent: string; turnId?: string } = () => ({ sessionId: '', agent: '' }),
+  files: SharedFiles = createSharedFiles(),
 ): AgentTool<any, any>[] {
   return [
     // PI_* session variables need an extension context; the agent env file carries the session's own.
     agentTool(createBashToolDefinition(cwd, { exposeSessionEnvironment: false, spawnHook: (spawn) => ({ ...spawn, env: shellEnv(spawn.env) }) })),
-    agentTool(createReadToolDefinition(cwd)),
-    agentTool(createWriteToolDefinition(cwd)),
-    agentTool(createEditToolDefinition(cwd)),
+    sharedReadTool(cwd, files),
+    agentTool(createWriteToolDefinition(cwd, { operations: files.write })),
+    agentTool(createEditToolDefinition(cwd, { operations: files.edit })),
     createGlobTool(cwd),
     createGrepTool(cwd),
     ...hosted.map((tool) => hostedAgentTool(tool, cwd, caller)),

@@ -117,7 +117,7 @@ it too.
 |---|---|
 | `project_not_found` | Check the id and the environment |
 | `config_volumes_off_here` | `KORTIX_CONFIG_VOLUMES=off` here: the kill switch. Nothing can switch |
-| `config_import_no_manifest`, `config_import_no_repository`, `agent_split_no_volume_head` | The default branch has no manifest, or there is no repository. Ask the owner to repair the workspace |
+| `config_import_no_manifest`, `config_import_no_repository`, `config_import_no_commits`, `agent_split_no_volume_head` | The default branch has no manifest or no commit at all, or there is no repository. Ask the owner to repair the workspace |
 | `config_import_manifest_invalid`, `config_import_manifest_imports_unresolved`, `config_import_agents_invalid` | The manifest, a file it imports or an agent does not read. Fix it in git |
 | `config_import_symlink_unsupported`, `config_import_path_rejected`, `config_path_invalid` | A config file that the config volume cannot hold, or config that reads a file outside the config. The answer names it. Change it in git |
 | `config_import_content_conflict` | The config names a file of the workspace's own content (`memory/`, `apps/`). Move the file, or the reference |

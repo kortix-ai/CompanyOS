@@ -31,6 +31,7 @@
  * or referenced folder or as a root file, is read as that file's bytes and
  * mode.
  */
+import { failureText } from '../../shared/error-cause';
 import { posix } from 'node:path';
 import {
   legacyOpencodeConfigDir,
@@ -86,6 +87,8 @@ const MAX_REFUSAL_PATHS = 200;
 export type ConfigImportRefusal =
   | 'project_not_found'
   | 'config_import_no_repository'
+  /** The repository answers, and its default branch has no commit. */
+  | 'config_import_no_commits'
   /** The flag is on (or stored on) and the volume holds a version git does not have yet (`importWorkspaceConfigFromGit`). */
   | 'config_volume_unexported'
   | 'config_import_use_script'
@@ -532,7 +535,13 @@ export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConf
   const treeAndRules = async (strict: boolean) => {
     const authed = await git();
     // A forced refresh: the import copies the remote's tip, not this replica's last fetch.
-    const sha = opts.at ?? (await resolveCommitSha(authed, undefined, true));
+    const sha =
+      opts.at ??
+      (await resolveCommitSha(authed, undefined, true).catch((err: unknown) => {
+        // The refresh worked and the branch names no commit: an empty repository, not a git failure.
+        if (!isGitOperationError(err) || !err.message.includes('Needed a single revision')) throw err;
+        throw new ConfigImportRefusedError('config_import_no_commits', 409, `The default branch ${authed.defaultBranch} of the repository has no commit. Commit a kortix.yaml to it, then import again.`);
+      }));
     const repoPath = await refreshMirror(authed, false, { freshRef: sha });
     const entries = await treeEntries(repoPath, sha);
     // Before the manifest read: a manifest under a symlinked folder reads as "no manifest" in git.
@@ -598,7 +607,7 @@ export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConf
             limit_bytes: treeMax,
           });
         }
-        logger.warn(`[config-import] fetching ${oids.length} config blobs of project ${authed.projectId} at ${sha} failed`, { error: err instanceof Error ? err.message : String(err) });
+        logger.warn(`[config-import] fetching ${oids.length} config blobs of project ${authed.projectId} at ${sha} failed`, { error: failureText(err) });
         throw new ConfigImportRefusedError('config_import_fetch_failed', 502, `The git store could not fetch the ${oids.length} config files at ${sha}; run the import again.`, { git_sha: sha });
       }
       const sizes = await blobSizes(repoPath, oids);

@@ -144,7 +144,7 @@ import { and, asc, eq, isNotNull, isNull, lte, ne, not, notExists, or, sql } fro
 import { DriveStorageError, listVolumeCommits, volumeCommitChangedPaths, type VolumeCommit } from '../../drives/volumes';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
-import { errorSqlstate } from '../../shared/error-cause';
+import { errorSqlstate, failureNames } from '../../shared/error-cause';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { projectsView } from '../../workspaces/rows';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
@@ -607,7 +607,7 @@ async function countUnkeepable(projectId: string, cv: ConfigVolume, at: string, 
     return (await configFilesWithin(cv, at, deadline, tree)).filter((entry) => !isContentPath(entry.path, tree) && !isExportablePath(entry.path)).length;
   } catch (err) {
     logger.warn(`[config-git-export] project ${projectId}: counting the paths git cannot keep in version ${at} failed; the status keeps its code`, {
-      error: err instanceof Error ? err.name : typeof err,
+      error: failureNames(err),
     });
     return null;
   }
@@ -852,7 +852,7 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
       }
       failure = code;
       logger.warn(`[config-git-export] project ${project.projectId}: building the commit of version ${commit.id} failed (${failure})`, {
-        error: err instanceof Error ? err.name : typeof err,
+        error: failureNames(err),
       });
       break;
     }
@@ -925,7 +925,8 @@ async function exportProject(candidate: Candidate, now: Date): Promise<number> {
     run = await exportVersions(project, cv, managed ? authed.defaultBranch : OWN_REPO_BRANCH, authed, counted);
   } catch (err) {
     const code = errorCode(err);
-    logger.warn(`[config-git-export] project ${project.projectId}: export failed (${code})`, { error: err instanceof Error ? err.name : typeof err });
+    // A branch that moved is exported again at the next tick.
+    logger[code === 'tip_moved' ? 'info' : 'warn'](`[config-git-export] project ${project.projectId}: export failed (${code})`, { error: failureNames(err) });
     await writeStatus(project.projectId, failureStatus(candidate, code, now), now);
     return 0;
   }
@@ -976,11 +977,11 @@ export async function runConfigGitExportTick(now: Date = new Date()): Promise<nu
   const candidates = await selectCandidates(now, PROJECTS_PER_TICK);
   const exported = await mapWithConcurrency(candidates, PROJECT_CONCURRENCY, (candidate) =>
     exportProject(candidate, now).catch(async (err: unknown) => {
-      logger.error(`[config-git-export] project ${candidate.projectId}: the export run threw`, { error: err instanceof Error ? err.name : typeof err });
+      logger.error(`[config-git-export] project ${candidate.projectId}: the export run threw`, { error: failureNames(err) });
       const code = err instanceof ConfigExportError || err instanceof DriveStorageError ? errorCode(err) : 'unexpected';
       await writeStatus(candidate.projectId, failureStatus(candidate, code, now), now).catch((writeErr: unknown) => {
         logger.error(`[config-git-export] project ${candidate.projectId}: writing the failure row failed`, {
-          error: writeErr instanceof Error ? writeErr.name : typeof writeErr,
+          error: failureNames(writeErr),
         });
       });
       return 0;

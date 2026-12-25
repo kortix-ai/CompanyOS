@@ -67,7 +67,7 @@ import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { recordAuditEvent } from '../../shared/audit';
-import { errorSqlstate } from '../../shared/error-cause';
+import { errorSqlstate, failureText } from '../../shared/error-cause';
 import { templateDockerfilePaths } from '../../snapshots/templates';
 import {
   ConfigImportRefusedError,
@@ -472,7 +472,7 @@ async function recordImport(row: { accountId: string; projectId: string }, resul
     metadata: { via: actor.via },
   }).catch((err) => {
     // Audit is best-effort, as on the other admin writes; the version is saved.
-    logger.warn(`[config-import] the audit event of project ${row.projectId} was not recorded`, { error: err instanceof Error ? err.message : String(err) });
+    logger.warn(`[config-import] the audit event of project ${row.projectId} was not recorded`, { error: failureText(err) });
   });
 }
 

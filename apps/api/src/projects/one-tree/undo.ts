@@ -116,7 +116,7 @@ async function takeBackMemory(s: Switch, drive: DriveRow): Promise<void> {
     if (bytes && blobOid(bytes) === planned[file.drivePath]) copies.push(file);
   });
   const removed = await removeFolderFiles(drive, copies, () => renewSwitch(s));
-  const stuck = [...removed.values()].filter((result) => result === 'busy' || result === 'refused').length;
+  const stuck = [...removed.values()].filter((result) => result === 'busy' || result === 'blocked' || result === 'refused').length;
   if (stuck) throw new Error(`${stuck} file(s) of ${memoryFolder.to} could not be removed`);
 
   // A folder goes only while it is empty: storage says so, not a listing.

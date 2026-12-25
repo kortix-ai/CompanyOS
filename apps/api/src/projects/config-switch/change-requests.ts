@@ -8,6 +8,7 @@
  *
  * A held change (`head_ref` `held:…`) is the config volume's own, and merges.
  */
+import { failureText } from '../../shared/error-cause';
 import { changeRequests } from '@kortix/db';
 import { and, eq, like, not, sql } from 'drizzle-orm';
 import { logger } from '../../lib/logger';
@@ -36,7 +37,7 @@ export async function noteOpenChangeRequests(projectId: string): Promise<void> {
       .returning({ id: changeRequests.crId });
     if (noted.length) logger.info(`[config-switch] project ${projectId}: ${noted.length} open change request(s) say that they cannot be merged as they are`);
   } catch (err) {
-    logger.error(`[config-switch] project ${projectId}: its open change requests do not say that they cannot be merged`, { error: err instanceof Error ? err.message : String(err) });
+    logger.error(`[config-switch] project ${projectId}: its open change requests do not say that they cannot be merged`, { error: failureText(err) });
   }
 }
 
@@ -48,6 +49,6 @@ export async function clearChangeRequestNotes(projectId: string): Promise<void> 
       .set({ description: sql`replace(${changeRequests.description}, ${changeRequests.metadata} ->> ${NOTE_KEY}::text, '')`, metadata: sql`${changeRequests.metadata} - ${NOTE_KEY}::text` })
       .where(and(eq(changeRequests.projectId, projectId), sql`(${changeRequests.metadata} -> ${NOTE_KEY}::text) is not null`));
   } catch (err) {
-    logger.error(`[config-switch] project ${projectId}: change requests still say that they cannot be merged`, { error: err instanceof Error ? err.message : String(err) });
+    logger.error(`[config-switch] project ${projectId}: change requests still say that they cannot be merged`, { error: failureText(err) });
   }
 }

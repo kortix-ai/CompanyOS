@@ -12,10 +12,13 @@
  *   flag on with no value stored; with the flag off, git is the truth and
  *   the import runs over such a head;
  * - a tree over the caller's limits (the route's bound), naming the script;
+ * - a repository whose default branch has no commit;
  * - an unknown project;
  * - a direct save of a file over 5 MB (`ConfigFileTooLargeError`), before any Platinum call.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { execFileSync } from 'node:child_process';
+import { rmSync } from 'node:fs';
 
 const { config } = await import('../config');
 const { db } = await import('../shared/db');
@@ -39,6 +42,18 @@ const CONFIG_FILES: Record<string, string> = {
 };
 
 describe('config import refusals', () => {
+  test('a repository whose default branch has no commit is refused by name, and a store that does not answer is not that refusal', async () => {
+    const { projectId, repo } = await workspace('config-import-empty', { 'kortix.yaml': 'kortix_version: 3\n' });
+    execFileSync('git', ['update-ref', '-d', 'refs/heads/main'], { cwd: repo.upstream });
+    platinum.reset();
+    const refusal = await refusalOf(importWorkspaceConfigFromGit(projectId, { dryRun: true }));
+    expect(refusal).toMatchObject({ code: 'config_import_no_commits', status: 409 });
+    rmSync(repo.upstream, { recursive: true, force: true });
+    const gone = await importWorkspaceConfigFromGit(projectId, { dryRun: true }).then(() => null, (err: { code?: string }) => err);
+    expect(gone).not.toBeNull();
+    expect(gone!.code).not.toBe('config_import_no_commits');
+  });
+
   test('a config file deleted in git is refused, naming it: the import cannot remove files yet', async () => {
     const { projectId, repo } = await workspace('config-import-delete', { ...CONFIG_FILES });
     await importWorkspaceConfigFromGit(projectId);

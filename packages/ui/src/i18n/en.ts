@@ -2298,7 +2298,8 @@ const catalog = {
     "routeErrors": {
       "crossSite": "Cross-site request refused",
       "invalidRequest": "Invalid request",
-      "missingSession": "No session after verification"
+      "missingSession": "No session after verification",
+      "mobileHandoffFailed": "Could not complete the mobile handoff"
     }
   },
   "tools": {

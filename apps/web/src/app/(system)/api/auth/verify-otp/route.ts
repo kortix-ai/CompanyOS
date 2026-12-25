@@ -75,7 +75,7 @@ export async function POST(request: NextRequest) {
       })
     : null;
   if (mobileCallbackState && !mobileHandoffUrl) {
-    return NextResponse.json({ error: { message: 'Could not complete the mobile handoff' } }, { status: 503, headers: NO_STORE });
+    return NextResponse.json({ error: { message: t('mobileHandoffFailed') } }, { status: 503, headers: NO_STORE });
   }
   return NextResponse.json(
     {

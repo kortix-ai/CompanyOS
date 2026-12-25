@@ -1655,7 +1655,7 @@
       "pasteTitle": "Pega la dirección en tu app",
       "toolsTitle": "Herramientas de código",
       "paste": {
-        "claude": "Settings → Connectors → Add custom connector",
+        "claude": "Configuración → Conectores → Añadir conector personalizado",
         "chatgpt": "Activa el modo desarrollador y añade un conector personalizado",
         "other": "Pégala donde la app pida la URL del servidor"
       }
@@ -3567,7 +3567,8 @@
     "routeErrors": {
       "crossSite": "Solicitud entre sitios rechazada",
       "invalidRequest": "Solicitud no válida",
-      "missingSession": "No hay sesión después de la verificación"
+      "missingSession": "No hay sesión después de la verificación",
+      "mobileHandoffFailed": "No se pudo completar la transferencia a la app móvil"
     }
   },
   "onboarding": {

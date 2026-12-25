@@ -162,7 +162,10 @@ function isExpectedResponse(status: number, data: any, message: string): boolean
         // No workspace yet: the host shows "Create a workspace or join one".
         data?.code === NO_WORKSPACE_CODE ||
         // A workspace that keeps its config in git: the config version views show that state.
-        data?.code === 'config_volume_off')) ||
+        data?.code === 'config_volume_off' ||
+        // A background scope read could not read the repository: the session page
+        // already shows the repository failure, so a toast would only repeat it.
+        data?.code === 'AGENT_GRANT_UNRESOLVED')) ||
     (status === 503 &&
       (data?.code === ANALYTICS_UNAVAILABLE_CODE ||
         data?.code === ACCOUNTS_LIST_UNAVAILABLE_CODE ||

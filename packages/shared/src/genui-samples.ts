@@ -30,9 +30,9 @@ export interface GenuiSample {
 /** Mirrors `BROKEN_TABS` in packages/sdk/src/genui/test-fixtures.ts (not exported). The sample test asserts equality. */
 export const BROKEN_TABS = `root = Stack([tabs])
 tabs = Tabs([t1, t2])
-t1 = Tab("${'L'.repeat(31)}", [note, a])
-t2 = Tab("${'M'.repeat(31)}", [b, c])
-note = Callout("info", "${'x'.repeat(401)}")
+t1 = Tab("", [note, a])
+t2 = Tab("", [b, c])
+note = Callout("info", "")
 a = Table(["k"], [["1"]])
 b = Table(["k"], [["2"]])
 c = Table(["k"], [["3"]])`;
@@ -149,7 +149,8 @@ rev = Series("Revenue", [120, 150, 170, 210])
 cost = Series("Cost", [80, 95, 110, 120])`,
   },
   {
-    component: 'BarChart, long names',
+    component: 'BarChart',
+    title: 'BarChart, long names',
     note: 'Names that do not fit under their bars: rows with the name, the bar, and the value.',
     source: `root = BarChart(["Search engine optimization", "Paid social campaigns", "Partner referrals", "Email newsletter", "Community events"], [s], "Placeholder analytics export", "visits", "Search brings the most visits")
 s = Series("Visits", [4200, 3100, 2400, 1900, 700])`,
@@ -335,7 +336,7 @@ warn = Callout("warn", "Two of the five sources disagree on the Q3 number. The t
   {
     component: 'Tabs',
     title: 'Invalid block (BROKEN_TABS)',
-    note: 'The SDK fixture: tab labels over 30 characters and a Callout over 400. Issues are expected.',
+    note: 'The SDK fixture: tabs with no label and a Callout with no body. Issues are expected.',
     invalid: true,
     source: BROKEN_TABS,
   },

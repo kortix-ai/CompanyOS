@@ -66,7 +66,7 @@ test('compiles take turns while settled servers stay awake', async () => {
   let got = false;
   const waiting = b.take(never).then(() => { got = true; });
   await Bun.sleep(300);
-  expect([got, a.wanted(), readdirSync(dir).filter((f) => !f.startsWith('queue-'))]).toEqual([false, false, ['awake-0', 'compile-0']]); // it holds nothing and waits for the compile, not for a's server to sleep
+  expect([got, a.wanted(), readdirSync(dir).filter((f) => !f.startsWith('queue-')).sort()]).toEqual([false, false, ['awake-0', 'compile-0']]); // it holds nothing and waits for the compile, not for a's server to sleep
   a.settled();
   await waiting;
 });

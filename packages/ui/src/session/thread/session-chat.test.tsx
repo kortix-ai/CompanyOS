@@ -108,6 +108,8 @@ mock.module('@kortix/sdk/react', () => ({
       ? realUseSessionPrompts(projectId, sessionId)
       : { prompts: inboxPrompts, refetch: async () => {}, enqueue: (input: CreateSessionPromptInput) => enqueuePrompt(input) },
   useSessionMessageAuthors: () => ({ data: undefined }),
+  // The session tip asks for the person's paired machines; the stubbed fetch answers one object for every route.
+  useTunnelConnections: () => ({ data: [], isSuccess: true, isPending: false }),
   useFeatureFlag: () => ({ enabled: true, isLoading: false }),
   useSessionWorking: () => ({
     state: busy ? 'working' : 'idle',

@@ -120,8 +120,9 @@ describe('the sync loop', () => {
     // The agent took its clone away: the files come with the next turn.
     rmSync(join(dir, '.git'), { recursive: true })
     tree.refresh()
-    await until(() => existsSync(join(dir, 'a.txt')))
-    expect(tree.status()).toBe('on')
+    // The status turns on after the files land.
+    await until(() => tree.status() === 'on')
+    expect(existsSync(join(dir, 'a.txt'))).toBe(true)
   })
 
   test("the session's own files at a tree file's place stay as they are, and the note names them", async () => {

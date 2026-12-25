@@ -9,6 +9,7 @@ import {
 import { agentDisplayName } from '@kortix/shared';
 import { ArrowsOutSimpleIcon, ArrowCounterClockwiseIcon, CaretDownIcon, ChatCircleIcon, ChatTextIcon, CheckCircleIcon, CheckIcon, DotsThreeIcon, LinkSimpleIcon, ProhibitIcon, SlackLogoIcon } from '@phosphor-icons/react';
 import { useCallback, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getFileCategory } from '../../files/viewer/preview-policy';
 import { useLocale, useTranslations } from '../../i18n';
 import { reviewItemLink } from '../../lib/routes';
@@ -36,6 +37,7 @@ import { agentLooking, ReassignReview } from './reassign-review';
 import { ReviewActionPill } from './review-action-pill';
 import { timeAgo } from '../../internal/lib/relative-time';
 import { SnoozeSubmenu, useSnooze, useSnoozeLabel } from './snooze-menu';
+import { OpenSession } from './open-session';
 import { ReviewFile } from './review-file';
 import { WorkActivity } from './work-activity';
 import { WorkPreview, WorkPreviewFullScreen } from './work-preview';
@@ -65,6 +67,8 @@ interface WorkReviewProps {
   /** The session the work came from, by name. */
   sessionTitle?: string;
   onOpenSession?: () => void;
+  /** Where the activity shows instead of under the work: the Review page's side panel. */
+  activityTarget?: HTMLElement | null;
   /** This version was approved, sent back or rejected. */
   onAnswered?: () => void;
 }
@@ -169,12 +173,13 @@ function submittedAnchor(anchor: ApiReviewAnchor) {
 }
 
 /** Keep this version selected even if a new one arrives while the reviewer is typing. */
-export function WorkReview({ projectId, item, work, onPrev, onNext, titled = true, sessionTitle, onOpenSession, onAnswered }: WorkReviewProps) {
+export function WorkReview({ projectId, item, work, onPrev, onNext, titled = true, sessionTitle, onOpenSession, activityTarget, onAnswered }: WorkReviewProps) {
   const t = useTranslations('hardcodedUi.reviewWork');
   const locale = useLocale();
   const snoozeLabel = useSnoozeLabel();
   const snoozing = useSnooze(projectId, item.id);
   const tOutcome = useTranslations('hardcodedUi.reviewOutcome');
+  const tPage = useTranslations('hardcodedUi.reviewPage');
   const pathname = useUiPathname();
   const [revision, setRevision] = useState(work.revision);
   const [path, setPath] = useState(work.files[0]?.path);
@@ -281,6 +286,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
         ? t('waitingForChanges')
         : t('waitingForReviewer');
   if (!file) return <p role="alert">{t('unavailable')}</p>;
+  const activity = <WorkActivity work={work} agent={item.agent} now={now} describe={describePlace} onOpen={(event) => show(event.revision, event.anchor)} />;
   return (
     <div className="@container flex min-w-0 flex-1 flex-col" data-testid="work-review">
       <div className="mx-auto w-full max-w-5xl space-y-5 px-4 pt-6 pb-6 sm:px-6">
@@ -294,19 +300,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
               {item.source === 'slack' && <SlackLogoIcon aria-label="Slack" />}
             </span>
             <span className="whitespace-nowrap">{timeAgo(item.createdAt, locale)}</span>
-            {!sessionTitle ? null : onOpenSession ? (
-              <button
-                type="button"
-                data-testid="review-session"
-                onClick={onOpenSession}
-                title={sessionTitle}
-                className="hover:text-foreground focus-visible:ring-ring duration-fast max-w-64 truncate rounded-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
-              >
-                {sessionTitle}
-              </button>
-            ) : (
-              <span className="max-w-64 truncate" title={sessionTitle}>{sessionTitle}</span>
-            )}
+            {onOpenSession ? <OpenSession label={tPage('openSession')} name={sessionTitle} onClick={onOpenSession} /> : null}
             <ReassignReview
               projectId={projectId}
               itemId={item.id}
@@ -410,7 +404,8 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
           {!draft && canAct && !inspected && files.length > 1 && (
             <p className="text-muted-foreground text-xs" role="status">{t('allFiles')}</p>
           )}
-          {requested?.feedback && (
+          {/* Beside the work, the activity already says it. */}
+          {requested?.feedback && !activityTarget && (
             <div className="border-border space-y-1 border-s-2 ps-3 text-sm" data-testid="prior-feedback">
               <Button
                 variant="link"
@@ -463,7 +458,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext, titled = tru
               : actionEvent && actionEvent.revision === revision && t(`receipt.${actionEvent.kind}`)}
           </p>
         </div>
-        <WorkActivity work={work} agent={item.agent} now={now} describe={describePlace} onOpen={(event) => show(event.revision, event.anchor)} />
+        {activityTarget ? createPortal(activity, activityTarget) : activity}
       </div>
       <ReviewActionPill
         onPrev={onPrev}

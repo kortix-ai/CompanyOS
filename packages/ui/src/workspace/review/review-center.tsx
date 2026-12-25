@@ -67,6 +67,7 @@ import { Kbd } from '../../primitives/kbd';
 import { useLoadReveal } from '../../primitives/load-reveal';
 import Loading from '../../primitives/loading';
 import { Modal, ModalBody, ModalContent, ModalHeader, ModalTitle } from '../../primitives/modal';
+import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar-context';
 import { Skeleton } from '../../primitives/skeleton';
@@ -293,6 +294,10 @@ const RISK_BADGE: Record<
 
 /** `@3xl` in px: the inbox width from which list and detail sit side by side. */
 const TWO_PANE_PX = 768;
+/** Room for the work and its activity side by side. Narrower, the activity stays under the work. */
+const ACTIVITY_PANE_PX = 960;
+/** The same with the list as a pane of its own. */
+const THREE_PANE_PX = 1240;
 
 /** Whether `ref`'s element is at least `min` px wide, kept current on resize.
  *  True until measured: the server render and a desktop first paint agree. */
@@ -592,6 +597,9 @@ export function ReviewCenter({
   const rootRef = useRef<HTMLDivElement | null>(null);
   // Below `@3xl` (48rem) of the page's own width the list and the item take turns.
   const wide = useContainerWide(rootRef, TWO_PANE_PX);
+  const roomForActivity = useContainerWide(rootRef, ACTIVITY_PANE_PX);
+  const roomForThree = useContainerWide(rootRef, THREE_PANE_PX);
+  const [activityEl, setActivityEl] = useState<HTMLDivElement | null>(null);
   const sidebar = useOptionalSidebar();
   // The sidebar holds the list: the page is the open item alone.
   const panel = sidebar?.pagePanel ?? null;
@@ -1922,6 +1930,8 @@ export function ReviewCenter({
         ) : null}
       </header>,
     );
+  // An output with versions has a history: it stands beside the work, not under it.
+  const activityPane = (listPaneShown ? roomForThree : roomForActivity) && selected?.kind === 'output' && !!selected.detail.work;
   const detail = selected ? (
     approval ? (
       <div className="flex min-h-full flex-col">
@@ -1977,6 +1987,7 @@ export function ReviewCenter({
         tools={barTools}
         pageMenu={pageMenuInItem}
         barTarget={barEl}
+        activityTarget={activityPane ? activityEl : undefined}
         closable={focusCards}
       />
     )
@@ -2200,6 +2211,16 @@ export function ReviewCenter({
               {column}
               {listAlone ? null : selectionBar}
             </ResizablePanel>
+            {activityPane ? (
+              <>
+                <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3" />
+                <ResizablePanel id="review-activity" order={3} minSize={22} maxSize={45} defaultSize={30} className="flex min-w-0 flex-col" data-testid="review-activity-pane">
+                  <FadedScrollArea key={openId} rootClassName="min-h-0 flex-1" className="px-4 pt-4 pb-6">
+                    <div ref={setActivityEl} />
+                  </FadedScrollArea>
+                </ResizablePanel>
+              </>
+            ) : null}
           </ResizablePanelGroup>
         </div>
       </div>

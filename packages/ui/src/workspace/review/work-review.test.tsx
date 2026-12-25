@@ -90,7 +90,7 @@ test('the current preview gates approval, timestamps feedback, and keeps a repla
   const root = createRoot(host);
   const qc = new QueryClient();
   let navigation = 0;
-  const render = (work: ApiReviewWork, status: 'needs_you' | 'waiting' = 'needs_you') =>
+  const render = (work: ApiReviewWork, status: 'needs_you' | 'waiting' = 'needs_you', activityTarget?: HTMLElement) =>
     act(async () =>
       root.render(
         <QueryClientProvider client={qc}>
@@ -101,6 +101,7 @@ test('the current preview gates approval, timestamps feedback, and keeps a repla
                 onPrev={() => navigation--}
                 onNext={() => navigation++}
                 work={work}
+                activityTarget={activityTarget}
                 item={{
                   project: 'Project',
                   actor: { name: 'Editor', initials: 'E' },
@@ -177,6 +178,12 @@ test('the current preview gates approval, timestamps feedback, and keeps a repla
     const feedback = host.querySelector('[data-testid="prior-feedback"]');
     expect(feedback?.textContent).toContain('Trim the opening');
     expect(feedback?.textContent).toContain('00:09');
+    // Beside the work, the activity says it once: the quote above the work goes.
+    const side = document.createElement('div');
+    await render(replacement, 'needs_you', side);
+    expect(side.querySelector('[data-testid="work-activity"]')?.textContent).toContain('Trim the opening');
+    expect(host.querySelector('[data-testid="work-activity"], [data-testid="prior-feedback"]')).toBeNull();
+    await render(replacement);
     expect(button('Approve v2')?.disabled).toBe(true);
     await act(async () => button('Compare')!.click());
     expect(host.querySelectorAll('video').length).toBe(2);

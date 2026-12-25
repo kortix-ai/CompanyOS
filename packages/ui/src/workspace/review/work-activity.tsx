@@ -12,6 +12,7 @@ import { agentDisplayName } from '@kortix/shared';
 import { timeAgo } from '../../internal/lib/relative-time';
 import { AgentMark } from '../../internal/components/agent-mark';
 import { useBillingAccountId } from '../../internal/stores/billing-account-context';
+import { cn } from '../../lib/utils';
 import { Avatar, AvatarFallback, AvatarImage } from '../../primitives/avatar';
 import { Button } from '../../primitives/button';
 import { Hint } from '../../primitives/hint';
@@ -40,6 +41,31 @@ function fileOf(work: ApiReviewWork, event: ApiReviewWorkEvent, path: string) {
 /** One entry: who on the left, a line down to the entry before it. */
 const ENTRY =
   'relative flex gap-3 pb-5 text-sm last:pb-0 before:absolute before:inset-s-3 before:top-8 before:bottom-1 before:w-px before:bg-border last:before:hidden';
+
+/** Actions are written to follow a name; here they start their line. */
+const sentence = (words: string) => words.charAt(0).toLocaleUpperCase() + words.slice(1);
+
+/** What someone wrote. A long note folds to its first lines. */
+function Note({ text }: { text: string }) {
+  const t = useTranslations('goals');
+  const [open, setOpen] = useState(false);
+  const long = text.length > 160 || text.split('\n').length > 3;
+  return (
+    <div className="pt-0.5">
+      <p className={cn('text-pretty whitespace-pre-wrap', long && !open && 'line-clamp-3')}>{text}</p>
+      {long ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring duration-fast cursor-pointer rounded-sm text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
+        >
+          {t(open ? 'showLess' : 'showMore')}
+        </button>
+      ) : null}
+    </div>
+  );
+}
 
 /** The newest entries that show before "more". */
 const SHOWN = 5;
@@ -103,26 +129,28 @@ export function WorkActivity({ work, agent, now: waitingFor, onOpen, describe }:
                 </span>
               </span>
             </Hint>
-            <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
-              <p className="text-muted-foreground pt-0.5">
-                <span className="text-foreground font-medium">{actor}</span>{' '}
-                {action}{' '}
+            <div className="min-w-0 flex-1 space-y-0.5 wrap-anywhere">
+              <p className="text-muted-foreground flex items-baseline justify-between gap-3 pt-0.5">
+                <span className="text-foreground min-w-0 truncate font-medium" title={identity}>{actor}</span>
+                <time className="shrink-0 text-xs tabular-nums" dateTime={event.at} title={time.toLocaleString(locale)}>{age}</time>
+              </p>
+              <p className="text-muted-foreground">
+                {sentence(action)}{' '}
                 <button type="button" onClick={() => onOpen(event)} className="text-foreground cursor-pointer underline-offset-2 hover:underline">
                   {t('version', { number: event.revision })}
                 </button>
                 {event.kind === 'reassign' && event.reviewer_id && ' → ' + name(event.reviewer_id)}
                 {event.kind === 'assign_agent' && event.reviewer_agent && ' → ' + agentDisplayName(event.reviewer_agent)}
-                {' • '}
-                <time className="tabular-nums" dateTime={event.at} title={time.toLocaleString(locale)}>{age}</time>
               </p>
-              {event.feedback && <p className="whitespace-pre-wrap">{event.feedback}</p>}
+              {event.feedback && <Note text={event.feedback} />}
               {event.anchor && (
                 <Button variant="secondary" size="sm" className="max-w-full text-xs" onClick={() => onOpen(event)}>
                   <ReviewFile file={fileOf(work, event, event.anchor.path)} />
                   {place && <span className="max-w-1/2 truncate">{place}</span>}
                 </Button>
               )}
-              {event.delivery && !(event.delivery === 'pending' && event.revision < work.revision) && (
+              {/* A note that arrived needs no line; one that waits or failed does. */}
+              {event.delivery && event.delivery !== 'sent' && !(event.delivery === 'pending' && event.revision < work.revision) && (
                 <p className="text-muted-foreground text-xs">{t(`delivery.${event.delivery}`)}</p>
               )}
             </div>

@@ -75,6 +75,7 @@ import { InlineMeta } from '../../primitives/inline-meta';
 import { DiffStat } from '../../primitives/status';
 import { errorToast, infoToast, successToast } from '../../primitives/toast';
 import { WorkPreview } from './work-preview';
+import { OpenSession } from './open-session';
 import { WorkReview } from './work-review';
 import { ChangeOutputPreview } from './change-output-preview';
 import { isPreviewableOutput } from './change-output-tiles';
@@ -1675,6 +1676,7 @@ export function ReviewDetail({
   tools,
   lead,
   barTarget,
+  activityTarget,
   closable = true,
 }: {
   item: ReviewItem;
@@ -1702,6 +1704,8 @@ export function ReviewDetail({
   /** Where the bar renders instead of the top of the item: the Review page's
    *  full-width bar row, above the resizable list split. */
   barTarget?: HTMLElement | null;
+  /** Where a versioned output's activity shows: the Review page's side panel. Absent: under the work. */
+  activityTarget?: HTMLElement | null;
   /** The inbox's keys (`a`, `e`, `d`, `1`–`3`) act on the open pane through this. */
   paneRef?: React.Ref<PaneHandle>;
   /** Open the item above or below in the list. Absent: the arrow is disabled. */
@@ -2025,6 +2029,7 @@ export function ReviewDetail({
         <WorkReview key={item.id} item={item} projectId={composerProjectId} work={versioned} onPrev={onPrev} onNext={onNext} onAnswered={onAnswered}
           titled={!inSidebar}
           sessionTitle={sessionTitle}
+          activityTarget={activityTarget}
           onOpenSession={item.sessionId && actions.openSession ? () => actions.openSession?.(item.sessionId as string) : undefined}
         />
       ) : (
@@ -2049,19 +2054,8 @@ export function ReviewDetail({
                     <span className="text-foreground truncate font-medium">{agentDisplayName(item.agent)}</span>
                   </span>
                 ) : null}
-                {sessionTitle ? (
-                  item.sessionId && actions.openSession ? (
-                    <button
-                      type="button"
-                      data-testid="review-session"
-                      onClick={() => actions.openSession?.(item.sessionId as string)}
-                      className="hover:text-foreground focus-visible:ring-ring duration-fast min-w-0 truncate rounded-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
-                    >
-                      {sessionTitle}
-                    </button>
-                  ) : (
-                    <span className="truncate">{sessionTitle}</span>
-                  )
+                {item.sessionId && actions.openSession ? (
+                  <OpenSession label={tPage('openSession')} name={sessionTitle} onClick={() => actions.openSession?.(item.sessionId as string)} />
                 ) : null}
                 {round > 1 ? tPage('round', { count: round }) : null}
                 {fullTime ? (

@@ -9511,6 +9511,8 @@ const catalog = {
     },
     "updated": "updated {time}",
     "properties": "Properties",
+    "showMore": "Show more",
+    "showLess": "Show less",
     "blocked": {
       "credits": "It ran out of credits, so no wake can start.",
       "wake_cap": "It used all {max} wakes for today.",

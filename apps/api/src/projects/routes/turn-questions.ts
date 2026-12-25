@@ -8,7 +8,7 @@ import { resolveTokenPrincipal } from '../../connectors/db-deps-principal';
 import { bearerToken } from '../../shared/bearer-token';
 import { channelOfSessionMetadata, isUnattendedSessionMetadata, releaseChannelQuestion, unattendedQuestionSentinel } from '../../channels/question-release';
 import { releaseRuntimeQuestion } from '../session-lifecycle/release-runtime-question';
-import { reviewFile } from '../review-work';
+import { QUESTION_FILES_MAX, questionFile, reviewFile } from '../review-work';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { projectMetadataOf } from '../../feature-flags/for-project';
 import { questionQuorum } from '../lib/question-answer';
@@ -189,11 +189,18 @@ export function registerTurnQuestionsRoutes(): void {
               ...(preview?.success ? { preview: preview.data } : {}),
             };
           });
+        const files = previewsOn && Array.isArray(obj.files)
+          ? obj.files.flatMap((file) => {
+              const parsed = questionFile.safeParse(file);
+              return parsed.success ? [parsed.data] : [];
+            }).slice(0, QUESTION_FILES_MAX)
+          : [];
         const quorum = agentAsked ? questionQuorum(obj.quorum, !!obj.multiple) : null;
         questions.push({
           question,
           header: obj.header ? String(obj.header) : '',
           options,
+          ...(files.length ? { files } : {}),
           multiple: !!obj.multiple,
           custom: obj.custom === false ? false : true,
           ...(quorum ? { quorum } : {}),

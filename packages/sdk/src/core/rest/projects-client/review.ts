@@ -2,6 +2,7 @@
 // approvals, agent outputs/decisions) surfaced as one reviewable queue.
 
 import { backendApi } from '../../http/api-client';
+import type { ArtifactKind } from './artifacts';
 import { unwrap } from './shared';
 
 export type ReviewItemKind = 'change' | 'approval' | 'output' | 'decision' | 'batch';
@@ -20,10 +21,26 @@ export type ReviewItemSource = 'web' | 'slack' | 'agent';
 export type ReviewVerdict = 'approve' | 'reject' | 'changes' | 'answer' | 'dismiss';
 export type ReviewSegment = 'needs_you' | 'waiting' | 'done';
 
-/** A workspace-relative file pinned to a full Git commit. */
+/**
+ * One thing to review, pinned to an exact version. Without `artifact_id`: a
+ * workspace-relative file at a full Git commit. With it: an artifact, where
+ * `path` is its folder name and entry (stable across versions) and `ref` the
+ * artifact version id (`getArtifact(..., version)`).
+ */
 export interface ApiReviewFile {
   path: string;
   ref: string;
+  artifact_id?: string;
+  /** The artifact's title when it was submitted. Absent for a repository file. */
+  title?: string;
+  /** What the artifact is (slides, sheet, doc, …). Absent for a repository file, and when you cannot open the artifact. */
+  kind?: ArtifactKind;
+}
+
+/** An artifact named in a submission. The server pins its current version when `version` is omitted. */
+export interface ReviewArtifactInput {
+  artifact_id: string;
+  version?: string;
 }
 
 /** A point on this revision. Image coordinates are fractions of the rendered image. */
@@ -38,11 +55,13 @@ export interface ApiReviewAnchor {
 export interface ApiReviewWorkEvent {
   id: string;
   revision: number;
-  kind: 'submitted' | 'changes' | 'approve' | 'reject' | 'ask' | 'comment' | 'takeover' | 'reassign' | 'escalate';
+  kind: 'submitted' | 'changes' | 'approve' | 'reject' | 'ask' | 'comment' | 'takeover' | 'reassign' | 'assign_agent' | 'escalate';
   at: string;
   actor_id: string;
   previous_reviewer_id?: string;
   reviewer_id?: string;
+  /** `assign_agent`: the name of the agent that was asked. */
+  reviewer_agent?: string;
   agent_id?: string;
   agent_name?: string;
   feedback?: string;
@@ -58,9 +77,18 @@ export interface ApiReviewWork {
   next: string;
   files: ApiReviewFile[];
   reviewer_id: string;
+  /**
+   * The agent that looks at this version before the person. `decides`: the
+   * reviewer handed it the decision. False: it leaves a note or asks for changes.
+   * Absent once it answered.
+   */
+  agent_reviewer?: { id: string; name: string; decides: boolean };
   can_act?: boolean;
   can_takeover?: boolean;
+  /** With `reviewerIds`: the members among them who can take over. */
   eligible_reviewer_ids?: string[];
+  /** With `reviewerIds` (also an empty list): the agents that can check this work. */
+  eligible_reviewer_agents?: { id: string; name: string }[];
   events: ApiReviewWorkEvent[];
 }
 
@@ -68,8 +96,10 @@ export type ReviewWorkSubmission = {
   /** Keep this key on retries. Use a new key for each replacement. */
   key: string;
   next: string;
-  files: ApiReviewFile[];
+  files: (ApiReviewFile | ReviewArtifactInput)[];
   reviewer_id?: string;
+  /** An agent (its slug) that checks each version before the person decides. */
+  reviewer_agent?: string;
 } & (
   | { review_item_id?: never; expected_revision?: never }
   | { review_item_id: string; expected_revision: number }
@@ -78,7 +108,10 @@ export type ReviewWorkSubmission = {
 export interface ReviewWorkAction {
   /** Required only for reassign. */
   reviewer_id?: string;
-  verdict: Exclude<ApiReviewWorkEvent['kind'], 'submitted' | 'escalate'>;
+  /** Required only for assign_agent: the agent's slug. */
+  reviewer_agent?: string;
+  /** `resend`: send the latest answer to the agent again, after its delivery failed. */
+  verdict: Exclude<ApiReviewWorkEvent['kind'], 'submitted' | 'escalate'> | 'resend';
   feedback?: string;
   revision: number;
   key: string;
@@ -90,6 +123,8 @@ export interface ApiReviewItem {
   account_id: string;
   project_id: string;
   origin_session_id: string | null;
+  /** The origin session's title. Null when the caller may not open that session. Absent on an older server. */
+  origin_session_title?: string | null;
   kind: ReviewItemKind;
   status: ReviewItemStatus;
   risk: ReviewItemRisk;
@@ -121,6 +156,8 @@ export interface ApiReviewItem {
    * absent on servers older than this field.
    */
   resolvers?: 'managers' | 'managers_and_launcher' | null;
+  /** The caller put it off for later. `until` null: until they bring it back. Null or absent: not snoozed. */
+  snooze?: { until: string | null } | null;
 }
 
 /** What one page of `listReviewItems` is filtered to. */
@@ -129,6 +166,8 @@ export interface ReviewItemsQuery {
   kind?: ReviewItemKind;
   /** Only the items one session raised (`origin_session_id`). */
   sessionId?: string;
+  /** Only the items this agent's sessions raised. */
+  agent?: string;
   /** Page size: the server's default is 50, and above 200 it answers 400. */
   limit?: number;
 }
@@ -163,6 +202,7 @@ export async function listReviewItems(
   if (params?.segment) q.set('segment', params.segment);
   if (params?.kind) q.set('kind', params.kind);
   if (params?.sessionId) q.set('session_id', params.sessionId);
+  if (params?.agent) q.set('agent', params.agent);
   if (params?.limit != null) q.set('limit', String(params.limit));
   if (params?.cursor) q.set('cursor', params.cursor);
   const qs = q.toString();
@@ -238,6 +278,24 @@ export async function actReviewItem(
       `/workspaces/${projectId}/review/items/${reviewItemId}/act`,
       input,
     ),
+  );
+}
+
+/**
+ * Put an output or a decision off for later, for the caller only: it waits instead of
+ * needing them. `until`: a future ISO time at most a year ahead, or null for
+ * no end. A new version ends it.
+ */
+export async function snoozeReviewItem(projectId: string, reviewItemId: string, until: string | null) {
+  return unwrap(
+    await backendApi.put<ApiReviewItem>(`/workspaces/${projectId}/review/items/${reviewItemId}/snooze`, { until }),
+  );
+}
+
+/** Bring an item the caller snoozed back to Needs you. */
+export async function unsnoozeReviewItem(projectId: string, reviewItemId: string) {
+  return unwrap(
+    await backendApi.delete<ApiReviewItem>(`/workspaces/${projectId}/review/items/${reviewItemId}/snooze`),
   );
 }
 

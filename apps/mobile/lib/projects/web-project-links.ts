@@ -33,6 +33,39 @@ export function projectConnectorsWebUrl(
 }
 
 /**
+ * One connector's page (`/settings/connectors/connected/<slug>`), for the setup
+ * a hosted sign-in cannot do: a key, a channel, a broken connector. `add` opens
+ * its Add account form.
+ */
+export function projectConnectorWebUrl(
+  frontendUrl: string,
+  projectId: string,
+  slug: string,
+  { add = false, returnTo }: { add?: boolean; returnTo?: string } = {}
+): string {
+  return withQuery(`${projectConnectorsWebUrl(frontendUrl, projectId)}/connected/${encodeURIComponent(slug)}`, {
+    add: add ? '1' : undefined,
+    return_to: returnTo,
+  });
+}
+
+/** The connector catalogue, searching for an app the workspace does not have yet. */
+export function projectConnectorSearchWebUrl(
+  frontendUrl: string,
+  projectId: string,
+  query: string,
+  returnTo?: string
+): string {
+  return withQuery(projectConnectorsWebUrl(frontendUrl, projectId), { scope: 'all', q: query, return_to: returnTo });
+}
+
+function withQuery(url: string, params: Record<string, string | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value) search.set(key, value);
+  return search.size ? `${url}?${search}` : url;
+}
+
+/**
  * Workspace creation lives on the web (KRTX-246): mobile has no create form,
  * no GitHub connect or import. Every create entry point opens web `/workspaces/new` in
  * an in-app auth session. Web never redirects to `WEB_CREATE_RETURN_URL`:

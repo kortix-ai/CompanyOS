@@ -452,3 +452,61 @@ test('an empty Review search leaves no actionable question', async () => {
     await act(async () => renderer.unmount());
   }
 });
+
+describe('the yes / no keys', () => {
+  const secondAsk = { ...accessAsk, id: 'access:a2', asked_at: '2026-11-09T11:00:00.000Z' } as SessionAsk;
+  const press = (key: string, init: { repeat?: boolean } = {}, handled = false) =>
+    act(async () => {
+      const event = new win.KeyboardEvent('keydown', { key, cancelable: true, ...init });
+      if (handled) event.preventDefault();
+      win.dispatchEvent(event);
+    });
+
+  test('an ask opened from the list leaves the arrows to the list; Y and N decide it', async () => {
+    asks = [accessAsk, secondAsk];
+    const renderer = await mountDeck({ selectedAskId: 'access:a2' });
+    expect(text(renderer.root)).not.toContain('→');
+    await press('ArrowRight');
+    await press('ArrowLeft');
+    expect(undoMessages).toEqual([]);
+    await press('y');
+    expect(undoMessages).toEqual(['Allowed']);
+    await act(async () => renderer.unmount());
+  });
+
+  test('the deck on its own keeps its arrows', async () => {
+    asks = [accessAsk];
+    const renderer = await mountDeck();
+    expect(text(renderer.root)).toContain('→');
+    await press('ArrowRight');
+    expect(undoMessages).toEqual(['Allowed']);
+    await act(async () => renderer.unmount());
+  });
+
+  test('a held key, a key already handled, and a key under an open menu or dialog decide nothing', async () => {
+    asks = [accessAsk, secondAsk];
+    const renderer = await mountDeck();
+    await press('ArrowRight', { repeat: true });
+    await press('y', { repeat: true });
+    await press('y', {}, true);
+    for (const role of ['menu', 'dialog']) {
+      const layer = win.document.createElement('div');
+      layer.setAttribute('role', role);
+      layer.setAttribute('data-state', 'open');
+      win.document.body.append(layer);
+      await press('y');
+      await press('n');
+      layer.remove();
+    }
+    expect(undoMessages).toEqual([]);
+    await act(async () => renderer.unmount());
+  });
+
+  test('the host can turn the keys off while its list is in select mode', async () => {
+    asks = [accessAsk];
+    const renderer = await mountDeck({ selectedAskId: accessAsk.id, keysOff: true });
+    await press('y');
+    expect(undoMessages).toEqual([]);
+    await act(async () => renderer.unmount());
+  });
+});

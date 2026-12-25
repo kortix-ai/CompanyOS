@@ -21,11 +21,11 @@ const AGENT_DEFAULT = '__agent_default__';
 const BUILTIN_REVIEWER = '__kortix_reviewer__';
 
 /** Review settings and their chat suggestion exist only while `review_outcome` is on. */
-export function ReviewSettings(props: Props & { suggest?: boolean }) {
+export function ReviewSettings(props: Props & { suggest?: boolean; waiting?: boolean }) {
   return useFeatureFlag(props.projectId, 'review_outcome').enabled === true ? <AgentReviewSettings {...props} /> : null;
 }
 
-function AgentReviewSettings({ projectId, bot, suggest = false }: Props & { suggest?: boolean }) {
+function AgentReviewSettings({ projectId, bot, suggest = false, waiting = false }: Props & { suggest?: boolean; waiting?: boolean }) {
   const t = useTranslations('botPage.reviewSettings');
   const [open, setOpen] = useState(false);
   const [show, setShow] = useState(false);
@@ -37,9 +37,12 @@ function AgentReviewSettings({ projectId, bot, suggest = false }: Props & { sugg
       setShow(false);
     }
   }, [key]);
+  // The suggestion follows a review: never over the work that waits, only after the person answered it.
+  const [reviewed, setReviewed] = useState(false);
+  if (waiting && !reviewed) setReviewed(true);
   if (!bot.access.configure) return null;
   const mode = bot.review_policy?.mode ?? 'human';
-  if (suggest && (!show || bot.review_policy || !bot.needs_you_count) && !open) return null;
+  if (suggest && (!show || bot.review_policy || waiting || !reviewed) && !open) return null;
   return (
     <>
       {suggest ? (

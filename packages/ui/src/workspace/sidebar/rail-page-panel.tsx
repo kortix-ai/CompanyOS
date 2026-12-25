@@ -300,11 +300,17 @@ function AppsList({ projectId, needle, onCount }: ListProps) {
   );
 }
 
+/**
+ * The Artifacts page's own list (`LibraryView`, under All): one request, and the same artifacts in
+ * both. What an agent made for a review is in neither; the page's Review tab holds it.
+ */
+const PAGE_ARTIFACTS = { scope: 'all', limit: 200 } as const;
+
 /** The project's slides, sheets and docs, newest first, each to its own page. */
 function ArtifactsList({ projectId, needle, onCount }: ListProps) {
   const t = useTranslations('sidebar.iconRail');
   const pathname = useUiPathname();
-  const artifacts = useArtifacts(projectId, { scope: 'all' });
+  const artifacts = useArtifacts(projectId, PAGE_ARTIFACTS);
   const artifactsHref = uiRoutes().artifacts(projectId);
   const view = useArtifactView();
   const docs = artifacts.data ?? [];
@@ -421,7 +427,7 @@ function ArtifactViewMenu({ projectId }: { projectId: string }) {
   const t = useTranslations('sidebar.iconRail');
   const tKind = useTranslations('appsList.kind');
   const view = useArtifactView();
-  const artifacts = useArtifacts(projectId, { scope: 'all' });
+  const artifacts = useArtifacts(projectId, PAGE_ARTIFACTS);
   const present = new Set((artifacts.data ?? []).map(artifactKindOf));
   const kinds = ARTIFACT_KINDS.filter((kind) => present.has(kind) || view.kind === kind);
   const label = t('sortFilter');

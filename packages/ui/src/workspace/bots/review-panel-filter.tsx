@@ -1,8 +1,7 @@
 'use client';
 
-import type { ChangeRequestStatus } from '@kortix/sdk';
 import { useBots } from '@kortix/sdk/react';
-import { ArrowsDownUpIcon, CalendarDotsIcon, CircleDashedIcon, FunnelSimpleIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowsDownUpIcon, CalendarDotsIcon, CircleDashedIcon, FunnelSimpleIcon, ShapesIcon, XIcon } from '@phosphor-icons/react';
 import type { ComponentProps, ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -27,7 +26,7 @@ import {
 import Hint from '../../primitives/hint';
 import { ReviewCalendar } from '../review/review-calendar';
 import type { PanelScope } from './agent-panel-context';
-import { REVIEW_SORTS, REVIEW_STATUSES, toggleAgent, type ReviewDirection, type ReviewSort, type useReviewPanelView } from './review-panel-view';
+import { REVIEW_KINDS, REVIEW_SORTS, REVIEW_STATUSES, toggleAgent, type ReviewDirection, type ReviewSort, type useReviewPanelView } from './review-panel-view';
 
 /** Several can be on, so the menu stays open. */
 const Check = (props: ComponentProps<typeof DropdownMenuCheckboxItem>) => (
@@ -49,7 +48,7 @@ function Facet({ icon, label, value, count = 0, className, children }: { icon: R
   );
 }
 
-/** The Review section's one menu: the order, then which statuses, Agents and dates to list. */
+/** The Review section's one menu: the order, then which types, statuses, Agents and dates to list. */
 export function ReviewPanelFilter({
   projectId,
   own,
@@ -68,9 +67,8 @@ export function ReviewPanelFilter({
   const t = useTranslations('botPage.panel');
   const tFilter = useTranslations('hardcodedUi.reviewPage.filter');
   const bots = (useBots(projectId, { archived: true }).data ?? []).filter((bot) => !bot.archived_at);
-  const active = view.statuses.length + view.agents.length + Number(!!(view.dates.from || view.dates.to));
-  const toggleStatus = (id: ChangeRequestStatus) =>
-    view.set({ statuses: view.statuses.includes(id) ? view.statuses.filter((kept) => kept !== id) : [...view.statuses, id] });
+  const active = view.kinds.length + view.statuses.length + view.agents.length + Number(!!(view.dates.from || view.dates.to));
+  const flip = <T,>(on: readonly T[], id: T) => (on.includes(id) ? on.filter((kept) => kept !== id) : [...on, id]);
   const label = active > 0 ? tFilter('active', { count: active }) : tFilter('title');
   return (
     <DropdownMenu>
@@ -101,9 +99,16 @@ export function ReviewPanelFilter({
           </DropdownMenuRadioGroup>
         </Facet>
         <DropdownMenuSeparator />
+        <Facet icon={<ShapesIcon />} label={t('filter.kind')} count={view.kinds.length}>
+          {REVIEW_KINDS.map((id) => (
+            <Check key={id} checked={view.kinds.includes(id)} onCheckedChange={() => view.set({ kinds: flip(view.kinds, id) })}>
+              {t(`reviewKind.${id}`)}
+            </Check>
+          ))}
+        </Facet>
         <Facet icon={<CircleDashedIcon />} label={t('filter.status')} count={view.statuses.length}>
           {REVIEW_STATUSES.map((id) => (
-            <Check key={id} checked={view.statuses.includes(id)} onCheckedChange={() => toggleStatus(id)}>
+            <Check key={id} checked={view.statuses.includes(id)} onCheckedChange={() => view.set({ statuses: flip(view.statuses, id) })}>
               {t(`reviewStatus.${id}`)}
             </Check>
           ))}

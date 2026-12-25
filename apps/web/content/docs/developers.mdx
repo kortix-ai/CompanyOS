@@ -739,9 +739,20 @@ The change request dialog on the Files page and on a session's change card follo
 | `kortix review show <item>` | Shows one item, with a connector call's arguments. |
 | `kortix review act <item> <verdict> [--message <t>] [--revision <r>]` | Decides one item. `cr:<id> approve` merges the change request. With `path_access` on, a held change with a revision is accepted at a revision you saw: `--revision` names the one `kortix cr diff` printed. Without it, at a terminal, the command shows the title, the revision and the files, and merges that revision only when you confirm; a write after that read is a new revision, so the merge answers `suggestion_changed` and nothing is merged. Without a terminal, or with `--json`, it merges nothing and exits `2`. |
 | `kortix review bulk <verdict> <id>…` | Decides several agent items. It skips changes and approvals, which each need their own review. |
+| `kortix review submit --title <t> --artifact <id> --next <text>` | Submits artifacts for a person to approve (`review_outcome` on). Repeat `--artifact` to review several together. `--replaces <item>` submits a new version of an item that is not decided yet, `--reviewer <user>` names who decides. |
 | `kortix review submit --kind <k> --title <t>` | Submits an `output`, `decision` or `batch`. Options: `--summary`, `--risk` (`none`, `low`, `medium`, `high`), `--detail <json>`, `--agent`, `--session`. |
 
-An output names its files in `--detail`. `files` takes `{"path", "note"}` objects or plain paths:
+With `review_outcome` on, an agent submits what it made as [artifacts](/docs/guide#artifacts):
+
+```bash
+kortix review submit --title "Spring landing page" --artifact <artifact_id> \
+  --summary "New hero, three plans, and the signup form works on phones." \
+  --next "I publish it on the site."
+```
+
+The review shows each artifact at the version that was submitted, and an approval covers that version. The reviewer gets view access to it. It waits in the session that made it, on the agent's page and on the Review page: a verdict in one place counts in all of them. An artifact made for review stays out of the **All**, **Yours** and **Shared with you** lists. The **Review** tab on the Artifacts page keeps it in a folder of its session. **Keep in Artifacts** lists it with the others.
+
+Without artifacts, an output names its files in `--detail`. `files` takes `{"path", "note"}` objects or plain paths:
 
 ```bash
 kortix review submit --kind output --title "Launch video" \
@@ -757,8 +768,9 @@ The REST routes are under `/v1/workspaces/<workspace_id>/review`:
 
 | Route | Returns |
 | --- | --- |
-| `GET /review/items` | One page of items: **Needs you**, then **Waiting**, then **Done**, newest first within each. Filters: `segment`, `kind`, `session_id`. `limit` is 50 by default; above 200 it answers `400`. Pass `next_cursor` back as `cursor` for the next page; it is `null` on the last page. A walk is not a snapshot: an item whose status changes between two pages can come back on a later page or be missed. `kortix review ls` follows the cursor and lists each item once, with its newest status. |
+| `GET /review/items` | One page of items: **Needs you**, then **Waiting**, then **Done**, newest first within each. Filters: `segment`, `kind`, `session_id`, `agent`. `limit` is 50 by default; above 200 it answers `400`. Pass `next_cursor` back as `cursor` for the next page; it is `null` on the last page. A walk is not a snapshot: an item whose status changes between two pages can come back on a later page or be missed. `kortix review ls` follows the cursor and lists each item once, with its newest status. |
 | `GET /review/items/<item>` | One item by its id, including `cr:<id>` and a pending `call:<id>`. |
+| `GET /needs-you` (under `/v1/workspaces/<workspace_id>`) | Everything that waits on you in one list, with the total: outputs, changes, connector approvals, tool permissions, questions, access requests, goals. Each item names its agent, its session, its reviewer and its risk. Filters: `session`, `bot`. |
 | `GET /review/summary` | `{ needs_you_total, needs_you_by_session }`: the counts the sidebar shows. A connector call that you may not decide counts for the people who may. |
 
 ### Config comes from the base branch
@@ -3315,6 +3327,24 @@ curl https://gateway.kortix.com/v1/chat/completions \
 ```
 
 A model ID is `<provider>/<model>`. `GET /v1/models` lists the IDs that the workspace's providers serve. A gateway key reaches only the gateway's inference routes of its workspace: the REST API refuses it. `kortix gateway keys ls` lists the keys and `kortix gateway keys rm <keyId>` revokes one. `kortix gateway usage` and `kortix gateway logs` show the requests, errors and cost.
+
+Every gateway answer names the model you requested (`x-kortix-requested-model`) and the model that answered (`x-kortix-model`) in its response headers. When a fallback model or project routing answered instead, the response also has `x-kortix-fallback-from` (the model that could not serve; absent when project routing picked another model before any attempt), `x-kortix-fallback-reason` (a stable code such as `model_refused`, `model_not_found`, `rate_limited` or `upstream_unavailable`), and `x-kortix-fallback-detail` (one readable line). On `POST /v1/chat/completions` the JSON body and every SSE chunk also carry the same identity in a `kortix` object:
+
+```json
+{
+  "model": "deepseek-v4.1-flash",
+  "kortix": {
+    "requested_model": "codex/gpt-6.2-sol",
+    "served_model": "deepseek-v4.1-flash",
+    "fallback": {
+      "reason": "model_refused",
+      "detail": "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account."
+    }
+  }
+}
+```
+
+The `model` field is always the model that answered, and `kortix` is absent when the requested model answered. With a project fallback list and **Any error**, an unknown model ID also falls back; the `kortix.fallback.reason` then says `model_not_found`.
 
 ## Apps reference
 
@@ -9498,7 +9528,7 @@ Routes: `/projects/{projectId}/files`, `/commits`, `/branches`, `/version-diff`,
 | Method | What it does |
 | --- | --- |
 | `review.list(params?)` | One page of the review inbox (change requests, approvals, agent outputs): `{ review_items, next_cursor }`, 50 items by default, maximum 200. Order: Needs you, Waiting, Done. Filters: `segment`, `kind`, `sessionId`. An item decided between two pages can come back on a later page: key rows by `review_item_id`. |
-| `review.get(id)` · `.submit(input)` · `.act(id, …)` · `.bulkAct(input)` · `.recoverChangeRequest(…)` | One item, including `cr:<id>` and a pending `call:<id>` · submit · decide one · decide many · recover a change request. |
+| `review.get(id)` · `.submit(input)` · `.act(id, …)` · `.bulkAct(input)` · `.recoverChangeRequest(…)` · `.snooze(id, until)` · `.unsnooze(id)` | One item, including `cr:<id>` and a pending `call:<id>` · submit · decide one · decide many · recover a change request · put an item off for yourself until a time (`null`: no end) · bring it back. |
 | `review.summary()` | `{ needs_you_total, needs_you_by_session }`, counted on the server. Use it for a badge, not the list. |
 | `approvals.list(options?)` · `approvals.sessionsNeedingInput(options?)` | Connector calls that wait for a decision · sessions blocked on one, or on an open agent question, with a count per session. |
 | `approvals.resolve(executionId, 'approve' \| 'deny', { note? })` | Decides one call. `note` goes to the agent as an instruction. |

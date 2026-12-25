@@ -95,14 +95,15 @@ async function decidableAsks<T extends AskLike>(caller: NeedsYouCaller, rows: re
   if (rows.length === 0) return [];
   const ids = rows.flatMap((row) => [row.session_id, row.surface_session_id]);
   const approvalIds = rows.flatMap((row) => (row.kind === 'approval' ? [row.session_id] : []));
-  const [approval, sessions, hidden, openable, reviewVisible] = await Promise.all([
+  // Who may decide an access request depends on none of the other reads: it is asked next to them, not after.
+  const [approval, sessions, hidden, openable, reviewVisible, grantable] = await Promise.all([
     caller.approvalCaller(),
     readAskSessions(caller.projectId, ids),
     hiddenSpaceIds(caller.projectId, caller.userId, caller.boundSessionId),
     visibleAskSessionIds(caller.loaded, ids, caller.visibility),
     caller.reviewView && approvalIds.length > 0 ? caller.reviewView.visibleSessionIds(approvalIds) : new Set<string>(),
+    grantDecisions(caller, rows),
   ]);
-  const grantable = await grantDecisions(caller, rows, approval.isManager);
   return rows.filter((row, index) => {
     const surfaceRow = sessions.get(row.surface_session_id) ?? sessions.get(row.session_id);
     if (surfaceRow?.spaceId && hidden.has(surfaceRow.spaceId)) return false;
@@ -111,12 +112,12 @@ async function decidableAsks<T extends AskLike>(caller: NeedsYouCaller, rows: re
 }
 
 /** Per row: may the caller decide it, if it is an access request (the rule of `grantDecisionCheck`). */
-async function grantDecisions(caller: NeedsYouCaller, rows: readonly AskLike[], isManager: boolean): Promise<boolean[]> {
+async function grantDecisions(caller: NeedsYouCaller, rows: readonly AskLike[]): Promise<boolean[]> {
   return Promise.all(
     rows.map(async (row) => {
       const grant = (row as { grant?: { requester_type: string; resource_type: string; resource_id: string } }).grant;
       if (row.kind !== 'grant' || !grant) return false;
-      if (!caller.mayDecideGrant) return isManager;
+      if (!caller.mayDecideGrant) return (await caller.approvalCaller()).isManager;
       return caller.mayDecideGrant({ requesterType: grant.requester_type, resourceType: grant.resource_type, resourceId: grant.resource_id });
     }),
   );
@@ -211,12 +212,8 @@ export async function readOpenAsks(caller: NeedsYouCaller): Promise<SourceItem[]
 export async function readOpenSessionlessGrants(caller: NeedsYouCaller): Promise<SourceItem[]> {
   if (caller.boundSessionId) return [];
   const rows = (await listOpenGrantRequests({ projectId: caller.projectId, limit: OPEN_ASKS_READ_LIMIT })).filter((row) => !row.sessionId);
-  const approval = rows.length > 0 ? await caller.approvalCaller() : null;
-  const decidable: typeof rows = [];
-  for (const row of rows) {
-    const may = caller.mayDecideGrant ? await caller.mayDecideGrant(row) : !!approval?.isManager;
-    if (may) decidable.push(row);
-  }
+  const may = await Promise.all(rows.map(async (row) => (caller.mayDecideGrant ? caller.mayDecideGrant(row) : (await caller.approvalCaller()).isManager)));
+  const decidable = rows.filter((_, index) => may[index]);
   const names = await grantRequestNames(decidable);
   return decidable.map((row) => sessionlessGrantItem(row, names.get(row.id)));
 }

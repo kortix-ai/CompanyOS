@@ -15,7 +15,6 @@ import { projectQueueRows } from '../composer/queue-projection';
 import { QueuedPromptList } from '../composer/queued-prompt-list';
 import { useInstantSessionSend } from '../composer/use-instant-session-send';
 import { participantLabel } from '../participants/session-participants';
-import { SessionBusyIndicator } from '../status/session-busy-indicator';
 import { MESSAGE_TEXT_CLASS, MessageRow } from '../turn/message-row';
 import {
   parseAgentMentionReferences,
@@ -39,19 +38,18 @@ function promptSentence(text: string): string {
 
 /**
  * A prompt not yet in the transcript, as a channel thread draws it: the
- * author's row and, while it waits, the agent's row with the busy line. The
- * thread panel's boot body and its first-prompt stand-in draw this one row, so
- * the hand-over to the transcript's own row does not move.
+ * author's row and, in a messages-only thread while it waits, the agent's row
+ * with its typing orb. The thread panel's boot body and its first-prompt
+ * stand-in draw this one row, so the hand-over to the transcript's own row does
+ * not move.
  */
 export function PendingPromptRows({
   text,
   author,
-  sessionId,
   busy = true,
 }: {
   text: string;
   author: TranscriptRows['owner'];
-  sessionId: string;
   busy?: boolean;
 }) {
   const rows = useContext(TranscriptRowsContext);
@@ -64,35 +62,30 @@ export function PendingPromptRows({
       >
         <p className={cn(MESSAGE_TEXT_CLASS, 'text-pretty whitespace-pre-wrap wrap-anywhere')}>{promptSentence(text)}</p>
       </MessageRow>
-      {busy ? <AgentBusyRow sessionId={sessionId} /> : null}
+      {busy ? <AgentBusyRow /> : null}
     </>
   );
 }
 
 /**
- * The agent's answer row while it has drawn nothing yet: its pixel mark, its
- * name and the Thinking line ("Kortix is typing…" in a messages-only thread),
- * where a working turn's answer row draws them
- * (`SessionTurn` in rows mode: the body opens `mt-0.5`). Every waiting row of
- * a channel thread is this row, so none sits outside the row grid. Null
- * outside a channel thread.
+ * A messages-only thread's agent row while it has drawn nothing yet: its pixel
+ * mark, its name and its typing orb, where a working turn's answer row draws
+ * them (`SessionTurn` in rows mode: the body opens `mt-0.5`). The orb moves only
+ * while a model works (`working`); a prompt on its way holds it still, and after
+ * 2 s says "Starting…" (KRTX-6061). Null everywhere else: a wait is not
+ * thinking, and the composer's Stop says that a prompt is on its way (KRTX-6060).
  */
-export function AgentBusyRow({ sessionId }: { sessionId: string }) {
+export function AgentBusyRow({ working = false }: { working?: boolean }) {
   const rows = useContext(TranscriptRowsContext);
   const tTurn = useTranslations('sessionUi.turn');
-  if (!rows) return null;
+  if (!rows?.messagesOnly) return null;
   return (
     <MessageRow
       avatar={<AgentMark slug={rows.agentSlug ?? 'kortix'} size={28} tile={36} label={rows.agent} />}
       name={rows.agent}
     >
       <div className="mt-0.5">
-        {/* The thread's computer is still coming up: after 2 s the dots say so. */}
-        {rows.messagesOnly ? (
-          <TypingIndicator name={rows.agent} detail={tTurn('starting')} detailDelayMs={2000} />
-        ) : (
-          <SessionBusyIndicator sessionId={sessionId} />
-        )}
+        <TypingIndicator name={rows.agent} still={!working} detail={working ? null : tTurn('starting')} detailDelayMs={2000} />
       </div>
     </MessageRow>
   );
@@ -168,7 +161,7 @@ export function ThreadBootRows({
         </>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto pt-4">
-          {text ? <PendingPromptRows text={text} author={rows?.owner ?? null} sessionId={sessionId} /> : null}
+          {text ? <PendingPromptRows text={text} author={rows?.owner ?? null} /> : null}
         </div>
       )}
       {readOnly ? null : (

@@ -2,7 +2,7 @@ import type { BotLiveReply, BotMessage, BotRun, SessionLogBlock, SessionLogMessa
 import { fileTagBlocks, isBotHandoff, parseBotSender, removeSpans } from '@kortix/shared';
 
 import { attachmentMime } from '../../internal/lib/attachment-mime';
-import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
+import { stripKortixSystemTags, withoutReviewMark } from '../../internal/lib/utils/kortix-system-tags';
 import { messageArtifactUrls } from './bot-artifacts';
 import { conversationItems, messageTime, taskReports, withTasks, type ConversationItem } from './bot-conversation-items';
 
@@ -55,7 +55,7 @@ export function beforeDm(at: string, cutoff: string | null | undefined): boolean
 export function dmPersonText(raw: string): { sender: { id: string; name: string } | null; text: string } {
   const visible = stripKortixSystemTags(raw);
   const { sender, body } = parseBotSender(removeSpans(visible, fileTagBlocks(visible)).trim());
-  return { sender, text: body.trim() };
+  return { sender, text: withoutReviewMark(body.trim()) };
 }
 
 // One item per stored message object: a re-read that kept a message keeps its row (`RowView` compares items by field).

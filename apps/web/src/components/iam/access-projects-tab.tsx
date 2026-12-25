@@ -150,6 +150,7 @@ import { useCopy } from '@kortix/ui/internal/hooks/use-copy';
 import { relativeTime } from '@kortix/ui/internal/lib/relative-time';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { errorToast, successToast, warningToast } from '@kortix/ui/toast';
+import { MemberFaces } from '@kortix/ui/member-faces';
 import { UserAvatar } from '@kortix/ui/user-avatar';
 import { PROJECT_ACTIONS, useProjectCan } from '@kortix/ui/workspace';
 import {
@@ -219,10 +220,10 @@ const GROUP_INHERITED_HINT =
 
 // ─── Table chrome ──────────────────────────────────────────────────────────
 
-/** The project list's grid: project · members · updated · caret. The members
- *  column drops below `sm`, as the Members pane drops its email column. */
+/** The project list's grid: project · members · updated · caret. The updated
+ *  column drops below `sm`; the members stay, as three faces and a count. */
 const PROJECT_GRID =
-  'grid grid-cols-[minmax(0,1fr)_6rem_1rem] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_14rem_6rem_1rem]';
+  'grid grid-cols-[minmax(0,1fr)_7rem_1rem] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_10rem_6rem_1rem]';
 const TABLE_HEAD = 'text-muted-foreground truncate text-xs font-medium';
 
 
@@ -508,11 +509,7 @@ function ProjectPicker({
           }
         />
       ) : projectsQuery.isLoading ? (
-        <div className="space-y-1">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-11 w-full rounded-lg" />
-          ))}
-        </div>
+        <ProjectListSkeleton />
       ) : filtered.length === 0 ? (
         <SettingsEmpty>
           {search ? tI18nComplete.raw('text2302a8311ddf') : tI18nComplete.raw('textf83c80652286')}
@@ -525,10 +522,10 @@ function ProjectPicker({
               <span role="columnheader" className={TABLE_HEAD}>
                 {tI18nComplete.raw('text985959785319')}
               </span>
-              <span role="columnheader" className={cn(TABLE_HEAD, 'text-right max-sm:hidden')}>
+              <span role="columnheader" className={cn(TABLE_HEAD, 'text-right')}>
                 {tI18nComplete.raw('text1044a4c056d0')}
               </span>
-              <span role="columnheader" aria-sort="descending" className={TABLE_HEAD}>
+              <span role="columnheader" aria-sort="descending" className={cn(TABLE_HEAD, 'max-sm:hidden')}>
                 {tI18nComplete.raw('text3a5ecca188c0')}
               </span>
             </div>
@@ -555,6 +552,28 @@ function ProjectPicker({
           ) : null}
         </>
       )}
+    </div>
+  );
+}
+
+/** The search field and the table while they load: the same grid, so nothing moves when they land. */
+export function ProjectListSkeleton() {
+  return (
+    <div aria-hidden className="space-y-4">
+      <Skeleton className="h-[29px] w-full rounded-lg py-0" />
+      <div className="-mx-2">
+      <div className="h-9" />
+      {['w-28', 'w-40', 'w-24', 'w-32'].map((width) => (
+        <div key={width} className={cn(PROJECT_GRID, 'h-11 px-2')}>
+          <span className="flex min-w-0 items-center gap-3">
+            <Skeleton className="size-6 shrink-0 rounded-md py-0" />
+            <Skeleton className={cn('h-3 rounded-full py-0', width)} />
+          </span>
+          <Skeleton className="h-6 w-20 justify-self-end rounded-full py-0" />
+          <Skeleton className="h-3 w-14 rounded-full py-0 max-sm:hidden" />
+        </div>
+      ))}
+      </div>
     </div>
   );
 }
@@ -626,43 +645,35 @@ function ProjectListRow({ project, onSelect }: { project: KortixProject; onSelec
         ) : null}
       </span>
       {/* Unknown (loading, or a project this viewer cannot read) shows nothing. */}
-      {/* Every member as a face, overlapped, right-aligned under "Members": a
-          long stack grows left into the empty name column. A hovered face rises
-          above its neighbours and names the person; a face is positioned, so
-          it sits above the row's full-size button and gets the hover. */}
+      {/* A few faces and a count, right-aligned under "Members" (`MemberFaces`): a workspace
+          holds thousands of members. A hovered face rises and names the person; a face is
+          positioned, so it sits above the row's full-size button and gets the hover. */}
       <span
         role="cell"
         aria-label={memberCount != null ? pluralize(memberCount, 'member') : undefined}
-        className="flex min-w-0 items-center justify-end max-sm:hidden"
+        className="flex min-w-0 items-center justify-end"
       >
         {members && members.length > 0 ? (
-          <span className="flex -space-x-1.5">
-            {members.map((m) => (
+          <MemberFaces
+            people={members.map((m) => ({ id: m.user_id, name: m.name ?? null, email: m.email ?? null, avatarUrl: m.avatar_url ?? null }))}
+            wrap={(person, face) => (
               <Hint
-                key={m.user_id}
                 side="top"
                 sideOffset={6}
                 content={
                   <span className="flex flex-col">
-                    <span>{m.name?.trim() || m.email?.split('@')[0] || m.user_id}</span>
-                    {m.email ? <span className="opacity-70">{m.email}</span> : null}
+                    <span>{person.name?.trim() || person.email?.split('@')[0] || person.id}</span>
+                    {person.email ? <span className="opacity-70">{person.email}</span> : null}
                   </span>
                 }
               >
-                <span className="ring-background relative inline-flex rounded-md ring-2 transition-transform duration-150 ease-out hover:z-10 hover:-translate-y-0.5">
-                  <UserAvatar
-                    size="sm"
-                    name={m.name ?? null}
-                    email={m.email ?? ''}
-                    avatarUrl={m.avatar_url ?? null}
-                  />
-                </span>
+                <span className="relative inline-flex transition-transform duration-150 ease-out hover:z-10 hover:-translate-y-0.5">{face}</span>
               </Hint>
-            ))}
-          </span>
+            )}
+          />
         ) : null}
       </span>
-      <span role="cell" className="text-muted-foreground truncate text-sm tabular-nums">
+      <span role="cell" className="text-muted-foreground truncate text-sm tabular-nums max-sm:hidden">
         {relativeTime(project.updated_at, locale)}
       </span>
       <CaretRightIcon

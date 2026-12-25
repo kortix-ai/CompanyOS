@@ -53,7 +53,7 @@ export interface SessionThreadProps {
   quote?: { id: number; text: string } | null;
   /**
    * The first prompt of a session this host just created, as sent. Drawn at
-   * once (the prompt and the agent's Thinking row) while the computer boots,
+   * once while the computer boots,
    * then handed to the transcript without a jump. Pass it only for that
    * fresh session: the transcript draws its prompts from then on.
    */
@@ -125,7 +125,7 @@ export function SessionThread({
               transcript={
                 bootPrompt ? (
                   <div className={SESSION_TRANSCRIPT_CLASS}>
-                    <OptimisticTurn text={bootPrompt} deferPreview sessionId={sessionId} />
+                    <OptimisticTurn text={bootPrompt} deferPreview />
                   </div>
                 ) : (
                   <SessionStartingLoader projectId={projectId} sessionId={sessionId} />

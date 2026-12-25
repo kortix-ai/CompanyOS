@@ -4,7 +4,6 @@ import {
   CaretDownIcon as CaretDown,
   CheckCircleIcon as CheckCircle,
   HourglassIcon as Hourglass,
-  QuestionIcon as Question,
   TrayIcon as Tray,
 } from '@phosphor-icons/react';
 import type { ComponentType } from 'react';
@@ -22,14 +21,10 @@ import {
 } from '../../primitives/dropdown-menu';
 import type { ReviewSegment } from './types';
 
-/** A view of the Review page: one segment of the inbox, or the questions agents ask. */
-export type ReviewPageView = ReviewSegment | 'questions';
-
 export type RecentReviewItem = { id: string; number?: number | null; title: string };
 
-const VIEWS: { value: ReviewPageView; icon: ComponentType<{ className?: string }> }[] = [
+const VIEWS: { value: ReviewSegment; icon: ComponentType<{ className?: string }> }[] = [
   { value: 'needs_you', icon: Tray },
-  { value: 'questions', icon: Question },
   { value: 'waiting', icon: Hourglass },
   { value: 'done', icon: CheckCircle },
 ];
@@ -43,25 +38,21 @@ export function ReviewViewMenu({
   view,
   onViewChange,
   counts,
-  hasQuestions,
   recent = [],
   onOpenRecent,
 }: {
-  view: ReviewPageView;
-  onViewChange: (view: ReviewPageView) => void;
-  counts: Partial<Record<ReviewPageView, number>>;
-  /** Questions is a view only where the host shows agents' questions. */
-  hasQuestions: boolean;
+  view: ReviewSegment;
+  onViewChange: (view: ReviewSegment) => void;
+  counts: Partial<Record<ReviewSegment, number>>;
   recent?: readonly RecentReviewItem[];
   onOpenRecent?: (id: string) => void;
 }) {
   const t = useTranslations('hardcodedUi.reviewPage');
-  // An empty view is not offered: Questions, Waiting and Done show only when
+  // An empty view is not offered: Waiting and Done show only when
   // they hold something. Needs you, the home view, and the open view stay.
   const views = VIEWS.filter(
     (v) =>
-      (v.value !== 'questions' || hasQuestions) &&
-      (v.value === 'needs_you' || v.value === view || counts[v.value] === undefined || counts[v.value]! > 0),
+      v.value === 'needs_you' || v.value === view || counts[v.value] === undefined || counts[v.value]! > 0,
   );
   return (
     <DropdownMenu>
@@ -77,7 +68,7 @@ export function ReviewViewMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-80">
-        <DropdownMenuRadioGroup value={view} onValueChange={(v) => onViewChange(v as ReviewPageView)}>
+        <DropdownMenuRadioGroup value={view} onValueChange={(v) => onViewChange(v as ReviewSegment)}>
           {views.map(({ value, icon: Icon }) => (
             <DropdownMenuRadioItem key={value} value={value} data-view={value}>
               <Icon className="text-muted-foreground size-4 shrink-0" />

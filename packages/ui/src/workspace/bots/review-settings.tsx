@@ -2,12 +2,14 @@
 
 import type { Bot } from '@kortix/sdk';
 import { useBots, useFeatureFlag, useUnifiedTriggers, useUpdateBot } from '@kortix/sdk/react';
+import { ShieldCheckIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
-import { SettingRow } from '../../customize/sections/view/agent-editor-primitives';
+import { EditorSection, SettingRow } from '../../customize/sections/view/agent-editor-primitives';
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
+import { NEEDS_INPUT_PRIMARY_BUTTON } from '../../session/prompts/needs-input-status';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../primitives/dialog';
-import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '../../primitives/item';
+import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '../../primitives/item';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../primitives/select';
 import { Textarea } from '../../primitives/textarea';
 
@@ -19,11 +21,11 @@ const AGENT_DEFAULT = '__agent_default__';
 const BUILTIN_REVIEWER = '__kortix_reviewer__';
 
 /** Review settings and their chat suggestion exist only while `review_outcome` is on. */
-export function ReviewSettings(props: Props & { suggest?: boolean }) {
+export function ReviewSettings(props: Props & { suggest?: boolean; waiting?: boolean }) {
   return useFeatureFlag(props.projectId, 'review_outcome').enabled === true ? <AgentReviewSettings {...props} /> : null;
 }
 
-function AgentReviewSettings({ projectId, bot, suggest = false }: Props & { suggest?: boolean }) {
+function AgentReviewSettings({ projectId, bot, suggest = false, waiting = false }: Props & { suggest?: boolean; waiting?: boolean }) {
   const t = useTranslations('botPage.reviewSettings');
   const [open, setOpen] = useState(false);
   const [show, setShow] = useState(false);
@@ -35,16 +37,23 @@ function AgentReviewSettings({ projectId, bot, suggest = false }: Props & { sugg
       setShow(false);
     }
   }, [key]);
+  // The suggestion follows a review: never over the work that waits, only after the person answered it.
+  const [reviewed, setReviewed] = useState(false);
+  if (waiting && !reviewed) setReviewed(true);
   if (!bot.access.configure) return null;
   const mode = bot.review_policy?.mode ?? 'human';
-  if (suggest && (!show || bot.review_policy || !bot.needs_you_count) && !open) return null;
+  if (suggest && (!show || bot.review_policy || waiting || !reviewed) && !open) return null;
   return (
     <>
       {suggest ? (
-        <Item size="sm" variant="muted" className="mb-2">
+        // Opaque: the chat scrolls behind the dock this stands in.
+        <Item size="sm" variant="outline" className="bg-popover border-kortix-blue mb-2 flex-nowrap max-sm:flex-col max-sm:items-stretch">
+          <ItemMedia>
+            <ShieldCheckIcon weight="fill" className="text-kortix-blue size-5" />
+          </ItemMedia>
           <ItemContent>
             <ItemTitle>{t('suggest')}</ItemTitle>
-            <ItemDescription>{t('explain')}</ItemDescription>
+            <ItemDescription className="max-sm:line-clamp-none">{t('explain')}</ItemDescription>
           </ItemContent>
           <ItemActions>
             <Button
@@ -62,17 +71,19 @@ function AgentReviewSettings({ projectId, bot, suggest = false }: Props & { sugg
             >
               {t('dismiss')}
             </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+            <Button type="button" size="sm" className={NEEDS_INPUT_PRIMARY_BUTTON} onClick={() => setOpen(true)}>
               {t('setup')}
             </Button>
           </ItemActions>
         </Item>
       ) : (
-        <SettingRow label={t('title')} help={bot.review_policy?.mode ? t(mode) : t('defaultMode')} inline>
-          <Button type="button" variant="outline" onClick={() => setOpen(true)}>
-            {t('edit')}
-          </Button>
-        </SettingRow>
+        <EditorSection title={t('title')}>
+          <SettingRow label={t('mode')} help={bot.review_policy?.mode ? t(mode) : t('defaultMode')} inline>
+            <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+              {t('edit')}
+            </Button>
+          </SettingRow>
+        </EditorSection>
       )}
       <Dialog open={open} onOpenChange={setOpen}>
         {open && <ReviewForm projectId={projectId} bot={bot} close={() => setOpen(false)} />}

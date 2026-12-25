@@ -51,6 +51,7 @@ import { startBrowserAccountsWorker, stopBrowserAccountsWorker } from './browser
 import { startProductUsageWorker, stopProductUsageWorker } from './product-usage';
 import { startResidentialProxyBillingWorker, stopResidentialProxyBillingWorker } from './residential-proxy-billing';
 import { startRetentionErasureWorker, stopRetentionErasureWorker } from './retention-erasure';
+import { startReviewAgentChecksWorker, stopReviewAgentChecksWorker } from './review-agent-checks';
 import { startReviewRemindersWorker, stopReviewRemindersWorker } from './review-reminders';
 import { startSignupTrialRemindersWorker, stopSignupTrialRemindersWorker } from './signup-trial-reminders';
 import { startReviewStaleDismissWorker, stopReviewStaleDismissWorker } from './review-stale-dismiss';
@@ -135,6 +136,8 @@ export const JOBS: readonly Job[] = [
   // Reminder emails for a signup trial Checkout left without a card: 5 min between ticks, up to 50 sends.
   { ticks: { 'signup-trial-reminders': 30 * MIN }, start: startSignupTrialRemindersWorker, stop: stopSignupTrialRemindersWorker },
   { ticks: { 'review-stale-dismiss': 3 * HOUR }, start: startReviewStaleDismissWorker, stop: stopReviewStaleDismissWorker },
+  // Agent checks of submitted outputs that a restart cut off (flag `review_outcome`): up to 10 model calls of 150 s per tick, side by side.
+  { ticks: { 'review-agent-checks': 15 * MIN }, start: startReviewAgentChecksWorker, stop: stopReviewAgentChecksWorker },
   // Change requests agent sessions opened, 7 days without activity (flag `change_request_lifecycle`): closed, 100 per tick.
   // Stale limit: 10 min between ticks + up to 100 closes with their notices, with margin.
   { ticks: { 'change-request-expiry': 30 * MIN }, start: startChangeRequestExpirySweeper, stop: stopChangeRequestExpirySweeper },

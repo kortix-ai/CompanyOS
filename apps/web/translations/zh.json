@@ -26,6 +26,8 @@
     "reconnect": "重新连接 GitHub",
     "openSettings": "打开 Git 设置",
     "reconnectError": "无法打开 GitHub 安装页面。请重试。",
+    "accessRefused": "Kortix 无法访问 {repository}。已保存的访问权限可能已过期或被撤销，或者仓库已被移动或删除。",
+    "accessRefusedManaged": "此工作区的仓库由 Kortix 托管，但未能打开。请几分钟后重试。如果仍然失败，请联系支持团队。",
     "reasons": {
       "app_uninstalled": "Kortix GitHub App 已从 {owner} 卸载，Kortix 无法访问 {repository}。{owner} 的 GitHub 所有者必须重新安装它。",
       "app_suspended": "Kortix GitHub App 在 {owner} 上已被暂停，Kortix 无法访问 {repository}。{owner} 的 GitHub 所有者必须在 GitHub 设置中解除暂停。",
@@ -592,14 +594,7 @@
       "redirecting": "正在重定向到连接器页面..."
     },
     "rail": {
-      "settings": "偏好设置",
-      "backToApp": "返回应用",
-      "hideSidebar": "隐藏侧边栏",
-      "showSidebar": "显示侧边栏",
-      "close": "关闭",
       "docs": "文档",
-      "search": "搜索偏好设置",
-      "searchNoResults": "无匹配项",
       "groups": {
         "workspace": "工作区",
         "personal": "个人",
@@ -721,15 +716,6 @@
       "nameDescription": "您在 Kortix 上的显示名称。",
       "namePlaceholder": "你的名字",
       "save": "保存",
-      "organizations": {
-        "title": "工作区",
-        "description": "成员、计费、角色和审核都在每个工作区自己的设置中管理。",
-        "fallbackAccountName": "工作区",
-        "owner": "业主",
-        "admin": "管理员",
-        "member": "会员",
-        "manage": "管理"
-      },
       "dangerZone": "危险区域",
       "deleteAccount": "删除帐户",
       "deletionUnavailable": "帐户删除在此部署中不可用。联系支持人员以关闭您的帐户。",
@@ -992,17 +978,14 @@
       "localTitle": "在本地工作",
       "localDescription": "将此工作区复制到你的计算机，并在自己的编辑器中修改。",
       "installTitle": "安装 Kortix 命令行",
-      "installHint": "在 macOS 或 Linux 上只需设置一次。如果已经安装，请跳过。",
+      "installHint": "粘贴到 macOS 或 Linux 的终端中。",
       "installCommand": "安装命令",
       "cloneTitle": "将工作区复制到计算机",
-      "cloneHint": "将代码下载到新文件夹，并将该文件夹关联到此工作区。",
       "cloneCommand": "克隆命令",
       "setupTitle": "在新文件夹中完成设置",
-      "setupHint": "写入本地配置，然后获取此工作区的密钥，以便运行代码。",
       "setupCommand": "设置命令",
       "secretsCommand": "密钥命令",
       "ownClientTitle": "使用自己的 Git 客户端",
-      "ownClientDescription": "使用普通 <code>git</code> 克隆，而不是 Kortix 命令行。",
       "ownClientHelp": "使用任意 Git 客户端克隆，以 Kortix API 密钥作为密码。",
       "cloneAddressDescription": "可使用任何 Git 客户端从此地址克隆。Kortix 会为请求签名，因此无需创建、粘贴或保存访问令牌。",
       "cloneAddress": "克隆地址",
@@ -1022,7 +1005,25 @@
       "invite": "邀请",
       "title": "Git 存储库",
       "loadFailed": "无法加载此工作区的存储库",
-      "retry": "重试"
+      "retry": "重试",
+      "steps": {
+        "login": "登录",
+        "loginHint": "会打开浏览器，请在其中批准。",
+        "cloneHint": "把代码放进新文件夹 <code>{folder}</code>。",
+        "setup": "打开文件夹并完成设置",
+        "setupHint": "设置你的编码智能体，并生成只含各密钥名称的 <code>.env</code> 文件。密钥值保留在 Kortix 中。",
+        "push": "把你的改动传回来",
+        "pushHint": "提交后运行。先获取最新内容，再发送你的改动。"
+      },
+      "people": {
+        "workspaceTitle": "邀请加入工作区",
+        "workspaceHint": "适合大多数人。可以与智能体对话并查看工作，无需 GitHub。",
+        "workspaceLabel": "通过邮箱邀请",
+        "workspaceAction": "邀请成员",
+        "codeTitle": "邀请访问代码",
+        "codeHint": "适合开发者，需要 GitHub 账号。",
+        "codeNext": "GitHub 会通过邮件发送邀请，对方接受后即可访问。"
+      }
     },
     "workspace": {
       "updateFailed": "无法更新工作区",
@@ -1652,18 +1653,23 @@
       "disconnectFailed": "无法断开 GitHub 连接"
     },
     "mcp": {
-      "serverTitle": "服务器",
-      "serverDescription": "一个 URL 适用于你能打开的所有工作区。",
       "urlLabel": "服务器 URL",
-      "clientsTitle": "客户端",
-      "clientsDescription": "将 Kortix 添加到您使用的客户端。"
+      "pasteTitle": "把地址粘贴到你的应用",
+      "toolsTitle": "编码工具",
+      "paste": {
+        "claude": "设置 → 连接器 → 添加自定义连接器",
+        "chatgpt": "开启开发者模式，然后添加自定义连接器",
+        "other": "粘贴到应用要求填写服务器 URL 的位置"
+      }
     },
     "computer": {
       "oneClickDescription": "桌面应用一键连接这台电脑。",
       "desktopLabel": "桌面应用",
       "download": "下载",
       "cliLabel": "命令行",
-      "otherComputerHint": "在那台电脑上安装桌面应用并登录。"
+      "otherComputerHint": "在那台电脑上安装桌面应用并登录。",
+      "desktopHint": "安装并登录后，这台电脑即可连接。",
+      "cliHint": "把命令粘贴到终端，并批准显示的代码。"
     }
   },
   "triggers": {
@@ -1742,22 +1748,6 @@
     "referralShareTitle": "推荐好友",
     "referralShareSubtitle": "获得 400 积分",
     "new": "新",
-    "mcpPromo": {
-      "title": "在 ChatGPT 和 Claude 中使用 Kortix",
-      "description": "把 Kortix 添加到你已在用的 AI 聊天中。在那里启动智能体、跟进它们的工作并使用你的连接器。",
-      "cta": "连接"
-    },
-    "desktopPromo": {
-      "title": "获取桌面应用",
-      "description": "用 Quick Entry 在任意应用中把任务交给 Kortix，并一键连接这台电脑。",
-      "cta": "下载"
-    },
-    "phonePromo": {
-      "title": "手机上的 Kortix",
-      "description": "每个会话都在你的口袋里。会话完成或需要你回答时，推送会告诉你。",
-      "cta": "获取应用"
-    },
-    "promos": "Kortix 的更多用法",
     "upgrade": "升级",
     "chats": "聊天",
     "library": "文件",
@@ -2406,7 +2396,9 @@
       "stepBodyUpgrade": "{workspace} 中的智能体需要模型才能回复。请连接你的 ChatGPT 或 Claude 套餐、添加提供商密钥，或升级到 Credits 套餐以使用 Kortix 模型。",
       "stepBodyMember": "{workspace} 中的智能体需要模型才能回复。请连接你自己的 ChatGPT 或 Claude 套餐或提供商密钥，或请管理此工作区的人为所有人连接一个模型。",
       "stepThisWorkspace": "此工作区",
-      "stepBack": "返回工作区"
+      "stepBack": "返回工作区",
+      "trialHere": "免费试用 Kortix 模型 {days} 天。需要绑定银行卡。",
+      "trialElsewhere": "在 {workspace} 中免费试用 Kortix 模型 {days} 天。需要绑定银行卡。"
     },
     "providerRecovery": {
       "savedPrompt": "已保存的提示词",
@@ -3563,7 +3555,8 @@
     "routeErrors": {
       "crossSite": "已拒绝跨站请求",
       "invalidRequest": "请求无效",
-      "missingSession": "验证后没有会话"
+      "missingSession": "验证后没有会话",
+      "mobileHandoffFailed": "无法完成向移动应用的交接"
     }
   },
   "onboarding": {
@@ -11263,7 +11256,6 @@
       "text06f5a933a39f": "这家公司如何驱动浏览器",
       "text0704475d6978": "已移除成员",
       "text070855f4fe8d": "让代理使用你的 Mac、Windows PC 或 Linux 机器。每位成员连接自己的电脑。",
-      "text070fdf5c95ab": "没有 statusText 时，每约 3.2 秒循环显示填充文本行。",
       "text0711a8d636e4": "风险",
       "text0713dbee5126": "尝试调整过滤器或清除搜索。",
       "text071c0f5e8495": "你的默认模型",
@@ -12665,7 +12657,6 @@
       "text31c48dd4f15a": "让一支 AI 代理团队在你自己的系统上工作——互联、受保护且经过审核。",
       "text31cba4f6e839": "/guides/bank-feed",
       "text31d11513a187": "关闭问题",
-      "text31d18c0defdc": "环境",
       "text31d70af6b303": "读取参数而不只是工具名称的规则",
       "text31e392d1c037": "应用",
       "text31e3ed0f6798": "代理搭建它并打开变更请求。",
@@ -12860,7 +12851,6 @@
       "text37d715d202ea": "未检测到更改",
       "text37d870749610": "cron 触发器在第一天打开会话并执行清单：申请账户、整理阅读清单、起草第一周计划、提醒导师。固定日期、固定清单，不包含任何判断。",
       "text37e3f6c2697b": "网格——二维邻近",
-      "text37fa6abce246": "回退到环境旋转。",
       "text380c0b05bcfc": "模式规则",
       "text380efe8cc760": "清除筛选条件，或选择更大的时间范围。",
       "text381195b0a9b3": "点击即可连接 3,000+ 个应用，另支持 MCP、OpenAPI、Postman、GraphQL 和原始 HTTP",
@@ -13965,7 +13955,6 @@
       "text5766126e8727": "内嵌(0 0 0 0)",
       "text5775c8f9216d": "Entra Users and groups 面板，已打开 Add user/group 并选中用户以进行分配",
       "text5776b0d8f73f": "平台",
-      "text5782690044e2": "默认标签、环境旋转、锁定状态、重试、已用时间。",
       "text5784993eec98": "$ kortix channels manifest > slack-app.json",
       "text5796178ec4f5": "这项更改有什么作用？",
       "text57a524b52549": "已停止，但无法暂停队列",
@@ -17617,7 +17606,6 @@
       "textc23cc1f72afe": "电子邮件已连接",
       "textc23e4af50ca4": "代码点 4 标题",
       "textc24d4a79738f": "无法复制到剪贴板。",
-      "textc24df1950343": "具体状态会锁定显示；ambient 保持关闭。",
       "textc25337055464": "角色",
       "textc253f451bdd5": "回复",
       "textc25bdcabc47d": "更新存储库失败",
@@ -18103,7 +18091,6 @@
       "textd04fc7d7e197": "网页搜索",
       "textd0599d5b807f": "活动复盘",
       "textd05e07b7c14e": "余额",
-      "textd05e451f4d44": "ambient + 空白 statusText",
       "textd060b29cf17b": "API 返回结果",
       "textd06d32440b8d": "声明值",
       "textd06f4fee6209": "内容与设计",
@@ -22092,7 +22079,7 @@
       "denyDescription": "代理不会执行这些操作。",
       "denyConfirm": "拒绝 {count} 项",
       "dismissTitle": "关闭 {count, plural, other {# 项}}？",
-      "dismissDescription": "它们将移至已完成。",
+      "dismissDescription": "{count, plural, other {# 项}}将移至已完成。",
       "dismissConfirm": "关闭 {count} 项",
       "riskNone": "无风险",
       "riskLow": "低风险",
@@ -22107,7 +22094,8 @@
       "reasonPreviewUnavailable": "内容不可用",
       "reasonForbidden": "无权限",
       "reasonNotFound": "未找到",
-      "reasonNotBulkActionable": "请逐项决定"
+      "reasonNotBulkActionable": "请逐项决定",
+      "merge": "合并"
     },
     "reviewRisk": {
       "filter": "风险",
@@ -22432,6 +22420,21 @@
       "copyFailed": "无法复制"
     },
     "reviewWork": {
+      "did": {
+        "submitted": "提交了",
+        "comment": "发表了评论",
+        "ask": "提出了问题",
+        "changes": "请求更改",
+        "approve": "批准了",
+        "reject": "拒绝了",
+        "takeover": "接管了",
+        "reassign": "重新分配了",
+        "assign_agent": "移交了",
+        "escalate": "请求人工审查"
+      },
+      "viewVersion": "查看版本 {number}",
+      "chatWith": "与 {agent} 的对话",
+      "chatPlaceholder": "回复或交代下一个任务…",
       "closeActivity": "关闭活动",
       "reassign": "重新分配",
       "reassignFailed": "无法重新分配此审查。请重试。",
@@ -22475,21 +22478,11 @@
         "reject": "拒绝版本",
         "comment": "发布评论"
       },
-      "event": {
-        "reassign": "重新分配了",
-        "submitted": "提交了",
-        "ask": "询问了",
-        "comment": "评论了",
-        "changes": "请求更改",
-        "approve": "批准了",
-        "reject": "拒绝了",
-        "takeover": "接管了审查",
-        "escalate": "请求人工审查"
-      },
       "delivery": {
         "pending": "正在等待智能体。",
         "sent": "已发送给智能体。",
-        "failed": "已保存，但智能体尚未收到。"
+        "failed": "已保存，但智能体尚未收到。",
+        "resend": "重新发送"
       },
       "receipt": {
         "reassign": "审查已重新分配。",
@@ -22500,8 +22493,43 @@
         "reject": "版本已拒绝。",
         "comment": "评论已保存。",
         "takeover": "你正在审查此版本。",
-        "escalate": "此版本需要人工审查。"
-      }
+        "escalate": "此版本需要人工审查。",
+        "assign_agent": "已移交给智能体检查。"
+      },
+      "versionGone": "无法打开此版本。它是私有的，或已不再保存。",
+      "title": "审阅",
+      "notFound": "此项目已不可用。",
+      "approveAsk": "批准此成果？",
+      "openNamed": "打开 {name}",
+      "notSaved": "无法确认你的回复。请重试。",
+      "approveWork": "批准",
+      "autoAdvance": "回复后打开下一项",
+      "needsYou": "需要你处理",
+      "previous": "上一项",
+      "nextItem": "下一项",
+      "notePlaceholder": "提问或说明需要修改的内容",
+      "youAsked": "你要求的修改",
+      "snooze": {
+        "snooze": "稍后处理",
+        "title": "稍后提醒",
+        "until": "已推迟到 {time}",
+        "snoozed": "已推迟",
+        "undo": "撤销",
+        "back": "立即恢复",
+        "hour": "一小时后",
+        "tomorrow": "明天早上",
+        "monday": "下周一",
+        "choose": "选择日期和时间",
+        "time": "时间",
+        "indefinitely": "直到我恢复"
+      },
+      "changesPlaceholder": "说明需要修改的内容",
+      "waitingForYou": "等待你的决定。",
+      "agentLooking": "{agent} 正在检查此版本",
+      "agents": "智能体",
+      "people": "人员",
+      "openQuestionFile": "打开第 {current} 个文件（共 {total} 个）",
+      "questionFile": "文件 {current}"
     },
     "reviewPage": {
       "review": "审查",
@@ -22616,14 +22644,100 @@
           "code": "代码",
           "config": "配置",
           "other": "其他文件"
-        }
+        },
+        "agent": "智能体",
+        "session": "会话",
+        "allAgents": "所有智能体",
+        "allSessions": "所有会话",
+        "group": "分组方式",
+        "noGroup": "不分组",
+        "person": "人员",
+        "fileType": "文件类型",
+        "quick": "快速修复",
+        "someone": "某位成员",
+        "status": "状态"
       },
       "peek": {
         "show": "显示列表",
         "hide": "隐藏列表",
         "title": "审阅列表",
-        "search": "搜索变更"
-      }
+        "search": "搜索变更",
+        "closeSearch": "关闭搜索"
+      },
+      "noAgent": "无智能体",
+      "noSession": "无会话",
+      "untitledSession": "未命名会话",
+      "incomplete": {
+        "title": "此列表不完整",
+        "description": "部分项目未能加载。",
+        "retry": "重试"
+      },
+      "menu": {
+        "title": "更多操作",
+        "select": "选择项目",
+        "mergeLowRisk": "合并低风险变更",
+        "nothingLowRisk": "没有可合并的低风险变更",
+        "mergeAgent": "合并 {agent} 的低风险更改",
+        "fromAgent": "全部来自 {agent}。",
+        "allAgents": "所有智能体"
+      },
+      "old": {
+        "title": "关闭旧变更",
+        "olderThan": "早于",
+        "days": "{count} 天",
+        "description": "工作会保留。你可以在“完成”中重新打开变更。",
+        "filtered": "仅列出符合筛选条件的变更。",
+        "count": "{count, plural, other {# 项变更}}",
+        "none": "没有这么旧的变更。",
+        "confirm": "{count, plural, other {关闭 # 项变更}}",
+        "cancel": "取消",
+        "failed": "旧变更未能加载。请重试。",
+        "auto": "{count} 天后自动忽略更改",
+        "autoHint": "会先提醒相关人员。重新打开即可恢复更改。",
+        "autoFailed": "无法保存此设置。"
+      },
+      "partial": "仅涵盖目前已加载的 {count} 个项目。其余项目请再次运行。",
+      "run": {
+        "dismissing": "正在关闭 {done}/{total}",
+        "dismissed": "已关闭 {done} 项",
+        "dismissedSome": "已关闭 {done} 项 · {skipped} 项未关闭",
+        "stopped": "已停止。已关闭 {done} 项，{left} 项未开始。",
+        "notDismissed": "无法关闭。请重试。"
+      },
+      "toast": {
+        "updated": "已更新",
+        "approved": "已批准",
+        "denied": "已拒绝",
+        "sentBack": "已退回给智能体",
+        "answered": "已回答"
+      },
+      "plain": {
+        "conflicts": "有人改动了相同的文件。先解决吗？",
+        "conflictsWhy": "智能体可以解决。解决后会回到这里。",
+        "nothing": "你的工作区已包含此内容。要关闭吗？",
+        "nothingWhy": "关闭不会改变任何内容。",
+        "merged": "已合并到你的工作区。"
+      },
+      "details": "详细信息",
+      "about": "关于",
+      "conflictFiles": "被两方改动的文件",
+      "position": "第 {at} 项，共 {total} 项",
+      "back": "返回智能体"
+    },
+    "filterMenu": {
+      "since": "时间",
+      "today": "今天",
+      "week": "最近一周",
+      "month": "最近一个月",
+      "older": "更早",
+      "custom": "自定义…",
+      "none": "未选择",
+      "apply": "应用",
+      "noResults": "没有结果",
+      "find": "搜索{name}",
+      "from": "开始日期",
+      "to": "结束日期",
+      "clear": "清除筛选"
     }
   },
   "commandPalette": {
@@ -23940,12 +24054,7 @@
     "connectTitle": "将 Kortix 添加到 Chrome",
     "connectDescription": "让你的会话使用 Chrome，并沿用你的登录状态。你可以看到它们的操作，并随时停止。",
     "promoLabel": "Chrome 中的 Kortix",
-    "dismissPromo": "关闭",
     "steps": {
-      "open": {
-        "title": "在 Chrome 中打开",
-        "description": "使用 Chrome、Edge、Brave 或 Arc。复制链接并在其中打开。"
-      },
       "install": {
         "title": "添加扩展程序",
         "description": "来自 Chrome Web Store。",
@@ -23961,12 +24070,22 @@
         "description": "你的浏览器会显示在这里。"
       }
     },
+    "next": {
+      "install": {
+        "title": "将 Kortix 添加到 Chrome",
+        "description": "智能体在你自己的浏览器中工作，并沿用你的登录状态。",
+        "otherBrowsers": "Edge、Brave 和 Arc 也可以。"
+      },
+      "connect": {
+        "title": "登录 Kortix",
+        "description": "这会将浏览器连接到你的账户。"
+      }
+    },
     "addToChrome": "添加到 Chrome",
-    "finishInChrome": "Chrome 已打开一个 Kortix 标签页。请在该标签页中点击“连接”。",
+    "finishInChrome": "请在商店中添加，然后在打开的 Kortix 标签页中点击“连接”。",
     "connect": "连接",
     "connecting": "正在连接…",
     "done": "完成",
-    "unsupported": "请在 Chrome、Edge、Brave 或 Arc 中打开 Kortix 来连接。",
     "connectFailed": "无法连接浏览器，请重试。",
     "online": "在线",
     "offline": "离线",
@@ -23997,12 +24116,6 @@
       "own": "仅它打开的标签页",
       "all": "所有标签页",
       "description": "会话可以看到哪些标签页。"
-    },
-    "how": {
-      "title": "工作方式",
-      "group": "每个会话在自己的标签页组里工作，页面会发光。",
-      "control": "随时可通过页面上的栏接管或停止。",
-      "own": "只有你自己的会话可以使用你的浏览器。"
     },
     "copyLink": "复制链接",
     "linkCopied": "链接已复制",
@@ -24082,14 +24195,6 @@
     "onlyYouDescription": "只有你，在每个工作区的私人会话中。",
     "everyoneDescription": "工作区中的所有人都可以使用，包括自动化。",
     "promoLine": "让 Kortix 处理你的本地文件并控制你的电脑。",
-    "promo": {
-      "title": "连接你的工作电脑",
-      "titleThis": "连接这台电脑",
-      "description": "智能体可以处理你的本地文件、运行程序并操作屏幕上的应用。由你决定它们能做什么。",
-      "cta": "连接",
-      "ctaOneClick": "一键连接"
-    },
-    "dismissPromo": "关闭",
     "useCliInstead": "改用 CLI",
     "cliHint": "该命令会显示一个代码，并打开一个页面供你批准此设备。之后它会在后台运行。",
     "localComputerTitle": "你的电脑",
@@ -24215,7 +24320,11 @@
   },
   "workingSession": {
     "cta": "预约沟通",
-    "solutions": "解决方案"
+    "solutions": "解决方案",
+    "email": "工作邮箱",
+    "continue": "继续",
+    "errorEmail": "请输入有效的邮箱地址。",
+    "errorWorkEmail": "请使用公司邮箱，不要使用 Gmail 等个人邮箱。"
   },
   "workingSessionPage": {
     "title": "预约与我们团队通话。",
@@ -24661,6 +24770,8 @@
   },
   "genui": {
     "showData": "显示数据",
+    "showAll": "显示全部 {count} 项",
+    "showLess": "收起",
     "openImage": "打开图片",
     "viewAllImages": "查看全部 {count} 张",
     "pieFocus": "{label} 占总数的 {percent}%",
@@ -26616,6 +26727,7 @@
       "rows": {
         "general": "常规",
         "instructions": "指令",
+        "memory": "记忆",
         "model": "模型",
         "people": "成员",
         "channels": "频道",
@@ -26673,6 +26785,10 @@
       "instructionsUnavailable": "无法读取说明文件。请稍后重试。",
       "usesTitle": "它可以使用的内容",
       "changeAvatar": "更换头像"
+    },
+    "memory": {
+      "shared": "与所有使用者共享。",
+      "personal": "每个人各有一份。"
     },
     "people": {
       "manage": "管理访问",
@@ -26881,7 +26997,8 @@
       "all": "全部",
       "mine": "我的",
       "shared": "与我共享",
-      "pinned": "已置顶"
+      "pinned": "已置顶",
+      "review": "审核"
     },
     "search": "搜索工件",
     "loadError": "无法加载工件。",
@@ -27856,7 +27973,27 @@
         "convert": "转换",
         "save": "保存到 Kortix"
       }
-    }
+    },
+    "reviewState": {
+      "needsYou": "需要你处理",
+      "snoozed": "已推迟",
+      "withReviewer": "审核人处理中",
+      "waitingForChanges": "等待修改",
+      "approved": "已批准",
+      "rejected": "已拒绝",
+      "done": "已完成",
+      "dismissed": "已忽略"
+    },
+    "reviewNeedYou": "{count, plural, other {# 项需要你处理}}",
+    "reviewOutputs": "{count, plural, other {# 个成果}}",
+    "reviewVersion": "版本 {number}",
+    "reviewFolderName": "{agent}，{date}",
+    "reviewNoSession": "无会话",
+    "reviewEmpty": "智能体提交审核的成果会显示在这里。",
+    "reviewLoadFailed": "无法加载待审核的成果。",
+    "keepInArtifacts": "保留到工件",
+    "keptInArtifacts": "已保留到工件",
+    "keepFailed": "无法保留该工件"
   },
   "emailConnect": {
     "homeTitle": "收件箱所在位置",
@@ -28158,8 +28295,9 @@
         "explainChannel": "Kortix 记忆：智能体对 {place} 的了解。它们会在每次回复前阅读。",
         "explainDm": "Kortix 记忆：智能体对你和 {place} 的了解。它们会在每次回复前阅读。"
       },
+      "back": "记忆",
       "allPages": "所有页面",
-      "noMatches": "没有与“{query}”匹配的页面。",
+      "noMatches": "没有与“{query}”匹配的内容。",
       "loadError": "无法加载此记忆。",
       "pageLoadError": "无法加载此页面。",
       "retry": "重试",
@@ -28173,6 +28311,10 @@
       "delete": "删除",
       "deleteTitle": "删除“{title}”？",
       "deleteDescription": "此操作无法撤销。",
+      "noteDeleted": "笔记已删除",
+      "noteDeleteFailed": "无法删除笔记，请重试。",
+      "undo": "撤销",
+      "actions": "更多操作",
       "deleted": "页面已删除",
       "deleteFailed": "无法删除页面，请重试。",
       "relatedPages": "相关页面",
@@ -28215,6 +28357,8 @@
       },
       "remember": {
         "label": "{place} 需要记住的事",
+        "title": "添加笔记",
+        "saving": "正在保存到记忆…",
         "placeholder": "告诉 {place} 需要记住的事…",
         "hint": "以你的名字保存为笔记",
         "send": "保存到记忆",
@@ -28222,13 +28366,14 @@
           "secret": "这看起来像密钥。请将密钥保存在“密钥”中。",
           "readOnly": "此记忆为只读。",
           "failed": "无法保存，请重试。"
-        },
-        "open": "记住这个…"
+        }
       },
       "empty": {
         "title": "{place} 中还没有记忆",
         "titleDm": "与 {place} 还没有记忆",
+        "titleAgent": "{place} 还没有记忆",
         "description": "智能体会把学到的内容保存在这里，并在每次回复前阅读。",
+        "descriptionAgent": "它在工作中学到的内容会显示在这里。",
         "titleCompany": "还没有工作区记忆",
         "openCompany": "打开工作区记忆 · {count, plural, other {# 个页面}}"
       },
@@ -28936,6 +29081,17 @@
       "no": "否"
     }
   },
+  "mediaViewer": {
+    "title": "预览",
+    "close": "关闭预览",
+    "previous": "上一个",
+    "next": "下一个",
+    "position": "{index} / {total}",
+    "loading": "正在加载",
+    "imageUnavailable": "无法在此显示此图片。",
+    "videoUnavailable": "无法在此播放此视频。",
+    "download": "下载"
+  },
   "imageGen": {
     "generating": "正在生成图像",
     "editing": "正在编辑图像",
@@ -28956,11 +29112,13 @@
     "subtitle": "在浏览器、电脑、手机和你的工具中使用 Kortix。",
     "allDownloads": "全部下载",
     "mock": {
-      "group": "Kortix · 退回我的订单",
-      "button": "开始退货",
-      "working": "Kortix 正在工作",
-      "takeOver": "接管",
-      "stop": "停止"
+      "working": "正在 Chrome 中工作",
+      "ask": "下载我最新的发票",
+      "invoices": "发票",
+      "download": "下载",
+      "saved": "已保存",
+      "file": "{month}发票.pdf",
+      "composer": "问 Kortix…"
     },
     "chrome": {
       "name": "Chrome 中的 Kortix",
@@ -29568,7 +29726,6 @@
     "files": "{count, plural, other {# 个文件}}"
   },
   "markdownSessionLinks": {
-    "working": "工作中",
     "untitled": "新会话"
   },
   "subscriptionUsage": {
@@ -29605,40 +29762,43 @@
     "notReported": "未报告"
   },
   "gatewayRouting": {
-    "exceptions": "例外",
     "modeLabel": "模型失败时",
     "modeCustom": "使用我的备用模型",
     "modeInherit": "让 Kortix 选择",
     "modeDisabled": "显示错误",
-    "stopNote": "错误会立即显示。",
-    "addBackups": "添加备用模型",
-    "add": "添加",
-    "noBackups": "没有备用模型 · 将显示错误",
-    "sendImages": "图片发送到 <model></model>",
+    "noBackups": "无备用模型",
+    "addBackup": "添加备用模型",
+    "tryEarlier": "提前尝试",
+    "tryLater": "延后尝试",
+    "remove": "移除",
+    "useOwn": "使用自己的备用模型",
+    "openAgent": "打开智能体",
+    "special": "特殊请求",
+    "imageRequests": "带图片的请求",
+    "undo": "撤销",
+    "saved": "路由已保存",
+    "agentSaved": "{agent}：备用模型已保存",
+    "agentFollows": "{agent} 沿用工作区路由",
     "autoModel": "自动（{model}）",
     "sameModels": "相同的模型",
-    "chooseModel": "选择模型",
     "addException": "添加例外",
-    "removeException": "移除例外",
-    "noExceptions": "没有例外。",
     "modelDefaults": "模型默认值",
     "searchModels": "搜索模型",
     "noModels": "未找到模型",
-    "notConnected": "提供商未连接",
-    "removeModel": "移除 {model}",
-    "unsaved": "未保存的更改",
-    "discard": "放弃",
-    "save": "保存",
-    "ifThisFails": "如果失败",
-    "tryInOrder": "依次尝试",
-    "onlyOnHeader": "仅在",
-    "projectDefault": "工作区默认 · 所有请求",
-    "kortixPicks": "Kortix 选择",
-    "useMyOwn": "使用我的",
+    "notConnected": "未连接",
     "agentTitle": "模型失败时",
-    "agentInherits": "沿用工作区的路由。",
-    "agentOwn": "已为此智能体单独设置。",
-    "agentReset": "使用工作区路由"
+    "agentReset": "使用工作区路由",
+    "workspace": "工作区",
+    "agents": "智能体",
+    "filterAll": "全部",
+    "agentsEmpty": "所有智能体都沿用工作区路由。",
+    "agentsFailed": "无法加载智能体。",
+    "sourceOwn": "自有备用模型",
+    "sourceNone": "无备用模型",
+    "sourceWorkspace": "沿用工作区",
+    "sourceException": "{model} 的例外",
+    "pickedByKortix": "由 Kortix 选择",
+    "errorShown": "直接显示错误"
   },
   "sessionModelSwitch": {
     "agentSession": "智能体会话 · {id}",
@@ -29840,7 +30000,10 @@
         "keys": "密钥",
         "folders": "共享文件夹",
         "rules": "规则",
-        "workspace": "工作区"
+        "workspace": "工作区",
+        "repository": "仓库",
+        "gitPeople": "邀请成员",
+        "gitLocal": "本地开发"
       }
     },
     "cli": {
@@ -29935,14 +30098,6 @@
       "billingFree": "它获得了自己的免费额度。",
       "dismiss": "关闭"
     },
-    "accessRequests": {
-      "title": "{count, plural, other {# 人请求加入}}",
-      "approve": "批准",
-      "decline": "拒绝",
-      "approvedToast": "已批准。对方现在是成员。",
-      "declinedToast": "已拒绝请求",
-      "decideFailed": "无法更新请求。"
-    },
     "deleting": {
       "title": "{name} 正在删除中。",
       "body": "其成员已失去访问权限。它将于 {date} 被清除。恢复它即可继续使用。",
@@ -29975,6 +30130,13 @@
     "connected": "已连接",
     "connect": "连接",
     "cardFailed": "无法连接 {app}。请重试。",
+    "add": "添加",
+    "addApp": "添加 {app}",
+    "setUp": "设置",
+    "setUpApp": "设置 {app}",
+    "fix": "修复",
+    "fixApp": "修复 {app}",
+    "needsFix": "此连接器出现问题。",
     "blockedTitle": "打开 {app} 登录",
     "blockedDescription": "你的浏览器阻止了登录窗口。请使用下方按钮打开。此页面会自动更新。",
     "doneTitle": "已连接 {app}",
@@ -30887,7 +31049,17 @@
       },
       "showAll": "显示全部模板",
       "customTitle": "你自己的智能体",
-      "customizeAvatar": "自定义智能体头像"
+      "customizeAvatar": "自定义智能体头像",
+      "nameYourAgent": "为你的智能体命名",
+      "modelLabel": "模型",
+      "modelDefault": "工作区默认",
+      "accessLabel": "访问权限",
+      "addPeople": "添加成员或群组",
+      "searchPeople": "搜索成员和群组",
+      "loadingPeople": "正在加载成员",
+      "noPeople": "未找到成员或群组",
+      "owner": "所有者",
+      "addPeopleFailed": "智能体已创建，但无法添加以下成员：{names}"
     },
     "chat": {
       "privateHint": "私聊。只有你能看到。",
@@ -31102,8 +31274,8 @@
       "addTab": "添加标签页",
       "closeTab": "关闭{name}",
       "showMore": "显示更多",
-      "noReview": "还没有变更请求。",
-      "reviewFailed": "变更请求未能加载",
+      "noReview": "还没有需要审阅的内容。",
+      "reviewFailed": "审阅未能加载",
       "noArtifacts": "还没有发布内容。",
       "artifactsFailed": "制品未能加载",
       "noTerminal": "智能体开始工作后即可打开终端。",
@@ -31135,7 +31307,6 @@
       },
       "reviewFilter": {
         "agent": "智能体",
-        "open": "未关闭优先",
         "created": "创建日期",
         "updated": "最近更新",
         "files": "更改的文件数",
@@ -31143,9 +31314,13 @@
         "desc": "降序"
       },
       "reviewStatus": {
-        "open": "待处理",
+        "needs_you": "需要你处理",
+        "waiting": "等待中",
+        "done": "完成",
+        "approved": "已批准或已合并",
         "merged": "已合并",
-        "closed": "已关闭"
+        "rejected": "已拒绝",
+        "dismissed": "已忽略"
       },
       "noMatch": "没有匹配项。",
       "clearSearch": "清除搜索和筛选",
@@ -31154,7 +31329,7 @@
       "unpin": "取消固定 {name}",
       "searchApps": "搜索应用",
       "searchGoals": "搜索目标",
-      "searchReview": "搜索变更",
+      "searchReview": "搜索审阅",
       "noApps": "还没有应用。",
       "appsFailed": "应用未能加载",
       "appGone": "此应用已不可用。",
@@ -31176,7 +31351,16 @@
       "thisSession": "此会话",
       "sessionWorking": "进行中",
       "driveRoot": "所有文件",
-      "driveFileMissing": "此文件已不在 Drive 中。"
+      "driveFileMissing": "此文件已不在 Drive 中。",
+      "reviewKind": {
+        "output": "成果",
+        "change": "变更",
+        "approval": "批准",
+        "question": "问题",
+        "access": "访问权限",
+        "goal": "目标",
+        "task": "任务"
+      }
     },
     "tabs": {
       "work": "任务",
@@ -31337,8 +31521,7 @@
         "idle": "空闲",
         "archived": "已归档"
       },
-      "search": "搜索智能体",
-      "allAgents": "所有智能体和子智能体"
+      "search": "搜索智能体"
     },
     "header": {
       "settings": "设置",
@@ -31761,7 +31944,9 @@
       "workflow": "GitHub Actions 文件只能在 GitHub 中更改。",
       "configPath": "配置中此路径已有文件。",
       "link": "链接和子模块不会被复制。",
-      "name": "文件名或文件夹无法在双方使用。"
+      "name": "文件名或文件夹无法在双方使用。",
+      "blocked": "已有同名的文件或文件夹。",
+      "notTaken": "“文件”不接受此文件。"
     },
     "more": "{count, plural, other {另外 # 个文件}}",
     "oneTree": {
@@ -31861,6 +32046,127 @@
     "setupFailedTitle": "你的工作区尚未就绪",
     "setupFailedDescription": "你的试用已生效，没有任何内容丢失。请重试以完成设置。",
     "invitesFailed": "部分邀请未发送：{emails}。请在设置中重新邀请。"
+  },
+  "signupChat": {
+    "label": "使用 Kortix 进行设置",
+    "change": "更改",
+    "send": "发送",
+    "skip": "跳过",
+    "placeholder": {
+      "work": "用你自己的话描述这项工作",
+      "job": "或用你自己的话输入这项工作"
+    },
+    "work": {
+      "ask": "给我一项工作，我现在就开始。这是哪类工作？"
+    },
+    "company": {
+      "fromEmail": "好的。从你的邮箱看，你在 {domain} 工作，我先读一下它。",
+      "fromEmailWithJob": "我可以从这里开始。从你的邮箱看，你在 {domain} 工作，我先读一下它。",
+      "notMine": "不是我的公司",
+      "ask": "好的。先问一个问题，这样我能从合适的工作开始。",
+      "askWithJob": "我可以从这里开始。先问一个问题。",
+      "askName": "谢谢告知。你在哪里工作？",
+      "who": "Kortix 是给公司用，还是给你自己用？",
+      "mine": "我的公司",
+      "mineHint": "我会先读它的网站",
+      "personal": "只给我自己",
+      "personalHint": "个人项目和我自己的工作",
+      "which": "哪家公司？输入它的网站或名称。",
+      "later": "我稍后告诉你",
+      "understood": "这是我对 {company} 的了解。",
+      "sells": "你们销售什么",
+      "buyers": "谁会购买",
+      "stands_out": "突出之处"
+    },
+    "activity": {
+      "workspace": "正在设置你的工作区",
+      "reading": "正在阅读 {site}",
+      "read": "已阅读 {site}",
+      "unread": "没有找到关于 {site} 的可读内容",
+      "jobs": "正在寻找合适的工作"
+    },
+    "job": {
+      "ask": "我先做哪项工作？",
+      "askPersonal": "那这项就是给你的。我先做哪项工作？",
+      "fallback": {
+        "company": {
+          "first": "研究我们的三大竞争对手",
+          "second": "写一页我们市场的概览",
+          "third": "找出十家我们可以合作的公司"
+        },
+        "personal": {
+          "first": "比较我想买的东西的三个选项",
+          "second": "规划一次四天的旅行",
+          "third": "为一项新技能制定学习计划"
+        }
+      }
+    },
+    "draft": {
+      "label": "草稿",
+      "started": "我已经开始了。第一部分需要几秒钟。",
+      "failed": "我没能在这里写出第一部分。我会在你的工作区里完成。",
+      "untitled": "你的草稿",
+      "researching": "正在搜索网页",
+      "writing": "正在写第 1 部分，共 {total} 部分",
+      "written": "第 1 部分已完成，共 {total} 部分",
+      "left": "待写部分",
+      "finish": "完成这份文档",
+      "finishNote": "添加银行卡，开始 {days} 天免费试用。今天支付 $0。",
+      "close": "关闭草稿",
+      "preparedFor": "为 {name} 准备"
+    },
+    "tools": {
+      "ask": "我写的时候：你的团队使用哪些工具？稍后再登录，只在工作需要时才登录。",
+      "askPersonal": "我写的时候：你使用哪些工具？稍后再登录，只在工作需要时才登录。",
+      "continue": "{count, plural, other {使用 # 个工具继续}}"
+    },
+    "heard": {
+      "ask": "记下了。想问你一个问题：你是怎么知道 Kortix 的？"
+    },
+    "pay": {
+      "almost": "正在完成第一部分",
+      "ready": "第一部分已完成：“{first}”。还剩 {count, plural, other {# 部分}}，最后一部分是“{last}”。",
+      "finish": "要完成它，我需要一个运行中的工作区。开始免费试用，我会当着你的面写完剩下的部分。",
+      "noDraft": "我收到了你的工作：“{job}”。",
+      "finishNoDraft": "要做这项工作，我需要一个运行中的工作区。开始免费试用，我会当着你的面开始。",
+      "questions": "关于试用的问题",
+      "faq": {
+        "card": {
+          "question": "为什么需要银行卡？",
+          "answer": "这样你的智能体在第 {days} 天之后也能不间断工作。银行卡由 Stripe 保管，而不是 Kortix。今天不会扣款。"
+        },
+        "after": {
+          "question": "{date}会发生什么？",
+          "answer": "{price} 的套餐开始，并每月续订。你的团队成员免费。如果你在{date}之前取消，则无需付费。"
+        },
+        "credits": {
+          "question": "什么是积分？",
+          "answer": "积分用于支付我使用的模型和我工作所用的计算机。100 积分等于 $1。你的试用包含 {credits} 积分。"
+        },
+        "later": {
+          "question": "暂时不要",
+          "answer": "没问题。你的工作会保留在这里，工作区也一样。想让我完成时再开始试用。"
+        }
+      }
+    },
+    "trial": {
+      "today": "今天",
+      "todayTerms": "$0。你将获得 {credits} 积分和托管模型。",
+      "laterTerms": "每月 {price}，直到你取消。",
+      "orCard": "或用银行卡支付",
+      "loading": "正在加载银行卡表单",
+      "declined": "银行卡未被接受。请检查后重试。",
+      "starting": "正在开始你的试用",
+      "note": "今天不扣款。在{date}之前取消，无需付费。"
+    },
+    "kickoff": {
+      "job": "做这项工作：{job}",
+      "company": "这是为 {company} 做的。",
+      "finish": "附件草稿包含第一部分。保留它，并写完其他部分：{parts}。",
+      "tools": "文档完成后，帮我连接这些工具：{tools}。",
+      "askTools": "文档完成后，问我要连接哪些工具。",
+      "invite": "然后帮我邀请我的团队。"
+    }
   },
   "signupQuestions": {
     "heardFrom": {
@@ -32270,6 +32576,16 @@
       "reason": "原因（可选）",
       "sent": "已请求 — 由有权授予的人决定",
       "failed": "请求未能发送。"
+    },
+    "inReview": "{count, plural, other {# 个请求等待处理}}",
+    "openReview": "打开审核",
+    "join": {
+      "title": "{count, plural, other {# 人请求加入}}",
+      "decline": "拒绝",
+      "approvedToast": "已批准。对方现在是成员。",
+      "declinedToast": "已拒绝请求",
+      "loadFailed": "加入请求未能加载",
+      "retry": "重试"
     }
   },
   "sessionSimple": {
@@ -32301,5 +32617,50 @@
     "soc2TypeII": "SOC 2 Type II 已验证",
     "gdpr": "按 GDPR 要求开展运营",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Kortix 的更多用法",
+    "close": "收起",
+    "desktop": {
+      "title": "获取桌面应用",
+      "description": "在任意应用中按 {shortcut}，即可把任务交给 Kortix。",
+      "cta": "下载应用"
+    },
+    "phone": {
+      "title": "获取手机应用",
+      "description": "会话完成或需要你时及时知道，并用手机回复。",
+      "cta": "获取手机应用"
+    },
+    "mcp": {
+      "title": "连接 Claude 和 ChatGPT",
+      "description": "在这两个应用中启动 Kortix 智能体并查看结果。",
+      "cta": "连接应用"
+    },
+    "chrome": {
+      "title": "安装 Chrome 扩展程序",
+      "description": "Kortix 在你自己的浏览器中工作，可使用你已登录的网站。",
+      "cta": "安装扩展程序"
+    },
+    "computer": {
+      "title": "连接这台电脑",
+      "description": "Kortix 智能体会使用其中的文件和应用。由你决定允许它们做什么。",
+      "cta": "连接电脑",
+      "ctaOneClick": "一键连接"
+    },
+    "tip": {
+      "desktop": {
+        "title": "获取 Kortix 桌面应用",
+        "description": "在任意应用中按 {shortcut}，即可向 Kortix 提问并附上屏幕画面。"
+      },
+      "phone": {
+        "title": "获取 Kortix 手机应用",
+        "description": "用手机扫描二维码。会话完成时，应用会通知你。"
+      },
+      "backup": {
+        "title": "选择备用模型",
+        "description": "这条回答来自备用模型。你可以选择 Kortix 使用哪一个。",
+        "cta": "选择备用模型"
+      }
+    }
   }
 }

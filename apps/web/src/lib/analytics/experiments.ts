@@ -26,7 +26,8 @@ import { getPostHog } from './posthog-client';
  * - No PostHog on the host (local, self-host) and nothing forced: no arm.
  */
 export const EXPERIMENTS = {
-  // None runs now. One line each: `exampleStep: { flag: 'example-step', variants: ['control', 'step'] }`.
+  /** A new person's setup as one chat that ends on the trial card, against the setup steps. */
+  signupChat: { flag: 'signup-chat', variants: ['control', 'chat'] },
 } as const satisfies Record<string, Experiment>;
 
 type Experiment = { flag: string; variants: readonly string[] };
@@ -115,17 +116,20 @@ function decide(flag: string, userId: string): Promise<string | null> {
 }
 
 /**
- * The signed-in person's arm of an experiment, or null: still deciding, not
- * enabled, no arm, or a value the experiment does not name. Null is control.
+ * The signed-in person's arm of an experiment. `variant` is null for control's
+ * screen: not enabled, no arm, or a value the experiment does not name.
+ * `deciding`: the arm is not known yet. A screen the experiment replaces whole
+ * waits for it, so control never shows for a moment first.
  */
 export function useExperimentVariant<K extends ExperimentKey>(
   key: K,
   { enabled = true }: { enabled?: boolean } = {},
-): ExperimentVariant<K> | null {
+): { variant: ExperimentVariant<K> | null; deciding: boolean } {
   const { flag, variants }: Experiment = EXPERIMENTS[key];
   const { user } = useAuth();
   const userId = user?.id ?? null;
-  const [variant, setVariant] = useState<string | null>(() => (enabled ? (decided.get(flag) ?? null) : null));
+  // `undefined`: not decided yet.
+  const [variant, setVariant] = useState<string | null | undefined>(() => decided.get(flag));
 
   useEffect(() => {
     if (!enabled || !userId) return;
@@ -138,6 +142,9 @@ export function useExperimentVariant<K extends ExperimentKey>(
     };
   }, [enabled, flag, userId]);
 
-  if (!enabled) return null;
-  return variants.includes(variant ?? '') ? (variant as ExperimentVariant<K>) : null;
+  if (!enabled) return { variant: null, deciding: false };
+  return {
+    variant: variants.includes(variant ?? '') ? (variant as ExperimentVariant<K>) : null,
+    deciding: variant === undefined,
+  };
 }

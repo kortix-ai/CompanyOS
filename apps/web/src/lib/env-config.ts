@@ -104,6 +104,14 @@ function logRuntimeEnv(env: RuntimeEnv) {
   });
 }
 
+/**
+ * Stripe's publishable key: the one in the build (prod), else the deployment's
+ * runtime config (dev, whose image is built without it). Empty when neither has it.
+ */
+export function stripePublishableKey(): string {
+  return process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || readRawEnv().STRIPE_PUBLISHABLE_KEY || '';
+}
+
 export function getEnv(): RuntimeEnv {
   const runtimeEnv = parseRuntimeEnv(readRawEnv());
   logRuntimeEnv(runtimeEnv);

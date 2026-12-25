@@ -1,7 +1,7 @@
 'use client';
 
 import { sessionLogTurns, type SessionLogTurn } from '@kortix/sdk';
-import { useSessionView } from '@kortix/sdk/react';
+import { useSessionPrompts, useSessionView } from '@kortix/sdk/react';
 import { CaretDownIcon, ChatsCircleIcon } from '@phosphor-icons/react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -39,6 +39,7 @@ export function SessionPeek({
   working = false,
   onActivity,
   density = 'default',
+  showPending = false,
   className,
 }: {
   projectId: string;
@@ -49,10 +50,13 @@ export function SessionPeek({
   onActivity?: () => void;
   /** `compact`: the narrow gutters of a side sheet, as `SessionThread`'s density. */
   density?: 'default' | 'compact';
+  /** Draw a message the session accepted before its log holds it: the host has a composer under the view. */
+  showPending?: boolean;
   className?: string;
 }) {
   const t = useTranslations('multiAgent.subagent');
-  const view = useSessionView(projectId, sessionId, { throttleMs: PEEK_THROTTLE_MS });
+  const inbox = useSessionPrompts(projectId, sessionId, { enabled: showPending });
+  const view = useSessionView(projectId, sessionId, { throttleMs: PEEK_THROTTLE_MS, ...(showPending ? { prompts: inbox } : {}) });
   const turns = useMemo<SessionLogTurn[]>(
     () => (view.thread ? sessionLogTurns(view.thread, { foldCompactions: true, busy: working }) : []),
     [view.thread, working],
@@ -182,7 +186,7 @@ export function SessionPeek({
             tabIndex={away ? undefined : -1}
             data-testid="session-peek-to-bottom"
             className={cn(
-              'hit-area-2 bg-popover hover:bg-muted rounded-full',
+              'hit-area-2 bg-background hover:bg-background dark:bg-background dark:hover:bg-background rounded-full',
               'transition-[opacity,scale] ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:scale-100 motion-reduce:transition-opacity',
               away ? 'duration-normal scale-100 opacity-100' : 'duration-fast scale-[0.97] opacity-0',
             )}

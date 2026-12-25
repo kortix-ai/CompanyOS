@@ -14,11 +14,6 @@ const send = mock(async (_input: unknown) => {
   delivered = !sendError;
   return { error: sendError };
 });
-// The implicit-flow client: a send whose link returns to the native app.
-const nativeSend = mock(async (_input: unknown) => {
-  delivered = !sendError;
-  return { error: sendError };
-});
 let userAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/140.0.0.0 Safari/537.36';
 mock.module('next/headers', () => ({
   headers: async () => new Headers({ 'user-agent': userAgent }),
@@ -31,7 +26,7 @@ mock.module('@/lib/public-env-server', () => ({
   getServerPublicEnv: () => ({ APP_URL: 'http://localhost:13000', BACKEND_URL: 'http://localhost:8008/v1' }),
 }));
 mock.module('@/lib/auth/sign-out-actions', () => ({ clearAuthBounceCookie: async () => {} }));
-mock.module('@kortix/sdk', () => ({ checkAccessEmail: async () => ({ mode }), submitAccessRequest: async () => ({}) }));
+mock.module('@kortix/sdk', () => ({ checkAccessEmail: async () => ({ mode }), submitAccessRequest: async () => ({}), issueMobileHandoffCode: async () => ({ code: 'synthetic-handoff-code' }) }));
 mock.module('@/i18n/get-translations', () => ({ getTranslations: async () => ({
   raw: (key: Parameters<typeof translator.raw>[0]) => {
     if (delivered && translationFailureAfterDelivery) throw new Error('translation unavailable');
@@ -41,9 +36,6 @@ mock.module('@/i18n/get-translations', () => ({ getTranslations: async () => ({
 const captured = mock((_message: string, _context: unknown) => {});
 mock.module('@sentry/nextjs', () => ({ captureMessage: captured }));
 mock.module('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { signInWithOtp: send } }) }));
-mock.module('@/lib/supabase/implicit-flow-client', () => ({
-  createImplicitFlowClient: async () => ({ auth: { signInWithOtp: nativeSend } }),
-}));
 const { sendEmailCode } = await import('./actions');
 const form = () => {
   const data = new FormData();
@@ -56,7 +48,7 @@ const form = () => {
 };
 beforeEach(() => {
   delivered = false; cookieFailure = false; translationFailureAfterDelivery = false;
-  mode = 'unknown'; sendError = null; send.mockClear(); nativeSend.mockClear(); setCookie.mockClear(); captured.mockClear();
+  mode = 'unknown'; sendError = null; send.mockClear(); setCookie.mockClear(); captured.mockClear();
   userAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/140.0.0.0 Safari/537.36';
 });
 test('delivered send stays successful if the verifier cookie store fails', async () => {
@@ -169,16 +161,27 @@ test('a send from the desktop app marks the link, so the browser that opens it h
   }) }));
 });
 
-test("a mobile hand-off send returns the link to the app with the app's state, through the implicit flow", async () => {
+test('a mobile hand-off send returns to the web callback with the app state and a browser binding, never kortix://', async () => {
   const input = form();
   input.set('mobileCallback', 'true');
   input.set('mobileCallbackState', 'synthetic-mobile-state');
   expect(await sendEmailCode(null, input)).toMatchObject({ success: true, codeVerifier: null });
-  expect(send).not.toHaveBeenCalled();
-  expect(nativeSend).toHaveBeenCalledWith(expect.objectContaining({ options: expect.objectContaining({
-    emailRedirectTo: 'kortix://auth/callback?mobile_callback=1&state=synthetic-mobile-state&returnUrl=%2Finvites%2Fsynthetic&terms_accepted=true',
-  }) }));
-  expect(setCookie).not.toHaveBeenCalledWith(expect.stringContaining('-mobile-signup'), expect.anything(), expect.anything());
+  expect(send).toHaveBeenCalledTimes(1);
+  const sent = send.mock.calls[0]?.[0] as { options: { emailRedirectTo: string } };
+  const redirect = new URL(sent.options.emailRedirectTo);
+  expect(redirect.origin).toBe('http://localhost:13000');
+  expect(redirect.pathname).toBe('/auth/mobile/callback');
+  expect(redirect.searchParams.get('mobile_callback')).toBe('1');
+  expect(redirect.searchParams.get('state')).toBe('synthetic-mobile-state');
+  expect(redirect.searchParams.get('returnUrl')).toBe('/invites/synthetic');
+  expect(redirect.searchParams.get('terms_accepted')).toBe('true');
+  expect(redirect.searchParams.get('browser_binding')).toMatch(/^[0-9a-f]{64}$/);
+  expect(sent.options.emailRedirectTo).not.toContain('kortix://');
+  expect(setCookie).toHaveBeenCalledWith(
+    expect.stringContaining('-mobile-signup'),
+    expect.any(String),
+    expect.objectContaining({ httpOnly: true, sameSite: 'lax', path: '/' }),
+  );
 });
 
 // KRTX-3753: when the SMTP relay refuses (a provider quota), GoTrue answers

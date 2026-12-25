@@ -161,9 +161,22 @@ describe('agentChatNote', () => {
       expect(note).toContain('A page is always an artifact, never an `.html` file.');
       expect(note).toContain('`kortix agents tabs add <artifact|app|goal|page> "<title>" "<name>"`');
       expect(note).toContain('never sources, zips, notes, review or handoff files');
-      expect(note).toContain('one ```openui block after the first sentence (`kortix-genui` skill)');
+      expect(note).toContain('Figures, comparisons, options, plans, apps to connect: ```openui after the first sentence (`kortix-genui` skill)');
       // Room left under the cap kortixd cuts at, so a longer agent name keeps the last line.
       expect(note.length).toBeLessThan(AGENT_CHAT_NOTE_MAX - 80);
+    }
+  });
+
+  test('memory: the agent is told to save what lasts, and that its pages are shared; with memory_v2 it saves with `kortix memory`', () => {
+    const input = { projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true };
+    const folder = agentChatNote(input);
+    expect(folder).toContain('shared by all your users');
+    expect(folder).toContain('save what lasts, nothing private');
+    for (const threadRootId of [null, '00000000-0000-4000-8000-000000000001']) {
+      const store = agentChatNote({ ...input, name: 'n'.repeat(10_000), memoryV2: true, threadRootId });
+      expect(store).toContain('`kortix memory set <name> --store agent`');
+      expect(store).not.toContain('/drives/agent/Memory');
+      expect(store.length).toBeLessThan(AGENT_CHAT_NOTE_MAX - 80);
     }
   });
 

@@ -295,6 +295,27 @@ describe('path_access and kortix_v2_ux on: /Agents is the Drive\'s, the definiti
     expect((await files(outsider.token, 'GET', `${driveId}/files?path=${q('/Agents/alpha')}`)).status).toBe(404);
   });
 
+  for (const pathAccess of [true, false]) {
+    test(`a person who may edit agents reaches the Bot folder of an agent granted to them, never one hidden from them (path_access ${pathAccess ? 'on' : 'off'})`, async () => {
+      const w = await agentsWorkspace({ pathAccess, kortixBot: true });
+      const { driveId, volume } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES });
+      const editor = await member(w, ['project.read', 'project.session.start', 'project.file.read', 'project.agent.write']);
+      const path = q('/Agents/alpha/notes.md');
+      expect((await files(editor.token, 'GET', `${driveId}/files/content?path=${path}`)).status).toBe(404);
+      expect(entriesOf(await files(editor.token, 'GET', `${driveId}/files?path=/Agents`))).toEqual([]);
+      expect([403, 404]).toContain((await files(editor.token, 'PUT', `${driveId}/files/content?path=${path}`, { body: 'Taken over.\n' })).status);
+      expect([403, 404]).toContain((await files(editor.token, 'DELETE', `${driveId}/files?path=${path}`)).status);
+      expect(driveFiles(volume)).toEqual({ 'Agents/alpha/notes.md': NOTES });
+      // The owner keeps every folder.
+      expect((await files(w.token, 'GET', `${driveId}/files/content?path=${path}`)).text).toBe(NOTES);
+      // Shared with them, the right to edit agents gives write, as before.
+      await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'alpha', principalType: 'member', principalId: editor.userId, grantedBy: w.owner });
+      clearAuthorizeCaches();
+      expect((await files(editor.token, 'PUT', `${driveId}/files/content?path=${path}`, { body: 'By an editor.\n' })).status).toBe(200);
+      expect(driveFiles(volume)).toEqual({ 'Agents/alpha/notes.md': 'By an editor.\n' });
+    });
+  }
+
   test("an agent session of alpha: its own Bot folder at write (the Drive's rule); seeded with no config grant, it sees no /Config", async () => {
     const w = await agentsWorkspace({ pathAccess: true, kortixBot: true });
     const { driveId, volume } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES });

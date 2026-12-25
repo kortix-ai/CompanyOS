@@ -10,7 +10,7 @@
  * Compile turns go in order of arrival and have no time limit for the one that waits: with ten cold pages the last waits
  * several minutes, and a limit let every page still in line compile at once. The holder's turn has one (web-sleep.ts).
  */
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import { join } from 'node:path';
 
@@ -45,11 +45,13 @@ export function webLimits(raw: string | undefined, memoryBytes = totalmem()): We
 }
 
 function live(file: string): boolean {
+  let fd: number;
+  try { fd = openSync(file, 'r'); } catch { return false; }
   try {
-    if (Date.now() - statSync(file).mtimeMs > STALE_MS) return false;
-    process.kill(Number(readFileSync(file, 'utf8')), 0);
+    if (Date.now() - fstatSync(fd).mtimeMs > STALE_MS) return false;
+    process.kill(Number(readFileSync(fd, 'utf8')), 0);
     return true;
-  } catch { return false; }
+  } catch { return false; } finally { closeSync(fd); }
 }
 
 export function webTurns(opts: { dir: string; port: number; limits: WebLimits; log: (line: string) => void; patienceMs?: number }): WebTurns {

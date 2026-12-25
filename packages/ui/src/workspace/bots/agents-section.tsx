@@ -16,7 +16,6 @@ import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type React
 
 import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import { useLocale, useTranslations } from '../../i18n';
-import { CaretRightSolidIcon } from '../../icons/caret-right-solid';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
 import { isMyKortixBot } from '../../lib/bot-identity';
@@ -57,6 +56,7 @@ import { botRowSignal, type BotRowSignal } from './bot-nav-model';
 import { BotRailAgentFilter } from './bot-rail-panel';
 import { useBotRailView } from './bot-rail-state';
 import { BotRowMenu, plainPreview, useBotOpenIntent } from './bot-sidebar-list';
+import { FoldButton } from '../sidebar/fold-button';
 import { BOT_SIGNAL_TONE, useBotRowPreview } from './bot-status';
 import { MyKortixHoverCard } from './my-kortix-hover-card';
 
@@ -349,12 +349,8 @@ function DropBlock({
   );
 }
 
-/**
- * A section's name: it folds the section. Folded, it stands for the Agents it
- * hides: how many, the state that matters most, and the brighter ink when the
- * open Agent is one of them.
- */
-function FoldButton({
+/** A section's name: it folds the section, and stands for the Agents it hides. */
+function AgentsFoldButton({
   name,
   folded,
   hidden,
@@ -372,27 +368,15 @@ function FoldButton({
   const signals = folded ? hidden.map((bot) => botRowSignal(bot)) : [];
   const signal = (['needs_you', 'unread', 'working'] as const).find((entry) => signals.includes(entry));
   return (
-    <button
-      type="button"
-      aria-expanded={!folded}
-      aria-label={signal ? `${name}, ${signalWords(t, signal, hidden)}` : name}
-      onClick={() => onFold(!folded)}
-      className={cn(
-        'hover:text-foreground focus-visible:ring-sidebar-ring flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs outline-hidden select-none focus-visible:ring-2',
-        folded && hidden.some((bot) => bot.bot_id === openBotId) ? 'text-foreground' : 'text-muted-foreground',
-      )}
-    >
-      <span className="truncate">{name}</span>
-      <CaretRightSolidIcon
-        aria-hidden
-        className={cn(
-          'size-3.5 shrink-0',
-          !folded && 'rotate-90 md:opacity-0 md:group-hover/heading:opacity-100 md:group-has-[:focus-visible]/heading:opacity-100',
-        )}
-      />
-      {folded && hidden.length > 0 ? <span className="tabular-nums">{hidden.length}</span> : null}
-      {signal ? <StatusDot tone={BOT_SIGNAL_TONE[signal]} className="ml-1 size-2" /> : null}
-    </button>
+    <FoldButton
+      name={name}
+      label={signal ? `${name}, ${signalWords(t, signal, hidden)}` : name}
+      folded={folded}
+      count={hidden.length}
+      holdsOpen={hidden.some((bot) => bot.bot_id === openBotId)}
+      tone={signal && BOT_SIGNAL_TONE[signal]}
+      onFold={onFold}
+    />
   );
 }
 
@@ -445,7 +429,7 @@ function GroupHeading({
           <GroupNameField name={group.name} onDone={onNamed} />
         </span>
       ) : (
-        <FoldButton
+        <AgentsFoldButton
           name={group.name}
           folded={group.folded}
           hidden={members}
@@ -524,9 +508,30 @@ function PendingRows({ count, compact }: { count: number; compact: boolean }) {
   ));
 }
 
+/** New agent as a plus, in the sidebar's header or beside the Agents label. */
+export function NewAgentButton({ projectId }: { projectId: string }) {
+  const t = useTranslations('botPage');
+  const [creating, setCreating] = useState(false);
+  const createMounted = useMountAfterOpen(creating);
+  return (
+    <>
+      <Hint side="bottom" label={t('newBot')}>
+        <Button type="button" variant="ghost" size="icon" className="shrink-0" aria-label={t('newBot')} onClick={() => setCreating(true)}>
+          <PlusIcon />
+        </Button>
+      </Hint>
+      {createMounted ? (
+        <Suspense fallback={null}>
+          <QuickAgentDialog projectId={projectId} open={creating} onOpenChange={setCreating} />
+        </Suspense>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * The Agents, where they are the whole sidebar (`kortix_v2_ux` without the icon
- * rail): New agent and the view options, then My Kortix and the pinned Agents,
+ * rail): their label with the view options, then My Kortix and the pinned Agents,
  * the person's own sections (`agent-groups.ts`), and the Agents in none. Inside
  * a section the order is still the chosen Sort.
  */
@@ -540,6 +545,7 @@ export function AgentsSection({
   failed,
   onRetry,
   empty,
+  add,
 }: {
   projectId: string;
   /** The Agents to list, already filtered and sorted. */
@@ -554,13 +560,13 @@ export function AgentsSection({
   onRetry: () => void;
   /** The filter leaves no Agent. */
   empty: boolean;
+  /** New agent stands beside the label: the sidebar's header has no room for it (the desktop title bar). */
+  add: boolean;
 }) {
   const t = useTranslations('botPage');
   const { compact, status } = useBotRailView();
   const saved = useAgentGroups(projectId);
   const [restFolded, setRestFolded] = useRestFolded(projectId);
-  const [creating, setCreating] = useState(false);
-  const createMounted = useMountAfterOpen(creating);
   /** The section being renamed. */
   const [renaming, setRenaming] = useState<string | null>(null);
   /** A new section while its name is typed, with the Agent it was made for. It is saved once it has a name. */
@@ -661,7 +667,7 @@ export function AgentsSection({
             {placed.rest.length > 0 || status === 'all' ? (
               <li className="group/heading relative flex h-8 items-center select-none">
                 {placed.rest.length > 0 ? (
-                  <FoldButton
+                  <AgentsFoldButton
                     name={t('sidebar.otherAgents')}
                     folded={restFolded}
                     hidden={placed.rest}
@@ -681,10 +687,8 @@ export function AgentsSection({
   return (
     <>
       <li className="flex items-center gap-1 pr-1 pb-1">
-        <Button type="button" variant="secondary" className="min-w-0 flex-1" onClick={() => setCreating(true)}>
-          <PlusIcon />
-          {t('newBot')}
-        </Button>
+        <span className="text-foreground min-w-0 flex-1 truncate pl-2 text-sm font-medium">{t('title')}</span>
+        {add ? <NewAgentButton projectId={projectId} /> : null}
         {pendingRows > 0 ? (
           <span className="size-8 shrink-0" />
         ) : (
@@ -709,11 +713,6 @@ export function AgentsSection({
         )}
       </li>
       {body}
-      {createMounted ? (
-        <Suspense fallback={null}>
-          <QuickAgentDialog projectId={projectId} open={creating} onOpenChange={setCreating} />
-        </Suspense>
-      ) : null}
     </>
   );
 }

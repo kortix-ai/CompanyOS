@@ -58,13 +58,28 @@ export const OAUTH_SECTION = 'oauth' as const;
  */
 export const WORKSPACES_SECTION = 'workspaces' as const;
 
+/**
+ * Git's two other jobs, each a tab of the Git page: inviting people to the
+ * repository, and working on it from a laptop. Under `/admin` they are parts
+ * of Git.
+ */
+export const GIT_PEOPLE_SECTION = 'git-people' as const;
+export const GIT_LOCAL_SECTION = 'git-local' as const;
+
 /** The sections only the settings page has: parts of a Workspace settings section, on a page of their own. */
-export type SimpleOnlySection = typeof SIGN_IN_SECTION | typeof OAUTH_SECTION | typeof WORKSPACES_SECTION;
+export type SimpleOnlySection =
+  | typeof SIGN_IN_SECTION
+  | typeof OAUTH_SECTION
+  | typeof WORKSPACES_SECTION
+  | typeof GIT_PEOPLE_SECTION
+  | typeof GIT_LOCAL_SECTION;
 
 const SIMPLE_ONLY_SECTIONS: ReadonlySet<string> = new Set<SimpleOnlySection>([
   SIGN_IN_SECTION,
   OAUTH_SECTION,
   WORKSPACES_SECTION,
+  GIT_PEOPLE_SECTION,
+  GIT_LOCAL_SECTION,
 ]);
 
 export function isSimpleOnlySection(key: string | null | undefined): key is SimpleOnlySection {
@@ -106,6 +121,8 @@ const SIMPLE_ONLY_ALIASES: Readonly<Record<string, SimpleOnlySection>> = {
   [OAUTH_SECTION]: OAUTH_SECTION,
   'oauth-apps': OAUTH_SECTION,
   [WORKSPACES_SECTION]: WORKSPACES_SECTION,
+  [GIT_PEOPLE_SECTION]: GIT_PEOPLE_SECTION,
+  [GIT_LOCAL_SECTION]: GIT_LOCAL_SECTION,
 };
 
 /** `/workspaces/<id>/settings` opens General (else the first row the caller may open). */
@@ -177,7 +194,7 @@ export const SETTINGS_PAGES = [
   { key: 'sandbox', group: 'workspace', tabs: ['sandbox'] },
   // The files behind the workspace, and the Git connection that hosts them: a page each.
   { key: 'code', group: 'workspace', tabs: ['repo'] },
-  { key: 'git', group: 'workspace', tabs: ['git', 'versions'] },
+  { key: 'git', group: 'workspace', tabs: ['git', GIT_PEOPLE_SECTION, GIT_LOCAL_SECTION, 'versions'] },
   { key: 'people', group: 'workspace', tabs: ['members', 'groups', 'roles'], wide: true },
   { key: 'workspaces', group: 'workspace', tabs: [WORKSPACES_SECTION], wide: true },
   { key: 'security', group: 'workspace', tabs: [SIGN_IN_SECTION, 'identity'] },

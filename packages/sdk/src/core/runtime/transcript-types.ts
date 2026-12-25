@@ -380,11 +380,16 @@ export type RuntimeQuestionOption = {
   preview?: { path: string; ref: string };
 };
 
+/** Something a question shows: a file in this project at a full commit SHA, or an artifact as it is now. */
+export type RuntimeQuestionFile = { path: string; ref: string } | { artifact_id: string };
+
 export type RuntimeQuestion = {
   question: string;
   /** A short label, up to 30 characters. */
   header: string;
   options: RuntimeQuestionOption[];
+  /** What the question is about, shown above its options: at most 6. */
+  files?: RuntimeQuestionFile[];
   multiple?: boolean;
   custom?: boolean;
   /**

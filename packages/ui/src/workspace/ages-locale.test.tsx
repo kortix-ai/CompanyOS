@@ -11,7 +11,7 @@ import frMessages from '../../../../apps/web/translations/fr.json';
 const win = new Window({ url: 'http://localhost/workspaces/p1/sessions' });
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
 Object.assign(globalThis, {
-  window: win, document: win.document, navigator: win.navigator,
+  window: win, document: win.document, navigator: win.navigator, localStorage: win.localStorage,
   Event: win.Event, CustomEvent: win.CustomEvent,
   getComputedStyle: win.getComputedStyle.bind(win),
   MutationObserver: win.MutationObserver, ResizeObserver: win.ResizeObserver,
@@ -21,6 +21,9 @@ Object.assign(globalThis, {
 
 // A fold in motion when a test unmounts it rejects through happy-dom's `animate`; without it, motion runs in JS.
 Reflect.deleteProperty(win.Element.prototype, 'animate');
+
+// The Review page's rows are in its list, closed at first.
+win.localStorage.setItem('kortix:review-list-open', '1');
 
 // Noon: hours ago is still "Today", whenever this runs.
 setSystemTime(new Date().setHours(12, 0, 0, 0));

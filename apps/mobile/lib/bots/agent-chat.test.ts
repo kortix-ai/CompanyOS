@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { ApiError, type BotMessage, type SessionAsk } from '@kortix/sdk';
+import { ApiError, type BotChatWorker, type BotMessage, type SessionAsk } from '@kortix/sdk';
 
 import {
   AWAIT_REPLY_MS,
@@ -13,6 +13,7 @@ import {
   earlierChatSessionIds,
   noticePlainText,
   sendErrorKey,
+  startingThreadIds,
   threadAsks,
   threadExcerpt,
   threadNeedingInput,
@@ -89,6 +90,21 @@ describe('workingThreadIds', () => {
     const answer = message({ message_id: 'q1', thread_root_id: 'q', author: 'agent', source: 'auto' });
     const ids = workingThreadIds({ workers: [] }, agentChatThreads([fresh, old, asked, answer]), NOW);
     expect([...ids]).toEqual(['f']);
+  });
+});
+
+describe('startingThreadIds', () => {
+  test('a thread starts until a worker runs on it and its computer is up; only then does its line say it works (KRTX-6061)', () => {
+    const threads = agentChatThreads([message({ message_id: 'r', created_at: new Date(NOW - 1_000).toISOString() })]);
+    const worker = { run_id: 'run', session_id: 's', thread_root_id: 'r', created_at: '', status: 'running' as const };
+    const startingOf = (workers: BotChatWorker[]) => {
+      const working = workingThreadIds({ workers }, threads, NOW);
+      const footer = agentChatRows(threads, new Set(), working, undefined, undefined, startingThreadIds({ workers }, working)).at(-1);
+      return footer?.kind === 'footer' && footer.working ? footer.starting : null;
+    };
+    expect(startingOf([])).toBe(true);
+    expect(startingOf([{ ...worker, starting: true }])).toBe(true);
+    expect(startingOf([worker])).toBe(false);
   });
 });
 

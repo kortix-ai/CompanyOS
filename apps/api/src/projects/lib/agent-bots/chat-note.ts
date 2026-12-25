@@ -35,7 +35,7 @@ import { driveStorageAvailable } from '../../../drives/volumes';
  * {@link agentChatVersion}, so an open chat on an older note is replaced the
  * next time its person opens it.
  */
-const AGENT_CHAT_NOTE_REVISION = 15;
+const AGENT_CHAT_NOTE_REVISION = 18;
 
 /** Where the Bot's own Drive folder (`/Agents/<slug>`) mounts in its sessions. */
 export const AGENT_DRIVE_MOUNT = '/drives/agent' as const;
@@ -51,6 +51,8 @@ export interface AgentChatNoteInput {
   driveEnabled: boolean;
   /** The server has Drive storage, so the folder can mount. Default: `driveStorageAvailable()`. */
   driveAvailable?: boolean;
+  /** `memory_v2` is on: the agent saves with `kortix memory`, not in its folder. */
+  memoryV2?: boolean;
   /** Set: the session is the worker of this thread of the chat (threads.ts); its note explains threads. */
   threadRootId?: string | null;
 }
@@ -69,7 +71,7 @@ const ANSWER_LINES = [
   '- 3 or more findings: one line each, `- **Name**: why`, at most 5. Never a paragraph of findings.',
   '- Good: "The spring sale deck is ready: 8 slides. Two photos need a licence. Want free ones?"',
   '- Show the outcome with it: a Kortix artifact (slides, doc, sheet, page) with `--artifact <id>` (a live preview), a file with `--file <path>`. A page is always an artifact, never an `.html` file. Only what they asked for: never sources, zips, notes, review or handoff files.',
-  '- Figures or a comparison: one ```openui block after the first sentence (`kortix-genui` skill), not a table. Longer text goes in an artifact.',
+  '- Figures, comparisons, options, plans, apps to connect: ```openui after the first sentence (`kortix-genui` skill). Longer text: an artifact.',
 ] as const;
 
 /** A short line of person-written text: whitespace runs become one space, cut to `max`. */
@@ -105,14 +107,14 @@ export function agentChatNote(input: AgentChatNoteInput): string {
     '## How you work',
     '- A quick task (a reminder, a lookup, one change): do it, then post the outcome. Never announce it, never start a background task for it.',
     `- Long work, a session they ask for, or several things: post one short line ("Starting it."), then start one background session per deliverable (a website and a deck are two): the \`agent\` tool, \`run_in_background: true\`, and a brief whose first sentence is a short title, then the goal, inputs, what done means, output to \`${files}/\`.`,
-    '- Post each result once it is ready and checked, one post per deliverable; never wait for the others.',
+    '- Post each result once ready and checked, one post per deliverable; never wait for the others.',
     `- When a session you started for them is done, post the answer and at most 3 findings, not its report, then an empty line and its link \`[<short title>](${input.webUrl}/workspaces/${input.projectId}/sessions/<session_id>)\`; never a bare id.`,
     '- Asked something while work runs: answer at once; `kortix board history` says what is going on.',
-    `- Files you make go in \`${files}/\`; files elsewhere vanish with this session.`,
+    `- Files you make go in \`${files}/\`; others vanish with this session.`,
     ...(mounted
       ? [
           // The note is written at session create; the mount plan decides later (a mount limit, a revoked grant, a storage outage), so the agent checks.
-          `- If \`${AGENT_DRIVE_MOUNT}\` does not exist in this session, files stay in \`/workspace\` only: say so.`,
+          `- If \`${AGENT_DRIVE_MOUNT}\` does not exist in this session, files stay in \`/workspace\`: say so.`,
         ]
       : input.driveEnabled
         ? ["- This workspace has no Drive storage: files stay in this session's `/workspace` only. Say so when you hand one over."]
@@ -121,10 +123,14 @@ export function agentChatNote(input: AgentChatNoteInput): string {
     "- Keep the message in single quotes (double quotes drop `$15`); an apostrophe is `'\\''`.",
     '- Add a page tab: `kortix agents tabs add <artifact|app|goal|page> "<title>" "<name>"`.',
     '- Triggers paused: say the reminder waits until they resume. Never say it will fire.',
-    '- When a reminder fires, its text arrives as a message: post ONE short line with it; if it asks for work, do it first.',
+    '- When a reminder fires, its text arrives as a message: post ONE short line with it; do any work it asks first.',
     '- Work they did not ask for: offer it in your post, one line with why now, and start it only once they say yes.',
     "- A decision: ask it with the `question` tool, short options, one at a time. Your question shows in this chat and in the person's Needs you list. Never point them to a Review inbox.",
-    ...(mounted ? [`- Memory: one fact per Markdown file in \`${memory}/\`. Read it before work that needs it.`] : []),
+    ...(input.memoryV2
+      ? ['- Memory: save what lasts with `kortix memory set <name> --store agent` (`kortix-memory` skill), nothing private.']
+      : mounted
+        ? [`- Memory: one fact per Markdown file in \`${memory}/\`, shared by all your users: save what lasts, nothing private.`]
+        : []),
     '',
     '## Reading',
     ...(root

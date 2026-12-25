@@ -1,6 +1,7 @@
 import { withBetterStack } from '@logtail/next';
 import { withSentryConfig } from '@sentry/nextjs/config';
 import fs from 'fs';
+import { globalErrorMessages } from './src/app/global-error-messages';
 import { homeCatalog } from './src/i18n/home-catalog';
 import { createMDX } from 'fumadocs-mdx/next';
 import type { NextConfig } from 'next';
@@ -305,6 +306,7 @@ const nextConfig = (phase: string): NextConfig => ({
   // both the server (runtime-config) and client bundles, even on Vercel.
   env: {
     NEXT_PUBLIC_HOME_MESSAGES: JSON.stringify(homeCatalog()),
+    NEXT_PUBLIC_GLOBAL_ERROR_MESSAGES: JSON.stringify(globalErrorMessages()),
     NEXT_PUBLIC_UI_HOST_I18N: 'true',
     NEXT_PUBLIC_KORTIX_VERSION: KORTIX_VERSION,
     NEXT_PUBLIC_KORTIX_COMMIT: KORTIX_COMMIT,

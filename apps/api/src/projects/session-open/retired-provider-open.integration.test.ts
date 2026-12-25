@@ -20,12 +20,18 @@ import { afterAll, beforeAll, beforeEach, expect, mock, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 
 const allocated: Array<{ sessionId: string; providerName: string }> = [];
+let allocatedMetadata: Record<string, unknown> | undefined;
 // Spread the real module first: a bare factory drops every export the importers read.
 const realAllocator = await import('../lib/session-runtime-allocator');
 const realRepositoryAccess = await import('../lib/session-repository-access');
 mock.module('../lib/session-runtime-allocator', () => ({
   ...realAllocator,
-  allocateSessionRuntime: (input: { sessionId: string; providerName: string }) => {
+  allocateSessionRuntime: (input: {
+    sessionId: string;
+    providerName: string;
+    runtimeMetadata?: Record<string, unknown>;
+  }) => {
+    allocatedMetadata = input.runtimeMetadata;
     allocated.push({ sessionId: input.sessionId, providerName: input.providerName });
   },
 }));
@@ -222,14 +228,8 @@ test('a Platinum session keeps its row: nothing is retired', async () => {
   expect(await sessionProvider(sessionId)).toBe('platinum');
 });
 
-test('a restart of a stopped Daytona session starts a fresh box on Platinum', async () => {
-  const sessionId = await seedOldSession({
-    provider: 'daytona',
-    sessionStatus: 'stopped',
-    box: { status: 'stopped', externalId: 'old-daytona-box-4' },
-  });
-
-  const result = await restartSession({
+function restart(sessionId: string, provider: string) {
+  return restartSession({
     loaded: {
       row: {
         accountId: project.account_id,
@@ -242,7 +242,7 @@ test('a restart of a stopped Daytona session starts a fresh box on Platinum', as
       userId: crypto.randomUUID(),
     },
     session: {
-      sandboxProvider: 'daytona',
+      sandboxProvider: provider,
       baseRef: 'main',
       agentName: 'default',
       runtimeSessionId: 'ses_old',
@@ -251,10 +251,34 @@ test('a restart of a stopped Daytona session starts a fresh box on Platinum', as
     projectId: project.project_id,
     sessionId,
   });
+}
+
+test('a restart of a stopped Daytona session starts a fresh box on Platinum', async () => {
+  const sessionId = await seedOldSession({
+    provider: 'daytona',
+    sessionStatus: 'stopped',
+    box: { status: 'stopped', externalId: 'old-daytona-box-4' },
+  });
+
+  const result = await restart(sessionId, 'daytona');
 
   expect(result.status).toBe(202);
   expect(allocated).toEqual([{ sessionId, providerName: 'platinum' }]);
   expect(await sessionProvider(sessionId)).toBe('platinum');
   // The old row gave up its box and was cleared for the fresh one.
   expect(await sandboxRows(sessionId)).toEqual([]);
+});
+
+// Platinum refuses a create key it already used for another box, and the
+// provisioner skips only 5 of them: a session that had more boxes could never
+// be retried after a failed start.
+test('a restart of a session whose start failed counts on from its last create attempt', async () => {
+  const sessionId = await seedOldSession({
+    provider: 'platinum',
+    sessionStatus: 'stopped',
+    box: { status: 'error', externalId: null, metadata: { platinumCreateAttempt: 9 } },
+  });
+
+  expect((await restart(sessionId, 'platinum')).status).toBe(202);
+  expect(allocatedMetadata?.platinumCreateAttempt).toBe(10);
 });

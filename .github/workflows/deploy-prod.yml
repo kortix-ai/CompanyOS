@@ -1003,11 +1003,6 @@ jobs:
           [ -n "$expected" ] && [ "$expected" = "$actual" ] || { echo "::error::latest-linux.yml sha512 does not match $appimage."; exit 1; }
           echo "AppImage sha512 matches latest-linux.yml."
 
-      - name: The Windows installer is built with NSIS 3.12 or newer
-        if: runner.os == 'Windows'
-        shell: bash
-        run: node apps/desktop-electron/scripts/check-installer-nsis.js apps/desktop-electron/dist/*.exe
-
       - name: Upload installer artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

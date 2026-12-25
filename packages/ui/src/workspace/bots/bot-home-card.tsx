@@ -44,13 +44,17 @@ export function BotHomeCard({ projectId, bot, tasks = 0 }: { projectId: string; 
         >
           {bot.name}
         </Link>
-        {facts.length > 0 ? <InlineMeta className="flex-nowrap overflow-hidden tabular-nums [&>*:last-child]:truncate">
+        {/* InlineMeta wraps each fact in a box that may shrink. Only the last one may:
+            a shrunk count or age paints its text over the fact after it. */}
+        {facts.length > 0 ? (
+          <InlineMeta className="flex-nowrap overflow-hidden tabular-nums [&>*:not(:last-child)]:shrink-0">
             {facts.map((fact, i) => (
-              <span key={i} className={i < facts.length - 1 ? 'shrink-0 whitespace-nowrap' : 'truncate'}>
+              <span key={i} className={i < facts.length - 1 ? 'whitespace-nowrap' : 'truncate'}>
                 {fact}
               </span>
             ))}
-          </InlineMeta> : null}
+          </InlineMeta>
+        ) : null}
       </div>
     </article>
   );

@@ -47,7 +47,7 @@ import { createSession, drainSessionLifecycleQueue, enqueueContinueSessionComman
 import type { PromptPartWire } from '../../session-lifecycle/prompt-payload';
 import { BOT_SESSION_SOURCE } from '../bots/keys';
 import type { ProjectRow } from '../serializers';
-import { onDevTunnel, staleDevTunnelReason } from '../../../platform/dev-tunnel-stamp';
+import { onDevTunnel, staleDevTunnel } from '../../../platform/dev-tunnel-stamp';
 import { sessionContinues, upsertAgentChat } from './chat';
 import { finishAgentChatRun, reopenAgentChatRun, type ReadyAgentChatTask } from './runs';
 import { attachPersonFiles, ownFolderFiles, promptFileName, promptWithFiles } from './message-files';
@@ -834,7 +834,7 @@ async function workerContinues(projectId: string, sessionId: string): Promise<'c
   const state = await sessionContinues(projectId, sessionId);
   if (state !== 'continues' || !onDevTunnel()) return state;
   const [box] = await db.select({ config: sessionSandboxes.config }).from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, sessionId)).limit(1);
-  if (!box || !staleDevTunnelReason(box.config)) return state;
+  if (!box || !staleDevTunnel(box.config)) return state;
   // Its turn end cannot reach this stack: end the run here, so the thread holds one place, not two.
   await finishAgentChatRun(sessionId, 'failed');
   return 'gone';

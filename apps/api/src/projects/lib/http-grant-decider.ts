@@ -25,11 +25,20 @@ export function grantDeciderOf(c: Context, loaded: Parameters<typeof readableSes
     }
     return hit;
   };
+  // One folder is asked once a request, however many requests name it. A failed ask is not kept: it throws, as before.
+  const folders = new Map<string, Promise<boolean>>();
+  const mayFolder = (driveId: string, path: string) => {
+    const key = `${driveId}:${path}`;
+    const asked = folders.get(key) ?? folderGrantable(driveId, path, credentialHeadersOf(c));
+    folders.set(key, asked);
+    asked.catch(() => folders.delete(key));
+    return asked;
+  };
   const may = (action: string) => once(action, () => projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, projectId, action));
   return async (row: Pick<GrantRequestRow, 'requesterType' | 'resourceType' | 'resourceId'>): Promise<boolean> => {
     if (isProjectSessionPrincipal(c)) return false;
     const check = grantDecisionCheck(row);
-    if (check.kind === 'folder') return folderGrantable(check.driveId, check.path, credentialHeadersOf(c));
+    if (check.kind === 'folder') return mayFolder(check.driveId, check.path);
     if (check.kind === 'session') {
       // The sharing route's own test: the owner, or a manager of a session no person owns.
       return once(`session:${check.sessionId}`, async () =>

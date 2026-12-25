@@ -37,6 +37,15 @@ mock.module('./session-turn-meta', () => ({
     return createElement(RealMeta, props);
   },
 }));
+// The line under the person's message: `UserMessage` renders it, so it counts the message's renders.
+let messageRenders = 0;
+const { MessageTimeLabel: RealTime } = await import('../turn/message-time-label');
+mock.module('../turn/message-time-label', () => ({
+  MessageTimeLabel: (props: ComponentProps<typeof RealTime>) => {
+    messageRenders++;
+    return createElement(RealTime, props);
+  },
+}));
 const { SessionTurn } = await import('./transcript');
 
 type V1MessageRow = Parameters<typeof sessionLogOfV1Rows>[2][number];
@@ -59,6 +68,35 @@ function settledTurn(): SessionLogTurn {
   return turn;
 }
 
+const NONE: never[] = [];
+const NO_OUTCOME = {};
+const noReply = () => Promise.resolve();
+const noop = () => undefined;
+const client = new QueryClient();
+const turnTree = (turn: SessionLogTurn, working = false) => (
+  <QueryClientProvider client={client}>
+    <SessionTurn
+      turn={turn}
+      turnOutcome={NO_OUTCOME}
+      isLast
+      ownsPlan={false}
+      sessionId="s"
+      sessionStatus={undefined}
+      permissions={NONE}
+      questions={NONE}
+      sessionWorking={working}
+      isWorkingTurn={working}
+      suppressBusyIndicator={false}
+      awaitingUser={false}
+      pending={false}
+      isFirstTurn
+      onPermissionReply={noReply}
+      onRewind={noop}
+      rewindDisabled={false}
+    />
+  </QueryClientProvider>
+);
+
 let root: Root | null = null;
 afterEach(() => {
   act(() => root?.unmount());
@@ -71,31 +109,30 @@ describe('a settled turn (KRTX-5806)', () => {
     const container = document.createElement('div');
     act(() => {
       root = createRoot(container);
-      root.render(
-        <QueryClientProvider client={new QueryClient()}>
-          <SessionTurn
-            turn={settledTurn()}
-            turnOutcome={{}}
-            isLast
-            ownsPlan={false}
-            sessionId="s"
-            sessionStatus={undefined}
-            permissions={[]}
-            questions={[]}
-            sessionWorking={false}
-            isWorkingTurn={false}
-            suppressBusyIndicator={false}
-            awaitingUser={false}
-            pending={false}
-            isFirstTurn
-            onPermissionReply={() => Promise.resolve()}
-            onRewind={() => undefined}
-            rewindDisabled={false}
-          />
-        </QueryClientProvider>,
-      );
+      root.render(turnTree(settledTurn()));
     });
     expect(container.textContent).toContain('Plan');
     expect(bodyRenders).toBe(1);
+  });
+});
+
+describe('the prompt of a turn that streams (KRTX-6049)', () => {
+  test('does not render again while its reply grows: only the reply does', () => {
+    const container = document.createElement('div');
+    const turn = settledTurn();
+    const replyOf = (text: string): SessionLogTurn => ({
+      ...turn,
+      blocks: turn.blocks.map((block) => (block.type === 'text' ? { ...block, text } : block)),
+    });
+    act(() => {
+      root = createRoot(container);
+      root.render(turnTree(replyOf('first'), true));
+    });
+    messageRenders = 0;
+    for (const text of ['first words', 'first words of', 'first words of the reply']) {
+      act(() => root?.render(turnTree(replyOf(text), true)));
+    }
+    expect(messageRenders).toBe(0);
+    expect(container.textContent).toContain('Explain the plan.');
   });
 });

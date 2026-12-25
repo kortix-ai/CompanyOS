@@ -282,7 +282,7 @@ https://<api-host>/v1/git/<workspace_id>.git
 On Kortix Cloud this is `https://api.kortix.com/v1/git/<workspace_id>.git`. Find it in two places:
 
 - `kortix workspaces info <workspace_id> --json`, field `git_origin_url`.
-- **Workspace admin** → **Git repo** → **Use your own Git client** → **Clone address**.
+- **Settings** → **Git** → **Work locally** → **Use your own Git client**.
 
 Clone `git_origin_url`, not `repo_url`. `repo_url` is the upstream repository that Kortix forwards to.
 
@@ -304,7 +304,7 @@ Optional: run `kortix init --force` to configure your local coding agents in the
 </Step>
 </Steps>
 
-**Workspace admin** → **Git repo** → **Work on this locally** shows the same three steps with the commands filled in.
+**Settings** → **Git** → **Work locally** shows the same steps with the commands filled in.
 
 The clone does three things:
 
@@ -739,9 +739,20 @@ The change request dialog on the Files page and on a session's change card follo
 | `kortix review show <item>` | Shows one item, with a connector call's arguments. |
 | `kortix review act <item> <verdict> [--message <t>] [--revision <r>]` | Decides one item. `cr:<id> approve` merges the change request. With `path_access` on, a held change with a revision is accepted at a revision you saw: `--revision` names the one `kortix cr diff` printed. Without it, at a terminal, the command shows the title, the revision and the files, and merges that revision only when you confirm; a write after that read is a new revision, so the merge answers `suggestion_changed` and nothing is merged. Without a terminal, or with `--json`, it merges nothing and exits `2`. |
 | `kortix review bulk <verdict> <id>…` | Decides several agent items. It skips changes and approvals, which each need their own review. |
+| `kortix review submit --title <t> --artifact <id> --next <text>` | Submits artifacts for a person to approve (`review_outcome` on). Repeat `--artifact` to review several together. `--replaces <item>` submits a new version of an item that is not decided yet, `--reviewer <user>` names who decides. |
 | `kortix review submit --kind <k> --title <t>` | Submits an `output`, `decision` or `batch`. Options: `--summary`, `--risk` (`none`, `low`, `medium`, `high`), `--detail <json>`, `--agent`, `--session`. |
 
-An output names its files in `--detail`. `files` takes `{"path", "note"}` objects or plain paths:
+With `review_outcome` on, an agent submits what it made as [artifacts](/docs/guide#artifacts):
+
+```bash
+kortix review submit --title "Spring landing page" --artifact <artifact_id> \
+  --summary "New hero, three plans, and the signup form works on phones." \
+  --next "I publish it on the site."
+```
+
+The review shows each artifact at the version that was submitted, and an approval covers that version. The reviewer gets view access to it. It waits in the session that made it, on the agent's page and on the Review page: a verdict in one place counts in all of them. An artifact made for review stays out of the **All**, **Yours** and **Shared with you** lists. The **Review** tab on the Artifacts page keeps it in a folder of its session. **Keep in Artifacts** lists it with the others.
+
+Without artifacts, an output names its files in `--detail`. `files` takes `{"path", "note"}` objects or plain paths:
 
 ```bash
 kortix review submit --kind output --title "Launch video" \
@@ -757,8 +768,9 @@ The REST routes are under `/v1/workspaces/<workspace_id>/review`:
 
 | Route | Returns |
 | --- | --- |
-| `GET /review/items` | One page of items: **Needs you**, then **Waiting**, then **Done**, newest first within each. Filters: `segment`, `kind`, `session_id`. `limit` is 50 by default; above 200 it answers `400`. Pass `next_cursor` back as `cursor` for the next page; it is `null` on the last page. A walk is not a snapshot: an item whose status changes between two pages can come back on a later page or be missed. `kortix review ls` follows the cursor and lists each item once, with its newest status. |
+| `GET /review/items` | One page of items: **Needs you**, then **Waiting**, then **Done**, newest first within each. Filters: `segment`, `kind`, `session_id`, `agent`. `limit` is 50 by default; above 200 it answers `400`. Pass `next_cursor` back as `cursor` for the next page; it is `null` on the last page. A walk is not a snapshot: an item whose status changes between two pages can come back on a later page or be missed. `kortix review ls` follows the cursor and lists each item once, with its newest status. |
 | `GET /review/items/<item>` | One item by its id, including `cr:<id>` and a pending `call:<id>`. |
+| `GET /needs-you` (under `/v1/workspaces/<workspace_id>`) | Everything that waits on you in one list, with the total: outputs, changes, connector approvals, tool permissions, questions, access requests, goals. Each item names its agent, its session, its reviewer and its risk. Filters: `session`, `bot`. |
 | `GET /review/summary` | `{ needs_you_total, needs_you_by_session }`: the counts the sidebar shows. A connector call that you may not decide counts for the people who may. |
 
 ### Config comes from the base branch
@@ -831,6 +843,8 @@ A workspace that keeps its config in Git answers `409 config_volume_off`. One ch
 
 A workspace served from its config volume can keep its repository's default branch and itself the same, in both directions. It is off until an owner or admin turns it on in **Settings › Git**, or with `kortix sync on`. An agent session cannot turn it on.
 
+While GitHub sync is off, sessions work on the files in Kortix and nobody reads the default branch. A push through Kortix, a merge and a revert that change it answer `409 default_branch_not_read`. A push straight to GitHub stays in the repository, and the sync brings it in when you turn it on.
+
 <Callout type="warn">
 While GitHub sync is on, anyone who can push to the repository can change agents, their prompts and their permissions, even without access in Kortix. Protect the default branch in GitHub the way you want changes reviewed. Anyone who can edit a folder in `Project` changes the repository, so share those folders the way you give push access.
 
@@ -902,7 +916,7 @@ Access to a folder covers everything inside it. The highest level that reaches a
 
 ### Manage the repository
 
-**Settings** → **Git** (`/workspaces/<workspace_id>/settings/git`) shows the repository, its **Status**, the **Base branch** and the **Manifest file**. It also holds **Work on this locally**, **Use your own Git client** and **People with access**. **Settings** → **Code** browses the files. The base branch is the branch new sessions and change requests start from.
+**Settings** → **Git** (`/workspaces/<workspace_id>/settings/git`) has three tabs. **Repository** shows the repository, whether it is connected, the **Base branch**, the **Manifest file** and your GitHub connections. **Invite people** invites people to the workspace or to its code. **Work locally** lists every command from install to push, and the clone address for your own Git client. **Settings** → **Code** browses the files. The base branch is the branch new sessions and change requests start from.
 
 From the CLI, `kortix workspaces set --branch <branch>` and `--manifest <path>` change the same fields. Both need `project.settings.write`. `--icon <emoji>` or `--glyph <Name>:<color>` sets the workspace icon; `kortix workspaces glyphs --json` lists every glyph name and color it takes.
 
@@ -957,7 +971,7 @@ GitHub uses the instance's GitHub App identity-proof flow. GitLab and Bitbucket 
 
 #### Give people direct access
 
-A managed repository lives on GitHub under Kortix. To let someone work on it on github.com, add their GitHub username under **People with access**, with **Can edit** or **Can view**. GitHub emails them an invite.
+A managed repository lives on GitHub under Kortix. To let someone work on it on github.com, add their GitHub username under **Settings** → **Git** → **Invite people** → **Invite to the code**, with **Can edit** or **Can view**. GitHub emails them an invite.
 
 This needs `project.members.manage`, and works on managed repositories only. For a repository you own, manage access on GitHub.
 
@@ -3313,6 +3327,24 @@ curl https://gateway.kortix.com/v1/chat/completions \
 ```
 
 A model ID is `<provider>/<model>`. `GET /v1/models` lists the IDs that the workspace's providers serve. A gateway key reaches only the gateway's inference routes of its workspace: the REST API refuses it. `kortix gateway keys ls` lists the keys and `kortix gateway keys rm <keyId>` revokes one. `kortix gateway usage` and `kortix gateway logs` show the requests, errors and cost.
+
+Every gateway answer names the model you requested (`x-kortix-requested-model`) and the model that answered (`x-kortix-model`) in its response headers. When a fallback model or project routing answered instead, the response also has `x-kortix-fallback-from` (the model that could not serve; absent when project routing picked another model before any attempt), `x-kortix-fallback-reason` (a stable code such as `model_refused`, `model_not_found`, `rate_limited` or `upstream_unavailable`), and `x-kortix-fallback-detail` (one readable line). On `POST /v1/chat/completions` the JSON body and every SSE chunk also carry the same identity in a `kortix` object:
+
+```json
+{
+  "model": "deepseek-v4.1-flash",
+  "kortix": {
+    "requested_model": "codex/gpt-6.2-sol",
+    "served_model": "deepseek-v4.1-flash",
+    "fallback": {
+      "reason": "model_refused",
+      "detail": "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account."
+    }
+  }
+}
+```
+
+The `model` field is always the model that answered, and `kortix` is absent when the requested model answered. With a project fallback list and **Any error**, an unknown model ID also falls back; the `kortix.fallback.reason` then says `model_not_found`.
 
 ## Apps reference
 
@@ -9437,6 +9469,7 @@ Capture belongs to the account. `kortix.capture.account(accountId)` binds one ac
 | `attachments.upload(…)` · `.delete(…)` · `.createController(options?)` | Prompt attachments, and a controller that tracks uploads for a composer. |
 | `dictation.info()` · `dictation.transcribe(audio, { surface?, signal? })` | Speech-to-text for a composer. `info()` returns `{ available, credits_per_minute, max_seconds, max_bytes }`. `transcribe` takes a recorded clip (a `Blob`, or a `{ uri, name, type }` device file on React Native; WebM, Ogg, MP4/M4A, MP3, WAV or FLAC, up to 10 minutes and 25 MB) and returns `{ text, seconds, credits }`. It is charged 1 credit per minute from the workspace credits, billed per second, on every plan, speech or not. A clip with no speech returns `text: ''`. The audio and the text are not stored. A refusal throws `ApiError` with `code`: `insufficient_credits` or `budget_exceeded` (402), `rate_limit_exceeded` (429), `dictation_unavailable`, `dictation_busy` or `dictation_failed` (503). Needs permission to start sessions. |
 | `onboardingComplete(…)` | Marks workspace onboarding done. |
+| `suggestOnboardingJobs(workspaceId, input)` · `streamOnboardingDraft(workspaceId, input, …)` | Imports from `@kortix/sdk`, not on the handle. Read the company website and suggest three first jobs · stream part one of the first document. Only for a workspace that may still start the signup trial (`403` `onboarding_chat_unavailable`), with a fixed number of calls per workspace (`429` `onboarding_chat_limit`). |
 | `updateFeatureFlag(key, enabled)` | Sets one flag for the workspace (`PATCH /projects/{projectId}/features`). `key` is one of `FEATURE_FLAG_KEYS`. `enabled: null` clears the override. Needs `project.settings.write`. |
 | `claudeSubscription.get()` · `.startLogin(target?)` · `.completeLogin(input)` · `.setToken(token, target?)` | The caller's Claude Pro or Max accounts. The API never returns a token. |
 | `connector(slug)` · `session(sessionId)` | One connector handle · the session handle. |
@@ -9496,7 +9529,7 @@ Routes: `/projects/{projectId}/files`, `/commits`, `/branches`, `/version-diff`,
 | Method | What it does |
 | --- | --- |
 | `review.list(params?)` | One page of the review inbox (change requests, approvals, agent outputs): `{ review_items, next_cursor }`, 50 items by default, maximum 200. Order: Needs you, Waiting, Done. Filters: `segment`, `kind`, `sessionId`. An item decided between two pages can come back on a later page: key rows by `review_item_id`. |
-| `review.get(id)` · `.submit(input)` · `.act(id, …)` · `.bulkAct(input)` · `.recoverChangeRequest(…)` | One item, including `cr:<id>` and a pending `call:<id>` · submit · decide one · decide many · recover a change request. |
+| `review.get(id)` · `.submit(input)` · `.act(id, …)` · `.bulkAct(input)` · `.recoverChangeRequest(…)` · `.snooze(id, until)` · `.unsnooze(id)` | One item, including `cr:<id>` and a pending `call:<id>` · submit · decide one · decide many · recover a change request · put an item off for yourself until a time (`null`: no end) · bring it back. |
 | `review.summary()` | `{ needs_you_total, needs_you_by_session }`, counted on the server. Use it for a badge, not the list. |
 | `approvals.list(options?)` · `approvals.sessionsNeedingInput(options?)` | Connector calls that wait for a decision · sessions blocked on one, or on an open agent question, with a count per session. |
 | `approvals.resolve(executionId, 'approve' \| 'deny', { note? })` | Decides one call. `note` goes to the agent as an instruction. |

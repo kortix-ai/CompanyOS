@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2182,
-  "aliases": 876,
+  "count": 2193,
+  "aliases": 880,
   "routes": [
     {
       "method": "GET",
@@ -1375,6 +1375,14 @@
     },
     {
       "method": "POST",
+      "path": "/v1/auth/mobile-handoff/exchange"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/auth/mobile-handoff/issue"
+    },
+    {
+      "method": "POST",
       "path": "/v1/auth/oauth/exchange"
     },
     {
@@ -2187,6 +2195,10 @@
     {
       "method": "PUT",
       "path": "/v1/drives/:driveId/files/content"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/drives/:driveId/files/history"
     },
     {
       "method": "POST",
@@ -4783,6 +4795,16 @@
       "aliasOf": "/v1/workspaces/:workspaceId/onboarding/channels/marks"
     },
     {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/onboarding/draft",
+      "aliasOf": "/v1/workspaces/:workspaceId/onboarding/draft"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/onboarding/suggest",
+      "aliasOf": "/v1/workspaces/:workspaceId/onboarding/suggest"
+    },
+    {
       "method": "GET",
       "path": "/v1/projects/:workspaceId/reactions",
       "aliasOf": "/v1/workspaces/:workspaceId/reactions"
@@ -4856,6 +4878,16 @@
       "method": "POST",
       "path": "/v1/projects/:workspaceId/review/items/:reviewItemId/act",
       "aliasOf": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/act"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/review/items/:reviewItemId/snooze",
+      "aliasOf": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/snooze"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/review/items/:reviewItemId/snooze",
+      "aliasOf": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/snooze"
     },
     {
       "method": "GET",
@@ -8576,6 +8608,14 @@
       "path": "/v1/workspaces/:workspaceId/onboarding/channels/marks"
     },
     {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/onboarding/draft"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/onboarding/suggest"
+    },
+    {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/reactions"
     },
@@ -8634,6 +8674,14 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/act"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/snooze"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/snooze"
     },
     {
       "method": "GET",

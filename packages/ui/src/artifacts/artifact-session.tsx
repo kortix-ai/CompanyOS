@@ -26,7 +26,7 @@ const COPY = {
 } as const;
 
 /** What a session needs to show an artifact: its title, type and a page to frame (or a file to open). */
-interface ShownArtifact {
+export interface ShownArtifact {
   title: string;
   type: 'doc' | 'html' | 'file' | 'canvas';
   /** `slides` lays an HTML deck out at 1920 × 1080. */
@@ -41,10 +41,24 @@ interface ShownArtifact {
   href: string | null;
 }
 
-/** The artifact a URL names, as the caller may see it: a project artifact, or a public one. */
-export function useShownArtifact(url: string): { artifact: ShownArtifact | null; failed: boolean } {
+/** A project artifact as a session shows it: now, or at the `version` it was read at. */
+export function shownArtifact(detail: ArtifactDetail, version?: string): ShownArtifact {
+  return {
+    title: detail.title,
+    type: detail.type,
+    kind: detail.kind,
+    entry: detail.entry,
+    src: detail.version.view_url,
+    revision: version ?? detail.updated_at,
+    frameKey: artifactFrameKey(detail, version),
+    href: `/workspaces/${detail.project_id}/artifacts/${detail.artifact_id}`,
+  };
+}
+
+/** The artifact a URL names, as the caller may see it: a project artifact (now, or at `version`), or a public one. */
+export function useShownArtifact(url: string, version?: string): { artifact: ShownArtifact | null; failed: boolean } {
   const ref = parseArtifactUrl(url);
-  const inProject = useArtifact(ref?.projectId ?? null, ref?.projectId ? ref.artifactId : null);
+  const inProject = useArtifact(ref?.projectId ?? null, ref?.projectId ? ref.artifactId : null, version);
   const [shared, setShared] = useState<{ artifact: ShownArtifact | null; failed: boolean }>({ artifact: null, failed: false });
   const publicId = ref && !ref.projectId ? ref.artifactId : null;
 
@@ -70,19 +84,7 @@ export function useShownArtifact(url: string): { artifact: ShownArtifact | null;
   if (publicId) return shared;
   const detail: ArtifactDetail | undefined = inProject.data;
   if (!detail) return { artifact: null, failed: inProject.isError };
-  return {
-    artifact: {
-      title: detail.title,
-      type: detail.type,
-      kind: detail.kind,
-      entry: detail.entry,
-      src: detail.version.view_url,
-      revision: detail.updated_at,
-      frameKey: artifactFrameKey(detail),
-      href: `/workspaces/${detail.project_id}/artifacts/${detail.artifact_id}`,
-    },
-    failed: false,
-  };
+  return { artifact: shownArtifact(detail, version), failed: false };
 }
 
 /**
@@ -129,8 +131,8 @@ function ArtifactThumb({ artifact, frameKey }: { artifact: ShownArtifact | null;
 }
 
 /** An artifact's live first page for a gallery card: its own frame, dropped when the card leaves. Its kind's glyph when it cannot be drawn. */
-export function ArtifactGalleryThumb({ url }: { url: string }) {
-  const { artifact, failed } = useShownArtifact(url);
+export function ArtifactGalleryThumb({ url, version }: { url: string; /** The version to draw; absent: now. */ version?: string }) {
+  const { artifact, failed } = useShownArtifact(url, version);
   const id = useId();
   const frameKey = artifact ? `${artifact.frameKey}:gallery:${id}` : '';
   useEffect(() => () => pruneFrames(new Set(), (key) => key === frameKey), [frameKey]);
@@ -269,10 +271,20 @@ function ArtifactPagePreview({ url, onClose }: { url: string; onClose: () => voi
 }
 
 /** A read-only preview inside a positioned container. */
-export function ArtifactPreviewBody({ artifact }: { artifact: ShownArtifact }) {
+export function ArtifactPreviewBody({
+  artifact,
+  keepFocus,
+  onStatusChange,
+}: {
+  artifact: ShownArtifact;
+  /** Leave the keyboard where it is when the page appears. */
+  keepFocus?: boolean;
+  /** Reports a file artifact's viewer. A framed page reports through `useFrameStatus(artifact.frameKey)`. */
+  onStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+}) {
   return artifact.type === 'file' && artifact.entry ? (
     <div className="absolute inset-0">
-      <ArtifactFileView viewUrl={artifact.src} entry={artifact.entry} revision={artifact.revision} />
+      <ArtifactFileView viewUrl={artifact.src} entry={artifact.entry} revision={artifact.revision} onStatusChange={onStatusChange} />
     </div>
   ) : (
     <ArtifactFrame
@@ -281,6 +293,7 @@ export function ArtifactPreviewBody({ artifact }: { artifact: ShownArtifact }) {
       title={artifact.title}
       stage={artifact.kind === 'slides' ? SLIDE_STAGE : undefined}
       className="absolute inset-0 size-full border-0"
+      keepFocus={keepFocus}
     />
   );
 }

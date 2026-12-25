@@ -1234,6 +1234,26 @@ test('getProjectSessionScope reads canonical session scope', async () => {
   expect(result.required_connectors).toBeNull();
 });
 
+test('getWorkspaceSessionScope refusal for an unreadable repository raises no error toast', async () => {
+  const onError = mock(() => {});
+  configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok', onError });
+  try {
+    nextResponse = {
+      status: 409,
+      body: {
+        error: 'This repository could not be read, so the session scope cannot be determined.',
+        code: 'AGENT_GRANT_UNRESOLVED',
+      },
+    };
+    await expect(getWorkspaceSessionScope('P1', 'S1')).rejects.toMatchObject({
+      code: 'AGENT_GRANT_UNRESOLVED',
+    });
+    expect(onError).not.toHaveBeenCalled();
+  } finally {
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
+  }
+});
+
 test('setProjectSessionScope clears a connector override with null', async () => {
   nextResponse = {
     status: 200,

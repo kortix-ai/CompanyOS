@@ -3733,9 +3733,12 @@ export async function refreshDriveNotes(sessionId: string): Promise<void> {
       ? `mkdir -p '${me.mountPath}/${MEMORY_DIR_NAME}' && (id kortix >/dev/null 2>&1 && chown kortix:kortix '${me.mountPath}/${MEMORY_DIR_NAME}' || true); ` +
         `h=$(getent passwd kortix | cut -d: -f6); if [ -n "$h" ] && { [ ! -e "$h/Desktop" ] || [ -L "$h/Desktop" ]; }; then ln -sfn '${DESKTOP_MOUNT_PATH}' "$h/Desktop"; chown -h kortix:kortix "$h/Desktop" 2>/dev/null || true; fi; `
       : '';
+    // The empty folder a detached `/Project` leaves reads like an empty workspace. `rmdir` takes neither a folder with a file nor a mount.
+    const project = `${DRIVES_ROOT}/project`;
+    const leftover = mounts.some((m) => m.mountPath === project) ? '' : `rmdir '${project}' 2>/dev/null; `;
     await execInSandbox(
       box.externalId,
-      `${ownership}${desktop}mkdir -p /drives && echo ${body} | base64 -d > ${DRIVE_NOTES_PATH}.tmp && chmod 0644 ${DRIVE_NOTES_PATH}.tmp && mv ${DRIVE_NOTES_PATH}.tmp ${DRIVE_NOTES_PATH}` +
+      `${leftover}${ownership}${desktop}mkdir -p /drives && echo ${body} | base64 -d > ${DRIVE_NOTES_PATH}.tmp && chmod 0644 ${DRIVE_NOTES_PATH}.tmp && mv ${DRIVE_NOTES_PATH}.tmp ${DRIVE_NOTES_PATH}` +
         ` && echo ${list} | base64 -d > ${DRIVE_MOUNTS_FILE_PATH}.tmp && chmod 0644 ${DRIVE_MOUNTS_FILE_PATH}.tmp && mv ${DRIVE_MOUNTS_FILE_PATH}.tmp ${DRIVE_MOUNTS_FILE_PATH}`,
       60_000,
     );

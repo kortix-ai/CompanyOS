@@ -5,6 +5,7 @@ import { useSyncExternalStore, type ReactNode } from 'react';
 
 import { useTranslations } from '../../../i18n';
 import { useIsMobile } from '../../../internal/hooks';
+import { isChromiumBrowser } from '../../../internal/chrome/extension';
 import { isDesktop } from '../../../internal/lib/desktop';
 import { quickEntryShortcut } from '../../../internal/promo/quick-entry-shortcut';
 import { usePromoStore } from '../../../internal/promo/promo-store';
@@ -31,7 +32,8 @@ interface ProjectPromoCardsProps {
 /**
  * The workspace's promo cards, stacked in the sidebar: the desktop app, the
  * phone app, the chat apps people already use (MCP), Chrome, their own
- * computer. A card leaves once it is followed or once it is done (a paired
+ * computer. Chrome shows in a browser that can run the extension, and in the
+ * desktop app, whose person has a browser too. A card leaves once it is followed or once it is done (a paired
  * computer, a connected browser, inside the desktop app). With no card left,
  * nothing renders.
  *
@@ -102,7 +104,7 @@ function Cards({ projectId, onOpenMcp, onOpenComputer, onOpenChrome, onOpenDownl
 
   // Chrome and the computer read a list from the API, so a closed card mounts neither.
   const withChrome = (computer: PromoCard | null): ReactNode =>
-    !onOpenChrome || closed.includes('chrome') ? (
+    !onOpenChrome || closed.includes('chrome') || !(isChromiumBrowser(navigator.userAgent) || isDesktop()) ? (
       show(computer, null)
     ) : (
       <ChromeCard

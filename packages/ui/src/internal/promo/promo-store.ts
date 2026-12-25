@@ -5,6 +5,9 @@ import { createSafeJSONStorage } from '../lib/storage/managed-storage';
 
 export type PromoId = 'desktop' | 'phone' | 'mcp' | 'chrome' | 'computer' | 'backup';
 
+/** What a dialog sets up. */
+export type SetupId = Extract<PromoId, 'chrome' | 'mcp' | 'computer'>;
+
 /** A new session tip waits this long after the last one, so two sessions in a row never both show one. */
 export const TIP_QUIET_MS = 24 * 60 * 60 * 1000;
 
@@ -36,6 +39,9 @@ interface PromoState {
   lastTip: { id: PromoId; sessionId: string; at: number } | null;
   /** The tip on screen now. Its card steps aside, so one page never says a thing twice. Not kept. */
   tipOnScreen: PromoId | null;
+  /** Opens the set-up of Chrome, a chat app or this computer. The sidebar holds those dialogs, so it is null without one. Not kept. */
+  openSetup: ((id: SetupId) => void) | null;
+  offerSetup: (openSetup: ((id: SetupId) => void) | null) => void;
   closeCards: (ids: readonly PromoId[]) => void;
   closeTip: (id: PromoId) => void;
   /** Its button was pressed: neither the card nor the tip has anything left to say. */
@@ -56,6 +62,8 @@ export const usePromoStore = create<PromoState>()(
       tips: [],
       lastTip: null,
       tipOnScreen: null,
+      openSetup: null,
+      offerSetup: (openSetup) => set({ openSetup }),
       closeCards: (ids) => set((state) => ({ cards: union(state.cards, ids) })),
       closeTip: (id) => set((state) => ({ tips: union(state.tips, [id]) })),
       follow: (id) => set((state) => ({ cards: union(state.cards, [id]), tips: union(state.tips, [id]) })),
@@ -63,7 +71,12 @@ export const usePromoStore = create<PromoState>()(
         set((state) =>
           state.lastTip?.id === id && state.lastTip.sessionId === sessionId
             ? { tipOnScreen: id }
-            : { tipOnScreen: id, lastTip: { id, sessionId, at: Date.now() } },
+            : {
+                tipOnScreen: id,
+                lastTip: { id, sessionId, at: Date.now() },
+                // The last one had its day, so the next session gets the next thing.
+                tips: state.lastTip ? union(state.tips, [state.lastTip.id]) : state.tips,
+              },
         ),
       tipLeft: () => set({ tipOnScreen: null }),
     }),
@@ -76,7 +89,7 @@ export const usePromoStore = create<PromoState>()(
   ),
 );
 
-/** Whether tip `id` may show in this session now: never closed, and no other tip in the last day. */
+/** Whether tip `id` may show in this session now: never closed, never shown in another session, and no other tip in the last day. */
 export function tipAllowed(
   state: Pick<PromoState, 'tips' | 'lastTip'>,
   id: PromoId,
@@ -85,5 +98,6 @@ export function tipAllowed(
 ): boolean {
   if (state.tips.includes(id)) return false;
   const last = state.lastTip;
-  return !last || (last.id === id && last.sessionId === sessionId) || now - last.at >= TIP_QUIET_MS;
+  if (last?.id === id) return last.sessionId === sessionId;
+  return !last || now - last.at >= TIP_QUIET_MS;
 }

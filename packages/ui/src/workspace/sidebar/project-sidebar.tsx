@@ -19,6 +19,7 @@ import {
   SidebarRail,
   useSidebar,
 } from '../../primitives/sidebar';
+import { usePromoStore } from '../../internal/promo/promo-store';
 import { ProjectPromoCards } from './footer/project-promo-cards';
 import { WorkspaceAlerts } from './footer/workspace-alerts';
 import { ProjectRepositoryDisconnectedAlert } from '../repository-disconnected';
@@ -253,6 +254,12 @@ export function ProjectSidebar({
   const connectMcpMounted = useMountAfterOpen(connectMcpOpen);
   const openComputerConnect = useCallback(() => setComputerConnectOpen(true), []);
   const openConnectMcp = useCallback(() => setConnectMcpOpen(true), []);
+  // The tips inside a session open the same three.
+  const offerSetup = usePromoStore((state) => state.offerSetup);
+  useEffect(() => {
+    offerSetup((id) => ({ mcp: openConnectMcp, computer: openComputerConnect, chrome: openChromeSettings })[id]());
+    return () => offerSetup(null);
+  }, [offerSetup, openConnectMcp, openComputerConnect]);
 
   return (
     // The New agent modal mounts beside <Sidebar>, outside the mobile sheet.

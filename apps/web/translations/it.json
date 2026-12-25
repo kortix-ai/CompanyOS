@@ -32326,44 +32326,44 @@
     "label": "Modi di usare Kortix",
     "close": "Nascondi",
     "desktop": {
-      "title": "Chiedi da qualsiasi app",
-      "description": "Con l’app desktop, {shortcut} affida un compito a Kortix ovunque tu sia.",
-      "cta": "Scarica"
+      "title": "Scarica l’app desktop",
+      "description": "Premi {shortcut} in qualsiasi app per affidare un compito a Kortix.",
+      "cta": "Scarica app"
     },
     "phone": {
-      "title": "Rispondi dal telefono",
-      "description": "Ricevi una notifica quando una sessione finisce o ha bisogno di te, e rispondi subito.",
-      "cta": "Scarica l’app"
+      "title": "Scarica l’app mobile",
+      "description": "Vedi quando una sessione finisce o ha bisogno di te, e rispondi dal telefono.",
+      "cta": "Scarica app mobile"
     },
     "mcp": {
-      "title": "Kortix dentro Claude e ChatGPT",
-      "description": "Avvia agenti e leggi i risultati nella chat che usi già.",
-      "cta": "Collega"
+      "title": "Collega Claude e ChatGPT",
+      "description": "Avvia agenti Kortix e leggi i risultati in una delle due app.",
+      "cta": "Collega un’app"
     },
     "chrome": {
-      "title": "Lascia che Kortix usi il tuo Chrome",
-      "description": "Funziona con i tuoi accessi. Vedi ogni passaggio e puoi fermarlo.",
-      "cta": "Collega"
+      "title": "Installa l’estensione Chrome",
+      "description": "Kortix lavora nel tuo browser, sui siti in cui hai già effettuato l’accesso.",
+      "cta": "Installa estensione"
     },
     "computer": {
-      "title": "Lavora con i file di questo computer",
-      "description": "Gli agenti possono usare i tuoi file e le tue app. Decidi tu cosa possono fare.",
-      "cta": "Collega",
+      "title": "Collega questo computer",
+      "description": "Gli agenti Kortix usano i suoi file e le sue app. Decidi tu cosa possono fare.",
+      "cta": "Collega computer",
       "ctaOneClick": "Collega con un clic"
     },
     "tip": {
       "desktop": {
-        "title": "Salta lo screenshot",
-        "description": "Nell’app desktop, {shortcut} apre un riquadro che può allegare il tuo schermo."
+        "title": "Scarica l’app desktop di Kortix",
+        "description": "Premi {shortcut} in qualsiasi app per chiedere a Kortix e allegare il tuo schermo."
       },
       "phone": {
-        "title": "Non devi aspettare qui",
-        "description": "Scansiona il codice per ricevere una notifica sul telefono quando ha finito."
+        "title": "Scarica l’app mobile di Kortix",
+        "description": "Scansiona il codice con il telefono. L’app ti avvisa quando una sessione finisce."
       },
       "backup": {
-        "title": "Scegli chi subentra",
-        "description": "Qui ha risposto un modello di riserva. Puoi scegliere quale.",
-        "cta": "Scegli una riserva"
+        "title": "Scegli il modello di riserva",
+        "description": "Questa risposta viene da un modello di riserva. Puoi scegliere quale usa Kortix.",
+        "cta": "Scegli modello di riserva"
       }
     }
   }

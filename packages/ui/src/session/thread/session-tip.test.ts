@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { TIP_QUIET_MS, tipAllowed } from '../../internal/promo/promo-store';
-import { isScreenshot, LONG_TURN_MS, tipFor } from './session-tip';
+import { isScreenshot, LONG_TURN_MS, nextUp, tipFor } from './session-tip';
 
 const quiet = { working: false, runningMs: 0, backupAnswered: false, screenshot: false, inDesktopApp: false };
 
@@ -23,6 +23,19 @@ describe('tipFor', () => {
   test('a screenshot offers the desktop app, except inside it', () => {
     expect(tipFor({ ...quiet, screenshot: true })).toBe('desktop');
     expect(tipFor({ ...quiet, screenshot: true, inDesktopApp: true })).toBeNull();
+  });
+});
+
+describe('nextUp', () => {
+  const all = ['chrome', 'phone', 'mcp', 'computer'] as const;
+  test('offers the first thing not set up yet', () => {
+    expect(nextUp(all, { chrome: false, computer: false })).toBe('chrome');
+    expect(nextUp(all, { chrome: true, computer: false })).toBe('phone');
+    expect(nextUp(['computer'], { chrome: true, computer: false })).toBe('computer');
+    expect(nextUp(['chrome', 'computer'], { chrome: true, computer: true })).toBeNull();
+  });
+  test('waits while it does not know, and never skips ahead', () => {
+    expect(nextUp(all, { chrome: undefined, computer: false })).toBeNull();
   });
 });
 
@@ -50,5 +63,8 @@ describe('tipAllowed', () => {
     expect(tipAllowed({ tips: [], lastTip: last }, 'phone', 'b', now)).toBe(false);
     expect(tipAllowed({ tips: [], lastTip: last }, 'desktop', 'a', now)).toBe(false);
     expect(tipAllowed({ tips: [], lastTip: { ...last, at: now - TIP_QUIET_MS } }, 'desktop', 'b', now)).toBe(true);
+  });
+  test('a tip shown in one session never shows in another', () => {
+    expect(tipAllowed({ tips: [], lastTip: { ...last, at: now - TIP_QUIET_MS } }, 'phone', 'b', now)).toBe(false);
   });
 });

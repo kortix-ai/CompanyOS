@@ -32326,43 +32326,43 @@
     "label": "Kortix 的更多用法",
     "close": "收起",
     "desktop": {
-      "title": "在任意应用中提问",
-      "description": "使用桌面应用，无论你在哪里，按 {shortcut} 就能把任务交给 Kortix。",
-      "cta": "下载"
+      "title": "获取桌面应用",
+      "description": "在任意应用中按 {shortcut}，即可把任务交给 Kortix。",
+      "cta": "下载应用"
     },
     "phone": {
-      "title": "用手机回复",
-      "description": "会话完成或需要你时会收到推送，并可直接回复。",
-      "cta": "获取应用"
+      "title": "获取手机应用",
+      "description": "会话完成或需要你时及时知道，并用手机回复。",
+      "cta": "获取手机应用"
     },
     "mcp": {
-      "title": "在 Claude 和 ChatGPT 中使用 Kortix",
-      "description": "在你常用的聊天中启动智能体并查看结果。",
-      "cta": "连接"
+      "title": "连接 Claude 和 ChatGPT",
+      "description": "在这两个应用中启动 Kortix 智能体并查看结果。",
+      "cta": "连接应用"
     },
     "chrome": {
-      "title": "让 Kortix 使用你的 Chrome",
-      "description": "它使用你已登录的账号。你能看到每一步，也可以随时停止。",
-      "cta": "连接"
+      "title": "安装 Chrome 扩展程序",
+      "description": "Kortix 在你自己的浏览器中工作，可使用你已登录的网站。",
+      "cta": "安装扩展程序"
     },
     "computer": {
-      "title": "处理这台电脑上的文件",
-      "description": "智能体可以使用你的文件和应用。由你决定允许它们做什么。",
-      "cta": "连接",
+      "title": "连接这台电脑",
+      "description": "Kortix 智能体会使用其中的文件和应用。由你决定允许它们做什么。",
+      "cta": "连接电脑",
       "ctaOneClick": "一键连接"
     },
     "tip": {
       "desktop": {
-        "title": "省去截图步骤",
-        "description": "在桌面应用中，按 {shortcut} 会打开一个可附上屏幕画面的输入框。"
+        "title": "获取 Kortix 桌面应用",
+        "description": "在任意应用中按 {shortcut}，即可向 Kortix 提问并附上屏幕画面。"
       },
       "phone": {
-        "title": "不必在这里等待",
-        "description": "扫描二维码，完成时手机会收到推送。"
+        "title": "获取 Kortix 手机应用",
+        "description": "用手机扫描二维码。会话完成时，应用会通知你。"
       },
       "backup": {
-        "title": "选择由谁接替",
-        "description": "这里由备用模型回答。你可以选择用哪一个。",
+        "title": "选择备用模型",
+        "description": "这条回答来自备用模型。你可以选择 Kortix 使用哪一个。",
         "cta": "选择备用模型"
       }
     }

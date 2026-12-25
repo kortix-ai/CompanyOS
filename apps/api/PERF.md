@@ -244,6 +244,16 @@ The terms fixed before this run asked for a win in both rows with the distant da
 
 **Looked at, not changed: sandbox health.** 118 of 4,781 polls in 24 h took over 1 s: about two a workspace, the first poll a server process gets. It feeds an alert in the background and serves its last answer after that.
 
+**The rules of an agent's request** (`connectors/project-policies.ts` `loadGateRules`, `middleware/agent-operation-gate.ts`). Every request of an agent session outside the internal routes is decided by the workspace's rules, the rules of the `kortix` connector and the agent's rule set on it. The gate read these, the connector and the project's metadata in about four steps: in prod the sign-in stage of a slow agent request took 33 to 35 ms at the median, a person's 6 to 8. It is now one statement, two when the agent has a rule set: 4 fewer a request. Base `8a27d1b7cb`, 20/s, 3 agent sessions, 4 alternating rounds of 90 s, no errors, ranges in ms:
+
+| Read | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| session detail | 4.2 ms away | 104-105 to 87-88 | 124-131 to 108-112 | 9% |
+| 6 agent reads, mixed | 4.2 ms away | 94-95 to 77-78 | 121-124 to 100-105 | 14% |
+| both | same machine | 13-14 to 13-14 | 29-36 to 29-34 | not claimed |
+
+**Looked at, not changed: calls of connected apps** (98,402 a day in prod, p50 967 ms). About 85% of a call is the provider. Kortix adds about 190 ms: 20 statements, already combined in earlier work. Most calls make two requests to the provider: the first checks that the connected account is still the expected one. That check is never remembered, on purpose.
+
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
 
 **Looked at, not changed: bots list.** 19 to 22 statements, 39 to 48 when it renews the per-Bot counts it keeps for 15 s. Every read is already one query for all Bots.

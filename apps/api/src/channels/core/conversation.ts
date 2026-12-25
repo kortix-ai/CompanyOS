@@ -115,7 +115,7 @@ export type ChannelNotice =
   | { kind: 'start_failed'; sessionId: string; reason: string | null }
   /**
    * Session-addressed: the sandbox failed to start for a reason the provider may
-   * clear (capacity, a rate limit); the lifecycle retries it for a few minutes.
+   * clear (capacity, a rate limit, a refused Git credential); the lifecycle retries it for a few minutes.
    * `reason`: the classified user-facing cause. Told once per session.
    */
   | { kind: 'start_retrying'; sessionId: string; reason: string };

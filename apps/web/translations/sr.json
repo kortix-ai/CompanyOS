@@ -26,6 +26,8 @@
     "reconnect": "Ponovo poveži GitHub",
     "openSettings": "Otvori Git podešavanja",
     "reconnectError": "Stranica za instalaciju GitHub-a nije otvorena. Pokušaj ponovo.",
+    "accessRefused": "Kortix ne može da pristupi {repository}. Sačuvani pristup je možda istekao ili opozvan, ili je repozitorijum premešten ili obrisan.",
+    "accessRefusedManaged": "Kortix hostuje repozitorijum ovog radnog prostora i nije uspeo da ga otvori. Pokušaj ponovo za nekoliko minuta. Ako i dalje ne uspeva, obrati se podršci.",
     "reasons": {
       "app_uninstalled": "Kortix GitHub App je deinstaliran sa {owner}, pa Kortix ne može da pristupi {repository}. GitHub vlasnik za {owner} mora ponovo da ga instalira.",
       "app_suspended": "Kortix GitHub App je suspendovan na {owner}, pa Kortix ne može da pristupi {repository}. GitHub vlasnik za {owner} mora da ukine suspenziju u GitHub podešavanjima.",

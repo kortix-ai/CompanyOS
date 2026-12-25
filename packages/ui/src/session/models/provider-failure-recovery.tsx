@@ -7,11 +7,15 @@ import { Button } from '../../primitives/button';
 import Loading from '../../primitives/loading';
 import type { PendingSessionPrompt } from '@kortix/sdk';
 import { useTranslations } from '../../i18n';
+import { adminPath } from '../../lib/routes';
+import { UiLink as Link } from '../../providers/ui-provider';
 
 interface ProviderFailureRecoveryProps {
   pendingPrompt: PendingSessionPrompt | null;
   /** The session has run before: the prompt that would start it is not what this card recovers. */
   established?: boolean;
+  /** Set when the cause is fixed in this project's Git settings: leads with a link there. */
+  gitSettingsProjectId?: string;
   isRetrying: boolean;
   onRetry: () => void;
   onCopy: () => void;
@@ -22,12 +26,14 @@ interface ProviderFailureRecoveryProps {
 export function ProviderFailureRecovery({
   pendingPrompt,
   established = false,
+  gitSettingsProjectId,
   isRetrying,
   onRetry,
   onCopy,
   onDelete,
 }: ProviderFailureRecoveryProps) {
   const t = useTranslations('sessionUi.providerRecovery');
+  const tRepository = useTranslations('repositoryDisconnected');
   const attachmentNames = pendingPrompt?.attachment_names ?? [];
 
   return (
@@ -63,6 +69,11 @@ export function ProviderFailureRecovery({
       )}
 
       <div className="flex flex-wrap items-center justify-center gap-2">
+        {gitSettingsProjectId ? (
+          <Button asChild>
+            <Link href={adminPath(gitSettingsProjectId, 'git')}>{tRepository('openSettings')}</Link>
+          </Button>
+        ) : null}
         <Button
           type="button"
           variant="outline"

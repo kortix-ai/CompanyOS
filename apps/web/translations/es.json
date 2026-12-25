@@ -26,6 +26,8 @@
     "reconnect": "Reconectar GitHub",
     "openSettings": "Abrir ajustes de Git",
     "reconnectError": "No se pudo abrir la página de instalación de GitHub. Inténtalo de nuevo.",
+    "accessRefused": "Kortix no puede acceder a {repository}. Es posible que el acceso guardado haya caducado o se haya revocado, o que el repositorio se haya movido o eliminado.",
+    "accessRefusedManaged": "Kortix aloja el repositorio de este espacio de trabajo y no pudo abrirlo. Vuelve a intentarlo en unos minutos. Si sigue fallando, contacta con soporte.",
     "reasons": {
       "app_uninstalled": "La GitHub App de Kortix se desinstaló de {owner}, así que Kortix no puede acceder a {repository}. Un propietario de GitHub de {owner} debe reinstalarla.",
       "app_suspended": "La GitHub App de Kortix está suspendida en {owner}, así que Kortix no puede acceder a {repository}. Un propietario de GitHub de {owner} debe reactivarla en los ajustes de GitHub.",

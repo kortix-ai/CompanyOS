@@ -26,6 +26,8 @@
     "reconnect": "GitHub を再接続",
     "openSettings": "Git 設定を開く",
     "reconnectError": "GitHub のインストールページを開けませんでした。もう一度お試しください。",
+    "accessRefused": "Kortix は {repository} にアクセスできません。保存されたアクセス権が期限切れか取り消された、またはリポジトリが移動か削除された可能性があります。",
+    "accessRefusedManaged": "このワークスペースのリポジトリは Kortix がホストしていますが、開けませんでした。数分後にもう一度お試しください。解決しない場合は、サポートにお問い合わせください。",
     "reasons": {
       "app_uninstalled": "Kortix GitHub App が {owner} からアンインストールされたため、Kortix は {repository} にアクセスできません。{owner} の GitHub オーナーが再インストールする必要があります。",
       "app_suspended": "Kortix GitHub App が {owner} で停止されているため、Kortix は {repository} にアクセスできません。{owner} の GitHub オーナーが GitHub の設定で停止を解除する必要があります。",

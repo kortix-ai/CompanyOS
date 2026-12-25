@@ -257,7 +257,21 @@ runs and new workspaces stay on Free.
   model (the trial's credits run Kortix models, and the first chat offers the
   ChatGPT and Claude plans), and the last button is "Start free trial", which
   opens this Checkout instead of stamping the workspace onboarded.
-- Before the card nothing costs money or leaves the workspace: an unpaid
+- Experiment `signup-chat`, arm `chat`: the same setup as one chat
+  (`apps/web/src/features/workspace/signup-chat/`). It asks its questions,
+  suggests jobs (`POST /v1/workspaces/:id/onboarding/suggest`) and streams
+  part one of a document (`.../onboarding/draft`). Kortix pays for both, so
+  a workspace has a fixed number of them in its life (`429
+  onboarding_chat_limit`), and only while it may still start the trial. All
+  workspaces together have a daily total in `kortix.platform_settings`
+  (`onboarding_chat_spend`, `DAILY_LIMIT_USD` in
+  `apps/api/src/projects/lib/onboarding-chat/spend.ts`): past it the calls
+  answer `429 onboarding_chat_daily_limit` until midnight UTC, the usual setup
+  takes over, and a Better Stack incident opens. The
+  card form is the same Checkout with `embedded`, inside the chat; when
+  Stripe's script cannot load, the button opens the hosted page. The return
+  is the one below, with the job and part one as the kickoff.
+- Before the card no session runs and nothing leaves the workspace: an unpaid
   workspace has 0 credits, so no session starts, and teammates named on the
   invite step wait in the browser (`onboarding-draft.ts`) until the trial
   runs. Leaving Checkout comes back to the step the person left, unstamped.

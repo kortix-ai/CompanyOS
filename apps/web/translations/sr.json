@@ -26,6 +26,8 @@
     "reconnect": "Ponovo poveži GitHub",
     "openSettings": "Otvori Git podešavanja",
     "reconnectError": "Stranica za instalaciju GitHub-a nije otvorena. Pokušaj ponovo.",
+    "accessRefused": "Kortix ne može da pristupi {repository}. Sačuvani pristup je možda istekao ili opozvan, ili je repozitorijum premešten ili obrisan.",
+    "accessRefusedManaged": "Kortix hostuje repozitorijum ovog radnog prostora i nije uspeo da ga otvori. Pokušaj ponovo za nekoliko minuta. Ako i dalje ne uspeva, obrati se podršci.",
     "reasons": {
       "app_uninstalled": "Kortix GitHub App je deinstaliran sa {owner}, pa Kortix ne može da pristupi {repository}. GitHub vlasnik za {owner} mora ponovo da ga instalira.",
       "app_suspended": "Kortix GitHub App je suspendovan na {owner}, pa Kortix ne može da pristupi {repository}. GitHub vlasnik za {owner} mora da ukine suspenziju u GitHub podešavanjima.",
@@ -32040,6 +32042,127 @@
     "setupFailedTitle": "Tvoj radni prostor još nije spreman",
     "setupFailedDescription": "Tvoja probna verzija je aktivna i ništa nije izgubljeno. Pokušaj ponovo da završiš podešavanje.",
     "invitesFailed": "Неке позивнице нису послате: {emails}. Позови их поново у подешавањима."
+  },
+  "signupChat": {
+    "label": "Подешавање уз Kortix",
+    "change": "Промени",
+    "send": "Пошаљи",
+    "skip": "Прескочи",
+    "placeholder": {
+      "work": "Опиши посао својим речима",
+      "job": "Или напиши посао својим речима"
+    },
+    "work": {
+      "ask": "Дај ми један посао и одмах почињем. Каква је то врста посла?"
+    },
+    "company": {
+      "fromEmail": "Добро. По твом имејлу радиш у {domain}, па то читам прво.",
+      "fromEmailWithJob": "Могу да почнем с тим. По твом имејлу радиш у {domain}, па то читам прво.",
+      "notMine": "Није моја фирма",
+      "ask": "Добро. Прво једно питање, да почнем од правог посла.",
+      "askWithJob": "Могу да почнем с тим. Прво једно питање.",
+      "askName": "Хвала што ми кажеш. За кога радиш?",
+      "who": "Да ли је Kortix за твоју фирму или за тебе?",
+      "mine": "Моја фирма",
+      "mineHint": "Прво читам њен сајт",
+      "personal": "Само за мене",
+      "personalHint": "Лични пројекти и мој посао",
+      "which": "Која фирма? Напиши њен сајт или назив.",
+      "later": "Рећи ћу ти касније",
+      "understood": "Ово је оно што разумем о {company}.",
+      "sells": "Шта продајете",
+      "buyers": "Ко купује",
+      "stands_out": "Шта се истиче"
+    },
+    "activity": {
+      "workspace": "Подешавам твој радни простор",
+      "reading": "Читам {site}",
+      "read": "Прочитано: {site}",
+      "unread": "Нема ничег читљивог о {site}",
+      "jobs": "Тражим одговарајуће послове"
+    },
+    "job": {
+      "ask": "Који посао да урадим први?",
+      "askPersonal": "Онда је овај за тебе. Који посао да урадим први?",
+      "fallback": {
+        "company": {
+          "first": "Истражи наша три главна конкурента",
+          "second": "Напиши преглед нашег тржишта на једној страни",
+          "third": "Нађи десет фирми с којима бисмо могли да радимо"
+        },
+        "personal": {
+          "first": "Упореди три опције за нешто што желим да купим",
+          "second": "Испланирај четвородневно путовање",
+          "third": "Направи план учења за нову вештину"
+        }
+      }
+    },
+    "draft": {
+      "label": "Нацрт",
+      "started": "Почињем. Први део траје неколико секунди.",
+      "failed": "Први део овде није успео. Урадићу га у твом радном простору.",
+      "untitled": "Твој нацрт",
+      "researching": "Претражујем веб",
+      "writing": "Пишем део 1 од {total}",
+      "written": "Спреман део 1 од {total}",
+      "left": "Остаје да се напише",
+      "finish": "Заврши овај документ",
+      "finishNote": "Додај картицу и покрени бесплатан пробни период од {days} дана. Данас плаћаш 0 $.",
+      "close": "Затвори нацрт",
+      "preparedFor": "Припремљено за: {name}"
+    },
+    "tools": {
+      "ask": "Док пишем: које алате користи твој тим? Пријављујеш се касније, тек кад посао то захтева.",
+      "askPersonal": "Док пишем: које алате користиш? Пријављујеш се касније, тек кад посао то захтева.",
+      "continue": "{count, plural, one {Настави са # алатом} few {Настави са # алата} other {Настави са # алата}}"
+    },
+    "heard": {
+      "ask": "Забележено. Једно питање за нас: како си чуо или чула за Kortix?"
+    },
+    "pay": {
+      "almost": "Завршавам први део",
+      "ready": "Први део је спреман: „{first}“. {count, plural, one {Остаје # део} few {Остају # дела} other {Остаје # делова}}, а последњи је „{last}“.",
+      "finish": "Да завршим, треба ми активан радни простор. Покрени бесплатан пробни период и пишем остатак док гледаш.",
+      "noDraft": "Имам твој посао: „{job}“.",
+      "finishNoDraft": "За то ми треба активан радни простор. Покрени бесплатан пробни период и почињем док гледаш.",
+      "questions": "Питања о пробном периоду",
+      "faq": {
+        "card": {
+          "question": "Зашто је потребна картица?",
+          "answer": "Да твоји агенти раде без прекида и после дана {days}. Картицу чува Stripe, не Kortix. Данас се ништа не наплаћује."
+        },
+        "after": {
+          "question": "Шта се дешава {date}?",
+          "answer": "Почиње план од {price} и обнавља се сваког месеца. Чланови твог тима су бесплатни. Ако откажеш пре {date}, не плаћаш ништа."
+        },
+        "credits": {
+          "question": "Шта су кредити?",
+          "answer": "Кредитима се плаћају модели које користим и рачунари на којима радим. 100 кредита је 1 $. Твој пробни период има {credits}."
+        },
+        "later": {
+          "question": "Не сада",
+          "answer": "Нема проблема. Твој посао остаје овде, као и твој радни простор. Покрени пробни период кад желиш да завршим."
+        }
+      }
+    },
+    "trial": {
+      "today": "Данас",
+      "todayTerms": "0 $. Добијаш {credits} кредита и управљане моделе.",
+      "laterTerms": "{price} месечно док не откажеш.",
+      "orCard": "или плати картицом",
+      "loading": "Учитавам образац за картицу",
+      "declined": "Картица није прихваћена. Провери је и покушај поново.",
+      "starting": "Покрећем твој пробни период",
+      "note": "Данас без наплате. Откажи пре {date} и не плаћаш ништа."
+    },
+    "kickoff": {
+      "job": "Уради овај посао: {job}",
+      "company": "То је за: {company}.",
+      "finish": "Приложени нацрт има први део. Задржи га и напиши остале делове: {parts}.",
+      "tools": "Кад документ буде готов, помози ми да повежем ове алате: {tools}.",
+      "askTools": "Када документ буде готов, питај ме које алате да повежем.",
+      "invite": "Затим ми помози да позовем свој тим."
+    }
   },
   "signupQuestions": {
     "heardFrom": {

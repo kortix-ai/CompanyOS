@@ -262,6 +262,7 @@
     "./internal/components/bot-mark": "./src/internal/components/bot-mark.tsx",
     "./internal/components/hover-prefetch-link": "./src/internal/components/hover-prefetch-link.tsx",
     "./internal/components/mobile-store-qr": "./src/internal/components/mobile-store-qr.tsx",
+    "./internal/connector-logo/connector-logo": "./src/internal/connector-logo/connector-logo.tsx",
     "./internal/desktop/desktop-back-button": "./src/internal/desktop/desktop-back-button.tsx",
     "./internal/desktop/desktop-history-controls": "./src/internal/desktop/desktop-history-controls.tsx",
     "./internal/desktop/titlebar-control": "./src/internal/desktop/titlebar-control.ts",
@@ -473,6 +474,7 @@
     "./session/panel/easy/detail-view": "./src/session/panel/easy/detail-view.tsx",
     "./session/panel/session-audit-shared": "./src/session/panel/session-audit-shared.tsx",
     "./session/participants/session-participants": "./src/session/participants/session-participants.tsx",
+    "./session/prompts/question-prompt": "./src/session/prompts/question-prompt.tsx",
     "./session/prompts/session-approval-review": "./src/session/prompts/session-approval-review.ts",
     "./session/status/agent-git-reconciliation": "./src/session/status/agent-git-reconciliation.ts",
     "./session/status/previous-repository-session": "./src/session/status/previous-repository-session.tsx",
@@ -1567,6 +1569,10 @@
         "types": "./dist/internal/components/mobile-store-qr.d.ts",
         "import": "./dist/internal/components/mobile-store-qr.js"
       },
+      "./internal/connector-logo/connector-logo": {
+        "types": "./dist/internal/connector-logo/connector-logo.d.ts",
+        "import": "./dist/internal/connector-logo/connector-logo.js"
+      },
       "./internal/desktop/desktop-back-button": {
         "types": "./dist/internal/desktop/desktop-back-button.d.ts",
         "import": "./dist/internal/desktop/desktop-back-button.js"
@@ -2404,6 +2410,10 @@
       "./session/participants/session-participants": {
         "types": "./dist/session/participants/session-participants.d.ts",
         "import": "./dist/session/participants/session-participants.js"
+      },
+      "./session/prompts/question-prompt": {
+        "types": "./dist/session/prompts/question-prompt.d.ts",
+        "import": "./dist/session/prompts/question-prompt.js"
       },
       "./session/prompts/session-approval-review": {
         "types": "./dist/session/prompts/session-approval-review.d.ts",

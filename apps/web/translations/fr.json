@@ -26,6 +26,8 @@
     "reconnect": "Reconnecter GitHub",
     "openSettings": "Ouvrir les paramètres Git",
     "reconnectError": "Impossible d’ouvrir la page d’installation GitHub. Réessayez.",
+    "accessRefused": "Kortix ne peut pas accéder à {repository}. L’accès enregistré a peut-être expiré ou été révoqué, ou le dépôt a été déplacé ou supprimé.",
+    "accessRefusedManaged": "Kortix héberge le dépôt de cet espace de travail et n’a pas pu l’ouvrir. Réessayez dans quelques minutes. Si le problème persiste, contactez le support.",
     "reasons": {
       "app_uninstalled": "La GitHub App Kortix a été désinstallée de {owner} : Kortix ne peut plus accéder à {repository}. Un propriétaire GitHub de {owner} doit la réinstaller.",
       "app_suspended": "La GitHub App Kortix est suspendue sur {owner} : Kortix ne peut plus accéder à {repository}. Un propriétaire GitHub de {owner} doit la réactiver dans les paramètres GitHub.",
@@ -32040,6 +32042,127 @@
     "setupFailedTitle": "Votre espace de travail n’est pas encore prêt",
     "setupFailedDescription": "Votre essai est actif et rien n’est perdu. Réessayez pour terminer la configuration.",
     "invitesFailed": "Certaines invitations n'ont pas été envoyées : {emails}. Invitez-les à nouveau dans les paramètres."
+  },
+  "signupChat": {
+    "label": "Configuration avec Kortix",
+    "change": "Modifier",
+    "send": "Envoyer",
+    "skip": "Passer",
+    "placeholder": {
+      "work": "Décrivez la tâche avec vos mots",
+      "job": "Ou écrivez la tâche avec vos mots"
+    },
+    "work": {
+      "ask": "Donnez-moi une tâche et je commence tout de suite. De quel type de travail s’agit-il ?"
+    },
+    "company": {
+      "fromEmail": "Bien. D’après votre e-mail, vous travaillez chez {domain}, je commence donc par le lire.",
+      "fromEmailWithJob": "Je peux commencer. D’après votre e-mail, vous travaillez chez {domain}, je commence donc par le lire.",
+      "notMine": "Ce n’est pas mon entreprise",
+      "ask": "Bien. Une question d’abord, pour commencer par la bonne tâche.",
+      "askWithJob": "Je peux commencer. Une question d’abord.",
+      "askName": "Merci de me le dire. Pour qui travaillez-vous ?",
+      "who": "Kortix est-il pour votre entreprise ou pour vous ?",
+      "mine": "Mon entreprise",
+      "mineHint": "Je lis d’abord son site web",
+      "personal": "Juste pour moi",
+      "personalHint": "Projets personnels et mon propre travail",
+      "which": "Quelle entreprise ? Écrivez son site web ou son nom.",
+      "later": "Je vous le dirai plus tard",
+      "understood": "Voici ce que j’ai compris sur {company}.",
+      "sells": "Ce que vous vendez",
+      "buyers": "Qui achète",
+      "stands_out": "Ce qui vous distingue"
+    },
+    "activity": {
+      "workspace": "Configuration de votre espace de travail",
+      "reading": "Lecture de {site}",
+      "read": "{site} lu",
+      "unread": "Je n’ai rien trouvé de lisible sur {site}",
+      "jobs": "Recherche de tâches adaptées"
+    },
+    "job": {
+      "ask": "Quelle tâche dois-je faire en premier ?",
+      "askPersonal": "Celle-ci est donc pour vous. Quelle tâche dois-je faire en premier ?",
+      "fallback": {
+        "company": {
+          "first": "Étudier nos trois principaux concurrents",
+          "second": "Écrire une synthèse d’une page sur notre marché",
+          "third": "Trouver dix entreprises avec qui nous pourrions travailler"
+        },
+        "personal": {
+          "first": "Comparer trois options pour un achat que je prévois",
+          "second": "Planifier un voyage de quatre jours",
+          "third": "Faire un plan d’apprentissage pour une nouvelle compétence"
+        }
+      }
+    },
+    "draft": {
+      "label": "Brouillon",
+      "started": "J’ai commencé. La première partie prend quelques secondes.",
+      "failed": "Je n’ai pas pu écrire la première partie ici. Je le ferai dans votre espace de travail.",
+      "untitled": "Votre brouillon",
+      "researching": "Recherche sur le web",
+      "writing": "Écriture de la partie 1 sur {total}",
+      "written": "Partie 1 sur {total} prête",
+      "left": "Reste à écrire",
+      "finish": "Terminer ce document",
+      "finishNote": "Ajoutez une carte pour lancer votre essai gratuit de {days} jours. 0 $ aujourd’hui.",
+      "close": "Fermer le brouillon",
+      "preparedFor": "Préparé pour {name}"
+    },
+    "tools": {
+      "ask": "Pendant que j’écris : quels outils votre équipe utilise-t-elle ? Vous vous connecterez plus tard, seulement quand une tâche en a besoin.",
+      "askPersonal": "Pendant que j’écris : quels outils utilisez-vous ? Vous vous connecterez plus tard, seulement quand une tâche en a besoin.",
+      "continue": "{count, plural, one {Continuer avec # outil} other {Continuer avec # outils}}"
+    },
+    "heard": {
+      "ask": "C’est noté. Une question pour nous : comment avez-vous connu Kortix ?"
+    },
+    "pay": {
+      "almost": "La première partie se termine",
+      "ready": "La première partie est prête : « {first} ». {count, plural, one {Il reste une partie} other {Il reste # parties}}, et la dernière est « {last} ».",
+      "finish": "Pour finir, il me faut un espace de travail actif. Lancez l’essai gratuit et j’écris la suite sous vos yeux.",
+      "noDraft": "J’ai votre tâche : « {job} ».",
+      "finishNoDraft": "Pour la faire, il me faut un espace de travail actif. Lancez l’essai gratuit et je commence sous vos yeux.",
+      "questions": "Questions sur l’essai",
+      "faq": {
+        "card": {
+          "question": "Pourquoi faut-il une carte ?",
+          "answer": "Pour que vos agents continuent sans interruption après le jour {days}. C’est Stripe qui garde la carte, pas Kortix. Rien n’est prélevé aujourd’hui."
+        },
+        "after": {
+          "question": "Que se passe-t-il le {date} ?",
+          "answer": "Le forfait à {price} commence et se renouvelle chaque mois. Les membres de votre équipe sont gratuits. Si vous annulez avant le {date}, vous ne payez rien."
+        },
+        "credits": {
+          "question": "Que sont les crédits ?",
+          "answer": "Les crédits paient les modèles que j’utilise et les ordinateurs sur lesquels je travaille. 100 crédits valent 1 $. Votre essai en a {credits}."
+        },
+        "later": {
+          "question": "Pas maintenant",
+          "answer": "Pas de problème. Votre tâche reste ici, et votre espace de travail aussi. Lancez l’essai quand vous voulez que je termine."
+        }
+      }
+    },
+    "trial": {
+      "today": "Aujourd’hui",
+      "todayTerms": "0 $. Vous recevez {credits} crédits et les modèles gérés.",
+      "laterTerms": "{price} par mois jusqu’à l’annulation.",
+      "orCard": "ou payer par carte",
+      "loading": "Chargement du formulaire de carte",
+      "declined": "La carte n’a pas été acceptée. Vérifiez-la et réessayez.",
+      "starting": "Démarrage de votre essai",
+      "note": "Aucun prélèvement aujourd’hui. Annulez avant le {date} et vous ne payez rien."
+    },
+    "kickoff": {
+      "job": "Fais cette tâche : {job}",
+      "company": "C’est pour {company}.",
+      "finish": "Le brouillon joint contient la première partie. Garde-la et écris les autres : {parts}.",
+      "tools": "Quand le document est terminé, aide-moi à connecter ces outils : {tools}.",
+      "askTools": "Quand le document est terminé, demande-moi quels outils connecter.",
+      "invite": "Aide-moi ensuite à inviter mon équipe."
+    }
   },
   "signupQuestions": {
     "heardFrom": {

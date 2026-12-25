@@ -26,6 +26,8 @@
     "reconnect": "重新连接 GitHub",
     "openSettings": "打开 Git 设置",
     "reconnectError": "无法打开 GitHub 安装页面。请重试。",
+    "accessRefused": "Kortix 无法访问 {repository}。已保存的访问权限可能已过期或被撤销，或者仓库已被移动或删除。",
+    "accessRefusedManaged": "此工作区的仓库由 Kortix 托管，但未能打开。请几分钟后重试。如果仍然失败，请联系支持团队。",
     "reasons": {
       "app_uninstalled": "Kortix GitHub App 已从 {owner} 卸载，Kortix 无法访问 {repository}。{owner} 的 GitHub 所有者必须重新安装它。",
       "app_suspended": "Kortix GitHub App 在 {owner} 上已被暂停，Kortix 无法访问 {repository}。{owner} 的 GitHub 所有者必须在 GitHub 设置中解除暂停。",
@@ -32040,6 +32042,127 @@
     "setupFailedTitle": "你的工作区尚未就绪",
     "setupFailedDescription": "你的试用已生效，没有任何内容丢失。请重试以完成设置。",
     "invitesFailed": "部分邀请未发送：{emails}。请在设置中重新邀请。"
+  },
+  "signupChat": {
+    "label": "使用 Kortix 进行设置",
+    "change": "更改",
+    "send": "发送",
+    "skip": "跳过",
+    "placeholder": {
+      "work": "用你自己的话描述这项工作",
+      "job": "或用你自己的话输入这项工作"
+    },
+    "work": {
+      "ask": "给我一项工作，我现在就开始。这是哪类工作？"
+    },
+    "company": {
+      "fromEmail": "好的。从你的邮箱看，你在 {domain} 工作，我先读一下它。",
+      "fromEmailWithJob": "我可以从这里开始。从你的邮箱看，你在 {domain} 工作，我先读一下它。",
+      "notMine": "不是我的公司",
+      "ask": "好的。先问一个问题，这样我能从合适的工作开始。",
+      "askWithJob": "我可以从这里开始。先问一个问题。",
+      "askName": "谢谢告知。你在哪里工作？",
+      "who": "Kortix 是给公司用，还是给你自己用？",
+      "mine": "我的公司",
+      "mineHint": "我会先读它的网站",
+      "personal": "只给我自己",
+      "personalHint": "个人项目和我自己的工作",
+      "which": "哪家公司？输入它的网站或名称。",
+      "later": "我稍后告诉你",
+      "understood": "这是我对 {company} 的了解。",
+      "sells": "你们销售什么",
+      "buyers": "谁会购买",
+      "stands_out": "突出之处"
+    },
+    "activity": {
+      "workspace": "正在设置你的工作区",
+      "reading": "正在阅读 {site}",
+      "read": "已阅读 {site}",
+      "unread": "没有找到关于 {site} 的可读内容",
+      "jobs": "正在寻找合适的工作"
+    },
+    "job": {
+      "ask": "我先做哪项工作？",
+      "askPersonal": "那这项就是给你的。我先做哪项工作？",
+      "fallback": {
+        "company": {
+          "first": "研究我们的三大竞争对手",
+          "second": "写一页我们市场的概览",
+          "third": "找出十家我们可以合作的公司"
+        },
+        "personal": {
+          "first": "比较我想买的东西的三个选项",
+          "second": "规划一次四天的旅行",
+          "third": "为一项新技能制定学习计划"
+        }
+      }
+    },
+    "draft": {
+      "label": "草稿",
+      "started": "我已经开始了。第一部分需要几秒钟。",
+      "failed": "我没能在这里写出第一部分。我会在你的工作区里完成。",
+      "untitled": "你的草稿",
+      "researching": "正在搜索网页",
+      "writing": "正在写第 1 部分，共 {total} 部分",
+      "written": "第 1 部分已完成，共 {total} 部分",
+      "left": "待写部分",
+      "finish": "完成这份文档",
+      "finishNote": "添加银行卡，开始 {days} 天免费试用。今天支付 $0。",
+      "close": "关闭草稿",
+      "preparedFor": "为 {name} 准备"
+    },
+    "tools": {
+      "ask": "我写的时候：你的团队使用哪些工具？稍后再登录，只在工作需要时才登录。",
+      "askPersonal": "我写的时候：你使用哪些工具？稍后再登录，只在工作需要时才登录。",
+      "continue": "{count, plural, other {使用 # 个工具继续}}"
+    },
+    "heard": {
+      "ask": "记下了。想问你一个问题：你是怎么知道 Kortix 的？"
+    },
+    "pay": {
+      "almost": "正在完成第一部分",
+      "ready": "第一部分已完成：“{first}”。还剩 {count, plural, other {# 部分}}，最后一部分是“{last}”。",
+      "finish": "要完成它，我需要一个运行中的工作区。开始免费试用，我会当着你的面写完剩下的部分。",
+      "noDraft": "我收到了你的工作：“{job}”。",
+      "finishNoDraft": "要做这项工作，我需要一个运行中的工作区。开始免费试用，我会当着你的面开始。",
+      "questions": "关于试用的问题",
+      "faq": {
+        "card": {
+          "question": "为什么需要银行卡？",
+          "answer": "这样你的智能体在第 {days} 天之后也能不间断工作。银行卡由 Stripe 保管，而不是 Kortix。今天不会扣款。"
+        },
+        "after": {
+          "question": "{date}会发生什么？",
+          "answer": "{price} 的套餐开始，并每月续订。你的团队成员免费。如果你在{date}之前取消，则无需付费。"
+        },
+        "credits": {
+          "question": "什么是积分？",
+          "answer": "积分用于支付我使用的模型和我工作所用的计算机。100 积分等于 $1。你的试用包含 {credits} 积分。"
+        },
+        "later": {
+          "question": "暂时不要",
+          "answer": "没问题。你的工作会保留在这里，工作区也一样。想让我完成时再开始试用。"
+        }
+      }
+    },
+    "trial": {
+      "today": "今天",
+      "todayTerms": "$0。你将获得 {credits} 积分和托管模型。",
+      "laterTerms": "每月 {price}，直到你取消。",
+      "orCard": "或用银行卡支付",
+      "loading": "正在加载银行卡表单",
+      "declined": "银行卡未被接受。请检查后重试。",
+      "starting": "正在开始你的试用",
+      "note": "今天不扣款。在{date}之前取消，无需付费。"
+    },
+    "kickoff": {
+      "job": "做这项工作：{job}",
+      "company": "这是为 {company} 做的。",
+      "finish": "附件草稿包含第一部分。保留它，并写完其他部分：{parts}。",
+      "tools": "文档完成后，帮我连接这些工具：{tools}。",
+      "askTools": "文档完成后，问我要连接哪些工具。",
+      "invite": "然后帮我邀请我的团队。"
+    }
   },
   "signupQuestions": {
     "heardFrom": {

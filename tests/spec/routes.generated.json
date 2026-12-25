@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2189,
-  "aliases": 878,
+  "count": 2193,
+  "aliases": 880,
   "routes": [
     {
       "method": "GET",
@@ -4795,6 +4795,16 @@
       "aliasOf": "/v1/workspaces/:workspaceId/onboarding/channels/marks"
     },
     {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/onboarding/draft",
+      "aliasOf": "/v1/workspaces/:workspaceId/onboarding/draft"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/onboarding/suggest",
+      "aliasOf": "/v1/workspaces/:workspaceId/onboarding/suggest"
+    },
+    {
       "method": "GET",
       "path": "/v1/projects/:workspaceId/reactions",
       "aliasOf": "/v1/workspaces/:workspaceId/reactions"
@@ -8596,6 +8606,14 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/onboarding/channels/marks"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/onboarding/draft"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/onboarding/suggest"
     },
     {
       "method": "GET",

@@ -26,6 +26,8 @@
     "reconnect": "Reconnect GitHub",
     "openSettings": "Open Git settings",
     "reconnectError": "Could not open the GitHub install page. Try again.",
+    "accessRefused": "Kortix cannot access {repository}. Its saved access may have expired or been revoked, or the repository was moved or deleted.",
+    "accessRefusedManaged": "Kortix hosts this workspace’s repository and could not open it. Retry in a few minutes. If it keeps failing, contact support.",
     "reasons": {
       "app_uninstalled": "The Kortix GitHub App was uninstalled from {owner}, so Kortix cannot reach {repository}. A GitHub owner of {owner} must reinstall it.",
       "app_suspended": "The Kortix GitHub App is suspended on {owner}, so Kortix cannot reach {repository}. A GitHub owner of {owner} must unsuspend it in GitHub settings.",
@@ -32040,6 +32042,127 @@
     "setupFailedTitle": "Your workspace is not ready yet",
     "setupFailedDescription": "Your trial is active and nothing is lost. Try again to finish the setup.",
     "invitesFailed": "Some invites were not sent: {emails}. Invite them again in Settings."
+  },
+  "signupChat": {
+    "label": "Setting up with Kortix",
+    "change": "Change",
+    "send": "Send",
+    "skip": "Skip",
+    "placeholder": {
+      "work": "Describe the job in your own words",
+      "job": "Or type the job in your own words"
+    },
+    "work": {
+      "ask": "Give me one job and I’ll start on it right now. What kind of work is it?"
+    },
+    "company": {
+      "fromEmail": "Good. Your email says you work at {domain}, so I’ll read that first.",
+      "fromEmailWithJob": "I can start on that. Your email says you work at {domain}, so I’ll read that first.",
+      "notMine": "Not my company",
+      "ask": "Good. One question first, so I start with the right job.",
+      "askWithJob": "I can start on that. One question first.",
+      "askName": "Thanks for telling me. Who do you work for?",
+      "who": "Is Kortix for your company or for you?",
+      "mine": "My company",
+      "mineHint": "I read its website first",
+      "personal": "Just me",
+      "personalHint": "Personal projects and my own work",
+      "which": "Which company? Type its website or its name.",
+      "later": "I’ll tell you later",
+      "understood": "Here is what I understood about {company}.",
+      "sells": "What you sell",
+      "buyers": "Who buys",
+      "stands_out": "What stands out"
+    },
+    "activity": {
+      "workspace": "Setting up your workspace",
+      "reading": "Reading {site}",
+      "read": "Read {site}",
+      "unread": "I found nothing I could read about {site}",
+      "jobs": "Looking for jobs that fit"
+    },
+    "job": {
+      "ask": "Which job should I do first?",
+      "askPersonal": "Then this one is for you. Which job should I do first?",
+      "fallback": {
+        "company": {
+          "first": "Research our top three competitors",
+          "second": "Write a one-page overview of our market",
+          "third": "Find ten companies we could work with"
+        },
+        "personal": {
+          "first": "Compare three options for something I want to buy",
+          "second": "Plan a four-day trip",
+          "third": "Make a study plan for a new skill"
+        }
+      }
+    },
+    "draft": {
+      "label": "Draft",
+      "started": "I started. Part one takes a few seconds.",
+      "failed": "I could not write the first part here. I’ll do it in your workspace.",
+      "untitled": "Your draft",
+      "researching": "Searching the web",
+      "writing": "Writing part 1 of {total}",
+      "written": "Part 1 of {total} ready",
+      "left": "Still to write",
+      "finish": "Finish this document",
+      "finishNote": "Add a card to start your {days}-day free trial. $0 today.",
+      "close": "Close the draft",
+      "preparedFor": "Prepared for {name}"
+    },
+    "tools": {
+      "ask": "While I write: which tools does your team use? You sign in later, only when a job needs it.",
+      "askPersonal": "While I write: which tools do you use? You sign in later, only when a job needs it.",
+      "continue": "{count, plural, one {Continue with # tool} other {Continue with # tools}}"
+    },
+    "heard": {
+      "ask": "Noted. One question for us: how did you hear about Kortix?"
+    },
+    "pay": {
+      "almost": "Finishing part one",
+      "ready": "Part one is ready: “{first}”. {count, plural, one {One part is} other {# parts are}} left, and the last one is “{last}”.",
+      "finish": "To finish, I need a running workspace. Start the free trial and I write the rest while you watch.",
+      "noDraft": "I have your job: “{job}”.",
+      "finishNoDraft": "To do it, I need a running workspace. Start the free trial and I begin while you watch.",
+      "questions": "Questions about the trial",
+      "faq": {
+        "card": {
+          "question": "Why do you need a card?",
+          "answer": "So your agents keep working after day {days} without a stop. Stripe holds the card, not Kortix. You are not charged today."
+        },
+        "after": {
+          "question": "What happens on {date}?",
+          "answer": "The {price} plan starts and renews every month. Your team members are free. If you cancel before {date}, you pay nothing."
+        },
+        "credits": {
+          "question": "What are credits?",
+          "answer": "Credits pay for the models I use and the computers I work on. 100 credits are $1. Your trial has {credits}."
+        },
+        "later": {
+          "question": "Not now",
+          "answer": "No problem. Your job stays here, and so does your workspace. Start the trial when you want me to finish."
+        }
+      }
+    },
+    "trial": {
+      "today": "Today",
+      "todayTerms": "$0. You get {credits} credits and managed models.",
+      "laterTerms": "{price} a month until you cancel.",
+      "orCard": "or pay by card",
+      "loading": "Loading the card form",
+      "declined": "The card was not accepted. Check it and try again.",
+      "starting": "Starting your trial",
+      "note": "No charge today. Cancel before {date} and you pay nothing."
+    },
+    "kickoff": {
+      "job": "Do this job: {job}",
+      "company": "It is for {company}.",
+      "finish": "The attached draft has part one. Keep it and write the other parts: {parts}.",
+      "tools": "When the document is finished, help me connect these tools: {tools}.",
+      "askTools": "When the document is finished, ask me which tools to connect.",
+      "invite": "Then help me invite my team."
+    }
   },
   "signupQuestions": {
     "heardFrom": {

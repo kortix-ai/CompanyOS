@@ -1075,7 +1075,7 @@ function ComposerImpl(props: SessionChatInputProps) {
     [attachRestored, restoreQuoteTexts, restorePastes, restoreStoredPastes],
   );
 
-  const { handleDocChange, clearSavedDraft: clearStoredDraft, sendRefused } = useComposerDraft({
+  const { handleDocChange, sendStarted, clearSavedDraft: clearStoredDraft, sendRefused } = useComposerDraft({
     active: draftActive,
     scope: draftScope,
     handoffScope: draftHandoffScope,
@@ -1723,6 +1723,7 @@ function ComposerImpl(props: SessionChatInputProps) {
         prefillFiles,
         prefillMode,
         editorReady: editorElement != null,
+        submittedPrefillId: submittedPrefillIdRef.current,
       })
     ) {
       return;
@@ -2251,6 +2252,7 @@ function ComposerImpl(props: SessionChatInputProps) {
           attachedFilesRef.current.map((file) => (file.kind === 'remote' ? file.url : file.uploadId)),
         ]);
       const sentDraft = reset.clear ? null : draftSnapshot();
+      if (sentDraft !== null) sendStarted();
       // The host paints the message, then returns. A send with uploads returns
       // right after the paint (`deliverAfterPaint`), so the next Send never waits
       // behind them. The host releases the uploads after its POST; a send it keeps
@@ -2332,6 +2334,7 @@ function ComposerImpl(props: SessionChatInputProps) {
       onCommand,
       onHoldCommand,
       clearSavedDraft,
+      sendStarted,
       sendRefused,
       handleDocChange,
       setQuoteList,

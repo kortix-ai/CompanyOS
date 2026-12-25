@@ -86,6 +86,13 @@ describe('shouldSubmitPrefill', () => {
 });
 
 describe('shouldApplyPrefill', () => {
+  test('a prefill that was sent never lands again; the next one does', () => {
+    const sent = { prefillId: 1, prefillText: 'do this job', editorReady: true, submittedPrefillId: 1 };
+    expect(shouldApplyPrefill(sent)).toBe(false);
+    expect(shouldApplyPrefill({ ...sent, prefillId: 2 })).toBe(true);
+    expect(shouldApplyPrefill({ ...sent, submittedPrefillId: null })).toBe(true);
+  });
+
   // Fix round 1, Critical: this is where the "prefill delivered before the
   // lazy chunk resolves is silently discarded" bug lived. `editorReady`
   // must gate everything else.

@@ -1137,6 +1137,42 @@ export async function startSignupTrial(params: StartSignupTrialParams): Promise<
   );
 }
 
+export interface StartEmbeddedSignupTrialParams {
+  /** The workspace's account: the person's first workspace. */
+  accountId: string;
+  /** Where the page goes when a payment method needs a redirect (3-D Secure, some wallets). */
+  returnUrl: string;
+  locale?: string;
+}
+
+/** `client_secret` opens the Checkout with Stripe.js: `stripe.initCheckout({ fetchClientSecret })`. */
+export type StartEmbeddedSignupTrialResult =
+  | { status: 'checkout_created'; client_secret: string }
+  | { status: 'unavailable' };
+
+/**
+ * {@link startSignupTrial} with the card form inside your own page, not on
+ * Stripe's. Your page must state the trial's terms next to the form. A server
+ * without this mode answers `unavailable`: use `startSignupTrial` then.
+ */
+export async function startEmbeddedSignupTrial(
+  params: StartEmbeddedSignupTrialParams,
+): Promise<StartEmbeddedSignupTrialResult> {
+  const result = unwrap(
+    await backendApi.post<{ status: string; client_secret?: string }>('/billing/trial', {
+      account_id: params.accountId,
+      success_url: params.returnUrl,
+      cancel_url: params.returnUrl,
+      locale: params.locale,
+      embedded: true,
+    }),
+    'Failed to start the trial',
+  );
+  return result.client_secret
+    ? { status: 'checkout_created', client_secret: result.client_secret }
+    : { status: 'unavailable' };
+}
+
 export interface StartTrialWorkspaceParams {
   /** The new workspace's name. A first workspace started before keeps its own name. */
   name: string;

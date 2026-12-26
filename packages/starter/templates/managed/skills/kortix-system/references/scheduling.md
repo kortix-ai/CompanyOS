@@ -246,7 +246,7 @@ whole conversation and workspace.
   <tz>` repeats (pass `--runtime` when using only `--every` or `--cron`). There is no end-date flag: the end date lives in the text.
 - `kortix triggers ls`; `kortix triggers pause|resume|run|rm <id>` (`run` fires
   once now).
-- On `403 agent_scope_insufficient`, run `kortix remind "<text>"` with the same flags: it needs only `workspace.session.start`.
+- On `403 agent_scope_insufficient`, run `kortix remind "<text>"` with the schedule flags and no `--runtime`, then `kortix reminders ls|pause|resume|run|rm`: they need only `workspace.session.start`.
 - A fire arrives as a prompt that starts `[REMINDER <id> — …]`; an event
   trigger’s adds `trigger (<source>)`. It is never a user message.
 - `kortix triggers add "<text>" --on cr-merged|webhook|event|app|log …` wakes

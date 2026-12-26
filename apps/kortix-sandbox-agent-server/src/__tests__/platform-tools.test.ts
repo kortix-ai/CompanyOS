@@ -810,11 +810,11 @@ describe('kortix_schedules follow-through', () => {
     ])
   })
 
-  test('Loops turned off: the refusal says so in plain words and where to turn them on', async () => {
-    fakeKortix(`'loop ${TEXT} --every=4h --json') echo '✗ Loops is not enabled for this project. Enable it in Settings → Feature flags.' >&2; echo '  Turn it on: kortix projects features enable reminders' >&2; exit 1 ;;`)
+  test('Scheduled session triggers turned off: the refusal says so in plain words and where to turn them on', async () => {
+    fakeKortix(`'loop ${TEXT} --every=4h --json') echo '✗ Scheduled session triggers is not enabled for this workspace. Enable it in Workspace settings → Feature flags.' >&2; echo '  Turn it on: kortix projects features enable reminders' >&2; exit 1 ;;`)
     const result = await run('kortix_schedules', { action: 'follow_up', text: TEXT, every: '4h' })
     expect(result.ok).toBe(false)
-    expect(result.error?.message).toBe('Loops is not enabled for this project. Enable it in Settings → Feature flags. Ask the person or a workspace admin to turn it on.')
+    expect(result.error?.message).toBe('Scheduled session triggers is not enabled for this workspace. Enable it in Workspace settings → Feature flags. Ask the person or a workspace admin to turn it on.')
   })
 })
 

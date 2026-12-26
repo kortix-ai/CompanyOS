@@ -53,7 +53,7 @@ function writeReminder(r: SessionReminder, heading: string): void {
   process.stdout.write(`  ${C.dim}next    ${C.reset}${formatUtcInstant(r.next_fire_at)}\n`);
   if (r.last_fired_at) process.stdout.write(`  ${C.dim}last    ${C.reset}${formatUtcInstant(r.last_fired_at)}\n`);
   if (r.state !== 'done') {
-    process.stdout.write(`  ${C.dim}remove  ${C.reset}kortix triggers rm ${r.id}\n`);
+    process.stdout.write(`  ${C.dim}remove  ${C.reset}kortix reminders rm ${r.id}\n`);
   }
   process.stdout.write('\n');
 }
@@ -168,7 +168,7 @@ export async function runReminders(argv: string[], shortcut = false): Promise<nu
     // The env session belongs to the sandbox's own host. Against a linked or
     // --host project elsewhere the API 404s with a bare "Not found" that reads
     // like a platform failure — name the mismatch and the flag instead. A bad
-    // loop id 404s too ("Loop not found"); keep the server's text.
+    // loop id 404s too ("Trigger not found"); keep the server's text.
     const body = (err as { body?: { error?: unknown } })?.body;
     if (implicitSession && (err as { status?: unknown })?.status === 404 && body?.error === 'Not found') {
       process.stderr.write(

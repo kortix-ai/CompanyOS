@@ -44,7 +44,7 @@ function startServer(): string {
       if (url.pathname === BASE && req.method === 'POST') {
         if ((body as { prompt?: string }).prompt === 'FLAG_OFF') {
           return Response.json(
-            { error: 'Loops is not enabled for this project. Enable it in Settings → Feature flags.', code: 'feature_disabled', feature: 'reminders' },
+            { error: 'Scheduled session triggers is not enabled for this workspace. Enable it in Workspace settings → Feature flags.', code: 'feature_disabled', feature: 'reminders' },
             { status: 403 },
           );
         }
@@ -59,7 +59,7 @@ function startServer(): string {
       }
       if (url.pathname === BASE && req.method === 'GET') return Response.json({ reminders: [REMINDER, DONE, NAMED] });
       if (url.pathname === `${BASE}/reminder.bad` && (req.method === 'PATCH' || req.method === 'DELETE')) {
-        return Response.json({ error: 'Loop not found' }, { status: 404 });
+        return Response.json({ error: 'Trigger not found' }, { status: 404 });
       }
       if (url.pathname === `${BASE}/${DONE.id}` && req.method === 'PATCH') return Response.json(DONE);
       if (url.pathname === `${BASE}/${REMINDER.id}` && req.method === 'PATCH') {
@@ -132,7 +132,7 @@ describe('kortix reminders — inside a session', () => {
     ]);
     expect(r.stdout).toContain('Trigger set reminder.0123456789ab');
     expect(r.stdout).toContain('every 1h');
-    expect(r.stdout).toContain('kortix triggers rm reminder.0123456789ab');
+    expect(r.stdout).toContain('kortix reminders rm reminder.0123456789ab');
   }, 60_000);
 
   test('a loop set while triggers are paused prints one warning; --json keeps stdout one document with `scheduling`', async () => {
@@ -210,7 +210,7 @@ describe('kortix reminders — inside a session', () => {
   test('flag off: the server message plus the command that turns reminders on, exit 1', async () => {
     const r = await runCli(['remind', 'FLAG_OFF', '--in', '1h']);
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain('Loops is not enabled for this project');
+    expect(r.stderr).toContain('Scheduled session triggers is not enabled for this workspace');
     expect(r.stderr).toContain('kortix workspaces features enable reminders');
   }, 60_000);
 
@@ -235,7 +235,7 @@ describe('kortix reminders — inside a session', () => {
   test('a 404 from a bad reminder id keeps the server text, not the session hint', async () => {
     const r = await runCli(['reminders', 'pause', 'reminder.bad']);
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain('Loop not found');
+    expect(r.stderr).toContain('Trigger not found');
     expect(r.stderr).not.toContain('$KORTIX_SESSION_ID');
   }, 60_000);
 

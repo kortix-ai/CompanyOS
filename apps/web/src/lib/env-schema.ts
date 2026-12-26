@@ -78,7 +78,9 @@ const RuntimeEnvSchema = z.object({
    *  KORTIX_PUBLIC_SERVICES_PAGES_ENABLED / NEXT_PUBLIC_SERVICES_PAGES_ENABLED
    *  is "true" (dev sets it) or the app runs under `next dev`. */
   SERVICES_PAGES_ENABLED: z.boolean().default(false),
-  /** Restore standalone Goals discovery and creation. Existing goal links still work when off. */
+  /** Standalone Goals discovery and creation. Existing goal links still work when
+   *  off. Off unless KORTIX_PUBLIC_STANDALONE_GOALS_ENABLED /
+   *  NEXT_PUBLIC_STANDALONE_GOALS_ENABLED is "true". */
   STANDALONE_GOALS_ENABLED: z.boolean().default(false),
   /** Loopmaxxing, the developer landing: the /loopmaxxing page and the
    *  loopmaxxing.sh host. Off unless KORTIX_PUBLIC_LOOPMAXXING_ENABLED /

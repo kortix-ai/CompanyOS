@@ -379,7 +379,7 @@ Tone: instructional, exact, second person. The reader wants to finish a task.
 
 **Rule.** Flag a deprecated or legacy surface in the page. Do not describe it as current. — *Why:* CLAUDE.md: "flag legacy/deprecated surfaces in-doc rather than documenting them as current". — *Where:* docs. — *When silent:* "Deprecated. Use {replacement}."
 
-- Approved: "A loop sends a prompt into one existing session at a time you set: \"in 24 hours, check whether the vendor replied\". It fires once, or it repeats until someone removes it." (`connect/triggers.mdx`)
+- Approved: "A session trigger sends a prompt into one existing session at a time you set: \"in 24 hours, check whether the vendor replied\". It fires once, or it repeats until someone removes it." (`connect/triggers.mdx`)
 - Rejected: "Kortix is the Autonomous Company Operating System — a cloud computer where a workforce of AI agents runs your company." (retired line; `content/docs/index.mdx:6`)
 
 ### 5.8 Deck notes

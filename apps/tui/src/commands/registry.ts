@@ -50,12 +50,13 @@ export interface CommandSpec {
   flag?: string;
 }
 
+/** Standalone Goals: the menu entry, the help and starting a goal. `/goals` always opens existing ones. */
+export const standaloneGoalsEnabled = process.env.KORTIX_TUI_STANDALONE_GOALS_ENABLED === '1';
+
 /**
  * The commands, in menu order: what you do to the open session first, then
  * where you go, then what you pick, then what you show.
  */
-export const standaloneGoalsEnabled = process.env.KORTIX_TUI_STANDALONE_GOALS_ENABLED === '1';
-
 export const COMMANDS = [
   // — session —
   {

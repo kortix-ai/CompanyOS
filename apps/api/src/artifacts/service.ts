@@ -43,6 +43,7 @@
 //           narrows and deletes it. A new share publishes it again. No row
 //           is deleted.
 // `/Project` keeps its own rule above. Off: today's rules.
+import { timeArtifactStage } from './stage-timing';
 import { createHash } from 'node:crypto';
 import { assertDriveFilesFit, assertDriveWriteFits, forgetDriveUsage } from '../drives/limits';
 import { artifactFolders, artifacts, projectSessions } from '@kortix/db';
@@ -757,7 +758,7 @@ export async function publishChanges(
 ): Promise<ArtifactRow> {
   if (row.type === 'canvas') refuseCanvasOff(gates.canvas);
   refuseKindMismatch(input.kind, row.type, row.entry);
-  const drive = await driveOf(row);
+  const drive = await timeArtifactStage('drive', () => driveOf(row));
   const encoded = encodeFiles(input.files, input.stored);
   // A single-file artifact takes its entry under any name of the same kind
   // (`index.md` for a doc, a renamed `deck-v2.pptx` for a deck).
@@ -770,15 +771,15 @@ export async function publishChanges(
   const canvasEntry = row.type === 'canvas' ? files.find((f) => f.rel === row.entry) : undefined;
   if (canvasEntry) refuseBadCanvas(new TextDecoder().decode(canvasEntry.bytes));
   // A save overwrites: it gets credit for the files it replaces.
-  await assertDriveFilesFit(drive, files.map((f) => ({ path: join(row.root, f.rel), bytes: f.bytes.byteLength })), { overwrite: true });
+  await timeArtifactStage('quota', () => assertDriveFilesFit(drive, files.map((f) => ({ path: join(row.root, f.rel), bytes: f.bytes.byteLength })), { overwrite: true }));
   try {
-    await writeDriveVolume(drive, async (volume) => {
+    await timeArtifactStage('volume_write', () => writeDriveVolume(drive, async (volume) => {
       // A conditional save writes its entry alone (If-Match), after the assets
       // it may point at; anything else lands in one commit.
       const conditional = input.base_version ? files.find((f) => f.rel === row.entry) : undefined;
       await writeVolumeFiles(volume, files.filter((f) => f !== conditional).map((f) => ({ path: join(row.root, f.rel), bytes: f.bytes })), { overwrite: true });
       if (conditional) await writeOnBase(volumeSameBytesStore(volume), join(row.root, conditional.rel), conditional.bytes, input.base_version!);
-    });
+    }));
   } catch (err) {
     if (err instanceof DriveStorageError && err.code === 'file_changed') {
       throw new ArtifactError(409, 'Someone saved a newer version after the one you edited. Read it again and merge your change.', 'version_conflict');
@@ -791,7 +792,7 @@ export async function publishChanges(
   // ponytail: a fixed list of starter names; a `named` flag if more creation paths appear.
   const entry = files.find((f) => f.rel === row.entry);
   const derived = entry && row.type !== 'file' ? titleOf(row.type as ArtifactType, new TextDecoder().decode(entry.bytes)) : null;
-  const saved = await db.transaction(async (tx) => {
+  const saved = await timeArtifactStage('metadata', () => db.transaction(async (tx) => {
     const [current] = await tx.select().from(artifacts).where(eq(artifacts.artifactId, row.artifactId)).for('update');
     if (!current) throw new ArtifactError(404, 'Artifact not found', 'not_found');
     const title = input.title?.trim() || (UNNAMED.has(current.title) ? derived : null);
@@ -802,7 +803,7 @@ export async function publishChanges(
       ...(input.kind && row.type !== 'file' ? { kind: input.kind } : {}),
     }).where(eq(artifacts.artifactId, row.artifactId)).returning();
     return updated!;
-  });
+  }));
   return saved;
 }
 

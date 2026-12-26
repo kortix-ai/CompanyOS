@@ -24247,6 +24247,13 @@
     "connectAgain": "Reconnecter",
     "lastSeen": "vu {time}",
     "scopeLine": "Vous seul pouvez l’utiliser, depuis vos sessions privées, dans tous les espaces de travail.",
+    "links": {
+      "title": "Sessions liées",
+      "empty": "Aucune session n’utilise cet ordinateur. Une session privée se lie quand elle ouvre ici un fichier ou un port.",
+      "untitled": "Session sans titre",
+      "shifted": "Port {port} dans la session",
+      "count": "{count, plural, one {# session liée} other {# sessions liées}}"
+    },
     "capabilitiesTitle": "Ce que Kortix peut utiliser",
     "capabilitiesHint": "Activez ou désactivez chacun à tout moment. La prochaine requête en tient compte.",
     "capability": {

@@ -3,7 +3,7 @@ import type { SessionPrompt } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 import type { AttachedFile } from './types';
 import { serializePromptWithPastes } from '@kortix/shared';
-import { cleanPromptText, composerSendDelivery, pendingTranscriptIds, projectQueueRows, waitsInTranscript } from './queue-projection';
+import { cleanPromptText, composerSendDelivery, pendingTranscriptIds, projectQueueRows, promptCanStart, waitsInTranscript } from './queue-projection';
 
 function prompt(overrides: Partial<SessionPrompt> = {}): SessionPrompt {
   return {
@@ -31,6 +31,22 @@ function draft(clientMessageId: string, over: Partial<QueuedDraft> = {}): Queued
     ...over,
   };
 }
+
+describe('promptCanStart: a prompt sent from idle is still getting ready', () => {
+  test.each([
+    ['no row yet', undefined, true],
+    ['queued', prompt(), true],
+    ['parked on a runtime that is down', prompt({ reason: 'runtime_unreachable' }), true],
+    ['on the wire', prompt({ state: 'delivering' }), true],
+    ['handed to a runtime that has not opened its turn', prompt({ state: 'delivering', reason: 'forwarded' }), true],
+    ['behind a running turn', prompt({ state: 'waiting', reason: 'turn_active' }), false],
+    ['held by Stop', prompt({ state: 'waiting', reason: 'held' }), false],
+    ['failed', prompt({ state: 'failed' }), false],
+    ['asks for no reply', prompt({ no_reply: true }), false],
+  ] as const)('%s: %p', (_name, row, starts) => {
+    expect(promptCanStart(row)).toBe(starts);
+  });
+});
 
 const remoteFile: AttachedFile = {
   kind: 'remote',

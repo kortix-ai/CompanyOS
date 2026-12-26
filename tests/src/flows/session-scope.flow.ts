@@ -1293,6 +1293,8 @@ flow(
         } else {
           r.status(409).body().has('$.code', 'COLLEAGUE_ACCESS_APPROVAL_REQUIRED').has('$.secrets[0]', 'SCOPE12_INVOICE_KEY');
           askId = r.json<{ ask_id: string }>().ask_id;
+          const reviewUrl = r.json<{ review_url?: string }>().review_url ?? '';
+          if (!reviewUrl.endsWith(`/workspaces/${project.id}/review?id=${encodeURIComponent(askId)}`)) throw new Error(`review_url ${reviewUrl}`);
         }
         if ((await sessionCount()) !== before) throw new Error('a start that waits for the person wrote a session row');
       });

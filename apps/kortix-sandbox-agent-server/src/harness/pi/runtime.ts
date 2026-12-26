@@ -78,7 +78,7 @@ import { PROGRAM_AGENTS_FLAG, PROGRAM_PROVIDER_ID, programProvider, programSelec
 import type { WorkflowRunMetadata } from '@kortix/api-contract/kortix-tool-card'
 import type { WorkflowControlBody } from '@kortix/api-contract/multi-agent'
 import type { RuntimeCapability } from '@kortix/api-contract/runtime-relay'
-import { PARKED, PermissionBroker, QuestionBroker, compilePermissionPolicy, type AskRelayAnswer, resolvePolicyRule, skillGranted, type PermissionPolicy, type PermissionRule, type SessionPermissionRule } from './interactions'
+import { isParked, PermissionBroker, QuestionBroker, compilePermissionPolicy, reviewLinkNote, type AskRelayAnswer, resolvePolicyRule, skillGranted, type PermissionPolicy, type PermissionRule, type SessionPermissionRule } from './interactions'
 import type { CatalogModel, PiModels, SelectedModel } from './model'
 import { IMAGE_RESIZE, KORTIX_PROVIDER_ID, compactionSettings, createPiModels, nativeModelId, promptModelId, selectId } from './model'
 import { claudeSessions } from './claude/provider'
@@ -1387,7 +1387,7 @@ export class PiRuntime {
 
   /**
    * Stop holding every call that waits on a person: each question and
-   * permission ask resolves `PARKED`, the turn goes on, and the asks stay open
+   * permission ask resolves `Parked`, the turn goes on, and the asks stay open
    * in apps/api until a person answers them. A new message (a person's, a peer
    * session's, a subagent's report, a trigger fire) and `POST
    * /kortix/runtime/asks/park` call it, so nothing ever queues behind an ask
@@ -2069,7 +2069,7 @@ export class PiRuntime {
     if (decided === 'deny') return { block: true, reason: `The project policy denies this ${tool} call.` }
     if (decided !== 'ask') return undefined
     const reply = await this.permissions.ask({ tool, args, ...(ref ? { ref: ref() } : {}) })
-    if (reply === PARKED) return { block: true, reason: PARKED_PERMISSION_REASON }
+    if (isParked(reply)) return { block: true, reason: PARKED_PERMISSION_REASON + reviewLinkNote(reply.reviewUrl) }
     return reply === 'reject' ? { block: true, reason: 'The user rejected this tool call.' } : undefined
   }
 
@@ -2552,7 +2552,7 @@ export class PiRuntime {
       // Not parkable: an approval that arrives later as a message would start a second plan.
       ask: async (questions, toolCallId) => {
         const answers = await this.questions.ask(questions, this.adapter?.toolRef(toolCallId), { parkable: false })
-        return answers === PARKED ? null : answers
+        return isParked(answers) ? null : answers
       },
       sessionContext: () => {
         try {

@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (a link to every ask)
+- `SessionAsk` and `GrantRequest` carry `review_url`: the ask's page in Review, to pass to whoever decides. Absent from an
+  older API.
+
 ### Added (generative UI: connect cards, chart titles, metric tone)
 - `ConnectApps` and `ConnectApp` in the `openui` catalog: one row per app to connect. The default component lists the names.
 - `BarChart`, `LineChart` and `PieChart` take a last argument `title`, what the chart shows. Without it the source stays the title.

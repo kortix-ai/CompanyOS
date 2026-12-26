@@ -55,7 +55,7 @@ describe('the image models a principal reaches', () => {
   test('a session also reaches the pooled keys granted to it', async () => {
     projectNames = ['OPENAI_API_KEY'];
     pooledNames = ['CODEX_AUTH_JSON', 'XAI_API_KEY'];
-    expect(await planned(session)).toEqual(['codex/gpt-image-2', 'openai/gpt-image-1.5', 'xai/grok-imagine-image']);
+    expect(await planned(session)).toEqual(['codex/gpt-image-2', 'openai/gpt-image-2', 'xai/grok-imagine-image']);
     expect(listGrantedGatewaySecretNames).toHaveBeenCalledWith('acct-1', 'proj-1', 'user-1', 'user-1');
   });
 

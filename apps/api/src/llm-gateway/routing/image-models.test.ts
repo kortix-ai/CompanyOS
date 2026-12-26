@@ -35,15 +35,26 @@ describe('image model route plan', () => {
   test('auto orders the BYOK providers openai, google, openrouter, xai', async () => {
     const plan = await planImageRoute('', reach(['XAI_API_KEY', 'OPENROUTER_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'OPENAI_API_KEY']));
     expect([plan.primaryModel, ...plan.fallbackModels!]).toEqual([
-      'openai/gpt-image-1.5', 'google/gemini-2.5-flash-image',
+      'openai/gpt-image-2', 'google/gemini-2.5-flash-image',
       'openrouter/google/gemini-2.5-flash-image', 'xai/grok-imagine-image',
     ]);
   });
 
+  test('auto with only an OpenAI key never plans retired gpt-image-1* models', async () => {
+    const plan = await planImageRoute('auto', reach(['OPENAI_API_KEY']));
+    expect(plan).toEqual({
+      policyId: 'image', primaryModel: 'openai/gpt-image-2', fallbackModels: [], fallbackOn: 'any-error',
+    });
+    const planned = [plan.primaryModel, ...(plan.fallbackModels ?? [])];
+    for (const retired of ['openai/gpt-image-1.5', 'openai/gpt-image-1', 'openai/gpt-image-1-mini']) {
+      expect(planned).not.toContain(retired);
+    }
+  });
+
   test('a disabled model gives way to the next preference, a disabled provider plans nothing', async () => {
-    const access = { disabledProviders: ['codex'], disabledModels: ['openai/gpt-image-1.5'] };
-    const plan = await planImageRoute('auto', reach(['CODEX_AUTH_JSON', 'OPENAI_API_KEY'], { access }));
-    expect([plan.primaryModel, ...plan.fallbackModels!]).toEqual(['openai/gpt-image-1']);
+    const access = { disabledProviders: ['codex'], disabledModels: ['google/gemini-2.5-flash-image'] };
+    const plan = await planImageRoute('auto', reach(['CODEX_AUTH_JSON', 'GOOGLE_GENERATIVE_AI_API_KEY'], { access }));
+    expect([plan.primaryModel, ...plan.fallbackModels!]).toEqual(['google/gemini-3.1-flash-image']);
   });
 
   test('auto with no image-capable credential refuses image_model_unavailable', async () => {

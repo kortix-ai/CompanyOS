@@ -78,7 +78,7 @@ test('a held config change is remade on the current config by its own session, n
   const prompt = promptText(calls[1]);
   expect(prompt).not.toMatch(/git diff|source branch|resolved branch|from origin/);
   // The close deletes the held files, so the session saves them first; a push before the close answers 409 held_change_overlap.
-  const steps = ['kortix cr show 12', 'kortix cr diff 12', 'kortix config pull', 'kortix validate', 'kortix cr close 12', 'kortix config push'].map((step) => prompt.indexOf(step));
+  const steps = ['kortix cr show 12', 'kortix cr diff 12', 'kortix config pull', 'kortix validate', 'kortix cr close 12 && kortix config push'].map((step) => prompt.indexOf(step));
   expect(steps).not.toContain(-1);
   expect(steps).toEqual([...steps].sort((a, b) => a - b));
   expect(prompt).toContain('A person reviews and merges the replacement');

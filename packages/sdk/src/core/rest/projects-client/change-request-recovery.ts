@@ -88,7 +88,7 @@ function heldRecoveryPrompt(target: ChangeRequestRecoveryTarget, blocker: Change
     '5. Run `kortix validate` and the relevant checks. Fix every error.',
     ...(destination === 'origin'
       ? [
-          `6. Run \`kortix cr close ${n}\`, then at once \`kortix config push -m "<what the change does>"\`. The push opens the replacement change request. If the close is refused, do not push: report it.`,
+          `6. Run \`kortix cr close ${n} && kortix config push -m "<what the change does>"\` as one command. The push opens the replacement change request. If the close is refused, report it.`,
           '7. If the push is refused, your files are still in the folder. Fix the cause and push again until it is accepted.',
         ]
       : [

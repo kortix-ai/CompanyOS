@@ -119,7 +119,8 @@ function Chat({ step, play }: { step: number; play: boolean }) {
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    el.scrollTo({
+    // Some clients have no Element.scrollTo. A throw here replaces the whole page.
+    el.scrollTo?.({
       top: el.scrollHeight,
       behavior: settled.current && !reduced ? 'smooth' : 'auto',
     });

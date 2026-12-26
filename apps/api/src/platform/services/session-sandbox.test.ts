@@ -41,6 +41,7 @@ import * as realAgents from '../../projects/agents';
 import { PROVISIONING_SESSION_STATUSES } from '../../projects/lib/session-status';
 import * as realProviderTransitionRouting from '../../projects/provider-transition/provider-transition-routing';
 import * as realProviders from '../providers';
+import { PlatinumHttpError } from '../../shared/platinum';
 
 const dialect = new PgDialect();
 
@@ -80,7 +81,7 @@ let providerCreateOpts: Array<Record<string, unknown>> = [];
 let providerIdCreateCalls: string[] = [];
 let providerFallbackEnabled = false;
 let providerNamesRequested: string[] = [];
-let providerCreateErrors: Record<string, string | undefined> = {};
+let providerCreateErrors: Record<string, string | Error | undefined> = {};
 let providerCreateErrorLimits: Record<string, number | undefined> = {};
 let imageRequests: Array<Record<string, unknown>> = [];
 let imageResolutionQueue: Array<{
@@ -236,7 +237,7 @@ mock.module('../providers', () => ({
         if (createErrorLimit !== undefined) {
           providerCreateErrorLimits[name] = createErrorLimit - 1;
         }
-        throw new Error(createError);
+        throw createError instanceof Error ? createError : new Error(createError);
       }
       return {
         externalId: `ext-${name}-1`,
@@ -912,6 +913,40 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     expect(providerCreateOpts.at(-1)?.snapshot).toBe('kortix-default-rebuilt');
   });
 
+  test('a typed missing Platinum template heals the exact image and uses a fresh create attempt', async () => {
+    providerCreateErrors.platinum = new PlatinumHttpError(
+      'template unavailable', 404, '{"code":"template_not_found"}',
+    );
+    providerCreateErrorLimits.platinum = 3;
+    const opened = waitFor((resolve) => { onComputeOpened = resolve; });
+
+    await provisionSessionSandbox(baseOpts());
+    await opened;
+
+    expect(standardImageDeleteCalls).toEqual([{ snapshotName: 'snap-test-1', provider: 'platinum' }]);
+    expect(imageRequests).toHaveLength(2);
+    expect(providerCreateOpts.at(-1)?.createAttempt).toBe(2);
+    expect(computeSessionsOpened).toHaveLength(1);
+  });
+
+  test.each([
+    [404, 'template_not_found', 1],
+    [404, 'sandbox_not_found', 0],
+    [403, 'template_not_found', 0],
+  ])('persistent Platinum %s %s heals at most %s time', async (status, code, heals) => {
+    providerCreateErrors.platinum = new PlatinumHttpError(
+      'resource unavailable', status, JSON.stringify({ code }),
+    );
+    const failed = waitFor((resolve) => { onProviderEvent = resolve; }, 5000);
+
+    await provisionSessionSandbox(baseOpts());
+    await failed;
+
+    expect(standardImageDeleteCalls).toHaveLength(heals);
+    expect(imageRequests).toHaveLength(1 + heals);
+    expect(computeSessionsOpened).toEqual([]);
+  });
+
   test('the resolved image boots by the activated id when its image name matches', async () => {
     activeRouting = {
       activeProvider: 'platinum',
@@ -1023,6 +1058,25 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
           call.updates.provider !== 'platinum',
       ),
     ).toBe(false);
+  });
+
+  test('a fresh scheduled occurrence keeps its identity when CPU capacity clears before boot', async () => {
+    scenario.projectSessionMetadataAtCheck = { source: 'trigger:cron' };
+    providerCreateErrors.platinum = 'platinum POST /v1/sandboxes -> 503 {"error":"no capacity: no host has enough free vCPU for this sandbox","code":"capacity","resource":"cpu"}';
+    providerCreateErrorLimits.platinum = 1;
+    const opened = waitFor((resolve) => { onComputeOpened = resolve; });
+
+    await provisionSessionSandbox({ ...baseOpts(), metadata: { source: 'trigger:cron', trigger_execution_id: 'synthetic-occurrence' } });
+    await opened;
+
+    expect(providerCreateCalls).toBe(2);
+    expect(insertedSandboxRows).toHaveLength(1);
+    expect(insertedSandboxRows[0]?.sandboxId).toBe(SANDBOX_ID);
+    expect(providerCreateOpts[1]).toEqual(providerCreateOpts[0]);
+    expect(bootRecords).toHaveLength(1);
+    expect(computeSessionsOpened).toHaveLength(1);
+    expect(updateCalls.filter((call) => call.table === projectSessions && call.updates.status === 'failed')).toEqual([]);
+    expect(mergedMetadata(updateCalls.find((call) => call.table === sessionSandboxes && 'externalId' in call.updates && 'config' in call.updates)?.updates)).toMatchObject({ initAttempts: 2, initStatus: 'ready' });
   });
 
   test('an unused project auto-session surfaces terminal provisioning failure', async () => {

@@ -2250,7 +2250,7 @@ kortix --help
 The install script supports macOS and Linux on x86_64 and arm64. On Windows, run it inside WSL. It needs `curl`. It does these steps:
 
 1. Downloads the release binary for your system from GitHub Releases.
-2. Checks it against the release's `SHA256SUMS`. A missing or wrong checksum stops the install. When `cosign` is installed, it also checks the Sigstore signature of `SHA256SUMS`, and a failed signature stops the install too.
+2. Checks it against the release's `SHA256SUMS`. A missing or wrong checksum stops the install. It verifies the Sigstore signature of `SHA256SUMS` with `cosign`; when `cosign` is not on `PATH`, it downloads a pinned, SHA-256-verified copy into `~/.kortix/bin` and still verifies. A missing signature bundle or a failed signature stops the install.
 3. Puts the binary in `~/.kortix/kortix`.
 4. Links `kortix` and `kortixt` (the [TUI](/docs/guide#everywhere)) into `/usr/local/bin`. If that directory is not writable, it uses `~/.local/bin` when that directory exists, and otherwise tries `sudo`.
 
@@ -4749,7 +4749,8 @@ It installs Docker and the CLI, then starts the stack with a TLS certificate and
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kortix-ai/CompanyOS/dev/scripts/kortix-selfhost-up.sh \
-  | bash -s -- --domain kortix.example.com --email ops@example.com --platinum-key <platinum_api_key>
+  -o /tmp/kortix-selfhost-up.sh
+bash /tmp/kortix-selfhost-up.sh --domain kortix.example.com --email ops@example.com --platinum-key <platinum_api_key>
 ```
 </Step>
 <Step title="Answer the setup questions">

@@ -27,6 +27,10 @@ echo "=== kortix self-host bootstrap: $(date -u --iso-8601=seconds) ==="
 # `set -u`, so an unset HOME kills the bootstrap ("HOME: unbound variable").
 export HOME="$${HOME:-/root}"
 
+# Integrity helpers: pinned GPG key fingerprints, SHA-256 checks and detached
+# signature verification for every downloaded artifact in this bootstrap.
+${verify_helpers}
+
 DATA_MOUNT="${data_mount_path}"
 
 # ── 1. Find + mount the data volume ─────────────────────────────────────────
@@ -148,14 +152,35 @@ mkdir -p "$DOCKER_DATA_ROOT" "$CONTAINERD_ROOT" "$KORTIX_CONFIG_DIR"
 # running containers — see the README's documented migration steps for
 # existing boxes (an ops agent applies those separately, deliberately not
 # automated here).
+# Packages we need to fetch and verify artifacts (ca-certificates for TLS,
+# gnupg for key fingerprints and signatures). Ubuntu's own archive signs these.
+if ! command -v curl >/dev/null 2>&1 || ! command -v gpg >/dev/null 2>&1 || [ ! -f /etc/ssl/certs/ca-certificates.crt ]; then
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl gnupg
+fi
+
 NEW_DOCKER_INSTALL=0
 if ! command -v docker >/dev/null 2>&1; then
   NEW_DOCKER_INSTALL=1
-  echo "Installing Docker Engine + Compose plugin (containerd.io is bundled)"
-  curl --fail --silent --show-error --location https://get.docker.com | sh
-  # get.docker.com's postinst enables+starts docker (and containerd as its
-  # dependency) immediately — stop both right away so we can repoint
-  # containerd's root before anything writes to it.
+  echo "Installing Docker Engine + Compose plugin from Docker's signed apt repository"
+  # The official Docker apt repository: pin the signing key fingerprint, point
+  # apt at that key with signed-by, and let apt verify every package. No remote
+  # install script runs as root.
+  install -m 0755 -d /etc/apt/keyrings
+  DOCKER_KEY=/etc/apt/keyrings/docker.asc
+  curl --fail --silent --show-error --location --retry 3 \
+    https://download.docker.com/linux/ubuntu/gpg --output "$DOCKER_KEY"
+  verify_gpg_key_fingerprint "$DOCKER_KEY" 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+  chmod a+r "$DOCKER_KEY"
+  DOCKER_CODENAME="$(. /etc/os-release && printf '%s' "$${UBUNTU_CODENAME:-$${VERSION_CODENAME:-noble}}")"
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=$DOCKER_KEY] https://download.docker.com/linux/ubuntu $DOCKER_CODENAME stable" \
+    > /etc/apt/sources.list.d/docker.list
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  # Docker's postinst enables+starts docker (and containerd as its dependency)
+  # immediately — stop both right away so we can repoint containerd's root
+  # before anything writes to it.
   systemctl stop docker.service containerd.service 2>/dev/null || true
 fi
 
@@ -239,14 +264,25 @@ cat > /etc/profile.d/kortix-selfhost.sh <<PROFILE
 export KORTIX_SELF_HOST_CONFIG_DIR="$KORTIX_CONFIG_DIR"
 PROFILE
 
-# ── 4. Install the kortix CLI (the published one-click installer) ──────────
-# kortix_cli_channel selects which build the installer fetches: "prod" (the
-# default — latest tagged vX.Y.Z release) or "dev" (the continuously-rebuilt
-# dev-latest prerelease, tracking main) — use "dev" when the prod CLI hasn't
-# caught up yet to flags this module relies on (see the variable's doc comment).
+# ── 4. Install the kortix CLI (pinned release asset, SHA-256 verified) ─────
+# No remote installer script runs as root: the release tag comes from
+# var.kortix_cli_version and the asset must match the pinned SHA-256 for this
+# architecture (var.kortix_cli_sha256_amd64 / var.kortix_cli_sha256_arm64).
 if ! command -v kortix >/dev/null 2>&1; then
-  echo "Installing the kortix CLI from ${kortix_cli_install_url} (channel: ${kortix_cli_channel})"
-  curl -fsSL "${kortix_cli_install_url}" | KORTIX_CHANNEL="${kortix_cli_channel}" bash
+  echo "Installing kortix CLI ${kortix_cli_version} for $(dpkg --print-architecture)"
+  case "$(dpkg --print-architecture)" in
+    amd64) KORTIX_CLI_ASSET=kortix-linux-x64; KORTIX_CLI_SHA256="${kortix_cli_sha256_amd64}" ;;
+    arm64) KORTIX_CLI_ASSET=kortix-linux-arm64; KORTIX_CLI_SHA256="${kortix_cli_sha256_arm64}" ;;
+    *) echo "FATAL: unsupported architecture $(dpkg --print-architecture) for the kortix CLI" >&2; exit 1 ;;
+  esac
+  KORTIX_CLI_TMP="$(mktemp)"
+  fetch_sha256_verified \
+    "https://github.com/kortix-ai/CompanyOS/releases/download/v${kortix_cli_version}/$KORTIX_CLI_ASSET" \
+    "$KORTIX_CLI_TMP" "$KORTIX_CLI_SHA256"
+  install -d -m 0755 /root/.kortix
+  install -m 0755 "$KORTIX_CLI_TMP" /root/.kortix/kortix
+  rm -f "$KORTIX_CLI_TMP"
+  ln -sf /root/.kortix/kortix /usr/local/bin/kortix
 fi
 KORTIX_BIN="$(command -v kortix || true)"
 if [ -z "$KORTIX_BIN" ] && [ -x /root/.kortix/kortix ]; then
@@ -260,12 +296,14 @@ ln -sf "$KORTIX_BIN" /usr/local/bin/kortix
 %{ if enable_alarms ~}
 # ── 5. CloudWatch agent (disk + memory metrics feeding this module's alarms) ─
 if ! dpkg -s amazon-cloudwatch-agent >/dev/null 2>&1; then
-  echo "Installing the CloudWatch agent"
-  CWA_DEB="/tmp/amazon-cloudwatch-agent.deb"
+  echo "Installing the CloudWatch agent ${cloudwatch_agent_version}"
+  CWA_DEB="$(mktemp)"
   ARCH="$(dpkg --print-architecture)"
-  curl --fail --silent --show-error --location \
-    "https://amazoncloudwatch-agent.s3.amazonaws.com/ubuntu/$ARCH/latest/amazon-cloudwatch-agent.deb" \
-    -o "$CWA_DEB"
+  fetch_gpg_verified \
+    "https://amazoncloudwatch-agent.s3.amazonaws.com/ubuntu/$ARCH/${cloudwatch_agent_version}/amazon-cloudwatch-agent.deb" \
+    "https://amazoncloudwatch-agent.s3.amazonaws.com/assets/amazon-cloudwatch-agent.gpg" \
+    "937616F3450B7D806CBD9725D58167303B789C72" \
+    "$CWA_DEB"
   dpkg -i "$CWA_DEB" || apt-get install -f -y
   rm -f "$CWA_DEB"
 fi

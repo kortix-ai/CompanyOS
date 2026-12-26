@@ -117,10 +117,11 @@ output "next_steps" {
 - `instance_name` (the `kortix self-host --instance` name), `kortix_channel`
   (`stable`/`latest`), `kortix_version` (pin an exact tag instead),
   `auto_update` (`on`/`off`), `admin_email`, `acme_email`.
-- `kortix_cli_install_url` (the CLI installer URL) and `kortix_cli_channel`
-  (`prod`/`dev` — which CLI build the installer fetches; use `dev` if the
-  published `prod` CLI hasn't caught up yet to flags this module passes to
-  `kortix self-host init`).
+- `kortix_cli_version` (pinned CLI release version) and
+  `kortix_cli_sha256_amd64` / `kortix_cli_sha256_arm64` (pinned SHA-256 of
+  that release's Linux binaries; bump both with the version).
+- `cloudwatch_agent_version` (pinned CloudWatch agent package version; its
+  .deb must match the AWS CloudWatch agent GPG key).
 - `enable_alarms` (default `true`), `alarm_sns_topic_arn` (reuse an existing
   topic instead of the module creating one), `alarm_email` (subscribe an
   address to the module-created topic), `disk_usage_alarm_threshold_percent`

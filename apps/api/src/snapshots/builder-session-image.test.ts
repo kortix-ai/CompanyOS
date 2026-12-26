@@ -21,7 +21,7 @@ function resolution(steps: ImageStep[], ms: number, answer = image('wanted')) {
 }
 
 describe('ensureSessionImage', () => {
-  for (const state of ['missing', 'building', 'failed'] as const) test(`a previous boot record ${state} on the provider waits for the current build`, async () => {
+  for (const state of ['missing', 'building', 'unknown'] as const) test(`a previous boot record ${state} on the provider waits for the current build`, async () => {
     const result = await ensureSessionImage(project, {
       resolve: resolution([{ state: 'building', image: 'current' }], 30),
       lastBooted: async () => image('kortix-tpl-058571ed9423'),

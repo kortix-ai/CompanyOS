@@ -9,7 +9,8 @@ export function contextualDatabase(base: Database) {
       const scope = context.getStore();
       const current = scope?.active ? scope.db : target;
       const value = Reflect.get(current, property);
-      return typeof value === 'function' ? value.bind(current) : value;
+      // The postgres.js client is a function with properties: a bound copy would lose them.
+      return typeof value === 'function' && property !== '$client' ? value.bind(current) : value;
     },
   });
   /** Queue `action` for the active transaction's commit. False when no transaction is active (nothing queued). */

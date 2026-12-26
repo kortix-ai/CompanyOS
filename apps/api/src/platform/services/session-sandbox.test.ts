@@ -1025,6 +1025,25 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     ).toBe(false);
   });
 
+  test('a fresh scheduled occurrence keeps its identity when CPU capacity clears before boot', async () => {
+    scenario.projectSessionMetadataAtCheck = { source: 'trigger:cron' };
+    providerCreateErrors.platinum = 'platinum POST /v1/sandboxes -> 503 {"error":"no capacity: no host has enough free vCPU for this sandbox","code":"capacity","resource":"cpu"}';
+    providerCreateErrorLimits.platinum = 1;
+    const opened = waitFor((resolve) => { onComputeOpened = resolve; });
+
+    await provisionSessionSandbox({ ...baseOpts(), metadata: { source: 'trigger:cron', trigger_execution_id: 'synthetic-occurrence' } });
+    await opened;
+
+    expect(providerCreateCalls).toBe(2);
+    expect(insertedSandboxRows).toHaveLength(1);
+    expect(insertedSandboxRows[0]?.sandboxId).toBe(SANDBOX_ID);
+    expect(providerCreateOpts[1]).toEqual(providerCreateOpts[0]);
+    expect(bootRecords).toHaveLength(1);
+    expect(computeSessionsOpened).toHaveLength(1);
+    expect(updateCalls.filter((call) => call.table === projectSessions && call.updates.status === 'failed')).toEqual([]);
+    expect(mergedMetadata(updateCalls.find((call) => call.table === sessionSandboxes && 'externalId' in call.updates && 'config' in call.updates)?.updates)).toMatchObject({ initAttempts: 2, initStatus: 'ready' });
+  });
+
   test('an unused project auto-session surfaces terminal provisioning failure', async () => {
     scenario.projectSessionMetadataAtCheck = { source: 'ui', warm: true };
     providerCreateErrors.platinum = '500: Failed to place sandbox';

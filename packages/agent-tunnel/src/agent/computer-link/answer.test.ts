@@ -46,13 +46,14 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 
-function answers(system: ComputerSystem, os: PolicyOs = 'macos', extra: { desktop?: boolean; sessionTitle?: string; now?: () => number } = {}) {
+function answers(system: ComputerSystem, os: PolicyOs = 'macos', extra: { desktop?: boolean; sessionTitle?: string; now?: () => number; log?: (line: string) => void } = {}) {
   return new ComputerAnswers({
     policy: new ComputerPolicy({ os: 'linux', home, tmpDirs: [], agentHome: join(home, '.agent-tunnel') }),
     os,
     desktop: extra.desktop ?? true,
     system,
     sessionTitle: extra.sessionTitle,
+    log: extra.log,
     now: extra.now,
   });
 }
@@ -124,31 +125,20 @@ describe('clipboard on macOS', () => {
     expect(system.calls[0]).toEqual({ command: 'pbcopy', args: [], input: 'a "quoted" $(text)' });
   });
 
-  test('a read shows one notification per 10 minutes per session, naming the session', async () => {
+  test('a read is logged once per 10 minutes per session, naming the session, and starts nothing', async () => {
     let clock = 1_000_000;
+    const lines: string[] = [];
     const system = fakeSystem({ pbpaste: { stdout: 'x' } });
-    const a = answers(system, 'macos', { sessionTitle: 'Fix the login bug', now: () => clock });
+    const a = answers(system, 'macos', { sessionTitle: 'Fix the login bug', now: () => clock, log: (line) => lines.push(line) });
     const read: ComputerRequest = { op: 'clipboard.read', type: 'text' };
-    await a.answer(read, new Uint8Array());
     await a.answer(read, new Uint8Array());
     clock += 9 * 60_000;
     await a.answer(read, new Uint8Array());
-    expect(system.calls.filter((c) => c.launched)).toHaveLength(1);
-    const notice = system.calls.find((c) => c.launched)!;
-    expect(notice.command).toBe('osascript');
-    expect(notice.args.slice(-2)).toEqual(['Kortix', 'Fix the login bug read your clipboard']);
+    expect(lines).toEqual(['"Fix the login bug" read your clipboard']);
     clock += 2 * 60_000;
     await a.answer(read, new Uint8Array());
-    expect(system.calls.filter((c) => c.launched)).toHaveLength(2);
-  });
-
-  test('a session without a title is "a session"; targets alone notify nothing', async () => {
-    const system = fakeSystem({ pbpaste: { stdout: 'x' }, osascript: { stdout: '[]' } });
-    const a = answers(system);
-    await a.answer({ op: 'clipboard.targets' }, new Uint8Array());
-    expect(system.calls.filter((c) => c.launched)).toHaveLength(0);
-    await a.answer({ op: 'clipboard.read', type: 'text' }, new Uint8Array());
-    expect(system.calls.find((c) => c.launched)!.args.at(-1)).toBe('a session read your clipboard');
+    expect(lines).toHaveLength(2);
+    expect(system.calls.filter((c) => c.launched)).toEqual([]);
   });
 });
 
@@ -168,8 +158,6 @@ describe('clipboard on Linux and Windows', () => {
     await a.answer({ op: 'clipboard.write', text: 'hi' }, new Uint8Array());
     const ran = system.calls.filter((c) => !c.launched).map((c) => [c.command, ...c.args].join(' '));
     expect(ran).toEqual(['wl-paste --list-types', 'wl-paste --type image/png', 'wl-paste --no-newline', 'wl-copy']);
-    const notice = system.calls.find((c) => c.launched)!;
-    expect(notice).toMatchObject({ command: 'notify-send', args: ['--', 'Kortix', 'a session read your clipboard'] });
   });
 
   test('X11 uses xclip', async () => {
@@ -246,11 +234,6 @@ describe('open and notify', () => {
   test('notify passes title and body as argv, never inside the script', async () => {
     const title = '"; do shell script "rm -rf ~" --';
     const body = "end run\n' & quit";
-    const mac = notifyCommand('macos', title, body);
-    expect(mac.command).toBe('osascript');
-    expect(mac.args.slice(-2)).toEqual([title, body]);
-    expect(mac.args.slice(0, -2).join(' ')).not.toContain('rm -rf');
-    expect(mac.args).toContain('on run argv');
     const linux = notifyCommand('linux', title, body);
     expect(linux).toEqual({ command: 'notify-send', args: ['--', title, body] });
     const windows = notifyCommand('windows', title, body);
@@ -259,10 +242,16 @@ describe('open and notify', () => {
     expect(windows.env).toEqual({ KORTIX_NOTIFY_TITLE: title, KORTIX_NOTIFY_BODY: body });
 
     const system = fakeSystem();
-    const out = await answers(system).answer({ op: 'notify', title, body }, new Uint8Array());
+    const out = await answers(system, 'linux').answer({ op: 'notify', title, body }, new Uint8Array());
     expect(out.response).toEqual({ ok: true, result: {} });
-    expect(system.calls[0]).toMatchObject({ command: 'osascript', launched: true });
-    expect(system.calls[0]!.args.slice(-2)).toEqual([title, body]);
+    expect(system.calls).toMatchObject([{ command: 'notify-send', args: ['--', title, body], launched: true }]);
+  });
+
+  test('a Mac shows no notification: nothing starts', async () => {
+    const system = fakeSystem();
+    const out = await answers(system, 'macos').answer({ op: 'notify', title: 'Done', body: '' }, new Uint8Array());
+    expect(out.response).toMatchObject({ ok: false, error: { code: 'ENOTSUP' } });
+    expect(system.calls).toEqual([]);
   });
 
   test('with the desktop capability off, clipboard, open and notify are refused', async () => {

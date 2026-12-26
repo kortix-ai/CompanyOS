@@ -1,8 +1,9 @@
 /**
  * A multi-item Paste in the session's Files panel stops once the page shows
  * another session (KRTX-5858): the items not yet started stay where they are,
- * in both sessions, and one toast says why. Files and a Space's folder paste
- * into a drive, which no session switch changes: there every item lands.
+ * in both sessions, and one toast, on top of "Pasted 1 item", says why. Files
+ * and a Space's folder paste into a drive, which no session switch changes:
+ * there every item lands.
  *
  * Real explorer, sandbox source, mutations, scope and file client; only the
  * SDK's workspace-volume HTTP calls, the box rename, the listing and the
@@ -168,14 +169,14 @@ test('Copy: the page switches to B during the first item, so the second is copie
   switchToB();
   await paste('copy');
   expect(writes).toEqual(['A write /workspace/dest/a.txt']);
-  expect(toasts).toEqual([STOPPED, 'ok: Pasted 1 item']);
+  expect(toasts).toEqual(['ok: Pasted 1 item', STOPPED]);
 });
 
 test('Cut: the page switches to B during the first item, so the second is moved in neither session and stays on the clipboard', async () => {
   switchToB();
   await paste('cut');
   expect(writes).toEqual(['A move /workspace/a.txt /workspace/dest/a.txt']);
-  expect(toasts).toEqual([STOPPED, 'ok: Pasted 1 item']);
+  expect(toasts).toEqual(['ok: Pasted 1 item', STOPPED]);
   expect(onClipboard()).toEqual(['b.txt']);
 });
 

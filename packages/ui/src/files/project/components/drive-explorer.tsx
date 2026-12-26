@@ -942,7 +942,14 @@ export function DriveExplorer({
       const taken = new Set((files ?? []).map((f) => f.name.toLowerCase()));
       const isCut = clipboardItems[0]!.operation === 'cut';
       let pasted = 0;
+      let stopped: FilesScopeChangedError | null = null;
       let notStarted: typeof clipboardItems = [];
+      const showFailure = (err: unknown) =>
+        errorToast(
+          tHardcodedUi('i18nComplete.texta619e901f9c0', {
+            value0: err instanceof Error ? err.message : tHardcodedUi.raw('i18nComplete.text27c2ccd962c2'),
+          }),
+        );
       for (const [index, item] of clipboardItems.entries()) {
         try {
           if (followsSession) assertFilesScope(owner);
@@ -968,18 +975,17 @@ export function DriveExplorer({
           else await renameMutation.mutateAsync({ from: item.path, to: destPath });
           pasted++;
         } catch (err) {
-          errorToast(
-            tHardcodedUi('i18nComplete.texta619e901f9c0', {
-              value0: err instanceof Error ? err.message : tHardcodedUi.raw('i18nComplete.text27c2ccd962c2'),
-            }),
-          );
           if (err instanceof FilesScopeChangedError) {
+            stopped = err;
             notStarted = clipboardItems.slice(index);
             break;
           }
+          showFailure(err);
         }
       }
       if (pasted > 0) successToast(tDrives('pasted', { count: pasted }));
+      // Last, so "Pasted 1 item" does not cover why the rest was left.
+      if (stopped) showFailure(stopped);
       if (isCut) setClipboardItems(notStarted, 'cut');
     } finally {
       setPasting(false);

@@ -219,6 +219,7 @@ jobs:
           "$RUNNER_TEMP/gitleaks-bin/gitleaks" version
       - name: Scan full history
         run: |
-          # This workflow is report-oriented (see header). The blocking PR secret
-          # gate lives in secret-scan.yml and scans only the PR commit range.
-          gitleaks detect --source . --redact --no-banner --exit-code 0
+          set -euo pipefail
+          # Report findings, but fail on Git read errors that Gitleaks can log and return 0 for.
+          gitleaks detect --source . --redact --no-banner --no-color --exit-code 0 2>&1 | tee "$RUNNER_TEMP/gitleaks-history.log"
+          awk '/^[0-9][0-9]?:[0-9][0-9](AM|PM) ERR / { exit 1 }' "$RUNNER_TEMP/gitleaks-history.log"

@@ -24252,6 +24252,13 @@
     "connectAgain": "もう一度接続",
     "lastSeen": "最終接続 {time}",
     "scopeLine": "あなたのプライベートセッションから、すべてのワークスペースで、あなただけが使えます。",
+    "links": {
+      "title": "リンク中のセッション",
+      "empty": "現在このコンピューターを使用しているセッションはありません。プライベートセッションがここのファイルやポートを開くとリンクされます。",
+      "untitled": "無題のセッション",
+      "shifted": "セッション内のポート {port}",
+      "count": "{count, plural, other {# 件のセッションがリンク中}}"
+    },
     "capabilitiesTitle": "Kortix が使えるもの",
     "capabilitiesHint": "いつでもオンまたはオフにできます。次のリクエストから反映されます。",
     "capability": {

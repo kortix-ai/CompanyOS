@@ -62,6 +62,7 @@ import { AfterFirstPromptContext } from './after-first-prompt';
 import { type TranscriptAuthor, TranscriptRowsContext } from './transcript-rows';
 import { messageWorkerIds, WorkerStatusRows } from './show-work';
 import { TypingIndicator } from './typing-indicator';
+import { TurnStartingRow } from './optimistic-turn';
 import { AgentBusyRow } from './thread-boot-rows';
 import { MESSAGE_TEXT_CLASS, MessageRow } from '../turn/message-row';
 import { agentDisplayLabel } from '../composer/agent-selector';
@@ -446,6 +447,8 @@ interface SessionTurnProps {
   awaitingUser: boolean;
   /** The prompt is only on its way to the runtime (`WorkingProjection.pendingDelivery`): no model works on it yet. */
   pendingDelivery?: boolean;
+  /** This tab's prompt was sent from idle and is waiting for its first visible response. */
+  starting?: boolean;
   /**
    * A user message the agent has not reached yet — after the working turn,
    * with no assistant content. Drawn dimmed, like a queued prompt (it IS one:
@@ -2784,6 +2787,12 @@ function SessionTurnImpl(props: SessionTurnProps) {
   // While a run of steps is the turn's last segment and the agent works, that run's row is the
   // turn's one live line (`LiveStepsContext`, KRTX-5238).
   const lastSegment = turnSegments.at(-1);
+  const showStarting = props.starting && !turn.assistant.some((reply) => reply.completed_at !== null) &&
+    !errors.turnErrorRow.text && !retry.retryInfo &&
+    !workNotice && !props.servedModel?.fallbacks?.length && !model.response.trim() &&
+    !hasCopyableResponse('', answered.inlineContentParts) && !turnSegments.some((segment) =>
+      segment.kind === 'text' ? !!segment.block.text.trim() : segmentRendersSomething(segment),
+    );
   const liveLabel = status.statusPhrase.replace(/(\.\.\.|…)$/, '');
   const liveInSteps = model.agentWorking && lastSegment?.kind === 'burst' && burstDrawsRow(lastSegment.blocks);
   // The live line's clock is the turn's, from the server's start time: it agrees with every step
@@ -3066,6 +3075,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
     <div className="group/turn text-factor-[2] space-y-2.5">
       <TurnUserBlock {...props} model={model} queueTone={queueTone} userContent={userContent} noticeInWork={!!workNotice} />
       {props.isFirstTurn ? afterFirstPrompt : null}
+      {showStarting ? <TurnStartingRow /> : null}
       {/* Model switches happened while the turn worked, so they sit above
           its work and its answer, not under the answer. */}
       <TurnFallbackRows working={model.working} events={props.servedModel?.fallbacks} />

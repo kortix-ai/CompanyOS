@@ -107,7 +107,7 @@ export function buildComputerHello(input: {
     readOnly: input.readOnly,
     clipboard: input.desktop,
     open: input.desktop,
-    notify: input.desktop,
+    notify: input.desktop && input.os !== 'macos',
     agentVersion: input.agentVersion.slice(0, 64),
   };
 }

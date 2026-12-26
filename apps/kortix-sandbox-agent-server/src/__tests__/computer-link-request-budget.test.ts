@@ -15,12 +15,12 @@ test('computer link accepts a relay answer after the old 15-second caller budget
     setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), ms)
     return controller.signal
   })
-  spyOn(globalThis, 'fetch').mockImplementation((_input, init) => new Promise<Response>((resolve, reject) => {
+  spyOn(globalThis, 'fetch').mockImplementation(Object.assign((...[_input, init]: Parameters<typeof fetch>) => new Promise<Response>((resolve, reject) => {
     init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
     setTimeout(() => resolve(Response.json({
       status: 'unavailable', reason: 'computer_offline', message: 'Your computer is offline.',
     })), 16_000)
-  }))
+  }), { preconnect: fetch.preconnect }))
   const requester = createComputerLinkRequester(() => ({ apiUrl: 'http://api.test/v1', sandboxToken: 'test-token' }))
   try {
     const answer = new Promise<string>((resolve) => requester.onUnavailable((value) => resolve(value.reason)))

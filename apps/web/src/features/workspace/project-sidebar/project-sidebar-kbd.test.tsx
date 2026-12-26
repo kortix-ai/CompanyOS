@@ -157,7 +157,7 @@ const realUiProvider = await import('@kortix/ui/providers/ui-provider');
 mock.module('@kortix/ui/providers/ui-provider', () => ({
   ...realUiProvider,
   useUiViewerId: () => 'synthetic-viewer',
-  useUiHostConfig: () => ({ ...realUiProvider.useUiHostConfig(), standaloneGoalsEnabled }),
+  useUiHostConfig: () => ({ standaloneGoalsEnabled }),
 }));
 mock.module('@kortix/ui/internal/layout/open-command-palette', () => ({
   openCommandPalette: () => undefined,

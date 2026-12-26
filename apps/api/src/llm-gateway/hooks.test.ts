@@ -95,11 +95,12 @@ let budgetReleases = 0;
 // The arguments of the last budget release.
 let lastRelease: unknown[] = [];
 
+let usageWriteError: unknown = new Error('usage write not under test');
 // Settlement stops at the usage write, after it names the row's route.
 mock.module('../shared/usage-events', () => ({
   recordUsageEvent: async (row: { route: string }) => {
     calls.push(`usage row ${row.route}`);
-    throw new Error('usage write not under test');
+    throw usageWriteError;
   },
 }));
 
@@ -586,4 +587,22 @@ describe('the usage row names the gateway route that served the request', () => 
   expect(budgetReleases).toBe(0);
   await recordGatewayUsage({ ...event, provider: 'openai' }).catch(() => {});
   expect(budgetReleases).toBe(1);
+});
+
+describe('settlement after the admitted account disappears', () => {
+  const event = { accountId: 'acct-deleted', actorUserId: 'user-1', provider: 'openai', model: 'm', promptTokens: 1, completionTokens: 1, cachedTokens: 0, cacheWriteTokens: 0, upstreamCost: 0.05, finalCost: 0.05, billingMode: 'credits' as const, streaming: false, requestId: 'req-deleted' };
+  afterEach(() => { usageWriteError = new Error('usage write not under test'); });
+
+  test.each(['credits', 'none'] as const)('acknowledges the gone-account FK for %s without attempting a debit', async (billingMode) => {
+    usageWriteError = new Error('wrapped insert', { cause: { code: '23503', constraint_name: 'usage_events_account_id_accounts_account_id_fk' } });
+    await expect(recordGatewayUsage({ ...event, billingMode })).resolves.toBeUndefined();
+  });
+
+  test.each([
+    { code: '23503', constraint_name: 'usage_events_project_id_projects_project_id_fk' },
+    { code: '08006', constraint_name: 'usage_events_account_id_accounts_account_id_fk' },
+  ])('preserves unrelated or recoverable database failures: %j', async (cause) => {
+    usageWriteError = new Error('wrapped insert', { cause });
+    await expect(recordGatewayUsage(event)).rejects.toBe(usageWriteError);
+  });
 });

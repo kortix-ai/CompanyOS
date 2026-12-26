@@ -539,11 +539,17 @@ describe('machine-side access control (A2, A3, X1, X2)', () => {
           keepAwakeSupported: process.platform !== 'win32',
           pendingRequest: null,
           desktopPermissions: null,
+          links: [],
         });
         expect(typeof relay.notifications('tunnel.access.state')[0]._sig).toBe('string');
         writeAccess({ mode: 'off', grantedUntil: null, deniedUntil: null, keepAwake: false }, home);
         await until(() => relay.notifications('tunnel.access.state').length === 2);
         expect(relay.notifications('tunnel.access.state')[1].params).toMatchObject({ mode: 'off', grantedUntil: null });
+        // A session links: Kortix hears its ports, not the link's own bookkeeping.
+        const link = { sessionId: 'ses_1', projectId: 'prj_1', sessionTitle: 'Dev server', ports: [{ port: 3000, local: 3001, web: true }] };
+        writeFileSync(join(home, 'links.json'), JSON.stringify({ pid: process.pid, links: [{ ...link, since: new Date().toISOString(), state: 'linked' }] }));
+        await until(() => relay.notifications('tunnel.access.state').length === 3);
+        expect(relay.notifications('tunnel.access.state')[2].params.links).toEqual([link]);
       });
     } finally {
       rmSync(home, { recursive: true, force: true });

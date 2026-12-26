@@ -24248,6 +24248,13 @@
     "connectAgain": "Erneut verbinden",
     "lastSeen": "zuletzt gesehen {time}",
     "scopeLine": "Nur du kannst ihn nutzen, in deinen privaten Sitzungen, in jedem Workspace.",
+    "links": {
+      "title": "Verbundene Sitzungen",
+      "empty": "Gerade nutzt keine Sitzung diesen Computer. Eine private Sitzung verbindet sich, sobald sie hier eine Datei oder einen Port öffnet.",
+      "untitled": "Unbenannte Sitzung",
+      "shifted": "Port {port} in der Sitzung",
+      "count": "{count, plural, one {# Sitzung verbunden} other {# Sitzungen verbunden}}"
+    },
     "capabilitiesTitle": "Was Kortix nutzen darf",
     "capabilitiesHint": "Schalte jeden Zugriff jederzeit ein oder aus. Die nächste Anfrage folgt der Einstellung.",
     "capability": {

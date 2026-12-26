@@ -430,8 +430,8 @@ path live, for a change to the real file.
 
 Your private sessions can use the computer the TUI runs on: its files at
 their own paths (`/Users/you/…`), its clipboard (an image paste into Claude
-Code in the session terminal included), `open <url>`, notifications and its
-localhost. That needs the computer agent, the same one `kortix computer
+Code in the session terminal included), `open <url>`, notifications (not on a
+Mac) and its localhost. That needs the computer agent, the same one `kortix computer
 connect` and the Kortix desktop app install.
 
 Kortix works best with your own computer linked, so until one of your

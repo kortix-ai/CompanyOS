@@ -89,7 +89,7 @@ import { turnDurationMs } from '@/lib/session/turn-meta';
 import type { ChangeItem } from '@/lib/session/session-change-requests';
 import { BUSY_RETRY_LABEL } from '@/lib/session/busy-status';
 import { webSpace, type MessageAttachment, type QueuedPromptState } from '@/lib/session/user-message';
-import { SessionBusyIndicator, useTurnBusyStatus } from './session-busy-indicator';
+import { SessionBusyIndicator, SessionStartingRow, useTurnBusyStatus } from './session-busy-indicator';
 import { SessionRetryDisplay, useRetrySecondsLeft } from './session-retry-display';
 import { TurnErrorDisplay } from './SessionErrorBanner';
 import {
@@ -139,6 +139,8 @@ interface SessionTurnProps {
    * busy row here (web `suppressBusyIndicator`); the transcript draws it.
    */
   suppressBusyIndicator?: boolean;
+  /** Neutral acknowledgment on the locally sent turn, before any activity. */
+  startingLabel?: string;
   /** The session the turn belongs to — tool rows read its permissions. */
   sessionId?: string;
   /** Pending permissions of the session (one stable store array). */
@@ -204,6 +206,7 @@ function SessionTurnImpl({
   turn,
   sessionStatus,
   suppressBusyIndicator = false,
+  startingLabel,
   sessionId,
   permissions = EMPTY_PERMISSIONS,
   pendingQuestions = EMPTY_QUESTIONS,
@@ -356,7 +359,7 @@ function SessionTurnImpl({
     [sessionStatus, working],
   );
   const retrySecondsLeft = useRetrySecondsLeft(retryInfo);
-  // Throttled status + stall clock; "Thinking" until the turn has an assistant message.
+  // Throttled status and stall clock for actual work.
   const { statusText, elapsedLabel } = useTurnBusyStatus({ blocks: turn.blocks, working, hasAssistantContent });
 
   const costInfo = working ? undefined : (turn.cost ?? undefined);
@@ -451,7 +454,11 @@ function SessionTurnImpl({
     );
   }
 
-  const body: React.ReactNode[] = [];
+  const starting = !!startingLabel && !hasSteps && !response.trim() && !inlineItems?.length &&
+    !retryInfo && !turnError && !runLabel;
+  const body: React.ReactNode[] = starting
+    ? [<SessionStartingRow key="starting" label={startingLabel} />]
+    : [];
   const layout = turnBodyLayout({
     working,
     hasSteps,
@@ -614,7 +621,7 @@ function SessionTurnImpl({
 
   // 4. Busy slot — retry display, then the working indicator
   if (
-    runMember !== 'work' &&
+    !starting && runMember !== 'work' &&
     showTurnBusyIndicator({
       working: working && !suppressBusyIndicator,
       hasError: !!turnError,

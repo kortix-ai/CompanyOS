@@ -1445,6 +1445,99 @@ const exchange = (id: string, at: number, question: string, answer: string, synt
   },
 ];
 
+test('a locally sent first prompt keeps one Starting row until visible activity', async () => {
+  const { useFirstPromptPreviewStore } = await import('../composer/stores/session-composer-handoff-store');
+  const { setFirstPromptPreview, clearFirstPromptPreview } = useFirstPromptPreviewStore.getState();
+  const id = 'project-session-fixture';
+  busy = true;
+  try {
+    setFirstPromptPreview(id, 'synthetic first prompt', []);
+    const boot = await mountLikeANavigation([]);
+    expect(boot.first.text).toContain('Starting…');
+    expect(boot.after.text.match(/Starting…/g)).toHaveLength(1);
+    for (const [parts, label] of [
+      [[], 'Starting…'],
+      [[OPEN_THOUGHT], 'Thinking'],
+      [baseFixtureMessages[1].parts, 'synthetic answer'],
+    ] as const) {
+      setFirstPromptPreview(id, 'synthetic prompt', []);
+      const { first } = await mountLikeANavigation([
+        baseFixtureMessages[0],
+        { ...baseFixtureMessages[1], parts },
+      ]);
+      expect(first.text).toContain(label);
+      expect(first.text.match(/Starting…/g)?.length ?? 0).toBe(label === 'Starting…' ? 1 : 0);
+      if (label !== 'Thinking') expect(first.text).not.toContain('Thinking');
+    }
+  } finally {
+    busy = false;
+    clearFirstPromptPreview(id);
+  }
+  const reopened = await mountLikeANavigation(baseFixtureMessages);
+  expect(reopened.first.text).not.toContain('Starting…');
+  expect(reopened.first.text).not.toContain('Thinking');
+});
+
+test('a warm idle send acknowledges only its own prompt, then drops the label on hold or Stop', async () => {
+  const { Window } = await import('happy-dom');
+  const browser = new Window();
+  Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: browser.document, configurable: true });
+  for (const name of ['Element', 'HTMLElement', 'Node', 'ShadowRoot']) {
+    Object.defineProperty(globalThis, name, { value: Reflect.get(browser, name), configurable: true });
+  }
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const { act, create } = await import('react-test-renderer');
+  const runtimeId = 'ses_runtime_fixture';
+  const projectSessionId = 'project-session-fixture';
+  const workingStore = realSdk.useSessionWorkingStore.getState();
+  const client = new QueryClient();
+  const tree = () => <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId="project-fixture"><SidebarProvider><SessionChat sessionId={runtimeId} projectId="project-fixture" projectSessionId={projectSessionId} /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>;
+  let input: CreateSessionPromptInput | undefined;
+  enqueuePrompt = async (send) => {
+    input = send;
+    busy = true;
+    return { state: 'queued', message_id: send.messageId };
+  };
+  let mounted: ReturnType<typeof create> | undefined;
+  try {
+    fixtureMessages = baseFixtureMessages;
+    await act(async () => { mounted = create(tree()); });
+    const text = () => JSON.stringify(mounted?.toJSON());
+    expect(text()).not.toContain('Starting…');
+    await act(async () => { await composerProps?.onSend?.('synthetic warm prompt'); });
+    if (!input) throw new Error('The composer did not send the prompt');
+    const row: SessionPrompt = {
+      prompt_id: 'warm-fixture', client_message_id: input.clientMessageId,
+      message_id: input.messageId, text: 'synthetic warm prompt', placement: 'transcript',
+      state: 'queued', reason: null, attempts: 0, last_error: null,
+      created_at: '', available_at: '',
+    };
+    fixtureMessages = [...baseFixtureMessages, userFixture(input.messageId, row.text)];
+    inboxPrompts = [row];
+    await act(async () => mounted?.update(tree()));
+    expect(text()).toContain('synthetic warm prompt');
+    expect(text().match(/Starting…/g)).toHaveLength(1);
+    expect(text()).not.toContain('Thinking');
+    for (const change of [{ state: 'waiting', reason: 'turn_active' }, { state: 'waiting', reason: 'held' }, { state: 'failed', reason: null }] as const) {
+      inboxPrompts = [{ ...row, ...change }];
+      await act(async () => mounted?.update(tree()));
+      expect(text()).not.toContain('Starting…');
+    }
+    inboxPrompts = [row];
+    await act(async () => workingStore.noteAbortReceipt(projectSessionId, Date.now()));
+    expect(text()).not.toContain('Starting…');
+  } finally {
+    await act(async () => mounted?.unmount());
+    workingStore.clearSession(projectSessionId);
+    enqueuePrompt = async () => undefined;
+    fixtureMessages = baseFixtureMessages;
+    inboxPrompts = [];
+    busy = false;
+    client.clear();
+  }
+});
+
 test('the stand-in for the first prompt keeps the gap the real bubble has over its turn (KRTX-6060)', async () => {
   // The echo of a first prompt lands before its text: the stand-in bubble sits over a turn that
   // already thinks. Without the turn's own gap the thinking row moved 9px when the text landed.

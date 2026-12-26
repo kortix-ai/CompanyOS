@@ -88,7 +88,7 @@ import { MOTION, THEME } from '@/lib/utils/theme';
 import { ComposerBottomFade, composerSafeAreaPadding } from '@/components/session/composer-bottom-fade';
 import { GlassButtons, LIQUID_GLASS_AVAILABLE } from '@/components/kortix/liquid-glass';
 
-import { useThreadWithoutEchoedSeed } from '@/lib/session/first-prompt-seed';
+import { seededPromptOf, useThreadWithoutEchoedSeed } from '@/lib/session/first-prompt-seed';
 import {
   addOptimisticMessage,
   markOptimisticAccepted,
@@ -1284,6 +1284,12 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // server holds whose newest reply is open does run, although the word that
   // the runtime accepted it was lost.
   const working = runtime && !isSubThread ? runtime.working : null;
+  const receiptId = useSessionWorkingStore((s) => projectSessionId ? s.receipts[projectSessionId]?.messageId : undefined);
+  const stoppedHere = useSessionWorkingStore((s) => !!projectSessionId && !!s.aborts[projectSessionId]);
+  // The connecting view's accepted first send, or this device's idle send.
+  // Neither a saved transcript nor someone else's queue can create this identity.
+  const [firstSeed] = useState(() => seededPromptOf(sessionId) ? sessionId : null);
+
   const newestReply = thread?.messages.findLast((message) => message.role === 'assistant');
   const writes = !!working?.serverOpenTurnToken && newestReply?.completed_at === null && !newestReply.error;
   const turnBusy = isBusy && (!working?.pendingDelivery || writes);
@@ -1291,6 +1297,19 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     () => reuseStableTurns(prevTurnsRef.current, thread ? sessionLogTurns(thread, { busy: turnBusy }) : EMPTY_TURNS),
     [thread, turnBusy],
   );
+  const startupTurn = receiptId
+    ? turns.find((turn) => turn.id === receiptId)
+    : firstSeed === sessionId ? turns[0] : undefined;
+  const startupPrompt = startupTurn && inboxRows.find((prompt) =>
+    prompt.message_id === startupTurn.id || prompt.wire_message_id === startupTurn.id ||
+    (firstSeed && !receiptId && prompt.client_message_id === `pending:${projectSessionId}`),
+  );
+  const startingTurnId = startupTurn && working?.state === 'working' && !stoppedHere && !runtime?.isError &&
+    pendingPermissions.length === 0 && pendingQuestions.length === 0 &&
+    !startupTurn.error && !startupTurn.assistant.some((reply) => reply.completed_at !== null) && !failedSends[startupTurn.id] &&
+    (!startupPrompt || (!startupPrompt.no_reply && !startupPrompt.synthetic && startupPrompt.state !== 'failed' &&
+      (startupPrompt.reason == null || startupPrompt.reason === 'runtime_unreachable')))
+    ? startupTurn.id : null;
   // A person's agents report back as one unit: the turns of a run fold into the turn that answers it.
   const agentRunLayout = useAgentRunLayout(turns);
   useEffect(() => {
@@ -2234,6 +2253,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             {...runProps}
             sessionStatus={status}
             suppressBusyIndicator={isWorkingTurn && suppressWorkingBusy}
+            startingLabel={startingTurnId === id ? t('bots.chat.starting') : undefined}
             sessionId={sessionId}
             permissions={pendingPermissions}
             pendingQuestions={pendingQuestions}
@@ -2262,7 +2282,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         </View>
       );
     },
-    [lastCompactionTurnIndex, suppressWorkingBusy, turnGapAt, sessionId, pendingPermissions, pendingQuestions, handlePermissionReply, agentNames, handleFileMention, handleSessionMention, commands, rewindTarget, editPending, handleEditStart, handleEditCancel, handleEditSend, rewindDisabled, interruptedIds, failedSends, handleRetrySend, senderOf, workingTurnOnScreen, changesByTurn, changeRequestsOf, openChangeRequest, sessionAuthorOf, stoppedByOf],
+    [lastCompactionTurnIndex, suppressWorkingBusy, startingTurnId, t, turnGapAt, sessionId, pendingPermissions, pendingQuestions, handlePermissionReply, agentNames, handleFileMention, handleSessionMention, commands, rewindTarget, editPending, handleEditStart, handleEditCancel, handleEditSend, rewindDisabled, interruptedIds, failedSends, handleRetrySend, senderOf, workingTurnOnScreen, changesByTurn, changeRequestsOf, openChangeRequest, sessionAuthorOf, stoppedByOf],
   );
 
   const renderTurn = useCallback(

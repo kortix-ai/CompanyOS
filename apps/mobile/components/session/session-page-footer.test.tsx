@@ -78,6 +78,8 @@ let busy = false;
 type Working = { state: 'working'; pendingDelivery?: true; serverOpenTurnToken: string | null };
 let runtime: { isBusy: boolean; working: Working } | null = null;
 /** Overrides the busy/idle status the session store reports. */
+let receiptId: string | undefined;
+let stopPending = false;
 let statusOverride: Record<string, unknown> | null = null;
 let thread: unknown = null;
 type ComposerProps = { onSend: (text: string, options: { agent?: string; model?: unknown; variant?: string }) => Promise<void>; onAgentChange: (name: string) => void; onCommand?: (command: { name: string }) => unknown; onEnqueue?: (text: string, options: { model?: unknown }) => Promise<void> };
@@ -154,7 +156,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/contexts/SandboxContext': { useSandboxContext: () => ({ sandboxUrl: null }) },
   '@/contexts/AuthContext': { useAuthContext: () => ({}) },
   '@/components/kortix/toast-provider': { useToast: () => ({ error: (message: string) => { errors.push(message); }, info: noop }) },
-  '@/lib/session/first-prompt-seed': { useThreadWithoutEchoedSeed: (_id: string, value: unknown) => value },
+  '@/lib/session/first-prompt-seed': { seededPromptOf: () => undefined, useThreadWithoutEchoedSeed: (_id: string, value: unknown) => value },
   '@/lib/session/failed-sends': {
     useFailedSends: () => ({}), unsentFailedSends: (stored: unknown) => stored,
     sendIdsFor: () => ({ clientMessageId: 'client_test', messageId: 'msg_test' }),
@@ -224,7 +226,9 @@ const fakes: Record<string, Record<string, unknown>> = {
       remove: async (id: string) => { calls.push(`remove ${id}`); return { prompt_id: id, client_message_id: `client_${id}`, message_id: `msg_${id}`, parts: [], overrides: null }; },
     }),
     useSessionAgentSwitch: () => ({ switchAgent: (name: string) => { picks.push(name); }, pendingSwitch: () => pendingSwitch }),
-    useSessionWorkingStore: { getState: () => ({ noteSendReceipt: noop, acceptSendReceipt: noop, clearSendReceipt: noop }) },
+    useSessionWorkingStore: Object.assign((select: (state: { receipts: Record<string, unknown>; aborts: Record<string, unknown> }) => unknown) => select({ receipts: receiptId ? { kses_test: { messageId: receiptId } } : {}, aborts: stopPending ? { kses_test: {} } : {} }), {
+      getState: () => ({ noteSendReceipt: noop, acceptSendReceipt: noop, clearSendReceipt: noop }),
+    }),
     // Registered before the graph walk: every name the page imports must be here.
     ...Object.fromEntries(
       ['abortRuntimeSession', 'answerPermission', 'answerQuestion', 'executeRuntimeCommand', 'extractSendErrorMessage', 'promptRuntimeMessage', 'rejectQuestion', 'useSessionLogOlder', 'usePermissionSelfHeal', 'useQuestionSelfHeal', 'useRuntimeConnectionStore'].map((name) => [name, noop]),
@@ -480,6 +484,32 @@ async function renderQueue(rows: unknown[]) {
   return tree?.root.findAll((node) => typeof node.type === 'string' && String(node.type) === 'queue-button' && node.props.accessibilityState?.expanded === false)
     .map((node) => node.props.accessibilityLabel);
 }
+
+test('a native warm send acknowledges its own bubble but not a held, answered, or stopped turn', async () => {
+  runtime = { isBusy: true, working: { state: 'working', pendingDelivery: true, serverOpenTurnToken: null } };
+  busy = true;
+  const labels = () => allOf('session-turn').map((turn) => turn.props.startingLabel).filter(Boolean);
+  try {
+    await renderQueue(bubbleOnly());
+    expect(labels()).toEqual([]);
+    receiptId = 'msg_u0';
+    await renderQueue(bubbleOnly());
+    expect(labels()).toEqual(['bots.chat.starting']);
+    await renderQueue(rowsOf(1, false));
+    expect(labels()).toEqual([]);
+    prompts = [queued('u0', { reason: 'held' })];
+    await renderQueue(bubbleOnly());
+    expect(labels()).toEqual([]);
+    prompts = EMPTY_PROMPTS;
+    stopPending = true;
+    await renderQueue(bubbleOnly());
+    expect(labels()).toEqual([]);
+  } finally {
+    runtime = null;
+    receiptId = undefined;
+    stopPending = false;
+  }
+});
 
 test('transcript first: an echoed row leaves the queue without hiding identical text from another send', async () => {
   prompts = [queued('old', { wire_message_id: 'msg_u0' })];

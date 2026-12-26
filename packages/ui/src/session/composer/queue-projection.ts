@@ -41,6 +41,14 @@ export function isFirstPromptRow(prompt: Pick<SessionPrompt, 'client_message_id'
   return id.startsWith('start_') || id.startsWith('pending:');
 }
 
+/** A locally sent prompt can be getting ready, but cannot start behind another turn or a hold. */
+export function promptCanStart(prompt: SessionPrompt | undefined): boolean {
+  return !prompt || (
+    !prompt.no_reply && !prompt.synthetic && prompt.state !== 'failed' &&
+    (prompt.reason == null || prompt.reason === 'runtime_unreachable')
+  );
+}
+
 /**
  * - `sending`: this tab's send, not yet confirmed by the server. No server id,
  *   so nothing can be done to it yet.

@@ -28,6 +28,7 @@ mock.module('./tool/tool-part-renderer', () => ({ ToolPartRenderer: host('tool')
 mock.module('./tool/tools/register', () => ({}));
 mock.module('./session-busy-indicator', () => ({
   SessionBusyIndicator: host('busy'),
+  SessionStartingRow: host('starting'),
   useTurnBusyStatus: () => ({ statusText: 'Working', elapsedLabel: '' }),
 }));
 mock.module('./session-retry-display', () => ({ SessionRetryDisplay: none, useRetrySecondsLeft: () => 0 }));
@@ -137,6 +138,23 @@ function Transcript({ turns }: { turns: readonly SessionLogTurn[] }) {
     </>
   );
 }
+
+test('a reply header keeps Starting until the first text or activity takes its place', async () => {
+  const user = userRow('startup', 'Synthetic prompt', min(0));
+  for (const [parts, starting] of [
+    [[], true],
+    [[textPart('startup-a', 'Ready.')], false],
+    [[tool('startup-a', 'read', { filePath: '/workspace/notes.md' }, true)], false],
+  ] as const) {
+    const [turn] = turnsOf([user, assistantRow('startup-a', 'startup', min(0.1), undefined, [...parts])], true);
+    await act(async () => {
+      const row = <SessionTurn turn={turn} startingLabel="Starting…" />;
+      if (tree) tree.update(row);
+      else tree = create(row);
+    });
+    expect(tree!.root.findAll((node) => String(node.type) === 'starting')).toHaveLength(starting ? 1 : 0);
+  }
+});
 
 // ─── Reading the tree ─────────────────────────────────────────────────────────
 

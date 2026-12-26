@@ -10,8 +10,9 @@ import { ComposerChatInput, type ComposerOptions } from '../session/composer/com
 import type { DraftScope } from '../session/composer/draft/composer-draft';
 import { QueuedPromptList } from '../session/composer/queued-prompt-list';
 import { SessionSiteHeader } from '../session/header/session-site-header';
+import { useFirstPromptPreviewStore } from '../session/composer/stores/session-composer-handoff-store';
 import { OptimisticTurn } from '../session/thread/optimistic-turn';
-import { isFirstPromptRow, projectQueueRows } from '../session/composer/queue-projection';
+import { isFirstPromptRow, projectQueueRows, promptCanStart } from '../session/composer/queue-projection';
 import { useQueuedPromptEdit } from '../session/composer/queued-prompt-edit';
 import { SESSION_TRANSCRIPT_CLASS, SessionBodyRow } from '../session/thread/session-body';
 import { SessionLayout } from './session-workspace';
@@ -127,6 +128,9 @@ export function InstantSessionShell({
   // written by a pre-deploy tab.
   const promptInbox = useSessionPrompts(projectId, sessionId, { enabled: hydrated });
   const firstPromptRow = promptInbox.prompts.find((p) => isFirstPromptRow(p));
+  const sentHere = useFirstPromptPreviewStore((s) => !!s.previewBySession[sessionId]);
+  const starting = sentHere && !hasTranscript && promptCanStart(firstPromptRow) &&
+    stage !== 'failed' && stage !== 'stopped';
   const send = useInstantSessionSend({
     projectId,
     sessionId,
@@ -370,6 +374,7 @@ export function InstantSessionShell({
                     )}
                     attachments={effectiveSubmission.attachments}
                     uploadStatus={effectiveSubmission.uploadStatus}
+                    starting={starting && effectiveSubmission.uploadStatus?.state !== 'failed'}
                     agentNames={agentNames}
                     onFileClick={openFileInComputer}
                     deferPreview

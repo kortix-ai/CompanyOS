@@ -256,7 +256,9 @@ runs and new workspaces stay on Free.
   with `onboardingCheckout`: every step can be skipped, no step asks for a
   model (the trial's credits run Kortix models, and the first chat offers the
   ChatGPT and Claude plans), and the last button is "Start free trial", which
-  opens this Checkout instead of stamping the workspace onboarded.
+  opens this Checkout instead of stamping the workspace onboarded. "Skip for
+  now" under it stamps the workspace and opens it without the trial: it stays
+  on Free with 0 credits, and the billing modal keeps offering the trial.
 - Experiment `signup-chat`, arm `chat`: the same setup as one chat
   (`apps/web/src/features/workspace/signup-chat/`). It asks its questions,
   suggests jobs (`POST /v1/workspaces/:id/onboarding/suggest`) and streams
@@ -270,7 +272,8 @@ runs and new workspaces stay on Free.
   takes over, and a Better Stack incident opens. The
   card form is the same Checkout with `embedded`, inside the chat; when
   Stripe's script cannot load, the button opens the hosted page. The return
-  is the one below, with the job and part one as the kickoff.
+  is the one below, with the job and part one as the kickoff. The chat has no
+  "Skip for now" on its card.
 - Before the card no session runs and nothing leaves the workspace: an unpaid
   workspace has 0 credits, so no session starts, and teammates named on the
   invite step wait in the browser (`onboarding-draft.ts`) until the trial

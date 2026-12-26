@@ -768,6 +768,32 @@ test("with a checkout, the last action goes there: nothing is stamped, and invit
   expect(signOut).toHaveBeenCalledTimes(1);
 });
 
+test("the trial card can be skipped: the workspace opens, and the invites keep waiting for the trial", async () => {
+  canInvite = true;
+  window.localStorage.setItem(
+    `kortix:onboarding-draft:${PROJECT}`,
+    JSON.stringify({ step: "invite", invites: ["ada@example.test"] }),
+  );
+  stamp.mockImplementationOnce(async () => {
+    throw new Error("Network error");
+  });
+  await render({ use_case: "sales" }, PROJECT, CHECKOUT);
+  await click("Skip for now");
+  expect(text()).toContain("Setup could not be finished. Network error");
+  expect(onFinished).not.toHaveBeenCalled();
+
+  await click("Skip for now");
+  expect(openCheckout).not.toHaveBeenCalled();
+  expect(stamp).toHaveBeenLastCalledWith(PROJECT, true);
+  expect(onFinished.mock.calls).toEqual([[true, true]]);
+  expect(skipped().map((entry) => entry.properties)).toEqual([{ step: "invite", position: 5, total: 5 }]);
+  expect(invite).not.toHaveBeenCalled();
+  // The trial's own return sends them (`sendHeldInvites`); the step is over.
+  expect(JSON.parse(window.localStorage.getItem(`kortix:onboarding-draft:${PROJECT}`)!)).toEqual({
+    invites: ["ada@example.test"],
+  });
+});
+
 test("no checkout for this workspace after all: the setup ends as usual and the waiting invites go out", async () => {
   canInvite = true;
   checkoutOpens = [new Error("Stripe unavailable"), false];
@@ -863,6 +889,7 @@ test("the last step offers Open workspace, not Skip setup", async () => {
   await click("Continue");
   expect(heading()).toBe("Invite your team");
   expect(button("Skip setup")).toBeUndefined();
+  expect(button("Skip for now")).toBeUndefined();
 });
 
 test("a setup that ends on the trial checkout offers no Skip setup: Sign out keeps that corner", async () => {

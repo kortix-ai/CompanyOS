@@ -19,6 +19,10 @@ let ready: Array<{ projectId: string; firstVisit: boolean } | null> = [];
 let rows: Array<{ account_id: string; project_id: string; state?: string; metadata?: Record<string, unknown> }> = [];
 /** The real readiness helper on the next returns, reading `rows` as the server. */
 let realReady = false;
+/** The Checkout cannot be created. */
+let checkoutFails = false;
+/** The workspace list cannot be read. */
+let listFails = false;
 /** What every workspace list answers instead of `rows`: a read made before another tab's stamp. */
 let staleRows: typeof rows | null = null;
 const calls = {
@@ -78,7 +82,10 @@ mock.module('@kortix/sdk', () => ({
   ...sdk,
   getAccountState: async () => ({ subscription: { status: 'trialing' } }),
   // A copy, as a fetch answers: a later stamp does not change a read already made.
-  listWorkspaces: async () => structuredClone(staleRows ?? rows),
+  listWorkspaces: async () => {
+    if (listFails) throw new Error('List failed');
+    return structuredClone(staleRows ?? rows);
+  },
   inviteWorkspaceMember: async (projectId: string, input: { email: string }) => {
     invited.push([projectId, input.email]);
     if (input.email.startsWith('taken')) throw new Error('Already a member');
@@ -104,6 +111,7 @@ mock.module('./signup-trial', () => ({
   TRIAL_REMINDER_PARAM: 'trial_reminder',
   openSignupTrialCheckout: async (projectId: string, accountId: string) => {
     calls.checkout.push([projectId, accountId]);
+    if (checkoutFails) throw new Error('Checkout failed');
     return true;
   },
   waitForTrialStart: async (accountId: string) => {
@@ -166,6 +174,8 @@ beforeEach(() => {
   ready = [];
   rows = [];
   realReady = false;
+  checkoutFails = false;
+  listFails = false;
   staleRows = null;
   for (const list of [calls.wait, calls.ready, calls.checkout, calls.onboarded, calls.stripped, calls.replaced, calls.toasts]) list.length = 0;
   calls.confetti = 0;
@@ -301,7 +311,7 @@ test('left Checkout during the setup: the setup shows again, unstamped, and noth
   rows = [{ account_id: 'acc-1', project_id: 'w1', metadata: {} }];
   stored.set(DRAFT, JSON.stringify({ step: 'invite', invites: ['ada@example.test'] }));
   const view = await mount();
-  // The card is required: no stamp, so the wizard is still in front of the workspace.
+  // Leaving is not a skip: no stamp, so the wizard is still in front of the workspace.
   expect(calls.onboarded).toEqual([]);
   expect(calls.stripped).toEqual(['signup_trial_canceled']);
   expect(firstChats()).toEqual([]);
@@ -323,6 +333,9 @@ test('left Checkout, the workspace is onboarded: it opens, and a toast offers th
   expect(offer).toMatchObject({ kind: 'info', title: 'signupTrial.canceledTitle' });
   offer?.options?.actions?.[0]?.onClick();
   expect(calls.checkout).toEqual([['w1', 'acc-1']]);
+  checkoutFails = true;
+  await act(async () => offer?.options?.actions?.[0]?.onClick());
+  expect(calls.toasts.at(-1)).toMatchObject({ kind: 'error', title: 'signupTrial.offerFailed' });
 });
 
 test('paid: the teammates named in the setup are invited once, and a refused one is named', async () => {
@@ -340,6 +353,15 @@ test('paid: the teammates named in the setup are invited once, and a refused one
   expect(invited).toHaveLength(2);
 });
 
+test('left Checkout, the workspaces cannot be read: the open workspace stays uncovered (KRTX-6078)', async () => {
+  listFails = true;
+  search = new URLSearchParams({ signup_trial_canceled: 'acc-1' });
+  const view = await mount();
+  expect(screenOf(view)).toBeNull();
+  expect(calls.stripped).toEqual(['signup_trial_canceled']);
+  expect(calls.toasts.map((t) => [t.kind, t.title])).toEqual([['info', 'signupTrial.canceledTitle']]);
+});
+
 test('a trial link opens the Checkout at once; only a reminder email\'s link counts as its click', async () => {
   search = new URLSearchParams({ signup_trial_resume: 'acc-1' });
   expect(screenOf(await mount())).toBe('resuming');
@@ -350,6 +372,15 @@ test('a trial link opens the Checkout at once; only a reminder email\'s link cou
   await mount();
   expect(calls.checkout).toHaveLength(2);
   expect(tracked).toEqual([['trial_reminder_clicked', { step: 2, account_id: 'acc-1' }]]);
+});
+
+test('a trial link whose Checkout fails leaves the workspace open, with the reason in a toast (KRTX-6078)', async () => {
+  checkoutFails = true;
+  search = new URLSearchParams({ signup_trial_resume: 'acc-1', trial_reminder: '1' });
+  const view = await mount();
+  expect(screenOf(view)).toBeNull();
+  expect(calls.stripped).toEqual(['signup_trial_resume', 'trial_reminder']);
+  expect(calls.toasts.map((t) => [t.kind, t.title])).toEqual([['error', 'signupTrial.offerFailed']]);
 });
 
 test('a trial link after a left Checkout opens the Checkout again, with no page load between', async () => {

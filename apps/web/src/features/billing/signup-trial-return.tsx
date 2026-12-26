@@ -68,7 +68,7 @@ type Screen = 'setting_up' | 'heard_from' | 'pending' | 'failed' | 'offer' | 're
  * so does the button of a reminder email (the Checkout was left without a
  * card), which adds `trial_reminder=<step>`: only that click is counted
  * (`trial_reminder_clicked`). With no trial to start (the card is in, the trial is off) the
- * markers go and the workspace opens as usual.
+ * markers go and the workspace opens as usual; a Checkout that fails does the same, with a toast.
  * Mount once, app-wide, inside Suspense (it reads search params).
  */
 export function SignupTrialReturnWatcher() {
@@ -164,7 +164,7 @@ export function SignupTrialReturnWatcher() {
 
   const finishCanceled = useCallback(
     async (account: string) => {
-      const workspace = (await listWorkspaces().catch(() => [])).find((row) => row.account_id === account);
+      const workspace = (await listWorkspaces()).find((row) => row.account_id === account);
       if (!workspace) {
         setScreen('offer');
         return;
@@ -179,7 +179,7 @@ export function SignupTrialReturnWatcher() {
       infoToast(t('canceledTitle'), {
         description: t('canceledDescription'),
         duration: Infinity,
-        actions: [{ label: t('startAction'), onClick: () => void openSignupTrialCheckout(workspace.project_id, account) }],
+        actions: [{ label: t('startAction'), onClick: () => void openSignupTrialCheckout(workspace.project_id, account).catch(() => errorToast(t('offerFailed'))) }],
       });
     },
     [queryClient, routeId, router, t],
@@ -189,12 +189,16 @@ export function SignupTrialReturnWatcher() {
     async (account: string, route: string, step: number) => {
       setScreen('resuming');
       if (step) track('trial_reminder_clicked', { step, account_id: account }, { beforeNavigation: true });
-      if (await openSignupTrialCheckout(route, account)) return;
+      const opened = await openSignupTrialCheckout(route, account).catch(() => {
+        errorToast(t('offerFailed'));
+        return false;
+      });
+      if (opened) return;
       setScreen(null);
       stripParam(SIGNUP_TRIAL_RESUME_PARAM);
       stripParam(TRIAL_REMINDER_PARAM);
     },
-    [],
+    [t],
   );
 
   useEffect(() => {
@@ -203,7 +207,7 @@ export function SignupTrialReturnWatcher() {
     if (!routeId || !accountId || handled.current === accountId) return;
     handled.current = accountId;
     if (!started && !canceled) {
-      void resume(accountId, routeId, reminderStep).catch(() => setScreen('offer'));
+      void resume(accountId, routeId, reminderStep);
       return;
     }
     if (started) {
@@ -211,8 +215,12 @@ export function SignupTrialReturnWatcher() {
       void finishStarted(accountId, routeId).catch(() => setScreen('failed'));
       return;
     }
-    void finishCanceled(accountId).catch(() => setScreen('offer'));
-  }, [accountId, canceled, finishCanceled, finishStarted, reminderStep, resume, routeId, started]);
+    // Not known which workspace this is: it may be open already, so nothing covers it.
+    void finishCanceled(accountId).catch(() => {
+      stripParam(SIGNUP_TRIAL_CANCELED_PARAM);
+      infoToast(t('canceledTitle'), { description: t('canceledDescription') });
+    });
+  }, [accountId, canceled, finishCanceled, finishStarted, reminderStep, resume, routeId, started, t]);
 
   if (!screen || !accountId || !routeId) return null;
 
@@ -263,7 +271,7 @@ export function SignupTrialReturnWatcher() {
               {starting ? <Loading className="size-3.5" /> : null}
               {t('startAction')}
             </Button>
-            {/* The card is required: the way out is to leave, not a workspace without it. */}
+            {/* This workspace is hidden until it pays: the way out is to leave. */}
             <Button
               type="button"
               variant="ghost"

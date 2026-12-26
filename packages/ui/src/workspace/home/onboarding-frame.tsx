@@ -14,9 +14,10 @@ import { KortixLogo } from "../../primitives/kortix-logo";
  * top, one title and its answers in the middle. A full-screen modal over the
  * whole app: setup is the one thing to do, so nothing else (sidebar, composer)
  * competes with it. It closes only by finishing; Escape and outside clicks do
- * nothing. `onSignOut` adds the one other way out, for a setup that ends on a
- * checkout; without it, `action` (the wizard's Skip setup) takes that corner. The workspace wizard and the questions before it (apps/web
- * `signup-questions.tsx`) share it, so the two read as one flow.
+ * nothing. `onSignOut` adds Sign out, for a setup that ends on a checkout; without
+ * it, `action` (the wizard's Skip setup) takes that corner. The workspace wizard
+ * and the questions before it (apps/web `signup-questions.tsx`) share it, so the
+ * two read as one flow.
  *
  * `still` draws the same screen as a picture under any dialog: nothing in it
  * takes a click or focus (`OnboardingCover`).

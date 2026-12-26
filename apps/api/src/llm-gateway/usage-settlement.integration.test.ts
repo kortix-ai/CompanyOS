@@ -150,7 +150,9 @@ withDb('gateway usage settlement is idempotent per request', () => {
       expect.objectContaining({ type: kind === 'refund' ? 'llm_reservation_refund' : 'usage', amount: kind === 'refund' ? 0.05 : -0.05 }),
     ]);
     const [wallet] = await db.select({ balance: creditAccounts.balance }).from(creditAccounts).where(eq(creditAccounts.accountId, accountId));
-    expect(Number(wallet!.balance)).toBe(kind === 'refund' ? 10.05 : 9.95);
+    expect(wallet).toBeDefined();
+    if (!wallet) throw new Error('Expected settlement wallet to exist');
+    expect(Number(wallet.balance)).toBe(kind === 'refund' ? 10.05 : 9.95);
   });
 
   test('every caller recording one request gets the same usage row back', async () => {

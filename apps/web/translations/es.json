@@ -24247,6 +24247,13 @@
     "connectAgain": "Volver a conectar",
     "lastSeen": "visto por última vez {time}",
     "scopeLine": "Solo tú puedes usarlo, desde tus sesiones privadas, en todos los espacios de trabajo.",
+    "links": {
+      "title": "Sesiones vinculadas",
+      "empty": "Ninguna sesión usa este ordenador ahora. Una sesión privada se vincula al abrir aquí un archivo o un puerto.",
+      "untitled": "Sesión sin título",
+      "shifted": "Puerto {port} en la sesión",
+      "count": "{count, plural, one {# sesión vinculada} other {# sesiones vinculadas}}"
+    },
     "capabilitiesTitle": "Qué puede usar Kortix",
     "capabilitiesHint": "Activa o desactiva cualquiera en cualquier momento. La siguiente solicitud lo respeta.",
     "capability": {

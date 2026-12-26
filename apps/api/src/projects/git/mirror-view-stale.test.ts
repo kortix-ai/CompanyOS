@@ -136,7 +136,23 @@ describe('page-view mirror reads', () => {
 
 describe('the agent names of Needs you', () => {
   const manifest = (name: string) => `kortix_version: 2\ndefault_agent: ${name}\nagents:\n  ${name}: {}\n`;
-  const defaultAgent = async () => (await rosterFor({ ...project, metadata: {} } as unknown as ProjectRow)).defaultAgent;
+  const defaultAgent = async () => {
+    const row: ProjectRow = {
+      ...project,
+      accountId: 'synthetic-account',
+      name: 'Synthetic project',
+      status: 'active',
+      secretDefaultStrategy: 'runtime',
+      metadata: {},
+      idempotencyKey: null,
+      sandboxProviderGeneration: 0,
+      lastOpenedAt: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      splitPending: false,
+    };
+    return (await rosterFor(row)).defaultAgent;
+  };
 
   test('come from the warm mirror, while another read of the same request still fetches', async () => {
     await commit(manifest('first'));

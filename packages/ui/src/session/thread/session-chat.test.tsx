@@ -115,8 +115,9 @@ mock.module('@kortix/sdk/react', () => ({
   useFeatureFlag: () => ({ enabled: true, isLoading: false }),
   useSessionWorking: () => ({
     state: busy ? 'working' : 'idle',
+    source: 'server',
     turnId: busy ? workingTurnId : null,
-    serverOpenTurnToken: null,
+    serverOpenTurnToken: busy && !pendingDelivery ? 'turn-token' : null,
     ...(pendingDelivery ? { pendingDelivery: true } : {}),
   }),
 }));
@@ -546,8 +547,62 @@ describe('SessionChat transcript rows', () => {
       const markup = renderChat();
       expect(markup).toContain('synthetic prompt');
       expect(markup.match(/>Thinking/g)?.length ?? 0).toBe(rows);
+      if (rows) expect(markup).not.toContain('data-testid="session-working-row"');
       expect(markup).not.toContain('data-testid="session-busy-indicator"');
     } finally {
+      busy = false;
+      fixtureMessages = baseFixtureMessages;
+    }
+  });
+
+  test('a confirmed turn stays visible between a partial reply and a delayed tool', () => {
+    const clock = spyOn(Date, 'now').mockReturnValue(70_001);
+    const answer = { ...baseFixtureMessages[1], info: {
+      ...baseFixtureMessages[1].info, time: { created: 2, completed: 3 },
+    } };
+    const working = 'data-testid="session-working-row"';
+    busy = true;
+    try {
+      fixtureMessages = [baseFixtureMessages[0], answer];
+      const restored = renderChat();
+      expect(restored).toContain('synthetic answer');
+      expect(restored).toContain(working);
+      expect(restored).toContain('>Working</span>');
+      expect(restored).toContain('1m 10s');
+      expect(restored).not.toContain('Thinking');
+
+      fixtureMessages = [baseFixtureMessages[0], { ...answer, parts: [answerPart, RUNNING_CALL] }];
+      const tool = renderChat();
+      expect(tool).toContain('Working on the computer');
+      expect(tool).toContain('1m 10s');
+      expect(tool).not.toContain(working);
+
+      const queuedPrompt = userFixture('queued-fixture', 'synthetic queued follow-up');
+      fixtureMessages = [baseFixtureMessages[0], answer, {
+        ...queuedPrompt, info: { ...queuedPrompt.info, time: { created: 4 } },
+      }];
+      const queued = renderChat();
+      expect(queued.split(working)).toHaveLength(2);
+      expect(queued.indexOf('data-turn-id="user-fixture"')).toBeLessThan(queued.indexOf(working));
+      expect(queued.indexOf(working)).toBeLessThan(queued.indexOf('data-turn-id="queued-fixture"'));
+
+      for (const error of [
+        { name: 'AbortError', data: { message: 'Stopped' } },
+        { name: 'UnknownError', data: { message: 'Synthetic provider failure' } },
+      ]) {
+        fixtureMessages = [baseFixtureMessages[0], { ...answer, info: { ...answer.info, error } }];
+        expect(renderChat()).not.toContain(working);
+      }
+
+      fixtureMessages = [baseFixtureMessages[0], answer];
+      pendingDelivery = true;
+      expect(renderChat()).not.toContain(working);
+      pendingDelivery = false;
+      busy = false;
+      expect(renderChat()).not.toContain(working);
+    } finally {
+      clock.mockRestore();
+      pendingDelivery = false;
       busy = false;
       fixtureMessages = baseFixtureMessages;
     }
@@ -1469,6 +1524,8 @@ test('a locally sent first prompt keeps one Starting row until visible activity'
       ]);
       expect(first.text).toContain(label);
       expect(first.text.match(/Starting…/g)?.length ?? 0).toBe(label === 'Starting…' ? 1 : 0);
+      // One status at a time: the confirmed turn's Working row waits for Starting to end.
+      if (label === 'Starting…') expect(first.text).not.toContain('Working');
       if (label !== 'Thinking') expect(first.text).not.toContain('Thinking');
     }
   } finally {
@@ -1912,6 +1969,28 @@ test('the first commit keeps the person\'s turn that hosts the newest agent repo
   expect(first.text).toContain('synthetic prompt for the agents');
   expect(first.text).toContain(`synthetic report answer ${REPORTS - 1}`);
   expect(after.text).toContain(`synthetic report answer ${REPORTS - 1}`);
+});
+
+test('a quiet agent report says Working under its own words, inside the prompt it reports to', async () => {
+  const report = 'A background subagent you started has finished. This message is from the platform, not from the user.\ntask_id: 00000001-0b7c-4000-8000-2f1e00000000\nstatus: completed\n\n<task_result>\nSynthetic result.\n</task_result>';
+  const messages = [
+    ...exchange('prompt', 1, 'synthetic prompt for the agents', 'synthetic kickoff'),
+    ...exchange('report-1', 10, report, 'synthetic report answer', true),
+  ];
+  busy = true;
+  workingTurnId = 'report-1';
+  try {
+    const { after } = await mountLikeANavigation(messages);
+    expect(after.html.split('data-testid="session-working-row"')).toHaveLength(2);
+    const host = after.html.slice(after.html.indexOf('data-turn-id="prompt"'), after.html.indexOf('data-turn-id="report-1"'));
+    expect(host.indexOf('synthetic report answer')).toBeGreaterThan(-1);
+    expect(host.indexOf('data-testid="session-working-row"')).toBeGreaterThan(host.indexOf('synthetic report answer'));
+  } finally {
+    busy = false;
+    workingTurnId = 'user-fixture';
+  }
+  const { after } = await mountLikeANavigation(messages);
+  expect(after.html).not.toContain('data-testid="session-working-row"');
 });
 
 // A running session can stream a whole reply before its prompt POST answers.

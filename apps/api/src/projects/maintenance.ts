@@ -1,6 +1,7 @@
 import { changeRequests, projectSessions } from '@kortix/db';
 import { and, asc, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import { logger } from '../lib/logger';
+import { isRepositoryDisconnectedError } from '../shared/repository-health';
 import { tickRunningComputeCharges } from '../billing/services/compute-metering';
 import { cleanupExpiredConnectorAttachments } from '../connectors/attachments';
 import { db } from '../shared/db';
@@ -307,8 +308,18 @@ export async function sweepExpiredSessionBranches(now = new Date()): Promise<{
           .catch(() => undefined);
         continue;
       }
-      errors += 1;
-      console.error(`[project-maintenance] Failed to GC branch ${row.branchName}:`, err);
+      if (isRepositoryDisconnectedError(err)) {
+        // Reconnecting is the owner's action, already surfaced by repository
+        // health. Keep the branch pending so GC retries after reconnection.
+        skipped += 1;
+        logger.info('[project-maintenance] Branch GC deferred: repository disconnected', {
+          projectId: row.projectId,
+          reason: err.reason,
+        });
+      } else {
+        errors += 1;
+        console.error(`[project-maintenance] Failed to GC branch ${row.branchName}:`, err);
+      }
       // Without a mark, a row that always fails heads every batch and starves the rest.
       await db
         .update(projectSessions)

@@ -621,6 +621,18 @@ type AgentRunLayoutValue = ReturnType<typeof useAgentRunLayout>;
 type ModelSwitchesBeforeTurn = ReturnType<typeof placeModelSwitches>['beforeTurn'];
 type HarnessSwitchesMap = ReturnType<typeof sessionLogHarnessSwitches>;
 
+/**
+ * Is this startup over? Yes once its turn ended, or once the session worked on it and then
+ * went idle. That is final, also with no reply (a Stop on another device): the next turn
+ * must not show it again. By object, not by id: a Retry is a new startup under the same id.
+ */
+function useStartupOver(startup: object | null, phase: 'works' | 'idle' | 'ended'): boolean {
+  const [seen, setSeen] = useState<{ startup: object; over: boolean } | null>(null);
+  if (startup && phase !== 'idle' && seen?.startup !== startup) setSeen({ startup, over: phase === 'ended' });
+  if (phase !== 'works' && seen && !seen.over) setSeen({ ...seen, over: true });
+  return !!seen?.over && seen.startup === startup;
+}
+
 interface TurnRowRenderContext {
   lastCompactionTurnIndex: number;
   activeTurnId: string | null;
@@ -3002,8 +3014,21 @@ export function SessionChat({
   const canShowStarting =
     !readOnly && !rowsContext && !waitsOnPerson && !stoppedHere &&
     !runtimeUnreachable && !runtimeStalled && runtimePhase !== 'unreachable';
+  // The projection can miss a turn that ends right after its send: this tab's own receipt
+  // still reads working then. The server names the prompt whose turn ended. Any reason but
+  // these two is a delivery that never ran: the server can send that prompt again.
+  const lastEnded = turnOutcome.last_ended;
+  const endedPromptId = lastEnded?.end_reason === 'completed' || lastEnded?.end_reason === 'failed' ? lastEnded.message_id : undefined;
+  const startupPhase = (turnId: string | undefined, row: SessionPrompt | undefined) => {
+    if (stoppedHere) return 'idle';
+    // A prompt that still waits in the inbox is starting, also when one reading says idle.
+    if (row && promptCanStart(row)) return 'works';
+    if (turnId && turnId === endedPromptId) return 'ended';
+    return working.state === 'working' ? 'works' : 'idle';
+  };
+  const firstPromptOver = useStartupOver(firstPromptSource, startupPhase(turns[0]?.id, firstPromptRow));
   const firstPromptStarting =
-    canShowStarting && !!firstPromptSource && firstPromptSource.uploadStatus?.state !== 'failed' &&
+    canShowStarting && !firstPromptOver && !!firstPromptSource && firstPromptSource.uploadStatus?.state !== 'failed' &&
     promptCanStart(firstPromptRow) &&
     (working.state === 'working' || !!firstPromptRow || (!!firstPromptPreview && turns.length === 0));
   // Reuse the idle-send identity (including its re-minted echo), not just an
@@ -3011,15 +3036,21 @@ export function SessionChat({
   // Not the send receipt: that names the newest send, so a follow-up queued
   // behind this prompt replaces it while this prompt is still getting ready.
   const startingSendId = freshSend?.sessionId === sessionId ? freshSend.messageId : null;
+  const startingSendTurnId = startingSendId
+    ? turns.findLast((turn) => {
+        const prompt = inboxRowsByMessageId.get(turn.id) ?? inboxRowsByMessageId.get(startingSendId);
+        const local = turn.id === startingSendId || optimisticOriginOf(sessionId, turn.id) === startingSendId ||
+          (prompt?.wire_message_id === startingSendId && prompt.message_id === turn.id);
+        return local && !heldSendFailures?.[turn.id] && promptCanStart(prompt);
+      })?.id
+    : undefined;
+  const startingSendOver = useStartupOver(
+    freshSend,
+    startupPhase(startingSendTurnId, startingSendId ? inboxRowsByMessageId.get(startingSendId) : undefined),
+  );
   const startingTurnId =
-    (canShowStarting && working.state === 'working' && startingSendId
-      ? turns.findLast((turn) => {
-          const prompt = inboxRowsByMessageId.get(turn.id) ?? inboxRowsByMessageId.get(startingSendId);
-          const local = turn.id === startingSendId || optimisticOriginOf(sessionId, turn.id) === startingSendId ||
-            (prompt?.wire_message_id === startingSendId && prompt.message_id === turn.id);
-          return local && !heldSendFailures?.[turn.id] && promptCanStart(prompt);
-        })?.id
-      : null) ?? (firstPromptStarting ? turns[0]?.id : null) ?? null;
+    (canShowStarting && working.state === 'working' && !startingSendOver ? startingSendTurnId : null) ??
+    (firstPromptStarting ? turns[0]?.id : null) ?? null;
   // What the scroll-to-latest button says while the reader is scrolled up.
   // The outputs it submitted for review wait in the same card, before them.
   const waitingOutputs = useWaitingOutputs(projectId, projectSessionId, { enabled: !readOnly, busy: isBusy });
@@ -4432,9 +4463,6 @@ export function SessionChat({
       // Stop means stop: a held command would otherwise start a new turn the
       // moment this one ends.
       setHeldCommands([]);
-      // A stopped prompt is no longer getting ready, also after the next send
-      // releases the stop.
-      setFreshSend(null);
       // The composer reads idle at once; `stopUnconfirmed` brings Stop back
       // if the server never confirms the abort.
       clearTimeout(busyTimerRef.current);

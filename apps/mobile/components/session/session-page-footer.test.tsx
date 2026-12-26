@@ -86,6 +86,8 @@ let sendId = 'test';
 let seededPrompt: { id: string; text: string } | undefined;
 let beforePromptPost: Promise<void> | null = null;
 let stopPending = false;
+/** The turn the server says ended last. */
+let lastEnded: { message_id: string; end_reason: string } | undefined;
 let statusOverride: Record<string, unknown> | null = null;
 let thread: unknown = null;
 type ComposerProps = { onSend: (text: string, options: { agent?: string; model?: unknown; variant?: string }) => Promise<void>; onAgentChange: (name: string) => void; onCommand?: (command: { name: string }) => unknown; onStop?: () => unknown; onEnqueue?: (text: string, options: { model?: unknown }) => Promise<void> };
@@ -161,6 +163,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/session/SessionRuntime': { useSessionRuntime: () => runtime },
   '@/contexts/SandboxContext': { useSandboxContext: () => ({ sandboxUrl: null }) },
   '@/contexts/AuthContext': { useAuthContext: () => ({}) },
+  '@tanstack/react-query': { useQueryClient: () => ({ isFetching: () => 0, refetchQueries: async () => {} }) },
   '@/components/kortix/toast-provider': { useToast: () => ({ error: (message: string) => { errors.push(message); }, info: noop }) },
   '@/lib/session/first-prompt-seed': { seededPromptOf: () => seededPrompt, useThreadWithoutEchoedSeed: (_id: string, value: unknown) => value },
   '@/lib/session/failed-sends': {
@@ -195,7 +198,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   // A wrapper around the list: the generated empty stub renders nothing, so the transcript needs a pass-through.
   '@/components/session/SessionChangeRequestsProvider': { SessionChangeRequestsProvider: Pass },
   '@/components/session/composer-bottom-fade': { composerSafeAreaPadding: (inset: number) => Math.max(0, inset - 12) },
-  '@/lib/review/use-review': { useReviewItems: () => query() },
+  '@/lib/review/use-review': { reviewKeys: { pages: () => [] }, useReviewItems: () => query() },
   '@/stores/session-prompt-request-store': {
     useSessionPromptRequestStore: Object.assign((select: (s: unknown) => unknown) => select({ request: null }), { getState: () => ({ take: () => null }) }),
   },
@@ -226,6 +229,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     useSessionAsks: () => query(),
     useAnswerSessionAsk: () => noop,
     useSessionMessages: () => [],
+    useSessionTurnOutcome: () => ({ last_ended: lastEnded }),
     useSessionPrompts: () => ({
       prompts, sent, paired, refetch: noop,
       retry: async (id: string) => { calls.push(`retry ${id}`); },
@@ -316,6 +320,7 @@ afterEach(async () => {
   seededPrompt = undefined;
   runtime = null;
   stopPending = false;
+  lastEnded = undefined;
 });
 
 /** `count` exchanges; every user/assistant pair renders as one turn. Busy: the last answer still streams. */
@@ -582,6 +587,65 @@ for (const first of ['idle send', 'accepted first send'] as const) {
     expect(startingTurns()).toEqual([]);
   });
 }
+
+for (const first of ['idle send', 'accepted first send'] as const) {
+  // Right after a send its own receipt still reads working, so only the server's word says the turn ended.
+  test.each(['goes idle', 'still reads working'])(`a starting ${first} stopped on another device does not show Starting again: the session %s`, async (then) => {
+    if (first === 'accepted first send') seededPrompt = { id: 'msg_test', text: 'next prompt' };
+    await renderQueue(first === 'idle send' ? [] : [paintedSend]);
+    if (first === 'idle send') await act(async () => { await composer?.onSend('next prompt', {}); });
+    const works: Runtime = { isBusy: true, working: { state: 'working', pendingDelivery: true, serverOpenTurnToken: null } };
+    runtime = works;
+    await renderQueue([paintedSend]);
+    expect(startingTurns()).toEqual(['msg_test']);
+    if (then === 'goes idle') runtime = { ...works, isBusy: false };
+    else lastEnded = { message_id: 'msg_test', end_reason: 'completed' };
+    prompts = [queued('next', { state: 'waiting', reason: 'held' })];
+    await renderQueue([paintedSend]);
+    expect(startingTurns()).toEqual([]);
+    // The follow-up is released: the session works again, on that prompt.
+    lastEnded = undefined;
+    runtime = works;
+    prompts = [queued('next')];
+    await renderQueue([paintedSend, followUpSend]);
+    expect(startingTurns()).toEqual([]);
+  });
+
+  // A delivery that never ran ends its turn too, and the server sends the same prompt again. A reading can also miss work during a slow boot.
+  test.each(['its delivery ends without a run', 'one reading says idle'])(`a starting ${first} that still waits in the inbox keeps Starting after %s`, async (gap) => {
+    if (first === 'accepted first send') seededPrompt = { id: 'msg_test', text: 'next prompt' };
+    await renderQueue(first === 'idle send' ? [] : [paintedSend]);
+    if (first === 'idle send') await act(async () => { await composer?.onSend('next prompt', {}); });
+    const works: Runtime = { isBusy: true, working: { state: 'working', pendingDelivery: true, serverOpenTurnToken: null } };
+    runtime = works;
+    prompts = [queued('test', { state: 'delivering', reason: 'forwarded' })];
+    await renderQueue([paintedSend]);
+    expect(startingTurns()).toEqual(['msg_test']);
+    // The end of the turn can arrive before the prompt is back in the inbox.
+    if (gap === 'one reading says idle') runtime = { ...works, isBusy: false };
+    else {
+      prompts = EMPTY_PROMPTS;
+      lastEnded = { message_id: 'msg_test', end_reason: 'abandoned' };
+    }
+    await renderQueue([paintedSend]);
+    prompts = [queued('test', { state: 'delivering' })];
+    runtime = works;
+    await renderQueue([paintedSend]);
+    expect(startingTurns()).toEqual(['msg_test']);
+  });
+}
+
+test('an accepted first send that was stopped before the thread mounts does not show Starting with the next turn', async () => {
+  seededPrompt = { id: 'msg_test', text: 'next prompt' };
+  lastEnded = { message_id: 'msg_test', end_reason: 'completed' };
+  runtime = { isBusy: false, working: { state: 'working', serverOpenTurnToken: null } };
+  await renderQueue([paintedSend]);
+  expect(startingTurns()).toEqual([]);
+  runtime = { ...runtime, isBusy: true };
+  prompts = [queued('next')];
+  await renderQueue([paintedSend, followUpSend]);
+  expect(startingTurns()).toEqual([]);
+});
 
 test('Starting follows a prompt the server places under a new id, also after its row is gone', async () => {
   await renderQueue([]);

@@ -127,6 +127,7 @@ import {
   useSessionLogThread,
   useSessionMessages,
   useSessionSync,
+  useSessionTurnOutcome,
   useSessionWorkingStore,
   useSessionAgentSwitch,
 } from '@kortix/sdk/react';
@@ -818,7 +819,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // the connecting view's accepted first send (`messageId: null`, the first turn).
   // Neither a saved transcript nor someone else's queue can create this identity,
   // and a follow-up queued behind it does not replace it.
-  const [startingSend, setStartingSend] = useState<{ sessionId: string; messageId: string | null } | null>(
+  const [startingSend, setStartingSend] = useState<{ sessionId: string; messageId: string | null; worked?: true } | null>(
     () => (seededPromptOf(sessionId) ? { sessionId, messageId: null } : null),
   );
   const handleSend = useCallback(
@@ -1315,6 +1316,18 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     prompt.message_id === startupTurn.id || prompt.wire_message_id === startupTurn.id ||
     (!startingSend?.messageId && prompt.client_message_id === `pending:${projectSessionId}`),
   );
+  // A startup is over once its turn ended, or once the session worked on it and then went
+  // idle. That is final, also with no reply (a Stop on another device): the next turn must
+  // not show it again. Any end reason but these two is a delivery that never ran, and a
+  // prompt still in the inbox is starting.
+  const lastEnded = useSessionTurnOutcome(projectId ?? '', projectSessionId ?? '').last_ended;
+  const startupEnded = !!startupTurn && lastEnded?.message_id === startupTurn.id &&
+    (lastEnded.end_reason === 'completed' || lastEnded.end_reason === 'failed');
+  const startupWorks = startupPrompt?.state === 'queued' || startupPrompt?.state === 'delivering' || (isBusy && !startupEnded);
+  if (working && startingSend?.sessionId === sessionId) {
+    if (startupWorks && !startingSend.worked) setStartingSend({ ...startingSend, worked: true });
+    else if (!startupWorks && (startingSend.worked || startupEnded)) setStartingSend(null);
+  }
   const startingTurnId = startupTurn && isBusy && !stoppedHere && !runtime?.isError &&
     pendingPermissions.length === 0 && pendingQuestions.length === 0 &&
     !startupTurn.error && !startupTurn.assistant.some((reply) => reply.completed_at !== null) && !failedSends[startupTurn.id] &&

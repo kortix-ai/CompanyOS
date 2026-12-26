@@ -49,7 +49,7 @@ const TOOL_META: Record<QuickView, { label: string; Icon: Icon }> = {
   browser: { label: 'Browser', Icon: AppWindowIcon },
   files: { label: 'Files', Icon: FolderOpenIcon },
   audit: { label: 'Audit', Icon: ScrollIcon },
-  reminders: { label: 'Loops', Icon: AlarmIcon },
+  reminders: { label: 'Triggers', Icon: AlarmIcon },
   desktop: { label: 'Desktop', Icon: MonitorIcon },
   'cloud-browser': { label: 'Agent browser', Icon: BrowserIcon },
 };

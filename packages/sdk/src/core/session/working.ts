@@ -155,7 +155,12 @@ export const OPTIMISTIC_ABORT_MAX_MS = 15_000;
 
 /** This tab's own record that a prompt went out. */
 export interface SendReceipt {
-  /** The submission's tab-local name — never sent anywhere. */
+  /**
+   * The wire id the prompt was sent under. The server names the prompt's turn by it
+   * (`message_id`), and a turn frame that shows that turn active, `completed` or `failed` releases
+   * the receipt. A `/` command and the first prompt of a new session carry a tab-local label
+   * instead, which no frame names.
+   */
   messageId: string;
   /**
    * The user-message turn that owns the working indicator while this receipt

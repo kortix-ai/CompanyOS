@@ -113,7 +113,7 @@ const TREE_PUSH = '`kortix config push -m "<what and why>"`'
  * held config change's included. A dev session asked to say when its change
  * was "in place" set a 10-minute loop to watch the merge instead.
  */
-const MERGE_WAKES = 'When a person merges that change request, Kortix wakes this session: report it then. Add no loop and no trigger for it.'
+const MERGE_WAKES = 'When a person merges that change request, Kortix wakes this session: report it then. Add no trigger for it.'
 
 /** `where` names the config the issues are in: `on the base branch`, or `at config version vc_…`. */
 function renderManifestIssues(issues: readonly ManifestIssue[], where: string, oneTree: boolean): string[] {

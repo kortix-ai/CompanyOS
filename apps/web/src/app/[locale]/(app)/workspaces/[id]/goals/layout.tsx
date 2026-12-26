@@ -1,8 +1,9 @@
 'use client';
 
-import { useParams } from 'next/navigation';
+import { redirect, useParams } from 'next/navigation';
 import type { ReactNode } from 'react';
 
+import { useUiHostConfig } from '@kortix/ui';
 import { useTranslations } from '@/i18n/use-translations';
 import { FeatureGateScreen } from '@kortix/ui/customize/shared/feature-gate-screen';
 import { useFeatureFlag } from '@kortix/sdk/react';
@@ -17,7 +18,10 @@ import { GoalsPageSkeleton } from '@/features/workspace/goals/goals-skeleton';
 export default function ProjectGoalsLayout({ children }: { children: ReactNode }) {
   const { id, goalId } = useParams<{ id: string; goalId?: string }>();
   const t = useTranslations('goals');
-  const goals = useFeatureFlag(id, 'goals');
+  const { standaloneGoalsEnabled } = useUiHostConfig();
+  const hidden = !goalId && !standaloneGoalsEnabled;
+  const goals = useFeatureFlag(hidden ? null : id, 'goals');
+  if (hidden) redirect(`/workspaces/${id}`);
 
   // The list keeps its skeleton while the flag loads; a goal's page draws its own.
   if (goals.isLoading) return goalId ? null : <GoalsPageSkeleton />;

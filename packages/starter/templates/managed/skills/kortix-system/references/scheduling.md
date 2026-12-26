@@ -17,7 +17,7 @@ wake-up is a promise nobody keeps: the session sleeps until someone types.
    - a CR you opened is not a wait: read its outcome line (`SKILL.md`,
      `<change-requests>`). A CR you opened that merges after `kortix cr open`
      answered wakes this session with a `cr-merged` message: report the
-     merge, or start the step that needs it, then. Add no trigger and no loop
+     merge, or start the step that needs it, then. Add no trigger
      for your own CR. For a CR
      another session opened: `kortix triggers add "<text>" --on cr-merged
      --cr <number>` (an Event trigger on `change_request.merged`, subject
@@ -39,8 +39,8 @@ wake-up is a promise nobody keeps: the session sleeps until someone types.
      --subject <session id>`;
    - any other workspace event (a custom one an agent or App emits, a channel
      message, a goal moving): `--on log --event "<type or glob>"`.
-2. **Add a fallback loop** whenever the event might not come: a reply may
-   never arrive, a webhook may never be called. With no event, the loop is
+2. **Add a scheduled fallback** whenever the event might not come: a reply may
+   never arrive, a webhook may never be called. With no event, the trigger is
    the signal.
 3. **Pace it to the wait**, and give it an end date: 14 days unless the
    person names one.
@@ -50,30 +50,30 @@ wake-up is a promise nobody keeps: the session sleeps until someone types.
    | A reply from a person or a company | 2–4 h, in their working hours | 2–4 times a day: `--cron "0 0 10,14,17 * * 1-5" --timezone <their IANA zone>` |
    | A deploy, a CI run, a build | 10 min | every 10–30 min (`--every 15m`) |
    | A slow vendor, an approval, a delivery | 1 day | daily |
-   | A page, a status, a price | — | not a loop: a watcher App ("Watch 24/7"), unless the wait ends within a day |
+   | A page, a status, a price | — | not a scheduled trigger: a watcher App ("Watch 24/7"), unless the wait ends within a day |
 
-4. **Write the loop text for the turn that wakes.** That turn has the whole
+4. **Write the trigger prompt for the turn that wakes.** That turn has the whole
    conversation, but the text is what it acts on. Name what was sent, to
    whom, when, where the record is, what to check, what to do for each
    outcome, and when to stop:
 
    > Check replies to `<what>` sent `<date>` to `<who>` (record:
    > `<file>`). For each new reply: `<action>`. No reply after `<n>` days:
-   > `<chase once | tell the person>`. Stop and remove this loop when
+   > `<chase once | tell the person>`. Stop and remove this trigger when
    > `<condition>` or on `<end date>`.
 
 5. **Tell the person in one plain line**, with no command in it: "I'll check
    for replies every 3 hours until 14 Nov, or until all 12 answer." From a
-   Slack or Teams thread, put the channel and thread ids in the loop text.
+   Slack or Teams thread, put the channel and thread ids in the trigger text.
 6. **On each fire:** check, act, record the outcome in the record file.
    Report only what changed: a workspace agent ends silently on an empty
    check; My Kortix and a person's direct session say one short line. After
-   3 empty checks in a row, replace the loop with a slower one
-   (`kortix loops rm <id>`, then `kortix loop` with the same text and the next
+   3 empty checks in a row, replace the trigger with a slower one
+   (`kortix triggers rm <id>`, then `kortix triggers add` with the same text and the next
    cadence). The moment the condition holds or the end date passes, remove
-   every loop and session trigger you set for it (`kortix loops rm <id>`,
-   `kortix triggers rm <id>`, and the watcher App's schedule), then say what
-   came of it. A recurring loop left running after the work is done is a bug.
+   every session trigger you set for it (`kortix triggers rm <id>`)
+   and the watcher App's schedule, then say what
+   came of it. A recurring trigger left running after the work is done is a bug.
 
 **Set no wake-up** for work that finishes in this turn, for a hand-off, a
 teammate or a workflow (each reports back to you by itself), for a question
@@ -91,10 +91,10 @@ job the same way.
 2. **Delegate.** One named background agent per part (`agent` with `name`;
    a follow-up goes to the same name), a `workflow` for many parallel agents,
    a team only when they must share a task list. A hand-off, a teammate and
-   a workflow report back by themselves: set no loop for them.
+   a workflow report back by themselves: set no trigger for them.
 3. **Set wake-ups** for every wait on the outside world ("Follow-through").
 4. **Keep the state outside the context.** A woken turn reads it first:
-   - the loop text: what is pending, the next step, the stop rule;
+   - the trigger prompt: what is pending, the next step, the stop rule;
    - `out/status.md` in `/workspace` (kept for the life of the session; in
      `/drives` when it must outlive it):
      ```markdown
@@ -106,8 +106,8 @@ job the same way.
      Open questions for the person: <list or none>
      ```
    - an outcome over days that needs an independent check that it is done:
-     a Goal (the `kortix-goals` skill). It owns the heartbeat loop, the
-     questions and the verification; do not add loops beside it.
+     a Goal (the `kortix-goals` skill). It owns the heartbeat trigger, the
+     questions and the verification; do not add triggers beside it.
 
    On every wake: read the state, advance it, update `out/status.md`, then
    re-arm or remove the wake-ups.
@@ -118,10 +118,10 @@ job the same way.
    App ("Watch 24/7"). A recurring role becomes its
    own agent or skill, landed through a CR. Ask the person once first for
    anything that runs unattended for weeks, spends credits on every run, or
-   widens an agent's access. This session's own loops need no question:
+   widens an agent's access. This session's own triggers need no question:
    set them and say so in one line.
-6. **Close out.** Remove every loop and session trigger you set
-   (`kortix loops ls`, then `rm`; `kortix triggers ls`, then `rm`), stop the
+6. **Close out.** Remove every session trigger you set
+   (`kortix triggers ls`, then `rm`), stop the
    agents you no longer need (`task_stop`), mark the status file done, and
    give the person a short final report with links.
 
@@ -135,9 +135,9 @@ across every file: a duplicate fails the whole manifest.
 A **trigger** is `when <event> → do`. A `kortix.yaml` trigger is `on:` (a
 schedule slot, a webhook call, or any workspace event) plus `run:`. A fire
 starts a session and prompts its agent as a teammate would, or calls one of
-the workspace's Apps (`run: { app, path }`: no session, no model). A **loop**
-is a trigger that wakes the session that created it: a runtime trigger,
-stored in the database. `kortix triggers ls` lists both.
+the workspace's Apps (`run: { app, path }`: no session, no model). A runtime
+trigger can wake an existing session without editing `kortix.yaml`.
+`kortix triggers ls` lists declared and runtime triggers.
 
 ## React to an outside system
 
@@ -236,19 +236,19 @@ the same item.
   `/drives` or the repository) and skip it next time.
 - Prefer "update this row" over "append a row".
 
-## Loops and session triggers: the mechanics
+## Session triggers: the mechanics
 
-A turn cannot sleep for hours. A loop resumes THIS session later with its
+A turn cannot sleep for hours. A scheduled trigger resumes THIS session later with its
 whole conversation and workspace.
 
-- `kortix loop "<text>"` with `--in <duration>` or `--at <ISO-8601>` fires
+- `kortix triggers add "<text>"` with `--in <duration>` or `--at <ISO-8601>` fires
   once; `--every <duration>` (at least `5m`) or `--cron "<expr>" --timezone
-  <tz>` repeats. There is no end-date flag: the end date lives in the text.
-- `kortix loops ls|pause <id>|resume <id>|run <id>|rm <id>` (`run` fires
+  <tz>` repeats (pass `--runtime` when using only `--every` or `--cron`). There is no end-date flag: the end date lives in the text.
+- `kortix triggers ls`; `kortix triggers pause|resume|run|rm <id>` (`run` fires
   once now).
-- A loop fire arrives as a prompt that starts `[REMINDER reminder.<id> — …]`;
-  a session trigger's as `[REMINDER trigger.<id> — … trigger (<source>) …]`.
-  Neither is a user message.
+- On `403 agent_scope_insufficient`, run `kortix remind "<text>"` with the schedule flags and no `--runtime`, then `kortix reminders ls|pause|resume|run|rm`: they need only `workspace.session.start`.
+- A fire arrives as a prompt that starts `[REMINDER <id> — …]`; an event
+  trigger’s adds `trigger (<source>)`. It is never a user message.
 - `kortix triggers add "<text>" --on cr-merged|webhook|event|app|log …` wakes
   this session (`--session <id>` is the default inside one; `--agent <name>`
   starts a new session instead). `kortix triggers rm <id>` removes it.
@@ -256,8 +256,8 @@ whole conversation and workspace.
   Event trigger: `on: { event: change_request.merged }`,
   `filter: { event.data.base_ref: main }` (omit the filter for any branch),
   `run: { agent, prompt }` (it reads `{{ change_request.* }}`).
-- A loop lives in the database, not in `kortix.yaml`: no CR. It never
-  starts a new session; it pauses itself when its session is deleted.
+- A runtime trigger lives in the database, not in `kortix.yaml`: no CR. A
+  session-target trigger wakes the target rather than launching a new run.
 - From a Slack or Teams thread, the fire is not a channel turn: post the
   answer with `slack send --channel <id> --thread <ts>`.
 - A wait of seconds to a couple of minutes inside one turn: `sleep`.
@@ -267,7 +267,7 @@ whole conversation and workspace.
 An App runs apart from every session, on its own schedule, and posts an App
 event the moment it sees a change. A trigger decides which session wakes or
 which agent runs: an App never starts an agent itself. Use it when a source
-sends nothing (a status page, a price, a vendor portal) and a loop would wake
+sends nothing (a status page, a price, a vendor portal) and a trigger would wake
 a model every few minutes to find nothing.
 
 The pattern has four parts:
@@ -367,8 +367,8 @@ Saying "I stopped it" without a config change leaves it firing.
 
 ## Checklist
 
-- [ ] Every wait has a wake-up (an event, a fallback loop, an end date), one
-      line to the person, and loop text with the check, each outcome, the stop.
+- [ ] Every wait has a wake-up (an event, a scheduled fallback, an end date), one
+      line to the person, and trigger prompt with the check, each outcome, the stop.
 - [ ] 6-field cron, `timezone` set, no day-of-month + day-of-week trap, no
       exact-minute check. Session mode chosen on purpose.
 - [ ] Idempotent (`cron.last_scheduled_for`); notifies only on something new.

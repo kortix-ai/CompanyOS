@@ -67,7 +67,7 @@ export async function authorizeReminderSession(c: Context<AppEnv>, sessionIdOver
   const agentCaller = isProjectSessionPrincipal(c);
   if (isBorrowedSessionPrincipal(c) && callerKortixSessionId(c) !== sessionId) {
     return {
-      response: c.json({ error: 'An agent session can manage loops on its own session only' }, 403),
+      response: c.json({ error: 'An agent session can manage triggers on its own session only' }, 403),
     };
   }
   await assertProjectCapability(
@@ -96,7 +96,7 @@ function reminderWriterRefusal(c: Context<AppEnv>, access: ReminderAccess) {
   if ((access.agentCaller && binding !== null) || isHumanCaller({ credentialKind: access.loaded.actor.credential.kind, boundSessionId: binding })) return null;
   return c.json({
     code: 'reminder_machine_unsupported',
-    error: 'Standalone machine credentials cannot create or run session loops. Use a person or a session-bound agent credential.',
+    error: 'Standalone machine credentials cannot create or run session triggers. Use a person or a session-bound agent credential.',
   }, 403);
 }
 
@@ -135,7 +135,7 @@ export async function createSessionTrigger(
   // Fast refusal; the locked insert below is the authoritative cap.
   if ((await countActiveSessionReminders(projectId, sessionId)) >= REMINDER_MAX_ACTIVE_PER_SESSION) {
     return c.json(
-      { error: `This session already has ${REMINDER_MAX_ACTIVE_PER_SESSION} active loops. Stop one first.` },
+      { error: `This session already has ${REMINDER_MAX_ACTIVE_PER_SESSION} active triggers. Pause or remove one first.` },
       409,
     );
   }
@@ -220,7 +220,7 @@ export async function pauseExemptResponse(
 /** Pause or resume one session-target trigger. */
 export async function setReminderEnabledResponse(c: Context<AppEnv>, access: ReminderAccess, reminderId: string, enabled: boolean) {
   const row = await getSessionReminder(access.projectId, access.sessionId, reminderId);
-  if (!row) return c.json({ error: 'Loop not found' }, 404);
+  if (!row) return c.json({ error: 'Trigger not found' }, 404);
   const guarded = await goalHeartbeatGuard(c, access, row.slug);
   if (guarded) return guarded;
   if (
@@ -229,7 +229,7 @@ export async function setReminderEnabledResponse(c: Context<AppEnv>, access: Rem
     (await countActiveSessionReminders(access.projectId, access.sessionId)) >= REMINDER_MAX_ACTIVE_PER_SESSION
   ) {
     return c.json(
-      { error: `This session already has ${REMINDER_MAX_ACTIVE_PER_SESSION} active loops. Stop one first.` },
+      { error: `This session already has ${REMINDER_MAX_ACTIVE_PER_SESSION} active triggers. Pause or remove one first.` },
       409,
     );
   }
@@ -240,7 +240,7 @@ export async function setReminderEnabledResponse(c: Context<AppEnv>, access: Rem
 /** `pause_exempt` on one session-target trigger: the loop's gate, then `pauseExemptResponse`. */
 export async function setReminderPauseExemptResponse(c: Context<AppEnv>, access: ReminderAccess, reminderId: string, exempt: boolean) {
   const row = await getSessionReminder(access.projectId, access.sessionId, reminderId);
-  if (!row) return c.json({ error: 'Loop not found' }, 404);
+  if (!row) return c.json({ error: 'Trigger not found' }, 404);
   const guarded = await goalHeartbeatGuard(c, access, row.slug);
   if (guarded) return guarded;
   return pauseExemptResponse(c, access.loaded, row, exempt, 'session', serializeSessionReminder);
@@ -266,7 +266,7 @@ export function runtimePatchBody(body: Record<string, unknown>): { enabled: bool
 export async function runReminderResponse(c: Context<AppEnv>, access: ReminderAccess, reminderId: string) {
   const { projectId, loaded, visible, agentCaller } = access;
   const row = await getSessionReminder(projectId, access.sessionId, reminderId);
-  if (!row) return c.json({ error: 'Loop not found' }, 404);
+  if (!row) return c.json({ error: 'Trigger not found' }, 404);
   const guarded = await goalHeartbeatGuard(c, access, row.slug);
   if (guarded) return guarded;
   const refusal = reminderWriterRefusal(c, access);
@@ -290,7 +290,7 @@ export async function runReminderResponse(c: Context<AppEnv>, access: ReminderAc
   // the reminder (fireReminderSuccessor). `queued`: the prompt waits for
   // delivery, which sets the final status — `failed` again, or cleared.
   if (!result || (result.status !== 'queued' && result.status !== 'fired')) {
-    return c.json({ error: result?.error ?? result?.reason ?? fired.result?.reason ?? 'The loop could not run' }, 409);
+    return c.json({ error: result?.error ?? result?.reason ?? fired.result?.reason ?? 'The trigger could not run' }, 409);
   }
   const updated = await getSessionReminder(projectId, result.sessionId ?? access.sessionId, row.slug);
   return c.json(serializeSessionReminder(updated ?? row), 202);
@@ -298,7 +298,7 @@ export async function runReminderResponse(c: Context<AppEnv>, access: ReminderAc
 
 export async function deleteReminderResponse(c: Context<AppEnv>, access: ReminderAccess, reminderId: string) {
   const row = await getSessionReminder(access.projectId, access.sessionId, reminderId);
-  if (!row) return c.json({ error: 'Loop not found' }, 404);
+  if (!row) return c.json({ error: 'Trigger not found' }, 404);
   const guarded = await goalHeartbeatGuard(c, access, row.slug);
   if (guarded) return guarded;
   await deleteSessionReminder(access.projectId, row.slug);
@@ -323,11 +323,11 @@ export function registerSessionRemindersRoutes(): void {
       'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
-      summary: 'List the loops of a project',
+      summary: 'List the triggers of a project',
       ...auth,
       request: { params: z.object({ workspaceId: z.string() }) },
       responses: {
-        200: json(z.object({ reminders: z.array(ReminderSchema) }), 'Loops on sessions the caller can open'),
+        200: json(z.object({ reminders: z.array(ReminderSchema) }), 'Triggers on sessions the caller can open'),
         ...errors(403, 404),
       },
     }),
@@ -361,11 +361,11 @@ export function registerSessionRemindersRoutes(): void {
       'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
-      summary: 'List the loops of a session',
+      summary: 'List the triggers of a session',
       ...auth,
       request: { params: sessionParams },
       responses: {
-        200: json(z.object({ reminders: z.array(ReminderSchema) }), 'Loops on this session'),
+        200: json(z.object({ reminders: z.array(ReminderSchema) }), 'Triggers on this session'),
         ...errors(400, 403, 404, 409),
       },
     }),
@@ -387,22 +387,22 @@ export function registerSessionRemindersRoutes(): void {
       'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
-      summary: 'Create a loop on a session',
+      summary: 'Create a trigger on a session',
       ...auth,
       request: {
         params: sessionParams,
         body: { content: { 'application/json': { schema: lenientBody({
-            prompt: z.string().openapi({ description: 'Text the session receives when the loop fires.' }),
-            name: z.string().optional().openapi({ description: 'Loop name.' }),
-            at: z.string().optional().openapi({ description: 'ISO-8601 instant for a one-off loop. Give exactly one of at, in, every, cron.' }),
+            prompt: z.string().openapi({ description: 'Text the session receives when the trigger fires.' }),
+            name: z.string().optional().openapi({ description: 'Trigger name.' }),
+            at: z.string().optional().openapi({ description: 'ISO-8601 instant for a one-off trigger. Give exactly one of at, in, every, cron.' }),
             in: z.string().optional().openapi({ description: 'Delay such as 30m, 24h, 2d.' }),
             every: z.string().optional().openapi({ description: 'Repeat interval such as 1h. Minimum applies.' }),
-            cron: z.string().optional().openapi({ description: 'Cron expression for a repeating loop.' }),
+            cron: z.string().optional().openapi({ description: 'Cron expression for a repeating trigger.' }),
             timezone: z.string().optional().openapi({ description: 'IANA timezone for cron. Default UTC.' }),
           }) } } },
       },
       responses: {
-        201: json(ReminderSchema, 'The created loop'),
+        201: json(ReminderSchema, 'The created trigger'),
         ...errors(400, 403, 404, 409),
       },
     }),
@@ -445,12 +445,12 @@ export function registerSessionRemindersRoutes(): void {
       'x-kortix-action': 'project.session.read',
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
-      summary: 'Read one loop',
-      description: 'The loop, with `scheduling`: whether it fires on its own while the workspace pauses triggers, and what the caller may do about it.',
+      summary: 'Read one trigger',
+      description: 'The trigger, with `scheduling`: whether it fires on its own while the workspace pauses triggers, and what the caller may do about it.',
       ...auth,
       request: { params: reminderParams },
       responses: {
-        200: json(ReminderSchema, 'The loop, with `scheduling`'),
+        200: json(ReminderSchema, 'The trigger, with `scheduling`'),
         ...errors(400, 403, 404, 409),
       },
     }),
@@ -458,7 +458,7 @@ export function registerSessionRemindersRoutes(): void {
       const access = await authorizeReminderSession(c);
       if (access.response) return access.response;
       const row = await getSessionReminder(access.projectId, access.sessionId, c.req.param('reminderId'));
-      if (!row) return c.json({ error: 'Loop not found' }, 404);
+      if (!row) return c.json({ error: 'Trigger not found' }, 404);
       return c.json(await reminderWithScheduling(c, access, row), 200);
     },
   );
@@ -473,23 +473,23 @@ export function registerSessionRemindersRoutes(): void {
       'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
-      summary: 'Pause or resume a loop, or let it run while triggers are paused',
+      summary: 'Pause or resume a trigger, or let it run while triggers are paused',
       description:
-        'Send exactly one of `enabled` and `pause_exempt`. `pause_exempt: true` lets this loop fire while the workspace pauses every trigger ' +
-        '("Run just this one"), until the loop is removed or a pause is turned on again. Setting it takes the right that lifts each pause in effect: account.write for ' +
+        'Send exactly one of `enabled` and `pause_exempt`. `pause_exempt: true` lets this trigger fire while the workspace pauses every trigger ' +
+        '("Run just this one"), until the trigger is removed or a pause is turned on again. Setting it takes the right that lifts each pause in effect: account.write for ' +
         "the account's Pause all triggers, project.trigger.update for the project's. An agent's session credential gets 403. " +
-        'Setting it gets 409 `pause_exempt_not_paused` when no pause is on, `pause_exempt_row_inactive` when the loop is stopped or auto-paused, ' +
+        'Setting it gets 409 `pause_exempt_not_paused` when no pause is on, `pause_exempt_row_inactive` when the trigger is stopped or auto-paused, ' +
         'and `pause_exempt_workspace_closed` when the workspace is closed.',
       ...auth,
       request: {
         params: reminderParams,
         body: { content: { 'application/json': { schema: lenientBody({
-            enabled: z.boolean().optional().openapi({ description: 'true resumes the loop; false pauses it.' }),
-            pause_exempt: z.boolean().optional().openapi({ description: 'true lets the loop fire while triggers are paused; false takes that back.' }),
+            enabled: z.boolean().optional().openapi({ description: 'true resumes the trigger; false pauses it.' }),
+            pause_exempt: z.boolean().optional().openapi({ description: 'true lets the trigger fire while triggers are paused; false takes that back.' }),
           }) } } },
       },
       responses: {
-        200: json(ReminderSchema, 'The updated loop, with `scheduling`'),
+        200: json(ReminderSchema, 'The updated trigger, with `scheduling`'),
         ...errors(400, 403, 404, 409),
       },
     }),
@@ -516,11 +516,11 @@ export function registerSessionRemindersRoutes(): void {
       'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
-      summary: 'Run a loop now',
+      summary: 'Run a trigger now',
       ...auth,
       request: { params: reminderParams },
       responses: {
-        202: json(ReminderSchema, 'The loop, with its prompt queued for the session'),
+        202: json(ReminderSchema, 'The trigger, with its prompt queued for the session'),
         ...errors(400, 403, 404, 409),
       },
     }),
@@ -541,11 +541,11 @@ export function registerSessionRemindersRoutes(): void {
       'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
-      summary: 'Delete a loop',
+      summary: 'Delete a trigger',
       ...auth,
       request: { params: reminderParams },
       responses: {
-        200: json(z.object({ ok: z.boolean() }), 'Loop deleted'),
+        200: json(z.object({ ok: z.boolean() }), 'Trigger deleted'),
         ...errors(400, 403, 404, 409),
       },
     }),

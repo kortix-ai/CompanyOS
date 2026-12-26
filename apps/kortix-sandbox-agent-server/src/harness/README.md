@@ -751,7 +751,8 @@ apps/api before anyone sees it (`relayQuestion`, `relayPermission`). apps/api
 stores it and answers how long the call may wait for a live answer
 (`live_wait_ms`: 3 minutes, 0 for a trigger, unattended or worker session).
 Past that window the ask PARKS: the call returns (`PARKED_QUESTION_RESULT`, or
-a blocked call with `PARKED_PERMISSION_REASON`), the frame `question.parked` /
+a blocked call with `PARKED_PERMISSION_REASON`, each followed by the ask's
+Review link when the relay answered `review_url`), the frame `question.parked` /
 `permission.parked` drops the live card, and the turn goes on. The ask stays
 open in apps/api (`GET /projects/:id/asks`, Review) until a person decides it;
 the decision reaches the agent as a new message. A permission approved while
@@ -1484,7 +1485,7 @@ Kortix an inline spec may also carry `connectors` and `secrets`: they ride as th
 create's `colleague_access`, and the API answers 409
 `COLLEAGUE_ACCESS_APPROVAL_REQUIRED` until a person allows that list
 (`apps/api/src/projects/lib/colleague-access.ts`). The tool then returns
-`<task_awaiting_approval>` with no task id, and its details carry
+`<task_awaiting_approval>` with the ask's Review link and no task id, and its details carry
 `awaitingApproval` and the `askId`. Any
 other spec prompt is a note beside the agent's own prompt in
 `initial_context`, which the child pastes into its first message. Every child, named ones included, gets the parent agent's

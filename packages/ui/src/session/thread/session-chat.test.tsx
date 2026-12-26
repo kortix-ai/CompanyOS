@@ -59,6 +59,8 @@ mock.module('@kortix/sdk', () => ({
   listSessionPrompts: () => readInboxPrompts(),
 }));
 let busy = false;
+/** With `busy`: the prompt the projection names, null when it names none. */
+let workingTurnId: string | null = 'user-fixture';
 /** With `busy`: the prompt is only on its way to the runtime. */
 let pendingDelivery = false;
 let persistedOutcome: SessionTurnOutcome = {};
@@ -70,7 +72,7 @@ let agentCommandsData: { name: string }[] | undefined = [];
 /** The options the last render passed to `useRuntimeAgents`. */
 let runtimeAgentsArgs: { directory?: string; projectId?: string | null } | undefined;
 /** The props the last render handed the composer — the host-wire observables. */
-let composerProps: { commandsResolved?: boolean; isSending?: boolean; selectedAgent?: string | null; onSend?: SessionChatInputProps['onSend']; onModelChange?: SessionChatInputProps['onModelChange']; onAgentChange?: SessionChatInputProps['onAgentChange']; onCommand?: SessionChatInputProps['onCommand']; selectedModel?: SessionChatInputProps['selectedModel'] } | undefined;
+let composerProps: { commandsResolved?: boolean; isSending?: boolean; selectedAgent?: string | null; onSend?: SessionChatInputProps['onSend']; onStop?: SessionChatInputProps['onStop']; onModelChange?: SessionChatInputProps['onModelChange']; onAgentChange?: SessionChatInputProps['onAgentChange']; onCommand?: SessionChatInputProps['onCommand']; selectedModel?: SessionChatInputProps['selectedModel'] } | undefined;
 // Query data keeps its reference between renders, as react-query's does.
 const RUNTIME_AGENTS = { data: [{ name: 'build' }] };
 let runtimeProviders: { data: unknown; isLoading: boolean } = { data: [], isLoading: false };
@@ -106,7 +108,7 @@ mock.module('@kortix/sdk/react', () => ({
   useSessionPrompts: (projectId?: string, sessionId?: string) =>
     realInbox
       ? realUseSessionPrompts(projectId, sessionId)
-      : { prompts: inboxPrompts, refetch: async () => {}, enqueue: (input: CreateSessionPromptInput) => enqueuePrompt(input) },
+      : { prompts: inboxPrompts, refetch: async () => {}, hold: async () => ({ prompts: inboxPrompts }), enqueue: (input: CreateSessionPromptInput) => enqueuePrompt(input) },
   useSessionMessageAuthors: () => ({ data: undefined }),
   // The session tip asks for the person's paired machines; the stubbed fetch answers one object for every route.
   useTunnelConnections: () => ({ data: [], isSuccess: true, isPending: false }),
@@ -114,7 +116,7 @@ mock.module('@kortix/sdk/react', () => ({
   useSessionWorking: () => ({
     state: busy ? 'working' : 'idle',
     source: 'server',
-    turnId: busy ? 'user-fixture' : null,
+    turnId: busy ? workingTurnId : null,
     serverOpenTurnToken: busy && !pendingDelivery ? 'turn-token' : null,
     ...(pendingDelivery ? { pendingDelivery: true } : {}),
   }),
@@ -1498,6 +1500,390 @@ const exchange = (id: string, at: number, question: string, answer: string, synt
     parts: [{ id: `${id}-a-text`, type: 'text', text: answer }],
   },
 ];
+
+test('a locally sent first prompt keeps one Starting row until visible activity', async () => {
+  const { useFirstPromptPreviewStore } = await import('../composer/stores/session-composer-handoff-store');
+  const { setFirstPromptPreview, clearFirstPromptPreview } = useFirstPromptPreviewStore.getState();
+  const id = 'project-session-fixture';
+  busy = true;
+  try {
+    setFirstPromptPreview(id, 'synthetic first prompt', []);
+    const boot = await mountLikeANavigation([]);
+    expect(boot.first.text).toContain('Starting…');
+    expect(boot.after.text.match(/Starting…/g)).toHaveLength(1);
+    for (const [parts, label] of [
+      [[], 'Starting…'],
+      [[OPEN_THOUGHT], 'Thinking'],
+      [baseFixtureMessages[1].parts, 'synthetic answer'],
+    ] as const) {
+      setFirstPromptPreview(id, 'synthetic prompt', []);
+      const { first } = await mountLikeANavigation([
+        baseFixtureMessages[0],
+        { ...baseFixtureMessages[1], parts },
+      ]);
+      expect(first.text).toContain(label);
+      expect(first.text.match(/Starting…/g)?.length ?? 0).toBe(label === 'Starting…' ? 1 : 0);
+      // One status at a time: the confirmed turn's Working row waits for Starting to end.
+      if (label === 'Starting…') expect(first.text).not.toContain('Working');
+      if (label !== 'Thinking') expect(first.text).not.toContain('Thinking');
+    }
+  } finally {
+    busy = false;
+    clearFirstPromptPreview(id);
+  }
+  const reopened = await mountLikeANavigation(baseFixtureMessages);
+  expect(reopened.first.text).not.toContain('Starting…');
+  expect(reopened.first.text).not.toContain('Thinking');
+});
+
+// Also before delivery names a prompt, when both prompts still wait in the inbox.
+test('a follow-up queued behind the starting first prompt leaves Starting under the first prompt', async () => {
+  const { useFirstPromptPreviewStore } = await import('../composer/stores/session-composer-handoff-store');
+  const { setFirstPromptPreview, clearFirstPromptPreview } = useFirstPromptPreviewStore.getState();
+  const id = 'project-session-fixture';
+  busy = true;
+  try {
+    for (const named of ['user-fixture', null]) {
+      setFirstPromptPreview(id, 'synthetic prompt', []);
+      realSdk.useSessionWorkingStore.getState().noteSendReceipt(id, { messageId: 'user-follow-up', atMs: Date.now() });
+      workingTurnId = named;
+      pendingDelivery = named === null;
+      const held = { text: '', placement: 'transcript', attempts: 0, last_error: null, created_at: '', available_at: '' } as const;
+      inboxPrompts = named ? [] : [
+        { ...held, prompt_id: 'first', client_message_id: `pending:${id}`, message_id: 'user-fixture', state: 'queued', reason: null },
+        { ...held, prompt_id: 'follow-up', client_message_id: 'follow-up', message_id: 'user-follow-up', state: 'waiting', reason: 'turn_active' },
+      ];
+      const { after } = await mountLikeANavigation([baseFixtureMessages[0], userFixture('user-follow-up', 'synthetic follow-up')]);
+      expect(after.text.match(/Starting…|synthetic follow-up/g)).toEqual(['Starting…', 'synthetic follow-up']);
+    }
+  } finally {
+    busy = false;
+    pendingDelivery = false;
+    inboxPrompts = [];
+    workingTurnId = 'user-fixture';
+    clearFirstPromptPreview(id);
+    realSdk.useSessionWorkingStore.getState().clearSession(id);
+  }
+});
+
+/** One mounted chat that a test re-renders after it changes the fixtures. */
+async function chatHarness() {
+  const { Window } = await import('happy-dom');
+  const browser = new Window();
+  Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: browser.document, configurable: true });
+  for (const name of ['Element', 'HTMLElement', 'Node', 'ShadowRoot']) {
+    Object.defineProperty(globalThis, name, { value: Reflect.get(browser, name), configurable: true });
+  }
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const { act, create } = await import('react-test-renderer');
+  const runtimeId = 'ses_runtime_fixture';
+  const projectSessionId = 'project-session-fixture';
+  const client = new QueryClient();
+  const tree = () => <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId="project-fixture"><SidebarProvider><SessionChat sessionId={runtimeId} projectId="project-fixture" projectSessionId={projectSessionId} /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>;
+  const mounted = create(<></>);
+  const render = () => act(async () => mounted.update(tree()));
+  await render();
+  return {
+    act, runtimeId, projectSessionId, render,
+    text: () => JSON.stringify(mounted.toJSON()),
+    root: mounted.root,
+    unmount: async () => {
+      await act(async () => mounted.unmount());
+      client.clear();
+      realSdk.useSessionWorkingStore.getState().clearSession(projectSessionId);
+    },
+  };
+}
+
+// The inbox still holds a follow-up: Stop parks it, so the queue is not empty while the session is idle.
+test.each([
+  ['warm send', 'on another device'],
+  ['first prompt', 'on another device'],
+  // Right after a send its own receipt still reads working, so only the server's word says the turn ended.
+  ['warm send', 'right away on another device'],
+  ['first prompt', 'right away on another device'],
+  // Stop parks the prompt first. The runtime can already have it, so its row leaves the inbox before the turn ends.
+  ['warm send', 'before the runtime took it'],
+  ['first prompt', 'before the runtime took it'],
+  ['first prompt', 'here'],
+])('a %s stopped %s before a reply does not show Starting again', async (kind, where) => {
+  const { useFirstPromptPreviewStore } = await import('../composer/stores/session-composer-handoff-store');
+  const { setFirstPromptPreview, clearFirstPromptPreview } = useFirstPromptPreviewStore.getState();
+  const first = kind === 'first prompt';
+  if (first) setFirstPromptPreview('project-session-fixture', 'synthetic prompt', []);
+  busy = first;
+  fixtureMessages = first ? [baseFixtureMessages[0]] : baseFixtureMessages;
+  let sentId = 'user-fixture';
+  enqueuePrompt = async (send) => {
+    sentId = send.messageId;
+    busy = true;
+    return { state: 'queued', message_id: send.messageId };
+  };
+  workingTurnId = null;
+  const followUp: SessionPrompt = {
+    prompt_id: 'follow-up', client_message_id: 'follow-up', message_id: 'user-follow-up', text: 'synthetic follow-up',
+    placement: 'transcript', state: 'waiting', reason: 'held', attempts: 0, last_error: null, created_at: '', available_at: '',
+  };
+  const chat = await chatHarness();
+  try {
+    if (!first) {
+      await chat.act(async () => { await composerProps?.onSend?.('synthetic prompt'); });
+      const sent = userFixture(sentId, 'synthetic prompt');
+      fixtureMessages = [...baseFixtureMessages, { ...sent, info: { ...sent.info, time: { created: 3 } } }];
+      await chat.render();
+    }
+    expect(chat.text().match(/Starting…/g)).toHaveLength(1);
+    inboxPrompts = [followUp];
+    const store = realSdk.useSessionWorkingStore.getState();
+    // A Stop here counts at once, also while the projection still reads working.
+    if (where === 'here') await chat.act(async () => store.noteAbortReceipt(chat.projectSessionId, Date.now()));
+    else if (where === 'on another device') busy = false;
+    else if (where === 'before the runtime took it') {
+      inboxPrompts = [{ ...followUp, prompt_id: 'sent', client_message_id: first ? 'pending:project-session-fixture' : 'sent', message_id: sentId, text: 'synthetic prompt' }];
+    }
+    else persistedOutcome = { last_ended: { turn_token: 'stopped', message_id: sentId, end_reason: 'completed', ended_at: null } };
+    await chat.render();
+    expect(chat.text()).not.toContain('Starting…');
+    persistedOutcome = {};
+    // The follow-up is released: the session works again, on that prompt.
+    inboxPrompts = [{ ...followUp, state: 'queued', reason: null }];
+    if (where === 'here') await chat.act(async () => store.noteSendReceipt(chat.projectSessionId, { messageId: 'user-follow-up', atMs: Date.now() }));
+    busy = true;
+    await chat.render();
+    expect(chat.text()).toContain('synthetic follow-up');
+    expect(chat.text()).not.toContain('Starting…');
+  } finally {
+    await chat.unmount();
+    clearFirstPromptPreview('project-session-fixture');
+    enqueuePrompt = async () => undefined;
+    fixtureMessages = baseFixtureMessages;
+    persistedOutcome = {};
+    inboxPrompts = [];
+    busy = false;
+    workingTurnId = 'user-fixture';
+  }
+});
+
+test('a first prompt that was stopped before the chat mounts does not show Starting with the next turn', async () => {
+  const { useFirstPromptPreviewStore } = await import('../composer/stores/session-composer-handoff-store');
+  const { setFirstPromptPreview, clearFirstPromptPreview } = useFirstPromptPreviewStore.getState();
+  setFirstPromptPreview('project-session-fixture', 'synthetic prompt', []);
+  fixtureMessages = [baseFixtureMessages[0]];
+  persistedOutcome = { last_ended: { turn_token: 'stopped', message_id: 'user-fixture', end_reason: 'completed', ended_at: null } };
+  const followUp: SessionPrompt = {
+    prompt_id: 'follow-up', client_message_id: 'follow-up', message_id: 'user-follow-up', text: 'synthetic follow-up',
+    placement: 'transcript', state: 'waiting', reason: 'held', attempts: 0, last_error: null, created_at: '', available_at: '',
+  };
+  inboxPrompts = [followUp];
+  workingTurnId = null;
+  const chat = await chatHarness();
+  try {
+    expect(chat.text()).not.toContain('Starting…');
+    inboxPrompts = [{ ...followUp, state: 'queued', reason: null }];
+    busy = true;
+    await chat.render();
+    expect(chat.text()).toContain('synthetic follow-up');
+    expect(chat.text()).not.toContain('Starting…');
+  } finally {
+    await chat.unmount();
+    clearFirstPromptPreview('project-session-fixture');
+    fixtureMessages = baseFixtureMessages;
+    persistedOutcome = {};
+    inboxPrompts = [];
+    busy = false;
+    workingTurnId = 'user-fixture';
+  }
+});
+
+// A delivery that never ran ends its turn too, and the server sends the same prompt again. A reading can also miss work during a slow boot.
+test.each([
+  ['warm send', 'its delivery ends without a run'],
+  ['warm send', 'one reading says idle'],
+  ['first prompt', 'its delivery ends without a run'],
+  ['first prompt', 'one reading says idle'],
+  ['warm send', 'a Retry of its failed row'],
+  ['first prompt', 'a Retry of its failed row'],
+])('a %s that still waits in the inbox keeps Starting after %s', async (kind, gap) => {
+  const { useFirstPromptPreviewStore } = await import('../composer/stores/session-composer-handoff-store');
+  const { setFirstPromptPreview, clearFirstPromptPreview } = useFirstPromptPreviewStore.getState();
+  const first = kind === 'first prompt';
+  if (first) setFirstPromptPreview('project-session-fixture', 'synthetic prompt', []);
+  busy = first;
+  let sentId = 'user-fixture';
+  enqueuePrompt = async (send) => {
+    sentId = send.messageId;
+    busy = true;
+    return { state: 'queued', message_id: send.messageId };
+  };
+  const chat = await chatHarness();
+  const labels = async () => {
+    await chat.render();
+    return chat.text().match(/Starting…/g)?.length ?? 0;
+  };
+  try {
+    if (!first) await chat.act(async () => { await composerProps?.onSend?.('synthetic prompt'); });
+    const sent = userFixture(sentId, 'synthetic prompt');
+    fixtureMessages = first ? [sent] : [...baseFixtureMessages, { ...sent, info: { ...sent.info, time: { created: 3 } } }];
+    const row: SessionPrompt = {
+      prompt_id: 'sent', client_message_id: first ? 'pending:project-session-fixture' : 'sent', message_id: sentId, text: 'synthetic prompt',
+      placement: 'transcript', state: 'delivering', reason: 'forwarded', attempts: 0, last_error: null, created_at: '', available_at: '',
+    };
+    inboxPrompts = [row];
+    expect(await labels()).toBe(1);
+    // The end of the turn can arrive before the prompt is back in the inbox.
+    if (gap !== 'its delivery ends without a run') {
+      busy = false;
+      if (gap === 'a Retry of its failed row') inboxPrompts = [{ ...row, state: 'failed', reason: null }];
+    } else {
+      inboxPrompts = [];
+      persistedOutcome = { last_ended: { turn_token: 'abandoned', message_id: sentId, end_reason: 'abandoned', ended_at: null } };
+    }
+    if (gap === 'a Retry of its failed row') expect(await labels()).toBe(0);
+    else await labels();
+    inboxPrompts = [{ ...row, state: 'queued', reason: null }];
+    busy = true;
+    expect(await labels()).toBe(1);
+  } finally {
+    await chat.unmount();
+    clearFirstPromptPreview('project-session-fixture');
+    enqueuePrompt = async () => undefined;
+    fixtureMessages = baseFixtureMessages;
+    persistedOutcome = {};
+    inboxPrompts = [];
+    busy = false;
+  }
+});
+
+test('a Retry shows Starting again under the id of the send that failed', async () => {
+  const { useHeldSendFailureStore } = await import('../composer/stores/session-composer-handoff-store');
+  const post = Promise.withResolvers<never>();
+  const ids: string[] = [];
+  const noop = () => {};
+  enqueuePrompt = async (send) => {
+    ids.push(send.messageId);
+    return ids.length === 1 ? post.promise : { state: 'queued', message_id: send.messageId };
+  };
+  const chat = await chatHarness();
+  const paint = async (id: string, works: boolean) => {
+    const sent = userFixture(id, 'synthetic upload');
+    fixtureMessages = [...baseFixtureMessages, { ...sent, info: { ...sent.info, time: { created: 3 } } }];
+    busy = works;
+    await chat.render();
+    return chat.text().match(/Starting…/g)?.length ?? 0;
+  };
+  try {
+    let sending: unknown;
+    await chat.act(async () => { sending = composerProps?.onSend?.('synthetic upload', [], undefined, { submittedIds: ['upload-1'], readyAtSend: false, whenReady: async () => [], retry: noop, resubmit: noop, release: noop }); });
+    const [id = ''] = ids;
+    expect(await paint(id, true)).toBe(1);
+    await chat.act(async () => { post.reject(new Error('synthetic refusal')); await sending; });
+    expect(useHeldSendFailureStore.getState().failuresBySession[chat.runtimeId]?.[id]).toBeDefined();
+    expect(await paint(id, false)).toBe(0);
+    await chat.act(async () => { chat.root.find((node: { props: { uploadStatus?: { onRetry?: unknown } } }) => !!node.props.uploadStatus?.onRetry).props.uploadStatus.onRetry(); });
+    expect(await paint(id, true)).toBe(1);
+    expect(ids).toEqual([id, id]);
+  } finally {
+    await chat.unmount();
+    enqueuePrompt = async () => undefined;
+    fixtureMessages = baseFixtureMessages;
+    busy = false;
+  }
+});
+
+test('a warm idle send acknowledges only its own prompt, then drops the label when it waits or stops', async () => {
+  const workingStore = realSdk.useSessionWorkingStore.getState();
+  let input: CreateSessionPromptInput | undefined;
+  enqueuePrompt = async (send) => {
+    input = send;
+    busy = true;
+    return { state: 'queued', message_id: send.messageId };
+  };
+  const { act, runtimeId, projectSessionId, render, text, unmount } = await chatHarness();
+  try {
+    expect(text()).not.toContain('Starting…');
+    await act(async () => { await composerProps?.onSend?.('synthetic warm prompt'); });
+    if (!input) throw new Error('The composer did not send the prompt');
+    const row: SessionPrompt = {
+      prompt_id: 'warm-fixture', client_message_id: input.clientMessageId,
+      message_id: input.messageId, text: 'synthetic warm prompt', placement: 'transcript',
+      state: 'queued', reason: null, attempts: 0, last_error: null,
+      created_at: '', available_at: '',
+    };
+    fixtureMessages = [...baseFixtureMessages, userFixture(input.messageId, row.text)];
+    inboxPrompts = [row];
+    await render();
+    expect(text()).toContain('synthetic warm prompt');
+    expect(text().match(/Starting…/g)).toHaveLength(1);
+    expect(text()).not.toContain('Thinking');
+    for (const change of [{ state: 'waiting', reason: 'turn_active' }, { state: 'failed', reason: null }] as const) {
+      inboxPrompts = [{ ...row, ...change }];
+      await render();
+      expect(text()).not.toContain('Starting…');
+    }
+    // Handed to the runtime, but its turn is not open yet: still getting ready.
+    inboxPrompts = [{ ...row, state: 'delivering', reason: 'forwarded' }];
+    await render();
+    expect(text().match(/Starting…/g)).toHaveLength(1);
+    // A follow-up queued behind it takes the newest send receipt, not the acknowledgment (or a second one).
+    inboxPrompts = [row];
+    await render();
+    await act(async () => { await composerProps?.onSend?.('synthetic follow-up'); });
+    const followUp = input;
+    expect(followUp.messageId).not.toBe(row.message_id);
+    expect(realSdk.useSessionWorkingStore.getState().receipts[projectSessionId]?.messageId).toBe(followUp.messageId);
+    const waiting = [row, { ...row, prompt_id: 'follow-up-fixture', client_message_id: followUp.clientMessageId, message_id: followUp.messageId, text: 'synthetic follow-up', state: 'waiting' as const, reason: 'turn_active' as const }];
+    const at = <T extends { info: { time: object } }>(created: number, message: T) => ({ ...message, info: { ...message.info, time: { created } } });
+    const [ownSend, followUpSend] = [at(3, userFixture(row.message_id, row.text)), at(5, userFixture(followUp.messageId, 'synthetic follow-up'))];
+    const withFollowUp = [...baseFixtureMessages, ownSend, followUpSend];
+    const replyTo = (id: string, created: number) => at(created, { ...baseFixtureMessages[1], info: { ...baseFixtureMessages[1].info, id: `${id}_reply`, parentID: id } });
+    const starting = async (messages: typeof fixtureMessages, prompts: SessionPrompt[] = []) => {
+      inboxPrompts = prompts;
+      fixtureMessages = messages;
+      await render();
+      expect(text()).toContain('synthetic follow-up');
+      return text().match(/Starting…|synthetic follow-up/g)?.slice(0, 2).join(' > ');
+    };
+    expect(await starting(withFollowUp, waiting)).toBe('Starting… > synthetic follow-up');
+    // Its own answer, or one under the follow-up that joined the run, ends it, also while the projection names no prompt.
+    workingTurnId = null;
+    expect(await starting(withFollowUp, waiting)).toBe('Starting… > synthetic follow-up');
+    expect(await starting([...baseFixtureMessages, ownSend, replyTo(row.message_id, 4), followUpSend])).toBe('synthetic follow-up > synthetic follow-up');
+    expect(await starting([...withFollowUp, replyTo(followUp.messageId, 6)])).toBe('synthetic follow-up > synthetic follow-up');
+    expect(await starting(withFollowUp, waiting)).toBe('Starting… > synthetic follow-up');
+    // Stop ends it for good: the next queued send releases the stop, not the label.
+    await act(async () => {
+      workingStore.noteAbortReceipt(projectSessionId, Date.now());
+      await composerProps?.onStop?.();
+    });
+    expect(text()).not.toContain('Starting…');
+    await act(async () => { await composerProps?.onSend?.('synthetic send after stop'); });
+    expect(realSdk.useSessionWorkingStore.getState().aborts[projectSessionId]).toBeUndefined();
+    expect(await starting(withFollowUp, waiting)).toBe('synthetic follow-up > synthetic follow-up');
+    // A failed send ends it too: a Retry that waits behind a running turn is not getting ready.
+    const { useHeldSendFailureStore } = await import('../composer/stores/session-composer-handoff-store');
+    const noop = () => {};
+    busy = false;
+    inboxPrompts = [];
+    await render();
+    await act(async () => { await composerProps?.onSend?.('synthetic upload', [], undefined, { submittedIds: ['upload-1'], readyAtSend: false, whenReady: () => Promise.reject(new Error('synthetic upload failure')), retry: noop, resubmit: noop, release: noop }); });
+    const [failedId] = Object.keys(useHeldSendFailureStore.getState().failuresBySession[runtimeId] ?? {});
+    if (!failedId) throw new Error('The upload failure did not mark the send');
+    useHeldSendFailureStore.getState().clearHeldSendFailure(runtimeId, failedId);
+    busy = true;
+    fixtureMessages = [...baseFixtureMessages, at(7, userFixture(failedId, 'synthetic upload'))];
+    await render();
+    expect(text()).toContain('synthetic upload');
+    expect(text()).not.toContain('Starting…');
+  } finally {
+    await unmount();
+    enqueuePrompt = async () => undefined;
+    fixtureMessages = baseFixtureMessages;
+    inboxPrompts = [];
+    busy = false;
+    workingTurnId = 'user-fixture';
+  }
+});
 
 test('the stand-in for the first prompt keeps the gap the real bubble has over its turn (KRTX-6060)', async () => {
   // The echo of a first prompt lands before its text: the stand-in bubble sits over a turn that

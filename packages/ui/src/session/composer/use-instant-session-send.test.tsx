@@ -124,6 +124,7 @@ beforeEach(() => {
   started.length = 0;
   toasts.length = 0;
   onSubmit.mockClear();
+  useFirstPromptPreviewStore.getState().clearFirstPromptPreview(SESSION);
 });
 afterEach(() => {
   act(() => renderer?.unmount());
@@ -171,6 +172,7 @@ test('a first send with a running upload paints nothing until the upload and the
   expect(started[0]?.parts).toEqual([{ type: 'text', text: TEXT }, PART]);
   expect(retried.released).toHaveBeenCalledTimes(1);
   expect(current().submitted).toBe(TEXT);
+  expect(useFirstPromptPreviewStore.getState().previewBySession[SESSION]?.text).toBe(TEXT);
   expect(current().firstSending).toBe(false);
   expect(onSubmit).toHaveBeenCalledTimes(1);
 });

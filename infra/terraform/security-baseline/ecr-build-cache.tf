@@ -13,9 +13,9 @@
 # WHO USES IT: .github/actions/docker-hub-cache logs Docker in to this registry
 # and exports BUILD_CACHE=<registry>/kortix-buildcache. The build jobs of
 # deploy-dev.yml and build-staging.yml read and write
-# `${BUILD_CACHE}/<image>:<tag>`; ci.yml `self-host-schema` reads the dev API
-# cache. The role they assume gets push and pull on these repositories through
-# `build-cache-push-pull` (iam-gha-ecs-deploy.tf). Without the login,
+# `${BUILD_CACHE}/<image>:<tag>`; ci.yml `self-host-schema-non-pr` reads the
+# dev API cache. The role they assume gets push and pull on these repositories
+# through `build-cache-push-pull` (iam-gha-ecs-deploy.tf). Without the login,
 # BUILD_CACHE is empty and the build runs without a cache.
 #
 # TAGS: `dev` (deploy-dev.yml) and `staging-amd64`, `staging-arm64`

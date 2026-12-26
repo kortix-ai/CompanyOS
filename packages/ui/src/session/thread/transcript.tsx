@@ -62,6 +62,7 @@ import { AfterFirstPromptContext } from './after-first-prompt';
 import { type TranscriptAuthor, TranscriptRowsContext } from './transcript-rows';
 import { messageWorkerIds, WorkerStatusRows } from './show-work';
 import { TypingIndicator } from './typing-indicator';
+import { TurnStartingRow } from './optimistic-turn';
 import { AgentBusyRow } from './thread-boot-rows';
 import { MESSAGE_TEXT_CLASS, MessageRow } from '../turn/message-row';
 import { agentDisplayLabel } from '../composer/agent-selector';
@@ -449,6 +450,8 @@ interface SessionTurnProps {
   pendingDelivery?: boolean;
   /** The full transcript can show neutral progress for this confirmed running turn. */
   showWorkingFallback?: boolean;
+  /** This tab's prompt was sent from idle and is waiting for its first visible response. */
+  starting?: boolean;
   /**
    * A user message the agent has not reached yet — after the working turn,
    * with no assistant content. Drawn dimmed, like a queued prompt (it IS one:
@@ -1814,12 +1817,12 @@ function TurnToolBlocks(
     workNotice?: ReactNode;
     /** The error rows, before the segment at `index` (`turnErrorSegmentIndex`): the turn failed and went on. */
     errorRow?: { index: number; node: ReactNode };
-    /** Keep a single response in the segment list when a later tool arrives. */
-    renderSingleResponse?: boolean;
+    /** Every text block draws here, so a later block or tool remounts none (`TurnAssistantBlock` draws no response). */
+    responseInSegments?: boolean;
     workingRow?: ReactNode;
   },
 ) {
-  const { turn, sessionId, permissions, onPermissionReply, disableToolNavigation, model, segments, conversationDensity, workNotice, errorRow, renderSingleResponse, workingRow } = props;
+  const { turn, sessionId, permissions, onPermissionReply, disableToolNavigation, model, segments, conversationDensity, workNotice, errorRow, responseInSegments, workingRow } = props;
   const { working, hasSteps, hasReasoning } = model;
   // The turn reads in call order, the way Claude.ai draws one: the agent's words in full, and
   // each run of steps between them as one closed row that only the reader opens. No row over
@@ -1842,7 +1845,9 @@ function TurnToolBlocks(
     () => (foldFinishedWork ? keepPauseCardsOpen(splitSessionLogTurnWork(segments, { working })) : null),
     [foldFinishedWork, segments, working],
   );
-  const folded = useMemo(() => new Set(workSplit?.work ?? []), [workSplit]);
+  // Words between no steps are the answer: only a turn with steps has interim words to fold.
+  const folded = useMemo(() => new Set(workSplit?.work.filter((segment) => hasSteps || segment.kind !== 'text')), [workSplit, hasSteps]);
+  const [firstFolded] = folded;
   const foldId = useId();
   const workIds = useMemo(
     () => segments.flatMap((segment, index) => (folded.has(segment) && segmentRendersSomething(segment) ? [`${foldId}-${index}`] : [])).join(' '),
@@ -1883,8 +1888,8 @@ function TurnToolBlocks(
         isTrailing={segment === segments[segments.length - 1]}
         working={working}
         openText={model.openText}
-        renderText={hasSteps || !!renderSingleResponse}
-        responseText={!!renderSingleResponse}
+        renderText={hasSteps || !!responseInSegments}
+        responseText={!!responseInSegments}
         sessionId={sessionId}
         permissions={permissions}
         onPermissionReply={onPermissionReply}
@@ -1913,7 +1918,7 @@ function TurnToolBlocks(
 			      questions are dropped entirely. Additionally, answered
 			      questions are dropped when rendering inline content (below),
 			      since that mode shows them already, in natural order. */}
-    {workingRow || renderSingleResponse || ((working || hasSteps || hasReasoning || startedWork || !!workNotice) && (turn.assistant.length > 0 || !!workNotice)) ? (
+    {workingRow || responseInSegments || ((working || hasSteps || hasReasoning || startedWork || !!workNotice) && (turn.assistant.length > 0 || !!workNotice)) ? (
       // Every tool row below — the bursts' rows and the standalone ones —
       // reads this to tell a call that has not spoken YET from one that never
       // will. Provided here rather than per-row because `working` is a fact
@@ -1943,7 +1948,7 @@ function TurnToolBlocks(
             return (
               <Fragment key={node.key}>
                 {failedHere}
-                {segment === workSplit?.work[0] && runOpen === null && (
+                {segment === firstFolded && runOpen === null && (
                   <TurnWorkFold
                     durationMs={sessionTurnDurationMs(turn)}
                     open={workOpen}
@@ -2795,20 +2800,26 @@ function SessionTurnImpl(props: SessionTurnProps) {
   // While a run of steps is the turn's last segment and the agent works, that run's row is the
   // turn's one live line (`LiveStepsContext`, KRTX-5238).
   const lastSegment = turnSegments.at(-1);
+  const showStarting = props.starting && !turn.assistant.some((reply) => reply.completed_at !== null) &&
+    !errors.turnErrorRow.text && !retry.retryInfo &&
+    !workNotice && !props.servedModel?.fallbacks?.length && !model.response.trim() &&
+    !hasCopyableResponse('', answered.inlineContentParts) && !turnSegments.some((segment) =>
+      segment.kind === 'text' ? !!segment.block.text.trim() : segmentRendersSomething(segment),
+    );
   const liveLabel = status.statusPhrase.replace(/(\.\.\.|…)$/, '');
   const liveInSteps = model.agentWorking && lastSegment?.kind === 'burst' && burstDrawsRow(lastSegment.blocks);
   // The live line's clock is the turn's, from the server's start time: it agrees with every step
   // under it after a reload, and only the line's own clock ticks (`LiveElapsed`), not the turn.
   const liveStartedAt = model.working ? sessionTurnSpan(turn).startedAt : null;
-  // Use the same stack for one piece of prose and the burst that may follow it.
-  const renderSingleResponse = !rows && !props.runMember && !userContent.commandForTurn &&
-    !answered.shouldUseInlineContent && turnSegments.filter((segment) => segment.kind === 'text' && segment.block.text.trim()).length === 1;
+  // One keyed list for prose and steps: whatever arrives next, the words already on screen keep their element.
+  const responseInSegments = !rows && !props.runMember && !userContent.commandForTurn &&
+    !answered.shouldUseInlineContent && turnSegments.some((segment) => segment.kind === 'text' && !!segment.block.text.trim());
   const hasVisibleWork = lastSegment?.kind === 'burst'
     ? (burstDrawsRow(lastSegment.blocks) && lastSegment.blocks.some(isToolCallBlock)) ||
       sessionLogBurstRunning(lastSegment.blocks, { working: model.working })
     : lastSegment?.kind === 'standalone' && shouldShowToolPart(lastSegment.block) &&
       (lastSegment.block.status === 'running' || lastSegment.block.status === 'pending');
-  const canShowWorking = !rows && props.showWorkingFallback && model.agentWorking && !props.suppressBusyIndicator &&
+  const canShowWorking = !rows && props.showWorkingFallback && !showStarting && model.agentWorking && !props.suppressBusyIndicator &&
     !errors.turnErrorRow.text && !retry.retryInfo && !hasVisibleWork;
   const answerStreaming = useAnswerStreaming(canShowWorking ? model.openText?.block.text : undefined);
   const tAgent = useTranslations('tools.agent.state');
@@ -3092,6 +3103,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
     <div className="group/turn text-factor-[2] space-y-2.5">
       <TurnUserBlock {...props} model={model} queueTone={queueTone} userContent={userContent} noticeInWork={!!workNotice} />
       {props.isFirstTurn ? afterFirstPrompt : null}
+      {showStarting ? <TurnStartingRow /> : null}
       {/* Model switches happened while the turn worked, so they sit above
           its work and its answer, not under the answer. */}
       <TurnFallbackRows working={model.working} events={props.servedModel?.fallbacks} />
@@ -3101,10 +3113,10 @@ function SessionTurnImpl(props: SessionTurnProps) {
       <RunWorkFoldContext.Provider value={runFold}>
       <GenuiTelemetryContext.Provider value={genuiTelemetry}>
         <LiveStepsContext.Provider value={liveSteps}>
-          <TurnToolBlocks {...props} model={model} segments={turnSegments} conversationDensity={conversationDensity} workNotice={workNotice} errorRow={errorRow} renderSingleResponse={renderSingleResponse} workingRow={renderSingleResponse || model.hasSteps ? workingRow : undefined} />
+          <TurnToolBlocks {...props} model={model} segments={turnSegments} conversationDensity={conversationDensity} workNotice={workNotice} errorRow={errorRow} responseInSegments={responseInSegments} workingRow={responseInSegments || model.hasSteps ? workingRow : undefined} />
         </LiveStepsContext.Provider>
-        <TurnAssistantBlock {...props} model={model} answered={answered} userContent={userContent} tHardcodedUi={tHardcodedUi} responseInSegments={renderSingleResponse} />
-        {!renderSingleResponse && !model.hasSteps && workingRow}
+        <TurnAssistantBlock {...props} model={model} answered={answered} userContent={userContent} tHardcodedUi={tHardcodedUi} responseInSegments={responseInSegments} />
+        {!responseInSegments && !model.hasSteps && workingRow}
         {!errorRow && errorNode}
         {/* The run's report turns, after this turn's answer and in order (KRTX-4732, KRTX-5238).
             Content only ever appends under the turn. */}

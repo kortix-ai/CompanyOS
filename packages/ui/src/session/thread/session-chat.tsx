@@ -100,6 +100,7 @@ import {
 import {
   composerSendDelivery,
   isFirstPromptRow,
+  promptCanStart,
   pendingTranscriptIds,
   projectQueueRows,
   waitsInTranscript,
@@ -536,11 +537,12 @@ const EMPTY_SETTLED_TURNS: SessionLogTurn[] = [];
  * or the last answered or live turn when turns without a reply trail it (a send
  * the log has not put, a queued prompt). The streaming answer then is not the
  * last turn, and as a settled turn it handed the memoized list a new array on
- * every frame.
+ * every frame. The turn that shows Starting counts as live: before delivery
+ * names it, a second unanswered prompt would settle it without its label.
  */
-function trailingTurnsStart(turns: readonly SessionLogTurn[]): number {
+function trailingTurnsStart(turns: readonly SessionLogTurn[], startingTurnId: string | null): number {
   let i = turns.length - 1;
-  while (i >= 0 && !turns[i].live && turns[i].assistant.length === 0) i--;
+  while (i >= 0 && !turns[i].live && turns[i].id !== startingTurnId && turns[i].assistant.length === 0) i--;
   return i < 0 ? Math.max(0, turns.length - 1) : i;
 }
 
@@ -619,11 +621,24 @@ type AgentRunLayoutValue = ReturnType<typeof useAgentRunLayout>;
 type ModelSwitchesBeforeTurn = ReturnType<typeof placeModelSwitches>['beforeTurn'];
 type HarnessSwitchesMap = ReturnType<typeof sessionLogHarnessSwitches>;
 
+/**
+ * Is this startup over? Yes once its turn ended, or once the session worked on it and then
+ * went idle. That is final, also with no reply (a Stop on another device): the next turn
+ * must not show it again. By object, not by id: a Retry is a new startup under the same id.
+ */
+function useStartupOver(startup: object | null, phase: 'works' | 'idle' | 'ended'): boolean {
+  const [seen, setSeen] = useState<{ startup: object; over: boolean } | null>(null);
+  if (startup && phase !== 'idle' && seen?.startup !== startup) setSeen({ startup, over: phase === 'ended' });
+  if (phase !== 'works' && seen && !seen.over) setSeen({ ...seen, over: true });
+  return !!seen?.over && seen.startup === startup;
+}
+
 interface TurnRowRenderContext {
   lastCompactionTurnIndex: number;
   activeTurnId: string | null;
   running?: boolean;
   pendingDelivery: boolean;
+  startingTurnId?: string | null;
   pendingPromptsByMessageId: ReadonlyMap<string, SessionPrompt>;
   agentRunLayout: AgentRunLayoutValue;
   transcriptAuthors: ReturnType<typeof resolveTranscriptAuthors>;
@@ -768,6 +783,7 @@ function renderTranscriptTurnEntry(
         fullTextState={ctx.fullTextStates[turn.id] ?? 'idle'}
         onLoadFullText={ctx.onLoadFullText}
         showBusyRow={ctx.fallbackBusyRowTurnId === turn.id}
+        starting={ctx.startingTurnId === turn.id}
         showWorkingFallback={ctx.running === true && (confirmedActive || (
           isTurnWorking && ctx.activeTurnId === null && turn.assistant.some((reply) => reply.status === 'streaming')
         ))}
@@ -1155,6 +1171,9 @@ export function SessionChat({
   // also every ordinary boot. Only the composer notice reads it, to tell a probe
   // that has not answered yet from one that keeps failing.
   const runtimeUnreachable = useRuntimeConnectionStore((s) => s.status === 'unreachable');
+  const runtimePhase = useRuntimePhase();
+  // Also catch a boot that answers 503 without crossing the unreachable threshold.
+  const runtimeStalled = useRuntimeBootStalled();
   // E1: the features this session's runtime serves. A pi session has no
   // rewind and no on-demand compaction, so their controls do not render.
   const runtimeCanRewind = useRuntimeSupports('session.rewind');
@@ -1608,6 +1627,8 @@ export function SessionChat({
    * it — a refused send, Stop, and leaving the session.
    */
   const receiptSessionId = projectSessionId ?? '';
+  const stoppedHere = useSessionWorkingStore((s) => !!s.aborts[receiptSessionId]);
+  const heldSendFailures = useHeldSendFailureStore((state) => state.failuresBySession[sessionId]);
   // The browser reports no network: a send waits for it (the SDK holds the
   // POST), so it takes no receipt until it goes out, and the composer shows
   // the offline line instead of a turn that never started (finding 07).
@@ -2796,7 +2817,8 @@ export function SessionChat({
   // in the inbox — Stop, a failure, a delivery that never ran).
   const firstPromptSettled =
     turns.length > 0 &&
-    (turns[0].assistant.length > 0 || (!isBusy && promptInbox.prompts.length === 0));
+    (turns[0].assistant.some((reply) => reply.completed_at !== null) ||
+      (!isBusy && promptInbox.prompts.length === 0));
   // Guarded render-phase updates, the same shape as `contentPainted` below:
   // mirror the store's copy while the prompt is live, drop it once settled. The
   // mirror is suppressed once settled, or the two would re-adopt and re-drop
@@ -2992,6 +3014,48 @@ export function SessionChat({
   }, [turns, workingTurn.workingTurnId, projectSessionId, audit?.actions, accessAsks]);
   /** Any of the four asks holds the turn: its card stands where the busy line was. */
   const waitsOnPerson = awaitingUserInput || heldByAsk !== null;
+  const firstPromptRow = promptInbox.prompts.find(isFirstPromptRow);
+  const canShowStarting =
+    !readOnly && !rowsContext && !waitsOnPerson && !stoppedHere &&
+    !runtimeUnreachable && !runtimeStalled && runtimePhase !== 'unreachable';
+  // The projection can miss a turn that ends right after its send: this tab's own receipt
+  // still reads working then. The server names the prompt whose turn ended. Any reason but
+  // these two is a delivery that never ran: the server can send that prompt again.
+  const lastEnded = turnOutcome.last_ended;
+  const endedPromptId = lastEnded?.end_reason === 'completed' || lastEnded?.end_reason === 'failed' ? lastEnded.message_id : undefined;
+  const startupPhase = (turnId: string | undefined, row: SessionPrompt | undefined) => {
+    if (stoppedHere) return 'idle';
+    // The inbox still has to send it, also when one reading says idle. A failed row can be retried.
+    if (row && row.state !== 'waiting') return 'works';
+    // `held`: Stop parked it. The runtime can still take it before the turn ends.
+    if (row?.reason === 'held' || (turnId && turnId === endedPromptId)) return 'ended';
+    return working.state === 'working' ? 'works' : 'idle';
+  };
+  const firstPromptOver = useStartupOver(firstPromptSource, startupPhase(turns[0]?.id, firstPromptRow));
+  const firstPromptStarting =
+    canShowStarting && !firstPromptOver && !!firstPromptSource && firstPromptSource.uploadStatus?.state !== 'failed' &&
+    promptCanStart(firstPromptRow) &&
+    (working.state === 'working' || !!firstPromptRow || (!!firstPromptPreview && turns.length === 0));
+  // Reuse the idle-send identity (including its re-minted echo), not just an
+  // unanswered bubble. A queued prompt, reopened chat, or a peer's send can't set it.
+  // Not the send receipt: that names the newest send, so a follow-up queued
+  // behind this prompt replaces it while this prompt is still getting ready.
+  const startingSendId = freshSend?.sessionId === sessionId ? freshSend.messageId : null;
+  const startingSendTurnId = startingSendId
+    ? turns.findLast((turn) => {
+        const prompt = inboxRowsByMessageId.get(turn.id) ?? inboxRowsByMessageId.get(startingSendId);
+        const local = turn.id === startingSendId || optimisticOriginOf(sessionId, turn.id) === startingSendId ||
+          (prompt?.wire_message_id === startingSendId && prompt.message_id === turn.id);
+        return local && !heldSendFailures?.[turn.id] && promptCanStart(prompt);
+      })?.id
+    : undefined;
+  const startingSendOver = useStartupOver(
+    freshSend,
+    startupPhase(startingSendTurnId, startingSendId ? inboxRowsByMessageId.get(startingSendId) : undefined),
+  );
+  const startingTurnId =
+    (canShowStarting && working.state === 'working' && !startingSendOver ? startingSendTurnId : null) ??
+    (firstPromptStarting ? turns[0]?.id : null) ?? null;
   // What the scroll-to-latest button says while the reader is scrolled up.
   // The outputs it submitted for review wait in the same card, before them.
   const waitingOutputs = useWaitingOutputs(projectId, projectSessionId, { enabled: !readOnly, busy: isBusy });
@@ -3204,7 +3268,7 @@ export function SessionChat({
   // Reference-stabilized historical turns (the turns before `trailingTurnsStart`) and their
   // derived lookup tables so `<SettledTurnsList>` skips reconciling all
   // settled turns on every live streaming token of the active trailing turn.
-  const trailingStart = trailingTurnsStart(turns);
+  const trailingStart = trailingTurnsStart(turns, startingTurnId);
   const settledTurnsRef = useRef<SessionLogTurn[]>(EMPTY_SETTLED_TURNS);
   const settledTurns = useMemo(() => {
     if (trailingStart === 0) return EMPTY_SETTLED_TURNS;
@@ -3865,6 +3929,7 @@ export function SessionChat({
       // send's `clientMessageId`) has no composer draft to return to either.
       const retryingKeptSend = overrides?.clientMessageId !== undefined;
       const markHeldSendFailed = (error: unknown) => {
+        setFreshSend((sent) => (sent?.messageId === messageID ? null : sent));
         const classified = classifySessionError(error);
         // A refusal with a remedy (a plan, a connector) also shows its card.
         if (classified.kind === 'billing' || classified.kind === 'connector') {
@@ -4255,7 +4320,6 @@ export function SessionChat({
    * again through this mounted instance (`retryHeldSend`, at click time). The
    * store outlives this component, as the painted bubble does.
    */
-  const heldSendFailures = useHeldSendFailureStore((state) => state.failuresBySession[sessionId]);
   const resendHeldSend = useStableCallback((send: HeldSend) =>
     handleSend(send.text, send.files, send.mentions, send.attachments, send.overrides),
   );
@@ -4994,6 +5058,7 @@ export function SessionChat({
         activeTurnId,
         running: isServerBusy && !working.pendingDelivery && (working.source === 'stream' || serverHoldsTurn),
         pendingDelivery: !!working.pendingDelivery,
+        startingTurnId,
         pendingPromptsByMessageId,
         agentRunLayout,
         transcriptAuthors,
@@ -5286,12 +5351,6 @@ export function SessionChat({
   // confirmed unreachable past the poll loop's failure threshold — plain
   // `runtimeReady` collapses both into the same false. See `retryable` on
   // `SessionComposerReadiness`.
-  const runtimePhase = useRuntimePhase();
-  // Covers the one gap `unreachable` can't: a sandbox proxy that keeps
-  // answering with a 503 (a runtime wedged mid-boot) resets the probe's
-  // failure counter every tick, so `unreachable` never fires no matter how
-  // long it stays wedged. See `useRuntimeBootStalled`.
-  const runtimeStalled = useRuntimeBootStalled();
   // Classify an involuntary page load (discarded tab, or a chunk 404 after a
   // deploy) so the next "my session randomly disconnected" report arrives with
   // its cause attached instead of a shrug. An actionable cause reports to
@@ -5877,6 +5936,7 @@ export function SessionChat({
                               // boot-shell handover without inventing upload progress.
                               // A first prompt held on its uploads carries its own.
                               uploadStatus={firstPromptSource.uploadStatus ?? firstPromptUploadStatus}
+                              starting={firstPromptStarting && turns.length === 0}
                               agentNames={agentNames}
                               onFileClick={openFileInComputer}
                               // The first item of the conversation, like turn 0, which has no

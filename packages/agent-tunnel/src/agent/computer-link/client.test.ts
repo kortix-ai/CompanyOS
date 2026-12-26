@@ -154,7 +154,7 @@ describe('the hello', () => {
       readOnly: false,
       clipboard: true,
       open: true,
-      notify: true,
+      notify: false,
       agentVersion: '1.2.3',
     });
     expect(parseComputerHello(hello)).toEqual(hello);

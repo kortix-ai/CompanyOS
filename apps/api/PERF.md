@@ -279,6 +279,15 @@ In three of the four rounds p99 fell 22%. In the fourth 2% of the calls asked a 
 
 `turn_begin` is at the 5% line: 8.83 ms gained, 8.75 needed. An earlier run at 10 sequences a second overloaded the old code and is void. From the sixth distant round on, the test server's own idle sweep had parked one of the 40 boxes, so its frames were refused at sign-in on both versions (at most 90 of 3,600 a round). The test database did not wait for its disk on commit; both versions write the same rows.
 
+**The agent names of Needs you** (`lib/needs-you/roster.ts`, `git/mirror.ts` `withStaleMirrorReads`). In prod one person's polls, 15.5 s apart, took either about 80 or about 560 ms: every third or fourth one found the Git mirror past its 60 s refresh interval and waited for a fetch, only to name the agents in the list. That read now follows the rule of page views: the warm mirror answers and is refreshed behind the response, at most 5 minutes old for a push that bypassed Kortix, and never after a move Kortix made. It covers this read alone: a read of the same request that decides access still fetches. The Review list names agents through the same function. Base `4c6963fc6c`, Git host 400 ms, 23 workspaces polled every 1.5 s against a 6 s interval, 4 alternating rounds of 120 s, no errors, ranges in ms:
+
+| Database | p50 | p95 | p99 | p99 gain |
+|---|---|---|---|---:|
+| 4.2 ms away | 94-99 to 93-96 | 560-609 to 133-178 | 600-686 to 157-323 | 46% |
+| same machine | 20 to 19-20 | 447-452 to 28-43 | 464-474 to 38-4899 | none: one round stalled |
+
+In the stalled round the whole test computer stood still for 5.9 s: eight separate git processes froze and ended with the server at the same moment. The other three rounds have a p99 of 38 to 42 ms.
+
 **Looked at, not changed: calls of connected apps** (98,402 a day in prod, p50 967 ms). About 85% of a call is the provider. Kortix adds about 190 ms: 20 statements, already combined in earlier work. Most calls make two requests to the provider: the first checks that the connected account is still the expected one. That check is never remembered, on purpose.
 
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.

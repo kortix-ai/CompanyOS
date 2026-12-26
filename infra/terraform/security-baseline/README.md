@@ -12,9 +12,12 @@ Account-global SOC 2 / Drata compliance controls as Terraform. Sibling to the
   eu-west-2 event bus, where `kortix-guardduty-failures` delivers it to the
   confirmed `kortix-compliance-alerts` topic (DCF-87). us-west-2 was this hub
   until 2026-10-12.
-- Cross-region EventBridge alerting for every successful AWS root-account
-  console login: us-east-1 and us-west-2 forward to eu-west-2, where
-  `kortix-root-login-failures` delivers to the same topic (DCF-90)
+- Cross-region EventBridge alerting for successful and failed AWS root-account
+  console logins: the three AWS-documented source regions (us-east-1, us-east-2
+  and us-west-2) forward to eu-west-2, where `kortix-root-login-failures`
+  targets the same topic (DCF-90). Verify live topic authorization and a
+  confirmed human subscription separately; Terraform configuration alone
+  does not prove delivery.
 - EBS default encryption in all 17 opted-in commercial regions (DCF-54)
 - S3 account-level public access block (DCF-55/78/406 backstop)
 - AWS Backup vault, daily plan, selection and service role in eu-west-2 (DCF-99).

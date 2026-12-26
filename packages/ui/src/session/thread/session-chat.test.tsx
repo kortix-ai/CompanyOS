@@ -1384,7 +1384,7 @@ test.each([
  * `commits` is the turns in the DOM at each commit that changed them. With `turnHeight`, every
  * element is a 900px view over content that tall per turn, else nothing overflows.
  */
-async function mountLikeANavigation(messages: unknown[], turnHeight = 0) {
+async function mountLikeANavigation(messages: unknown[], { turnHeight = 0, searchParams = '' } = {}) {
   const { Window } = await import('happy-dom');
   const browser = new Window();
   Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
@@ -1431,7 +1431,7 @@ async function mountLikeANavigation(messages: unknown[], turnHeight = 0) {
     await act(async () => {
       startTransition(() => {
         root.render(
-          <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><SidebarProvider>
+          <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1" searchParams={searchParams}><SidebarProvider>
             <Profiler id="chat" onRender={() => { if (commits.at(-1) !== turnsInDom()) commits.push(turnsInDom()); }}>
               <SessionChat sessionId="session-fixture" projectId="project-fixture" projectSessionId="project-session-fixture" />
             </Profiler>
@@ -1890,9 +1890,28 @@ test.each([
 ])('the first paint fills the view with $turnHeight px turns (KRTX-5854)', async ({ turnHeight, commits }) => {
   const mounted = await mountLikeANavigation(
     Array.from({ length: 30 }, (_, t) => exchange(`user-${t}`, t * 10 + 1, `synthetic question ${t}`, `synthetic answer ${t}`)).flat(),
-    turnHeight,
+    { turnHeight },
   );
   expect(mounted.commits.join(' → ')).toBe(commits);
+});
+
+test('a link to a loaded turn stops the view following the end, right after the deferred pass scrolled there (KRTX-5854)', async () => {
+  // Frames run at once, so the jump lands inside the window where a scroll still counts as the
+  // view's own: still following, the next layout change took the reader back to the end.
+  const frame = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (callback) => {
+    queueMicrotask(() => callback(performance.now()));
+    return 0;
+  };
+  const transcript = Array.from({ length: 30 }, (_, t) => exchange(`user-${t}`, t * 10 + 1, `synthetic question ${t}`, `synthetic answer ${t}`)).flat();
+  try {
+    const plain = await mountLikeANavigation(transcript, { turnHeight: 600 });
+    expect(plain.after.html).toContain('data-follow="true"');
+    const linked = await mountLikeANavigation(transcript, { turnHeight: 600, searchParams: 'm=user-12' });
+    expect(linked.after.html).toContain('data-follow="false"');
+  } finally {
+    globalThis.requestAnimationFrame = frame;
+  }
 });
 
 test('the first commit keeps the newest settled turns when turns with no reply trail the last answer (KRTX-5779)', async () => {

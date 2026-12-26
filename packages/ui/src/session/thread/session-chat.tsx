@@ -222,6 +222,7 @@ import {
   sentAttachmentsOf,
 } from '../composer/uploaded-file-refs';
 import { useAutoScroll } from '../../internal/hooks/use-auto-scroll';
+import { isAtEnd } from '../../internal/hooks/use-auto-scroll-physics';
 import {
   type AgentRefLike,
   type FileRefLike,
@@ -3624,6 +3625,9 @@ export function SessionChat({
             return false;
           }
           const top = target.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
+          // A turn above the end is where the reader wants to be: stop following. A scroll this soon
+          // after the deferred pass scrolled to the end counts as that one, and would keep following.
+          if (!isAtEnd(scroll.scrollHeight - scroll.clientHeight - top)) startAtTop();
           scroll.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
           // Static feedback, not motion: keyboard and reduced-motion navigation stay instant.
           target.classList.add('bg-accent');
@@ -3636,7 +3640,7 @@ export function SessionChat({
     } finally {
       setJumpingToOutcome(false);
     }
-  }, [jumpingToOutcome, sessionId, hasOlder, turnSpans, mobileChangeRequests, releaseOlderAnchor, contentRef, scrollRef, tChangeRequests]);
+  }, [jumpingToOutcome, sessionId, hasOlder, turnSpans, mobileChangeRequests, releaseOlderAnchor, contentRef, scrollRef, startAtTop, tChangeRequests]);
 
   // Reset on session change
   useEffect(() => {

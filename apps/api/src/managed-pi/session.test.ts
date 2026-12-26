@@ -1,5 +1,26 @@
 import { describe, expect, test } from 'bun:test';
-import { admittedIds, forgetSession, idsOf, isKortixMessageId, rememberId } from './session';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
+import { ManagedPiHttpError } from '../platform/providers/managed-pi/client';
+import { admittedIds, forgetSession, idsOf, isKortixMessageId, rememberId, upstreamError } from './session';
+
+describe('managed_pi error mapping', () => {
+  test('lets the global handler answer a database failure', () => {
+    const error = new DrizzleQueryError('select $1', ['synthetic'], new Error('test failure'));
+    expect(() => upstreamError(error)).toThrow(error);
+  });
+
+  test.each([
+    [404, 'not_found', 404],
+    [429, 'rate_limited', 429],
+    [503, 'session_not_ready', 502],
+    [400, null, 400],
+  ])('maps provider status %i and code %s to %i', (status, code, expectedStatus) => {
+    expect(upstreamError(new ManagedPiHttpError(status, code, 'Synthetic provider failure'))).toEqual({
+      status: expectedStatus,
+      body: { error: 'Synthetic provider failure', code: code ?? 'managed_pi_error' },
+    });
+  });
+});
 
 describe('managed_pi prompt ids', () => {
   test('only an id-shaped message_id is kept', () => {

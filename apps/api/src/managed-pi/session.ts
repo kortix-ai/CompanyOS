@@ -7,6 +7,7 @@
 import { and, eq } from 'drizzle-orm';
 import { sessionSandboxes } from '@kortix/db';
 import { db } from '../shared/db';
+import { rethrowDatabaseError } from '../shared/database-errors';
 import { ManagedPiHttpError, managedPiJson, type ManagedPiSession } from '../platform/providers/managed-pi/client';
 import { rootThread, toSessionLogMessage, type MpMessage } from './translate';
 
@@ -63,6 +64,7 @@ export const admittedIds = (session: string): ReadonlySet<string> => admitted.ge
 
 /** A Managed PI failure as the daemon contract's error answer. */
 export function upstreamError(err: unknown) {
+  rethrowDatabaseError(err);
   if (err instanceof ManagedPiHttpError) {
     return { status: err.status >= 500 ? 502 : err.status, body: { error: err.message, code: err.code ?? 'managed_pi_error' } };
   }

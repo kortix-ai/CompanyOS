@@ -61,6 +61,35 @@ describe('mergeFailure', () => {
     expect(mergeFailure(clientTimeout, 'undo', t)).toMatchObject({ kind: 'pending', title: 'stillUndoing' });
   });
 
+  test.each(['CR_HELD_MERGE_BUSY', 'config_save_queued', 'config_save_unknown', 'config_head_not_recorded'])(
+    '%s: a merge of this change is running or may have landed, so it is not a failure and offers no second try',
+    (code) => {
+      const busy = apiError(409, { error: 'Another merge of change request #7 runs right now. Nothing was merged.', code });
+      expect(isStillMerging(busy)).toBe(true);
+      const f = mergeFailure(busy, 'merge', t);
+      expect(f).toMatchObject({ kind: 'pending', title: 'stillMerging' });
+      expect(f.action).toBeUndefined();
+    },
+  );
+
+  test('a held change whose files or base version are gone cannot merge: dismiss it, no endless Try again', () => {
+    expect(mergeFailure(apiError(409, { code: 'CR_HELD_FILES_GONE' }), 'merge', t)).toMatchObject({ title: 'headGone', action: 'dismiss' });
+    expect(mergeFailure(apiError(409, { code: 'CR_HELD_BASE_UNAVAILABLE' }), 'merge', t)).toMatchObject({
+      title: 'outdated',
+      description: 'outdatedHint',
+      action: 'dismiss',
+    });
+  });
+
+  test('a 503 without its own words says nothing merged and offers Try again', () => {
+    expect(mergeFailure(apiError(503, { code: 'config_volume_unavailable' }), 'merge', t)).toMatchObject({
+      kind: 'failed',
+      title: 'busy',
+      description: 'nothingMerged',
+      action: 'try_again',
+    });
+  });
+
   test('nothing to merge is a landed merge, not an error', () => {
     expect(mergeFailure(apiError(409, { code: 'CR_NOTHING_TO_MERGE' }), 'merge', t).kind).toBe('landed');
   });
@@ -100,6 +129,11 @@ describe('mergeFailure', () => {
     expect(f).toMatchObject({ kind: 'failed', title: 'forbidden', description: sentence });
     expect(f.action).toBeUndefined();
     expect(mergeFailure(apiError(403, { code: 'config_level_insufficient' }), 'merge', t).description).toBe('nothingMerged');
+  });
+
+  test.each(['removal_needs_manage', 'skill_not_readable', 'agent_not_accessible'])('%s says which access is missing, in the server\'s sentence', (code) => {
+    const sentence = 'Accepting this change needs manage on /Config/agents.';
+    expect(mergeFailure(apiError(403, { error: sentence, code }), 'merge', t)).toMatchObject({ title: 'forbidden', description: sentence });
   });
 
   test('a code-less 409 reads the generic sentence for its operation, never the raw text', () => {

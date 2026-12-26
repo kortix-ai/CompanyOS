@@ -22283,6 +22283,10 @@
       "undoNotAttributableHint": "Desfaça a mesclagem daquela alteração.",
       "undoEmpty": "Os arquivos já estão como antes desta mesclagem.",
       "personOnly": "Só uma pessoa pode desfazer uma mesclagem.",
+      "busy": "O Kortix não conseguiu salvar isto agora.",
+      "outdated": "Esta alteração é antiga demais para ser mesclada.",
+      "outdatedHint": "Descarte-a e peça ao agente para fazê-la de novo.",
+      "recoveryFailed": "Não foi possível pedir ao agente para corrigir esta alteração.",
       "action": {
         "solveWithAgent": "Resolver com o agente",
         "fixWithAgent": "Corrigir com o agente",
@@ -22716,7 +22720,8 @@
         "conflictsWhy": "O agente pode resolver. Depois isto volta para cá.",
         "nothing": "Seu workspace já tem isto. Fechar?",
         "nothingWhy": "Fechar não muda nada.",
-        "merged": "Mesclado no seu workspace."
+        "merged": "Mesclado no seu workspace.",
+        "replaced": "Substituída por #{number}"
       },
       "details": "Detalhes",
       "about": "Sobre",

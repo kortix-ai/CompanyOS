@@ -1,7 +1,6 @@
 'use client';
 
 import { gitStatusKeys } from '../../runtime/hooks/use-git-status';
-import { isSuggestionReviewStale } from '@kortix/sdk';
 import { qk } from '@kortix/sdk/react';
 import {
   useInfiniteQuery,
@@ -395,7 +394,12 @@ export function useVersionDiff(
   });
 }
 
-export function useChangeRequestMergePreview(crId: string | null, enabled = true) {
+/**
+ * Whether `crId` merges now. While it conflicts it is read again every 8 s: the
+ * agent resolves it in its session, and nothing else tells this page.
+ * `poll: false` stops that (a card off screen).
+ */
+export function useChangeRequestMergePreview(crId: string | null, enabled = true, poll = true) {
   const ctx = useProjectContext();
   const projectId = ctx?.projectId ?? '';
   return useQuery<ChangeRequestMergePreview>({
@@ -405,6 +409,7 @@ export function useChangeRequestMergePreview(crId: string | null, enabled = true
     queryFn: () => fetchChangeRequestMergePreview(projectId, crId as string),
     enabled: Boolean(projectId && crId) && enabled,
     staleTime: 10_000,
+    refetchInterval: ({ state: { data } }) => (poll && data && !data.is_up_to_date && !data.can_merge ? 8_000 : false),
   });
 }
 
@@ -506,11 +511,10 @@ export function useOpenChangeRequest(options?: { projectId?: string }) {
  * at the click; a change request with none sends `{}`, as before. A
  * `ReviewedMerge` names the revision its caller captured instead.
  *
- * A refusal that says the suggestion is not the one reviewed
- * (`isSuggestionReviewStale`: 409 `suggestion_changed`, 400
- * `expected_revision_required`) merged nothing: every change request read of
- * the project is read again, the record before its diff, so the next accept
- * names the revision the new diff shows. Each caller says so in one sentence.
+ * A refusal means the change is not what the page shows (a conflict, another
+ * merge, a newer revision: `isSuggestionReviewStale`): every change request
+ * read of the project is read again, the record before its diff, so the next
+ * accept names the revision the new diff shows. Each caller says why.
  * The handler also keeps the QueryClient's default mutation `onError` from
  * adding a second, generic toast: every caller shows its own.
  */
@@ -525,9 +529,7 @@ export function useMergeChangeRequest() {
         ? performMerge(projectId, target, reviewedRevision(qc, projectId, target))
         : performMerge(projectId, target.crId, target.expectedRevision),
     onSuccess: invalidate,
-    onError: (error) => {
-      if (isSuggestionReviewStale(error)) invalidateChangeRequestReads(qc, projectId);
-    },
+    onError: () => invalidateChangeRequestReads(qc, projectId),
   });
 }
 

@@ -22283,6 +22283,10 @@
       "undoNotAttributableHint": "Annulla invece l’unione di quella modifica.",
       "undoEmpty": "I file sono già com’erano prima di questa unione.",
       "personOnly": "Solo una persona può annullare un’unione.",
+      "busy": "Kortix non è riuscito a salvare in questo momento.",
+      "outdated": "Questa modifica è troppo vecchia per essere unita.",
+      "outdatedHint": "Scartala e chiedi all’agente di rifarla.",
+      "recoveryFailed": "Impossibile chiedere all’agente di correggere questa modifica.",
       "action": {
         "solveWithAgent": "Risolvi con l’agente",
         "fixWithAgent": "Correggi con l’agente",
@@ -22716,7 +22720,8 @@
         "conflictsWhy": "L’agente può risolverlo. Poi tornerà qui.",
         "nothing": "Il tuo workspace contiene già questo. Chiuderla?",
         "nothingWhy": "Chiuderla non cambia nulla.",
-        "merged": "Unito al tuo workspace."
+        "merged": "Unito al tuo workspace.",
+        "replaced": "Sostituita da #{number}"
       },
       "details": "Dettagli",
       "about": "Informazioni",

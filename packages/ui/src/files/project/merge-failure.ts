@@ -27,10 +27,10 @@ export type MergeFailureAction =
 
 export interface MergeFailure {
   /**
-   * `failed`: nothing changed. `pending`: the request ran out of time and the
-   * merge can still land, so the caller reads the change again. `landed`: the
-   * work is already in the workspace (the server marks it merged). `stale`:
-   * someone else already acted; the list refreshes itself.
+   * `failed`: nothing changed. `pending`: the merge runs or can still land, so
+   * the caller reads the change again. `landed`: the work is already in the
+   * workspace (the server marks it merged). `stale`: someone else already
+   * acted; the list refreshes itself.
    */
   kind: 'failed' | 'pending' | 'landed' | 'stale';
   title: string;
@@ -64,10 +64,25 @@ export function readMergeError(error: unknown): ReadError {
   return { code: code ?? (e.name === 'AbortError' ? 'ABORTED' : undefined), status, data };
 }
 
-/** The request ran out of time before the server answered: the write may still land. */
+/**
+ * The outcome is open: the request ran out of time, another merge of the same
+ * change is running (a second click, another window or person), or the server
+ * saved without knowing the result (`CONFIG_SAVE_MAY_HAVE_LANDED`, apps/api).
+ */
+const STILL_MERGING = new Set([
+  'request_deadline',
+  'TIMEOUT',
+  'CR_HELD_MERGE_BUSY',
+  'config_save_queued',
+  'config_head_not_recorded',
+  'config_save_unreadable',
+  'config_save_merged',
+  'config_save_unknown',
+]);
+
+/** The write may still land: read the change until it settles, never report a failure. */
 export function isStillMerging(error: unknown): boolean {
-  const { code } = readMergeError(error);
-  return code === 'request_deadline' || code === 'TIMEOUT';
+  return STILL_MERGING.has(readMergeError(error).code ?? '');
 }
 
 const strings = (value: unknown): string[] =>
@@ -122,7 +137,10 @@ export function mergeFailure(error: unknown, op: MergeOp, t: MergeFailureTransla
     case 'CR_HEAD_NOT_PUSHED':
       return make('failed', t('headMoved'), nothing, 'open');
     case 'CR_HEAD_GONE':
+    case 'CR_HELD_FILES_GONE':
       return make('failed', t('headGone'), undefined, 'dismiss');
+    case 'CR_HELD_BASE_UNAVAILABLE':
+      return make('failed', t('outdated'), t('outdatedHint'), 'dismiss');
     case 'CR_SECRET_DETECTED':
       return make('failed', t('secret', { count: count(data.findings_total) }), t('secretHint'), 'ask_agent');
     case 'CR_SECRET_SCAN_INCOMPLETE':
@@ -163,9 +181,12 @@ export function mergeFailure(error: unknown, op: MergeOp, t: MergeFailureTransla
       return make('failed', t('undoGeneric'), t('nothingUndone'), 'try_again');
     case 'agent_human_only_action':
       return make('failed', t('personOnly'));
-    // A config path the person may not write (Drive-style access). The server's
-    // sentence names the path in plain words; a manager is not the fix here.
+    // An access the person lacks on a file or an agent of the change (Drive-style
+    // access). The server's sentence names it in plain words; a manager is not the fix here.
     case 'config_level_insufficient':
+    case 'removal_needs_manage':
+    case 'skill_not_readable':
+    case 'agent_not_accessible':
       return make(
         'failed',
         t(op === 'merge' ? 'forbidden' : 'undoForbidden'),
@@ -176,6 +197,7 @@ export function mergeFailure(error: unknown, op: MergeOp, t: MergeFailureTransla
   if (status === 403) {
     return make('failed', t(op === 'merge' ? 'forbidden' : 'undoForbidden'), t('forbiddenHint'));
   }
+  if (status === 503) return make('failed', t('busy'), nothing, 'try_again');
   // `CR_MERGE_FAILED` and anything without a code.
   return make('failed', t(op === 'merge' ? 'generic' : 'undoGeneric'), undefined, 'try_again');
 }

@@ -69,3 +69,41 @@ test('SSO and MFA refusal are not converted into new recovery sessions', async (
   await expect(recovery.recoverChangeRequest('project', target, blocker)).rejects.toThrow();
   expect(calls).toHaveLength(2);
 });
+
+// A held config change (`held:<session>`) has no git branch: a git recovery can never finish it.
+const heldTarget = { ...target, headRef: 'held:origin', baseRef: 'main' };
+const promptText = (call: { body: unknown } | undefined) => (call?.body as { parts: { text: string }[] }).parts[0].text;
+test('a held config change is remade on the current config by its own session, never merged in git', async () => {
+  expect(await recovery.recoverChangeRequest('project', heldTarget, blocker)).toBe('origin');
+  const prompt = promptText(calls[1]);
+  expect(prompt).not.toMatch(/git diff|source branch|resolved branch|from origin/);
+  // The close deletes the held files, so the session saves them first; a push before the close answers 409 held_change_overlap.
+  const steps = ['kortix cr show 12', 'kortix cr diff 12', 'kortix config pull', 'kortix validate', 'kortix cr close 12', 'kortix config push'].map((step) => prompt.indexOf(step));
+  expect(steps).not.toContain(-1);
+  expect(steps).toEqual([...steps].sort((a, b) => a - b));
+  expect(prompt).toContain('A person reviews and merges the replacement');
+});
+test('a held config change whose session is gone: the new session names no base branch, and pushes before it closes the old request', async () => {
+  originStatus = 404;
+  expect(await recovery.recoverChangeRequest('project', heldTarget, blocker)).toBe('child');
+  const body = calls[1].body as { base_ref?: string; initial_prompt: string };
+  expect(body).not.toHaveProperty('base_ref');
+  expect(body.initial_prompt.indexOf('kortix config push')).toBeLessThan(body.initial_prompt.indexOf('kortix cr close 12'));
+});
+test('a held config change that fails validation is remade the same way', async () => {
+  await recovery.recoverChangeRequest('project', heldTarget, { kind: 'manifest_invalid', issues: [], manifestFilename: 'kortix.yaml' });
+  const prompt = promptText(calls[1]);
+  expect(prompt).toContain('fails validation');
+  expect(prompt).toContain('kortix config push');
+  expect(prompt).not.toContain('source branch');
+});
+test('a retry with the same attempt id repeats the same request: one prompt, or one session', async () => {
+  const attemptId = '11111111-2222-4333-8444-555555555555';
+  promptStatus = 500;
+  await expect(recovery.recoverChangeRequest('project', heldTarget, blocker, { attemptId })).rejects.toThrow();
+  promptStatus = 200;
+  await recovery.recoverChangeRequest('project', heldTarget, blocker, { attemptId });
+  expect(calls.filter((c) => c.url.endsWith('/prompts')).map((c) => (c.body as { client_message_id: string }).client_message_id)).toEqual([attemptId, attemptId]);
+  await recovery.recoverChangeRequest('project', { ...heldTarget, originSessionId: null }, blocker, { attemptId });
+  expect(calls.at(-1)?.body).toMatchObject({ session_id: attemptId });
+});

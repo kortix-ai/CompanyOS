@@ -22283,6 +22283,10 @@
       "undoNotAttributableHint": "请改为撤销那项更改的合并。",
       "undoEmpty": "文件已与此合并之前相同。",
       "personOnly": "只有人员可以撤销合并。",
+      "busy": "Kortix 现在无法保存此内容。",
+      "outdated": "此更改太旧，无法合并。",
+      "outdatedHint": "请将其驳回，并让智能体重新制作。",
+      "recoveryFailed": "无法请智能体修复此更改。",
       "action": {
         "solveWithAgent": "让代理解决",
         "fixWithAgent": "使用代理修复",
@@ -22716,7 +22720,8 @@
         "conflictsWhy": "智能体可以解决。解决后会回到这里。",
         "nothing": "你的工作区已包含此内容。要关闭吗？",
         "nothingWhy": "关闭不会改变任何内容。",
-        "merged": "已合并到你的工作区。"
+        "merged": "已合并到你的工作区。",
+        "replaced": "已由 #{number} 取代"
       },
       "details": "详细信息",
       "about": "关于",

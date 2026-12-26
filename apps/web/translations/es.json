@@ -22283,6 +22283,10 @@
       "undoNotAttributableHint": "Deshaz la fusión de ese otro cambio.",
       "undoEmpty": "Los archivos ya están como antes de esta fusión.",
       "personOnly": "Solo una persona puede deshacer una fusión.",
+      "busy": "Kortix no pudo guardar esto ahora.",
+      "outdated": "Este cambio es demasiado antiguo para fusionarlo.",
+      "outdatedHint": "Descártalo y pide al agente que lo haga de nuevo.",
+      "recoveryFailed": "No se pudo pedir al agente que corrija este cambio.",
       "action": {
         "solveWithAgent": "Resolver con el agente",
         "fixWithAgent": "Corregir con el agente",
@@ -22716,7 +22720,8 @@
         "conflictsWhy": "El agente puede resolverlo. Después volverá aquí.",
         "nothing": "Tu espacio de trabajo ya tiene esto. ¿Cerrarlo?",
         "nothingWhy": "Cerrarlo no cambia nada.",
-        "merged": "Fusionado en tu espacio de trabajo."
+        "merged": "Fusionado en tu espacio de trabajo.",
+        "replaced": "Reemplazado por #{number}"
       },
       "details": "Detalles",
       "about": "Información",

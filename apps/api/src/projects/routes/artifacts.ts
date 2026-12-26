@@ -1,3 +1,4 @@
+import { timeStage } from '../../lib/server-timing';
 // Artifacts: paths in the project's Files volume shared as
 // a doc (Markdown) or a page (HTML). Logic lives in `artifacts/service.ts`;
 // the bytes are served by `artifacts/content-routes.ts`.
@@ -434,10 +435,13 @@ export function registerArtifactRoutes(): void {
     responses: { 200: json(ArtifactDetailSchema, 'The artifact'), ...errors(400, 403, 404, 409, 413, 503) },
   }), async (c) => {
     const { workspaceId: projectId, artifactId } = c.req.valid('param');
-    const loaded = await loadArtifact(c, projectId, artifactId, 'read');
+    const loaded = await timeStage('artifact_load', () => loadArtifact(c, projectId, artifactId, 'read'));
     if (!loaded.ok) return loaded.response;
     try {
-      const [body, people] = await Promise.all([detail(loaded.row, loaded.viewer, c.req.valid('query').version, loaded.unpublished), participants(c, loaded)]);
+      const [body, people] = await Promise.all([
+        timeStage('artifact_detail', () => detail(loaded.row, loaded.viewer, c.req.valid('query').version, loaded.unpublished)),
+        timeStage('artifact_participants', () => participants(c, loaded)),
+      ]);
       captureArtifactViewed(c, loaded.row, loaded.viewer.userId);
       return c.json({ ...body, participants: people }, 200);
     } catch (err) {

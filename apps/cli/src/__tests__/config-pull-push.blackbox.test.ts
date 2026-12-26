@@ -1,8 +1,9 @@
+import { cliCommand } from './support/cli-command.ts';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 // Black box: the real `kortix` process against a fake API of the config
@@ -10,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 // versions in memory; `config_conflict` is the server's rule: a change whose
 // path another version changed since its base is refused. Synthetic ids only.
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const PROJECT_ID = '5a1e0c0a-0000-4000-8000-00000000c0f1';
 const ACCOUNT_ID = '5a1e0c0c-0000-4000-8000-00000000c0f2';
 const SESSION_ID = '5a1e0c0b-0000-4000-8000-00000000c0f3';
@@ -225,7 +225,7 @@ async function runCli(args: string[], cwd = tmp, extraEnv: Record<string, string
   // An undefined value unsets the variable.
   for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key];
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...cliCommand, ...args],
     cwd,
     env: env as Record<string, string>,
     stdout: 'pipe',

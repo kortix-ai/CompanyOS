@@ -759,6 +759,18 @@
   },
   {
     "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId",
+    "typed": true,
+    "operation_id": "bots.delete",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Delete a Bot",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
     "path": "/v1/workspaces/:workspaceId/bots/:botId/channels/:spaceId",
     "typed": true,
     "operation_id": "bots.channels.remove",
@@ -1081,6 +1093,18 @@
   },
   {
     "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/gateway/routing-policy/agents/:agentName",
+    "typed": true,
+    "operation_id": "gateway.routing_policy.agent.delete",
+    "action": "project.model.write",
+    "exposure": "agent",
+    "summary": "Remove one agent's own fallback models, so it uses the workspace's",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
     "path": "/v1/workspaces/:workspaceId/group-grants/:groupId",
     "typed": true,
     "operation_id": "group_grants.delete",
@@ -1273,6 +1297,18 @@
   },
   {
     "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name",
+    "typed": true,
+    "operation_id": "memory.stores.pages.delete",
+    "action": "none",
+    "exposure": "agent",
+    "summary": "Delete a memory page",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
     "path": "/v1/workspaces/:workspaceId/model-defaults",
     "typed": true,
     "operation_id": "model_defaults.delete",
@@ -1303,6 +1339,18 @@
     "action": "project.members.manage",
     "exposure": "agent",
     "summary": "Remove a resource grant",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/snooze",
+    "typed": true,
+    "operation_id": "review.items.unsnooze",
+    "action": "project.review.act",
+    "exposure": "human",
+    "summary": "Bring a snoozed review item back",
     "tags": [
       "workspaces"
     ]
@@ -1481,6 +1529,18 @@
     "action": "project.read",
     "exposure": "agent",
     "summary": "Revoke the public share of one assistant response",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.files.delete",
+    "action": "project.session.start",
+    "exposure": "agent",
+    "summary": "Delete a file or folder of the Workspace Volume",
     "tags": [
       "workspaces"
     ]
@@ -2883,6 +2943,18 @@
     "action": "project.read",
     "exposure": "agent",
     "summary": "Download a file",
+    "tags": [
+      "drives"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/drives/:driveId/files/history",
+    "typed": true,
+    "operation_id": "drives.files.history.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List the versions of a file, newest first",
     "tags": [
       "drives"
     ]
@@ -4457,6 +4529,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bot-layout",
+    "typed": true,
+    "operation_id": "bots.layout.get",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Read the caller's sections and pins of the Agents list",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/bot-runs",
     "typed": true,
     "operation_id": "bots.runs.all",
@@ -4583,6 +4667,18 @@
     "action": "project.read",
     "exposure": "agent",
     "summary": "List the working sessions of the caller's chat with a Bot",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/tabs",
+    "typed": true,
+    "operation_id": "bots.tabs.get",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Read the tabs of an agent's page",
     "tags": [
       "workspaces"
     ]
@@ -5279,6 +5375,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/config/versions/:versionId/files",
+    "typed": true,
+    "operation_id": "config.versions.files",
+    "action": "project.file.read",
+    "exposure": "agent",
+    "summary": "List every file of one config version, a page at a time",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/connections",
     "typed": true,
     "operation_id": "connections.list",
@@ -5867,6 +5975,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/git/sync",
+    "typed": true,
+    "operation_id": "git.sync.get",
+    "action": "project.gitops.read",
+    "exposure": "agent",
+    "summary": "Read GitHub sync",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/goals",
     "typed": true,
     "operation_id": "goals.list",
@@ -6443,6 +6563,54 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/memory/stores/:store",
+    "typed": true,
+    "operation_id": "memory.stores.list",
+    "action": "none",
+    "exposure": "agent",
+    "summary": "List the current pages in a memory store",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name",
+    "typed": true,
+    "operation_id": "memory.stores.pages.get",
+    "action": "none",
+    "exposure": "agent",
+    "summary": "Read one memory page by name",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name/history",
+    "typed": true,
+    "operation_id": "memory.stores.pages.history",
+    "action": "none",
+    "exposure": "agent",
+    "summary": "Read the Drive versions of a memory page",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/memory/stores/:store/search",
+    "typed": true,
+    "operation_id": "memory.stores.search",
+    "action": "none",
+    "exposure": "agent",
+    "summary": "Search readable memory by text",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/model-access",
     "typed": true,
     "operation_id": "model_access.get",
@@ -6827,6 +6995,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/config-tree/archive",
+    "typed": true,
+    "operation_id": "sessions.config_tree.archive",
+    "action": "project.file.read",
+    "exposure": "internal",
+    "summary": "Download the files of a session's tree",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/drive-sync/:driveId/files",
     "typed": false,
     "operation_id": null,
@@ -6942,7 +7122,7 @@
     "operation_id": "sessions.memory_usage.get",
     "action": "project.session.start",
     "exposure": "human",
-    "summary": "List the memory files a thread’s agent was listed",
+    "summary": "List the memory used in a thread",
     "tags": [
       "workspaces"
     ]
@@ -7225,6 +7405,54 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.get",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "The session’s Workspace Volume",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.files.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List a folder of the Workspace Volume",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/content",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.files.content.get",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Download a file of the Workspace Volume",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/find",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.files.find",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Search the Workspace Volume",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/snapshots",
     "typed": true,
     "operation_id": "snapshots.list",
@@ -7375,6 +7603,18 @@
     "action": "project.trigger.read",
     "exposure": "agent",
     "summary": "List a trigger's runs",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/triggers/:slug/runs/:run_id/outcome",
+    "typed": true,
+    "operation_id": "triggers.runs.outcome",
+    "action": "project.trigger.read",
+    "exposure": "agent",
+    "summary": "Read one trigger execution outcome",
     "tags": [
       "workspaces"
     ]
@@ -8397,6 +8637,16 @@
   },
   {
     "method": "POST",
+    "path": "/internal/gateway/codex-model-refused",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "POST",
     "path": "/internal/gateway/idempotency/get",
     "typed": false,
     "operation_id": null,
@@ -8849,6 +9099,30 @@
     "action": "none",
     "exposure": "human",
     "summary": "Verify an MFA challenge (headless)",
+    "tags": [
+      "auth"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/auth/mobile-handoff/exchange",
+    "typed": true,
+    "operation_id": "auth.mobile_handoff.exchange",
+    "action": "none",
+    "exposure": "human",
+    "summary": "Exchange a one-time PKCE-bound mobile handoff code for a session",
+    "tags": [
+      "auth"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/auth/mobile-handoff/issue",
+    "typed": true,
+    "operation_id": "auth.mobile_handoff.issue",
+    "action": "none",
+    "exposure": "human",
+    "summary": "Seal a signed-in web session behind a one-time PKCE-bound mobile handoff code",
     "tags": [
       "auth"
     ]
@@ -12197,6 +12471,30 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/git/sync/deletes/confirm",
+    "typed": true,
+    "operation_id": "git.sync.deletes.confirm",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Confirm a large delete in GitHub sync",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/git/sync/run",
+    "typed": true,
+    "operation_id": "git.sync.run",
+    "action": "project.gitops.push",
+    "exposure": "agent",
+    "summary": "Run GitHub sync now",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/goals",
     "typed": true,
     "operation_id": "goals.create",
@@ -12675,6 +12973,30 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/memory/stores/me/migrate",
+    "typed": true,
+    "operation_id": "memory.stores.me.migrate",
+    "action": "none",
+    "exposure": "human",
+    "summary": "Preview or copy your legacy personal memory pages",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/oauth/:provider/complete",
+    "typed": true,
+    "operation_id": "oauth.provider_logins.complete",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Complete an LLM provider OAuth login with the pasted redirect",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/oauth/:provider/poll",
     "typed": true,
     "operation_id": "oauth.provider_logins.poll",
@@ -12705,6 +13027,30 @@
     "action": "project.session.start",
     "exposure": "human",
     "summary": "Record a Channels onboarding mark for the caller",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/onboarding/draft",
+    "typed": true,
+    "operation_id": "onboarding.draft",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Write part one of the first document (streamed)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/onboarding/suggest",
+    "typed": true,
+    "operation_id": "onboarding.suggest",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Read the company website and suggest three first jobs",
     "tags": [
       "workspaces"
     ]
@@ -12963,6 +13309,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/session-create-commands/cancel",
+    "typed": true,
+    "operation_id": "sessions.cancelCreate",
+    "action": "project.session.start",
+    "exposure": "agent",
+    "summary": "Cancel a pending keyed session create",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/session-groups",
     "typed": true,
     "operation_id": "session_groups.create",
@@ -13113,6 +13471,18 @@
     "action": "project.session.read",
     "exposure": "internal",
     "summary": "A session's desired config release descriptor",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/config-tree",
+    "typed": true,
+    "operation_id": "sessions.config_tree.get",
+    "action": "project.session.read",
+    "exposure": "internal",
+    "summary": "The files of the workspace a session's agent may read",
     "tags": [
       "workspaces"
     ]
@@ -13437,6 +13807,30 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/mkdir",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.files.mkdir",
+    "action": "project.session.start",
+    "exposure": "agent",
+    "summary": "Create a folder in the Workspace Volume",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/move",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.files.move",
+    "action": "project.session.start",
+    "exposure": "agent",
+    "summary": "Rename or move a file or folder in the Workspace Volume",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/setup",
     "typed": true,
     "operation_id": "workspaces.setup",
@@ -13671,6 +14065,18 @@
     "action": "project.trigger.fire",
     "exposure": "agent",
     "summary": "Run a runtime trigger now",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/triggers/session-readers/reconcile",
+    "typed": true,
+    "operation_id": "triggers.session_readers.reconcile",
+    "action": "project.trigger.update",
+    "exposure": "agent",
+    "summary": "End members' read of existing runs whose trigger no longer grants it",
     "tags": [
       "workspaces"
     ]
@@ -14241,6 +14647,18 @@
   },
   {
     "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/bot-layout",
+    "typed": true,
+    "operation_id": "bots.layout.set",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Replace the caller's sections and pins of the Agents list",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
     "path": "/v1/workspaces/:workspaceId/bots/:botId/channels/:spaceId",
     "typed": true,
     "operation_id": "bots.channels.set",
@@ -14259,6 +14677,18 @@
     "action": "project.read",
     "exposure": "human",
     "summary": "Share a Bot (retired)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/tabs",
+    "typed": true,
+    "operation_id": "bots.tabs.set",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Replace the tabs of an agent's page",
     "tags": [
       "workspaces"
     ]
@@ -14517,6 +14947,18 @@
   },
   {
     "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/gateway/routing-policy/agents/:agentName",
+    "typed": true,
+    "operation_id": "gateway.routing_policy.agent.set",
+    "action": "project.model.write",
+    "exposure": "agent",
+    "summary": "Set one agent's own fallback models",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
     "path": "/v1/workspaces/:workspaceId/git-credential",
     "typed": true,
     "operation_id": "git_credential.set",
@@ -14535,6 +14977,18 @@
     "action": "project.settings.write",
     "exposure": "agent",
     "summary": "Replace the Git repository for an existing workspace",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/git/sync",
+    "typed": true,
+    "operation_id": "git.sync.set",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Turn GitHub sync on or off",
     "tags": [
       "workspaces"
     ]
@@ -14601,6 +15055,18 @@
   },
   {
     "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name",
+    "typed": true,
+    "operation_id": "memory.stores.pages.set",
+    "action": "none",
+    "exposure": "agent",
+    "summary": "Save a page in a memory store",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
     "path": "/v1/workspaces/:workspaceId/model-access",
     "typed": true,
     "operation_id": "model_access.set",
@@ -14631,6 +15097,18 @@
     "action": "project.model.write",
     "exposure": "agent",
     "summary": "Enable or disable workspace models",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/review/items/:reviewItemId/snooze",
+    "typed": true,
+    "operation_id": "review.items.snooze",
+    "action": "project.review.act",
+    "exposure": "human",
+    "summary": "Put a review item off for later",
     "tags": [
       "workspaces"
     ]
@@ -14927,6 +15405,18 @@
     "action": "project.session.read",
     "exposure": "human",
     "summary": "Follow or mute a session's notifications",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/content",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.files.content.put",
+    "action": "project.session.start",
+    "exposure": "agent",
+    "summary": "Write a file to the Workspace Volume",
     "tags": [
       "workspaces"
     ]

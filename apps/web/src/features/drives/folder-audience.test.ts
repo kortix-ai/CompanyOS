@@ -4,6 +4,7 @@ import type { FolderAccessView, FolderGeneralAccessRow, FolderGrant } from '@kor
 import {
   configAudience,
   derivedFrom,
+  filesListAudience,
   folderAudience,
   grantKey,
   inProjectFolder,
@@ -16,7 +17,11 @@ import {
   generalAudienceAt,
   generalRoleId,
   isGeneralAccessRole,
+  levelBelow,
+  listedDecidingPath,
+  maxLevel,
   planConfigAccess,
+  planFilesList,
   planFolderAccess,
   rowNamesRole,
   sharePrincipalKinds,
@@ -139,6 +144,10 @@ describe('who opens a folder that a derived grant covers: never "admins only"', 
     expect([folderAudience([]).mode, folderAudience([]).derivedReason]).toEqual(['restricted', null]);
   });
 
+  test('a derived grant on /Memory follows repository access, like the /Project/Memory it replaces', () => {
+    expect(['/Memory', '/Project/Memory', '/Users/ana', '/Memory notes'].map((path) => derivedFrom({ path }))).toEqual(['repository', 'repository', 'kortix', 'kortix']);
+  });
+
   test('inProjectFolder: /Project and below, never a sibling that starts the same; isDerivedGrant: no id', () => {
     expect(['/Project', '/Project/docs', '/Projects', '/'].map(inProjectFolder)).toEqual([true, true, false, false]);
     expect([mine, { ...mine, grantId: 'g-1' }].map(isDerivedGrant)).toEqual([true, false]);
@@ -172,9 +181,9 @@ describe('whom a path is shared with', () => {
     expect(sharePrincipalKinds({ pathAccess: true, sharedDrives: false, config: false, path: '/Sales' })).toEqual(['member', 'group']);
   });
 
-  test('path_access on: /Project follows repository access, so no person or team; agents while shared_drives is on', () => {
-    expect(sharePrincipalKinds({ pathAccess: true, sharedDrives: true, config: false, path: '/Project/docs' })).toEqual(['agent']);
-    expect(sharePrincipalKinds({ pathAccess: true, sharedDrives: false, config: false, path: '/Project' })).toEqual([]);
+  test('path_access on: /Project is a Files folder like any other (AD98): people and teams, plus agents while shared_drives is on', () => {
+    expect(sharePrincipalKinds({ pathAccess: true, sharedDrives: true, config: false, path: '/Project/Apps/storefront' })).toEqual(['member', 'group', 'agent']);
+    expect(sharePrincipalKinds({ pathAccess: true, sharedDrives: false, config: false, path: '/Project' })).toEqual(['member', 'group']);
   });
 });
 
@@ -198,9 +207,48 @@ describe('the config tree in Files', () => {
   });
 
   test('only the server answer for a config path carries general access', () => {
-    expect(isConfigAccess({ generalAccess: undefined, general: undefined })).toBe(false);
-    expect(isConfigAccess({ generalAccess: { action: 'project.skill.write', level: 'write', others: 'none' } })).toBe(true);
-    expect(isConfigAccess({ general: [] })).toBe(true);
+    expect(isConfigAccess({ path: '/Config/skills', generalAccess: undefined, general: undefined })).toBe(false);
+    expect(isConfigAccess({ path: '/Config/skills', generalAccess: { action: 'project.skill.write', level: 'write', others: 'none' } })).toBe(true);
+    expect(isConfigAccess({ path: '/Config', general: [] })).toBe(true);
+    // AD82: a Files folder serves its "Can list" rows as general access too; it stays a Files folder.
+    expect(isConfigAccess({ path: '/Sales', general: [] })).toBe(false);
+  });
+
+  test('a Files folder\'s "Can list" (AD82): its own row is removed by No access; a row above cannot be taken away here', () => {
+    const row = (path: string, inherited: boolean) => ({
+      grantId: `g-${path}`, path, inherited, principalType: 'workspace' as const, principalId: null, label: 'Everyone in the workspace', level: 'list' as const, source: 'seed' as const,
+    });
+    expect(filesListAudience({ path: '/Sales', general: undefined }).takes).toBe(false);
+    const own = filesListAudience({ path: '/Sales', general: [row('/Sales', false)] });
+    expect(own.takes).toBe(true);
+    expect(planFilesList(own, false)).toEqual({ put: [], remove: ['g-/Sales'] });
+    expect(planFilesList(own, true)).toEqual({ put: [], remove: [] });
+    const none = filesListAudience({ path: '/Sales', general: [] });
+    expect(planFilesList(none, true)).toEqual({ put: [{ principalType: 'workspace', level: 'list' }], remove: [] });
+    expect(planFilesList(none, false)).toEqual({ put: [], remove: [] });
+    const above = filesListAudience({ path: '/Sales/Q4', general: [row('/Sales', true)] });
+    expect(above.inherited?.path).toBe('/Sales');
+    expect(planFilesList(above, false)).toEqual({ put: [], remove: [] });
+    // A config path's rows are the config form's, never this row.
+    expect(filesListAudience({ path: '/Config', general: [row('/Config', false)] }).takes).toBe(false);
+  });
+
+  test('a listed item asks for the path that decides it, as the API names it (AD82)', () => {
+    expect(listedDecidingPath('/Sales/plan.md')).toBe('/Sales/plan.md');
+    expect(listedDecidingPath('/Config/kortix.yaml')).toBe('/Config/kortix.yaml');
+    expect(listedDecidingPath('/Config/agents/scout.yaml')).toBe('/Config/agents/scout.yaml');
+    expect(listedDecidingPath('/Config/agents/scout.md')).toBe('/Config/agents/scout.yaml');
+    expect(listedDecidingPath('/Config/agents/scout/notes.md')).toBe('/Config/agents/scout.yaml');
+    expect(listedDecidingPath('/Config/agents')).toBe('/Config/agents');
+  });
+
+  test('"Can list" sits between No access and Can view (AD82)', () => {
+    expect(levelBelow('none', 'list')).toBe(true);
+    expect(levelBelow('list', 'read')).toBe(true);
+    expect(maxLevel<'list' | 'read' | 'none'>('list', 'read')).toBe('read');
+    expect(maxLevel<'list' | 'none'>('none', 'list')).toBe('list');
+    // A general row at "Can list" on an agent definition gives no edit: no AD20 warning.
+    expect(warnsAgentEdit('/Config/agents', { put: [{ principalType: 'workspace', level: 'list' }] })).toBe(false);
   });
 
   test('the AD20 warning: a person, team, role or everyone at edit or share on an agent definition or a folder above one; never an agent, never view', () => {

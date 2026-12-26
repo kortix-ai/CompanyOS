@@ -222,6 +222,7 @@ export {
   useBots,
   useCreateBot,
   useCreateBotImessagePairing,
+  useDeleteBot,
   useMarkBotRead,
   useNeedsYou,
   usePrefetchBot,
@@ -229,10 +230,12 @@ export {
   useRemoveBotImessageHandle,
   useRemoveBotMember,
   useResolveBotInboxItem,
+  useSetBotTabs,
   useUnarchiveBot,
   useUpdateBot,
 } from './use-bots';
 export { useBotThreadLiveReply } from './use-bot-thread-live-reply';
+export { useBotChatDrafts } from './use-bot-chat-drafts';
 export {
   BOT_SUGGESTIONS_WAIT_MS,
   prefetchBotTask,
@@ -303,6 +306,7 @@ export { useChangeRequests, changeRequestsKey, useConfigSuggestions } from './us
 export { useGrantRequests, useRequestAccess } from './use-grant-requests';
 export { useConfigVersion, useConfigVersions } from './use-config-versions';
 export { useConfigExport } from './use-config-export';
+export { useGitSync } from './use-git-sync';
 export { useGatewayRoutingPolicy, gatewayRoutingPolicyKey } from './use-gateway-routing-policy';
 export {
   useWorkspaceApps, useProjectApps,
@@ -373,6 +377,7 @@ export { fileContentKeys, binaryBlobKeys, fileListKeys, gitStatusKeys } from './
 export * from './query-contracts';
 export * from './use-project-name';
 export * from './use-project-session';
+export * from './use-session-agent-switch';
 export * from './use-session-participants';
 export * from './use-project-sessions';
 export {

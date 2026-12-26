@@ -33,6 +33,7 @@ import {
 import { recoverTurnsAfterRuntimeRestart } from '../projects/session-lifecycle/runtime-restart-recovery';
 import { isPlatinumNotRunningVerdict } from '../shared/platinum-not-running';
 import { setBounded } from '../shared/bounded-cache';
+import { SWITCHED_AGENT_KEY } from '../shared/switched-agent';
 import { db } from '../shared/db';
 import { isUuid } from '../shared/validate';
 import { resolvePreviewUserContext } from '../shared/preview-ownership';
@@ -62,6 +63,8 @@ export interface SandboxRecord {
   baseUrl: string;
   /** Sandbox INTERNAL_SERVICE_KEY — proxy authenticates upstream with this. */
   serviceKey: string | null;
+  /** Has this box loaded the agent its session was switched to? Null: the session never switched on this box. */
+  switchedAgentLoaded?: boolean | null;
 }
 
 // ── Caches ───────────────────────────────────────────────────────────────────
@@ -208,6 +211,7 @@ function sandboxRecordQuery(condition: SQL) {
       status: sessionSandboxes.status,
       baseUrl: sessionSandboxes.baseUrl,
       config: sessionSandboxes.config,
+      switchedAgentLoaded: sql<boolean | null>`(${sessionSandboxes.metadata} -> ${SWITCHED_AGENT_KEY}::text ->> 'loaded')::boolean`,
     })
     .from(sessionSandboxes)
     .leftJoin(projectSessions, eq(projectSessions.sessionId, sessionSandboxes.sessionId))
@@ -248,6 +252,7 @@ export async function loadSandbox(externalId: string): Promise<SandboxRecord | n
     status: row.status,
     baseUrl: row.baseUrl || '',
     serviceKey,
+    switchedAgentLoaded: row.switchedAgentLoaded,
   };
 }
 
@@ -517,28 +522,6 @@ export async function markSandboxUsed(sandboxId: string): Promise<void> {
   } catch (err) {
     sandboxTouchCache.delete(sandboxId);
     console.warn('[PREVIEW] Failed to mark sandbox used:', err);
-  }
-}
-
-/**
- * Mark a sandbox row errored after the proxy exhausts its retries, so we stop
- * hammering a dead provider instance on every subsequent request.
- */
-export async function markSandboxErrored(externalId: string): Promise<void> {
-  try {
-    const [row] = await db
-      .select({ sandboxId: sessionSandboxes.sandboxId, status: sessionSandboxes.status })
-      .from(sessionSandboxes)
-      .where(and(eq(sessionSandboxes.externalId, externalId), ne(sessionSandboxes.status, 'archived')))
-      .orderBy(...preferredSandboxOrder())
-      .limit(1);
-    if (!row) return;
-    const { transitionSandbox } = await import('../projects/surface');
-    const errored = await transitionSandbox('proxyError', row.sandboxId);
-    if (!errored) return;
-    console.warn(`[PREVIEW] Auto-marked session sandbox ${row.sandboxId} (external: ${externalId}) as error after all retries failed`);
-  } catch (err) {
-    console.warn('[PREVIEW] Failed to auto-mark sandbox as error:', err);
   }
 }
 

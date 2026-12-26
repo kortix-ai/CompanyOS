@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
+import { actorOf } from '../../middleware/actor';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { agentListAllows as agentMayPerform } from '../../iam/kortix-rules';
 import { getAgentGrant } from '../../middleware/agent-scope';
@@ -125,6 +126,7 @@ preview.all('/:sandboxId/:port/*', async (c) => {
     port,
     {
       kind: 'principal',
+      workspaceWriteActor: (accountId) => actorOf(c, accountId),
       userId,
       callerSessionId: c.get('sessionId') ?? null,
       // The manager-override gate needs the AGENT binding, so it reads the

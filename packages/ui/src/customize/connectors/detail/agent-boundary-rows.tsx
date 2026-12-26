@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { useTranslations } from '../../../i18n';
 import { AgentMark } from '../../../internal/components/agent-mark';
 import { cn } from '../../../internal/lib/utils';
-import { ToolPolicyControl } from '../tools/tool-policy-control';
+import { AllowAskBlockControl } from '../../shared/allow-ask-block-control';
 import type { PolicyChoice } from '../tools/tool-policy';
 
 /** The boundary keys in an agent's rule set on `kortix` (apps/api iam/kortix-rules.ts `decideAgentBoundary`). */
@@ -33,8 +33,8 @@ export function namedAgents(rules: readonly ConnectorPolicyRule[], agents: reado
   return [...named].sort((a, b) => (order.get(a) ?? agents.length) - (order.get(b) ?? agents.length) || a.localeCompare(b));
 }
 
-/** The table's columns from `lg` up: the agent, then one fixed column per right, so every row lines up. */
-const COLUMNS = 'lg:grid-cols-[minmax(0,1fr)_13rem_13rem]';
+/** The table's columns from `lg` up: the agent, then one fixed column per right, so every row lines up. Its loading state draws the same. */
+export const AGENT_BOUNDARY_COLUMNS = 'lg:grid-cols-[minmax(0,1fr)_13rem_13rem]';
 
 /**
  * What this agent may do to other agents, as one table: a row per agent, a
@@ -79,7 +79,7 @@ export function AgentBoundaryRows({
   const rows = [...others.map((agent) => ({ name: agent.name.toLowerCase(), slug: agent.name, label: agent.label })), ...extra.map((name) => ({ name, slug: name, label: name }))];
 
   const control = (key: string, label: string, defaultAction: ConnectorPolicyAction) => (
-    <ToolPolicyControl
+    <AllowAskBlockControl
       label={label}
       value={boundaryChoice(rules, key)}
       onChange={(next) => onChange(key, next)}
@@ -91,7 +91,7 @@ export function AgentBoundaryRows({
     />
   );
   const row = (id: string, name: ReactNode, help: string | null, keys: readonly string[], configure: ReactNode, call: ReactNode) => (
-    <li key={id} className={cn('grid grid-cols-1 items-center gap-x-6 gap-y-2 py-2.5', COLUMNS)} data-testid={`agent-boundary-${id}`}>
+    <li key={id} className={cn('grid grid-cols-1 items-center gap-x-6 gap-y-2 py-2.5', AGENT_BOUNDARY_COLUMNS)} data-testid={`agent-boundary-${id}`}>
       <div className="flex min-w-0 items-start gap-2">
         <span className="flex h-5 w-5 shrink-0 items-center">
           <span className={cn('size-1.5 rounded-full', keys.some((key) => boundaryChoice(rules, key) !== 'default') && 'bg-foreground')} />
@@ -129,7 +129,7 @@ export function AgentBoundaryRows({
         <p className="text-muted-foreground text-xs text-pretty">{t('agentsDescription', { agent: agentLabel })}</p>
       </div>
       <ul className="border-border divide-border divide-y rounded-lg border px-3">
-        <li className={cn('text-muted-foreground hidden gap-x-6 py-2 text-xs lg:grid', COLUMNS)} aria-hidden>
+        <li className={cn('text-muted-foreground hidden gap-x-6 py-2 text-xs lg:grid', AGENT_BOUNDARY_COLUMNS)} aria-hidden>
           <span className="pl-7">{t('columnAgent')}</span>
           <span className="lg:justify-self-end">{t('columnConfigure')}</span>
           <span className="lg:justify-self-end">{t('columnCall')}</span>

@@ -80,9 +80,11 @@ const { installMediaPermissionPolicy } = require('./media-permission');
 const { attachContextMenu } = require('./context-menu');
 const { SHORTCUTS, shortcutLabel } = require('./quick-entry-rules');
 
+const { kortixDesktopSentryDsn, kortixUpdateChannel } = require('../package.json');
 const reportCrash = setupCrashTelemetry({
   app,
-  dsn: process.env.KORTIX_DESKTOP_SENTRY_DSN || require('../package.json').kortixDesktopSentryDsn,
+  channel: kortixUpdateChannel,
+  dsn: process.env.KORTIX_DESKTOP_SENTRY_DSN || kortixDesktopSentryDsn,
 });
 
 /* ─── Config ──────────────────────────────────────────────────────────── */
@@ -554,6 +556,7 @@ function createMainWindow(restored = restoredWindowState()) {
       detail: 'You have unsaved changes. Leaving will discard them.',
     });
     if (shouldAllowPreventedUnload(response)) event.preventDefault();
+    else sendDesktopCommand('window-close-cancelled');
   });
 
   // Navigation gate — top-frame only. Anything that isn't a logged-in product/
@@ -765,7 +768,10 @@ function refreshNavigationMenu() {
     if (navMenuRefs.newSession) navMenuRefs.newSession.enabled = context.inProject;
   }
   if (!prev || prev.hasActiveTab !== context.hasActiveTab) {
-    if (navMenuRefs.closeTab) navMenuRefs.closeTab.enabled = context.hasActiveTab;
+    // Off macOS the item stays on without a tab: Ctrl+W then closes the window.
+    if (navMenuRefs.closeTab) {
+      navMenuRefs.closeTab.enabled = context.hasActiveTab || process.platform !== 'darwin';
+    }
   }
   if (!prev || prev.canCopy !== canCopy) {
     if (navMenuRefs.copyUrl) navMenuRefs.copyUrl.enabled = canCopy;
@@ -782,6 +788,14 @@ function refreshNavigationMenu() {
 function sendDesktopCommand(command) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.webContents.send('kortix:command', command);
+}
+
+/** Mod+W, as in a browser: a focused popup closes itself, the app window its tab. */
+function closeTabOrWindow(window) {
+  if (quickEntry?.dismissWindow(window)) return;
+  if (window && window !== mainWindow) window.close();
+  else if (lastNavMenuState?.hasActiveTab) sendDesktopCommand('close-tab');
+  else mainWindow?.close();
 }
 
 /**
@@ -1091,6 +1105,7 @@ function buildMenu() {
       checkForUpdates: () => checkForUpdatesInteractive(),
       showQuickEntry: () => quickEntry?.show(),
       chooseQuickEntryShortcut,
+      closeTab: closeTabOrWindow,
       closeWindow: () => mainWindow?.close(),
       back: () => goBackInApp(),
       forward: () => navigateWindow('forward'),
@@ -1439,8 +1454,12 @@ function openMainWindow() {
     const origin = instanceStore.appOrigin();
     if (origin) session.defaultSession.preconnect?.({ url: origin, numSockets: 4 });
 
-    // Register kortix:// so the OS routes auth callbacks back to the app.
-    if (process.defaultApp && process.argv.length >= 2) {
+    // Register kortix:// so the OS routes auth callbacks back to the app. An
+    // isolated profile (a test run beside the real app) never takes the links
+    // over: the registration is the machine's and outlives the run.
+    if (process.env.KORTIX_DESKTOP_USER_DATA) {
+      console.log('[kortix] isolated profile: kortix:// links stay with the installed app.');
+    } else if (process.defaultApp && process.argv.length >= 2) {
       app.setAsDefaultProtocolClient(URL_SCHEME, process.execPath, [path.resolve(process.argv[1])]);
     } else {
       app.setAsDefaultProtocolClient(URL_SCHEME);

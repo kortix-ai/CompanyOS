@@ -108,6 +108,7 @@ export function useAnswerSessionAsk(projectId: string) {
       void queryClient.invalidateQueries({ queryKey: qk.project.asks(projectId) });
       void queryClient.invalidateQueries({ queryKey: qk.project.needsInput(projectId) });
       void queryClient.invalidateQueries({ queryKey: qk.project.reviewSummary(projectId) });
+      void queryClient.invalidateQueries({ queryKey: qk.project.needsYou(projectId) });
     },
   });
 }

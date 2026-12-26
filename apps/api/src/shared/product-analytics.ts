@@ -144,11 +144,46 @@ export type ProductEvent =
   // Revenue
   /** A request was refused for billing. `reason`, `where`. */
   | 'billing_gate_hit'
-  /** A Stripe checkout was created. `kind`: subscription | credits, `tier`, `amount_usd`. */
+  /**
+   * A Stripe checkout was created. `kind`: subscription | credits | signup_trial, `tier`, `amount_usd`. `embedded: true`:
+   * the card form showed inside the onboarding chat, with no click; the hosted page opens on one, so do not compare the two.
+   */
   | 'checkout_started'
-  /** A paid plan became active. `tier`, `amount_usd` per month, `store`, `via`. */
+  /**
+   * One AI step of the onboarding chat before the trial card ended (Kortix pays for it). `kind`: suggest (read the
+   * company, suggest jobs) | draft (part one). `status`: ok | error, `model`, `input_tokens`, `output_tokens`, `cost_usd`, `duration_ms`.
+   */
+  | 'onboarding_chat_generated'
+  /**
+   * A plan became active. `tier`, `amount_usd` per month, `store`, `via`. `signup_trial: true` is the
+   * signup trial's card going in on Checkout ("card connected"): no money yet, `trial_converted` is its first charge.
+   * `reminders_sent` (signup trial only, when the Checkout opened after 2026-12-17): how many `trial_reminder_sent`
+   * emails the person got before the card; > 0 = came back after a reminder.
+   */
   | 'subscription_activated'
-  /** A paid plan ended. `store`, `previous_tier`, `amount_usd`. */
+  /**
+   * A reminder email went to a person who left the signup trial Checkout without a card
+   * (billing/services/signup-trial-reminders.ts). `step`: 1 (an hour after) | 2 (a day after reminder 1).
+   * The web's `trial_reminder_clicked` is its button landing.
+   */
+  | 'trial_reminder_sent'
+  /**
+   * A trial's first charge was paid. Once per subscription. `via`: trial_end (the trial ran out) | plan_pick
+   * (a plan pick ended it early), `tier`, `amount_usd` (charged), `monthly_usd`, `signup_trial`, `store`.
+   */
+  | 'trial_converted'
+  /**
+   * Stripe could not charge a plan's invoice. One per attempt (Stripe retries). `trial_charge`: it was a trial's
+   * first charge (`via`: trial_end | plan_pick), `attempt`, `will_retry` (false = the last try), `failure_code`
+   * (card_declined, …), `decline_code` (the bank's reason: do_not_honor, insufficient_funds, …), `billing_reason`,
+   * `tier`, `amount_usd` (due), `monthly_usd`, `signup_trial`, `store`.
+   */
+  | 'payment_failed'
+  /**
+   * A plan ended. `store`, `previous_tier`, `amount_usd`. `signup_trial`: it began as the signup trial.
+   * `paid`: it ever took a payment (false = a trial that ended unpaid, not churn).
+   * `reason: 'account_closed'`: the plan ended because its account was deleted.
+   */
   | 'subscription_cancelled'
   /** A one-off credit purchase was paid. `amount_usd`, `store`. */
   | 'credits_topped_up'

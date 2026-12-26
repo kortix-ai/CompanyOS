@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * /workspaces/[id]/admin/agents (Workspace settings › Agents): the Agents index, where the sidebar's
+ * /workspaces/[id]/settings/agents (Workspace settings › Agents): the Agents index, where the sidebar's
  * Customize row lands.
  *
  * Customize is agent-first. My Kortix is not listed: the project home starts
@@ -13,8 +13,9 @@
  * The page is the Customize libraries' shell (`CapabilityPageShell`), the
  * same title, search and centered column as Skills and Connectors.
  *
- * New agent opens `CreateAgentModal`; `?new=1` opens it too (the sidebar's
- * New agent row links here).
+ * New agent opens `NewAgentDialog` (one field with `kortix_v2_ux` on, else
+ * `CreateAgentModal`); `?new=1` opens it too (the sidebar's New agent row
+ * links here).
  *
  * Reads `config.agents` off the shared project-detail query, so this page and
  * everything else showing a project's agents agree. The trigger and grant
@@ -68,7 +69,8 @@ import { AgentAccessText } from './agent-access-text';
 import { AgentCoverCard } from './agent-cover-card';
 import { filterAgents } from './agent-filter';
 import { CapabilityPageShell } from '../shared/capability-page-shell';
-import { CreateAgentModal } from './create-agent-modal';
+import { useLoadReveal } from '../shared/capability-skeleton';
+import { NewAgentDialog } from './new-agent-dialog';
 
 type Agent = ProjectConfigSummary['agents'][number];
 
@@ -108,6 +110,7 @@ export function AgentsPage({ projectId }: { projectId: string }) {
     ...contract('config'),
   });
   const config = detailQuery.data?.config ?? null;
+  const reveal = useLoadReveal(detailQuery.isLoading);
 
   const triggersQuery = useQuery({
     queryKey: qk.project.triggers(projectId),
@@ -217,7 +220,7 @@ export function AgentsPage({ projectId }: { projectId: string }) {
     }
     if (filtered.length === 0) return <CatalogNoMatch query={query} />;
     return (
-      <div className="space-y-8">
+      <div className={cn('space-y-8', reveal)}>
         {work.length > 0 ? (
           <section className="space-y-8">
             {groups.length > 0 ? (
@@ -273,7 +276,7 @@ export function AgentsPage({ projectId }: { projectId: string }) {
         {body}
       </CapabilityPageShell>
       {canWrite ? (
-        <CreateAgentModal open={createOpen} onOpenChange={setCreateOpen} projectId={projectId} config={config} />
+        <NewAgentDialog projectId={projectId} open={createOpen} onOpenChange={setCreateOpen} />
       ) : null}
     </>
   );

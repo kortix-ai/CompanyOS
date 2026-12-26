@@ -60,6 +60,7 @@ import {
 } from './sessions-files.ts';
 import {
   runSessionsCompact,
+  runSessionsAgent,
   runSessionsModel,
   runSessionsRecover,
   runSessionsRestore,
@@ -165,7 +166,10 @@ Subcommands:
                                     --no-files               none of your
                                       own files reach the session.
                                     --all-files              your whole
-                                      folder, over a saved default. Your
+                                      folder, over a saved default. With
+                                      none of the three: your saved default
+                                      for the agent, else none of your
+                                      files (My Kortix: all of them). Your
                                       Memory folder reaches every session.
   chat [<session-id>]               Talk to a session's agent (REPL, or
                                     one-shot with --prompt). --new starts one.
@@ -292,6 +296,10 @@ Subcommands:
                                     place, disk kept. --json.
   start <session-id>                Wake a session (provision or resume) and
                                     resolve its runtime. --wait, --json.
+  agent <session-id> [<agent>]      Read or switch the agent a session runs.
+                                    The conversation stays; every later
+                                    prompt runs the new agent. Refused while
+                                    the session works or a message waits.
   model <session-id> <model-id>     Change the model a session runs. A live
                                     box restarts, ending the turn in flight.
                                     A session with no keys for the new
@@ -441,6 +449,9 @@ export async function runSessions(argv: string[]): Promise<number> {
   }
   if (sub === 'model') {
     return runSessionsModel(argv.slice(1));
+  }
+  if (sub === 'agent') {
+    return runSessionsAgent(argv.slice(1));
   }
   if (sub === 'usage' || sub === 'cost') {
     return runSessionsUsage(argv.slice(1));
@@ -949,23 +960,16 @@ async function sendPromptToSession(
   text: string,
 ): Promise<void> {
   const handle = kortixFromAuth(ctx.auth).session(ctx.projectId, session.session_id);
-  // Carry the session's persisted model + agent: a prompt delivered without
-  // them lets the runtime fall back to a model Kortix sandboxes don't provision.
-  const defaults = sessionPromptDefaults(session);
+  // Carry the session's persisted model: a prompt delivered without it lets
+  // the runtime fall back to a model Kortix sandboxes don't provision.
+  const { model } = sessionPromptDefaults(session);
   await handle.prompts.create({
     clientMessageId: randomUUID(),
     messageId: wireMessageId(),
     // The CLI cannot read the transcript; the server places the id.
     remintOnDelivery: true,
     parts: [{ type: 'text', text }],
-    ...(defaults.agent || defaults.model
-      ? {
-          overrides: {
-            ...(defaults.agent ? { agent: defaults.agent } : {}),
-            ...(defaults.model ? { model: defaults.model } : {}),
-          },
-        }
-      : {}),
+    ...(model ? { overrides: { model } } : {}),
   });
 }
 

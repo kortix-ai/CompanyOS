@@ -4,7 +4,7 @@
  * transient failures a freshly woken runtime throws.
  */
 
-import { projectSessions, sessionSandboxes } from '@kortix/db';
+import { projectSessions } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { ProvisionTimeline } from '../../platform/services/provision-timeline';
@@ -24,12 +24,12 @@ import { resolveProjectAutomationActor } from './actor';
 import { sessionIsTombstoned } from '../lib/session-visibility';
 import { promptAuthorName } from '../lib/prompt-author';
 import { awakeDeliveryTarget, deliverAfterWake, undoDeliveryWake, type SendOutcome } from './deliver';
+import { settleStaleTunnelBox } from './stale-tunnel-box';
 import { sandboxRuntimeEndpoint } from '../runtime-session-mapping';
 import { sessionTransitionLeaves, transitionSession } from './status-transitions';
 import { promptAgent } from './agent-availability';
 import { effortVariantForPrompt } from '../lib/effort-default';
 import type { ContinueSessionCommand, SessionDeliveryOutcome } from './types';
-import { onDevTunnel, staleDevTunnelReason } from '../../platform/dev-tunnel-stamp';
 import { PromptNeverLandedError, postPrompt, readRuntimeMessage } from './runtime-client';
 import { deliveryCredentialBinding } from './delivery-credential';
 
@@ -99,16 +99,13 @@ export async function continueSession(
     return 'no-session';
   }
   // A box an earlier dev stack created calls a dead quick tunnel: it would take
-  // the prompt and never answer, and no start gives it the new URL. To this
-  // stack the session is gone: a channel starts its conversation over in a new
-  // session, which answers. A stable API URL (deployed envs) never reads the box.
-  const stale = await staleDevTunnelBox(sessionId);
-  if (stale) {
-    logger.warn('[session-lifecycle] refusing delivery to a box of an earlier dev tunnel', { sessionId, reason: stale });
-    // A web send still belongs to this session. Name its failed callback path;
-    // channels use no-session to start a fresh conversation on a reachable box.
-    return command.source === 'ui' ? 'stale-runtime' : 'no-session';
-  }
+  // the prompt and never answer. It is swapped for a new one on the same files
+  // and chat. When it cannot be, a web send names its dead computer and stays in
+  // this session; a channel starts its conversation over in a new session. A
+  // stable API URL (deployed envs) never reads the box.
+  const box = await settleStaleTunnelBox(sessionId);
+  if (box === 'waiting') return 'unreachable';
+  if (box === 'stale') return command.source === 'ui' ? 'stale-runtime' : 'no-session';
   const userId = command.userId ?? (await resolveProjectAutomationActor(session.accountId));
   if (!userId) {
     console.warn('[session-lifecycle] no actor for follow-up delivery', { sessionId });
@@ -202,6 +199,7 @@ export async function continueSession(
         noReply: command.noReply,
         author: await author,
         source: command.source,
+        memoryPrompter: turnPrompter === undefined ? (command.firstPromptPersonId ?? null) : turnPrompter,
         accountId: session.accountId,
         projectId: session.projectId,
         sandboxRecord,
@@ -289,7 +287,7 @@ export async function continueSession(
         error: err instanceof Error ? err.message : String(err),
       }),
     );
-  const outcome = await deliverAfterWake({ command, session, sessionId, userId, turnAgent, awakeEarly, sendPrompt, beforeSend, tl })
+  const outcome = await deliverAfterWake({ command, session, sessionId, userId, turnAgent, awakeEarly: box === 'replaced' ? Promise.resolve(null) : awakeEarly, sendPrompt, beforeSend, tl })
     .catch(async (err) => {
       if (wokeFrom) await undoWake();
       throw err;
@@ -298,15 +296,4 @@ export async function continueSession(
     await undoWake();
   }
   return outcome;
-}
-
-/** Why the session's box cannot answer: an earlier dev tunnel made it. No read unless this stack runs on a quick tunnel. */
-async function staleDevTunnelBox(sessionId: string): Promise<string | null> {
-  if (!onDevTunnel()) return null;
-  const [box] = await db
-    .select({ config: sessionSandboxes.config })
-    .from(sessionSandboxes)
-    .where(eq(sessionSandboxes.sessionId, sessionId))
-    .limit(1);
-  return box ? staleDevTunnelReason(box.config) : null;
 }

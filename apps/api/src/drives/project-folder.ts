@@ -42,9 +42,41 @@
 // It does not need `shared_drives`: the folder mounts by path, not by grant.
 // With the flag off, the mount plan reads the project row once, as it did for
 // `shared_drives` alone, and a Drive route reads it only for a path in the folder.
+//
+// With `path_access` on (Drive-style Access Plan decision AD98), the rules
+// above are replaced: `/Project` is a Files folder like any other, with a
+// base level Kortix computes per request.
+// - Stored grants count there (folders.ts `grantCounts`): a share with a
+//   person, a team or an agent at read, write or manage, and the "Can list"
+//   general row; the highest level wins. `PUT /drives/:id/access` takes a
+//   path in it from a caller with manage there, never from a session (AD57).
+// - The admin rule of Files (`project.write`: owners and admins) reaches it:
+//   they manage it, so they share it.
+// - A person's base is the computed grant above (unchanged); a share raises it.
+// - A session's base needs no repository access (M1 gives no session the
+//   repository) and follows the kind of each live credential
+//   (`sessionProjectFolderLevels`, the lowest credential decides):
+//     an agent (`configPrincipalKind` `agent`): `read` with `project.file.read`,
+//       else none. Workspace memory (`/Project/Memory`, where sessions write it
+//       through the mount) is `write` when its actor also holds
+//       `project.file.write` and `project.gitops.push`, the rule a person has.
+//       Every other write comes from a share with the agent: it mounts as its
+//       own read-write folder inside the read-only `/Project` mount.
+//     a session that acts as its person (`borrowed`: My Kortix, a session of a
+//       workspace with no agents): the person rule over its actor's rights.
+//
+// With `config_one_tree` on (One Tree Plan P3 and P7) there is no project
+// folder. The repository's files are on the config volume, and workspace
+// memory is the Files folder `/Memory` ({@link workspaceFolderOf}).
+// - `/Memory` takes the place of `/Project/Memory`, with the same rule: the
+//   computed base above (a person's, a session's `memory` level) plus stored
+//   grants and the admin rule.
+// - `/Project` reaches nobody (`FolderSubject.oneTree`): not listed, not
+//   mounted, 404 for every path in it, whatever grant is stored there. What
+//   the switch copied from it stays in storage as a backup.
 
 import { type AgentGrant, accountTokens, projectSessions, readStoredAgentGrant } from '@kortix/db';
-import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
+import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR, WORKSPACE_MEMORY_FOLDER_DIR } from '@kortix/shared';
 import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { PROJECT_ACTIONS } from '../iam/actions';
@@ -52,7 +84,7 @@ import { type Actor, actorForToken } from '../iam/actor';
 import { agentListAllows } from '../iam/agent-scope';
 import { authorize } from '../iam/authorize';
 import { accountMemberRow } from '../iam/membership-read';
-import { projectFolderLevelOf } from '../iam/path-access';
+import { configPrincipalKind, projectFolderLevelOf, sessionProjectFolderLevelsOf } from '../iam/path-access';
 import { db } from '../shared/db';
 import { metadataMerge, projectsView, updateProjectRows } from '../workspaces/rows';
 import { type FolderGrant, type FolderLevel, pathWithinFolder } from './folders';
@@ -74,6 +106,47 @@ export async function markProjectFolderMade(projectId: string, gitSha: string): 
 }
 
 /**
+ * How far the copy of the repository into the project folder got.
+ * `copied`: the commit the folder was last equal to, or the first one its copy started from.
+ * `copying`: the commits a copy started from and did not finish; empty: the folder is complete.
+ */
+export interface ProjectFolderCopy {
+  copied: string;
+  copying: string[];
+}
+
+/** {@link ProjectFolderCopy} of a project's metadata; null while Kortix never made the folder. */
+export function projectFolderCopyOf(metadata: unknown): ProjectFolderCopy | null {
+  if (!projectFolderMade(metadata)) return null;
+  const made = (metadata as Record<string, Record<string, unknown>>)[PROJECT_FOLDER_METADATA_KEY]!;
+  const copying = Array.isArray(made.copying) ? made.copying.filter((sha): sha is string => typeof sha === 'string') : [];
+  return { copied: typeof made.git_sha === 'string' ? made.git_sha : '', copying };
+}
+
+/**
+ * A copy of the repository at `gitSha` into the project folder starts: written
+ * before its first file, so a copy that stops half way is never taken for a
+ * whole one. The commits of earlier unfinished copies stay named: their files
+ * are git's, not a person's.
+ */
+export async function startProjectFolderCopy(projectId: string, gitSha: string): Promise<void> {
+  const key = sql`${PROJECT_FOLDER_METADATA_KEY}::text`;
+  const made = sql`coalesce(${projectsView.metadata} -> ${key}, ${JSON.stringify({ made_at: new Date().toISOString(), git_sha: gitSha })}::jsonb)`;
+  await updateProjectRows(eq(projectsView.projectId, projectId), {
+    metadata: sql`coalesce(${projectsView.metadata}, '{}'::jsonb) || jsonb_build_object(${key}, ${made} || jsonb_build_object('copying', (coalesce(${made} -> 'copying', '[]'::jsonb) - ${gitSha}::text) || to_jsonb(${gitSha}::text)))`,
+  });
+}
+
+/** The copy is whole. `gitSha`: the commit the folder now equals; null: a copy that left other bytes in place, so the record of the commit stays. */
+export async function finishProjectFolderCopy(projectId: string, gitSha: string | null): Promise<void> {
+  const key = sql`${PROJECT_FOLDER_METADATA_KEY}::text`;
+  const done = sql`(${projectsView.metadata} -> ${key}) - 'copying'`;
+  await updateProjectRows(and(eq(projectsView.projectId, projectId), sql`${projectsView.metadata} -> ${key} is not null`), {
+    metadata: sql`${projectsView.metadata} || jsonb_build_object(${key}, ${gitSha === null ? done : sql`${done} || jsonb_build_object('git_sha', ${gitSha}::text)`})`,
+  });
+}
+
+/**
  * Where the project folder sorts in a session's mount plan: after the
  * person's own folder (always first), before the folders granted to the
  * agent and the thread's folder (0) and the person's own grants (2).
@@ -86,6 +159,22 @@ export const PROJECT_FOLDER_STRUCTURE: readonly string[] = [
   `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_MEMORY_DIR}`,
   `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_APPS_DIR}`,
 ];
+
+/** The Files folder the project folder rule is about: `/Project`, or with one tree `/Memory`. */
+export interface WorkspaceFolder {
+  /** The folder a session mounts by the rule. */
+  dir: string;
+  /** Workspace memory: `dir` itself with one tree. */
+  memory: string;
+  /** Never deleted, moved or renamed. */
+  structure: readonly string[];
+}
+
+const PROJECT_FOLDER: WorkspaceFolder = { dir: PROJECT_FOLDER_DIR, memory: `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_MEMORY_DIR}`, structure: PROJECT_FOLDER_STRUCTURE };
+const MEMORY_FOLDER: WorkspaceFolder = { dir: WORKSPACE_MEMORY_FOLDER_DIR, memory: WORKSPACE_MEMORY_FOLDER_DIR, structure: [WORKSPACE_MEMORY_FOLDER_DIR] };
+
+/** {@link WorkspaceFolder} of a project: the one place that names `/Memory` for `config_one_tree`. */
+export const workspaceFolderOf = (state: { oneTree?: boolean }): WorkspaceFolder => (state.oneTree ? MEMORY_FOLDER : PROJECT_FOLDER);
 
 /** The import made the folder: the metadata names when. */
 export function projectFolderMade(metadata: unknown): boolean {
@@ -111,10 +200,15 @@ export interface ProjectDriveState {
    * Plan A2.6), and a grant made in `/Project` counts (A2.7).
    */
   pathAccess: boolean;
+  /**
+   * `config_one_tree` resolves on (it needs `path_access`): `/Project` reaches
+   * nobody, and workspace memory is `/Memory` ({@link workspaceFolderOf}).
+   */
+  oneTree: boolean;
 }
 
-/** The project folder is live: the flag resolves on and the import made it. */
-export const projectFolderLive = (state: ProjectDriveState): boolean => state.configVolume && state.projectFolderMade;
+/** {@link workspaceFolderOf} is live: the flag resolves on and the import made it. With one tree `/Memory` needs no import. */
+export const projectFolderLive = (state: ProjectDriveState): boolean => state.configVolume && (state.projectFolderMade || state.oneTree);
 
 /** Kortix owns the project folder's access: the import made it, or the flag is on (an import may make it any time). */
 export const projectFolderOwned = (state: ProjectDriveState): boolean => state.projectFolderMade || state.configVolume;
@@ -127,7 +221,7 @@ export const projectFolderOwned = (state: ProjectDriveState): boolean => state.p
  */
 export async function projectDriveState(projectId: string): Promise<ProjectDriveState> {
   const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
-  if (!row) return { sharedDrives: false, configVolume: false, projectFolderMade: false, kortixBot: false, pathAccess: false };
+  if (!row) return { sharedDrives: false, configVolume: false, projectFolderMade: false, kortixBot: false, pathAccess: false, oneTree: false };
   return driveStateOf(row.metadata);
 }
 
@@ -139,6 +233,7 @@ export function driveStateOf(metadata: unknown): ProjectDriveState {
     projectFolderMade: projectFolderMade(metadata),
     kortixBot: resolveFeatureFlag(metadata, 'kortix_v2_ux'),
     pathAccess: resolveFeatureFlag(metadata, 'path_access'),
+    oneTree: resolveFeatureFlag(metadata, 'config_one_tree'),
   };
 }
 
@@ -148,6 +243,12 @@ export function driveStateOf(metadata: unknown): ProjectDriveState {
  * the stale repository `memory/` for workspace memory (kortix-memory `<where>`).
  */
 export const PROJECT_FOLDER_UNMOUNTED_NOTE = `This workspace’s memory is in its project folder (${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_MEMORY_DIR}), which this session does not mount. Do not use the repository memory/ for workspace memory: nobody reads it any more.`;
+
+/** {@link PROJECT_FOLDER_UNMOUNTED_NOTE} with one tree: workspace memory is `/Memory`. */
+const MEMORY_FOLDER_UNMOUNTED_NOTE = `This workspace’s memory is in its Files folder ${WORKSPACE_MEMORY_FOLDER_DIR}, which this session does not mount. Do not use the repository memory/ for workspace memory: nobody reads it any more.`;
+
+/** What a session that does not mount the live {@link workspaceFolderOf} is told. */
+export const unmountedNoteOf = (state: { oneTree?: boolean }): string => (state.oneTree ? MEMORY_FOLDER_UNMOUNTED_NOTE : PROJECT_FOLDER_UNMOUNTED_NOTE);
 
 /**
  * `path` is in the project folder and Kortix owns it now. A path outside the
@@ -329,7 +430,7 @@ async function credentialLevel(input: SessionRef, token: SessionToken, branches:
  * (drives/service.ts `queueProjectFolderRecheck`). One pass at a time changes
  * a box (the box's mount lease, drives/service.ts).
  */
-export async function sessionProjectFolderLevel(input: {
+async function sessionProjectFolderLevel(input: {
   accountId: string;
   projectId: string;
   sessionId: string;
@@ -347,20 +448,91 @@ export async function sessionProjectFolderLevel(input: {
   return levels.includes('read') ? 'read' : 'write';
 }
 
+/** Workspace memory in the project folder (`/Project/Memory`, memory/layers.ts). */
+export const PROJECT_FOLDER_MEMORY_PATH = PROJECT_FOLDER.memory;
+
+/** What the project folder rule gives one session: a level on `/Project`, and one on `/Project/Memory`. */
+export interface ProjectFolderLevels {
+  /** `/Project` and everything in it. */
+  base: FolderLevel;
+  /** `/Project/Memory` and everything in it: never below `base`. */
+  memory: FolderLevel;
+}
+
+/**
+ * The levels a session mounts the project folder at, or null: not mounted.
+ * The caller checked {@link projectFolderLive}. With `path_access` off it is
+ * {@link sessionProjectFolderLevel} on the whole folder. With it on (AD98),
+ * every live credential of the session must reach the folder and the lowest
+ * decides, as there, but no repository access is asked (M1 gives no session
+ * the repository) and the level follows the credential's kind
+ * ({@link credentialLevels}). A grant stored in the folder is not read here:
+ * the mount plan adds the shares that reach the session's agent.
+ */
+export async function sessionProjectFolderLevels(input: {
+  accountId: string;
+  projectId: string;
+  sessionId: string;
+  session: SessionFolderFacts;
+  /** `path_access` resolves on for the project. */
+  pathAccess: boolean;
+}): Promise<ProjectFolderLevels | null> {
+  if (!input.pathAccess) {
+    const level = await sessionProjectFolderLevel(input);
+    return level ? { base: level, memory: level } : null;
+  }
+  const [tokens, launcherIn] = await Promise.all([activeSessionTokens(input.accountId, input.sessionId), launcherStillInAccount(input.accountId, input.session)]);
+  if (!tokens.length || !launcherIn) return null;
+  const levels = await Promise.all(tokens.map((token) => credentialLevels(input, token)));
+  const reached = levels.filter((l): l is ProjectFolderLevels => l !== null);
+  if (reached.length < levels.length) return null;
+  const lowest = (pick: (l: ProjectFolderLevels) => FolderLevel): FolderLevel => (reached.some((l) => pick(l) === 'read') ? 'read' : 'write');
+  return { base: lowest((l) => l.base), memory: lowest((l) => l.memory) };
+}
+
+/**
+ * One credential's levels with `path_access` on (AD98), from its kind and the
+ * project actions its actor holds now, decided by
+ * `sessionProjectFolderLevelsOf` (iam/path-access.ts): a credential that acts
+ * as its person (`borrowed`) gets its person's level; an agent reads with
+ * `project.file.read` and writes workspace memory by the person rule.
+ */
+async function credentialLevels(input: SessionRef, token: SessionToken): Promise<ProjectFolderLevels | null> {
+  const actor = await actorForToken(token.userId, input.accountId, token.tokenId);
+  const kind = configPrincipalKind(actor.credential, { sessionId: input.sessionId, agentGrant: token.agentGrant });
+  return sessionProjectFolderLevelsOf(kind, await projectFolderRightsHeld((action) => allowed(actor, action, input.projectId)));
+}
+
 /** The project actions a person's project folder grant follows (`PUT files/content` asks the last two). */
 export type ProjectFolderRight = typeof PROJECT_ACTIONS.PROJECT_FILE_READ | typeof PROJECT_ACTIONS.PROJECT_FILE_WRITE | typeof PROJECT_ACTIONS.PROJECT_GITOPS_PUSH;
 
-/** A person's level on the project folder: the three rights it follows, asked at once, decided by `projectFolderLevelOf` (iam/path-access.ts). */
-export async function personProjectFolderLevel(may: (action: ProjectFolderRight) => Promise<boolean>): Promise<FolderLevel | null> {
+/** The three rights the project folder follows, asked at once. iam/path-access.ts decides the level from them. */
+async function projectFolderRightsHeld(may: (action: ProjectFolderRight) => Promise<boolean>): Promise<{ read: boolean; write: boolean; push: boolean }> {
   const [read, write, push] = await Promise.all([
     may(PROJECT_ACTIONS.PROJECT_FILE_READ),
     may(PROJECT_ACTIONS.PROJECT_FILE_WRITE),
     may(PROJECT_ACTIONS.PROJECT_GITOPS_PUSH),
   ]);
-  return projectFolderLevelOf({ read, write, push });
+  return { read, write, push };
 }
 
-/** The grant Kortix computes for one request and never stores (the Spaces pattern of `driveSubjectFor`). */
-export function projectFolderGrant(userId: string, level: FolderLevel): FolderGrant {
-  return { path: PROJECT_FOLDER_DIR, level, principalType: 'user', principalId: userId, source: 'system' };
+/** A person's level on the project folder, decided by `projectFolderLevelOf` (iam/path-access.ts). */
+export async function personProjectFolderLevel(may: (action: ProjectFolderRight) => Promise<boolean>): Promise<FolderLevel | null> {
+  return projectFolderLevelOf(await projectFolderRightsHeld(may));
+}
+
+/** The grant Kortix computes for one request and never stores (the Spaces pattern of `driveSubjectFor`): on `/Project`, or on a folder in it. */
+export function projectFolderGrant(userId: string, level: FolderLevel, path: string = PROJECT_FOLDER_DIR): FolderGrant {
+  return { path, level, principalType: 'user', principalId: userId, source: 'system' };
+}
+
+/**
+ * The grants Kortix computes for a session-bound credential at `levels`:
+ * `/Project`, and `/Project/Memory` where its level is higher. With one tree,
+ * `/Memory` at the memory level.
+ */
+export function projectFolderGrants(userId: string, levels: ProjectFolderLevels, folder: WorkspaceFolder = PROJECT_FOLDER): FolderGrant[] {
+  if (folder.dir === folder.memory) return [projectFolderGrant(userId, levels.memory, folder.dir)];
+  const base = projectFolderGrant(userId, levels.base, folder.dir);
+  return levels.memory === levels.base ? [base] : [base, projectFolderGrant(userId, levels.memory, folder.memory)];
 }

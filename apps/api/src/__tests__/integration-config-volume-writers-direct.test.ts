@@ -254,7 +254,7 @@ describe('the file editor', () => {
     const w = await workspace('on');
     const gitBefore = tipOf(w.bare);
     const r = await edit(w, 'kortix.yaml', EDITED, blobSha(MANIFEST));
-    expect(r).toMatchObject({ status: 200, body: { commit_sha: headOf(w) } });
+    expect(r).toMatchObject({ status: 200, body: { commit_sha: headOf(w), revision: blobSha(EDITED) } });
     expect(String(r.body.commit_sha)).toMatch(/^vc_/);
     expect(fileAtHead(w, 'kortix.yaml')).toBe(EDITED);
     expect(await authorOf(w, headOf(w))).toMatchObject({ kind: 'person', message: 'Edit kortix.yaml' });

@@ -6,35 +6,14 @@ import * as React from 'react';
 import { Close } from '../icons/close';
 import { VisuallyHidden } from '../lib/base-ui-compat';
 import { cn } from '../lib/utils';
-import { dialogOverlayZ, useDialogDepth } from '../lib/z-stack';
+import { dialogContentZ, dialogOverlayZ, useDialogDepth } from '../lib/z-stack';
+import { useUiStrings } from '../providers/ui-provider';
 import { Button } from './button';
-import { DialogClose, DialogPopup, DialogPortal, DialogTrigger, type DialogContentBaseProps } from './dialog';
+import { Dialog, DialogClose, DialogPopup, DialogPortal, DialogTrigger, type DialogContentBaseProps } from './dialog';
+import Loading from './loading';
 
-/** The image preview root. It sits outside the dialog layer stack: its content carries its own z-index. */
-function PreviewImage({
-  open,
-  defaultOpen,
-  onOpenChange,
-  modal,
-  children,
-}: {
-  open?: boolean;
-  defaultOpen?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  modal?: boolean;
-  children?: React.ReactNode;
-}) {
-  return (
-    <DialogPrimitive.Root
-      open={open}
-      defaultOpen={defaultOpen}
-      onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined}
-      modal={modal}
-    >
-      {children}
-    </DialogPrimitive.Root>
-  );
-}
+/** The image preview root: a dialog on the layer stack, so it opens above the page and any open dialog. */
+const PreviewImage = Dialog;
 
 const PreviewImageTrigger = DialogTrigger;
 
@@ -44,8 +23,6 @@ const PreviewImageClose = DialogClose;
 
 const PreviewImageOverlay = React.forwardRef<HTMLDivElement, React.ComponentPropsWithoutRef<'div'>>(
   ({ className, style, ...props }, ref) => {
-    // On the dialog stack, like `DialogOverlay`: a fixed z-50 dimmed only what
-    // sat under a dialog this preview opened from, not the dialog itself.
     const depth = useDialogDepth();
     return (
       <DialogPrimitive.Backdrop
@@ -74,7 +51,47 @@ const DEFAULT_ORIGIN = '50% 50%';
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-const PreviewImageContent = React.forwardRef<HTMLDivElement, PreviewImageContentProps>(({ className, fileContent, fileName, ...props }, ref) => {
+/** The picture, or a line saying why there is none yet. Keyed by source, so a new one starts at loading. */
+function PreviewPicture({ src, alt }: { src?: string; alt: string }) {
+  const strings = useUiStrings();
+  const image = React.useRef<HTMLImageElement>(null);
+  const [status, setStatus] = React.useState<'loading' | 'ready' | 'unavailable'>('loading');
+
+  // A picture the browser already holds shows on the first frame, with no loading line.
+  React.useLayoutEffect(() => {
+    if (image.current?.complete && image.current.naturalWidth > 0) setStatus('ready');
+  }, []);
+
+  return (
+    <>
+      {src ? (
+        <img
+          ref={image}
+          src={src}
+          alt={alt}
+          width={1920}
+          height={1080}
+          hidden={status !== 'ready'}
+          onLoad={() => setStatus('ready')}
+          onError={() => setStatus('unavailable')}
+          className="pointer-events-auto max-h-[100vh] w-auto object-contain"
+        />
+      ) : null}
+      {status === 'ready' ? null : (
+        <p
+          role="status"
+          className="bg-popover text-foreground flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+        >
+          {status === 'loading' ? <Loading /> : null}
+          {status === 'loading' ? strings.imageLoading : strings.imageUnavailable}
+        </p>
+      )}
+    </>
+  );
+}
+
+const PreviewImageContent = React.forwardRef<HTMLDivElement, PreviewImageContentProps>(({ className, style, fileContent, fileName, ...props }, ref) => {
+  const depth = useDialogDepth();
   const [zoomLevel, setZoomLevel] = React.useState(DEFAULT_ZOOM);
   const [transformOrigin, setTransformOrigin] = React.useState(DEFAULT_ORIGIN);
 
@@ -120,10 +137,12 @@ const PreviewImageContent = React.forwardRef<HTMLDivElement, PreviewImageContent
       <PreviewImageOverlay />
       <DialogPopup
         ref={ref}
+        // The popup fills the window: presses beside the picture fall through to the backdrop, which closes.
         className={cn(
-          'fixed top-[50%] left-[50%] grid h-full w-full -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-4 shadow-md duration-moderate sm:rounded-xl',
+          'pointer-events-none fixed top-[50%] left-[50%] grid h-full w-full -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-4 shadow-md duration-moderate sm:rounded-xl',
           className,
         )}
+        style={{ zIndex: dialogContentZ(depth), ...style }}
         {...props}
       >
         <VisuallyHidden>
@@ -131,7 +150,7 @@ const PreviewImageContent = React.forwardRef<HTMLDivElement, PreviewImageContent
         </VisuallyHidden>
 
         <div
-          className="absolute top-3 right-3 z-[60] flex gap-1"
+          className="pointer-events-auto absolute top-3 right-3 z-[60] flex gap-1"
           onClick={(event) => event.stopPropagation()}
         >
           <PreviewImageClose asChild>
@@ -139,7 +158,7 @@ const PreviewImageContent = React.forwardRef<HTMLDivElement, PreviewImageContent
               size="icon"
               type="button"
               aria-label="Close image preview"
-              className="text-background"
+              className="text-background hover:bg-action"
             >
               <Close className="size-4" />
             </Button>
@@ -147,7 +166,11 @@ const PreviewImageContent = React.forwardRef<HTMLDivElement, PreviewImageContent
         </div>
 
         <div
-          className="flex h-full max-h-[100vh] w-[100vw] items-center justify-center overflow-auto"
+          className={cn(
+            'flex h-full max-h-[100vh] w-[100vw] items-center justify-center overflow-auto',
+            // Zoomed in, the picture scrolls: its scrollbars take the pointer.
+            zoomLevel > DEFAULT_ZOOM && 'pointer-events-auto',
+          )}
           onWheel={handleWheelZoom}
           onClick={handleImageClick}
         >
@@ -159,15 +182,7 @@ const PreviewImageContent = React.forwardRef<HTMLDivElement, PreviewImageContent
               transition: 'transform 200ms',
             }}
           >
-            {fileContent ? (
-              <img
-                src={fileContent}
-                alt={fileName || 'Image preview'}
-                width={1920}
-                height={1080}
-                className="max-h-[100vh] w-auto object-contain"
-              />
-            ) : null}
+            <PreviewPicture key={fileContent} src={fileContent} alt={fileName || 'Image preview'} />
           </div>
         </div>
       </DialogPopup>

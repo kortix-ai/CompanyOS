@@ -58,6 +58,8 @@ let inflight: Promise<string | null> | null = null;
  *  onto it (see `getSupabaseAccessToken`) — a piggybacker must run the same
  *  epoch check as the caller that started the fetch, not skip it. */
 let inflightEpoch = 0;
+/** `Date.now()` when `inflight` started; read by {@link pendingTokenReadMs}. */
+let inflightStartedAt = 0;
 
 /**
  * Test-only seam for the real session read (`fetchToken`, defined below).
@@ -109,6 +111,7 @@ export async function getSupabaseAccessToken(): Promise<string | null> {
     // time it resolves, and this call's result is stale relative to
     // whatever that write established.
     inflightEpoch = authEpoch;
+    inflightStartedAt = Date.now();
     const force = forceRefreshNext;
     forceRefreshNext = false;
     inflight = fetchTokenImpl(force);
@@ -138,6 +141,15 @@ export async function getSupabaseAccessToken(): Promise<string | null> {
     // a redundant third fetch instead of joining the newer one.
     if (inflight === pending) inflight = null;
   }
+}
+
+/**
+ * How long the token read every API request is waiting on has been pending, in
+ * ms; 0 when none is. `screen_stalled` reports it: a long wait means its
+ * requests never left the browser.
+ */
+export function pendingTokenReadMs(now = Date.now()): number {
+  return inflight ? now - inflightStartedAt : 0;
 }
 
 /**

@@ -7,8 +7,8 @@ import { emitJson } from '../command-helpers.ts';
 import { C, pad, status } from '../style.ts';
 
 // An agent: app, connector, secret, permission, skill, command, extension, tool, folder.
-// A person: app, connector (a shared account's id), secret, folder, agent, role.
-const RESOURCE_TYPES = ['app', 'connector', 'secret', 'permission', 'skill', 'command', 'extension', 'tool', 'folder', 'agent', 'role'] as const;
+// A person: app, connector (a shared account's id), secret, folder, agent, role, session.
+const RESOURCE_TYPES = ['app', 'connector', 'secret', 'permission', 'skill', 'command', 'extension', 'tool', 'folder', 'agent', 'role', 'session'] as const;
 const LEVELS = ['use', 'read', 'write', 'manage'] as const;
 
 interface GrantRequest {
@@ -38,7 +38,7 @@ export async function accessAsk(client: ApiClient, base: string, positional: str
   const request = await client.post<GrantRequest>(`${base}/grant-requests`, {
     resource_type: type,
     resource_id: id,
-    level: level ?? (type === 'folder' ? 'read' : 'use'),
+    level: level ?? (type === 'folder' || type === 'session' ? 'read' : 'use'),
     ...(reason ? { reason } : {}),
   });
   if (json) {

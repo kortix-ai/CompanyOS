@@ -36,7 +36,10 @@ import { createPiTurnService } from '@/harness/pi/turns'
 import { createProjectEnvStore } from '@/services/sandbox-env/project-env'
 import { createEnvRouter } from '@/routes/kortix/env'
 import { expandCommandTemplate, type PiRuntimeHooks } from '@/harness/pi/runtime'
+import { sessionWorkspaceTree, startWorkspaceTree, workspaceTreeNote, type SessionWorkspaceTree } from '@/services/workspace-tree'
+import { WORKSPACE_VIEW_NOTE_PATH } from '@/services/workspace-view'
 import { MessageIdClock } from '@/harness/pi/message-id'
+import { DISPATCH_TURN_NOTE } from '@/harness/pi/front'
 import { permissionArgsHash } from '@/harness/pi/interactions'
 import { PARKED_QUESTION_RESULT } from '@/harness/pi/tools'
 import { createPiSessionLogPort, piSessionLog, piLive } from '@/harness/pi/session-log'
@@ -50,6 +53,7 @@ import { registerHarnessAssets, resetHarnessAssetsForTests } from '@/services/ru
 import {
   FEATURE_DISABLED,
   buildRelease,
+  buildVolumeRelease,
   commitAll,
   initRepo,
   serveRelease,
@@ -94,6 +98,8 @@ function startFakeGateway() {
   const sent: Array<Array<{ role: string; content: unknown }>> = []
   /** The sampling fields of each request body. */
   const sampling: Array<{ temperature?: number; top_p?: number; tool_choice?: unknown; tools: number; toolNames: string[]; reasoning_effort?: string }> = []
+  /** Each request's tool descriptions, by tool name. */
+  const toolDescriptions: Array<Record<string, string>> = []
   /** `/images/generations` (the image_gen tool's route), when a test sets it. */
   let images: ((body: { prompt: string }) => Response | Promise<Response>) | null = null
   /** `GET /models?scope=picker`, the live catalog pi sizes models from; null answers 503. */
@@ -114,8 +120,9 @@ function startFakeGateway() {
         return catalog ? Response.json({ models: catalog }) : new Response('down', { status: 503 })
       }
       if (req.method !== 'POST' || !url.pathname.endsWith('/chat/completions')) return new Response('not found', { status: 404 })
-      const json = (await req.json()) as { model: string; messages: Array<{ role: string; content: unknown }>; temperature?: number; top_p?: number; tool_choice?: unknown; tools?: Array<{ function?: { name?: string } }>; reasoning_effort?: string }
+      const json = (await req.json()) as { model: string; messages: Array<{ role: string; content: unknown }>; temperature?: number; top_p?: number; tool_choice?: unknown; tools?: Array<{ function?: { name?: string; description?: string } }>; reasoning_effort?: string }
       requestedModels.push(json.model)
+      toolDescriptions.push(Object.fromEntries((json.tools ?? []).map((t) => [String(t.function?.name), String(t.function?.description ?? '')])))
       sent.push(json.messages)
       sampling.push({ temperature: json.temperature, top_p: json.top_p, tool_choice: json.tool_choice, tools: json.tools?.length ?? 0, toolNames: (json.tools ?? []).map((t) => String(t.function?.name)), reasoning_effort: json.reasoning_effort })
       requests.push({ path: url.pathname, auth: req.headers.get('authorization') })
@@ -178,6 +185,7 @@ function startFakeGateway() {
     requestedModels,
     sent,
     sampling,
+    toolDescriptions,
     script: (steps: Step[]) => {
       script = [...steps]
     },
@@ -266,6 +274,7 @@ async function boot(input: {
   hooks?: PiRuntimeHooks
   /** Config release store and notice paths; a rig reads no release unless its env names an API. */
   releases?: { root: string; noticePath: string }
+  tree?: SessionWorkspaceTree | ((env: NodeJS.ProcessEnv, changed: () => void) => SessionWorkspaceTree)
 }): Promise<Rig> {
   const workspace = input.workspace ?? mkdtempSync(join(tmpdir(), 'pi-harness-'))
   input.prepare?.(workspace)
@@ -273,7 +282,8 @@ async function boot(input: {
   gateway.catalog(input.catalog === undefined ? TEST_CATALOG : input.catalog)
   const env = rigEnv(workspace, input.env)
   const cfg = requirePiConfig(loadConfig(env))
-  const service = createPiHarnessService(cfg, undefined, { env, hooks: input.hooks, releases: input.releases })
+  const tree = typeof input.tree === 'function' ? input.tree(env, () => service.treeChanged()) : input.tree
+  const service: PiHarnessService = createPiHarnessService(cfg, undefined, { env, hooks: input.hooks, releases: input.releases, tree })
   const bootState: PiBootState = { timeline: [], initialRuntimeSessionRequired: false }
   if (input.start !== false) await service.lifecycle.start()
   const app = buildDaemonApp(cfg, service, Date.now(), bootState)
@@ -387,17 +397,18 @@ const prompt = (r: Rig, root: string, body: Record<string, unknown>) =>
   r.user(`/session/${root}/prompt_async`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
 describe('pi harness', () => {
-  test('a silent model stall ends with a visible error and a failed turn', async () => {
-    const r = await boot({ script: [{ stall: true }], env: { KORTIX_PI_NO_PROGRESS_MS: '100' } })
+  // A prod session: one model call got no byte for 10 min, and the turn ended
+  // with "The session made no progress. Please try again." and no retry.
+  test('a silent model stall is retried and the turn completes', async () => {
+    const r = await boot({ script: [{ stall: true }, { text: 'recovered' }], env: { KORTIX_PI_NO_PROGRESS_MS: '100', KORTIX_PI_TURN_RETRY_BASE_MS: '5' } })
     const root = r.service.runtime()!.rootId
     const messageID = 'msg_0198e2a4b0f0ABCDEFGHIJKLMN'
-    const events = await r.bearer('/kortix/runtime/events?since=0')
     expect((await prompt(r, root, { messageID, parts: [{ type: 'text', text: 'answer me' }] })).status).toBe(204)
     await waitFor(() => !r.service.runtime()!.busy(), 3_000)
     const probe = (await r.bearer(`/kortix/health?turn=1&turn_message_id=${messageID}`).then((res) => res.json())) as Record<string, unknown>
-    expect(probe.turn_end).toBe('failed')
-    const text = await readSse(events, (value) => value.includes('event: session.error') && value.includes('event: session.idle'))
-    expect(text).toContain('The session made no progress')
+    expect(probe.turn_end).not.toBe('failed')
+    const messages = (await r.user(`/session/${root}/message`).then((res) => res.json())) as Array<{ parts: Array<{ type: string; text?: string }> }>
+    expect(messages.flatMap((m) => m.parts).some((p) => p.type === 'text' && p.text === 'recovered')).toBe(true)
   })
   test('a synthetic prompt part reaches the transcript as harness context (KRTX-2597)', async () => {
     const r = await boot({ script: [{ text: 'done' }] })
@@ -716,7 +727,7 @@ describe('pi harness', () => {
     }
     expect(await r.user('/command').then((res) => res.json())).toEqual([])
     const tools = toolIds(r)
-    expect([...tools]).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
+    expect([...tools]).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'monitor', 'agent', 'task', 'workflow', 'codemode'])
     expect((await r.user('/session/status').then((res) => res.json()))).toEqual({})
     expect((await r.user('/no/such/route')).status).toBe(404)
   })
@@ -783,6 +794,20 @@ describe('pi harness', () => {
     const page = (await r.bearer(`/kortix/runtime/messages/${root}`).then((res) => res.json())) as { messages: Array<{ parts: Array<Record<string, any>> }> }
     const bash = page.messages.flatMap((m) => m.parts).find((p) => p.type === 'tool' && p.tool === 'bash')!
     expect(bash.state.title).toBe('Say hi')
+  })
+
+  test('an agent that asks before commands answers in its chat without asking; a session with no chat still asks', async () => {
+    const reply = "kortix board post - <<'EOF'\nIt printed `hi`.\nEOF"
+    const env = { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { build: { permission: { bash: 'ask' } } } }) }
+    const run = async (extra: Record<string, string>) => {
+      const r = await boot({ script: [{ tool: 'bash', args: { command: reply } }, { tool: 'bash', args: { command: 'echo gated' } }, { text: 'done' }], env: { ...env, ...extra } })
+      const root = r.service.runtime()!.rootId
+      await r.user(`/session/${root}/prompt_async`, { method: 'POST', body: JSON.stringify({ parts: [{ type: 'text', text: 'go' }] }) })
+      await waitFor(() => r.service.runtime()!.permissions.list().length === 1)
+      return ((await r.user('/permission').then((res) => res.json())) as Array<{ patterns: string[] }>)[0]!.patterns
+    }
+    expect(await run({ KORTIX_SESSION_CONTEXT: JSON.stringify({ 'kortix.agent.chat_note': 'You chat with one person.' }) })).toEqual(['echo gated'])
+    expect(await run({})).toEqual([reply])
   })
 
   test('a permission policy of ask pauses the tool until the product replies', async () => {
@@ -1015,6 +1040,16 @@ describe('pi harness', () => {
     expect(runtime.permissions.list()).toEqual([])
     // "Always": the capability is granted for the rest of the session.
     expect(runtime.permissions.grantList()).toEqual(['bash'])
+  })
+
+  test('the label an agent writes on a command is no part of what a person approved', () => {
+    const asked = permissionArgsHash('bash', { command: 'ls', description: 'List files' })
+    expect(permissionArgsHash('bash', { command: 'ls', description: 'List the files' })).toBe(asked)
+    expect(permissionArgsHash('bash', { command: 'ls' })).toBe(asked)
+    expect(permissionArgsHash('bash', { command: 'ls -a', description: 'List files' })).not.toBe(asked)
+    expect(permissionArgsHash('bash', { command: 'ls', timeout: 5 })).not.toBe(asked)
+    // Another tool's `description` may be what it acts on.
+    expect(permissionArgsHash('create', { description: 'a' })).not.toBe(permissionArgsHash('create', { description: 'b' }))
   })
 
   test('a rejected permission blocks the tool and the turn still ends', async () => {
@@ -1415,6 +1450,42 @@ describe('pi harness', () => {
     const after = (await restarted.user(`/session/${root}/message`).then((res) => res.json())) as Array<{ info: { id: string } }>
     const newest = before.map((m) => m.info.id).sort().at(-1)!
     for (const m of after.slice(before.length)) expect(m.info.id > newest).toBe(true)
+  })
+
+  test('a turn the box died in reads as over once the log is restored, so apps/api can close it', async () => {
+    // The box hung mid-turn and rebooted; the new daemon restored the session log, which holds the
+    // prompt and the partial reply but not the run. Reporting that turn in flight renewed it on every
+    // reaper pass, and Stop had nothing to abort, so the session stayed "working" until the 24 h ceiling.
+    const r = await boot({ script: [{ tool: 'bash', args: { command: 'true' } }, { hold: 'starting the render' }] })
+    const root = r.service.runtime()!.rootId
+    const messageID = 'msg_0198e2a4b0c7DEADTURNPROBEX'
+    expect((await prompt(r, root, { messageID, parts: [{ type: 'text', text: 'render the film' }] })).status).toBe(204)
+    await waitFor(() => JSON.stringify(r.service.runtime()!.sessionLogSnapshot() ?? null).includes('starting the render'))
+    expect(r.service.runtime()!.turnProbe(messageID)).toEqual({ inFlight: true, end: null, orphanedPrompt: false })
+    const { log } = piSessionLog(r.service.runtime()!.sessionLogSnapshot()!)
+
+    const workspace = mkdtempSync(join(tmpdir(), 'pi-harness-'))
+    await restorePiSessionLog(log, { stateDir: join(workspace, '.state'), sessionId: log.session_id, cwd: workspace })
+    const fresh = await boot({ script: [{ text: 'after restart' }], workspace })
+    const rt = fresh.service.runtime()!
+    expect(rt.busy()).toBe(false)
+    expect(rt.transcript.messageById(messageID)).not.toBeNull()
+    const probe = (await fresh.bearer(`/kortix/health?turn=1&turn_message_id=${messageID}`).then((res) => res.json())) as Record<string, unknown>
+    expect(probe).toMatchObject({ turn_in_flight: false, turn_end: 'failed', turn_orphaned_prompt: false })
+  })
+
+  test('a prompt the box died on before any reply reads as stranded once the log is restored, so apps/api redelivers it', async () => {
+    const r = await boot({ script: [{ stall: true }] })
+    const root = r.service.runtime()!.rootId
+    const messageID = 'msg_0198e2a4b0c8DEADTURNPROBEX'
+    expect((await prompt(r, root, { messageID, parts: [{ type: 'text', text: 'render the film' }] })).status).toBe(204)
+    await waitFor(() => JSON.stringify(r.service.runtime()!.sessionLogSnapshot() ?? null).includes('render the film'))
+    const { log } = piSessionLog(r.service.runtime()!.sessionLogSnapshot()!)
+
+    const workspace = mkdtempSync(join(tmpdir(), 'pi-harness-'))
+    await restorePiSessionLog(log, { stateDir: join(workspace, '.state'), sessionId: log.session_id, cwd: workspace })
+    const fresh = await boot({ script: [], workspace })
+    expect(fresh.service.runtime()!.turnProbe(messageID)).toEqual({ inFlight: false, end: 'abandoned', orphanedPrompt: true })
   })
 
   test('a managed-skill overlay that lands after start reaches the running pi', async () => {
@@ -1876,7 +1947,7 @@ describe('project tools on pi', () => {
       env: { KORTIX_COMPILED_AGENT_CONFIG: compiled({ lookup_order: 'integrations/orders/lookup.ts' }) },
       prepare: (workspace) => write(workspace, 'integrations/orders/lookup.ts', LOOKUP),
     })
-    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'lookup_order', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
+    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'lookup_order', 'question', 'monitor', 'agent', 'task', 'workflow', 'codemode'])
     await promptAndSettle(r, 'look up order 42')
     const part = toolParts(await page(r), 'lookup_order')[0]!
     expect(part.state.status).toBe('completed')
@@ -1905,7 +1976,7 @@ describe('project tools on pi', () => {
       script: [{ tool: 'show', args: { action: 'show', type: 'text', content: 'hi' } }, { tool: 'memory', args: { command: 'view', path: 'memory' } }, { text: 'done' }],
       env: { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { build: {} }, kortix_tools: ['web_search', 'image_search', 'scrape_webpage', 'memory'] }) },
     })
-    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'scrape_webpage', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
+    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'scrape_webpage', 'question', 'monitor', 'agent', 'task', 'workflow', 'codemode'])
     await promptAndSettle(r, 'show hi, then view memory')
     const show = toolParts(await page(r), 'show')[0]!
     expect(show.state.status).toBe('error')
@@ -2069,6 +2140,25 @@ describe('pi extensions', () => {
     }
   })
 
+  test('a workspace view note that appears after the runtime started reaches the next model request, and leaves it when removed', async () => {
+    const r = await boot({ script: [{ text: 'a' }, { text: 'b' }, { text: 'c' }] })
+    const sentBefore = gateway.sent.length
+    await promptAndSettle(r, 'one')
+    writeFileSync(WORKSPACE_VIEW_NOTE_PATH, '## Workspace files\n\n`/opt/kortix/workspace` holds the files.')
+    try {
+      r.service.runtime()!.refreshSystemPrompt()
+      await promptAndSettle(r, 'two')
+    } finally {
+      rmSync(WORKSPACE_VIEW_NOTE_PATH, { force: true })
+    }
+    r.service.runtime()!.refreshSystemPrompt()
+    await promptAndSettle(r, 'three')
+    const [one, two, three] = gateway.sent.slice(sentBefore).map(systemSent)
+    expect(one).not.toContain('## Workspace files')
+    expect(two).toContain('## Workspace files\n\n`/opt/kortix/workspace` holds the files.')
+    expect(three).not.toContain('## Workspace files')
+  })
+
   test('a box with no web origin gets no web link line, so it never names a host it was not given', async () => {
     const r = await boot({ script: [{ text: 'a' }], env: { KORTIX_SESSION_ID: '33333333-3333-4333-8333-333333333333', KORTIX_PROJECT_ID: 'project-1' } })
     const sentBefore = gateway.sent.length
@@ -2104,6 +2194,143 @@ describe('pi extensions', () => {
     const [plain] = gateway.sent.slice(diskBefore).map(systemSent)
     expect(plain).not.toContain('## This computer is temporary')
     expect(plain).not.toContain('This is a new computer')
+  })
+
+  test('a box whose project has config_volume on tells every agent, a subagent included, to change config with kortix config push and never through Git; a box without the flag says nothing of it', async () => {
+    const r = await boot({
+      script: [{ text: 'a' }, { tool: 'task', args: { description: 'Check', prompt: 'check it', subagent_type: 'general' } }, { text: 'child done' }, { text: 'parent done' }],
+      env: { KORTIX_FEATURE_FLAGS: 'goals,config_volume' },
+    })
+    const sentBefore = gateway.sent.length
+    await promptAndSettle(r, 'one')
+    await promptAndSettle(r, 'delegate it')
+    const [root, , child] = gateway.sent.slice(sentBefore).map(systemSent)
+    for (const prompt of [root, child]) {
+      expect(prompt).toContain('## This workspace keeps its config in Kortix, not in Git')
+      expect(prompt).toContain('Change them only with `kortix config pull <dir>` and `kortix config push <dir> -m "<why>"`')
+      expect(prompt).toContain('This rule wins over any skill, agent prompt or README')
+      expect(prompt).toContain('Never open or merge a pull request to change them')
+    }
+
+    for (const flags of [undefined, 'goals,change_request_automerge']) {
+      const off = await boot({ script: [{ text: 'b' }], env: flags ? { KORTIX_FEATURE_FLAGS: flags } : {} })
+      const offBefore = gateway.sent.length
+      await promptAndSettle(off, 'one')
+      const [plain] = gateway.sent.slice(offBefore).map(systemSent)
+      expect(plain).not.toContain('keeps its config in Kortix')
+    }
+  })
+
+  test('a box whose project has review_outcome on tells the session agent, never its subagent, to submit work a person must look at; a box without the flag says nothing of it', async () => {
+    const r = await boot({
+      script: [{ text: 'a' }, { tool: 'task', args: { description: 'Check', prompt: 'check it', subagent_type: 'general' } }, { text: 'child done' }, { text: 'parent done' }],
+      env: { KORTIX_FEATURE_FLAGS: 'goals,review_outcome' },
+    })
+    const sentBefore = gateway.sent.length
+    await promptAndSettle(r, 'one')
+    await promptAndSettle(r, 'delegate it')
+    const [root, , child] = gateway.sent.slice(sentBefore).map(systemSent)
+    expect(root).toContain('kortix review submit')
+    expect(root).toContain('Showing it in the chat does not ask for a review')
+    expect(child).not.toContain('kortix review submit')
+
+    const off = await boot({ script: [{ text: 'b' }], env: { KORTIX_FEATURE_FLAGS: 'goals' } })
+    const offBefore = gateway.sent.length
+    await promptAndSettle(off, 'one')
+    expect(systemSent(gateway.sent[offBefore]!)).not.toContain('kortix review submit')
+  })
+
+  test('a box with the session tree: every agent is told to edit in place and save with one command, a turn asks for the news, and unsaved changes are told once', async () => {
+    let refreshed = 0
+    let edits: Array<{ path: string; key: string }> = []
+    const tree = { note: () => workspaceTreeNote('on', '/workspace'), refresh: () => void (refreshed += 1), unsaved: async () => edits, status: () => 'on' } as unknown as SessionWorkspaceTree
+    const r = await boot({
+      script: [{ text: 'a' }, { tool: 'task', args: { description: 'Check', prompt: 'check it', subagent_type: 'general' } }, { text: 'child done' }, { text: 'parent done' }, { text: 'edited' }, { text: '' }, { text: 'later' }],
+      env: { KORTIX_FEATURE_FLAGS: 'config_volume,path_access,config_one_tree' },
+      tree,
+    })
+    const sentBefore = gateway.sent.length
+    await promptAndSettle(r, 'one')
+    await promptAndSettle(r, 'delegate it')
+    const [root, , child] = gateway.sent.slice(sentBefore).map(systemSent)
+    for (const prompt of [root, child]) {
+      expect(prompt).toContain('`kortix config push -m "<what and why>"`')
+      expect(prompt).toContain('Nothing is saved by itself')
+      expect(prompt).not.toContain('kortix config pull <dir>')
+      expect(prompt).not.toContain('still changes through Git')
+    }
+    expect(refreshed).toBe(2)
+
+    edits = [{ path: 'apps/site/index.ts', key: '1' }]
+    const before = gateway.sent.length
+    await promptAndSettle(r, 'edit it')
+    await promptAndSettle(r, 'and now?')
+    const asked = gateway.sent.slice(before).map((request) => JSON.stringify(request))
+    expect(asked).toHaveLength(3)
+    expect(asked[0]).not.toContain('[unsaved]')
+    expect(asked[1]).toContain('[unsaved] 1 file you changed')
+  })
+
+  test('a running session follows its workspace to the config volume and then to one tree, with no restart: prompt, notice, skill and unsaved changes', async () => {
+    const api = startFakeApi(TOKEN)
+    const tmp = mkdtempSync(join(tmpdir(), 'pi-one-tree-'))
+    try {
+      const repo = join(tmp, 'repo')
+      initRepo(repo)
+      write(repo, 'kortix.yaml', 'agents: {}\n')
+      const commit = commitAll(repo, 'one')
+      const V1 = `vc_${'1'.padStart(26, '0')}`
+      const governance = '{"schema":3,"agent":{}}'
+      serveRelease(api, buildRelease(repo, commit, { projectId: 'proj-pi-test', governance }))
+      const file = { text: 'theirs', sha: createHash('sha256').update('theirs').digest('hex') }
+      const r = await boot({
+        script: [{ text: 'a' }, { text: 'b' }, { text: 'c' }, { text: '' }],
+        env: { KORTIX_API_URL: api.url, KORTIX_FEATURE_FLAGS: 'goals' },
+        releases: { root: join(tmp, 'store'), noticePath: join(tmp, 'notice.md') },
+        tree: (env, changed) =>
+          sessionWorkspaceTree({ dir: env.KORTIX_WORKSPACE!, apiUrl: api.url, workspaceId: 'proj-pi-test', sessionId: 'sess-pi-test', token: TOKEN }, env, changed, (options) =>
+            startWorkspaceTree({
+              ...options,
+              memory: null,
+              source: {
+                // `kept.md` is the session's own; the note must name it once the first sync says so.
+                ask: async ({ since }) => (since ? { status: 'current', version: V1, view: 'c'.repeat(64) } : { status: 'full', version: V1, view: 'c'.repeat(64), complete: true, archive: '/a', files: [['kept.md', '100644', file.sha, 6]] }),
+                archive: async () => (async function* () {})(),
+              },
+            }),
+          )!,
+      })
+      writeFileSync(join(r.workspace, 'kept.md'), 'mine')
+      const prompt = async (text: string) => {
+        const before = gateway.sent.length
+        await promptAndSettle(r, text)
+        return systemSent(gateway.sent[before]!)
+      }
+      const git = await prompt('one')
+      for (const absent of ['keeps its config in Kortix', '## Workspace files']) expect(git).not.toContain(absent)
+
+      const volume = buildVolumeRelease(repo, commit, V1, { projectId: 'proj-pi-test', governance })
+      const view = { key: 'c'.repeat(64) }
+      serveRelease(api, { ...volume, descriptor: { ...volume.descriptor, view } })
+      await r.service.releases.converge(r.service.runtime())
+      const onVolume = await prompt('two')
+      expect(onVolume).toContain('keeps its config in Kortix')
+      expect(onVolume).toContain('A clone in this computer can no longer push')
+      expect(onVolume).not.toContain('still changes through Git')
+
+      serveRelease(api, { ...volume, descriptor: { ...volume.descriptor, view, one_tree: true } })
+      await r.service.releases.converge(r.service.runtime())
+      await waitFor(() => existsSync(join(r.workspace, '.kortix', 'tree', 'state.json')))
+      const before = gateway.sent.length
+      const oneTree = await prompt('three')
+      for (const part of ['## Workspace files', '`kept.md`', 'Your editable copy of the config is in `/workspace`']) expect(oneTree).toContain(part)
+      expect(oneTree).not.toContain('keeps its config in Kortix, not in Git')
+      expect(gateway.sent.slice(before).map((request) => JSON.stringify(request)).join()).toContain('[unsaved]')
+    } finally {
+      api.stop()
+      spawnSync('chmod', ['-R', 'u+w', tmp])
+      rmSync(tmp, { recursive: true, force: true })
+    }
   })
 
   test('an extension that throws is reported and skipped; lifecycle events reach the others', async () => {
@@ -2618,6 +2845,92 @@ describe('pi subagents extension', () => {
     }
   })
 
+  // KRTX-5919: My Kortix answered work with advice. Its prompt never named the workspace's agents, and the `agent` tool told it "When in doubt, do not spawn".
+  test('My Kortix sees the workspace\'s agents each turn and its agent tool says to hand their work over first; a hand-off carries the request; its own subagents see neither', async () => {
+    const creates: unknown[] = []
+    const agents: Array<Record<string, unknown>> = [
+      { name: 'mykortix', platform: true, description: 'The one agent you talk to.' },
+      { name: 'writer', description: 'Writes client emails in our voice.' },
+      { name: 'retired', description: 'Writes press releases.', enabled: false },
+    ]
+    const server = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        const path = new URL(req.url).pathname
+        if (req.method === 'GET' && path === '/v1/workspaces/proj-pi-test/detail') return Response.json({ config: { agents } })
+        if (req.method === 'POST' && path === '/v1/workspaces/proj-pi-test/sessions') {
+          creates.push(await req.json())
+          return Response.json({ session_id: `cloud-child-${creates.length}` }, { status: 201 })
+        }
+        if (req.method === 'GET' && path === '/v1/workspaces/proj-pi-test/sessions') return Response.json([])
+        return new Response('not found', { status: 404 })
+      },
+    })
+    const env = {
+      KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { mykortix: { mode: 'primary', prompt: 'You are My Kortix.' } } }),
+      KORTIX_API_URL: `http://127.0.0.1:${server.port}/v1`,
+      KORTIX_AGENT_NAME: 'mykortix',
+      KORTIX_META_AGENT: '1',
+    }
+    try {
+      const top = await boot({ script: [TASK({ description: 'Welcome email', prompt: 'Draft a welcome email for new bread subscribers.', subagent_type: 'writer' }), { text: 'The writer has it.' }], env })
+      let from = gateway.sent.length
+      await promptAndSettle(top, 'Draft a welcome email for new bread subscribers.')
+      const first = systemSent(gateway.sent[from] ?? [])
+      const agentTool = gateway.toolDescriptions[from]?.agent
+      expect(first).toContain('## Agents you can hand work to\n')
+      expect(first).toContain('- writer: Writes client emails in our voice.')
+      // An agent that is switched off is not offered, and My Kortix never hands work to itself.
+      expect(first).not.toContain('- retired')
+      expect(first).not.toContain('- mykortix')
+      expect(agentTool).toContain('hand it over before you start it yourself')
+      expect(agentTool).not.toContain('When in doubt, do not spawn')
+      // KRTX-5952: in a longer chat the rule above is far from the newest message, so the first request of a person's
+      // turn repeats it beside their words. It is in no later request, not in the transcript, and not for a platform message.
+      const lastSent = (index: number) => JSON.stringify(gateway.sent[index]?.at(-1)?.content ?? '')
+      expect(lastSent(from)).toContain('Draft a welcome email for new bread subscribers.')
+      expect(lastSent(from)).toContain(DISPATCH_TURN_NOTE.slice(0, 60))
+      expect(JSON.stringify(gateway.sent[from + 1])).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
+      expect(await top.bearer(`/kortix/runtime/messages/${top.service.runtime()!.rootId}`).then((res) => res.text())).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
+      // apps/api marks what it wrote as synthetic. A message steered into a turn is judged by itself: the turn's own prompt says nothing about it.
+      const runtime = top.service.runtime()!
+      const noted = (index: number) => JSON.stringify(gateway.sent[index]).includes(DISPATCH_TURN_NOTE.slice(0, 60))
+      const turn = async (opens: { text: string; synthetic?: boolean }, steers: { text: string; synthetic?: boolean }) => {
+        const at = gateway.sent.length
+        gateway.script([{ tool: 'bash', args: { command: 'sleep 0.3' } }, { text: 'Noted.' }])
+        expect((await prompt(top, runtime.rootId, { parts: [{ type: 'text', ...opens }] })).status).toBe(204)
+        await waitFor(() => gateway.sent.length > at)
+        expect(await runtime.steer({ messageID: siblingId(runtime.activeTurnMessageId()!, 'z'), files: [], ...steers })).toBe('steered')
+        await waitFor(() => runtime.idle())
+        return [noted(at), noted(at + 1)]
+      }
+      const person = { text: 'Now draft one for cake subscribers.' }
+      const platform = { text: 'The person approved that call. Run exactly the same call again now.', synthetic: true }
+      expect(await turn(person, platform)).toEqual([true, false])
+      expect(await turn(platform, person)).toEqual([false, true])
+      expect(creates).toMatchObject([{ agent_name: 'writer', initial_prompt: 'Draft a welcome email for new bread subscribers.' }])
+
+      // The box holds only My Kortix's own config, so the writer runs in its own session even when the call says "same".
+      // An agent made since the last turn is on the list at once.
+      agents.push({ name: 'translator', description: 'Translates into French.' })
+      from = gateway.sent.length
+      gateway.script([TASK({ description: 'Renewal email', prompt: 'Draft a renewal email.', subagent_type: 'writer', session: 'same' }), { text: 'The writer has it.' }])
+      await promptAndSettle(top, 'Draft a renewal email.')
+      expect(creates.at(-1)).toMatchObject({ agent_name: 'writer', initial_prompt: 'Draft a renewal email.' })
+      expect(systemSent(gateway.sent[from] ?? [])).toContain('- translator: Translates into French.')
+
+      // A session My Kortix started does its one task itself: no roster, and the tool text every agent gets.
+      const child = await boot({ script: [{ text: 'done' }], env: { ...env, KORTIX_SESSION_CONTEXT: JSON.stringify({ 'kortix.subagent.depth': 1, 'kortix.agent.instructions': 'You check one thing.' }) } })
+      from = gateway.sent.length
+      await promptAndSettle(child, 'check it')
+      expect(systemSent(gateway.sent[from] ?? [])).not.toContain('## Agents you can hand work to')
+      expect(JSON.stringify(gateway.sent[from])).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
+      expect(gateway.toolDescriptions[from]?.agent).toContain('When in doubt, do not spawn')
+    } finally {
+      server.stop(true)
+    }
+  })
+
   test('a project agent this box does not compile runs as itself in its own session; the API refusal (agent_boundary) is the tool result', async () => {
     const creates: Array<Record<string, any>> = []
     const server = Bun.serve({
@@ -2814,9 +3127,8 @@ describe('pi subagents extension', () => {
       await promptAndSettle(r, 'start it in the background')
       expect(creates).toHaveLength(1)
       expect(creates[0]!.metadata).toEqual({ notify_parent: true })
-      // The live cap read the child list; nothing polled or read back the child.
-      expect(reads).toContain('list sess-pi-test')
-      expect(reads.filter((read) => read.includes('bg-child-1'))).toEqual([])
+      // No child list is read (no count cap); nothing polled or read back the child.
+      expect(reads.filter((read) => read.startsWith('list ') || read.includes('bg-child-1'))).toEqual([])
       const page = (await r.bearer(`/kortix/runtime/messages/${r.service.runtime()!.rootId}`).then((res) => res.json())) as WirePage
       const part = toolParts(page, 'agent')[0]!
       expect(part.state.status).toBe('completed')
@@ -3419,14 +3731,14 @@ describe('pi subagents extension', () => {
     const compiled = (tools?: Record<string, boolean>) => JSON.stringify({ agent: { build: { tools } } })
     const r = await boot({ script: [{ text: 'ok' }], env: { KORTIX_COMPILED_AGENT_CONFIG: compiled({ bash: false }) } })
     const ids = async () => toolIds(r)
-    expect(await ids()).toEqual(['read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
+    expect(await ids()).toEqual(['read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'monitor', 'agent', 'task', 'workflow', 'codemode'])
     const runtime = r.service.runtime()! as unknown as { env: NodeJS.ProcessEnv; reconfigure: () => Promise<unknown> }
     runtime.env.KORTIX_COMPILED_AGENT_CONFIG = compiled()
     await runtime.reconfigure()
-    expect(await ids()).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
+    expect(await ids()).toEqual(['read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'monitor', 'agent', 'task', 'workflow', 'codemode', 'bash'])
     runtime.env.KORTIX_COMPILED_AGENT_CONFIG = compiled({ grep: false })
     await runtime.reconfigure()
-    expect(await ids()).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
+    expect(await ids()).toEqual(['read', 'write', 'edit', 'glob', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'monitor', 'agent', 'task', 'workflow', 'codemode', 'bash'])
   })
 
   test('several task calls in one message run their subagents concurrently', async () => {
@@ -4126,7 +4438,7 @@ describe('pi compaction', () => {
     return { seen, hooks }
   }
 
-  test("a turn's end carries the text of its last assistant message: a chat thread the agent did not answer gets it", async () => {
+  test("a turn's end carries the text of its last assistant message", async () => {
     const { seen, hooks } = compactionRelays()
     const r = await boot({ script: [{ tool: 'bash', args: { command: 'echo working' } }, { text: 'The deploy is green.' }], hooks })
     await promptAndSettle(r, 'is the deploy green?')
@@ -6411,6 +6723,8 @@ describe('pi codemode', () => {
       first = gateway.sampling.length
       await promptAndSettle(r, 'go')
       expect(gateway.sampling[first + 1]!.toolNames).toEqual(expect.arrayContaining(['bash', 'codemode']))
+      // `on`: bash stays declared, so the codemode description carries no declarations.
+      expect(gateway.toolDescriptions[first + 1]!.codemode).not.toContain('bash(')
       expect(String(gateway.sent[first + 1]!.find((m) => m.role === 'system')?.content)).toContain('Use codemode to batch independent tool calls')
       const { parts } = await child(r)
       expect(parts.map((p) => p.tool)).toEqual(['codemode'])
@@ -6470,6 +6784,8 @@ export default function (pi) {
       expect(gateway.sampling[first + 1]!.toolNames).toContain('codemode')
       expect(gateway.sampling[first + 1]!.toolNames).not.toContain('bash')
       expect(String(gateway.sent[first + 1]!.find((m) => m.role === 'system')?.content)).toContain('Every other tool runs from a codemode script')
+      // A child has no `codemode` prompt section, so the hidden tools' declarations ride in the tool's description.
+      expect(gateway.toolDescriptions[first + 1]!.codemode).toContain('bash(')
       // The script still reaches bash through the executor, and only its output returns.
       const { parts } = await child(r)
       expect(parts.map((p) => p.tool)).toEqual(['codemode'])
@@ -7043,7 +7359,8 @@ describe('session-log actions (runtime.actions.v1)', () => {
   })
 
   test('a question is answered, or dismissed, through the question routes', async () => {
-    const ask = { tool: 'question', args: { questions: [{ question: 'Which way?', header: 'Pick', options: [{ label: 'A', description: 'a' }] }] } }
+    const preview = { path: 'layout.png', ref: 'a'.repeat(40) }
+    const ask = { tool: 'question', args: { questions: [{ question: 'Which way?', header: 'Pick', options: [{ label: 'A', description: 'a', preview }] }] } }
     const r = await boot({ script: [ask, { text: 'went A' }, ask, { text: 'went on' }] })
     const rt = r.service.runtime()!
     for (const [route, body, outcome] of [
@@ -7053,7 +7370,7 @@ describe('session-log actions (runtime.actions.v1)', () => {
       expect((await prompt(r, rt.rootId, { parts: [{ type: 'text', text: route }] })).status).toBe(204)
       await waitFor(() => rt.questions.list().length === 1)
       const [pending] = piSessionLog(rt.sessionLogSnapshot()!).log.pending.questions
-      expect(pending).toMatchObject({ thread_id: rt.rootId, payload: { questions: [{ question: 'Which way?' }] } })
+      expect(pending).toMatchObject({ thread_id: rt.rootId, payload: { questions: [{ question: 'Which way?', options: [{ label: 'A', preview }] }] } })
       expect((await call(r, `/questions/${pending!.id}/${route}`, body)).status).toBe(200)
       expect((await call(r, `/questions/${pending!.id}/${route}`, body)).status).toBe(404)
       await waitFor(() => !rt.busy())

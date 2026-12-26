@@ -3,8 +3,8 @@
  * source, with no read and no access rule (stores.ts reads and filters).
  */
 import type { SessionAsk } from '../session-asks';
-import { grantRequestTitle, type GrantRequestRow } from '../grant-requests';
-import { NEEDS_YOU_HREF, NEEDS_YOU_ID, type SourceItem, isoOf, itemDetail, itemTitle } from './map';
+import { grantRequestTitle, type GrantRequestNames, type GrantRequestRow } from '../grant-requests';
+import { NEEDS_YOU_HREF, NEEDS_YOU_ID, type SourceItem, approvalTitle, isoOf, itemDetail, itemTitle } from './map';
 
 /** The paths of a permission ask, when it names more than one (the title names the first). */
 export function patternsText(patterns: unknown): string | null {
@@ -24,6 +24,7 @@ export function patternsText(patterns: unknown): string | null {
 export function openAskItem(ask: SessionAsk, reviewRead = true): SourceItem {
   const base = {
     session_id: ask.session_id,
+    surface_session_id: ask.surface_session_id,
     created_at: isoOf(ask.asked_at),
     resolved_at: null,
     href: NEEDS_YOU_HREF.session(ask.surface_session_id),
@@ -40,24 +41,38 @@ export function openAskItem(ask: SessionAsk, reviewRead = true): SourceItem {
       return { ...base, id: NEEDS_YOU_ID.ask('grant', rowIdOf(ask.id)), kind: 'grant', title: itemTitle(ask.title, 'Access requested'), detail: itemDetail(ask.grant.reason ?? '') };
     case 'approval': {
       const { answer_session_id: _surface, ...rest } = base;
-      const call = { ...rest, id: NEEDS_YOU_ID.call(ask.request_id), kind: 'approval' as const, title: itemTitle(`Approve: ${ask.approval.action}`, 'Approve a connector call'), detail: null };
+      const call = { ...rest, id: NEEDS_YOU_ID.call(ask.request_id), kind: 'approval' as const, title: approvalTitle(ask.approval.action), detail: null };
       if (reviewRead) return { ...call, href: NEEDS_YOU_HREF.review(call.id) };
       return { ...call, href: NEEDS_YOU_HREF.session(ask.session_id), answer_session_id: ask.session_id };
     }
   }
 }
 
-/** An access request no session carries: it opens in Settings › Access. */
-export function sessionlessGrantItem(row: GrantRequestRow): SourceItem {
+/** An access request no session carries: Review is where a person decides it. */
+export function sessionlessGrantItem(row: GrantRequestRow, names?: GrantRequestNames): SourceItem {
   return {
     id: NEEDS_YOU_ID.ask('grant', row.id),
     kind: 'grant',
-    title: itemTitle(grantRequestTitle(row), 'Access requested'),
+    title: itemTitle(grantRequestTitle(row, names), 'Access requested'),
     detail: itemDetail(row.reason ?? ''),
     session_id: null,
     created_at: isoOf(row.askedAt),
     resolved_at: null,
     href: NEEDS_YOU_HREF.accessRequest(row.id),
+  };
+}
+
+/** A person's request to join the workspace, decided in Review. */
+export function joinRequestItem(row: { requestId: string; requesterEmail: string; message: string | null; createdAt: Date }): SourceItem {
+  return {
+    id: NEEDS_YOU_ID.join(row.requestId),
+    kind: 'join',
+    title: itemTitle(`${row.requesterEmail} asks to join`, 'Someone asks to join'),
+    detail: itemDetail(row.message ?? ''),
+    session_id: null,
+    created_at: isoOf(row.createdAt),
+    resolved_at: null,
+    href: NEEDS_YOU_HREF.join(row.requestId),
   };
 }
 
@@ -112,10 +127,14 @@ export function questionHeadline(questions: unknown): string | null {
 /** A Review inbox item (`listInboxItems`, `serializeReviewItem`, the adapters) in the fields Needs you reads. */
 export interface InboxItemFields {
   review_item_id: string;
-  kind: string;
+  kind?: string;
   title: string;
   summary: string;
   detail: unknown;
+  risk?: 'none' | 'low' | 'medium' | 'high';
+  /** The person assigned to an output. Absent: read from `metadata.work`. */
+  reviewer_id?: string | null;
+  metadata?: unknown;
   origin_session_id: string | null;
   created_at: string;
   acted_at: string | null;
@@ -126,12 +145,17 @@ export function inboxItem(item: InboxItemFields, resolved: boolean): SourceItem 
   const inboxId = item.review_item_id;
   const isCr = inboxId.startsWith('cr:');
   const isCall = inboxId.startsWith('call:');
-  const description = isCr && item.detail && typeof item.detail === 'object' ? (item.detail as { description?: unknown }).description : null;
+  const { outcome_summary: said, description } = (isCr && item.detail && typeof item.detail === 'object' ? item.detail : {}) as { outcome_summary?: unknown; description?: unknown };
+  const reviewKind = !isCr && !isCall && (item.kind === 'output' || item.kind === 'decision' || item.kind === 'batch') ? item.kind : null;
+  const assigned = item.reviewer_id ?? (item.metadata as { work?: { reviewer_id?: string } } | null | undefined)?.work?.reviewer_id ?? null;
   return {
     id: isCr || isCall ? inboxId : NEEDS_YOU_ID.review(inboxId),
     kind: isCr ? 'change_request' : isCall ? 'approval' : 'review',
     title: itemTitle(item.title, isCr ? 'A change waits for review' : 'An item waits for review'),
-    detail: itemDetail(isCr ? description : item.summary),
+    detail: itemDetail(isCr ? (said ?? description) : item.summary),
+    ...(reviewKind ? { review_kind: reviewKind } : {}),
+    ...(item.risk ? { risk: item.risk } : {}),
+    reviewer_id: assigned,
     session_id: item.origin_session_id,
     created_at: isoOf(item.created_at),
     resolved_at: resolved && item.acted_at ? isoOf(item.acted_at) : null,

@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 /**
  * Integration test (real Postgres, the real app, Platinum faked at `fetch`):
  * the reads at a config volume version id (`vc_…`). Config Volume Plan P3.7
@@ -29,6 +30,7 @@ const archiveStore = await import('../config-releases/store');
 const fake = fakePlatinum();
 const fx = readerFixtures(fake, 'kortix-cv-version-reads-');
 const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+const storageSleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
 // The route's store is a memory store: the real one resolves to AWS (test.env
 // names a bucket and no keys), and its credential lookup once held a read past
 // the 25 s request deadline on a CI runner.
@@ -45,6 +47,7 @@ afterEach(() => {
 });
 afterAll(() => {
   sleep.mockRestore();
+  storageSleep.mockRestore();
   routeStore.mockRestore();
   fx.remove();
 });

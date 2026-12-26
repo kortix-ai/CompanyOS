@@ -1,6 +1,8 @@
 'use client';
 
-import { useRequestDemo } from '@/features/contact/request-demo-provider';
+import { WorkingSessionEntry } from '@/features/contact/working-session-entry';
+import { useTranslations } from '@/i18n/use-translations';
+import { trackCtaSignup } from '@/lib/analytics/gtm';
 import { AgentSetupCta } from '@/features/marketing/agent-setup/agent-setup-cta';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { DitherField } from '@/features/marketing/kit/dither-field';
@@ -17,7 +19,8 @@ import { WorkspaceFramework } from './workspace-framework';
  * #fafafa = sidebar, #a6a6a6 = muted-foreground, 12/11px mono = text-xs.
  */
 export function SandBandHero() {
-  const openDemo = useRequestDemo();
+  const t = useTranslations('hardcodedUi.componentsHomeNavbar');
+  const tHome = useTranslations('home');
 
   return (
     <section id="hero" className="relative">
@@ -28,28 +31,18 @@ export function SandBandHero() {
             The CompanyOS
           </h1>
           <p className="text-muted-foreground max-w-2xl text-base text-pretty sm:text-lg md:text-xl">
-            The operating system for the AI-native company. Connect every data source, orchestrate
-            agents, and keep their skills, memory and connectors in one git repo you own. Open
-            source, any model, in our cloud or yours.
+            {tHome('heroDescription')}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-4 pt-2">
-          <MarketingButton
-            variant="secondary"
-            size="md"
-            className="hit-area-y-1"
-            onClick={() => openDemo({ source: 'landing-hero' })}
-          >
-            Talk to sales
-          </MarketingButton>
-          <MarketingButton variant="primary" size="md" className="hit-area-y-1" asChild>
-            <Link href="/auth">Sign up</Link>
-          </MarketingButton>
-          {/* The second way in (KRTX-5433): a prompt for the coding agent the visitor already uses. */}
-          <span className="basis-full sm:basis-auto sm:pl-2.5">
+        <div className="flex flex-col gap-4 pt-2">
+          <WorkingSessionEntry source="landing-hero" />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <MarketingButton variant="secondary" size="md" className="hit-area-y-1" asChild>
+              <Link href="/signup" onClick={trackCtaSignup}>{t('line312JsxTextGetStarted')}</Link>
+            </MarketingButton>
             <AgentSetupCta source="homepage" />
-          </span>
+          </div>
         </div>
       </div>
 

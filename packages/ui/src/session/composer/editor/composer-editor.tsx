@@ -8,6 +8,8 @@ import type { Editor, JSONContent } from '@tiptap/core';
 import type { EditorView } from '@tiptap/pm/view';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { useAgentFaces } from '../../../internal/components/agent-faces';
+import { agentFaceImage, repaintAgentFaces } from './agent-face-image';
 import { attachChipHoverCard } from './chip-hover-card';
 
 import { textToParagraphs } from '../composer-logic';
@@ -177,6 +179,8 @@ export interface ComposerEditorProps {
   driveMentions?: DriveMentionSource | null;
   /** The project whose artifacts and Apps the `@` menu lists; null lists neither. */
   mentionProjectId?: string | null;
+  /** The agent the message goes to: its own work leads the `@` menu. */
+  mentionAgent?: string | null;
 
   /** `/` menu data + the two things a row selection can produce — see `menus/slash-controller.ts`. */
   commands?: Command[];
@@ -475,6 +479,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       spaceMentions,
       driveMentions,
       mentionProjectId,
+      mentionAgent,
       commands,
       onSelectCommand,
       onSelectAction,
@@ -517,6 +522,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
     const spaceMentionsRef = useLatestRef(spaceMentions ?? null);
     const driveMentionsRef = useLatestRef(driveMentions ?? null);
     const mentionProjectIdRef = useLatestRef(mentionProjectId ?? null);
+    const mentionAgentRef = useLatestRef(mentionAgent ?? null);
     const currentSessionIdRef = useLatestRef(currentSessionId);
     const commandsRef = useLatestRef(commands ?? []);
 
@@ -615,13 +621,16 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       [disabledRef, onArrowDownAtEndRef, onArrowUpAtStartRef, onSubmitRef],
     );
 
+    const faces = useAgentFaces();
+    const facesRef = useLatestRef(faces);
+
     const editor = useEditor({
       immediatelyRender: false, // required: Next SSR
       autofocus: autoFocus,
       editable: !disabled,
       extensions: [
         ...baseExtensions(() => placeholderRef.current),
-        MentionNode,
+        MentionNode.configure({ agentFaceImage: (slug) => agentFaceImage(facesRef.current, slug) }),
         // `setUltracodeActive` is a state setter: stable, so freezing it at construction is safe.
         UltracodeHighlight.configure({ onActiveChange: setUltracodeActive }),
         // The one `@tiptap/suggestion` code path both `@` and `/` register
@@ -640,6 +649,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
             getSpaceMentions: () => spaceMentionsRef.current,
             getDriveMentions: () => driveMentionsRef.current,
             getProjectId: () => mentionProjectIdRef.current,
+            getAgentName: () => mentionAgentRef.current,
             getSkills: () =>
               commandsRef.current
                 .filter((command) => command.source === 'skill' && command.name)
@@ -696,6 +706,12 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       if (!editor || editor.isDestroyed) return;
       return attachChipHoverCard(editor.view.dom as HTMLElement);
     }, [editor]);
+
+    // A chip inserted before the faces arrived, or before a new avatar was saved.
+    useEffect(() => {
+      if (!editor || editor.isDestroyed) return;
+      repaintAgentFaces(editor.view.dom as HTMLElement, faces);
+    }, [editor, faces]);
 
     useEffect(() => {
       /**

@@ -38,22 +38,22 @@ import {
 } from '../../internal/stores/workspace-settings-rail-store';
 import { prefetchAdminSection } from '../admin/admin-section-preload';
 import {
+  isSimpleSettingsPath,
+  parseSettingsSection,
+  resolveSettingsTarget,
+  settingsSegmentOf,
+} from '../admin/simple-settings';
+import {
   groupSettingsResults,
+  pageSearchInputs,
   searchSettings,
   settingsSearchHref,
   type SettingsSearchResult,
   type SettingsSearchSection,
 } from '../admin/settings-search';
 
-/**
- * The project sidebar, drilled into Workspace settings. Back takes the slot of
- * New session and returns to the page the person came from. Under it, a
- * search field over every section and the tabs, cards and rows inside them
- * (`settings-search.ts`), then the settings groups that
- * `ProjectAdminDashboard` publishes. The page decides who sees which row;
- * this view draws them, and the search only finds what the rows offer.
- */
-const SettingsBackRow = memo(function SettingsBackRow({
+/** Back to the page the person came from. In the sidebar's header, or on top of this nav. */
+export const SettingsBackRow = memo(function SettingsBackRow({
   projectId,
   shown,
   onNavigate,
@@ -66,23 +66,29 @@ const SettingsBackRow = memo(function SettingsBackRow({
   const returnTo = useWorkspaceSettingsRailStore((s) => (shown ? s.returnTo[projectId] : undefined));
   const backHref = returnTo ?? uiRoutes().project(projectId);
   return (
-    <SidebarGroup className="py-0">
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <SidebarMenuButton asChild className="text-sidebar-foreground">
-            <Link href={backHref} prefetch={shown} onClick={onNavigate}>
-              <span className="shrink-0">
-                <ArrowLeftIcon className="cn-rtl-flip" />
-              </span>
-              <span>{tCommon('back')}</span>
-            </Link>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
-    </SidebarGroup>
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <SidebarMenuButton asChild className="text-sidebar-foreground pr-2 pl-2">
+          <Link href={backHref} prefetch={shown} onClick={onNavigate}>
+            <span className="shrink-0">
+              <ArrowLeftIcon className="cn-rtl-flip" />
+            </span>
+            <span>{tCommon('back')}</span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    </SidebarMenu>
   );
 });
 
+/**
+ * The project sidebar, drilled into Workspace settings. Back takes the slot of
+ * New session and returns to the page the person came from. Under it, a
+ * search field over every section and the tabs, cards and rows inside them
+ * (`settings-search.ts`), then the settings groups that
+ * `ProjectAdminDashboard` publishes. The page decides who sees which row;
+ * this view draws them, and the search only finds what the rows offer.
+ */
 export const WorkspaceSettingsSidebarNav = memo(function WorkspaceSettingsSidebarNav({
   projectId,
   shown,
@@ -111,7 +117,9 @@ export const WorkspaceSettingsSidebarNav = memo(function WorkspaceSettingsSideba
   return (
     <nav aria-label={tSettings('title')} className="flex h-full min-h-0 flex-col space-y-2">
       {hideBack ? null : (
-        <SettingsBackRow projectId={projectId} shown={shown} onNavigate={onNavigate} />
+        <SidebarGroup className="py-0">
+          <SettingsBackRow projectId={projectId} shown={shown} onNavigate={onNavigate} />
+        </SidebarGroup>
       )}
 
       {!shown && !everShown ? null : rail ? (
@@ -119,7 +127,7 @@ export const WorkspaceSettingsSidebarNav = memo(function WorkspaceSettingsSideba
           <SettingsSearchWithActive projectId={projectId} rail={rail} shown={shown} onNavigate={onNavigate} />
         ) : (
           <>
-            {/* Keep the search field's h-8 slot occupied during the 150ms slide-out so rows do not jump upward. */}
+            {/* Keep the search field's h-8 slot occupied during the 150ms fade-out so rows do not jump upward. */}
             <div aria-hidden className="h-8 shrink-0 px-2" />
             <RailGroupsList rail={rail} active={rail.active} shown={false} onNavigate={onNavigate} />
           </>
@@ -150,7 +158,16 @@ function SettingsSearchWithActive({
   // visit ended on. A segment the rail does not list (a legacy id, a link-out
   // row) falls back to the page's own pick.
   const pathname = useUiPathname();
-  const fromUrl = parseProjectAdminSection(pathname?.match(/\/admin\/([^/?#]+)/)?.[1]);
+  // `/settings/<section>` reads Personal slugs first.
+  const segment = settingsSegmentOf(pathname);
+  const simplePath = isSimpleSettingsPath(pathname);
+  // The Drill Rail lists pages: a page key names its row, an old section the page that hosts it.
+  const pageRail = rail.groups.some((g) => g.rows.some((r) => r.tabs));
+  const fromUrl = simplePath
+    ? pageRail
+      ? (resolveSettingsTarget(segment)?.page ?? null)
+      : parseSettingsSection(segment)
+    : parseProjectAdminSection(segment);
   const listed = !!fromUrl && rail.groups.some((g) => g.rows.some((r) => r.key === fromUrl && !r.linkOut));
   const active = (listed ? fromUrl : undefined) ?? rail.active;
   return (
@@ -316,21 +333,34 @@ function SettingsSearch({
     else writeTimer.current = setTimeout(write, delayMs);
   };
 
-  // Every section the caller may open, in rail order, with its glyph.
-  const { sections, icons } = useMemo(() => {
+  // Every section the caller may open, in rail order, with its glyph. The
+  // Drill Rail searches its pages and, inside each, the
+  // tabs and settings it hosts.
+  const { sections, entries, icons } = useMemo(() => {
     const rows = [...rail.groups, ...(rail.footer ? [rail.footer] : [])]
       .flatMap((group) => group.rows)
       .filter((row) => !row.linkOut);
+    const icons = new Map<string, Icon>(rows.map((row) => [row.key, row.icon]));
+    if (rows.some((row) => row.tabs)) {
+      return {
+        ...pageSearchInputs(rows.map((row) => ({ key: row.key, label: row.label, href: row.href, tabs: row.tabs ?? [] }))),
+        icons,
+      };
+    }
     return {
       sections: rows.map((row): SettingsSearchSection => ({
         key: row.key,
         label: row.label,
         href: row.href,
       })),
-      icons: new Map<string, Icon>(rows.map((row) => [row.key, row.icon])),
+      entries: undefined,
+      icons,
     };
   }, [rail]);
-  const results = useMemo(() => (query.trim() ? searchSettings(query, sections) : null), [query, sections]);
+  const results = useMemo(
+    () => (query.trim() ? searchSettings(query, sections, entries) : null),
+    [query, sections, entries],
+  );
   // One keyboard order for every layout: each section, then its matches.
   const { groups, items } = useMemo(() => {
     const grouped = results ? groupSettingsResults(results) : [];
@@ -412,7 +442,8 @@ function SettingsSearch({
 
   return (
     <>
-      <div className="shrink-0 px-2">
+      {/* `pt-2`: the panel's inset above the search, and room for its focus ring, which the clipped panel would cut. */}
+      <div className="shrink-0 px-2 pt-2">
         <InputGroupSearch>
           <InputGroupSearchIcon>
             <MagnifyingGlassIcon />

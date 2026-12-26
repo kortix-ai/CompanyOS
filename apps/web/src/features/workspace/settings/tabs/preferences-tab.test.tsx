@@ -29,6 +29,16 @@ describe('PreferencesTabView', () => {
     expect(headings(html())).toEqual(EXPECTED_HEADINGS);
   });
 
+  test('under Appearance it drops the whole keyboard section', () => {
+    const out = renderToStaticMarkup(<PreferencesTabView copy={englishCopy} embedded />);
+    // No pane heading of its own: Appearance is the page. One quiet group heading.
+    expect(headings(out)).toEqual(['h3:Language and motion']);
+    expect(out).not.toContain(englishCopy.modifierKey);
+    expect(out).not.toContain('Ctrl+,');
+    // One id per element: the Language trigger is the anchor an old Language address lands on.
+    expect(out.match(/id="preferences-language"/g)).toHaveLength(1);
+  });
+
   test('the pane title outranks its sections — one h2, the rest h3', () => {
     const found = headings(html());
     expect(found.filter((h) => h.startsWith('h2:'))).toEqual(['h2:Language &amp; shortcuts']);
@@ -80,6 +90,18 @@ describe('PreferencesTabView', () => {
       <PreferencesTabView copy={englishCopy} desktopTabs={{ enabled: false, onChange: () => {} }} />,
     );
     expect(switchTag(off)).toContain('aria-checked="false"');
+  });
+
+  test('under Appearance the ring switch names the context window and shows its state', () => {
+    const switchTag = (out: string) => out.match(/<button[^>]*id="preferences-context-ring"[^>]*>/)?.[0] ?? '';
+    const ring = (enabled: boolean) =>
+      renderToStaticMarkup(
+        <PreferencesTabView copy={englishCopy} embedded contextRing={{ enabled, onChange: () => {} }} />,
+      );
+    expect(switchTag(ring(true))).toContain('aria-label="Show context window usage"');
+    expect(switchTag(ring(true))).toContain('aria-checked="true"');
+    expect(switchTag(ring(false))).toContain('aria-checked="false"');
+    expect(ring(true)).not.toContain('chat memory');
   });
 
   test('offers both modifier keys and every shortcut', () => {
@@ -153,6 +175,7 @@ describe('PreferencesTabView', () => {
           tabsDescription: 'Отвара сесије, артефакте и странице у картицама на насловној траци.',
           keyboardTitle: 'Пречице на тастатури',
           keyboardDescription: 'Тастер за измену картица и све пречице у апликацији.',
+          languageGroupTitle: 'Језик и покрет',
           modifierKey: 'Тастер модификатора',
           shortcuts: {
             newTab: 'Нова картица',

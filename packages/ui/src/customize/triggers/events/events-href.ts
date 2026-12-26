@@ -1,5 +1,5 @@
 /**
- * Where the Events page lives: `/workspaces/<id>/admin/events`, and
+ * Where the Events page lives: `/workspaces/<id>/settings/events`, and
  * `?event=<id>` for one open event. Every link to an event (a run row, a
  * session started by an event, a cause or an effect, a trigger's health)
  * is built here.

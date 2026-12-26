@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 python3 - <<'PY2' > /tmp/scores.txt
 import json, subprocess
 jobs = json.loads(subprocess.run('kortix evals jobs --json', shell=True, capture_output=True, text=True).stdout)

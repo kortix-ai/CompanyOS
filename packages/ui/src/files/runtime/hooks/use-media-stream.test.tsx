@@ -15,10 +15,11 @@ import { binaryBlobKeys } from '@kortix/sdk/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { UiProvider } from '../../../providers/ui-provider';
 import type { FileSource, MediaStreamResult } from '../../viewer/file-source';
+import type { LastSaves } from '../../viewer/use-file-content-state';
 
 const blobReads: string[] = [];
 const blobSignals: Array<AbortSignal | undefined> = [];
@@ -49,6 +50,9 @@ const { useBinaryBlob } = await import('./use-binary-blob');
 const { useFileContent } = await import('./use-file-content');
 const { FileSourceProvider } = await import('../../viewer/file-source');
 const { useFileContentState } = await import('../../viewer/use-file-content-state');
+const { setSessionDriveFilesScope } = await import('../../../internal/files/session-drive-files');
+const { SessionIdsProvider } = await import('../../../providers/session-ids');
+const { filesScopeKey } = await import('./use-files-scope');
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -97,6 +101,9 @@ beforeEach(() => {
     document: win.document,
     fetch: mock(async (input: unknown, init: RequestInit = {}) => {
       const request = input instanceof Request ? input : new Request(String(input), init);
+      // A session that keeps /workspace on its computer (the legacy runtime read).
+      if (request.url.endsWith('/workspaces/p1/sessions/s1/workspace-volume'))
+        return Response.json({ error: 'no volume', code: 'no_workspace_volume' }, { status: 404 });
       if (request.method === 'HEAD') {
         revisionReads++;
         if (videoGone) return new Response(null, { status: 404 });
@@ -149,7 +156,7 @@ type FilesState = ReturnType<typeof useFileContentState>;
 let files: FilesState | undefined;
 const seeFiles = (state: FilesState) => { files = state; };
 function FilesPreview({ path, onState = seeFiles }: { path: string; onState?: (state: FilesState) => void }) {
-  onState(useFileContentState({ filePath: path, readOnly: true, markdownPreview: false }));
+  onState(useFileContentState({ filePath: path, readOnly: true, markdownPreview: false, lastSaves: useState<LastSaves>(new Map()) }));
   return null;
 }
 
@@ -199,6 +206,30 @@ test('a refresh reloads the player only when the bytes changed', async () => {
   expect(files?.blobUrl).toBe(stream(modified));
   expect(inline?.url).toBe(stream(modified));
   expect(blobReads).toEqual([]);
+});
+
+test('on a session page, the viewer’s Refresh under the session’s file scope re-reads the stream revision', async () => {
+  const undo = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 's1', queryClient });
+  try {
+    await mount(
+      <SessionIdsProvider projectId="p1" sessionId="s1">
+        {both()}
+      </SessionIdsProvider>,
+    );
+    expect(files?.blobUrl).toBe(STREAM);
+    const readsBefore = [...blobReads];
+    modified = 'Sun, 13 Dec 2026 04:02:11 GMT';
+    // `useFileRefresh` and the save path key the file by the session, not the runtime URL.
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: binaryBlobKeys.file(filesScopeKey(SERVER, 'p1/s1'), VIDEO) });
+    });
+    await settle();
+    expect(files?.blobUrl).toBe(stream(modified));
+    expect(inline?.url).toBe(stream(modified));
+    expect(blobReads).toEqual(readsBefore);
+  } finally {
+    undo();
+  }
 });
 
 test('a refresh that finds the file gone ends the stream, as a Blob refetch surfaced it', async () => {
@@ -304,3 +335,25 @@ test('a host without a same-origin route keeps its existing Blob read', async ()
   await mount(<StoredCard refValue={STORED} />);
   expect(inline).toMatchObject({ active: false, url: null });
 });
+
+for (const status of [206, 403, 404, 416, 503]) {
+  test(`scoped media: ${status} only probes the volume, never the daemon`, async () => {
+    const requests: string[] = [];
+    const endpoint = '/api/session-workspace-media/p1/s1?path=%2Fworkspace%2Fclips%2Fstage+test.mp4';
+    globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(`${init?.method ?? 'GET'} ${input} ${new Headers(init?.headers).get('range')}`);
+      return status === 206
+        ? new Response('x', { status, headers: { etag: '"r1"' } })
+        : Response.json({ code: 'volume_read_failed' }, { status });
+    }, { preconnect: globalThis.fetch.preconnect });
+    await mount(
+      <UiProvider config={{ sessionWorkspaceMediaPath: '/api/session-workspace-media' }}>
+        <SessionIdsProvider projectId="p1" sessionId="s1">
+          <InlineCard path={VIDEO} />
+        </SessionIdsProvider>
+      </UiProvider>,
+    );
+    expect(requests).toEqual([`GET ${endpoint} bytes=0-0`]);
+    expect(inline).toMatchObject({ active: status === 206, url: status === 206 ? `${endpoint}&v=%22r1%22` : null });
+  });
+}

@@ -1574,6 +1574,65 @@ describe('invoice.paid (subscription_update): mid-period changes are funded by t
     });
   }
 
+  test('a paid annual-to-monthly switch grants the full month once, despite the annual credit', async () => {
+    const monthlyPrice = { id: resolveCreditsPriceId(), unit_amount: 1, recurring: { interval: 'month' } };
+    const start = 1800000000;
+    const account = createMockCreditAccount({ planType: 'monthly', planMonthlyUsd: '50' });
+    mockRegistry.getCreditAccount = async () => account;
+    mockRegistry.updateCreditAccount = async (_id, data) => Object.assign(account, data);
+    mockRegistry.stripeClient.subscriptions.retrieve = async () => createMockStripeSubscription({
+      current_period_start: start,
+      current_period_end: start + 30 * 86400,
+      items: { data: [{ price: monthlyPrice, quantity: 5000 }] },
+    });
+    const invoice = prorationInvoice([], {
+      lines: { data: [
+        { type: 'subscription', amount: -20000, proration: true, price: { id: 'price_annual', recurring: { interval: 'year' } } },
+        { type: 'subscription', amount: 5000, proration: false, price: monthlyPrice, quantity: 5000, period: { start, end: start + 30 * 86400 } },
+      ], has_more: false },
+    });
+    await deliverStripe('invoice.paid', invoice, { id: 'evt_switch_first' });
+    await deliverStripe('invoice.paid', invoice, { id: 'evt_switch_replay' });
+    expect(walletResets.map((row) => [row.amount, row.key.event])).toEqual([[50, 'in_proration_1']]);
+    expect(walletGrants).toHaveLength(0);
+  });
+
+  test('a paginated annual-to-monthly invoice uses the complete billed lines', async () => {
+    const start = 1800000000;
+    const monthlyPrice = { id: resolveCreditsPriceId(), unit_amount: 1, recurring: { interval: 'month' } };
+    mockRegistry.stripeClient.subscriptions.retrieve = async () => createMockStripeSubscription({
+      current_period_start: start, current_period_end: start + 30 * 86400,
+      items: { data: [{ price: monthlyPrice, quantity: 10000 }] },
+    });
+    mockRegistry.stripeClient.invoices.listLineItems = () => ({ autoPagingToArray: async () => [
+      { type: 'subscription', amount: -20000, proration: true, price: { recurring: { interval: 'year' } } },
+      { type: 'subscription', amount: 10000, proration: false, price: monthlyPrice, quantity: 10000, period: { start, end: start + 30 * 86400 } },
+    ] });
+    await deliverStripe('invoice.paid', prorationInvoice([], { lines: { data: [], has_more: true } }));
+    expect(walletResets.map((row) => row.amount)).toEqual([105]);
+    expect(walletGrants).toHaveLength(0);
+  });
+
+  for (const scenario of ['unpaid', 'trialing', 'monthly credit', 'annual charge', 'unrelated period']) {
+    test(`a full period with ${scenario} does not get the annual-switch grant`, async () => {
+      const start = 1800000000;
+      mockRegistry.stripeClient.subscriptions.retrieve = async () => createMockStripeSubscription({
+        status: scenario === 'trialing' ? 'trialing' : 'active',
+        current_period_start: start, current_period_end: start + 30 * 86400,
+      });
+      await deliverStripe('invoice.paid', prorationInvoice([], {
+        status: scenario === 'unpaid' ? 'open' : 'paid',
+        lines: { data: [
+          { type: 'subscription', amount: -20000, proration: true, price: { recurring: { interval: scenario === 'monthly credit' ? 'month' : 'year' } } },
+          { type: 'subscription', amount: 5000, proration: false, price: { id: resolveCreditsPriceId(), unit_amount: 1, recurring: { interval: scenario === 'annual charge' ? 'year' : 'month' } }, quantity: 5000,
+            period: { start: scenario === 'unrelated period' ? start - 1 : start, end: start + 30 * 86400 } },
+        ], has_more: false },
+      }));
+      expect(walletResets).toHaveLength(0);
+      expect(walletGrants).toHaveLength(0);
+    });
+  }
+
   test('a raise: the paid prorated charge buys credits 1:1', async () => {
     // $200 → $500 with 3/4 of the period left: -$150 unused + $375 new = $225.
     await deliverStripe('invoice.paid', prorationInvoice([

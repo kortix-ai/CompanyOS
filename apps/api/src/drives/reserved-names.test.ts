@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { reservedDriveName, reservedNamesIn } from './reserved-names';
+import { memoryFolderName, reservedDriveName, reservedMemoryName, reservedNamesIn } from './reserved-names';
 
 /**
  * Decisions AD30 and AD81: a Drive top-level name a person could take for
@@ -48,5 +48,13 @@ describe('reservedNamesIn: the reserved names a Drive tree holds', () => {
     expect(reservedNamesIn({ top, grants: [] })).toEqual(['/config']);
     expect(reservedNamesIn({ top: [{ path: '/team' }], grants: ['/Config/a', '/Agents/alpha'] })).toEqual(['/Config']);
     expect(reservedNamesIn({ top: [{ path: '/Agents' }], grants: ['/Agents'] })).toEqual([]);
+  });
+});
+
+describe('reservedMemoryName: with one tree, the names a person could take for workspace memory', () => {
+  test('another case, a lookalike letter, trailing punctuation and invisible characters are taken; /Memory itself is not', () => {
+    for (const path of ['/memory', '/MEMORY/x.md', '/Memory.', '/Мemory', '/Memorу', '/Mem\u200bory', '/Mеmоry']) expect([path, reservedMemoryName(path)]).toEqual([path, `/${path.split('/').filter(Boolean)[0]}`]);
+    for (const path of ['/Memory', '/Memory/x.md', '/Memories', '/.memory', '/Shared/memory', '/']) expect([path, reservedMemoryName(path)]).toEqual([path, null]);
+    expect(memoryFolderName('/Memory/x.md')).toBe('/Memory');
   });
 });

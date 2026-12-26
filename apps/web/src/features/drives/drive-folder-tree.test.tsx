@@ -10,8 +10,15 @@ import { act } from 'react';
 const win = new Window();
 Object.defineProperty(globalThis, 'window', { value: win, configurable: true });
 Object.defineProperty(globalThis, 'document', { value: win.document, configurable: true });
+Object.defineProperty(globalThis, 'getComputedStyle', { value: win.getComputedStyle.bind(win), configurable: true });
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
+// The request-access dialog reads the DOM's classes (MutationObserver, …) from the global scope.
+for (const key of Object.getOwnPropertyNames(win)) {
+  if (/^[A-Z]/.test(key) && !(key in globalThis)) Reflect.set(globalThis, key, Reflect.get(win, key));
+}
 let entries: DriveEntry[] = [];
+let memoryFlag = false;
+const readableMemory = new Set<string>();
 const folderEntries = new Map<string, DriveEntry[]>();
 let status = { isLoading: false, isError: false, isSuccess: true, isFetching: false };
 const { getFileIcon } =
@@ -21,9 +28,17 @@ const { getFileIcon } =
 // export shape at the first `mock.module` in the process, so the first
 // registrant must spread the real barrel for later graphs to link.
 const files = await import('@kortix/ui/files');
+const sdkReact = await import('@kortix/sdk/react');
+const useFeatureFlag = sdkReact.useFeatureFlag;
+const useMockFeatureFlag: typeof useFeatureFlag = (id, key) => {
+  const flag = useFeatureFlag(id, key);
+  return key === 'memory_v2' ? { enabled: memoryFlag, isLoading: false } : flag;
+};
+mock.module('@kortix/sdk/react', () => ({ ...sdkReact, useFeatureFlag: useMockFeatureFlag }));
 mock.module('@kortix/ui/files', () => ({
   ...files,
   getFileIcon,
+  useFolderAccess: (_: string, path: string, enabled: boolean) => ({ isSuccess: enabled && readableMemory.has(path) }),
   useDriveFolder: (_: string, path: string) => ({ data: { entries: path === '/' ? entries : folderEntries.get(path) ?? [] }, ...status, refetch: () => {} }),
 }));
 const store = createFilesStore();
@@ -50,13 +65,15 @@ afterEach(async () => {
   await act(async () => root?.unmount());
   document.body.innerHTML = '';
   folderEntries.clear();
+  readableMemory.clear();
+  memoryFlag = false;
   status = { isLoading: false, isError: false, isSuccess: true, isFetching: false };
   store.getState().goBackToBrowser();
 });
 function entry(name: string, type: DriveEntry['type']): DriveEntry {
   return { name, path: `/${name}`, type, size: 0, mtime: 0, access: 'manage' };
 }
-async function render(items: DriveEntry[], state = status, client = new QueryClient(), currentDrive = drive, repo?: ComponentProps<typeof DriveFolderTree>['repo']) {
+async function render(items: DriveEntry[], state = status, client = new QueryClient(), currentDrive = drive, repo?: ComponentProps<typeof DriveFolderTree>['repo'], onOpen = (_: string) => {}) {
   status = state;
   entries = items;
   const host = document.createElement('div');
@@ -66,7 +83,7 @@ async function render(items: DriveEntry[], state = status, client = new QueryCli
     root?.render(
       <QueryClientProvider client={client}>
         <FilesStoreProvider store={store}>
-          <DriveFolderTree drive={currentDrive} path="/" onOpen={() => {}} repo={repo} />
+          <DriveFolderTree drive={currentDrive} path="/" onOpen={onOpen} repo={repo} />
         </FilesStoreProvider>
       </QueryClientProvider>,
     ),
@@ -95,6 +112,53 @@ test('mixed directories show folders before alphabetically ordered visible files
   );
   expect(names).toEqual(['Folder', 'a.txt', 'z.txt']);
 });
+test('Workspace and a user-made Workspace folder keep distinct labels', async () => {
+  await render([entry('Project', 'dir'), entry('Workspace', 'dir')]);
+  expect(document.querySelector('button[title="Workspace"]')).not.toBeNull();
+  expect(document.querySelector('button[title="Workspace (folder)"]')).not.toBeNull();
+  expect(document.querySelector('button[title="Project"]')).toBeNull();
+});
+
+test('Files Memory opens /Memory once the workspace has one tree', async () => {
+  const client = new QueryClient();
+  client.setQueryData(qk.project.summary(drive.projectId), { experimental: { config_volume: true, path_access: true, config_one_tree: true } });
+  memoryFlag = true;
+  for (const path of ['/Project/Memory', '/Project/Memory/agents', '/Memory', '/Memory/agents']) readableMemory.add(path);
+  const opened: string[] = [];
+  await render([], status, client, drive, undefined, (path) => opened.push(path));
+  for (const choice of ['Wiki', 'Agents']) {
+    for (const label of ['Memory', choice]) {
+      await act(async () => [...document.querySelectorAll('button')].find((button) => button.textContent === label)?.click());
+    }
+  }
+  expect(opened).toEqual(['/Memory', '/Memory/agents']);
+});
+
+test.each([
+  { configVolume: false, v2: false, agentsReadable: true, choices: [] },
+  { configVolume: true, v2: false, agentsReadable: true, choices: ['Wiki', 'Only me'] },
+  { configVolume: true, v2: true, agentsReadable: false, choices: ['Wiki', 'Only me'] },
+  { configVolume: true, v2: true, agentsReadable: true, choices: ['Wiki', 'Agents', 'Only me'] },
+])('Files Memory: config_volume=$configVolume, memory_v2=$v2, readable Agents=$agentsReadable', async ({ configVolume, v2, agentsReadable, choices }) => {
+  const mine = { ...drive, personalFolder: '/Users/synthetic' };
+  const client = new QueryClient();
+  client.setQueryData(qk.project.summary(drive.projectId), { experimental: { config_volume: configVolume } });
+  memoryFlag = v2;
+  readableMemory.add('/Project/Memory');
+  readableMemory.add('/Users/synthetic/Memory');
+  if (agentsReadable) readableMemory.add('/Project/Memory/agents');
+  const open = mock(() => {});
+  await render([], status, client, mine, undefined, open);
+  const buttons = () => [...document.querySelectorAll('button')];
+  const trigger = buttons().find((button) => button.textContent === 'Memory');
+  expect(Boolean(trigger)).toBe(choices.length > 0);
+  if (!trigger) return;
+  await act(async () => trigger.click());
+  expect([...document.querySelectorAll('[data-state="open"][role="dialog"] button')].map((button) => button.textContent)).toEqual([...choices]);
+  await act(async () => buttons().find((button) => button.textContent === 'Only me')?.click());
+  expect(open).toHaveBeenCalledWith('/Users/synthetic/Memory');
+});
+
 test('empty directories do not claim they can expand', async () => {
   await render([]);
   expect(document.querySelector('button[aria-expanded]')).toBeNull();
@@ -108,6 +172,18 @@ test('selecting a file opens the shared preview with its sibling file list', asy
   expect(store.getState().filePathList).toEqual(['/a.txt', '/b.txt']);
   expect(store.getState().currentFileIndex).toBe(1);
   expect(store.getState().view).toBe('viewer');
+});
+
+test('a file seen by name only ("Can list", AD82) asks for access, as in the grid, and never opens the preview', async () => {
+  folderEntries.set('/Config', [{ ...entry('kortix.yaml', 'file'), path: '/Config/kortix.yaml', access: 'list' }]);
+  await render([entry('Config', 'dir')]);
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Open Config"]')?.click());
+  await act(async () => document.querySelector<HTMLButtonElement>('button[title="kortix.yaml"]')?.click());
+  const dialog = document.querySelector('[data-testid="listed-item-dialog"]');
+  expect(dialog?.textContent).toContain('Request access to kortix.yaml');
+  expect(dialog?.querySelector('[data-testid="request-access"]')).not.toBeNull();
+  expect(store.getState().view).not.toBe('viewer');
+  expect(store.getState().selectedFilePath).toBeNull();
 });
 
 test('Users groups people and disambiguates names without merging identities', async () => {
@@ -145,7 +221,7 @@ test('members see one navigation without a separate share shelf or unrelated fol
   expect(nav?.textContent).toContain('My files');
   expect(nav?.textContent).toContain('Users');
   expect(nav?.textContent).not.toContain('Company');
-  expect(nav?.textContent).not.toContain('Repo');
+  expect(nav?.textContent).not.toContain('Code');
   expect(nav?.querySelectorAll('button[title="Marketing"]')).toHaveLength(1);
 });
 
@@ -153,7 +229,7 @@ test('members see one navigation without a separate share shelf or unrelated fol
 test('Repo is an optional source in the same navigation and opens independently', async () => {
   const onOpen = mock(() => {});
   await render([entry('Marketing', 'dir')], status, new QueryClient(), drive, { active: true, onOpen });
-  const row = Array.from(document.querySelectorAll('nav button')).find((button) => button.textContent === 'Repo');
+  const row = Array.from(document.querySelectorAll('nav button')).find((button) => button.textContent === 'Code');
   expect(row?.getAttribute('aria-current')).toBe('location');
   if (!(row instanceof window.HTMLButtonElement)) throw new Error('Missing Repo button');
   await act(async () => row.click());
@@ -283,5 +359,5 @@ test('Repo open marks only Repo; your own folder is marked once, on My files', a
   expect(marked()).toEqual(['My files']);
   await act(async () => root?.unmount());
   await show('/Users/me', { currentDrive: { ...drive, personalFolder: '/Users/me' }, repo: { active: true, onOpen: () => {} } });
-  expect(marked()).toEqual(['Repo']);
+  expect(marked()).toEqual(['Code']);
 });

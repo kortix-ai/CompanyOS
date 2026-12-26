@@ -60,6 +60,9 @@ check "route coverage" bun tests/bin/ke2e.ts coverage
 check "cli commands doc" bun apps/web/scripts/generate-cli-commands-doc.mjs --check
 check "web i18n audit" bash -c 'cd apps/web && node --test scripts/audit-i18n.test.mjs'
 check "web i18n catalogs" bash -c 'cd apps/web && node scripts/i18n-catalogs.mjs check'
+# The release pull request compares key order with prod. v0.18.29: every push to
+# dev passed against the push before it, and the sum still reordered an object.
+check "web i18n key order (prod..HEAD)" bash -c 'git fetch -q origin prod && node apps/web/scripts/i18n-catalogs.mjs check --base=origin/prod'
 # The Frontend build's "Lint translations" step (ci.yml). v0.18.8: a `one`
 # plural case in ja and zh failed the release gate; no other tripwire reads it.
 check "web translations lint" pnpm --dir apps/web run lint:i18n
@@ -79,8 +82,11 @@ check "ui i18n catalog" node packages/ui/scripts/gen-i18n-catalog.mjs --check
 check "ui layers and stylesheet" bash -c 'cd packages/ui && bun test --isolate \
   src/module-cycles.test.ts \
   src/styles/stylesheet-coverage.test.ts'
+check "ui skill docs" bash -c 'cd packages/ui && bun test src/skill.test.ts'
 check "starter skill budgets" bash -c 'cd packages/starter && bun test src/__tests__/managed-skills-drift.test.ts'
 check "sdk public type surface" bash -c 'cd packages/sdk && bun test src/public-type-surface.test.ts'
+# Every path the SDK calls is served by the API: a removed route reached v0.18.17's lanes (#14686).
+check "sdk route contract" bash -c 'cd packages/sdk && bun test src/route-contract.test.ts'
 check "kortixd boundaries" bash -c 'cd apps/kortix-sandbox-agent-server && bun test src/__tests__/architecture-boundaries.test.ts'
 
 # Repository-wide.

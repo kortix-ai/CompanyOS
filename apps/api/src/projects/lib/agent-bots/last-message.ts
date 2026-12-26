@@ -14,7 +14,8 @@
  */
 import type { BotLastMessage } from '@kortix/api-contract';
 import { BOT_LIMITS } from '@kortix/api-contract';
-import { isBotHandoff, parseBotSender } from '@kortix/shared';
+import { genuiToMarkdown } from '@kortix/sdk/genui';
+import { isBotHandoff, parseBotSender, stripReferenceBlocks } from '@kortix/shared';
 import { sql } from 'drizzle-orm';
 import { db } from '../../../shared/db';
 
@@ -39,7 +40,7 @@ export function visibleMessageText(record: Record<string, unknown>): string {
     .join('\n')
     .trim();
   if (!raw || isBotHandoff(raw)) return '';
-  return parseBotSender(raw).body.replace(/\s+/g, ' ').trim();
+  return stripReferenceBlocks(parseBotSender(raw).body).replace(/\s+/g, ' ').trim();
 }
 
 /** `text` cut to `BOT_LIMITS.last_message_chars`. Pure. */
@@ -129,18 +130,32 @@ export async function loadChatMessageTails(chatIds: readonly string[]): Promise<
   const tails = new Map<string, ChatTail>();
   const ids = [...new Set(chatIds)];
   if (ids.length === 0) return tails;
+  // What the Agent posts for "Suggest tasks" shows in the Tasks panel, not in the chat (`message-origin.ts`): it is no last
+  // message and marks nothing unread. Once the person wrote, or something else woke the Agent, the post counts.
+  const shown = sql`NOT (m.author = 'agent' AND EXISTS (
+    SELECT 1 FROM kortix.session_lifecycle_commands c
+     WHERE c.session_id = m.session_id
+       AND c.idempotency_key LIKE 'agent-suggest:%'
+       AND c.created_at <= m.created_at
+       AND NOT EXISTS (SELECT 1 FROM kortix.agent_chat_messages p
+                        WHERE p.chat_id = m.chat_id AND p.author = 'person' AND p.created_at > c.created_at AND p.created_at <= m.created_at)
+       AND NOT EXISTS (SELECT 1 FROM kortix.session_lifecycle_commands o
+                        WHERE o.session_id = m.session_id AND o.command_type = 'continue_session'
+                          AND o.created_at > c.created_at AND o.created_at <= m.created_at
+                          AND coalesce(o.idempotency_key, '') NOT LIKE 'agent-suggest:%'
+                          AND coalesce(o.payload ->> 'noReply', 'false') <> 'true')))`;
   const rows = await db.execute<{ chat_id: string; author: string; text: string; files: unknown; created_at: Date | string; last_agent_at: Date | string | null }>(sql`
-    SELECT DISTINCT ON (m.chat_id) m.chat_id, m.author, m.text, m.files, m.created_at,
-           (SELECT a.created_at FROM kortix.agent_chat_messages a
-             WHERE a.chat_id = m.chat_id AND a.author = 'agent'
-             ORDER BY a.seq DESC LIMIT 1) AS last_agent_at
-      FROM kortix.agent_chat_messages m
-     WHERE m.chat_id IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})
-     ORDER BY m.chat_id, m.seq DESC`);
+    SELECT last.*, agent.created_at AS last_agent_at
+      FROM unnest(ARRAY[${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}]) AS ids(chat_id)
+     CROSS JOIN LATERAL (SELECT m.chat_id, m.author, m.text, m.files, m.created_at FROM kortix.agent_chat_messages m
+                          WHERE m.chat_id = ids.chat_id AND ${shown} ORDER BY m.seq DESC LIMIT 1) last
+      LEFT JOIN LATERAL (SELECT m.created_at FROM kortix.agent_chat_messages m
+                          WHERE m.chat_id = ids.chat_id AND m.author = 'agent' AND ${shown} ORDER BY m.seq DESC LIMIT 1) agent ON true`);
   const list = Array.isArray(rows) ? rows : ((rows as { rows?: unknown[] }).rows ?? []);
   for (const row of list as Array<{ chat_id: string; author: string; text: string; files: unknown; created_at: Date | string; last_agent_at: Date | string | null }>) {
     const files = Array.isArray(row.files) ? (row.files as Array<{ path?: unknown }>).map((file) => String(file.path ?? '').split('/').pop()).filter(Boolean) : [];
-    const text = (row.text ?? '').replace(/\s+/g, ' ').trim() || files.join(', ');
+    // A preview is words: an ```openui block reads as its markdown, never as its source.
+    const text = genuiToMarkdown(stripReferenceBlocks(row.text ?? '')).replace(/\s+/g, ' ').trim() || files.join(', ');
     tails.set(row.chat_id, {
       lastMessage: text ? { text: cut(text), at: new Date(row.created_at).toISOString(), from: row.author === 'agent' ? 'bot' : 'person' } : null,
       lastBotAt: row.last_agent_at ? new Date(row.last_agent_at) : null,

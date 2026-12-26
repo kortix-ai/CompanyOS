@@ -1,8 +1,10 @@
 'use client';
 
+import { useFeatureFlag } from '@kortix/sdk/react';
+import { reviewArtifactUrl, ReviewArtifact } from './review-artifact';
 import { createPortal } from 'react-dom';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 /**
  * Review Center — one item, in the inbox's detail pane (`ReviewDetail`): a
  * toolbar with the kind, state and verdicts, then the title, the facts, the
@@ -29,13 +31,12 @@ import {
   EyeIcon as Eye,
   EyeSlashIcon as EyeSlash,
   LinkSimpleIcon as LinkSimple,
-  SparkleIcon as SparklesSolid,
   WarningCircleIcon as WarningCircle,
   XIcon as X,
 } from '@phosphor-icons/react';
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { splitPath } from '../../changes';
-import { canRevertChangeRequest, changeRequestOutcome } from '../../files/project/change-request-outcome';
+import { canRevertChangeRequest, changeRequestOutcome } from '../../internal/lib/change-request-outcome';
 import { ChangeFiles, type ChangeFileFocus } from '../../files/project/components/change-files';
 import { ChangeRequestOutcomeNote } from '../../files/project/components/change-request-outcome-note';
 import { ChangeRequestRevertButton } from '../../files/project/components/change-request-revert-button';
@@ -49,12 +50,12 @@ import {
 } from '../../files/project/hooks/use-change-requests';
 import { ShowContentRenderer } from '../../files/renderers/show-content-renderer';
 import { getShowFileCategory } from '../../files/renderers/show-type-utils';
-import { Copy } from '../../icons/copy';
 import { FileTypeIcon } from '../../icons/file-type-icon';
 import { AgentMark } from '../../internal/components/agent-mark';
 import { SessionDriveFilesScope, sessionDriveMountPath } from '../../internal/files/session-drive-files';
 import { cn } from '../../internal/lib/utils';
 import { useFilePreviewStore } from '../../internal/stores/file-preview-store';
+import { agentDisplayName } from '@kortix/shared';
 import { Badge } from '../../primitives/badge';
 import { Button } from '../../primitives/button';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
@@ -67,24 +68,30 @@ import {
 } from '../../primitives/dropdown-menu';
 import { Hint } from '../../primitives/hint';
 import { Kbd } from '../../primitives/kbd';
-import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
 import Loading from '../../primitives/loading';
+import { CopyButton } from '../../markdown/copy-button';
+import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
+import { InlineMeta } from '../../primitives/inline-meta';
 import { DiffStat } from '../../primitives/status';
 import { errorToast, infoToast, successToast } from '../../primitives/toast';
+import { WorkPreview } from './work-preview';
+import { OpenSession } from './open-session';
+import { WorkReview } from './work-review';
 import { ChangeOutputPreview } from './change-output-preview';
 import { isPreviewableOutput } from './change-output-tiles';
 import { ChangeOutputs, type ChangeOutputFile } from './change-outputs';
 import { DismissReasonPopover } from './dismiss-reason-popover';
-import { isSuggestionItem, isSuggestionRef } from './map';
+import { isSuggestionRef } from './map';
 import { readMergeError } from '../../files/project/merge-failure';
 import { commentAnchors, useOutputComments } from './output-comments';
-import { outputKind, outputShape } from './output-shape';
+import { outputKind, outputShape, SMALL_LINES } from './output-shape';
 import { ReviewActionPill, type PillPrimary } from './review-action-pill';
-import { formatItemAgeLong } from './review-actions';
+import { timeAgo } from '../../internal/lib/relative-time';
 import { ReviewChoices } from './review-choices';
-import { KeyCap, ReviewComposer } from './review-composer';
-import { APPROVAL_ACTION_ICON, reviewStatusLabel, ROW_STATUS_GLYPH, ROW_TILE } from './review-meta';
-import { ReviewOutputsSkeleton } from './review-skeleton';
+import { ReviewComposer } from './review-composer';
+import { APPROVAL_ACTION_ICON, reviewStatusLabel, ROW_STATUS_GLYPH } from './review-meta';
+import { ReviewPageMenuRows, type ReviewPageMenuProps } from './review-page-menu';
+import { REVIEW_BAR, ReviewOutputsSkeleton } from './review-skeleton';
 import {
   askedAnchorLine,
   canReplyOn,
@@ -196,9 +203,9 @@ function matchDiffFile(path: string, files: DiffFile[]): string | null {
 }
 
 /**
- * A change, outcome first (contract C3): the risk and what to do about it,
- * what it made, any warning it raised, then Changes, the diff list. The
- * title, refs, counts and properties sit above it in `ReviewDetail`.
+ * A change, outcome first: one sentence on what changed, what it made, any
+ * warning it raised. File names, branches, commits and the diff wait behind
+ * one closed Details fold.
  */
 /** What the pane adds to a change in Review v2: the agent's choices and comments on outputs. */
 interface ChangeTalk {
@@ -211,19 +218,24 @@ interface ChangeTalk {
 
 function ChangeBody({
   item,
-  actions,
   conflicts,
   nothingToMerge,
   mergeLine,
   talk,
+  onSetRisk,
+  riskShown,
+  embedded = false,
 }: {
   item: Extract<ReviewItem, { kind: 'change' }>;
-  actions: ReviewActions;
   conflicts: string[];
   nothingToMerge: boolean;
   /** How the merge landed, for a merged change ("Merged into main"). */
   mergeLine: string | null;
   talk?: ChangeTalk;
+  onSetRisk?: (level: SettableRisk) => void;
+  /** The risk is named under the title already. */
+  riskShown: boolean;
+  embedded?: boolean;
 }) {
   const tComments = useTranslations('hardcodedUi.reviewV2.comments');
   const comments = useOutputComments();
@@ -247,12 +259,13 @@ function ChangeBody({
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const tPage = useTranslations('hardcodedUi.reviewPage');
   const tAsked = useTranslations('hardcodedUi.reviewV2');
+  const locale = useLocale();
   const d = item.detail;
   const warnings = (d.verification ?? []).filter((v) => v.tone === 'warning');
   const translate = (key: string, values?: Record<string, string | number>) =>
     tRisk(key as never, values as never);
   // Shared with the counts and `ChangeFiles` (same query key): no extra request.
-  const diff = useChangeRequestDiff(d.crId ?? null);
+  const diff = useChangeRequestDiff(d.crId ?? null, d.advanced.headRef);
   const diffFiles = diff.data?.files ?? d.advanced.files;
   // Files the change reports before its diff arrives: they hold a skeleton in
   // the outputs' shape. A text-only change reports none and shows none.
@@ -264,6 +277,7 @@ function ChangeBody({
   if (outputsLoading && !revealOutputs) setRevealOutputs(true);
   const [focus, setFocus] = useState<ChangeFileFocus | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useDetailsOpen();
   const projectId = useProjectContext()?.projectId ?? '';
   const headRef = diff.data?.head_sha || d.advanced.headSha || d.advanced.headRef;
 
@@ -302,7 +316,6 @@ function ChangeBody({
     // `notes` and `reportedOrder` derive from the same inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [diffFiles, d.whatChanged]);
-  const deleted = diffFiles.filter(isDeleted);
   // A file the server rated risky, with why: read it before merging.
   const readFirst = useMemo(() => {
     const map = new Map<string, string>();
@@ -315,18 +328,19 @@ function ChangeBody({
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d.riskReasons]);
-  const shape = useMemo(() => outputShape(outputs), [outputs]);
-  const codeShape = shape.kind === 'code-small' || shape.kind === 'code-large';
-  // A code change shows every file as a diff; otherwise only code and deletions do.
-  const include = codeShape
-    ? undefined
-    : (file: { path: string; status: string }) => outputKind(file.path) === 'code' || isDeleted(file);
+  // What a person can look at shows on the page; code is read behind Details.
+  const visuals = useMemo(() => outputs.filter((f) => outputKind(f.path) !== 'code'), [outputs]);
+  const code = useMemo(() => outputs.filter((f) => outputKind(f.path) === 'code'), [outputs]);
+  // Details reopens by itself on every change (`useDetailsOpen`): a diff past the
+  // small-change limit, of any file kind, waits for a click on this change.
+  const largeDiff = diffFiles.reduce((sum, f) => sum + (f.additions ?? 0) + (f.deletions ?? 0), 0) > SMALL_LINES;
+  const largeCode = useMemo(() => outputShape(code).kind === 'code-large', [code]);
 
   const [preview, setPreview] = useState<{
     paths: string[];
     index: number;
   } | null>(null);
-  const previewable = outputs.map((f) => f.path).filter((path) => outputKind(path) !== 'code');
+  const previewable = visuals.map((f) => f.path);
   const openPreview =
     projectId && headRef
       ? (path: string) => {
@@ -336,32 +350,34 @@ function ChangeBody({
       : undefined;
   const showDiff = (path: string) => {
     setDiffOpen(true);
+    setDetailsOpen(true);
     setFocus((prev) => ({ path, seq: (prev?.seq ?? 0) + 1 }));
   };
   const diffNode = d.crId ? (
-    <ChangeFiles crId={d.crId} focus={focus} onPreviewFile={openPreview} include={include} />
+    <ChangeFiles
+      crId={d.crId}
+      headRef={d.advanced.headRef}
+      focus={focus}
+      onPreviewFile={openPreview}
+    />
   ) : null;
 
-  const question = changeQuestion({
-    item,
-    conflicts,
-    nothingToMerge,
-    readFirst: readFirst.size,
-    t: tPage,
-  });
+  const question = changeQuestion({ item, conflicts, nothingToMerge, t: tPage });
   const why =
     item.status === 'approved' || mergeLine
       ? mergeLine
-      : conflicts.length > 0
-        ? tPage('why.conflicts', { base: d.advanced.baseRef || 'main' })
-        : nothingToMerge
-          ? tPage('why.nothingToMerge')
-          : d.outcomeSummary && d.outcomeSummary !== item.title
-            ? d.outcomeSummary
-            : d.impact || null;
+      : item.status !== 'needs_you'
+        ? null
+        : conflicts.length > 0
+          ? tPage('plain.conflictsWhy')
+          : nothingToMerge
+            ? tPage('plain.nothingWhy')
+            : null;
+  // One sentence on what changed: the agent's own summary, else its first line.
+  const sentence = [d.outcomeSummary, d.impact, text[0]].find((line) => line && line !== item.title) ?? null;
+  const rest = text.filter((line) => line !== sentence && line !== item.title);
   const rounds = d.requestedChanges ?? [];
   const previewUrl = httpUrl(d.previewUrl);
-  const fullTime = formatFullTimestamp(item.createdAt);
 
   return (
     <>
@@ -383,104 +399,28 @@ function ChangeBody({
         }
       />
 
-      {rounds.length > 0 ? (
-        // Asking for changes makes a new round of the same change: the
-        // earlier asks read as a short history above the agent's answer.
-        <ol data-pane-part="rounds" className="relative space-y-3 pl-5">
-          <span aria-hidden className="bg-border absolute top-1.5 bottom-1.5 left-[3px] w-px" />
-          {rounds.map((round, i) => (
-            <li key={round.at ?? `${i}-${round.text}`} data-testid="asked-change" className="relative text-sm">
-              <span
-                aria-hidden
-                className="bg-muted-foreground/50 absolute top-1.5 -left-5 size-[7px] rounded-full"
-              />
-              <span className="text-foreground font-medium">{tPage('youAsked')}</span>
-              {round.at ? (
-                <span className="text-muted-foreground"> · {formatItemAgeLong(round.at)}</span>
-              ) : null}
-              <p className="text-muted-foreground mt-0.5 text-pretty">
-                “<span data-testid="asked-text">{round.text}</span>”
+      <article data-pane-part="message" className="space-y-6">
+        {sentence ? (
+          <p data-testid="change-summary" className="text-foreground text-sm text-pretty">
+            {sentence}
+          </p>
+        ) : null}
+        {question || why ? (
+          <div className="space-y-1">
+            {question ? (
+              <p data-testid="change-question" className="text-foreground text-sm font-medium text-pretty">
+                {question}
               </p>
-              {round.anchors && round.anchors.length > 0 ? (
-                <ul className="mt-1 space-y-0.5">
-                  {round.anchors.map((anchor, index) => (
-                    <li key={index} data-testid="asked-anchor" className="text-muted-foreground text-xs">
-                      <span className="text-foreground" title={anchor.path}>
-                        {askedAnchorLine(anchor, (key, values) => tAsked(key, values))}
-                      </span>
-                      <span className="block">{anchor.note}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </li>
-          ))}
-        </ol>
-      ) : null}
-
-      <article data-pane-part="message" className="space-y-4">
-        <div className="flex items-center gap-2 text-sm">
-          <AgentMark slug={item.agent} hint={false} />
-          <span className="text-foreground font-medium">{item.agent}</span>
-          {fullTime ? (
-            <Hint label={fullTime} side="bottom" align="start" sideOffset={6} alignOffset={0}>
-              <time
-                data-testid="change-time"
-                dateTime={item.createdAt}
-                tabIndex={0}
-                className="text-muted-foreground focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+            ) : null}
+            {why ? (
+              <p
+                data-testid={item.status === 'approved' ? 'merge-note' : undefined}
+                className="text-muted-foreground text-sm text-pretty"
               >
-                {formatItemAgeLong(item.createdAt)}
-              </time>
-            </Hint>
-          ) : (
-            <span data-testid="change-time" className="text-muted-foreground">
-              {formatItemAgeLong(item.createdAt)}
-            </span>
-          )}
-          {rounds.length > 0 ? (
-            <span className="text-muted-foreground">· {tPage('round', { count: rounds.length + 1 })}</span>
-          ) : null}
-        </div>
-
-        <div className="space-y-1.5">
-          {question ? (
-            <p data-testid="change-question" className="text-foreground text-base font-semibold text-pretty">
-              {question}
-            </p>
-          ) : null}
-          {why ? (
-            <p
-              data-testid={item.status === 'approved' ? 'merge-note' : undefined}
-              className="text-foreground/80 text-sm text-pretty"
-            >
-              {why}
-            </p>
-          ) : null}
-          {text.length > 0 ? (
-            <ul className="text-foreground/80 space-y-1 text-sm">
-              {text.map((line) => (
-                <li key={line} className="text-pretty">
-                  {line}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-
-        {conflicts.length > 0 ? (
-          <ul data-pane-part="conflicts" className="overflow-hidden rounded-xl border">
-            {conflicts.map((path) => (
-              <li
-                key={path}
-                className="flex items-center gap-2.5 border-t px-3 py-2 text-sm first:border-t-0"
-              >
-                <FileTypeIcon name={splitPath(path).name} className="size-4 shrink-0" />
-                <span className="text-foreground min-w-0 flex-1 truncate">{path}</span>
-                <span className="text-kortix-orange shrink-0 text-xs font-medium">{tPage('conflict')}</span>
-              </li>
-            ))}
-          </ul>
+                {why}
+              </p>
+            ) : null}
+          </div>
         ) : null}
 
         {outputsLoading ? (
@@ -492,33 +432,20 @@ function ChangeBody({
             )}
           >
             <ChangeOutputs
-              files={outputs}
+              files={visuals}
               readFirst={readFirst}
               projectId={projectId}
               headRef={headRef ?? ''}
               onPreview={openPreview}
               onShowDiff={showDiff}
-              diff={diffNode}
-              diffOpen={diffOpen}
-              onDiffOpenChange={setDiffOpen}
+              diff={null}
+              diffOpen={false}
+              onDiffOpenChange={() => showDiff('')}
             />
           </div>
         )}
 
-        {deleted.length > 0 && !codeShape ? (
-          <button
-            type="button"
-            onClick={() => setDiffOpen((open) => !open)}
-            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring duration-fast rounded-sm text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
-          >
-            {tPage('deletes', { count: deleted.length })}
-          </button>
-        ) : null}
-        {diffOpen && !codeShape && shape.kind !== 'mixed' ? (
-          <div data-pane-part="changes">{diffNode}</div>
-        ) : null}
-
-        {previewUrl ? (
+        {previewUrl && !embedded ? (
           <a
             href={previewUrl}
             target="_blank"
@@ -544,51 +471,181 @@ function ChangeBody({
           </ul>
         ) : null}
 
+        {rounds.length > 0 ? (
+          // Asking for changes makes a new round of the same change: the
+          // earlier asks read as a short history above the agent's answer.
+          <ol data-pane-part="rounds" className="relative space-y-3 pl-5">
+            <span aria-hidden className="bg-border absolute top-1.5 bottom-1.5 left-[3px] w-px" />
+            {rounds.map((round, i) => (
+              <li key={round.at ?? `${i}-${round.text}`} data-testid="asked-change" className="relative text-sm">
+                <span
+                  aria-hidden
+                  className="bg-muted-foreground/50 absolute top-1.5 -left-5 size-[7px] rounded-full"
+                />
+                <span className="text-foreground font-medium">{tPage('youAsked')}</span>
+                {round.at ? (
+                  <span className="text-muted-foreground"> · {timeAgo(round.at, locale)}</span>
+                ) : null}
+                <p className="text-muted-foreground mt-0.5 text-pretty">
+                  “<span data-testid="asked-text">{round.text}</span>”
+                </p>
+                {round.anchors && round.anchors.length > 0 ? (
+                  <ul className="mt-1 space-y-0.5">
+                    {round.anchors.map((anchor, index) => (
+                      <li key={index} data-testid="asked-anchor" className="text-muted-foreground text-xs">
+                        <span className="text-foreground" title={anchor.path}>
+                          {askedAnchorLine(anchor, (key, values) => tAsked(key, values))}
+                        </span>
+                        <span className="block">{anchor.note}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        ) : null}
+
+        <Disclosure open={detailsOpen} onOpenChange={setDetailsOpen}>
+          <DisclosureTrigger>
+            <button
+              type="button"
+              data-testid="change-details"
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring duration-fast -mx-1 inline-flex min-h-8 items-center gap-1 rounded-sm px-1 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
+            >
+              {tPage('details')}
+              <CaretDown aria-hidden className={cn('size-3.5', !detailsOpen && '-rotate-90')} />
+            </button>
+          </DisclosureTrigger>
+          <DisclosureContent>
+            <div data-pane-part="details" className="space-y-4 pt-3">
+              {rest.length > 0 ? (
+                <ul className="text-foreground space-y-1 text-sm">
+                  {rest.map((line) => (
+                    <li key={line} className="text-pretty">
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                {riskShown ? null : <RiskMenu item={item} onSetRisk={onSetRisk} />}
+                <ChangeMeta item={item} />
+              </div>
+              <ChangeRefs item={item} />
+              {conflicts.length > 0 ? (
+                <section className="space-y-1.5">
+                  <h3 className="text-muted-foreground text-sm">{tPage('conflictFiles')}</h3>
+                  <ul data-pane-part="conflicts" className="text-foreground space-y-1 text-sm">
+                    {conflicts.map((path) => (
+                      <li key={path} className="flex items-center gap-2">
+                        <FileTypeIcon name={splitPath(path).name} className="size-4 shrink-0" />
+                        <span className="min-w-0 truncate" title={path}>{path}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+              {largeCode ? (
+                <ChangeOutputs
+                  files={code}
+                  readFirst={readFirst}
+                  projectId={projectId}
+                  headRef={headRef ?? ''}
+                  onPreview={openPreview}
+                  onShowDiff={showDiff}
+                  diff={diffNode}
+                  diffOpen={diffOpen}
+                  onDiffOpenChange={setDiffOpen}
+                />
+              ) : diffNode && largeDiff ? (
+                <div className="space-y-4">
+                  <Button variant="outline" size="sm" onClick={() => setDiffOpen(!diffOpen)}>
+                    {diffOpen ? tPage('hideFullDiff') : tPage('openFullDiff')}
+                  </Button>
+                  {diffOpen ? <div data-pane-part="changes">{diffNode}</div> : null}
+                </div>
+              ) : diffNode ? (
+                <div data-pane-part="changes">{diffNode}</div>
+              ) : null}
+            </div>
+          </DisclosureContent>
+        </Disclosure>
       </article>
     </>
   );
 }
 
-/**
- * The one bold line of the agent's message: the decision, asked plainly.
- * "Ready. Merge it?", "2 files conflict with main. Fix them first?",
- * "Read 3 files, then merge?", "Pilot is making your changes."
- */
+/** Medium and high risk are named on the page, with why. Low and unrated wait behind Details. */
+const risky = (item: Extract<ReviewItem, { kind: 'change' }>) => item.risk === 'medium' || item.risk === 'high';
+
+const DETAILS_OPEN_KEY = 'kortix:review-details-open';
+
+/** Whether Details is open, the viewer's last choice kept in this browser. */
+function useDetailsOpen(): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState(() => {
+    try {
+      return window.localStorage.getItem(DETAILS_OPEN_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  return [
+    open,
+    (next) => {
+      setOpen(next);
+      try {
+        window.localStorage.setItem(DETAILS_OPEN_KEY, next ? '1' : '0');
+      } catch {
+        // Private mode: the choice lasts as long as the page.
+      }
+    },
+  ];
+}
+
+/** The branch the work is on and its commit, for a person who reads git. A suggestion has neither. */
+function ChangeRefs({ item }: { item: Extract<ReviewItem, { kind: 'change' }> }) {
+  const tOutcome = useTranslations('hardcodedUi.reviewOutcome');
+  const { headRef, baseRef, headSha } = item.detail.advanced;
+  if (!headRef || isSuggestionRef(headRef)) return null;
+  return (
+    <div data-testid="change-refs" className="text-muted-foreground flex min-w-0 items-center gap-1 text-sm">
+      <span className="min-w-0 truncate" title={headRef}>
+        {[baseRef ? `${headRef} → ${baseRef}` : headRef, headSha?.slice(0, 7)].filter(Boolean).join(' • ')}
+      </span>
+      <CopyButton code={headRef} label={tOutcome('copyBranch')} size="sm" />
+    </div>
+  );
+}
+
+/** What stands between the change and a decision, in one plain line. Nothing when it is simply ready. */
 function changeQuestion({
   item,
   conflicts,
   nothingToMerge,
-  readFirst,
   t,
 }: {
   item: Extract<ReviewItem, { kind: 'change' }>;
   conflicts: string[];
   nothingToMerge: boolean;
-  readFirst: number;
   t: (key: never, values?: never) => string;
 }): string | null {
   const tr = t as unknown as (key: string, values?: Record<string, string | number>) => string;
-  const base = item.detail.advanced.baseRef || 'main';
   switch (item.status) {
     case 'approved':
-      return item.detail.revertedAt ? tr('q.reverted') : tr('q.merged', { base });
+      return item.detail.revertedAt ? tr('q.reverted') : tr('plain.merged');
     case 'dismissed':
     case 'rejected':
       return tr('q.dismissed');
     case 'waiting':
     case 'changes_requested':
-      return tr('q.revising', { agent: item.agent });
+      return tr('q.revising', { agent: agentDisplayName(item.agent) });
     case 'needs_you':
-      if (conflicts.length > 0) return tr('q.conflicts', { count: conflicts.length, base });
-      if (nothingToMerge) return tr('q.nothingToMerge', { base });
-      if (readFirst > 0 && (item.risk === 'high' || item.risk === 'medium')) {
-        return tr('q.readFirst', { count: readFirst });
-      }
-      // Most changes are simply ready: say nothing then. Speak only when
-      // something needs a look (conflicts, nothing to merge, risky files).
+      if (conflicts.length > 0) return tr('plain.conflicts');
+      if (nothingToMerge) return tr('plain.nothing');
       return null;
     default:
-      return item.title;
+      return null;
   }
 }
 
@@ -616,6 +673,7 @@ function ApprovalActionRow({
   onOpenSession?: () => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tPage = useTranslations('hardcodedUi.reviewPage');
   const Icon = APPROVAL_ACTION_ICON[action.icon];
   const safe = isSafeRisk(action.risk);
   const args = action.argsPreview ?? [];
@@ -653,7 +711,7 @@ function ApprovalActionRow({
             </dl>
           )}
           <div className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="font-mono">
+            <span>
               {action.connector} · {action.action}
             </span>
             <span>{tI18nComplete.raw('text3b9453dad42b')}</span>
@@ -663,7 +721,7 @@ function ApprovalActionRow({
         <div className="shrink-0">
           {action.decided ? (
             <Badge variant={action.decided === 'approved' ? 'success' : 'destructive'}>
-              {action.decided === 'approved' ? 'Approved' : 'Denied'}
+              {action.decided === 'approved' ? tPage('toast.approved') : tPage('toast.denied')}
             </Badge>
           ) : readOnly ? null : (
             <div className="flex flex-col items-end gap-1.5">
@@ -710,6 +768,7 @@ function ApprovalBody({
   onResolved: () => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tPage = useTranslations('hardcodedUi.reviewPage');
   const list = item.detail.actions ?? [];
   const openSession =
     actions.openSession && item.sessionId
@@ -736,7 +795,7 @@ function ApprovalBody({
                   onOpenSession={openSession}
                   onApprove={() => {
                     if (actions.connected) {
-                      actions.resolve(item.id, 'approved', `Approved · ${a.title}`);
+                      actions.resolve(item.id, 'approved', `${tPage('toast.approved')} · ${a.title}`);
                       onResolved();
                       return;
                     }
@@ -745,12 +804,12 @@ function ApprovalBody({
                   }}
                   onDeny={() => {
                     if (actions.connected) {
-                      actions.resolve(item.id, 'rejected', `Denied · ${a.title}`);
+                      actions.resolve(item.id, 'rejected', `${tPage('toast.denied')} · ${a.title}`);
                       onResolved();
                       return;
                     }
                     actions.decideAction(item.id, a.id, 'denied');
-                    infoToast(tI18nComplete('text6ef671b81187', { value0: a.title }));
+                    infoToast(`${tPage('toast.denied')} · ${a.title}`);
                   }}
                 />
               ))}
@@ -766,7 +825,7 @@ function ApprovalBody({
                     variant="ghost"
                     disabled={busy}
                     onClick={() => {
-                      actions.resolve(item.id, 'rejected', `Denied all ${list.length} actions`);
+                      actions.resolve(item.id, 'rejected', tPage('toast.denied'));
                       onResolved();
                     }}
                   >
@@ -778,7 +837,7 @@ function ApprovalBody({
                   <Button
                     disabled={busy}
                     onClick={() => {
-                      actions.resolve(item.id, 'approved', `Approved all ${list.length} actions`);
+                      actions.resolve(item.id, 'approved', tPage('toast.approved'));
                       onResolved();
                     }}
                   >
@@ -834,7 +893,7 @@ function OutputFileRow({
       })}
       <span className="text-foreground truncate text-sm">{file.note ?? name}</span>
       {file.note ? (
-        <span className="text-muted-foreground truncate font-mono text-xs">{name}</span>
+        <span className="text-muted-foreground truncate text-xs">{name}</span>
       ) : null}
     </>
   );
@@ -864,11 +923,14 @@ function OutputFileRow({
  * session. A workspace path needs a running box, which the inbox does not
  * have, so it is listed and not opened.
  */
-export function OutputBody({ item }: { item: Extract<ReviewItem, { kind: 'output' }> }) {
+export function OutputBody({ item, compact }: { item: Extract<ReviewItem, { kind: 'output' }>; compact?: boolean }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const projectId = useProjectContext()?.projectId;
   const sessionId = item.sessionId;
   const d = item.detail;
+  // An artifact opens in the item's own pane (`ReviewArtifact`), never in a new tab.
+  const link = projectId && reviewArtifactUrl(d.previewUrl, projectId) ? undefined : httpUrl(d.previewUrl);
+  if (d.work && projectId && d.work.files[0]) return <WorkPreview projectId={projectId} file={d.work.files[0]} />;
   const files = d.files ?? [];
   const readable = (path: string) =>
     !!projectId && !!sessionId && sessionDriveMountPath(path) !== null;
@@ -888,8 +950,8 @@ export function OutputBody({ item }: { item: Extract<ReviewItem, { kind: 'output
       {media ? (
         // A video takes a 16:9 box: the inline card's fixed height bars a
         // landscape cut top and bottom, worst on a phone.
-        <div className={cn('overflow-hidden rounded-lg border', video && 'aspect-video')}>
-          <ShowContentRenderer type="file" path={media.path} fill={video} />
+        <div className={cn('overflow-hidden rounded-lg border', (video || compact) && 'aspect-video')}>
+          <ShowContentRenderer type="file" path={media.path} fill={video || compact} />
         </div>
       ) : null}
       {d.preview ? (
@@ -908,9 +970,9 @@ export function OutputBody({ item }: { item: Extract<ReviewItem, { kind: 'output
           </ul>
         </section>
       ) : null}
-      {httpUrl(d.previewUrl) ? (
+      {link ? (
         <Button variant="outline" className="gap-1.5" asChild>
-          <a href={httpUrl(d.previewUrl)} target="_blank" rel="noopener noreferrer">
+          <a href={link} target="_blank" rel="noopener noreferrer">
             {tI18nComplete.raw('textf7afe3dde18c')}
             <ArrowUpRight className="size-3.5 shrink-0" />
           </a>
@@ -931,6 +993,7 @@ function DecisionBody({
   onClose: () => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tPage = useTranslations('hardcodedUi.reviewPage');
   const d = item.detail;
   // Answered already, or this viewer may not answer: the options only read.
   const locked = item.status !== 'needs_you' || !actions.allows(item, 'answer');
@@ -951,7 +1014,7 @@ function DecisionBody({
               type="button"
               disabled={locked}
               onClick={() => {
-                actions.resolve(item.id, 'done', `Answered · ${opt.label} — agent resumed`);
+                actions.resolve(item.id, 'done', `${tPage('toast.answered')} · ${opt.label}`, opt.label);
                 onClose();
               }}
               className={cn(
@@ -1067,171 +1130,73 @@ function FeedbackComposer({
   );
 }
 
-/** The header's right-hand group: what you can do to this item right now. */
+/** The header's right-hand group of an output or a batch: its state, else its verdicts. A change decides in its pill. */
+/** The verdicts of an item that decides in the pill, in the pill's order. */
 function ActionBar({
   item,
   actions,
   onBack,
-  conflicts,
-  nothingToMerge,
   composing,
   setComposing,
-  replyAvailable = false,
-  dismiss,
-  revert,
-  onMerge,
 }: {
-  item: ReviewItem;
+  item: Exclude<ReviewItem, { kind: 'change' }>;
   actions: ReviewActions;
   onBack: () => void;
-  conflicts: string[];
-  /** A change's Merge: the pane's own path, which asks first on high risk. */
-  onMerge?: () => void;
-  /** The change is already in its base: a merge would be refused. */
-  nothingToMerge: boolean;
   composing: boolean;
   setComposing: (v: boolean) => void;
-  /** The docked composer asks for changes: no separate button for it. */
-  replyAvailable?: boolean;
-  /** The Dismiss question's open state, shared with the `d` key. */
-  dismiss?: { open: boolean; setOpen: (open: boolean) => void };
-  /** A merged change request's Revert, for a viewer who may merge. */
-  revert?: React.ReactNode;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  // Decisions and native approvals decide inside their body, with their own session link.
-  if (item.kind === 'decision' || item.kind === 'approval') {
-    return item.status === 'needs_you' ? null : (
-      <span className="text-muted-foreground text-xs">
-        {reviewStatusLabel(item.status, tI18nComplete)} · {formatItemAgeLong(item.createdAt)}
-      </span>
+  const tWork = useTranslations('hardcodedUi.reviewWork');
+  const tPage = useTranslations('hardcodedUi.reviewPage');
+  const settled =
+    item.status === 'needs_you' ? null : (
+      <span className="text-muted-foreground text-xs">{reviewStatusLabel(item.status, tI18nComplete)}</span>
     );
-  }
-  // The session that produced this item is where its reasoning lives. A
-  // change keeps it, with Dismiss, in its ⋯ menu.
-  const openSession =
-    item.kind !== 'change' && item.sessionId && actions.openSession ? (
-      <Button
-        variant="ghost"
-        onClick={() => actions.openSession?.(item.sessionId as string)}
-      >
-        {tI18nComplete.raw('textb205bb47f81a')}
-      </Button>
-    ) : null;
-  const overflow = item.kind === 'change' ? <ChangeOverflowMenu item={item} actions={actions} /> : null;
-  if (item.status !== 'needs_you') {
-    // A change names its state in the body's property row.
-    return (
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {item.kind === 'change' ? null : (
-          <span className="text-muted-foreground text-xs">
-            {reviewStatusLabel(item.status, tI18nComplete)} · {formatItemAgeLong(item.createdAt)}
-          </span>
-        )}
-        {openSession}
-        {overflow}
-        {revert}
-      </div>
-    );
-  }
-
-  // change · output · batch. Each control shows only for a verdict the viewer
-  // may give (KRTX-1720). One primary (Merge), one secondary (Ask for
-  // changes); the rest of a change sits in its ⋯ menu. The conflict fix
-  // stands in for Merge, so it follows the same verdict.
-  const secondaryLabel = item.secondaryAction;
-  const hasConflicts = item.kind === 'change' && conflicts.length > 0;
-  const showPrimary = actions.allows(item, 'approve');
-
-  // A suggestion (a held config change) is rejected at once: no agent session takes a note back.
-  const suggestion = isSuggestionItem(item);
+  // Decisions and native approvals decide inside their body.
+  if (item.kind === 'decision' || item.kind === 'approval') return settled;
+  // Each control shows only for a verdict the viewer may give (KRTX-1720).
+  const approve = !settled && actions.allows(item, 'approve') ? (
+    <Button
+      onClick={() => {
+        actions.resolve(item.id, 'approved', tPage('toast.approved'));
+        onBack();
+      }}
+    >
+      {tI18nComplete.raw(item.kind === 'batch' ? 'textae067b687107' : 'text6007acbe30b2')}
+    </Button>
+  ) : null;
+  const changes = !settled && item.secondaryAction && !composing && actions.allows(item, 'changes') ? (
+    <Button variant="ghost" onClick={() => setComposing(true)}>
+      {tWork('mode.changes')}
+    </Button>
+  ) : null;
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
-      {openSession}
-      {overflow}
-      {secondaryLabel && suggestion && actions.allows(item, 'reject') ? (
-        <Button
-          variant="ghost"
-          onClick={() => {
-            actions.resolve(item.id, 'rejected', `${secondaryLabel} · done`);
-            onBack();
-          }}
-        >
-          {secondaryLabel}
-        </Button>
-      ) : null}
-      {secondaryLabel && !suggestion && !composing && !replyAvailable && actions.allows(item, 'changes') && (
-        <Button variant="secondary" onClick={() => setComposing(true)}>
-          {secondaryLabel}
-        </Button>
-      )}
-      {!showPrimary ? null : hasConflicts && item.kind === 'change' ? (
-        <Button
-          disabled={actions.recoveringCrId === item.detail.crId}
-          onClick={() => {
-            if (actions.recoverChange) {
-              actions.recoverChange(item, conflicts);
-            } else {
-              actions.resolve(item.id, 'waiting', tI18nComplete.raw('text92bb0a437a39'));
-              onBack();
-            }
-          }}
-        >
-          {actions.recoveringCrId === item.detail.crId ? (
-            <SessionDotMatrix size={14} sessionId={item.sessionId ?? undefined} className="shrink-0" />
-          ) : (
-            <SparklesSolid weight="fill" className="size-3.5 shrink-0" />
-          )}
-          {tI18nComplete.raw('text30afafe4c16e')}
-        </Button>
-      ) : (
-        <Button
-          // Ready to merge reads as the action. Only high risk keeps the brake.
-          // The conflict check does not hold Merge: the server checks again and
-          // a conflict comes back as "Solve with agent" (latency, not safety).
-          variant={item.risk === 'high' ? 'destructive' : 'default'}
-          disabled={nothingToMerge}
-          aria-keyshortcuts={item.kind === 'change' ? 'M' : undefined}
-          onClick={() => {
-            if (onMerge) {
-              onMerge();
-              return;
-            }
-            actions.resolve(item.id, 'approved', `${item.primaryAction} · done`);
-            onBack();
-          }}
-        >
-          {item.primaryAction}
-          {item.kind === 'change' ? (
-            <KeyCap className="bg-background/20 text-current">M</KeyCap>
-          ) : null}
-        </Button>
-      )}
-    </div>
+    <>
+      {approve}
+      {changes}
+      {settled ? <span className="flex items-center px-2">{settled}</span> : null}
+    </>
   );
 }
 
-/**
- * A change's quiet actions, in the bar's ⋯ menu: open what it points at
- * (its session, its preview), then copy what people share (a link to this
- * change, its branch). Verdicts and Dismiss live in the action pill.
- */
-function ChangeOverflowMenu({
+// Keep session and sharing actions in the header. Verdicts stay in the action pill.
+function ReviewOverflowMenu({
   item,
   actions,
+  embedded = false,
+  pageMenu,
 }: {
-  item: Extract<ReviewItem, { kind: 'change' }>;
+  item: Extract<ReviewItem, { kind: 'change' | 'output' }>;
   actions: ReviewActions;
+  /** The preview is open in the pane: no row opens it elsewhere. */
+  embedded?: boolean;
+  /** The Review page's own rows (select, merge, dismiss old): one ⋯ in the bar, not two. */
+  pageMenu?: ReviewPageMenuProps;
 }) {
   const tOutcome = useTranslations('hardcodedUi.reviewOutcome');
   const sessionId = item.sessionId;
   const canOpen = Boolean(sessionId && actions.openSession);
-  const previewUrl = httpUrl(item.detail.previewUrl);
-  // A git branch to copy; a person's suggestion (`held:…`) has none.
-  const branch =
-    item.detail.advanced.headRef && !isSuggestionRef(item.detail.advanced.headRef)
-      ? item.detail.advanced.headRef
-      : null;
+  const previewUrl = embedded ? undefined : httpUrl(item.detail.previewUrl);
   const copy = (text: string, done: string) =>
     void navigator.clipboard
       .writeText(text)
@@ -1257,7 +1222,7 @@ function ChangeOverflowMenu({
           <DotsThree weight="bold" className="size-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
+      <DropdownMenuContent align="end">
         {canOpen ? (
           <DropdownMenuItem data-testid="change-open-session" onSelect={() => actions.openSession?.(sessionId as string)}>
             <ArrowUpRight className="text-muted-foreground size-4 shrink-0" />
@@ -1278,20 +1243,11 @@ function ChangeOverflowMenu({
           <LinkSimple className="text-muted-foreground size-4 shrink-0" />
           {tOutcome('copyLink')}
         </DropdownMenuItem>
-        {branch ? (
-          <DropdownMenuItem
-            data-testid="change-copy-branch"
-            className="items-start"
-            onSelect={() => copy(branch, tOutcome('branchCopied'))}
-          >
-            <Copy className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-            <span className="flex min-w-0 flex-1 flex-col">
-              {tOutcome('copyBranch')}
-              <span className="text-muted-foreground truncate text-xs" title={branch}>
-                {branch}
-              </span>
-            </span>
-          </DropdownMenuItem>
+        {pageMenu ? (
+          <>
+            <DropdownMenuSeparator />
+            <ReviewPageMenuRows {...pageMenu} />
+          </>
         ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -1319,7 +1275,6 @@ function DismissButton({
   const button = (
     <Button
       variant="ghost"
-      size="icon"
       data-testid="change-dismiss"
       aria-label={tOutcome('dismiss')}
       aria-keyshortcuts="D"
@@ -1331,9 +1286,10 @@ function DismissButton({
         actions.resolve(item.id, 'dismissed');
         onDone();
       }}
-      className="text-muted-foreground hover:text-foreground"
+      className="text-muted-foreground hover:text-foreground px-1.5 @xl:px-3"
     >
-      <EyeSlash className="size-4" />
+      <EyeSlash className="size-4 @xl:hidden" />
+      <span className="hidden @xl:inline">{tOutcome('dismiss')}</span>
     </Button>
   );
   const withHint = (
@@ -1358,34 +1314,21 @@ function DismissButton({
   );
 }
 
-/**
- * The counts (`3 files +38 −2`), or a suggestion's facts: the tail of the
- * property row. The branch is in the pane's ⋯ menu (Copy branch name). The live diff query is
- * shared with the body (same key), so this costs no extra request.
- */
+/** The counts (`3 files +38 −2`), from the diff the body reads: no extra request. */
 function ChangeMeta({ item }: { item: Extract<ReviewItem, { kind: 'change' }> }) {
-  const tOutcome = useTranslations('hardcodedUi.reviewOutcome');
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const adv = item.detail.advanced;
-  const diff = useChangeRequestDiff(item.detail.crId ?? null);
+  const diff = useChangeRequestDiff(item.detail.crId ?? null, adv.headRef);
   const files = diff.data?.files_changed ?? item.detail.filesChanged ?? adv.files.length;
   const additions = diff.data?.additions ?? adv.additions;
   const deletions = diff.data?.deletions ?? adv.deletions;
-  // The refs live in the pane's ⋯ menu (Copy branch name): only a suggestion's facts show here.
-  const suggestion = Boolean(adv.headRef) && isSuggestionRef(adv.headRef);
   const hasCounts = files > 0 || additions > 0 || deletions > 0;
-  if (!suggestion && !hasCounts) return null;
+  if (!hasCounts) return null;
   return (
-    <>
-      {/* A suggestion has no git refs to show (`held:person`): who wrote it and what accepting it needs. */}
-      {suggestion && item.detail.crId ? <SuggestionFacts crId={item.detail.crId} /> : null}
-      {hasCounts ? (
-        <span data-testid="change-counts" className={cn(PROPERTY, 'tabular-nums')}>
-          {files > 0 ? <span>{tRisk('files', { count: files })}</span> : null}
-          <DiffStat additions={additions} deletions={deletions} />
-        </span>
-      ) : null}
-    </>
+    <span data-testid="change-counts" className={cn(PROPERTY, 'tabular-nums')}>
+      {files > 0 ? <span>{tRisk('files', { count: files })}</span> : null}
+      <DiffStat additions={additions} deletions={deletions} />
+    </span>
   );
 }
 
@@ -1415,28 +1358,19 @@ export function formatFullTimestamp(iso: string, locale?: string, timeZone?: str
 type ChangeStatusGlyph = 'open' | 'merged' | 'undone' | 'dismissed';
 
 /**
- * The status as one 14 px glyph. Open: a thin blue ring. Merged: a green disc
+ * The status as one 14 px glyph. Merged: a green disc
  * with a check. Dismissed: a muted disc with an x. Merge undone: a muted disc
  * with a curved arrow back.
  */
-/** The status badge's fill: open blue, merged green (as the list's merge glyph), closed and undone neutral. */
-const STATUS_BADGE_TONE: Record<ChangeStatusGlyph | 'other', string> = {
-  open: 'bg-kortix-blue/12 text-foreground',
-  merged: 'bg-kortix-green/12 text-foreground',
+/** The status badge's fill: merged green (as the list's merge glyph), closed and undone neutral. */
+const STATUS_BADGE_TONE: Record<Exclude<ChangeStatusGlyph, 'open'> | 'other', string> = {
+  merged: 'bg-kortix-green/15 text-foreground',
   dismissed: 'bg-muted text-muted-foreground',
   undone: 'bg-muted text-muted-foreground',
   other: 'bg-muted text-muted-foreground',
 };
 
-function StatusGlyph({ status }: { status: ChangeStatusGlyph }) {
-  if (status === 'open') {
-    return (
-      <svg viewBox="0 0 16 16" aria-hidden className="text-kortix-blue size-3.5 shrink-0">
-        <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.5" />
-        <circle cx="8" cy="8" r="2" fill="currentColor" />
-      </svg>
-    );
-  }
+function StatusGlyph({ status }: { status: Exclude<ChangeStatusGlyph, 'open'> }) {
   const tone = status === 'merged' ? 'text-kortix-green' : 'text-muted-foreground';
   const mark =
     status === 'merged'
@@ -1460,20 +1394,20 @@ function StatusGlyph({ status }: { status: ChangeStatusGlyph }) {
 }
 
 /**
- * A change's one property row under its title: status, risk and time (each
- * an icon and a word, muted, no border), the refs and the counts, then how a
- * merge landed when it says more than "Merged". The time shows the full
- * timestamp on hover.
+ * What a change says about itself under its title, only when it needs a look:
+ * its state once it is not simply open, medium or high risk with why, and what
+ * accepting a person's suggestion needs.
  */
 function ChangeProperties({
   item,
-  mergeLine,
   onSetRisk,
+  showRisk,
   conflicted = false,
 }: {
   item: Extract<ReviewItem, { kind: 'change' }>;
-  mergeLine: string | null;
   onSetRisk?: (level: SettableRisk) => void;
+  /** The risk is worth naming here; else it waits behind Details. */
+  showRisk: boolean;
   /** An open change that conflicts with its base: the badge says so, in orange. */
   conflicted?: boolean;
 }) {
@@ -1503,65 +1437,56 @@ function ChangeProperties({
             ? tOutcome('status.dismissed')
             : reviewStatusLabel(item.status, tI18nComplete);
   const fallback = ROW_STATUS_GLYPH[item.status];
+  const showStatus = glyph !== 'open' || conflicted;
+  const suggestion = item.detail.crId && isSuggestionRef(item.detail.advanced.headRef) ? item.detail.crId : null;
+  if (!showStatus && !showRisk && !suggestion) return null;
   return (
     <div data-pane-part="properties" className="flex flex-wrap items-center gap-x-4 gap-y-2">
       {/* The status is the one badge in the row: a tint of its colour with a
           1px inset edge, flat (a read-only state, not a control). */}
-      <span
+      {showStatus ? <span
         data-testid="change-status"
         data-status={conflicted && glyph === 'open' ? 'conflict' : (glyph ?? item.status)}
         className={cn(
           'inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium shadow-[inset_0_0_0_1px_var(--border)]',
           conflicted && glyph === 'open'
-            ? 'bg-kortix-orange/10 text-kortix-orange'
-            : STATUS_BADGE_TONE[glyph ?? 'other'],
+            ? 'bg-kortix-orange/15 text-foreground'
+            : STATUS_BADGE_TONE[glyph && glyph !== 'open' ? glyph : 'other'],
         )}
       >
         {conflicted && glyph === 'open' ? (
-          <WarningCircle aria-hidden className="size-3.5 shrink-0" />
-        ) : glyph ? (
+          <WarningCircle aria-hidden className="text-kortix-orange size-3.5 shrink-0" />
+        ) : glyph && glyph !== 'open' ? (
           <StatusGlyph status={glyph} />
         ) : (
           <fallback.icon className={cn('size-3.5 shrink-0', fallback.className)} />
         )}
         {conflicted && glyph === 'open' ? tPage('conflict') : label}
-      </span>
-      <RiskMenu item={item} onSetRisk={onSetRisk} />
-      <ChangeMeta item={item} />
+      </span> : null}
+      {showRisk ? <RiskMenu item={item} onSetRisk={onSetRisk} /> : null}
+      {suggestion ? <SuggestionFacts crId={suggestion} /> : null}
     </div>
   );
 }
 
-/** The plain-language body for the item's kind: the page's and the modal's. */
-function KindBody({
+/** The plain-language body of every kind but a change. */
+export function KindBody({
   item,
   actions,
   onClose,
-  conflicts,
-  talk,
+  compact,
 }: {
-  item: ReviewItem;
+  item: Exclude<ReviewItem, { kind: 'change' }>;
   actions: ReviewActions;
   onClose: () => void;
-  conflicts: string[];
-  talk?: ChangeTalk;
+  /** In the small card over a page: a picture takes a 16:9 box. */
+  compact?: boolean;
 }) {
   switch (item.kind) {
-    case 'change':
-      return (
-        <ChangeBody
-          item={item}
-          actions={actions}
-          conflicts={conflicts}
-          nothingToMerge={false}
-          mergeLine={null}
-          talk={talk}
-        />
-      );
     case 'approval':
       return <ApprovalBody item={item} actions={actions} onResolved={onClose} />;
     case 'output':
-      return <OutputBody item={item} />;
+      return <OutputBody item={item} compact={compact} />;
     case 'decision':
       return <DecisionBody item={item} actions={actions} onClose={onClose} />;
     case 'batch':
@@ -1581,6 +1506,7 @@ function ChangesComposer({
   onCancel: () => void;
   onSent: () => void;
 }) {
+  const tPage = useTranslations('hardcodedUi.reviewPage');
   return (
     <FeedbackComposer
       onCancel={onCancel}
@@ -1588,7 +1514,7 @@ function ChangesComposer({
         actions.resolve(
           item.id,
           'changes_requested',
-          text ? `Sent to the agent: “${text}”` : `${item.secondaryAction} — sent to the agent`,
+          tPage('toast.sentBack'),
           text || undefined,
         );
         onSent();
@@ -1638,23 +1564,33 @@ export function ClosePaneButton({
   );
 }
 
-/** The Review page's top bar: where you are on the left, the item's controls on the right. */
-export const REVIEW_BAR =
-  'border-border bg-background sticky top-0 z-10 flex h-12 shrink-0 items-center gap-1 border-b px-3';
+/** The Review page's top bar (review-skeleton.tsx holds it, so the route skeleton draws the same bar). */
+export { REVIEW_BAR };
 
 /** "Review / <view> / #145 Title": the trail of the open item. */
 export function ReviewCrumb({
+  inSidebar,
   viewMenu,
   number,
   title,
 }: {
+  inSidebar?: boolean;
   viewMenu?: React.ReactNode;
   number?: number | null;
   title?: string;
 }) {
   const tPage = useTranslations('hardcodedUi.reviewPage');
+  // The sidebar holds the list, so the bar is the open item's title.
+  if (inSidebar) {
+    return (
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-sm sm:px-0" data-testid="pane-crumb">
+        {number != null ? <span className="text-muted-foreground shrink-0 tabular-nums">#{number}</span> : null}
+        <h1 className="text-foreground min-w-0 truncate font-medium" title={title}>{title}</h1>
+      </div>
+    );
+  }
   const slash = (
-    <span aria-hidden className="text-muted-foreground/60 shrink-0">
+    <span aria-hidden className="text-muted-foreground shrink-0">
       /
     </span>
   );
@@ -1662,17 +1598,15 @@ export function ReviewCrumb({
     <nav
       data-testid="pane-crumb"
       aria-label={tPage('breadcrumb')}
-      className="flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-sm"
+      className="@container/crumb flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-sm sm:px-0"
     >
-      <span className="text-muted-foreground shrink-0">{tPage('review')}</span>
-      {viewMenu ? (
-        <>
-          {slash}
-          {viewMenu}
-        </>
-      ) : null}
+      <span className={cn('text-muted-foreground shrink-0 items-center gap-1.5', viewMenu ? 'hidden @[12rem]/crumb:flex' : 'flex')}>
+        {tPage('review')}
+        {viewMenu && slash}
+      </span>
+      {viewMenu}
       {title ? (
-        <>
+        <span className="hidden min-w-0 items-center gap-1.5 @[16rem]/crumb:flex">
           {slash}
           {number != null ? (
             <span className="text-muted-foreground shrink-0 tabular-nums">#{number}</span>
@@ -1680,9 +1614,36 @@ export function ReviewCrumb({
           <span className="text-foreground min-w-0 truncate" title={title}>
             {title}
           </span>
-        </>
+        </span>
       ) : null}
     </nav>
+  );
+}
+
+/** Where the open item stands in the list, and the way to the one above and below. */
+export function ReviewStepper({ position, onPrev, onNext }: { position?: string; onPrev?: () => void; onNext?: () => void }) {
+  const tPage = useTranslations('hardcodedUi.reviewPage');
+  const step = (label: string, key: string, Icon: typeof CaretUp, onClick?: () => void) => (
+    <Hint label={label} side="bottom">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={label}
+        aria-keyshortcuts={key}
+        disabled={!onClick}
+        onClick={onClick}
+        className="text-muted-foreground hover:text-foreground"
+      >
+        <Icon className="size-4" />
+      </Button>
+    </Hint>
+  );
+  return (
+    <span className="flex shrink-0 items-center">
+      {position ? <span className="text-muted-foreground me-2 text-xs tabular-nums" data-testid="review-position">{position}</span> : null}
+      {step(tPage('previous'), 'K', CaretUp, onPrev)}
+      {step(tPage('next'), 'J', CaretDown, onNext)}
+    </span>
   );
 }
 
@@ -1698,6 +1659,9 @@ export function ReviewCrumb({
  */
 export function ReviewDetail({
   item,
+  sessionTitle,
+  onAnswered,
+  pageMenu,
   actions,
   onBack,
   onResolved,
@@ -1705,16 +1669,31 @@ export function ReviewDetail({
   onPrev,
   onNext,
   stepper = true,
+  overPage = false,
+  inSidebar = false,
+  position,
   viewMenu,
   tools,
   lead,
   barTarget,
+  activityTarget,
+  sideTools,
   closable = true,
 }: {
   item: ReviewItem;
+  /** The session the item comes from, by name. Absent: only the agent and the time show. */
+  sessionTitle?: string;
+  /** A versioned output was approved, sent back or rejected. */
+  onAnswered?: () => void;
+  /** The Review page's own ⋯ rows, joined to the open item's ⋯. */
+  pageMenu?: ReviewPageMenuProps;
   actions: ReviewActions;
   onBack: () => void;
   onResolved: () => void;
+  /** The list is in the sidebar: the bar holds the title and `position`, and every action is in the pill. */
+  inSidebar?: boolean;
+  /** "3 of 16", beside ↑ ↓. */
+  position?: string;
   /** The view switcher between "Review" and the item in the breadcrumb (the Review page). */
   viewMenu?: React.ReactNode;
   /** False on the Review page, where an item is always open: no back or close. */
@@ -1726,6 +1705,10 @@ export function ReviewDetail({
   /** Where the bar renders instead of the top of the item: the Review page's
    *  full-width bar row, above the resizable list split. */
   barTarget?: HTMLElement | null;
+  /** The side panels' buttons, last in the bar. With them, no "Open session" link stands by the work. */
+  sideTools?: React.ReactNode;
+  /** Where a versioned output's activity shows: a side panel, or `null` while that is closed. Absent: under the work. */
+  activityTarget?: HTMLElement | null;
   /** The inbox's keys (`a`, `e`, `d`, `1`–`3`) act on the open pane through this. */
   paneRef?: React.Ref<PaneHandle>;
   /** Open the item above or below in the list. Absent: the arrow is disabled. */
@@ -1733,11 +1716,14 @@ export function ReviewDetail({
   onNext?: () => void;
   /** False: no ↑ ↓ in the bar (an item opened from the cards returns to the deck). */
   stepper?: boolean;
+  /** Inside a dialog over another page: no sidebar control, and room at the end for the dialog's own buttons. */
+  overPage?: boolean;
 }) {
   const composerProjectId = useProjectContext()?.projectId ?? '';
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tChange = useTranslations('sessionUi.changeRequest');
   const tV2 = useTranslations('hardcodedUi.reviewV2');
+  const locale = useLocale();
   const crId = item.kind === 'change' ? (item.detail.crId ?? null) : null;
   // A settled change has nothing left to preview: its merge state is final.
   const mergePreview = useChangeRequestMergePreview(crId, Boolean(crId) && item.status === 'needs_you');
@@ -1756,7 +1742,6 @@ export function ReviewDetail({
           : []
         : (item.detail.conflicts ?? [])
       : [];
-  const tile = ROW_TILE[item.kind];
   const number = item.kind === 'change' ? item.detail.number : undefined;
   // Mounted for every merged request, so a refused revert's dialog stays
   // when the read after it turns `canRevert` false (another person reverted it).
@@ -1788,6 +1773,15 @@ export function ReviewDetail({
                 : mergeNote(item.detail, (key, values) => tChange(key as never, values as never));
 
   const change = item.kind === 'change' ? item : null;
+  // The artifact panel beside a change is part of Review outcomes (flag review_outcome).
+  const outcomeOn = useFeatureFlag(composerProjectId, 'review_outcome').enabled === true;
+  const versioned = item.kind === 'output' && item.detail.work;
+  const artifactUrl =
+    outcomeOn && change
+      ? reviewArtifactUrl(change.detail.previewUrl, composerProjectId)
+      : item.kind === 'output' && !versioned
+        ? reviewArtifactUrl(item.detail.previewUrl, composerProjectId)
+        : null;
 
   // ── Review v2: reply, choices, risk, Dismiss with a reason ──
   // The server answered 409 CR_NO_SESSION: the change has no session to reply to.
@@ -1839,7 +1833,7 @@ export function ReviewDetail({
   // High risk asks first; low and medium risk merge at once and keep Undo.
   const [confirmMerge, setConfirmMerge] = useState(false);
   const runMerge = () => {
-    actions.resolve(item.id, 'approved', `${item.primaryAction} · done`);
+    actions.resolve(item.id, 'approved', tPage('plain.merged'));
     onResolved();
   };
   const merge = () => {
@@ -1900,6 +1894,9 @@ export function ReviewDetail({
         }
       : change;
 
+  // A lower level just picked stays in view until the server accepts it.
+  const showRisk = Boolean(change && (risky(change) || (shownChange && risky(shownChange))));
+
   const confirmChange = shownChange ?? change;
   const confirmReason = confirmChange
     ? riskReasonLines(confirmChange.detail, (key, values) => tRisk(key as never, values as never))[0]
@@ -1931,6 +1928,9 @@ export function ReviewDetail({
           sendReply('changes', tV2('comments.requestText', { count: anchors.length }), anchors),
       }
     : undefined;
+
+  const round = (change?.detail.requestedChanges?.length ?? 0) + 1;
+  const fullTime = formatFullTimestamp(item.createdAt);
 
   const recovering = Boolean(change?.detail.crId && actions.recoveringCrId === change.detail.crId);
   const fixConflicts = () => {
@@ -1972,7 +1972,7 @@ export function ReviewDetail({
                 }
               : null
             : {
-                label: tPage('mergeIt'),
+                label: tV2('mergeConfirm.merge'),
                 onClick: () => void merge(),
                 keyshortcuts: 'M',
               }
@@ -1986,66 +1986,38 @@ export function ReviewDetail({
         : null;
   const canDismiss = Boolean(change && change.status === 'needs_you' && actions.allows(change, 'dismiss'));
 
+  // Over a page the dialog's own two buttons stand at the top right: the bar
+  // shares their centre line and leaves them room. On a phone the actions take
+  // a second line, since three of them do not fit beside those two.
   const bar = (
-        <header className={REVIEW_BAR}>
+        <header className={cn(REVIEW_BAR, overPage && (inSidebar ? 'h-12' : 'z-0 h-14 sm:pe-24 max-sm:h-auto max-sm:flex-wrap'))}>
           {/* The Review page has no other header: the sidebar opener lives here.
               It draws nothing while the sidebar is open. */}
-          {!closable || barTarget ? <SidebarToggle /> : null}
+          {(!closable || barTarget) && !overPage ? <SidebarToggle className="ml-0.5 sm:-ml-1.5" /> : null}
           {closable ? <ClosePaneButton onClick={onBack} part="back" /> : null}
           {lead}
-          <ReviewCrumb viewMenu={viewMenu} number={number} title={item.title} />
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className={cn('flex min-w-0 flex-1 items-center', overPage && 'max-sm:h-14 max-sm:basis-full max-sm:pe-20')}>
+            <ReviewCrumb inSidebar={inSidebar} viewMenu={viewMenu} number={number} title={item.title} />
+          </div>
+          <div className={cn('flex shrink-0 items-center gap-0.5', overPage && 'max-sm:w-full max-sm:justify-end max-sm:pb-3 max-sm:empty:hidden')}>
             {tools ? (
               <>
                 {tools}
-                <span aria-hidden className="bg-border mx-1 h-4 w-px" />
+                {stepper || !inSidebar ? <span aria-hidden className="bg-border mx-1 h-4 w-px" /> : null}
               </>
             ) : null}
             {stepper ? (
+              <ReviewStepper position={position} onPrev={onPrev} onNext={onNext} />
+            ) : null}
+            {!inSidebar && (item.kind === 'change' || item.kind === 'output') ? (
+              <ReviewOverflowMenu item={item} actions={actions} embedded={!!artifactUrl} pageMenu={pageMenu} />
+            ) : null}
+            {sideTools ? (
               <>
-                <Hint label={tPage('previous')} side="bottom">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={tPage('previous')}
-                    aria-keyshortcuts="K"
-                    disabled={!onPrev}
-                    onClick={onPrev}
-                    className="text-muted-foreground hover:text-foreground"
-                  >
-                    <CaretUp className="size-4" />
-                  </Button>
-                </Hint>
-                <Hint label={tPage('next')} side="bottom">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={tPage('next')}
-                    aria-keyshortcuts="J"
-                    disabled={!onNext}
-                    onClick={onNext}
-                    className="text-muted-foreground hover:text-foreground"
-                  >
-                    <CaretDown className="size-4" />
-                  </Button>
-                </Hint>
+                {stepper ? <span aria-hidden className="bg-border mx-1 h-4 w-px" /> : null}
+                {sideTools}
               </>
             ) : null}
-            {change ? (
-              <ChangeOverflowMenu item={change} actions={actions} />
-            ) : (
-              <ActionBar
-                item={item}
-                actions={actions}
-                onBack={onResolved}
-                conflicts={conflicts}
-                nothingToMerge={nothingToMerge}
-                composing={composing}
-                setComposing={setComposing}
-                replyAvailable={false}
-                revert={revert}
-              />
-            )}
             {closable ? (
               <>
                 <span aria-hidden className="bg-border mx-1 hidden h-4 w-px @3xl/inbox:block" />
@@ -2057,58 +2029,98 @@ export function ReviewDetail({
   );
 
   return (
-    <article className="flex min-h-full w-full flex-col">
+    <article className={cn('flex w-full flex-col', artifactUrl ? 'h-full min-h-0' : 'min-h-full')}>
       {/* The bar: back, where this is, then previous / next and the quiet
           actions. Verdicts live in the pill at the bottom. */}
       {barTarget ? createPortal(bar, barTarget) : bar}
 
-      <div className="mx-auto w-full max-w-2xl px-6 pt-8 pb-12">
-        <div className="space-y-3">
-          <h1 className="text-foreground text-xl font-medium tracking-tight text-balance wrap-anywhere">
-            {item.title}
-          </h1>
-          {change ? (
-            <ChangeProperties item={shownChange ?? change} mergeLine={merged} onSetRisk={setRisk} conflicted={conflicts.length > 0} />
-          ) : (
-            <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-              <AgentMark slug={item.agent} hint={false} />
-              <span className="text-foreground font-medium">{item.agent}</span>
-              <span>{formatItemAgeLong(item.createdAt)}</span>
+      {versioned && item.kind === 'output' ? (
+        <WorkReview key={item.id} item={item} projectId={composerProjectId} work={versioned} onPrev={onPrev} onNext={onNext} onAnswered={onAnswered}
+          titled={!inSidebar}
+          sessionTitle={sessionTitle}
+          activityTarget={activityTarget}
+          onOpenSession={!sideTools && item.sessionId && actions.openSession ? () => actions.openSession?.(item.sessionId as string) : undefined}
+        />
+      ) : (
+        <ReviewArtifact
+          key={artifactUrl || item.id}
+          url={artifactUrl}
+          firstTab={change ? undefined : tPage('about')}
+          risk={shownChange && showRisk ? <RiskMenu item={shownChange} onSetRisk={setRisk} /> : null}
+        >
+          {/* The same outer column as `WorkReview`: the title stays put while the list is walked. */}
+          <div className={cn('mx-auto w-full px-4 pt-6 pb-12 sm:px-6', inSidebar ? 'max-w-3xl' : 'max-w-5xl *:max-w-2xl')}>
+            <div className="space-y-3">
+              {inSidebar ? null : (
+                <h1 className="text-foreground text-xl font-medium tracking-tight text-balance wrap-anywhere">
+                  {item.title}
+                </h1>
+              )}
+              <InlineMeta className="text-sm">
+                {item.agent ? (
+                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <AgentMark slug={item.agent} hint={false} />
+                    <span className="text-foreground truncate font-medium">{agentDisplayName(item.agent)}</span>
+                  </span>
+                ) : null}
+                {!sideTools && item.sessionId && actions.openSession ? (
+                  <OpenSession label={tPage('openSession')} name={sessionTitle} onClick={() => actions.openSession?.(item.sessionId as string)} />
+                ) : null}
+                {round > 1 ? tPage('round', { count: round }) : null}
+                {fullTime ? (
+                  <Hint label={fullTime} side="bottom" align="start" sideOffset={6} alignOffset={0}>
+                    <time
+                      data-testid="change-time"
+                      dateTime={item.createdAt}
+                      tabIndex={0}
+                      className="focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+                    >
+                      {timeAgo(item.createdAt, locale)}
+                    </time>
+                  </Hint>
+                ) : null}
+              </InlineMeta>
+              {shownChange ? (
+                <ChangeProperties item={shownChange} onSetRisk={setRisk} showRisk={showRisk} conflicted={conflicts.length > 0} />
+              ) : null}
             </div>
-          )}
-        </div>
 
-        <div className="mt-8 space-y-6">
-          {composing && secondaryLabel && item.kind !== 'approval' && (
-            <ChangesComposer
-              item={item}
-              actions={actions}
-              onCancel={() => setComposing(false)}
-              onSent={onResolved}
-            />
-          )}
-          {change ? (
-            <>
-              {record ? <ChangeRequestOutcomeNote cr={record} /> : null}
-              <ChangeBody
-                item={change}
-                actions={actions}
-                conflicts={conflicts}
-                nothingToMerge={nothingToMerge}
-                mergeLine={change.detail.revertedAt ? null : merged}
-                talk={talk}
-              />
-            </>
-          ) : (
-            <div className="space-y-4">
-              <KindBody item={item} actions={actions} onClose={onResolved} conflicts={conflicts} />
+            <div className="mt-6 space-y-6">
+              {composing && secondaryLabel && item.kind !== 'approval' && (
+                <ChangesComposer
+                  item={item}
+                  actions={actions}
+                  onCancel={() => setComposing(false)}
+                  onSent={onResolved}
+                />
+              )}
+              {item.kind === 'change' && change ? (
+                <>
+                  {record ? <ChangeRequestOutcomeNote cr={record} /> : null}
+                  <ChangeBody
+                    item={shownChange ?? change}
+                    onSetRisk={setRisk}
+                    riskShown={showRisk}
+                    conflicts={conflicts}
+                    nothingToMerge={nothingToMerge}
+                    mergeLine={change.detail.revertedAt ? null : merged}
+                    embedded={!!artifactUrl}
+                    talk={talk}
+                  />
+                </>
+              ) : (
+                <div className="space-y-4">
+                  {item.kind !== 'change' ? <KindBody item={item} actions={actions} onClose={onResolved} /> : null}
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      </div>
+          </div>
+        </ReviewArtifact>
+      )}
 
       {change ? (
         <ReviewActionPill
+          docked={!!artifactUrl}
           primary={primary}
           onReply={replyAvailable ? openReply : undefined}
           dismiss={
@@ -2122,6 +2134,7 @@ export function ReviewDetail({
             ) : null
           }
           extra={revert}
+          end={inSidebar ? <ReviewOverflowMenu item={change} actions={actions} embedded={!!artifactUrl} /> : null}
           tray={
             change.status === 'needs_you' && choices.length > 0 ? (
               <ReviewChoices choices={choices} onChoose={choose} />
@@ -2151,6 +2164,21 @@ export function ReviewDetail({
               />
             ) : null
           }
+        />
+      ) : null}
+
+      {!change && !versioned ? (
+        <ReviewActionPill
+          replying={false}
+          onPrev={onPrev}
+          onNext={onNext}
+          extra={
+            // An open decision or approval is answered in its body.
+            item.kind === 'change' || composing || (item.status === 'needs_you' && (item.kind === 'decision' || item.kind === 'approval')) ? null : (
+              <ActionBar item={item} actions={actions} onBack={onResolved} composing={composing} setComposing={setComposing} />
+            )
+          }
+          end={inSidebar && item.kind === 'output' ? <ReviewOverflowMenu item={item} actions={actions} /> : null}
         />
       ) : null}
 

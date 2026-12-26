@@ -1,5 +1,6 @@
+import { cliCommand } from './support/cli-command.ts';
 import { describe, expect, test } from 'bun:test';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 
 /**
  * Characterization of the root dispatch in `src/index.ts`, captured BEFORE
@@ -19,7 +20,6 @@ import { join, resolve } from 'node:path';
  * After the refactor every assertion must still pass.
  */
 const CLI_ROOT = resolve(import.meta.dir, '..', '..');
-const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
 
 interface RunResult {
   code: number;
@@ -32,7 +32,7 @@ function runCli(args: string[]): Promise<RunResult> {
   // (session id, supervised flag, sandbox host) leak into the host-notice
   // line and would make the output machine-dependent.
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...cliCommand, ...args],
     cwd: CLI_ROOT,
     env: {
       PATH: process.env.PATH ?? '',

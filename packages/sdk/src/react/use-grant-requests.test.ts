@@ -15,6 +15,7 @@ mock.module('@tanstack/react-query', () => ({
 
 const { useGrantRequests, useRequestAccess } = await import('./use-grant-requests');
 const { qk } = await import('./query-keys');
+const { contract } = await import('./query-contracts');
 
 type Call = { method: string; url: string; body: unknown };
 let calls: Call[] = [];
@@ -40,6 +41,11 @@ describe('useGrantRequests', () => {
     expect(hook.enabled).toBe(true);
     expect((useGrantRequests(null) as any).enabled).toBe(false);
     expect((useGrantRequests('w1', { enabled: false }) as any).enabled).toBe(false);
+  });
+
+  test('refetchInterval polls the list while the caller waits for a decision; without it the shared contract decides', () => {
+    expect(useGrantRequests('w1', { refetchInterval: 15_000 })).toMatchObject({ refetchInterval: 15_000 });
+    expect(useGrantRequests('w1')).toMatchObject({ refetchInterval: contract('inventory').refetchInterval });
   });
 
   test('the list is GET /workspaces/:id/grant-requests', async () => {

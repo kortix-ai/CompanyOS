@@ -1,7 +1,8 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 // `kortix spaces`, black-box: a real CLI process against a recording API.
 // Inside a session the space defaults to the session's; every change is the
@@ -88,7 +89,7 @@ async function kortix(...args: string[]): Promise<{ code: number; stdout: string
     KORTIX_SESSION_ID: SESSION,
   };
   for (const key of ['KORTIX_API_URL', 'KORTIX_TOKEN', 'KORTIX_PROJECT_ID', 'BASH_ENV']) delete env[key];
-  const proc = Bun.spawn([process.execPath, resolve(import.meta.dir, '../index.ts'), 'spaces', ...args, '--project', PROJECT], { cwd: dir, env, stdout: 'pipe', stderr: 'pipe' });
+  const proc = Bun.spawn([...cliCommand, 'spaces', ...args, '--project', PROJECT], { cwd: dir, env, stdout: 'pipe', stderr: 'pipe' });
   const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   return { code, stdout, stderr };
 }

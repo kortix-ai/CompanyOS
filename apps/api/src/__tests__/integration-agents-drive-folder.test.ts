@@ -26,7 +26,7 @@ const { browserSession } = await import('./helpers/browser-session');
 const { KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { eq, sql } = await import('drizzle-orm');
-const { accountMembers, drives, iamRoleActions, iamRoles, platformUserRoles, projects } = await import('@kortix/db');
+const { accountMembers, connectorProjectPolicies, drives, iamRoleActions, iamRoles, platformUserRoles, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { app } = await import('../index');
@@ -270,6 +270,20 @@ describe('path_access and kortix_v2_ux on: /Agents is the Drive\'s, the definiti
     const configWrite = await files(runner.token, 'PUT', `${driveId}/files/content?path=${q('/Config/agents/alpha.yaml')}`, { body: agentFile('alpha', 'By a runner.') });
     expect([configWrite.status, configWrite.json.status, configWrite.json.held]).toEqual([202, 'held', true]);
     expect([fx.headOf(w), driveFiles(volume)]).toEqual([head, { 'Agents/alpha/notes.md': NOTES }]);
+    // AD83, `shared_drives` on and off: a workspace rule that blocks alpha's Files read passes its Bot folder on to no one.
+    for (const sharedDrives of [true, false]) {
+      await db
+        .update(projects)
+        .set({ metadata: { experimental: { config_volume: true, path_access: true, kortix_v2_ux: true, shared_drives: sharedDrives } } })
+        .where(eq(projects.projectId, w.projectId));
+      const [rule] = await db.insert(connectorProjectPolicies).values({ projectId: w.projectId, match: 'kortix.drives.files.content.get', action: 'block', position: 0 }).returning();
+      try {
+        expect([sharedDrives, (await files(runner.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha/notes.md')}`)).status]).toEqual([sharedDrives, 404]);
+      } finally {
+        await db.delete(connectorProjectPolicies).where(eq(connectorProjectPolicies.policyId, rule!.policyId));
+      }
+      expect([sharedDrives, (await files(runner.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha/notes.md')}`)).text]).toEqual([sharedDrives, NOTES]);
+    }
 
     // A member who may not run alpha sees neither.
     expect((await files(outsider.token, 'GET', `${driveId}/files/content?path=${q('/Config/agents/alpha.yaml')}`)).status).toBe(404);
@@ -280,6 +294,27 @@ describe('path_access and kortix_v2_ux on: /Agents is the Drive\'s, the definiti
     expect((await files(outsider.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha/notes.md')}`)).status).toBe(404);
     expect((await files(outsider.token, 'GET', `${driveId}/files?path=${q('/Agents/alpha')}`)).status).toBe(404);
   });
+
+  for (const pathAccess of [true, false]) {
+    test(`a person who may edit agents reaches the Bot folder of an agent granted to them, never one hidden from them (path_access ${pathAccess ? 'on' : 'off'})`, async () => {
+      const w = await agentsWorkspace({ pathAccess, kortixBot: true });
+      const { driveId, volume } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES });
+      const editor = await member(w, ['project.read', 'project.session.start', 'project.file.read', 'project.agent.write']);
+      const path = q('/Agents/alpha/notes.md');
+      expect((await files(editor.token, 'GET', `${driveId}/files/content?path=${path}`)).status).toBe(404);
+      expect(entriesOf(await files(editor.token, 'GET', `${driveId}/files?path=/Agents`))).toEqual([]);
+      expect([403, 404]).toContain((await files(editor.token, 'PUT', `${driveId}/files/content?path=${path}`, { body: 'Taken over.\n' })).status);
+      expect([403, 404]).toContain((await files(editor.token, 'DELETE', `${driveId}/files?path=${path}`)).status);
+      expect(driveFiles(volume)).toEqual({ 'Agents/alpha/notes.md': NOTES });
+      // The owner keeps every folder.
+      expect((await files(w.token, 'GET', `${driveId}/files/content?path=${path}`)).text).toBe(NOTES);
+      // Shared with them, the right to edit agents gives write, as before.
+      await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'alpha', principalType: 'member', principalId: editor.userId, grantedBy: w.owner });
+      clearAuthorizeCaches();
+      expect((await files(editor.token, 'PUT', `${driveId}/files/content?path=${path}`, { body: 'By an editor.\n' })).status).toBe(200);
+      expect(driveFiles(volume)).toEqual({ 'Agents/alpha/notes.md': 'By an editor.\n' });
+    });
+  }
 
   test("an agent session of alpha: its own Bot folder at write (the Drive's rule); seeded with no config grant, it sees no /Config", async () => {
     const w = await agentsWorkspace({ pathAccess: true, kortixBot: true });

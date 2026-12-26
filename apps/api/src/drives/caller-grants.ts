@@ -19,15 +19,17 @@
 // module filters grants for a session itself.
 
 import type { Actor } from '../iam/actor';
-import { configPrincipalKind } from '../iam/path-access';
+import { configPrincipalKind, configPrincipalKindOf } from '../iam/path-access';
 import { type FolderGrant, grantReachesSessions, pathWithinFolder } from './folders';
-import { fileScopeOfSession } from './own-file-defaults';
+import { fileScopeOfMetadata, fileScopeOfSession } from './own-file-defaults';
 import { narrowOwnFolderGrants } from './own-files';
 
 export interface GrantCaller {
   userId: string;
   /** The session-bound credential's session (`callerKortixSessionId`); null for a person. */
   bound: string | null;
+  /** The metadata of `bound`'s session, when this request read it already; absent: read here. */
+  boundMetadata?: unknown;
   /** `path_access` resolves on for the drive's project. */
   pathAccess: boolean;
   /** The person's own folder (`personalFolderFor`, `ensurePersonalFolder`); null when they have none. */
@@ -57,7 +59,7 @@ export async function callerGrants(stored: readonly FolderGrant[], caller: Grant
   const reach = stored.filter(grantReachesSessions);
   const own = caller.personalFolder;
   if (!caller.pathAccess || !own) return { grants: reach, cutOwn: null };
-  const picks = await fileScopeOfSession(caller.bound);
+  const picks = 'boundMetadata' in caller ? fileScopeOfMetadata(caller.boundMetadata) : await fileScopeOfSession(caller.bound);
   if (!picks) return { grants: reach, cutOwn: null };
   const keep = caller.keep && caller.keep !== own && pathWithinFolder(caller.keep, own) ? [caller.keep.slice(own.length + 1)] : [];
   return { grants: narrowOwnFolderGrants(reach, own, caller.userId, [...picks, ...keep]), cutOwn: own };
@@ -69,10 +71,22 @@ export async function callerGrants(stored: readonly FolderGrant[], caller: Grant
  * session that acts as its agent: it sees the agent's view plus its person's
  * own folder (AD12), so a folder nobody shared with the agent stays closed to
  * it, whoever started it. My Kortix, and a session of a workspace with no
- * agents, act as their person (`borrowed`, AD26) and keep the person's reach.
+ * agents, act as their person (`borrowed`, AD85) and keep the person's reach.
  * Flag off: as before, everyone's own private session has it.
  */
 export function adminRuleReaches(caller: { actor: Actor | null; bound: string | null; pathAccess: boolean }): boolean {
   if (!caller.pathAccess || !caller.bound || !caller.actor) return true;
   return configPrincipalKind(caller.actor.credential, null) !== 'agent';
+}
+
+/**
+ * A token that acts for an agent grant with no session to scope it (a
+ * personal token whose row carries an agent grant and no session id, as
+ * iam/path-access.ts `configPrincipalKindOf` reads it): it is not its person
+ * and no session plans its folders, so Files and its search give it nothing.
+ * A session-bound credential (`bound`) answers false: its session decides.
+ */
+export async function agentGrantWithoutSession(actor: Actor | null, bound: string | null): Promise<boolean> {
+  if (bound !== null || !actor || actor.credential.kind !== 'pat') return false;
+  return (await configPrincipalKindOf(actor)) === 'borrowed';
 }

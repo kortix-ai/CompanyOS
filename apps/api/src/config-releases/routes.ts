@@ -21,15 +21,13 @@
  * view, and a person nothing (`404`).
  */
 
+import { failureText } from '../shared/error-cause';
 import { createRoute, z } from '@hono/zod-openapi';
-import { projectSessions, sessionSandboxes } from '@kortix/db';
-import { and, eq, inArray } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { PROJECT_ACTIONS } from '../iam';
 import { isSessionSandboxCredential } from '../middleware/session-sandbox-credential';
 import { auth, errors, json } from '../openapi';
 import { refreshMirror } from '../projects/git/mirror';
-import type { GitBackedProject } from '../projects/git/types';
 import {
   assertProjectCapability,
   loadProjectForUser,
@@ -38,44 +36,24 @@ import {
 } from '../projects/lib/access';
 import { projectsApp } from '../projects/lib/app';
 import { callerKortixSessionId } from '../middleware/caller-session';
-import { sandboxTokenMayActOnSession } from '../projects/lib/sandbox-token-session';
 import { repositoryAccessFromSessionMetadata } from '../projects/lib/session-sandbox-metadata';
 import { pathAccessSeedOf } from '../iam/path-access';
 import { logger } from '../lib/logger';
 import { isUuid } from '../shared/validate';
-import { db } from '../shared/db';
 import { archiveQueryVariant, buildConfigRelease, CONFIG_RELEASE_FORMAT_V2, CONFIG_RELEASE_FORMAT_V3, type ConfigReleaseFormat } from './builder';
 import { BaseRefUnresolvedError, governanceForDaemon, resolveDesiredRelease, viewForDaemon } from './desired';
 import { notePublishedTip } from './publish';
 import { ownerMayUseAgent, repointSessionAgentToDeclaredDefault } from './repoint';
-import { serveConfigArchive, serveVolumeArchive } from './serve-archive';
-import { VOLUME_VERSION_ID, rethrowConfigVolumeUnavailable } from '../projects/surface';
+import { busyArchive, serveConfigArchive, serveVolumeArchive } from './serve-archive';
+import { configOneTreeFlag, VOLUME_VERSION_ID, rethrowConfigVolumeUnavailable } from '../projects/surface';
+import { gitProject, sandboxSession, type ProjectRow, type SessionRow } from './sandbox-session';
 import { configReleaseSnapshot } from './snapshot';
 import { viewModeOn, viewVersion } from './view';
 import { sessionViewRelease } from './view-governance';
 import { workspaceIdParam } from '../shared/route-params';
-import { projectsView } from '../workspaces/rows';
 
 const HEX40 = /^[0-9a-f]{40}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
-
-interface ProjectRow {
-  projectId: string;
-  accountId: string;
-  repoUrl: string;
-  defaultBranch: string;
-  manifestPath: string | null;
-  /** The project's `metadata`: the `config_volume` flag resolves from it with no query. */
-  metadata?: unknown;
-}
-
-interface SessionRow {
-  baseRef: string | null;
-  agentName: string | null;
-  metadata: unknown;
-  /** `project_sessions.created_by` — whose access an agent re-point clears. */
-  createdBy: string | null;
-}
 
 /**
  * The descriptor format the caller reads: v3 only when the body says
@@ -101,98 +79,6 @@ async function readDescriptorRequest(c: Context): Promise<{ format: ConfigReleas
   }
 }
 
-type Resolved<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404; error: string };
-
-function gitProject(row: ProjectRow): GitBackedProject & { metadata?: unknown } {
-  return {
-    projectId: row.projectId,
-    repoUrl: row.repoUrl,
-    defaultBranch: row.defaultBranch,
-    manifestPath: row.manifestPath ?? 'kortix.yaml',
-    gitAuthToken: null,
-    ...('metadata' in row ? { metadata: row.metadata } : {}),
-  };
-}
-
-/**
- * The live session a sandbox token belongs to, in this project. The token
- * must be the session's own credential (`sandbox_id == session_id`), and the
- * sandbox row must be `provisioning` or `active`. Same checks as the audit
- * ingestion route.
- */
-async function sandboxSession(
-  c: Context,
-  projectId: string,
-  sessionId: string | null,
-): Promise<Resolved<{ project: ProjectRow; session: SessionRow; sessionId: string }>> {
-  const accountId = c.get('accountId') as string | undefined;
-  const sandboxId = c.get('sandboxId') as string | undefined;
-  if (!accountId || !sandboxId) {
-    return { ok: false, status: 403, error: 'sandbox token is not scoped to a session' };
-  }
-  if (sessionId !== null && !sandboxTokenMayActOnSession(sandboxId, sessionId)) {
-    return { ok: false, status: 403, error: 'sandbox token is not scoped to this session' };
-  }
-  const [row] = await db
-    .select({
-      sessionId: sessionSandboxes.sessionId,
-      baseRef: projectSessions.baseRef,
-      agentName: projectSessions.agentName,
-      metadata: projectSessions.metadata,
-      createdBy: projectSessions.createdBy,
-      projectId: projectsView.projectId,
-      accountId: projectsView.accountId,
-      repoUrl: projectsView.repoUrl,
-      defaultBranch: projectsView.defaultBranch,
-      manifestPath: projectsView.manifestPath,
-      projectMetadata: projectsView.metadata,
-      projectStatus: projectsView.status,
-    })
-    .from(sessionSandboxes)
-    .innerJoin(
-      projectSessions,
-      and(
-        eq(projectSessions.accountId, sessionSandboxes.accountId),
-        eq(projectSessions.projectId, sessionSandboxes.projectId),
-        eq(projectSessions.sessionId, sessionSandboxes.sessionId),
-      ),
-    )
-    .innerJoin(projectsView, eq(projectsView.projectId, sessionSandboxes.projectId))
-    .where(
-      and(
-        eq(sessionSandboxes.sandboxId, sandboxId),
-        eq(sessionSandboxes.accountId, accountId),
-        eq(sessionSandboxes.projectId, projectId),
-        inArray(sessionSandboxes.status, ['provisioning', 'active']),
-      ),
-    )
-    .limit(1);
-  if (!row || (row.sessionId ?? sandboxId) !== (sessionId ?? sandboxId)) {
-    return { ok: false, status: 403, error: 'sandbox token is not scoped to this workspace and session' };
-  }
-  if (row.projectStatus === 'archived') return { ok: false, status: 404, error: 'Not found' };
-  return {
-    ok: true,
-    value: {
-      sessionId: row.sessionId ?? sandboxId,
-      project: {
-        projectId: row.projectId,
-        accountId: row.accountId,
-        repoUrl: row.repoUrl,
-        defaultBranch: row.defaultBranch,
-        manifestPath: row.manifestPath,
-        metadata: row.projectMetadata,
-      },
-      session: {
-        baseRef: row.baseRef,
-        agentName: row.agentName,
-        metadata: row.metadata,
-        createdBy: row.createdBy,
-      },
-    },
-  };
-}
-
 /**
  * A view-mode descriptor answered to a daemon without `config.view.v1`: record
  * the view on the box's sandbox row and, when the box holds files of another
@@ -212,7 +98,7 @@ async function followOldDaemonView(c: Context, project: ProjectRow, sessionId: s
   } catch (error) {
     logger.warn('[config-releases] could not queue the replacement of a box that keeps files of another view', {
       session_id: sessionId,
-      error: error instanceof Error ? error.message : String(error),
+      error: failureText(error),
     });
   }
 }
@@ -360,7 +246,10 @@ export function registerConfigReleaseRoutes(): void {
         // View mode: a daemon that cuts its kept releases gets the view's key; an older one keeps them all, and its box is replaced (T31).
         const { answer, viewBy } = viewForDaemon(governanceForDaemon(descriptor, capabilities), desired.view, capabilities);
         if (viewBy === 'restart' && desired.view) await followOldDaemonView(c, project, sessionId, desired.view.key);
-        return c.json(answer);
+        // The box lays the session's files out in `/workspace` from this answer on, also one that ran before the move
+        // (session-tree.ts; no view: no tree). Absent otherwise, so the answer of any other workspace stays as it was.
+        const oneTree = desired.view !== null && (await configOneTreeFlag(gitProject(project)));
+        return c.json(oneTree ? { ...answer, one_tree: true } : answer);
       } catch (error) {
         if (error instanceof BaseRefUnresolvedError) return c.json({ error: error.message }, 409);
         throw error;
@@ -421,7 +310,7 @@ export function registerConfigReleaseRoutes(): void {
             rethrowConfigVolumeUnavailable(error);
             return null;
           });
-          if (own?.release.deferred) return c.json({ error: own.release.reason ?? 'The config archive is busy. Try again.' }, 503);
+          if (own?.release.deferred) return busyArchive(project.projectId, own.release.reason ?? 'The config archive is busy. Try again.');
           if (!own || own.release.config_tree_id !== configTreeId) return c.json({ error: "not this session's view" }, 403);
           return serveVolumeArchive(gitProject(project), configTreeId, version!, own.variant, {}, own.view);
         }
@@ -438,7 +327,7 @@ export function registerConfigReleaseRoutes(): void {
               })
             : null;
           // Its own agent's release, not built now (busy): the busy answer every session gets, never a refusal.
-          if (release?.tools_only && release.deferred) return c.json({ error: release.reason ?? 'The config archive is busy. Try again.' }, 503);
+          if (release?.tools_only && release.deferred) return busyArchive(project.projectId, release.reason ?? 'The config archive is busy. Try again.');
           if (!release?.tools_only || release.config_tree_id !== configTreeId) {
             return c.json({ error: 'repository access withheld' }, 403);
           }

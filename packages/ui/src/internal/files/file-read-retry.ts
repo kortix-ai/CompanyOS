@@ -1,4 +1,5 @@
 import { ApiError, isRuntimeStartingError, toDaemonPath } from '@kortix/sdk';
+import { FilesScopeChangedError } from './session-drive-files';
 
 export const UPLOADED_FILE_READ_RETRY_DELAY_MS = 2_000;
 export const UPLOADED_FILE_READ_RETRY_WINDOW_MS = 60_000;
@@ -41,7 +42,11 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message.toLowerCase() : String(error ?? '').toLowerCase();
 }
 
+/** The session's computer stops or starts and still saves its last writes: the same read works in a moment. */
+const SYNC_PENDING_CODE = 'workspace_volume_sync_pending';
+
 function isPermanentFileReadFailure(error: unknown): boolean {
+  if ((error as { code?: unknown } | null)?.code === SYNC_PENDING_CODE) return false;
   // Prefer a numeric HTTP status when the thrown error carries one: any 4xx
   // except 408/429 is a client error that won't fix itself on retry.
   const status = (error as { status?: unknown } | null)?.status;
@@ -262,6 +267,8 @@ export function shouldRetryFileRead(
   // query-level poll (SANDBOX_WAKING_REFETCH_INTERVAL_MS) re-reads until the
   // sandbox is back.
   if (isRuntimeStartingError(error)) return false;
+  // The page shows another session now: a retry reads nothing else.
+  if (error instanceof FilesScopeChangedError) return false;
 
   if (waitsForFile(filePath)) {
     if (isPermanentFileReadFailure(error) && !isMissingFileReadFailure(error)) return false;

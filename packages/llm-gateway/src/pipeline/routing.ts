@@ -17,6 +17,7 @@ import {
 import {
   MAX_HOLD_SECONDS,
   SETUP_HOLD_SECONDS,
+  refusedLoginsKey,
   routeMemoryKey,
 } from './route-memory';
 
@@ -126,12 +127,14 @@ export async function routeChat(runtime: HandlerRuntime, admission: Omit<Admissi
   };
 
   /**
-   * Starts at the fallback that answered this caller's last request while the
-   * routed model is held. The routed model stays last in the chain, so a
-   * request whose fallbacks all fail still tries it.
+   * Starts at the fallback that answered the last request while the routed model
+   * is held under `key`. For this caller, the routed model stays last in the
+   * chain, so a request whose fallbacks all fail still tries it. For logins that
+   * refused the model it is left out: its refusal would hide the fallback's own
+   * error, such as a prompt that is too long.
    */
-  const startHeldChain = async () => {
-    const held = routeMemory?.recall(memoryKey);
+  const startHeldChain = async (key: string) => {
+    const held = routeMemory?.recall(key);
     if (!held || !route) return null;
     const models = fallbackModelsOf({ model: routeModel, fallbackModels: route.fallbackModels });
     const index = models.indexOf(held.fallbackModel);
@@ -144,13 +147,13 @@ export async function routeChat(runtime: HandlerRuntime, admission: Omit<Admissi
       requestId: id,
     });
     if (!candidates.length) {
-      routeMemory?.release(memoryKey);
+      routeMemory?.release(key);
       return null;
     }
     return {
       model: held.fallbackModel,
       candidates,
-      remaining: [...models.slice(index + 1), routeModel],
+      remaining: key === memoryKey ? [...models.slice(index + 1), routeModel] : models.slice(index + 1),
       unavailable: { model: routeModel, failure: { ...held.failure, stage: 'held' as const } },
     };
   };
@@ -159,19 +162,31 @@ export async function routeChat(runtime: HandlerRuntime, admission: Omit<Admissi
   let resolvedCandidates: UpstreamDescriptor[] = [];
   let chain = route?.fallbackModels;
   let unavailable: { model: string; failure: GatewayAttemptFailure } | undefined;
-  const held = await startHeldChain();
-  if (held) {
+  let loginsKey: string | null = null;
+  const startHeld = (held: NonNullable<Awaited<ReturnType<typeof startHeldChain>>>) => {
     resolvedCandidates = held.candidates;
     descriptor = held.candidates[0];
     routedModel = held.model;
     chain = held.remaining;
     unavailable = held.unavailable;
+  };
+  const held = await startHeldChain(memoryKey);
+  if (held) {
+    startHeld(held);
     emit.mark('resolved');
   } else try {
     const answered = prefetched?.upstream;
     if (answered instanceof Error) throw answered;
-    resolvedCandidates = answered ?? await hooks.resolveUpstream(principal, routedModel);
+    const resolved = answered ?? await hooks.resolveUpstream(principal, routedModel);
+    // A login that just refused the model is not asked while another can serve, whatever order the host ranks them in.
+    resolvedCandidates = routeMemory?.withoutRefused(resolved) ?? resolved;
     descriptor = resolvedCandidates[0];
+    loginsKey = refusedLoginsKey(principal, routeModel, resolved);
+    // Only a chain that moves past a refusal on its own may start behind one.
+    const refused = loginsKey && fallbackTakesOver(route?.fallbackOn ?? 'transient', { status: 400 })
+      ? await startHeldChain(loginsKey)
+      : null;
+    if (refused) startHeld(refused);
     emit.mark('resolved');
   } catch (error) {
     const resolution = error instanceof GatewayResolutionError ? error : null;
@@ -266,5 +281,5 @@ export async function routeChat(runtime: HandlerRuntime, admission: Omit<Admissi
     emit.mark('billed');
   }
 
-  return { get principal() { return principal; }, route, routedModel, routeModel, fallbackChosenByProject, memoryKey, descriptor, resolvedCandidates, chain, unavailable, chargeAdmitted };
+  return { get principal() { return principal; }, route, routedModel, routeModel, fallbackChosenByProject, memoryKey, loginsKey, descriptor, resolvedCandidates, chain, unavailable, chargeAdmitted };
 }

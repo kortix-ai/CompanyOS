@@ -25,7 +25,7 @@ const LIVE_MS = 5_000;
 const NO_KEYS: ReadonlySet<string> = new Set();
 
 /** The markdown of a Bot reply: body type, headings at the body rung (the chat's reply style). */
-export const RESULT_CLASS = cn(
+const RESULT_CLASS = cn(
   MESSAGE_TEXT_CLASS,
   'min-w-0 [&_.kortix-markdown]:text-sm',
   '[&_h1]:text-sm [&_h2]:text-sm [&_h3]:text-sm [&_h4]:text-sm [&_h5]:text-sm [&_h6]:text-sm',

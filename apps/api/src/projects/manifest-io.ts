@@ -24,7 +24,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { stringify as stringifyYaml } from 'yaml';
 import { type GitBackedProject, type MirrorRefresh, findLastGoodManifestCommit, readManifestFromRepo, resolveRemoteBranchTip } from './git';
 import type { ManifestFallback, ParsedManifest } from './trigger-types';
-import { agentFileWrites } from './agent-files';
+import { oneFileWrites } from './agent-files';
 
 /** Where the manifest lives (`kortix.yaml`, or `kortix.yml`). */
 export { MANIFEST_FILENAME };
@@ -730,6 +730,20 @@ export class ConfigServedFromVolumeError extends ManifestWriteRefusedError {
 }
 
 /**
+ * A change of the default branch that no reader would ever see: 409
+ * `default_branch_not_read`. The workspace keeps its files in Kortix (view
+ * mode: no session gets the repository), and GitHub sync, which would bring
+ * the change in, is off.
+ */
+export class DefaultBranchNotReadError extends ManifestWriteRefusedError {
+  override readonly code: string = 'default_branch_not_read';
+  constructor(branch: string) {
+    super(`This workspace keeps its files in Kortix and GitHub sync is off, so nothing reads ${branch}: this change would reach nobody. Turn on GitHub sync, or make the change in Kortix.`);
+    this.name = 'DefaultBranchNotReadError';
+  }
+}
+
+/**
  * The sentence of {@link ConfigServedFromVolumeError}: the first five of
  * `paths`, and `unnamed` refused paths more by count only (a reader in view
  * mode does not read them: change-request-merge.ts `servedFromVolumeRefusal`).
@@ -772,8 +786,13 @@ export function manifestWrites(manifest: ParsedManifest, fallbackPath?: string):
   const deletes = (manifest.legacy?.deletes ?? []).filter((path) => !written.has(path));
   // A healed legacy root is written exactly as `kortix validate --fix` writes it.
   const rootContent = (raw: Record<string, unknown>) => (manifest.legacy ? renderManifest(raw) : serializeManifest({ ...manifest, raw }));
-  // Drive-style access: an edit that adds or removes an agent saves each agent in its own file. Any other edit saves as below.
-  const placed = manifest.agentFiles && !manifest.legacy ? agentFileWrites(manifest, rootPath, manifestAsRead(manifest), rootContent) : null;
+  // Drive-style access: an edit that adds or removes an agent, connector, trigger, app, environment, tool, command or
+  // extension saves each in its own file (AD67, AD91). Any other edit saves as below.
+  // The root is written into its own text (`manifest.source` is the merged document when the root imports files), so its
+  // comments stay.
+  const ownRootText = manifest.imports?.files[0]?.text;
+  const placedRoot = (raw: Record<string, unknown>) => serializeManifest({ ...manifest, raw, ...(typeof ownRootText === 'string' ? { source: ownRootText } : {}) });
+  const placed = manifest.agentFiles && !manifest.legacy ? oneFileWrites(manifest, rootPath, manifestAsRead(manifest), placedRoot) : null;
   if (placed) return { files: placed.files, alsoExpect: placed.alsoExpect, deletes: [...deletes, ...placed.deletes] };
   if (!manifest.imports) {
     return { files: [{ path: rootPath, content: rootContent(manifest.raw) }, ...healed], alsoExpect: [], deletes };

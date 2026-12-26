@@ -11,7 +11,6 @@ import {
   HardDrivesIcon,
   KeyIcon,
   PlugsConnectedIcon,
-  RobotIcon,
   TimerIcon,
   type Icon,
 } from '@phosphor-icons/react';
@@ -27,9 +26,10 @@ import type { AccountSection } from '../../internal/account-hub/sections';
 import type { CapabilityTab } from '../../internal/lib/capability-tab-routes';
 import { adminPath } from '../../lib/routes';
 import { type ProjectSettingsSectionKey } from './project-settings-sections';
+import { AgentIcon } from '../../icons';
 
 /**
- * The sections of Workspace settings (`/workspaces/<id>/admin/<section>`), the
+ * The sections of Workspace settings (`/workspaces/<id>/settings/<section>`), the
  * one Settings panel per workspace (design.md §3.2 C7). The order, the groups,
  * the old ids and the English labels come from one registry,
  * `@kortix/shared/workspace-settings`, which the CLI, the API emails and the
@@ -182,7 +182,7 @@ export interface ProjectAdminResource {
 
 /** Rail order. Icons match the agent editor's tabs (`agent-page.tsx`). */
 export const PROJECT_ADMIN_RESOURCES: readonly ProjectAdminResource[] = [
-  { key: 'agents', icon: RobotIcon, capability: 'agent', host: false, memberOpen: true },
+  { key: 'agents', icon: AgentIcon, capability: 'agent', host: false, memberOpen: true },
   { key: 'connectors', icon: PlugsConnectedIcon, capability: 'connectors', host: false },
   { key: 'secrets', icon: KeyIcon, capability: 'secrets', host: false },
   { key: 'skills', icon: LightningIcon, capability: 'skills', host: false },
@@ -205,7 +205,7 @@ export const PROJECT_ADMIN_RESOURCES: readonly ProjectAdminResource[] = [
 /** Sections that no longer exist here: their links open the Agents list. */
 export const RETIRED_SECTIONS: readonly string[] = ['tools', 'extensions'];
 
-/** `/workspaces/<id>/admin` with no section opens General, else the first row the caller may open. */
+/** `/workspaces/<id>/settings` with no section opens General, else the first row the caller may open. */
 export const DEFAULT_PROJECT_ADMIN_SECTION: ProjectAdminSectionKey = 'general';
 
 export function isProjectAdminResource(key: ProjectAdminSectionKey): key is ProjectAdminResourceKey {
@@ -222,7 +222,7 @@ export function parseProjectAdminSection(
 }
 
 /**
- * The link to one section: `/workspaces/<id>/admin/<section>`. `extra` adds page
+ * The link to one section: `/workspaces/<id>/settings/<section>`. `extra` adds page
  * params (`scope=channels` for the Connectors page's Channels scope).
  */
 export function projectAdminHref(

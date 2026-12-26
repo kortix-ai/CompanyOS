@@ -46,10 +46,16 @@ export interface UiStrings {
   close: string;
   /** A phone menu sheet's Back, from a submenu to its parent. */
   back: string;
+  /** Screen-reader label of a search field's clear button. */
+  clear: string;
   /** CommandDialog screen-reader title. */
   commandPaletteTitle: string;
   /** CommandDialog screen-reader description. */
   commandPaletteDescription: string;
+  /** Image preview, while the picture loads. */
+  imageLoading: string;
+  /** Image preview, when the picture cannot load. */
+  imageUnavailable: string;
 }
 
 export const defaultUiStrings: UiStrings = {
@@ -57,8 +63,11 @@ export const defaultUiStrings: UiStrings = {
   cancel: 'Cancel',
   close: 'Close',
   back: 'Back',
+  clear: 'Clear',
   commandPaletteTitle: 'Command Palette',
   commandPaletteDescription: 'Search for a command to run...',
+  imageLoading: 'Loading image',
+  imageUnavailable: 'Image unavailable',
 };
 
 /** What a host passes as `strings`: any subset. */
@@ -217,6 +226,8 @@ export const defaultUiNavigation: UiNavigation = {
 export interface UiHostConfig {
   /** Same-origin route prefix for authenticated stored audio/video (no token in the URL). */
   sessionAttachmentMediaPath?: string;
+  /** Same-origin media range requests for a session workspace volume. */
+  sessionWorkspaceMediaPath?: string;
   /**
    * The backend serves the hosted app-connector catalog ("Easy connect").
    * False hides that catalog; custom connectors stay. Default: true.
@@ -456,6 +467,29 @@ export interface UiHostComponents {
     besideChat?: boolean;
     /** The panel can fill the window (desktop): the expand control does that instead of leaving the session. */
     expandable?: boolean;
+  }>;
+  /** One goal beside a chat (an Agent's kept goal tab). Without it, the tab opens the goal's own page. */
+  GoalViewer?: React.ComponentType<{ projectId: string; goalId: string; onClose: () => void }>;
+  /** A Drive folder beside a chat, with every folder under it. Without it, a plain list of the folder's files. */
+  DriveFolderView?: React.ComponentType<{
+    projectId: string;
+    /** `/`: the whole Drive. */
+    path: string;
+    label: string;
+    /** The start of its toolbar, in every state. */
+    leading?: React.ReactNode;
+    /** Shown for a folder that does not exist: opening it never makes it. */
+    missing: React.ReactNode;
+    /** A Drive path: `/Company/report.pdf`. */
+    onOpenFile: (path: string) => void;
+  }>;
+  /** One Drive file by its Drive path, read only. */
+  DriveFileView?: React.ComponentType<{
+    projectId: string;
+    path: string;
+    title: string;
+    missing: React.ReactNode;
+    loading?: React.ReactNode;
   }>;
   /** The decorative background of an empty session. Without it, the plain surface. */
   Wallpaper?: React.ComponentType;

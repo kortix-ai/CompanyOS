@@ -143,20 +143,45 @@ export async function doctorChecks(state: OnboardState, manifestFile: string | n
 }
 
 /** Poll the setup page's steps until none is left or the time is up; the steps still open. */
-async function waitForSetup(state: OnboardState, timeoutSec: number): Promise<Awaited<ReturnType<typeof pendingSetup>>> {
+async function waitForSetup(state: OnboardState, timeoutSec: number): Promise<Awaited<ReturnType<typeof pendingSetup>> | null> {
   const interval = Number(process.env.KORTIX_ONBOARD_POLL_MS) || 5000;
-  const deadline = Date.now() + timeoutSec * 1000;
-  let left = await pendingSetup(state);
+  const deadline = performance.now() + timeoutSec * 1000;
+  const controller = new AbortController();
+  // Long waits need multiple timer ticks: setTimeout overflows above ~24 days.
+  const expire = () => {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) controller.abort();
+    else timer = setTimeout(expire, Math.min(remaining, 2_147_483_647));
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  expire();
+  let left: Awaited<ReturnType<typeof pendingSetup>> | null = null;
   let shown = -1;
-  while (left.length > 0 && Date.now() < deadline) {
-    if (left.length !== shown) {
-      process.stderr.write(`       ${C.dim}waiting:${C.reset} ${left.length} left on the setup page (${left.map((item) => item.name).join(', ')})\n`);
-      shown = left.length;
+  try {
+    while (performance.now() < deadline) {
+      try {
+        const observed = await pendingSetup(state, controller.signal);
+        if (controller.signal.aborted || performance.now() >= deadline) break;
+        left = observed;
+      } catch (err) {
+        if (controller.signal.aborted) break;
+        // Preserve the initial error and the later polls' fail-safe pending list.
+        if (left === null) throw err;
+      }
+      if (left?.length === 0) return left;
+      if (left && left.length !== shown) {
+        process.stderr.write(`       ${C.dim}waiting:${C.reset} ${left.length} left on the setup page (${left.map((item) => item.name).join(', ')})\n`);
+        shown = left.length;
+      }
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) break;
+      await Bun.sleep(Math.min(interval, remaining));
+      if (remaining <= interval) break;
     }
-    await Bun.sleep(interval);
-    left = await pendingSetup(state).catch(() => left);
+    return left;
+  } finally {
+    clearTimeout(timer);
   }
-  return left;
 }
 
 function nextStep(phases: PhaseResult[], actions: UserAction[], ready: boolean, state: OnboardState, setupUrl: string | null): string {
@@ -361,12 +386,14 @@ export async function runOnboard(argv: string[]): Promise<number> {
     const left = await waitForSetup(state, flags.waitTimeout);
     waitedS += Math.round((Date.now() - waitStarted) / 1000);
     // Done on the page: one more pass finishes the phases that waited and prints the result.
-    if (left.length === 0) {
+    if (left?.length === 0) {
       const again = original.filter((arg) => arg !== '--wait');
       carriedWaitS = waitedS;
       return runOnboard(again.includes('--no-open') ? again : [...again, '--no-open']);
     }
-    result.next = `The setup page still lists ${left.map((item) => item.name).join(', ')} after ${flags.waitTimeout}s. Run kortix onboard --yes --json --wait again when the person is back.`;
+    result.next = left === null
+      ? `Setup page status could not be confirmed after ${flags.waitTimeout}s. Run kortix onboard --yes --json --wait again when the person is back.`
+      : `The setup page still lists ${left.map((item) => item.name).join(', ')} after ${flags.waitTimeout}s. Run kortix onboard --yes --json --wait again when the person is back.`;
   }
   const credential = currentCredential();
   await reportOnboardRun(credential, {

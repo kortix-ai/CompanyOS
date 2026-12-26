@@ -1,9 +1,12 @@
 # API unit test files that take 1 s or more, slowest first. scripts/test.sh
-# runs them in the first batch so no later batch waits on one slow file.
+# runs them first and deals them round-robin across batches so no batch waits
+# on a pile of slow files.
 # Regenerate from a junit run: bun test --reporter=junit --reporter-outfile=<f>
 # per batch, then list each <testsuite file> whose time is >= 1, slowest first.
+src/snapshots/cli-build-fingerprint.test.ts
 src/projects/routes/session-config-probe-budget.test.ts
 src/config-releases/builder.test.ts
+src/config-releases/prompt-cap.test.ts
 src/projects/git/files.test.ts
 src/projects/config-source/git.test.ts
 src/projects/config-source/git-writer.test.ts
@@ -52,3 +55,4 @@ src/sandbox-proxy/routes/forward.test.ts
 src/sandbox-proxy/routes/preview-env-sync-ports.test.ts
 src/sandbox-proxy/routes/preview-agent-authz.test.ts
 src/__tests__/unit-compile-governance-read-amplification.test.ts
+src/drives/volumes-abort.test.ts

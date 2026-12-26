@@ -22,7 +22,7 @@ import { useUiRouter } from '../../providers/ui-provider';
 import { ProjectIconField } from '../projects/modal/project-icon-field';
 import { SpaceIconBare, spaceIconValue } from './space-icon';
 import { SpaceMemoryPane } from './space-memory-pane';
-import { SpaceSharePanel } from './space-share-modal';
+import { SpaceSharePanel } from './space-share-panel';
 
 /** Where a space's files mount in its sessions: a path, not copy. */
 const SPACE_DRIVE_PATH = '/drives/space';
@@ -117,10 +117,12 @@ export function SpaceSettingsModal({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // An unsent note in the Memory pane counts as unsaved work too.
   const [memoryDraft, setMemoryDraft] = useState(false);
+  // So does an unsaved choice in the Members pane.
+  const [sharingDraft, setSharingDraft] = useState(false);
   // Every way out (the close button, Escape, a click outside) asks before an unsaved draft is lost.
   const requestClose = () => {
     if (pending) return;
-    if (dirty || memoryDraft) setConfirmDiscard(true);
+    if (dirty || memoryDraft || sharingDraft) setConfirmDiscard(true);
     else onOpenChange(false);
   };
 
@@ -168,6 +170,10 @@ export function SpaceSettingsModal({
   const [memoryOpened, setMemoryOpened] = useState(false);
   if (open && shown === 'memory' && !memoryOpened) setMemoryOpened(true);
   if (!open && memoryOpened) setMemoryOpened(false);
+  // Members too, so an unsaved choice there survives.
+  const [membersOpened, setMembersOpened] = useState(false);
+  if (open && shown === 'members' && !membersOpened) setMembersOpened(true);
+  if (!open && membersOpened) setMembersOpened(false);
 
 
   // Focus lands on the pane's name when the dialog opens, not on the first rail row (which then drew its focus ring).
@@ -243,10 +249,14 @@ export function SpaceSettingsModal({
                   footer={space.can_manage === true ? <DeleteRow projectId={projectId} space={space} /> : null}
                 />
               </TabsContent>
-              <TabsContent value="members" className="min-h-0 flex-1 overflow-y-auto">
+              <TabsContent
+                value="members"
+                forceMount={membersOpened ? true : undefined}
+                className="min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden"
+              >
                 <div className="space-y-6 px-6 py-6">
                   <p className="text-muted-foreground text-sm text-pretty">{t('membersDescription')}</p>
-                  <SpaceSharePanel projectId={projectId} space={space} enabled={open && shown === 'members'} />
+                  {membersOpened ? <SpaceSharePanel projectId={projectId} space={space} onDraftChange={setSharingDraft} /> : null}
                 </div>
               </TabsContent>
               {renderFolder ? (

@@ -37,7 +37,7 @@ import {
 } from '../projects/connectors';
 import { type GitBackedProject, isRepoFileNotFoundError } from '../projects/git';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
-import { MANIFEST_PROJECT_NAME_KEY, configReaderAt, configSourceFor, metadataMerge, projectNameAction, renameAccountOfSoleProject, servedConfigVolumeHead, withProjectGitAuth } from '../projects/surface';
+import { ConfigPathInvalidError, MANIFEST_PROJECT_NAME_KEY, configReaderAt, configSourceFor, metadataMerge, projectNameAction, renameAccountOfSoleProject, servedConfigVolumeHead, withProjectGitAuth } from '../projects/surface';
 import { extractProjectPolicies } from '../projects/policies';
 import { hideSupersededSlack } from './channel-rules';
 import {
@@ -1529,15 +1529,16 @@ export async function ensureComputerConnector(
  * that exists in any state is left alone, so an account the owner revoked in
  * this project, or one revoked by unpairing, never comes back by itself.
  * `userId` null (API keys, service accounts) ensures only the connector.
+ * True when it may have written: a list read before it finished is stale.
  */
 export async function ensureProjectComputer(
   projectId: string,
   userId: string | null,
-): Promise<void> {
+): Promise<boolean> {
   // An operator acting as a customer (impersonation) must never write their
   // own machines, or anything else, into the customer's project: the grant
   // allows reads, and the rows would outlive it.
-  if (!config.TUNNEL_ENABLED || getImpersonationContext()) return;
+  if (!config.TUNNEL_ENABLED || getImpersonationContext()) return false;
   const [project] = await db
     .select({ accountId: projectsView.accountId, existing: connectors.connectorId })
     .from(projectsView)
@@ -1548,10 +1549,11 @@ export async function ensureProjectComputer(
     .where(eq(projectsView.projectId, projectId))
     .orderBy(sql`${connectors.slug} = ${COMPUTER_SLUG} desc`, connectors.createdAt)
     .limit(1);
-  if (!project) return;
+  if (!project) return false;
+  const connectorMade = !project.existing;
   const connectorId =
     project.existing ?? (await ensureComputerConnector(projectId, project.accountId));
-  if (!userId) return;
+  if (!userId) return connectorMade;
 
   type Reader = Pick<typeof db, 'select'>;
   // Held: the owner's own account in any state (a revoked one stays revoked),
@@ -1587,7 +1589,7 @@ export async function ensureProjectComputer(
         ),
       )
       .orderBy(tunnelConnections.createdAt);
-  if ((await missing(db)).length === 0) return;
+  if ((await missing(db)).length === 0) return connectorMade;
 
   await db.transaction(async (tx) => {
     await tx
@@ -1610,6 +1612,7 @@ export async function ensureProjectComputer(
       });
     }
   });
+  return true;
 }
 
 /** Fetch + normalize a connector's catalog. Best-effort; never throws. */
@@ -1754,6 +1757,11 @@ async function loadSpecDoc(project: GitBackedProject, spec: string): Promise<any
   return parseSpecDocument(await loadSourceText(project, spec), spec);
 }
 
+/** A repository spec path no config store opens: absolute, climbing with `..`, or over the store limit. */
+function isInvalidSpecPathError(err: unknown): boolean {
+  return err instanceof ConfigPathInvalidError || (err instanceof Error && err.message === 'Invalid path');
+}
+
 /** A fetched spec: at most 20 MiB (as `catalog-tools.ts` reads one), within 30 s. */
 const SPEC_FETCH_MAX_BYTES = 20 * 1024 * 1024;
 const SPEC_FETCH_TIMEOUT_MS = 30_000;
@@ -1799,6 +1807,9 @@ async function loadSourceText(project: GitBackedProject, spec: string): Promise<
     } catch (err) {
       if (isRepoFileNotFoundError(err)) {
         throw new Error(`connector spec not found in repository: ${spec}`);
+      }
+      if (isInvalidSpecPathError(err)) {
+        throw new SpecLoadError(`connector spec path is invalid: ${spec}`);
       }
       throw err;
     }
@@ -1927,6 +1938,9 @@ async function loadHttpRoutes(
     } catch (err) {
       if (isRepoFileNotFoundError(err)) {
         throw new Error(`http routes spec not found in repository: ${spec}`);
+      }
+      if (isInvalidSpecPathError(err)) {
+        throw new SpecLoadError(`http routes spec path is invalid: ${spec}`);
       }
       throw err;
     }

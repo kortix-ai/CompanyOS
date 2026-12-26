@@ -36,7 +36,8 @@ const STAT_BATCH = 10;
  */
 const ATTEMPTS = 6;
 
-export function volumeSameBytesStore(volume: DriveVolume): SameBytesStore {
+/** `mode`: the permission bits every write of this store sets (the file it replaces kept them). */
+export function volumeSameBytesStore(volume: DriveVolume, opts: { mode?: number } = {}): SameBytesStore {
   return {
     commits: async () => (await listVolumeCommits(volume, LOOKBACK_COMMITS)).filter((c) => c.kind !== 'init'),
     stat: async (path, at) => {
@@ -59,7 +60,7 @@ export function volumeSameBytesStore(volume: DriveVolume): SameBytesStore {
         throw err;
       }
     },
-    write: (path, bytes, ifMatch) => writeVolumeFile(volume, path, bytes, { overwrite: true, ifMatch }),
+    write: (path, bytes, ifMatch) => writeVolumeFile(volume, path, bytes, { overwrite: true, ifMatch, ...(opts.mode !== undefined ? { mode: opts.mode } : {}) }),
   };
 }
 

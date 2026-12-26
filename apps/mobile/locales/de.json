@@ -1226,6 +1226,12 @@
     "chartTapHint": "Tippen, um einen Wert zu lesen",
     "checklistReady": "{{done}}/{{total}} erledigt",
     "closeMap": "Karte schließen",
+    "connectAdd": "Hinzufügen",
+    "connect": "Verbinden",
+    "connected": "Verbunden",
+    "connectFix": "Beheben",
+    "connectNeedsFix": "Mit diesem Konnektor stimmt etwas nicht.",
+    "connectSetUp": "Einrichten",
     "directions": "Route",
     "imageCount_one": "{{count}} Bild",
     "imageCount_other": "{{count}} Bilder",
@@ -1238,6 +1244,8 @@
     "pieOfTotal": "{{value}} von {{total}}",
     "showAllPlaces": "Alle Orte zeigen",
     "showData": "Daten anzeigen",
+    "showAll": "Alle {{count}} anzeigen",
+    "showLess": "Weniger anzeigen",
     "showOnMap": "Auf der Karte zeigen",
     "unavailable": "Dieser Inhalt konnte nicht angezeigt werden.",
     "website": "Website"
@@ -1279,6 +1287,7 @@
     "backToWorkspaces": "Zurück zu den Workspaces"
   },
   "approvals": {
+    "changeRequestAsk": "Diese Änderung genehmigen?",
     "waitingManagers": "Eine Person, die diesen Workspace verwaltet, kann den Aufruf genehmigen oder ablehnen.",
     "waitingTitle": "Wartet auf Genehmigung",
     "waitingWho": "Die Person, die diese Sitzung gestartet hat, oder eine Person, die diesen Workspace verwaltet, kann den Aufruf genehmigen oder ablehnen."
@@ -1689,6 +1698,7 @@
       "loadFailed": "Dieser Chat konnte nicht geladen werden.",
       "tryAgain": "Erneut versuchen",
       "earlierConversation": "Frühere Unterhaltung",
+      "starting": "Startet…",
       "viewWork": "Arbeit ansehen",
       "notFoundTitle": "Dieser Agent ist nicht mehr da",
       "notFoundDescription": "Er wurde entfernt, oder du kannst ihn nicht nutzen.",

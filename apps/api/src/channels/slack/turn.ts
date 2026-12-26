@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { slackAgentPersona } from './persona';
-import { and, asc, eq, isNotNull, isNull, lt, ne } from 'drizzle-orm';
-import { chatEventDedup, chatTurnStreams, projectSessions, sessionTurns } from '@kortix/db';
+import { and, asc, eq, isNull, lt, sql } from 'drizzle-orm';
+import { chatEventDedup, chatTurnStreams, projectSessions } from '@kortix/db';
 import { db } from '../../shared/db';
 import { registerSessionFailureNotifier } from '../../shared/session-failure-notifier';
 import { config } from '../../config';
@@ -9,7 +9,6 @@ import { sessionWebUrl, slackChannelIsDm } from './util';
 import { markdownToMrkdwn, mrkdwnToRichTextElements, slackMentionsAsText, unlabelledMentionIds } from './mrkdwn';
 import { slackUserNames } from './labels';
 import { loadSlackTokenForProject } from '../install-store';
-import { findChatThread } from '../core/threads';
 import { logger } from '../../lib/logger';
 import type { SlackPersona } from '../slack-api';
 import {
@@ -48,6 +47,7 @@ export function rowToHandle(row: typeof chatTurnStreams.$inferSelect, token: str
     sessionId: row.sessionId,
     teamId: row.teamId,
     originatingEvent: row.originatingEvent as SlackEvent,
+    promptKey: (row.originatingEvent as { promptKey?: string } | null)?.promptKey,
   };
 }
 
@@ -105,7 +105,7 @@ export async function saveTurn(handle: LiveTurn): Promise<void> {
     messageTs: handle.ts || null,
     finalized: handle.finalized,
     steps: handle.steps,
-    originatingEvent: handle.originatingEvent as unknown,
+    originatingEvent: { ...handle.originatingEvent, promptKey: handle.promptKey } as unknown,
     expiresAt: new Date(handle.expiry),
     updatedAt: new Date(),
   };
@@ -115,9 +115,21 @@ export async function saveTurn(handle: LiveTurn): Promise<void> {
     .onConflictDoUpdate({ target: chatTurnStreams.sessionId, set: values as Partial<typeof chatTurnStreams.$inferInsert> });
 }
 
-export async function deleteTurn(sessionId: string): Promise<void> {
+/** Match the exact Slack plan, not just its session, across an async finalization. */
+function turnRow(sessionId: string, turn?: LiveTurn) {
+  return and(
+    eq(chatTurnStreams.sessionId, sessionId),
+    turn && eq(chatTurnStreams.channel, turn.channel),
+    turn && eq(chatTurnStreams.triggerTs, turn.triggerTs),
+    turn && (turn.promptKey
+      ? sql`${chatTurnStreams.originatingEvent}->>'promptKey' = ${turn.promptKey}`
+      : sql`${chatTurnStreams.originatingEvent}->>'promptKey' IS NULL`),
+  );
+}
+
+export async function deleteTurn(sessionId: string, turn?: LiveTurn): Promise<void> {
   if (!sessionId) return;
-  await db.delete(chatTurnStreams).where(eq(chatTurnStreams.sessionId, sessionId));
+  await db.delete(chatTurnStreams).where(turnRow(sessionId, turn));
 }
 
 /**
@@ -125,11 +137,11 @@ export async function deleteTurn(sessionId: string): Promise<void> {
  * `slack send` answer relay, a late `session.idle`/`session.error` relay, and the
  * stale-turn GC sweep can all race. Returns true to the winner.
  */
-export async function claimFinalize(sessionId: string): Promise<boolean> {
+export async function claimFinalize(sessionId: string, turn?: LiveTurn): Promise<boolean> {
   const rows = await db
     .update(chatTurnStreams)
     .set({ finalized: true, updatedAt: new Date() })
-    .where(and(eq(chatTurnStreams.sessionId, sessionId), eq(chatTurnStreams.finalized, false)))
+    .where(and(turnRow(sessionId, turn), eq(chatTurnStreams.finalized, false)))
     .returning({ sessionId: chatTurnStreams.sessionId });
   return rows.length > 0;
 }
@@ -175,7 +187,7 @@ export async function sweepStaleSlackTurns(): Promise<void> {
           .where(and(eq(chatTurnStreams.sessionId, row.sessionId), eq(chatTurnStreams.finalized, false)));
         continue;
       }
-      if (!(await claimFinalize(row.sessionId))) continue;
+      if (!(await claimFinalize(row.sessionId, rowToHandle(row, '')))) continue;
       const token = await loadSlackTokenForProject(row.projectId);
       if (token) {
         // Last-resort close: the runtime holds no turn, yet no end relay reached
@@ -193,7 +205,7 @@ export async function sweepStaleSlackTurns(): Promise<void> {
           sessionId: row.sessionId,
         });
       }
-      await deleteTurn(row.sessionId);
+      await deleteTurn(row.sessionId, rowToHandle(row, ''));
       await abortDeadRuntimeTurn(row.sessionId);
     }
   } finally {
@@ -714,18 +726,14 @@ function buildPlanTasks(steps: StreamTaskChunk[]): Array<Record<string, unknown>
 
 /** The footer's block id on an answer. */
 const ANSWER_CONTROLS = 'answer_controls';
-/**
- * The footer's block id on the status post of a turn no Slack message started
- * (a colleague's report). The next such turn edits that post in place.
- */
-const FOLLOW_UP_CONTROLS = 'follow_up_controls';
-const CONTROL_BLOCK_IDS: ReadonlySet<string> = new Set([ANSWER_CONTROLS, FOLLOW_UP_CONTROLS]);
+// Retire the old automatic report footer when an explicit reply replaces it.
+const CONTROL_BLOCK_IDS: ReadonlySet<string> = new Set([ANSWER_CONTROLS, 'follow_up_controls']);
 /** At most this many older posts lose their controls per answer: a thread from before the rule has one per post. */
 const MAX_CONTROLS_RETIRED = 20;
 
 /**
  * What the newest agent post in a thread ends with: Switch agent (the
- * channel's agent picker, in a modal for the clicker) and Open in Kortix (the
+ * thread's agent picker, in a modal for the clicker) and Open in Kortix (the
  * whole session: logs, files, diff). The agent is already named by the post's
  * author and face. A button, not a slash command: it works in every app's
  * command name and in the DM assistant pane, which runs no slash command.
@@ -735,7 +743,6 @@ const MAX_CONTROLS_RETIRED = 20;
 export function answerFooter(
   handle: Pick<LiveTurn, 'channel' | 'projectId' | 'sessionId'>,
   persona: SlackPersona | null,
-  opts: { followUp?: boolean } = {},
 ): Array<Record<string, unknown>> {
   const controls: Array<Record<string, unknown>> = [];
   if (persona) {
@@ -755,7 +762,7 @@ export function answerFooter(
     });
   }
   return controls.length
-    ? [{ type: 'actions', block_id: opts.followUp ? FOLLOW_UP_CONTROLS : ANSWER_CONTROLS, elements: controls }]
+    ? [{ type: 'actions', block_id: ANSWER_CONTROLS, elements: controls }]
     : [];
 }
 
@@ -924,9 +931,9 @@ export async function relayTurnAnswerDetailed(
   if (handle.finalized) return { ok: false, reason: 'turn_finalized' };
   // Win the finalize race against a late session.idle/error relay (or a duplicate
   // send) so the turn is closed exactly once.
-  if (!(await claimFinalize(sessionId))) return { ok: false, reason: 'finalize_lost_race' };
+  if (!(await claimFinalize(sessionId, handle))) return { ok: false, reason: 'finalize_lost_race' };
   const delivered = await finalizeTurn(handle, { answer: text, blocks });
-  await deleteTurn(sessionId);
+  await deleteTurn(sessionId, handle);
   // Every write failed: say so, so `slack send` exits non-zero instead of
   // claiming a reply the thread never got.
   if (!delivered) return { ok: false, reason: 'post_failed' };
@@ -958,8 +965,7 @@ export async function openTurnFooter(input: { sessionId: string; channel: string
  * The agent answered its Slack turn with `slack send --channel C --thread T`
  * (the follow-up prompt names that exact command) instead of a plain
  * `slack send`. The reply is a connector post, not a turn relay, so the turn
- * stayed open and its end posted the same last message again: two identical
- * answers 3 s apart (dev, 2026-12-04). A reply into the open turn's own thread
+ * stayed open instead of settling on delivery. A reply into the open turn's own thread
  * closes the turn quietly: the plan closes without buttons, the ⏳ clears, the
  * end posts nothing, and `postedTs` (the reply, which carries the buttons from
  * `openTurnFooter`) is the only post in the thread with buttons.
@@ -973,10 +979,10 @@ export async function closeTurnAnsweredInThread(input: {
 }): Promise<boolean> {
   const handle = await loadTurn(input.sessionId);
   if (!handle || handle.finalized || !inTurnThread(handle, input.channel, input.threadTs)) return false;
-  if (!(await claimFinalize(input.sessionId))) return false;
+  if (!(await claimFinalize(input.sessionId, handle))) return false;
   await finalizeTurn(handle, { controls: false });
   await addReaction(handle.token, handle.channel, handle.triggerTs, 'white_check_mark').catch(() => {});
-  await deleteTurn(input.sessionId);
+  await deleteTurn(input.sessionId, handle);
   if (input.postedTs) {
     const thread = await readThread(handle.token, handle.channel, input.threadTs, input.sessionId);
     await retireOlderControls(handle.token, handle.channel, thread, input.postedTs, input.sessionId);
@@ -1030,12 +1036,7 @@ export async function postAnswerWithoutTurnDetailed(
   const thread = await sessionSlackThread(sessionId);
   if (!thread) return { ok: false, reason: 'no_slack_thread' };
   if (!(await claimAnswerRescue(sessionId, text, blocks))) return { ok: false, reason: 'answer_already_posted' };
-  // This turn answers now: its end must not post its last message again.
-  // A turn may send several distinct answers; only its end must not repeat them.
-  const turnClaim = await claimRunningTurnReply(sessionId);
   if (!(await postInSessionThread(sessionId, thread, { markdown: text, blocks }))) {
-    // Nothing reached the thread: the turn's end may still post its reply.
-    if (turnClaim) await releaseTurnReply(turnClaim);
     return { ok: false, reason: 'post_failed' };
   }
   return { ok: true };
@@ -1044,8 +1045,6 @@ export async function postAnswerWithoutTurnDetailed(
 /** The Slack thread a Slack-started session lives in. */
 interface SessionSlackThread {
   projectId: string;
-  /** The Slack workspace; a session created before it was recorded has none. */
-  teamId: string | null;
   channel: string;
   threadTs: string;
   token: string;
@@ -1063,60 +1062,29 @@ async function sessionSlackThread(sessionId: string): Promise<SessionSlackThread
     .where(eq(projectSessions.sessionId, sessionId))
     .limit(1);
   if (!row) return null;
-  const slack = (row.metadata as { slack?: { channel?: string; thread_ts?: string; team_id?: string } } | null)?.slack;
+  const slack = (row.metadata as { slack?: { channel?: string; thread_ts?: string } } | null)?.slack;
   if (!slack?.channel || !slack.thread_ts) return null;
   const token = await loadSlackTokenForProject(row.projectId);
   if (!token) return null;
-  return { projectId: row.projectId, teamId: slack.team_id ?? null, channel: slack.channel, threadTs: slack.thread_ts, token };
+  return { projectId: row.projectId, channel: slack.channel, threadTs: slack.thread_ts, token };
 }
 
-/**
- * Post a reply into the session's thread, with the answer footer, down the
- * same render ladder as `finalizeTurn`: the agent's blocks, its Markdown
- * rendered, then mrkdwn sections. `content.mrkdwn` is platform failure copy
- * and renders as sections only. A body Slack rejects outright falls back to
- * plain text: the answer is never lost. True when it posted.
- *
- * `followUp`: the reply of a turn no Slack message started (a colleague's
- * report). While the newest post in the thread is the previous report turn's
- * reply, this one replaces it: a run of reports reads as one status post that
- * stays current, not one post per report (prod 2026-12-04: six posts in four
- * minutes after one human reply). A person's reply or an explicit `slack send`
- * ends the run, and the next report posts fresh.
- */
+/** Deliver an explicit `slack send` when there is no live plan to finish. */
 async function postInSessionThread(
   sessionId: string,
   thread: SessionSlackThread,
   content: AnswerContent,
-  opts: { followUp?: boolean } = {},
 ): Promise<boolean> {
   const { projectId, channel, threadTs, token } = thread;
   const url = sessionWebUrl(config.FRONTEND_URL, projectId, sessionId);
   const persona = await slackAgentPersona({ sessionId, projectId, token }).catch(() => null);
-  const footer = answerFooter({ channel, projectId, sessionId }, persona, { followUp: opts.followUp });
+  const footer = answerFooter({ channel, projectId, sessionId }, persona);
   const answer = prepareAnswer(content, footer.length, sessionId);
-  // A report turn reads the thread first: its newest post decides edit or post.
-  const messages = opts.followUp ? await readThread(token, channel, threadTs, sessionId) : null;
-
-  const newest = messages?.[messages.length - 1];
-  const editable = opts.followUp && newest && newest.blocks.some((block) => block.block_id === FOLLOW_UP_CONTROLS) ? newest : null;
-  if (editable) {
-    // chat.update is idempotent: every rung is tried until one lands.
-    const updated = await postAnswerRungs(sessionId, answer, footer, (blocks) =>
-      updateBlocksResult(token, channel, editable.ts, answer.text, blocks),
-    );
-    if (updated.ok) {
-      await retireOlderControls(token, channel, messages, editable.ts, sessionId);
-      return true;
-    }
-    // The edit did not land: post the reply fresh below.
-  }
-
   const posted = await postAnswerRungs(sessionId, answer, footer, (blocks) =>
     postBlocksResult(token, channel, answer.text, blocks, threadTs, persona),
   );
   if (posted.ok) {
-    const replies = messages ?? (posted.ts ? await readThread(token, channel, threadTs, sessionId) : null);
+    const replies = posted.ts ? await readThread(token, channel, threadTs, sessionId) : null;
     await retireOlderControls(token, channel, replies, posted.ts, sessionId);
     return true;
   }
@@ -1124,112 +1092,6 @@ async function postInSessionThread(
   // anyway; a rare duplicate beats a lost reply, as before the ladder.
   const fallback = await postMessage(token, channel, `${answer.plain}\n\n<${url}|Open session in Kortix ↗>`, threadTs, persona);
   return fallback != null;
-}
-
-// ── The reply of a turn no Slack message started ─────────────────────────────
-// Only a Slack message opens a turn row (`startTurn`). A turn the platform
-// starts in the same session has none: a colleague's report, another session's
-// message, a sign-in the person finished. Its end found no handle, and its
-// reply was dropped. Prod, 2026-11-28: a Slack session handed a fix to a
-// colleague and answered once; its four relays of the colleague's reports
-// reached only the session page, and the thread stayed silent for 26 minutes.
-
-/**
- * Prompt sources of a turn the platform starts for the conversation the thread
- * is already having (`SessionInvocationSource`, projects/session-lifecycle/types.ts).
- * The person waits in the thread for that turn, so its reply goes there. A turn
- * a person started on another surface (the web, mobile, the CLI) is not the
- * thread's. Neither is the agent's own scheduled check-in (`trigger:*`): its
- * text narrates the check, and a check-in posts what changed itself.
- */
-const THREAD_FOLLOW_UP_SOURCES: ReadonlySet<string> = new Set([
-  'system:subagent-finished',
-  'system:peer-message',
-  'system:task',
-  'system:connector-connected',
-  'system:browser-request',
-  'system:auto-recovery',
-  'system:session-resize',
-]);
-
-/** The turn a channel relay ends, named by its wire message id, and how to read its prompt source. */
-export interface TurnFollowUp {
-  messageId: string;
-  /** The lifecycle source of the prompt the turn answers; null when no prompt row names it. */
-  source: () => Promise<string | null>;
-}
-
-/** A turn can run for hours: the claim outlives any turn. */
-const TURN_REPLY_TTL_MS = 24 * 60 * 60 * 1000;
-
-function turnReplyKey(sessionId: string, messageId: string): string {
-  return `slack:turnreply:${sessionId}:${messageId}`;
-}
-
-function releaseTurnReply(key: string): Promise<unknown> {
-  return db.delete(chatEventDedup).where(eq(chatEventDedup.eventId, key)).catch(() => undefined);
-}
-
-/** One reply per turn reaches the thread: a `slack send` of the turn, or its end. True when this call won it. */
-function claimTurnReply(sessionId: string, messageId: string): Promise<boolean> {
-  return claimExpiringKey(turnReplyKey(sessionId, messageId), TURN_REPLY_TTL_MS, {
-    onDbError: false,
-    log: 'turn-reply claim failed (suppressing)',
-  });
-}
-
-/**
- * A `slack send` with no turn row answers the session's running turn: claim
- * that turn's reply before posting, so its end posts nothing more. The claim's
- * key when this send won it; null when an earlier send holds it or no running
- * turn was read. The send posts either way: the answer must not be lost.
- */
-async function claimRunningTurnReply(sessionId: string): Promise<string | null> {
-  try {
-    const [running] = await db
-      .select({ messageId: sessionTurns.messageId })
-      .from(sessionTurns)
-      .where(and(eq(sessionTurns.sessionId, sessionId), ne(sessionTurns.state, 'ended'), isNotNull(sessionTurns.messageId)))
-      // The oldest open turn executes; a newer one is a prompt still queued behind it.
-      .orderBy(asc(sessionTurns.startedAt))
-      .limit(1);
-    if (!running?.messageId) return null;
-    return (await claimTurnReply(sessionId, running.messageId)) ? turnReplyKey(sessionId, running.messageId) : null;
-  } catch (err) {
-    logger.warn('[slack-webhook] running turn not read for its reply claim', { sessionId, err: err instanceof Error ? err.message : String(err) });
-    return null;
-  }
-}
-
-/**
- * Post the end of a turn no Slack message started, when the platform started
- * it for this thread (`THREAD_FOLLOW_UP_SOURCES`): the turn's last message, or
- * the classified failure. Only while the session still owns its thread: a
- * thread that moved to another session (an agent switch, a revived thread)
- * hears that session. True when it posted.
- */
-async function postFollowUpTurnEnd(
-  sessionId: string,
-  status: 'idle' | 'error',
-  errorInfo: TurnErrorInfo | undefined,
-  finalText: string | undefined,
-  followUp: TurnFollowUp,
-): Promise<boolean> {
-  const answer = status === 'idle' ? finalText?.trim() : undefined;
-  const failure = status === 'error' ? classifyTurnError(errorInfo) : null;
-  const content: AnswerContent | null = answer ? { markdown: answer } : failure && !failure.aborted ? { mrkdwn: failure.text } : null;
-  if (!content) return false;
-  const source = await followUp.source().catch(() => null);
-  if (!source || !THREAD_FOLLOW_UP_SOURCES.has(source)) return false;
-  const thread = await sessionSlackThread(sessionId);
-  if (!thread?.teamId) return false;
-  const owner = await findChatThread({ platform: 'slack', workspaceId: thread.teamId, threadId: thread.threadTs });
-  if (owner?.sessionId !== sessionId) return false;
-  if (!(await claimTurnReply(sessionId, followUp.messageId))) return false;
-  if (await postInSessionThread(sessionId, thread, content, { followUp: true })) return true;
-  // Slack refused it: a repeated end of the same turn may try again.
-  await releaseTurnReply(turnReplyKey(sessionId, followUp.messageId));
-  return false;
 }
 
 // Called when the agent's turn ends — `session.idle` (finished) or
@@ -1262,40 +1124,42 @@ export async function relayTurnEnd(
   sessionId: string,
   status: 'idle' | 'error' = 'idle',
   errorInfo?: TurnErrorInfo,
-  opts: { deferred?: boolean; finalText?: string; followUp?: TurnFollowUp } = {},
+  opts: { messageId?: string; deferred?: LiveTurn } = {},
 ): Promise<boolean> {
   const handle = await loadTurn(sessionId);
   if (!handle) {
-    // No open turn. A turn the platform started for this thread (a colleague's
-    // report) never had one: its reply goes to the thread now.
-    if (opts.followUp && (await postFollowUpTurnEnd(sessionId, status, errorInfo, opts.finalText, opts.followUp))) return true;
-    // Otherwise the row was finalized/expired/GC'd before this arrived. A
-    // dropped IDLE is the benign tail of an already-answered turn, but a dropped
-    // ERROR means we lost a real failure signal, so surface that one.
+    // No live plan to settle. Report and other background turns must send explicitly.
     if (status === 'error') {
       console.warn('[slack-webhook] turn-end ERROR relay dropped — no open turn for session', { sessionId });
     }
     return false;
   }
   if (handle.finalized) return false;
+  const deferred = opts.deferred;
+  if (deferred && (handle.channel !== deferred.channel || handle.triggerTs !== deferred.triggerTs || handle.promptKey !== deferred.promptKey)) return false;
+  if (handle.promptKey) {
+    // The webhook opens a plan before delivering the prompt. An older turn's
+    // end is valid for the session, but not for the Slack prompt waiting to run.
+    if (!opts.messageId) return false;
+    const { turnMatchesFollowUp } = await import('../../projects/surface');
+    if (!(await turnMatchesFollowUp(sessionId, opts.messageId, handle.promptKey))) return false;
+  }
   const sinceActivity = Date.now() - turnLastActivityAt(handle);
-  // An end with the turn's answer is that turn's own end: the route already
-  // dropped a replay of another turn (`identity_mismatch`), and waiting would
-  // hold a fast reply back for the whole window.
-  if (status === 'idle' && !opts.finalText?.trim() && sinceActivity < IDLE_END_GRACE_MS) {
+  // Initial turns and plans written by older replicas have no queue key.
+  if (status === 'idle' && !handle.promptKey && sinceActivity < IDLE_END_GRACE_MS) {
     console.info('[slack-webhook] turn-end deferred — turn is younger than the idle grace window', {
       sessionId,
       sinceActivityMs: sinceActivity,
-      deferred: opts.deferred === true,
+      deferred: Boolean(deferred),
     });
     setTimeout(() => {
-      void relayTurnEnd(sessionId, status, errorInfo, { deferred: true, finalText: opts.finalText }).catch((err) =>
+      void relayTurnEnd(sessionId, status, errorInfo, { ...opts, deferred: handle }).catch((err) =>
         console.warn('[slack-webhook] deferred turn-end failed', { sessionId, err }),
       );
     }, IDLE_END_GRACE_MS - sinceActivity + 250).unref();
     return true;
   }
-  if (!(await claimFinalize(sessionId))) return false;
+  if (!(await claimFinalize(sessionId, handle))) return false;
   if (status === 'error') {
     // Turn the runtime error into honest, specific copy (out of credits /
     // usage limit / provider auth / the real error), not a blank failure line.
@@ -1309,13 +1173,9 @@ export async function relayTurnEnd(
         : { error: classified.text, title: classified.title },
     );
   } else {
-    // The agent ended its turn without `slack send`. Its last message is
-    // still its answer: post it, so the thread never loses a reply the
-    // session page shows. No text (a turn that only acted): close quietly.
-    const answer = opts.finalText?.trim();
-    await finalizeTurn(handle, answer ? { answer } : {});
+    await finalizeTurn(handle, {});
   }
-  await deleteTurn(sessionId);
+  await deleteTurn(sessionId, handle);
   return true;
 }
 
@@ -1329,10 +1189,10 @@ export async function relayTurnEnd(
 export async function relayProvisioningFailure(sessionId: string, message: string): Promise<boolean> {
   const handle = await loadTurn(sessionId);
   if (!handle || handle.finalized) return false;
-  if (!(await claimFinalize(sessionId))) return false;
+  if (!(await claimFinalize(sessionId, handle))) return false;
   const detail = (message ?? '').trim().slice(0, 400) || 'Provisioning failed before the run could start.';
   await finalizeTurn(handle, { error: `:warning: *I couldn't start this run.* ${detail}`, title: "Couldn't start" });
-  await deleteTurn(sessionId);
+  await deleteTurn(sessionId, handle);
   return true;
 }
 

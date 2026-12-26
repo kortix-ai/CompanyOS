@@ -3,9 +3,17 @@
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { MOUNTED_ATTRIBUTE, SETTINGS_ENTRY_ATTRIBUTE } from './desktop-tabs-gate';
-import { closeOthers, closeTab, closeToRight, EMPTY_PROJECT_TABS, keepTab, openBlankTab, openTab, readProjectTabs, reopenClosed, setPinned, syncPath, useDesktopTabsStore } from './desktop-tabs-store';
+import {
+  activateTab, closeOthers, closeTab, closeToRight, EMPTY_PROJECT_TABS, keepTab, openBlankTab,
+  openTab, readProjectTabs, reopenClosed, setPinned, syncPath, useDesktopTabsStore,
+  type ProjectTabs,
+} from './desktop-tabs-store';
 import { newTabPath, isSettingsGroup, pathGroup, tabRoute } from './tab-route';
 const isMac = () => typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+/** Closes the shell window with the last tab. Absent on a shell that cannot report a cancelled close. */
+const closeTabWindow = () =>
+  (window as { kortixDesktop?: { closeTabWindow?: () => Promise<void> } }).kortixDesktop
+    ?.closeTabWindow;
 const PREFETCH_TTL_MS = 25_000;
 const MRU_PREFETCH_LIMIT = 3;
 
@@ -67,7 +75,9 @@ export function useDesktopTabNavigation(projectId: string) {
   }, []);
 
   const inFlight = useRef<string | null>(null);
+  const tabNavigationPending = useRef(false);
   const handoff = useRef<{ stalePath: string; fromId: string | null; toPath: string } | null>(null);
+  const closingWindow = useRef<ProjectTabs | null>(null);
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -112,6 +122,8 @@ export function useDesktopTabNavigation(projectId: string) {
   // The window moved: the active tab follows it, or the tab already there
   // takes focus. Paths outside this project (a full-screen frame) are ignored.
   useEffect(() => {
+    tabNavigationPending.current = false;
+    if (closingWindow.current) return;
     const late = handoff.current;
     if (late && pathname === late.stalePath) {
       // The overtaken link landed: give it to its own tab, then put the front
@@ -235,9 +247,11 @@ export function useDesktopTabNavigation(projectId: string) {
       // Only a page of this project. Persisted tabs come back from local
       // storage, so a stored path is never trusted as a navigation target.
       if (!path || !tabRoute(path, projectId)) return;
-      if (path !== pathnameRef.current) {
-        // A newer push supersedes the pending one: the router drops it.
+      if (path !== pathnameRef.current || tabNavigationPending.current) {
+        // Even when we're returning to the rendered address, supersede an
+        // outstanding tab switch so its route cannot reopen a closed tab.
         handoff.current = null;
+        tabNavigationPending.current = path !== pathnameRef.current;
         router.push(path);
         return;
       }
@@ -254,7 +268,7 @@ export function useDesktopTabNavigation(projectId: string) {
       const tab = readProjectTabs(projectId).tabs.find((x) => x.id === id);
       if (!tab) return;
       const from = readProjectTabs(projectId).activeId;
-      update(projectId, (s) => (s.activeId === id ? s : { ...s, activeId: id }));
+      update(projectId, (s) => activateTab(s, id));
       go(tab.path, from);
     },
     [go, projectId, update],
@@ -283,19 +297,38 @@ export function useDesktopTabNavigation(projectId: string) {
     return () => document.removeEventListener('click', onSettingsEntry, { capture: true });
   }, [activate, projectId]);
 
+  const cancelWindowClose = useCallback(() => {
+    const previous = closingWindow.current;
+    if (!previous) return;
+    closingWindow.current = null;
+    update(projectId, () => previous);
+    go(previous.tabs.find((tab) => tab.id === previous.activeId)?.path ?? null);
+  }, [go, projectId, update]);
+
   const close = useCallback(
     (id: string) => {
-      const result = closeTab(readProjectTabs(projectId), id);
-      update(projectId, () => result.state);
+      if (closingWindow.current) return;
+      const current = readProjectTabs(projectId);
+      const result = closeTab(current, id);
+      if (result.state === current) return;
       if (result.state.tabs.length === 0) {
-        // The last tab closed: the window keeps one tab, on the project home.
-        update(projectId, (s) => openTab(s, newTabPath(projectId)));
-        go(newTabPath(projectId));
+        const closeWindow = closeTabWindow();
+        if (closeWindow) {
+          closingWindow.current = current;
+          update(projectId, () => result.state);
+          void closeWindow().catch(cancelWindowClose);
+          return;
+        }
+        // Older shells cannot report a cancelled close; keep a blank tab there.
+        const home = newTabPath(projectId);
+        update(projectId, () => openTab(result.state, home));
+        go(home);
         return;
       }
+      update(projectId, () => result.state);
       go(result.navigateTo);
     },
-    [go, projectId, update],
+    [cancelWindowClose, go, projectId, update],
   );
 
   const openNew = useCallback(
@@ -418,13 +451,21 @@ export function useDesktopTabNavigation(projectId: string) {
     const onKey = (e: KeyboardEvent) => {
       const action = actionFor(e);
       if (!action) return;
+      if (action === 'close-tab' && closeTabWindow()) {
+        // Electron's accelerator is the sole source of Close Tab, including
+        // inside frames: a time window can swallow a real second close. Keep
+        // the key from the page, or a focused terminal cancels it first.
+        e.stopPropagation();
+        return;
+      }
       if (!run(action, 'key')) return;
       e.preventDefault();
       e.stopPropagation();
     };
     const onCommand = (event: Event) => {
       const action = (event as CustomEvent<string>).detail;
-      if (typeof action === 'string') run(action, 'menu');
+      if (action === 'window-close-cancelled') cancelWindowClose();
+      else if (typeof action === 'string') run(action, 'menu');
     };
     window.addEventListener('keydown', onKey, { capture: true });
     window.addEventListener('kortix-desktop-command', onCommand);
@@ -432,7 +473,7 @@ export function useDesktopTabNavigation(projectId: string) {
       window.removeEventListener('keydown', onKey, { capture: true });
       window.removeEventListener('kortix-desktop-command', onCommand);
     };
-  }, [activate, close, cycle, openNew, projectId, reopen]);
+  }, [activate, cancelWindowClose, close, cycle, openNew, projectId, reopen]);
 
   return {
     pathname,

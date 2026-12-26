@@ -99,6 +99,9 @@ at the flat 100 credits per dollar, with no bonus.
 - A raise is granted per proration line at that line's own rate, so the grant
   is exactly the remaining share of (new credits − old credits)
   (`proration-grants.ts`).
+- A paid annual-to-monthly switch grants the full billed monthly allowance once
+  per invoice, using the normal paid-period grant and rollover rule. The unused
+  annual-time credit does not reduce that monthly entitlement.
 - The rollover cap is last month's credits, bonus included.
 - Store (RevenueCat) products grant their listed amount, no bonus: the store
   keeps its own cut.
@@ -181,6 +184,32 @@ runs and new workspaces stay on Free.
   the trial's own 500 credits apart from it. A retry from any page or locale reuses the account's open trial
   Checkout (Stripe expires an open one after 24 h), so a second tab or a
   retry after a cancel never opens a second subscription.
+- The card must pass its CVC check. Stripe Radar screens the Checkout's
+  card save (SetupIntent): Stripe Dashboard → Settings → Radar → "Use Radar
+  on payment methods saved for future use", on in live and test since
+  2026-12-18. Radar's enabled rule "CVC verification fails" then refuses such
+  a card in Checkout ("Your card's security code is incorrect."), and the
+  person enters another card in the same Checkout. Before, the card started
+  the trial and Radar blocked its first charge (`incorrect_cvc`,
+  `requested_block_on_incorrect_cvc`): 5 of 47 running trials held such a
+  card on 2026-12-18. Stripe bills Radar per SetupIntent attempt. A card
+  saved before the switch is not checked again.
+- Left without a card (2026-12-17): each time the trial Checkout opens,
+  `startSignupTrial` writes `last_checkout_at` on the account's row in
+  `kortix.signup_trial_reminders`. The leader job `signup-trial-reminders`
+  (every 5 min, only where billing and the trial are on) emails reminder 1
+  an hour after the last Checkout and reminder 2 a day after reminder 1,
+  then never again; a Checkout older than 3 days gets nothing. Each send
+  re-checks eligibility: a person who can no longer start the trial is
+  closed (`closed_reason = 'ineligible'`), not emailed. The card's
+  activation webhook closes the row (`'card'`) and puts `reminders_sent` on
+  `subscription_activated`. The email's button opens
+  `/workspaces/<id>?signup_trial_resume=<account>&trial_reminder=<step>`,
+  which goes straight back to the Checkout (`SignupTrialReturnWatcher`).
+  The email comes from the usual sender, and replies go to hey@kortix.ai
+  (`REMINDER_REPLY_TO`, decision 2026-12-18). The default workspace name
+  "My workspace" reads "Your workspace" in it.
+  There is no reminder before the first charge (decision 2026-12-17).
 - While it trials (`status: trialing`, the marker set): the plan is
   `credits` (managed models), and the activation grant is the trial's own
   500 credits, not the plan's (`allowanceForSubscription`). The grant is a
@@ -228,7 +257,21 @@ runs and new workspaces stay on Free.
   model (the trial's credits run Kortix models, and the first chat offers the
   ChatGPT and Claude plans), and the last button is "Start free trial", which
   opens this Checkout instead of stamping the workspace onboarded.
-- Before the card nothing costs money or leaves the workspace: an unpaid
+- Experiment `signup-chat`, arm `chat`: the same setup as one chat
+  (`apps/web/src/features/workspace/signup-chat/`). It asks its questions,
+  suggests jobs (`POST /v1/workspaces/:id/onboarding/suggest`) and streams
+  part one of a document (`.../onboarding/draft`). Kortix pays for both, so
+  a workspace has a fixed number of them in its life (`429
+  onboarding_chat_limit`), and only while it may still start the trial. All
+  workspaces together have a daily total in `kortix.platform_settings`
+  (`onboarding_chat_spend`, `DAILY_LIMIT_USD` in
+  `apps/api/src/projects/lib/onboarding-chat/spend.ts`): past it the calls
+  answer `429 onboarding_chat_daily_limit` until midnight UTC, the usual setup
+  takes over, and a Better Stack incident opens. The
+  card form is the same Checkout with `embedded`, inside the chat; when
+  Stripe's script cannot load, the button opens the hosted page. The return
+  is the one below, with the job and part one as the kickoff.
+- Before the card no session runs and nothing leaves the workspace: an unpaid
   workspace has 0 credits, so no session starts, and teammates named on the
   invite step wait in the browser (`onboarding-draft.ts`) until the trial
   runs. Leaving Checkout comes back to the step the person left, unstamped.
@@ -238,6 +281,14 @@ runs and new workspaces stay on Free.
   opens the same chat) with the kickoff sent.
 - With no trial for this person (flag off, or used before) the wizard ends on
   "Open workspace", as for every other new workspace.
+- No model to run (KRTX-6076): the Models dialog, the composer, the model
+  picker and the CLI (`kortix sessions new|chat`) name the trial instead of a
+  paid plan while the person can start it. On a further workspace they name the
+  first one (`credits.free_grant.claimed_workspace_id`, whose own account state
+  carries `signup_trial`) and link to
+  `/workspaces/<first>?signup_trial_resume=<account>`, which opens its
+  Checkout. `trial_reminder=<step>` in that link marks a reminder email's
+  click; only that is counted as one. Free still gets no managed model.
 - A create by a person whose claim account is still unused provisions into
   that account (`unusedTrialAccount`, `new-workspace.ts`), so a person who
   left at the card keeps the trial. `POST /v1/workspaces/trial` (an account,

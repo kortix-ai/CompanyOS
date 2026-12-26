@@ -16,6 +16,7 @@
 
 import type {
   ApiReviewItem,
+  ApiReviewWork,
   ReviewItemRisk,
   ReviewItemSource,
   ReviewItemStatus,
@@ -66,6 +67,8 @@ export interface ReviewChangeDetail {
   checked?: string[];
   /** When the merge was reverted. Absent while the merge stands. */
   revertedAt?: string;
+  mergeMode?: string;
+  autoMergeAgent?: string;
   /** Choices the agent offers, in order; at most one recommended. Absent when it offered none. */
   options?: { label: string; recommended: boolean }[];
   /**
@@ -146,6 +149,7 @@ export interface ReviewApprovalDetail {
 
 /** `kind: 'output'` — an artifact the agent submits for feedback. */
 export interface ReviewOutputDetail {
+  work?: ApiReviewWork;
   artifactKind: 'page' | 'document' | 'api_result' | 'image' | 'data';
   artifactLabel: string;
   previewUrl?: string;
@@ -191,10 +195,14 @@ interface ReviewItemBase {
   agent: string;
   /** ISO timestamp. */
   createdAt: string;
+  /** The user id of the person whose work it came from. */
+  createdBy?: string;
   /** The session the item came from, when known. */
   sessionId?: string;
   /** ISO timestamp after which a connector approval can no longer be decided. */
   expiresAt?: string;
+  /** The viewer put it off for later. `until` null: until they bring it back. */
+  snooze?: { until: string | null } | null;
 }
 
 /** One thing a human needs to look at or decide on, discriminated by `kind`. */
@@ -428,6 +436,8 @@ function changeDetail(detail: AnyRecord, row: ApiReviewItem): ReviewChangeDetail
     outcomeSummary: asString(detail.outcome_summary),
     checked: asArray<string>(detail.checked),
     revertedAt: asString(detail.reverted_at),
+    mergeMode: asString(detail.merge_mode),
+    autoMergeAgent: asString(asRecord(detail.auto_merge).agent),
     ...reviewV2Facts(detail),
     advanced: {
       headRef: asString(advanced.headRef) ?? asString(detail.head_ref) ?? '',
@@ -564,6 +574,7 @@ function outputDetail(detail: AnyRecord, row: ApiReviewItem): ReviewOutputDetail
     artifactLabel: asString(detail.artifactLabel) ?? 'Output',
     previewUrl: asString(detail.previewUrl) ?? asString(detail.preview_url),
     preview: asString(detail.preview) ?? asString(detail.description),
+    ...(row.metadata?.work ? { work: row.metadata.work } : {}),
     files: outputFiles(detail),
     note: asString(detail.note) ?? row.summary ?? '',
   };
@@ -635,9 +646,11 @@ export function mapApiReviewItem(
     status: row.status,
     source: row.source,
     agent: row.agent || 'Agent',
+    ...(row.created_by ? { createdBy: row.created_by } : {}),
     createdAt: row.created_at,
     sessionId,
     expiresAt: asString(row.expires_at),
+    ...(row.snooze ? { snooze: row.snooze } : {}),
     // The kind ↔ detail correlation cannot be proven across the switch.
     detail: normalizeDetail(row),
   } as ReviewItem;

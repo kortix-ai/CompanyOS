@@ -194,6 +194,24 @@ describe('PATCH /v1/projects/:projectId/features', () => {
     expect(await storedOverrides(PROJECT)).toBeUndefined();
   });
 
+  test('sidebar_rail and kortix_v2_ux are separate switches: a write of one leaves the other as it was', async () => {
+    const rail = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'sidebar_rail', enabled: true }));
+    expect(rail.status).toBe(200);
+    const railBody = await rail.json();
+    expect([railBody.experimental.sidebar_rail, railBody.experimental.kortix_v2_ux]).toEqual([true, false]);
+    expect(await storedOverrides(PROJECT)).toEqual({ sidebar_rail: true });
+
+    expect((await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'kortix_v2_ux', enabled: true }))).status).toBe(200);
+    const off = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'sidebar_rail', enabled: false }));
+    const offBody = await off.json();
+    expect([offBody.experimental.sidebar_rail, offBody.experimental.kortix_v2_ux]).toEqual([false, true]);
+
+    for (const feature of ['sidebar_rail', 'kortix_v2_ux']) {
+      expect((await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature, enabled: null }))).status).toBe(200);
+    }
+    expect(await storedOverrides(PROJECT)).toBeUndefined();
+  });
+
   test('platinum_browser: a write clears the earlier browser keys, so a reset returns it to its default', async () => {
     const platinum = config as { PLATINUM_API_URL?: string; PLATINUM_API_KEY?: string };
     const before = { url: platinum.PLATINUM_API_URL, key: platinum.PLATINUM_API_KEY };
@@ -332,8 +350,8 @@ describe('PATCH /v1/projects/:projectId/features', () => {
 describe('operator-only flags: config_volume, change_request_automerge and change_request_lifecycle', () => {
   // `config_volume` is available only with a Platinum key and without the kill
   // switch: pin both so a developer's apps/api/.env.local does not change the result.
-  // Turning it on imports the git config first; this project's repository is a
-  // placeholder no git can read, so the import is stubbed here
+  // Turning it on copies the repository first; this project's repository is a
+  // placeholder no git can read, so the copy is stubbed here
   // (integration-config-import-http.test.ts runs it through the same route).
   // Turning `path_access` on moves the agents into their own files first, then
   // seeds their config grants; this project has no config volume, so the split
@@ -348,11 +366,11 @@ describe('operator-only flags: config_volume, change_request_automerge and chang
     config.PLATINUM_API_KEY = 'pt_synthetic_feature_flag_toggle';
     config.KORTIX_CONFIG_VOLUMES = '';
     config.KORTIX_PATH_ACCESS = '';
-    const configImport = await import('../projects/config-volume/import');
-    switchImport = spyOn(configImport, 'importConfigForSwitch').mockResolvedValue(null);
+    const configSwitch = await import('../projects/config-switch/switch');
+    switchImport = spyOn(configSwitch, 'prepareConfigSwitch').mockResolvedValue(null);
     const split = await import('../projects/agent-split');
     const { NO_AGENT_ACCESS_HASH } = await import('../projects/agent-split-access-rows');
-    agentSplit = spyOn(split, 'splitAgentsForPathAccess').mockResolvedValue({ status: 'unchanged', versionId: 'synthetic', agents: 0, access: { moved: 0, skipped: 0, inlined: 0, hash: NO_AGENT_ACCESS_HASH } });
+    agentSplit = spyOn(split, 'splitAgentsForPathAccess').mockResolvedValue({ status: 'unchanged', versionId: 'synthetic', agents: 0, access: { moved: 0, skipped: 0, inlined: 0, hash: NO_AGENT_ACCESS_HASH, renames: [] } });
     // This project has no config volume row: the guard has its own test (integration-path-access-general-content).
     configHead = spyOn(split, 'refuseMovedConfigHead').mockResolvedValue(undefined);
     const seeding = await import('../projects/path-access-seed');
@@ -475,6 +493,17 @@ describe('PUT /v1/admin/api/projects/:id/features', () => {
   test('a non-operator gets 403 and nothing is stored', async () => {
     const res = await put(PROJECT, { feature: 'review_swipe', enabled: true }, secret);
     expect(res.status).toBe(403);
+    expect(await storedOverrides(PROJECT)).toBeUndefined();
+  });
+
+  test('a withdrawn key writes the flag it is withdrawn into: kortix_bot on and reset write kortix_v2_ux', async () => {
+    const on = await put(PROJECT, { feature: 'kortix_bot', enabled: true }, operatorSecret);
+    expect(on.status).toBe(200);
+    expect(await on.json()).toEqual({ project_id: PROJECT, feature: 'kortix_v2_ux', override: true, enabled: true });
+    expect(await storedOverrides(PROJECT)).toEqual({ kortix_v2_ux: true, kortix_bot: true });
+
+    const reset = await put(PROJECT, { feature: 'kortix_bot', enabled: null }, operatorSecret);
+    expect(await reset.json()).toEqual({ project_id: PROJECT, feature: 'kortix_v2_ux', override: null, enabled: false });
     expect(await storedOverrides(PROJECT)).toBeUndefined();
   });
 

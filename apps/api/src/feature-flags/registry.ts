@@ -134,12 +134,12 @@ export type { FeatureFlagKey, FeatureFlagStability } from '@kortix/api-contract'
  *                   hides client surface. Requires `enforcementNote` naming
  *                   the decision. Use sparingly.
  */
-export type FeatureFlagEnforcement = 'routes' | 'behavioral' | 'ui-only';
+type FeatureFlagEnforcement = 'routes' | 'behavioral' | 'ui-only';
 
 /** The flags another flag can be withdrawn into: `chat` into `channels`, `kortix_bot` into `kortix_v2_ux`. */
-export type WithdrawnInto = Extract<FeatureFlagKey, 'channels' | 'kortix_v2_ux'>;
+type WithdrawnInto = Extract<FeatureFlagKey, 'channels' | 'kortix_v2_ux'>;
 
-export interface FeatureFlagDef {
+interface FeatureFlagDef {
   key: FeatureFlagKey;
   /** Short human label (Title Case). */
   name: string;
@@ -215,10 +215,15 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // preferences store). The web app never read it. A stored
   // `experimental.desktop_tabs` override is inert; the API still sends `true`
   // to older clients.
-  // `review_home` graduated (2026-12-15): Review is the workspace home for every
-  // project. Opening a workspace lands on Review, one item at a time, and Review
-  // leads the sidebar. A stored `experimental.review_home: false` is inert; the
-  // API still sends `true` to older clients.
+  // `review_home` graduated (2026-12-15): Review leads the sidebar for every
+  // project. Since 2026-12-18 the workspace URL opens the workspace home, not
+  // Review. A stored `experimental.review_home: false` is inert; the API still
+  // sends `true` to older clients.
+  // `artifact_feature_flag` graduated (2026-12-21): docs, sheets and slides
+  // open as editors for every project, Create and the sidebar + make them, and
+  // a share to edit grants write (projects/lib/artifact-access.ts). A stored
+  // `experimental.artifact_feature_flag: false` is inert; the API still sends
+  // `true` to older clients.
   // `desktop_toolbar` graduated (2026-12-07): in the desktop app the title bar
   // holds the sidebar toggle with Back and Forward, the sidebar foot holds the
   // workspace, Search and Help in one row, and Settings shows the same toolbar.
@@ -747,7 +752,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     key: 'sidebar_rail',
     name: 'Sidebar rail',
     description:
-      'On desktop, a fixed icon rail sits beside the sidebar: Home, Search and More at the top, Help, Customize and the panel toggle at the bottom. More lists every other page, and a pin on a row puts that page on the rail. With the panel collapsed, hovering Home, Spaces or Customize shows the panel on that list.',
+      'On desktop, a fixed icon rail sits beside the sidebar: the Kortix logo, Home, Agents, Artifacts, Review and More at the top, Help, Customize and the panel toggle at the bottom. More lists every other page, and a pin on Drive, Apps or Goals puts that page on the rail. Review shows a dot while something waits on you. With the panel collapsed, hovering Home, Agents, Artifacts or Customize shows the panel on that list.',
     stability: 'experimental',
     wip: true,
     available: () => true,
@@ -845,12 +850,25 @@ const FLAGS: readonly FeatureFlagDef[] = [
       '`served_from_config_volume`: the commit writer, change-request merges), and the git proxy refuses a push that ' +
       'changes a config path on any branch (`served_from_config_volume`, naming `kortix config push`). Config writes ' +
       'land on the volume, and the git export writes each version to the repository as one commit ' +
-      '(projects/config-git-export). Turning the flag on makes the export due at once; turning it off first waits, ' +
-      'at most 45 s and while the flag is still on, for the export to hold every version, and then reads return to ' +
-      'git. ' + GENERIC_SURFACES_NOTE + ' KORTIX_CONFIG_VOLUMES=on makes it the default ' +
+      '(projects/config-git-export). Turning the flag on first copies the repository: its config to the volume, every ' +
+      'other file to `/Project`; turning it off first sends git every change of both (409 `config_off_not_in_git` ' +
+      'when git cannot take one), and then reads return to git (projects/config-switch). With `path_access` on and ' +
+      'GitHub sync off nobody reads the default branch, so a change of it is refused (409 `default_branch_not_read`). ' + GENERIC_SURFACES_NOTE + ' KORTIX_CONFIG_VOLUMES=on makes it the default ' +
       'for every project without its own choice, KORTIX_CONFIG_VOLUMES=off is the kill switch (the flag resolves off ' +
       'for every project, whatever is stored), unset leaves it to each project (default off). With the switch off, ' +
       'a read at a config volume version id still reaches Platinum, because git cannot serve that version.',
+  },
+  {
+    key: 'memory_v2',
+    name: 'Memory v2',
+    description: 'One workspace wiki, with per-agent and personal pages stored in Files.',
+    stability: 'experimental',
+    available: () => Boolean(config.PLATINUM_API_KEY),
+    platformDefault: () => false,
+    requires: 'config_volume',
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote: 'BEHAVIORAL: enables the Drive-backed memory stores API, the Memory shortcut in Files, and turn indexes. ' + GENERIC_SURFACES_NOTE,
   },
   {
     key: 'change_request_automerge',
@@ -939,10 +957,37 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'file, a prompt edit writes the prompt inline, and a removed agent takes its file with it ' +
       '(projects/agent-files.ts). Off moves nothing back. Folded into `config_volume` (A8.5): a write that turns ' +
       '`config_volume` on stores it on with the same switch, a workspace created on the config volume starts with it ' +
-      '(AD55), and `scripts/path-access-seed.ts --switch` switches a workspace that was on the config volume before. ' +
+      '(AD55), and `scripts/path-access-seed.ts --switch` switches a workspace that was on the config volume before, and brings its files when they are missing. ' +
       'A stored `false` (an operator rollback) keeps one workspace off. ' + GENERIC_SURFACES_NOTE +
       ' KORTIX_PATH_ACCESS=off is the kill switch (the flag resolves off for every project, whatever is stored, and ' +
       'nothing switches); there is no `on`.',
+  },
+  {
+    key: 'config_one_tree',
+    name: 'One tree',
+    description:
+      "Every file of this workspace's repository but memory/ lives on its config volume at its repository path, and is shared like config: per file or folder, with people, teams and agents. There is no /Project folder. Needs Drive-style access. Kortix turns it on, one workspace at a time.",
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    // Never a default while the One Tree Plan runs (.agents/skills/learnings/work/one-tree/README.md).
+    platformDefault: () => false,
+    // `path_access` requires `config_volume`, so one tree needs both.
+    requires: 'path_access',
+    // Internal-only, never a Settings toggle. A Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features). Hidden for
+    // the length of the One Tree Plan; its last phase deletes `/Project` and
+    // makes this the behavior of `config_volume`.
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL (One Tree Plan P1, P3, P5, P6, P7): with the flag on, the path rules of the config volume ' +
+      '(config-source/config-paths.ts, `ConfigPathRules.oneTree`) give every repository path but memory/ a place on the volume: ' +
+      'a path no config reader reads has the class `tree`, and memory/ is the only content. A config release ships ' +
+      'only the paths a config reader reads (`isRuntimeConfigPath`). Turning it on moves the workspace first (projects/one-tree/move.ts, on every write path): ' +
+      'the files of /Project to the volume, /Project/Memory to /Memory, and the access on them; a refusal leaves the flag off. /Project then stays in storage as a hidden backup. ' +
+      'Once on, neither this flag nor one it needs goes off (`one_tree_off_refused`). Off, the split stays: config on the volume, the rest in /Project. ' +
+      GENERIC_SURFACES_NOTE,
   },
   {
     key: 'agent_vault',
@@ -1021,25 +1066,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'so nothing is held or refused for it; on, the untrusted rules apply (iam/kortix-rules.ts untrustedDecision, gateway writes ask).',
   },
   {
-    key: 'artifact_feature_flag',
-    name: 'Artifact editors',
-    description:
-      'Docs, sheets and slides open as editors: a doc as a page with tabs and a toolbar, an Excel or CSV file as a spreadsheet with formulas and formatting, each with a chat beside it. Create and the sidebar make a blank doc or sheet, or ask an agent for slides. Off, docs and sheets open read-only and Create makes none of them. Work in progress.',
-    stability: 'experimental',
-    // Work in progress (2026-12-08): the doc page editor (#14056) and the sheet editor ship dark
-    // until they are tested further; slides join this flag when they are built.
-    wip: true,
-    available: () => true,
-    platformDefault: () => false,
-    enforcement: 'behavioral',
-    enforcementNote:
-      'BEHAVIORAL: off, PATCH …/artifacts/:id refuses a new editor in edit_user_ids (403 feature_disabled) and a share to edit grants no write ' +
-      '(artifacts/service.ts sharedToEdit reads Viewer.editShares). UI: on, the web app opens a doc artifact in the page editor and an .xlsx/.csv/.tsv artifact in the sheet editor, ' +
-      'and the library Create menu and the sidebar + make a doc or a sheet and offer Slides (a new agent session). Off, a doc opens as its rendered page ' +
-      'and a sheet in the read-only file preview, Create offers none of the three, and the sidebar + is hidden. The publish and save routes stay open: an agent ' +
-      'still publishes and edits docs and sheets. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
-  },
-  {
     key: 'canvas',
     name: 'Canvas',
     description:
@@ -1057,6 +1083,23 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'lists no canvas type (artifacts/service.ts, routes/artifacts.ts). A canvas made while the flag was on stays a listed artifact and its served page still opens read-only. ' +
       'BOX: off, a session box has no kortix-canvas skill and its CLI hides `kortix canvas` (KORTIX_FEATURE_FLAGS → kortixd). ' +
       'UI: off, the web app offers no Canvas in Create, no Canvas tab, and opens a canvas as its read-only page instead of the editor; mobile shows no Canvas filter.',
+  },
+  {
+    key: 'google_ai_ultra',
+    name: 'Google AI Ultra sign-in',
+    description:
+      'Members connect a personal Google AI Ultra plan under Providers → Google and run Gemini models on it through the LLM gateway, without a Gemini API key. The login is stored as the Gemini key of the account that signed in.',
+    stability: 'experimental',
+    // Dark until a real Google AI Ultra account signed in on this deployment.
+    wip: true,
+    // The sign-in needs this deployment's own Google OAuth client for the
+    // Gemini per-user-quota scope (llm-gateway/credentials/google-plan.ts).
+    available: () => Boolean(config.GOOGLE_AI_ULTRA_CLIENT_ID && config.GOOGLE_AI_ULTRA_CLIENT_SECRET),
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: POST /v1/workspaces/:id/oauth/google/start and …/oauth/google/complete answer 403 `feature_disabled` when off (projects/routes/provider-oauth.ts). ' +
+      'UI: off, Providers → Google offers only the API key. A login made while the flag was on stays a Google key: the gateway keeps serving it, and removing it works as for any key.',
   },
   {
     key: 'review_automation',
@@ -1077,6 +1120,23 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'A change request that the worker job change-request-expiry closes (flag change_request_lifecycle on and metadata `opened_by_session`) is never dismissed by review-stale-dismiss. ' +
       'BRANCHES: the head branch of an automatically dismissed change request is kept 90 days after it closed (maintenance.ts), flag on or off. ' +
       'BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+  },
+  {
+    key: 'review_outcome',
+    name: 'Review outcomes',
+    description:
+      'Agents send their finished work to Review as outputs: each new version, its preview and its activity stay in one review, and a person approves it, asks for changes or hands it to another reviewer. Each agent gets review settings (Human review, Agent review or Automatic), questions can show a picture of each option, and with the sidebar rail on, the Review list moves into the sidebar.',
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: POST /v1/workspaces/:id/review/items with `work` answers 403 `feature_disabled` when off (projects/routes/review-items.ts), except a new version of an output that is already in Review. A verdict on such an output works on or off. ' +
+      'PATCH of an agent with `review_policy` answers 403 `feature_disabled`, and a Bot read omits `review_policy` (projects/lib/agent-bots/service.ts). ' +
+      'BEHAVIORAL: on, GET /v1/workspaces/:id/artifacts leaves out the artifacts made for a review (`purpose` `review`), unless `session_id` is given; off, it lists them (routes/artifacts.ts). Off, an agent review policy never holds a merge (routes/change-request-actions.ts, change-request-automerge.ts), and a question option drops its `preview` (routes/turn-questions.ts). ' +
+      'On, a session cannot open a second review of files it still has in review (409), the reviewer gets a `permission` notification when a version waits for them (projects/review-work-notify.ts), and the leader job review-agent-checks runs an agent check again that a restart cut off. ' +
+      'UI: off, the agent page hides Review settings and its suggestion, and the Review list stays in the page (no sidebar list). Stored policies and submitted outputs are kept.',
   },
 ];
 
@@ -1237,7 +1297,7 @@ export function buildFeatureFlagCatalog(metadata: unknown): FeatureFlagView[] {
  * Platinum, because git cannot serve that version (`configSourceFor`).
  */
 /** KORTIX_MANAGED_PI: `off` is the kill switch for the `managed_pi` flag; anything else leaves it to each project. */
-export function managedPiSwitch(): 'on' | 'off' | null {
+function managedPiSwitch(): 'on' | 'off' | null {
   const value = (config.KORTIX_MANAGED_PI ?? '').trim().toLowerCase();
   if (/^(1|on|true|yes)$/.test(value)) return 'on';
   if (/^(0|off|false|no)$/.test(value)) return 'off';

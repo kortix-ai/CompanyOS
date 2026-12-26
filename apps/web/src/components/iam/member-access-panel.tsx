@@ -402,7 +402,7 @@ export function MemberAccessPanel({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               {canUpdateRole && !isSelf ? (
-                <DropdownMenuItem onSelect={() => setEditOpen(true)} className="gap-2">
+                <DropdownMenuItem onSelect={() => setEditOpen(true)}>
                   <PencilSimple className="size-3.5" />
                   {tI18nComplete.raw('texta514a684676a')}
                 </DropdownMenuItem>
@@ -410,7 +410,7 @@ export function MemberAccessPanel({
               {/* Reads the same `role.read` catalog as CapabilitiesCard —
                   without the leaf the simulator has nothing to simulate. */}
               {canReadRoles ? (
-                <DropdownMenuItem onSelect={() => setViewAsOpen(true)} className="gap-2">
+                <DropdownMenuItem onSelect={() => setViewAsOpen(true)}>
                   <Eye className="size-3.5" />
                   {tI18nComplete.raw('text42bcffb92597')}
                 </DropdownMenuItem>
@@ -419,12 +419,12 @@ export function MemberAccessPanel({
                 <>
                   <DropdownMenuSeparator />
                   {member.is_super_admin ? (
-                    <DropdownMenuItem onSelect={() => setRevokeConfirmOpen(true)} className="gap-2">
+                    <DropdownMenuItem onSelect={() => setRevokeConfirmOpen(true)}>
                       <ShieldOff className="size-3.5" />
                       {tI18nComplete.raw('text79449a68e98d')}
                     </DropdownMenuItem>
                   ) : (
-                    <DropdownMenuItem onSelect={() => setGrantConfirmOpen(true)} className="gap-2">
+                    <DropdownMenuItem onSelect={() => setGrantConfirmOpen(true)}>
                       <Shield className="size-3.5" />
                       {tI18nComplete.raw('textbd59cb991302')}
                     </DropdownMenuItem>
@@ -438,7 +438,6 @@ export function MemberAccessPanel({
                     variant="destructive"
                     disabled={isLastOwner}
                     onSelect={() => setRemoveOpen(true)}
-                    className="gap-2"
                   >
                     <TrashIcon className="size-3.5" />
                     {tI18nComplete.raw('text6bfa319e3d20')}
@@ -998,7 +997,7 @@ function CapabilityRow({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const answer = isLoading ? (
-    <Skeleton className="h-4 w-16 rounded-md" />
+    <Skeleton className="h-4 w-16 rounded-md py-0" />
   ) : allowed ? (
     <span className="text-foreground inline-flex items-center gap-1.5">
       <Check className="text-kortix-green size-3.5 shrink-0" />

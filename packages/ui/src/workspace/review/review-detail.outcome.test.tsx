@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { qk } from '@kortix/sdk/react';
 import { Window } from 'happy-dom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -9,7 +10,7 @@ import type { ReviewActions } from './review-detail';
 import { ProjectFilesProvider } from '../../files/project/context';
 import type { ReviewItem } from './types';
 
-const win = new Window();
+const win = new Window({ url: 'https://workspace.example.test/' });
 Object.assign(globalThis, {
   window: win,
   document: win.document,
@@ -66,17 +67,19 @@ function actions(over: Partial<ReviewActions> = {}): ReviewActions {
   return { resolve: () => undefined, decideAction: () => undefined, allows: () => true, connected: true, ...over };
 }
 
-async function mount(item: ReviewItem, acts: ReviewActions) {
+async function mount(item: ReviewItem, acts: ReviewActions, projectId = 'p1') {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // Review outcomes (flag review_outcome) is on: the artifact pane beside a change is part of it.
+  qc.setQueryData(qk.project.summary(projectId), { project_id: projectId, experimental: { review_outcome: true } });
   await act(async () =>
     root.render(
       <QueryClientProvider client={qc}>
         <IntlTestProvider>
           <TestUiHost>
-            <ProjectFilesProvider value={{ projectId: 'p1', ref: '', defaultBranch: 'main' }}>
+            <ProjectFilesProvider value={{ projectId, ref: '', defaultBranch: 'main' }}>
               <ReviewDetail item={item} actions={acts} onBack={() => undefined} onResolved={() => undefined} />
             </ProjectFilesProvider>
           </TestUiHost>
@@ -84,8 +87,16 @@ async function mount(item: ReviewItem, acts: ReviewActions) {
       </QueryClientProvider>,
     ),
   );
-  return { host, unmount: () => act(() => root.unmount()) };
+  return {
+    host,
+    unmount: () => {
+      act(() => root.unmount());
+      window.localStorage.clear();
+    },
+  };
 }
+
+const openDetails = (host: HTMLElement) => act(async () => (host.querySelector('[data-testid="change-details"]') as HTMLElement).click());
 
 const buttons = (host: HTMLElement) => [...host.querySelectorAll('button')].map((b) => b.textContent?.trim());
 
@@ -165,8 +176,8 @@ test('the risk glyph reads like a priority: dashes, one or two of three bars, a 
     expect(heights).toEqual([...heights].sort((a, b) => a - b));
     // High: one rounded square with "!", the only colour.
     const high = glyph('high');
-    expect(high.querySelectorAll('rect')).toHaveLength(2);
-    expect(high.querySelector('circle')).not.toBeNull();
+    // The "!" is a hole, so no theme can paint it the square's own colour.
+    expect(high.querySelector('path')?.getAttribute('fill-rule')).toBe('evenodd');
     expect(high.querySelector('svg')?.getAttribute('class')).toContain('text-kortix-red');
     expect(high.getAttribute('aria-label')).toBe('High risk');
     // A settled change draws it muted.
@@ -177,9 +188,8 @@ test('the risk glyph reads like a priority: dashes, one or two of three bars, a 
   }
 });
 
-test('the property row: status is a tinted badge per state; risk, time and counts are icon and word', async () => {
+test('the state is a tinted badge once a change is not simply open; an open one shows none', async () => {
   const cases = [
-    [change('needs_you', 'low'), 'open', 'Open'],
     [change('approved', 'low'), 'merged', 'Merged'],
     [change('dismissed', 'low'), 'dismissed', 'Dismissed'],
     [change('approved', 'low', { revertedAt: '2026-12-01T10:00:00Z' }), 'undone', 'Reverted'],
@@ -208,16 +218,14 @@ test('the property row: status is a tinted badge per state; risk, time and count
   }
   const { host, unmount } = await mount(change('needs_you', 'medium'), actions());
   try {
-    const open = host.querySelector('[data-testid="change-status"] svg')!;
-    expect(open.getAttribute('class')).toContain('text-kortix-blue');
-    expect(open.querySelector('circle')?.getAttribute('fill')).toBe('none');
+    expect(host.querySelector('[data-testid="change-status"]')).toBeNull();
     expect(host.querySelector('[data-testid="risk-badge"]')?.textContent).toBe('Medium risk');
   } finally {
     unmount();
   }
 });
 
-test('the branch is not on the page; the ⋯ menu offers Copy branch name with the full branch', async () => {
+test('the branch and the commit wait behind Details, closed at first', async () => {
   const head = 'kortix/session-3f2b9c1e-8a77-4c1d-9e0f-2b6a1c9d7e55';
   const { host, unmount } = await mount(
     change('needs_you', 'low', {
@@ -227,9 +235,10 @@ test('the branch is not on the page; the ⋯ menu offers Copy branch name with t
   );
   try {
     expect(host.textContent).not.toContain(head);
-    expect(host.querySelector('[data-ref]')).toBeNull();
-    // No session and no dismiss: the branch alone keeps the menu.
-    expect(host.querySelector('[data-testid="change-overflow"]')).not.toBeNull();
+    expect(host.querySelector('[data-pane-part="details"]')).toBeNull();
+    await openDetails(host);
+    expect(host.querySelector('[data-testid="change-refs"]')?.textContent).toContain(`${head} → main`);
+    expect(host.querySelector('[data-testid="change-counts"]')).not.toBeNull();
   } finally {
     unmount();
   }
@@ -265,7 +274,7 @@ const withFiles = (list: ReturnType<typeof files>, extra: Record<string, unknown
 const pill = (host: HTMLElement) => host.querySelector('[data-testid="pill-primary"]')?.textContent ?? null;
 const shape = (host: HTMLElement) => host.querySelector('[data-output-shape]')?.getAttribute('data-output-shape') ?? null;
 
-test('the page reads title, properties, then one agent message with the decision as its bold line', async () => {
+test('the page reads title, who and when, one sentence, the output, then a closed Details', async () => {
   const { host, unmount } = await mount(
     change('needs_you', 'low', {
       outcomeSummary: 'The pricing page offers yearly billing',
@@ -284,17 +293,21 @@ test('the page reads title, properties, then one agent message with the decision
     expect(crumb).toBe('Review/#7Add yearly billing');
     const order = [...host.querySelectorAll('[data-pane-part]')].map((el) => el.getAttribute('data-pane-part'));
     // What the agent checked stays off the page; a warning still shows.
-    expect(order).toEqual(['properties', 'message', 'warnings', 'pill']);
+    expect(order).toEqual(['message', 'warnings', 'pill']);
     expect(host.textContent).not.toContain('Page builds');
     expect(host.textContent).not.toContain('Lint passed');
     expect(host.querySelector('[data-pane-part="warnings"]')?.textContent).toBe('The tests did not run');
     const message = host.querySelector('[data-pane-part="message"]')!;
-    expect(message.textContent).toContain('Growth agent');
-    // A plain ready change has no question line: the pill already says Merge it.
+    expect(host.querySelector('article')?.textContent).toContain('Growth agent');
+    expect(host.querySelector('[data-testid="change-details"]')?.getAttribute('aria-expanded')).toBe('false');
+    // Low risk is not worth a word on the page.
+    expect(host.querySelector('[data-testid="risk-badge"]')).toBeNull();
+    expect(host.textContent).not.toContain('Adds a yearly toggle');
+    // A plain ready change has no question line: the pill already says Merge.
     expect(host.querySelector('[data-testid="change-question"]')).toBeNull();
     expect(message.textContent).toContain('The pricing page offers yearly billing');
     // The one verb is in the pill; the header holds no verdict.
-    expect(pill(host)).toBe('Merge it');
+    expect(pill(host)).toBe('Merge');
     expect([...host.querySelectorAll('header button')].some((b) => b.textContent === 'Merge')).toBe(false);
   } finally {
     unmount();
@@ -304,9 +317,9 @@ test('the page reads title, properties, then one agent message with the decision
 test('the question and the pill follow the state: conflicts, nothing to merge, revising, merged', async () => {
   const cases: [Change, string, string | null][] = [
     // No change request id: the item's own conflict list stands (no live merge check).
-    [change('needs_you', 'low', { crId: undefined, conflicts: ['src/a.ts', 'src/b.ts'] }), '2 files conflict with main. Fix them first?', 'Fix conflicts'],
+    [change('needs_you', 'low', { crId: undefined, conflicts: ['src/a.ts', 'src/b.ts'] }), 'Someone changed the same files. Fix that first?', 'Fix conflicts'],
     [change('waiting', 'low'), 'Growth agent is making your changes.', null],
-    [change('approved', 'low'), 'Merged into main.', null],
+    [change('approved', 'low'), 'Merged into your workspace.', null],
     [change('dismissed', 'low'), 'Dismissed. The work is kept.', null],
   ];
   for (const [item, question, verb] of cases) {
@@ -333,16 +346,16 @@ test('the question and the pill follow the state: conflicts, nothing to merge, r
   }
 });
 
-test('conflicting files are listed in the message, and Fix conflicts starts the recovery', async () => {
+test('conflicting files are listed behind Details, and Fix conflicts starts the recovery', async () => {
   const recovered: string[][] = [];
   const { host, unmount } = await mount(
     change('needs_you', 'low', { crId: undefined, conflicts: ['src/billing/charge.ts'] }),
     actions({ recoverChange: (_item, conflicts) => void recovered.push(conflicts) }),
   );
   try {
-    const list = host.querySelector('[data-pane-part="conflicts"]')!;
-    expect(list.textContent).toContain('src/billing/charge.ts');
-    expect(list.textContent).toContain('Conflict');
+    expect(host.textContent).not.toContain('src/billing/charge.ts');
+    await openDetails(host);
+    expect(host.querySelector('[data-pane-part="conflicts"]')?.textContent).toContain('src/billing/charge.ts');
     act(() => (host.querySelector('[data-testid="pill-primary"]') as HTMLButtonElement).click());
     expect(recovered).toEqual([['src/billing/charge.ts']]);
   } finally {
@@ -375,8 +388,9 @@ test('the output block takes the shape of what the change made', async () => {
     [files('site/dashboard.html'), 'single'],
     [files('a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.png'), 'images'],
     [files('launch.mp4', 'captions.srt'), 'video'],
-    [files('src/auth/session.ts'), 'code-small'],
-    [files(...Array.from({ length: 12 }, (_, i) => `src/billing/f${i}.ts`)), 'code-large'],
+    // Code is not a picture: it waits behind Details.
+    [files('src/auth/session.ts'), null],
+    [files(...Array.from({ length: 12 }, (_, i) => `src/billing/f${i}.ts`)), null],
     [files(...many), 'many'],
     [files('menu.pdf', 'menu.html', 'build_menu.py'), 'mixed'],
   ];
@@ -428,7 +442,7 @@ test('a large code change is summed up: risky files first with why, the rest by 
     actions(),
   );
   try {
-    expect(host.querySelector('[data-testid="change-question"]')?.textContent).toBe('Read 1 file first, then merge?');
+    await openDetails(host);
     const summary = host.querySelector('[data-output-shape="code-large"]')!;
     expect(summary.textContent).toContain('10 files');
     expect(summary.textContent).toContain('Read first');
@@ -472,16 +486,16 @@ test('different outputs show the main one large and the rest as a short list', a
   try {
     expect(host.querySelector('[data-output-hero]')?.getAttribute('data-output-hero')).toBe('menu.pdf');
     const block = host.querySelector('[data-output-shape="mixed"]')!;
-    expect(block.textContent).toContain('2 more');
+    expect(block.textContent).toContain('1 more');
     const rows = [...block.querySelectorAll('[data-output-file]')].map((el) => el.getAttribute('data-output-file'));
-    expect(rows).toEqual(['menu.html', 'build_menu.py']);
-    expect(block.querySelector('[data-output-file="build_menu.py"]')?.textContent).toContain('Read first');
+    // The script is not something to look at: it is in the diff behind Details.
+    expect(rows).toEqual(['menu.html']);
   } finally {
     unmount();
   }
 });
 
-test('asked changes read as earlier rounds above the agent\'s answer', async () => {
+test('asked changes read as earlier rounds of the same change', async () => {
   const { host, unmount } = await mount(
     change('needs_you', 'low', {
       requestedChanges: [{ text: 'Use £ signs on every price', at: '2026-11-29T00:00:00Z' }],
@@ -492,7 +506,56 @@ test('asked changes read as earlier rounds above the agent\'s answer', async () 
     const rounds = host.querySelector('[data-pane-part="rounds"]')!;
     expect(rounds.textContent).toContain('You asked for changes');
     expect(rounds.textContent).toContain('“Use £ signs on every price”');
-    expect(host.querySelector('[data-pane-part="message"]')?.textContent).toContain('Round 2');
+    expect(host.querySelector('article')?.textContent).toContain('Round 2');
+  } finally {
+    unmount();
+  }
+});
+
+test('a workspace artifact gets its own pane and the change stays reachable', async () => {
+  const project = '00000000-0000-4000-8000-000000000001';
+  const previewUrl = `https://workspace.example.test/workspaces/${project}/artifacts/00000000-0000-4000-8000-000000000002`;
+  const { host, unmount } = await mount(change('needs_you', 'low', { previewUrl }), actions(), project);
+  try {
+    const tabs = host.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(tabs[0]?.textContent).toBe('Changes');
+    expect(host.textContent).not.toContain('workspace.example.test');
+    await act(async () => tabs[0]!.click());
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(pill(host)).toBe('Merge');
+  } finally {
+    unmount();
+  }
+});
+
+test('an external URL with an artifact path stays a link', async () => {
+  const project = '00000000-0000-4000-8000-000000000001';
+  const previewUrl = `https://external.example.test/workspaces/${project}/artifacts/00000000-0000-4000-8000-000000000002`;
+  const { host, unmount } = await mount(change('needs_you', 'low', { previewUrl }), actions(), project);
+  try {
+    expect(host.querySelector('a')?.href).toBe(previewUrl);
+    expect(host.querySelector('[role="tab"]')).toBeNull();
+  } finally {
+    unmount();
+  }
+});
+
+test('an output whose link is a workspace artifact shows it in place, with its own words in the first tab', async () => {
+  const project = '00000000-0000-4000-8000-000000000001';
+  const previewUrl = `https://workspace.example.test/workspaces/${project}/artifacts/00000000-0000-4000-8000-000000000002`;
+  const output = {
+    ...change('needs_you', 'none'),
+    id: 'rv-1',
+    kind: 'output',
+    detail: { artifactKind: 'page', artifactLabel: '', note: 'The page is ready', previewUrl },
+  } as unknown as ReviewItem;
+  const { host, unmount } = await mount(output, actions(), project);
+  try {
+    const tabs = host.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    expect(tabs[0]?.textContent).toBe('About');
+    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(host.querySelector('a[target="_blank"]')).toBeNull();
   } finally {
     unmount();
   }

@@ -8,6 +8,7 @@
  *   pnpm worktree create --name <feat> [--branch b] [--from dev] [--db] [--no-start] [--yes]
  *   pnpm worktree start <feat> [--billing] [--stripe] [--no-web]
  *   pnpm worktree web <feat> [--billing]   (only `next dev`, for a stack started with --no-web)
+ *   pnpm worktree restart <feat>           (only the API of a running stack)
  *   pnpm worktree stop|status <feat>
  *   pnpm worktree nuke <feat> [feat2 …] [--force] [--yes]   (confirms each unless --yes)
  *   pnpm worktree nuke            (TTY: pick from a list, then confirm each)
@@ -30,7 +31,7 @@ import {
   pickSlot, sh, run, which, portInUse, repoRoot, defaultWorktreePath, branchExists, freshBase, worktreeAddArgs, removeWorktree,
   renderSupabaseProject, runMigrate, supa, supaStatusEnv, slotCredsFromStatus, apiLaunchEnv, webLaunchEnv, gatewayLaunchEnv,
   writeMarker, ensureDeps, checkDeps, supaWorkdir, slotDir, startTunnel, tunnelAnswers, tunnelInGrace, tunnelDeadReason, startStripeListen, WT_HOME, REGISTRY_PATH,
-  startSupabaseDb, startSupabaseFullStack, hasKortixSchema, ensureRuntimeArtifacts, startDocsBuild, seedTurbopackCache, dbModeOf,
+  startSupabaseDb, startSupabaseFullStack, hasKortixSchema, ensureRuntimeArtifacts, startDocsBuild, seedTurbopackCache, skippedNativePackages, startSleepyWeb, parseIdleMs, webTurns, webLimits, devCommand, devPath, dbModeOf,
   ensurePrimarySupabase, prewarmPrimarySupabase, PREWARM_LOG, primaryCredsFromStatus, primarySupabaseStatusEnv, SHARED_SUPABASE_PORTS, supabaseBin,
   branchDbName, primaryDb, branchDbExists, createBranchDb, syncBranchUsers, dropBranchDb, withDatabase,
   killTree, stackRoots, stackPids, listenersOn, psTable, cwdTable,
@@ -53,9 +54,6 @@ import { probeCheckout, findIn, artifactDirs, recentWrite, duKb, primaryRoot, wi
 import * as clack from '@clack/prompts';
 import pc from 'picocolors';
 
-const API_FILTER = 'kortix-api';
-const WEB_FILTER = 'Kortix-Computer-Frontend';
-const GATEWAY_FILTER = '@kortix/llm-gateway-server';
 // Per-port clash lines `create` prints before it summarises the rest.
 const CLASH_LOG_LIMIT = 5;
 
@@ -119,12 +117,12 @@ async function markUsed(name: string): Promise<void> {
  * stacks as stopped while 20 of their processes were still resident.
  */
 /**
- * A stack costs ~19 processes, and Next dev under Turbopack climbs to 1–3 GB and
- * never gives it back, so a handful of forgotten stacks is enough to exhaust swap
- * on a developer laptop. Warn before adding to the pile rather than letting the
- * OOM killer deliver the news.
+ * A web server sleeps when idle (lib/web-sleep.ts), but its API, gateway and tunnel
+ * stay up, and several awake `next dev` at 2–5 GB each still exhaust swap on a
+ * developer laptop. Warn before adding to the pile rather than letting the OOM
+ * killer deliver the news.
  */
-const CROWDED_STACKS = 3;
+const CROWDED_STACKS = 4;
 function warnOnStackPressure(current: string, reg: Registry): void {
   const tables = { rows: psTable(), cwds: cwdTable() };
   const live = Object.entries(reg.slots)
@@ -132,7 +130,7 @@ function warnOnStackPressure(current: string, reg: Registry): void {
     .map(([n]) => n);
   if (live.length < CROWDED_STACKS) return;
   warn(`${live.length} other worktree stacks are already running (${live.join(', ')})`);
-  sub(`each holds ~19 processes and a few GB — free them with ${pc.cyan('pnpm worktree stop --all')}`);
+  sub(`stop the ones nobody uses — ${pc.cyan('pnpm worktree stop --all')}`);
 }
 
 /**
@@ -264,7 +262,7 @@ ${pc.bgCyan(pc.black(' pnpm worktree '))}  ${pc.dim('isolated multi-instance dev
 
   ${pc.cyan('pnpm worktree')}                 ${pc.dim('interactive menu')}
   ${pc.cyan('pnpm worktree create')}          ${pc.dim('guided wizard (or --name <n> --from <branch> [--db] [--no-tunnel])')}
-  ${pc.cyan('start')} ${pc.dim('<n> [--billing] [--stripe] [--no-tunnel] [--no-web]')}   ${pc.cyan('web')} ${pc.dim('<n> [--billing]')}   ${pc.cyan('stop')} ${pc.dim('<n> | --all')}   ${pc.cyan('nuke')} ${pc.dim('<n> [n…] [--force] [--yes]')}
+  ${pc.cyan('start')} ${pc.dim('<n> [--billing] [--stripe] [--no-tunnel] [--no-web]')}   ${pc.cyan('web')} ${pc.dim('<n> [--billing]')}   ${pc.cyan('restart')} ${pc.dim('<n>')}   ${pc.cyan('stop')} ${pc.dim('<n> | --all')}   ${pc.cyan('nuke')} ${pc.dim('<n> [n…] [--force] [--yes]')}
   ${pc.cyan('nuke --all')} ${pc.dim('[--older-than 3d] [--idle 2d] [--include-dirty] [--dry-run] [--yes]')}   ${pc.dim('bulk: skips running stacks + dirty trees')}
   ${pc.cyan('pr')} ${pc.dim('<n> [--title … --base dev --draft --web]')}
   ${pc.cyan('list')} ${pc.dim('[name] [--json]')}   ${pc.cyan('status')} ${pc.dim('[n]')}   ${pc.cyan('doctor')} ${pc.dim('[--yes]')}
@@ -554,6 +552,7 @@ async function cmdCreate(a: Args) {
     sub('the lockfile does not match package.json — installing with resolution');
     if (await run(['pnpm', 'install'], { cwd: wtPath }) !== 0) die(`pnpm install failed — fix and re-run \`pnpm worktree create --name ${name}\``);
   }
+  await repairNativePackages(wtPath);
   // The web app's first `next dev` builds /docs when public/docs/ is missing, which it is here, and that build slows
   // the first page's compile. It needs the install above; started now it is done before `start` serves a page.
   if (!a.flags['no-web'] && startDocsBuild(wtPath, joinPath(slotDir(name), 'docs-build.log'))) sub('building /docs in the background');
@@ -624,6 +623,8 @@ async function cmdStart(a: Args) {
   if (!sh(['docker', 'info']).ok) die('Docker daemon not running — start Docker and retry');
   const e = entry!;
   const dbMode = dbModeOf(e);
+  const webIdleMs = webIdle();
+  await repairNativePackages(e.path);
   warnOnStackPressure(name, reg);
   // A worktree with no public/docs/ (create started its build; this covers one made before that) would build
   // /docs beside the first page's compile. A build already running holds the lock, and this one waits on it.
@@ -701,7 +702,7 @@ async function cmdStart(a: Args) {
     step('Cloudflare tunnel (cloud sandbox callback)');
     tunnel = await tunnelStart;
     if (tunnel) sub(`KORTIX_URL → ${tunnel.url}`);
-    else warn('no tunnel (cloudflared missing or timed out) — cloud sandboxes won’t be reachable; `brew install cloudflared` and restart, or pass --no-tunnel to silence');
+    else warn('no tunnel yet (cloudflared missing or timed out) — cloud sandboxes can’t reach this API and sessions won’t start until one is up; retrying every minute (`brew install cloudflared` if it is missing, or pass --no-tunnel to silence)');
   }
 
   let stripe: StripeListen | null = null;
@@ -726,16 +727,19 @@ async function cmdStart(a: Args) {
     );
   }
   if (noWeb) sub(`open the UI on demand: pnpm worktree web ${name}`);
+  else if (webIdleMs !== null) sub(webSleepNote(webIdleMs));
   console.log(pc.dim('   (Ctrl+C stops the dev servers cleanly)\n'));
 
   // The API's KORTIX_URL is baked at spawn, so a tunnel rotation has to
   // respawn it — keep the spawn in a function and the handle mutable.
   const spawnApi = (kortixUrl: string | undefined) =>
-    Bun.spawn(['pnpm', '--filter', API_FILTER, 'dev'], { cwd: e.path, env: { ...process.env, ...apiLaunchEnv(e.ports, creds, { kortixUrl, stripeWebhookSecret: stripe?.secret, billing, instanceId: name, dbMode }) }, stdout: 'inherit', stderr: 'inherit' });
+    Bun.spawn(devCommand(e.path, 'apps/api'), { cwd: joinPath(e.path, 'apps/api'), env: { ...process.env, ...devPath(e.path, 'apps/api'), ...apiLaunchEnv(e.ports, creds, { kortixUrl, stripeWebhookSecret: stripe?.secret, billing, instanceId: name, dbMode }) }, stdout: 'inherit', stderr: 'inherit' });
   let api = spawnApi(tunnel?.url);
   let apiRestarting = false;
-  const gateway = Bun.spawn(['pnpm', '--filter', GATEWAY_FILTER, 'dev'], { cwd: e.path, env: { ...process.env, ...gatewayLaunchEnv(e.ports) }, stdout: 'inherit', stderr: 'inherit' });
-  const web = noWeb ? null : Bun.spawn(['pnpm', '--filter', WEB_FILTER, 'dev'], { cwd: e.path, env: { ...process.env, ...webLaunchEnv(e.ports, creds, { billing }) }, stdout: 'inherit', stderr: 'inherit' });
+  const gateway = Bun.spawn(devCommand(e.path, 'apps/llm-gateway'), { cwd: joinPath(e.path, 'apps/llm-gateway'), env: { ...process.env, ...devPath(e.path, 'apps/llm-gateway'), ...gatewayLaunchEnv(e.ports) }, stdout: 'inherit', stderr: 'inherit' });
+  const spawnWeb = () => Bun.spawn(devCommand(e.path, 'apps/web'), { cwd: joinPath(e.path, 'apps/web'), env: { ...process.env, ...devPath(e.path, 'apps/web'), ...webLaunchEnv(e.ports, creds, { billing }) }, stdout: 'inherit', stderr: 'inherit' });
+  const sleepyWeb = noWeb || webIdleMs === null ? null : await startSleepyWeb({ port: e.ports.web, spawn: spawnWeb, idleMs: webIdleMs, log: sub, turns: turnsFor(e.ports.web), sources: WEB_SOURCES.map((d) => joinPath(e.path, d)) });
+  const web = noWeb || sleepyWeb ? null : spawnWeb();
   void waitForGateway(e.ports.gateway, gateway);
   let stopping = false;
   // Quick tunnels die silently — cloudflared exits, or the URL starts answering
@@ -748,40 +752,70 @@ async function cmdStart(a: Args) {
   // API with the new KORTIX_URL. Existing boxes pick the new gateway URL up on
   // their next prompt (env sync); their daemon callbacks stay on the old host.
   const startTunnelWatchdog = () => {
-    if (!tunnel) return;
+    if (a.flags['no-tunnel']) return;
     const localHealthy = () => tunnelAnswers(`http://localhost:${e.ports.api}`, '/v1/health', 2000);
     let failuresMs: number[] = [];
+    // The current tunnel answered a probe once: only then can two failed probes mean it died.
+    let everAnswered = false;
+    // KORTIX_URL is baked at spawn: a new tunnel needs a new API process.
+    const adopt = async (next: Tunnel) => {
+      tunnel = next;
+      failuresMs = [];
+      everAnswered = false;
+      await respawnApi();
+    };
     void (async () => {
       while (!stopping) {
         await Bun.sleep(60_000);
-        if (stopping || !tunnel) return;
+        if (stopping) return;
         if (!(await localHealthy())) continue; // not the tunnel's fault
+        if (!tunnel) {
+          // No tunnel came up at start. Without one no cloud sandbox reaches
+          // this API and every session start fails, so keep trying.
+          const first = await startTunnel(e.ports.api);
+          if (!first) { warn('still no tunnel (cloudflared gave no URL) — will retry next minute'); continue; }
+          await adopt(first);
+          ok(`tunnel up: KORTIX_URL → ${first.url} (API restarted)`);
+          continue;
+        }
         const procExited = tunnel.proc.exitCode !== null;
         if (!procExited && tunnelInGrace(Date.now(), tunnel.mintedAtMs)) continue; // a new hostname can take ~80 s to resolve
         if (!procExited) {
-          if (await tunnelAnswers(tunnel.url)) { failuresMs = []; continue; }
+          if (await tunnelAnswers(tunnel.url)) { failuresMs = []; everAnswered = true; continue; }
           failuresMs.push(Date.now());
         }
-        const reason = tunnelDeadReason({ nowMs: Date.now(), mintedAtMs: tunnel.mintedAtMs, procExited, failuresMs });
+        const reason = tunnelDeadReason({ nowMs: Date.now(), mintedAtMs: tunnel.mintedAtMs, procExited, failuresMs, everAnswered });
         if (!reason) continue;
         const livedS = Math.round((Date.now() - tunnel.mintedAtMs) / 1000);
         warn(`tunnel ${tunnel.url} is DEAD after ${livedS}s (${reason}) — rotating + restarting the API…`);
         try { tunnel.proc.kill(); } catch {}
         const next = await startTunnel(e.ports.api);
         if (!next) { warn('tunnel rotation FAILED (cloudflared gave no URL) — will retry next minute'); continue; }
-        tunnel = next;
-        failuresMs = [];
-        apiRestarting = true;
-        try { api.kill(); } catch {}
-        await Promise.race([api.exited, Bun.sleep(4000)]);
-        api = spawnApi(tunnel.url);
-        void watchApi();
-        apiRestarting = false;
-        ok(`tunnel rotated: KORTIX_URL → ${tunnel.url} (API restarted)`);
+        await adopt(next);
+        ok(`tunnel rotated: KORTIX_URL → ${next.url} (API restarted)`);
       }
     })();
   };
-  // An API exit that WE did not cause (rotation) still tears the stack down.
+  // The whole tree, with SIGKILL behind it: an API that hangs after a `bun --hot` reload ignores SIGTERM.
+  // One at a time: a tunnel rotation and a requested restart can meet.
+  let respawning = Promise.resolve();
+  const respawnApi = () => (respawning = respawning.then(async () => {
+    apiRestarting = true;
+    await killTree([api.pid]);
+    await Promise.race([api.exited, Bun.sleep(1000)]); // watchApi must see this exit while apiRestarting still says it is ours
+    if (!stopping) { api = spawnApi(tunnel?.url); void watchApi(); }
+    apiRestarting = false;
+  }));
+  // `pnpm worktree restart <n>` drops this file. A file, not a signal: a stack started by an older CLI ignores it, where SIGUSR2 would kill it.
+  const restartRequest = joinPath(slotDir(name), RESTART_REQUEST);
+  rmSync(restartRequest, { force: true });
+  setInterval(() => {
+    if (stopping || apiRestarting || !existsSync(restartRequest)) return;
+    rmSync(restartRequest, { force: true });
+    sub('restart requested: API only');
+    void respawnApi();
+  }, 1000).unref();
+  // An API exit that WE did not cause (rotation, restart) still tears the stack down.
   const watchApi = async () => {
     const mine = api;
     await mine.exited;
@@ -795,9 +829,10 @@ async function cmdStart(a: Args) {
     // reconstructed from ppid. Killing the port holder alone is what used to leak
     // the ~15 Next workers behind it.
     const rows = psTable();
-    const spawned = [api.pid, gateway.pid, web?.pid, tunnel?.proc.pid, stripe?.proc.pid]
+    const spawned = [api.pid, gateway.pid, web?.pid, sleepyWeb?.pid(), tunnel?.proc.pid, stripe?.proc.pid]
       .filter((p): p is number => typeof p === 'number');
     const roots = [...new Set([...spawned, ...stackRoots(e.path, e.ports, { rows })])];
+    void sleepyWeb?.stop();
     try { api.kill(); } catch {} try { gateway.kill(); } catch {} try { web?.kill(); } catch {} try { tunnel?.proc.kill(); } catch {} try { stripe?.proc.kill(); } catch {}
     await Promise.race([Promise.all([api.exited, gateway.exited, web?.exited]), Bun.sleep(4000)]);
     const res = await killTree(roots, { rows });
@@ -818,27 +853,56 @@ async function cmdStart(a: Args) {
   await shutdown();
 }
 
+const RESTART_REQUEST = 'restart-api';
+
+function webIdle(): number | null {
+  try { return parseIdleMs(process.env.KORTIX_WORKTREE_WEB_IDLE); } catch (error) { return die((error as Error).message); }
+}
+/** What the web app compiles: an edit here reloads an open tab. */
+const WEB_SOURCES = ['apps/web/src', 'apps/web/content', 'packages/ui/src', 'packages/sdk/src'];
+
+/** One directory for every worktree of this machine; a worktree name cannot start with a dot. */
+function turnsFor(port: number) {
+  try {
+    return webTurns({ dir: joinPath(WT_HOME, '.web-turns'), port, limits: webLimits(process.env.KORTIX_WORKTREE_WEB_MAX), log: sub });
+  } catch (error) { return die((error as Error).message); }
+}
+const webSleepNote = (idleMs: number) => `web sleeps until the first page request, and again after ${idleMs / 60_000} min idle (KORTIX_WORKTREE_WEB_IDLE=off keeps it running)`;
+
+/** pnpm drops an optional package whose download failed and never retries it. Without Tailwind's and rolldown's natives no page renders. */
+async function repairNativePackages(path: string): Promise<void> {
+  const skipped = skippedNativePackages(path);
+  if (!skipped.length) return;
+  step(`Reinstalling ${plural(skipped.length, 'native package', 'native packages')} pnpm skipped (${skipped.join(', ')})`);
+  if (await run(['pnpm', 'install', '--frozen-lockfile', '--force'], { cwd: path }) !== 0) warn('the reinstall failed — pages may answer 500 until `pnpm install --force` works in this worktree');
+}
+
 /** `next dev` alone, for a stack already running with --no-web. Reads creds; never starts or migrates a database. */
 async function cmdWeb(a: Args) {
   const name = need(a.name);
   const e = loadRegistry().slots[name] ?? die(`unknown worktree "${name}" — create it first`);
   if (!portInUse(e.ports.api).inUse) die(`no API listens on :${e.ports.api} for "${name}" — start the stack first: pnpm worktree start ${name} --no-web`);
-  if (portInUse(e.ports.web).inUse) die(`web port ${e.ports.web} is already in use — stop that process first`);
+  if (portInUse(e.ports.web).inUse) die(`the web port is already served — open http://localhost:${e.ports.web} (a sleeping web server wakes on the first page request)`);
   await markUsed(name);
   const mode = dbModeOf(e);
   const creds = mode === 'isolated' ? slotCredsFromStatus(e.ports, supaStatusEnv(name))
     : mode === 'branch' ? (await primaryForBranch()).creds
     : primaryCredsFromStatus(await ensurePrimarySupabase(repoRoot()));
   console.log(`\n${pc.green('🚀')} ${pc.bold(name)}   web ${url('http://localhost:' + e.ports.web)}  ${pc.dim('(Ctrl+C stops the web server only)')}\n`);
-  const web = Bun.spawn(['pnpm', '--filter', WEB_FILTER, 'dev'], { cwd: e.path, env: { ...process.env, ...webLaunchEnv(e.ports, creds, { billing: !!a.flags.billing }) }, stdout: 'inherit', stderr: 'inherit' });
+  const idleMs = webIdle();
+  const spawnWeb = () => Bun.spawn(devCommand(e.path, 'apps/web'), { cwd: joinPath(e.path, 'apps/web'), env: { ...process.env, ...devPath(e.path, 'apps/web'), ...webLaunchEnv(e.ports, creds, { billing: !!a.flags.billing }) }, stdout: 'inherit', stderr: 'inherit' });
+  const sleepyWeb = idleMs === null ? null : await startSleepyWeb({ port: e.ports.web, spawn: spawnWeb, idleMs, log: sub, turns: turnsFor(e.ports.web), sources: WEB_SOURCES.map((d) => joinPath(e.path, d)) });
+  const web = sleepyWeb ? null : spawnWeb();
+  if (idleMs !== null) sub(webSleepNote(idleMs));
   let stopping = false;
   const shutdown = async () => {
     if (stopping) return; stopping = true;
     // Snapshot before signalling: once `next dev` dies its workers reparent and the tree is lost.
     const rows = psTable();
-    const roots = [...new Set([web.pid, ...listenersOn(e.ports.web)])];
-    try { web.kill(); } catch {}
-    await Promise.race([web.exited, Bun.sleep(4000)]);
+    const roots = [...new Set([web?.pid, sleepyWeb?.pid(), ...listenersOn(e.ports.web)].filter((p): p is number => typeof p === 'number'))];
+    void sleepyWeb?.stop();
+    try { web?.kill(); } catch {}
+    await Promise.race([web?.exited, Bun.sleep(4000)]);
     const res = await killTree(roots, { rows });
     if (res.survived.length) warn(`${plural(res.survived.length, 'process', 'processes')} survived SIGKILL (${res.survived.join(', ')})`);
     else ok(`web stopped — ${plural(res.targeted.length, 'process', 'processes')} reaped; api left running.`);
@@ -846,8 +910,30 @@ async function cmdWeb(a: Args) {
   };
   process.on('SIGINT', () => { void shutdown(); });
   process.on('SIGTERM', () => { void shutdown(); });
+  if (!web) return; // the held port keeps this process alive until Ctrl+C or `stop`
   await web.exited;
   await shutdown();
+}
+
+/** Restart only the API of a running stack. The web server, the gateway and the tunnel keep running. */
+async function cmdRestart(a: Args) {
+  const name = need(a.name);
+  const e = loadRegistry().slots[name] ?? die(`unknown worktree "${name}" — create it first`);
+  const request = joinPath(slotDir(name), RESTART_REQUEST);
+  const old = listenersOn(e.ports.api);
+  mkdirSync(slotDir(name), { recursive: true });
+  writeFileSync(request, '');
+  for (let i = 0; existsSync(request); i++) {
+    if (i >= 50) { rmSync(request, { force: true }); die(`no running \`pnpm worktree start ${name}\` took the request — start the stack (a stack started by an older CLI needs one stop and start first)`); }
+    await Bun.sleep(100);
+  }
+  // The old API keeps answering while it shuts down: only another process on the port is a restart.
+  for (const deadline = Date.now() + 180_000; Date.now() < deadline;) {
+    const now = listenersOn(e.ports.api);
+    if (now.length && !now.some((pid) => old.includes(pid)) && await tunnelAnswers(`http://localhost:${e.ports.api}`, '/v1/health', 2000)) { ok(`API restarted on :${e.ports.api}; web, gateway and tunnel untouched`); return; }
+    await Bun.sleep(500);
+  }
+  die(`the API did not answer on :${e.ports.api} in 180 s — the start log has the reason`);
 }
 
 async function cmdStop(a: Args) {
@@ -1557,6 +1643,7 @@ try {
     case 'create': case 'new': await cmdCreate(a); break;
     case 'start': await cmdStart(a); break;
     case 'web': await cmdWeb(a); break;
+    case 'restart': await cmdRestart(a); break;
     case 'stop': await cmdStop(a); break;
     case 'nuke': case 'rm': await cmdNuke(a); break;
     case 'list': case 'ls': cmdList(a); break;

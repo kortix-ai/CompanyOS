@@ -90,6 +90,22 @@ export function menuRow(size: MenuRowSize, tone: MenuRowTone, className?: string
 }
 
 /**
+ * Drawer row geometry. A finger picks a drawer row, so it has one height, one
+ * step roomier than a desktop menu row, and no `size` steps:
+ *
+ *   | px-2.5 | slot (size-4) | gap-3 | label …      | slot | px-2.5 |
+ *
+ *   min-h-10  ≈ 37px
+ */
+const DRAWER_ROW_GEOMETRY = 'min-h-10 gap-3 rounded-lg px-2.5 py-1.5';
+
+/** `px-2.5` + slot + `gap-3`: where a drawer label starts when a slot precedes it. */
+export const DRAWER_INSET = 'pl-9.5';
+
+/** The same offset on the trailing side, for a drawer row with a trailing check. */
+export const DRAWER_INSET_END = 'pr-9.5';
+
+/**
  * A drawer row (`drawer.tsx`) is a menu row on a button. A button has no
  * `data-highlighted`, and a tap must not leave the first row lit: a pointer
  * hover, a press and keyboard focus light it.
@@ -101,10 +117,10 @@ const DRAWER_ROW_TONE: Record<MenuRowTone, string> = {
     'text-destructive hover:bg-destructive/10 active:bg-destructive/10 focus-visible:bg-destructive/10',
 };
 
-export function drawerRow(size: MenuRowSize, tone: MenuRowTone, className?: string) {
+export function drawerRow(tone: MenuRowTone, className?: string) {
   return cn(
     MENU_ROW_BASE,
-    MENU_ROW_SIZE[size],
+    DRAWER_ROW_GEOMETRY,
     DRAWER_ROW_TONE[tone],
     'text-start disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50',
     className,
@@ -190,7 +206,13 @@ export const MENU_PANEL_STATIC = cn(FLOATING_PANEL_SURFACE, 'p-1');
 /** Group label: `px-2` matches every row, so labels and rows share a left edge. */
 export const MENU_LABEL = 'text-muted-foreground px-2 py-1 text-xs font-medium tracking-normal';
 
+/** The same label on the drawer row's left edge. */
+export const DRAWER_LABEL = cn(MENU_LABEL, 'px-2.5');
+
 // The global border at its token width, not a 1px filled box.
 export const MENU_SEPARATOR = 'border-border -mx-1.5 my-1 border-t';
+
+/** A drawer's rule stops at the text edges, so it reads as spacing, not a cut across the sheet. */
+export const DRAWER_SEPARATOR = 'border-border mx-2.5 my-2 border-t';
 
 export const MENU_SHORTCUT = 'ml-auto text-xs tracking-widest opacity-60';

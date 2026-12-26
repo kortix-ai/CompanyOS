@@ -15,6 +15,7 @@ import { projectSecretRowNotMoved } from '../../secrets/llm-credential-ledger';
 import { sessionRestoreUntil } from '../session-log-purge';
 import { type SandboxProviderName, config } from '../../config';
 import { mayManageSessionSharing, type SecretGrant, visibilityToIntent } from '../../connectors/share';
+import { triggerSessionReaders } from '../trigger-reader-policy';
 import { buildFeatureFlagCatalog, resolveFeatureFlag, resolveFeatureFlags } from '../../feature-flags/registry';
 // The request reader `requestAuditContext` lives in `middleware/request-audit.ts`.
 // Re-exported here so every importer and mock keeps working.
@@ -91,6 +92,8 @@ export const LIST_OMITTED_SESSION_METADATA_KEYS = [
   // Same class as `initial_prompt`: a heavy write-only blob no client reads
   // off the list (verified 2026-10-08 across apps/web, apps/mobile, packages/sdk).
   'initial_context',
+  // The first prompt's words, kept for a title retry; no client reads it.
+  'title_source',
   'payload_summary',
   'session_start_timeline',
   'audit_v2',
@@ -259,6 +262,8 @@ export function serializeSession(
       row.visibility as 'private' | 'project' | 'restricted',
       ctx?.grants ?? [],
     ),
+    // Who else reads a trigger's run, on top of `sharing` (trigger-reader-policy.ts).
+    trigger_readers: canAccess ? triggerSessionReaders(row.metadata) : null,
     is_owner: isOwner,
     // Two different questions, deliberately not one flag: changing WHO CAN OPEN
     // a session is the owner's call, while stopping/restarting/deleting it
@@ -391,8 +396,10 @@ export function serializeProject(
       pooled_provider_secrets: true,
       secrets_egress: true,
       desktop_toolbar: true,
+      artifact_feature_flag: true,
       desktop_tabs: true,
       review_home: true,
+      simple_workspace: true,
       warm_sessions: false,
       volumes: isPlatinumConfigured(),
       drives: isPlatinumConfigured(),

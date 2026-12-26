@@ -1,9 +1,12 @@
-import { AGENT_OWN_POLICY_SET_PREFIX, areValidConditions, isValidMatcher, MAX_POLICY_SETS_PER_CONNECTOR, MAX_RULES_PER_POLICY_SET, OWN_POLICY_SET_REF, POLICY_SETS_UNSUPPORTED_PROVIDERS, policySetNameError } from '@kortix/manifest-schema';
-import type { AgentGrant } from '@kortix/db';
+import { isDeepStrictEqual } from 'node:util';
+import { AGENT_OWN_POLICY_SET_PREFIX, agentOwnRuleSet, areValidConditions, isValidMatcher, MAX_POLICY_SETS_PER_CONNECTOR, MAX_RULES_PER_POLICY_SET, OWN_POLICY_SET_REF, POLICY_SETS_UNSUPPORTED_PROVIDERS, policySetNameError } from '@kortix/manifest-schema';
+import { connectorPolicySets, connectors, type AgentGrant } from '@kortix/db';
+import { and, eq } from 'drizzle-orm';
 import { ConfigVolumeNoManifestError, synthesizeBlankManifest, type DefaultMode, type ProjectPolicySpec, configReaderAt, extractProjectPolicies, projectPoliciesToManifestEntries, projectPolicySettingsToManifest, type ConnectorPolicyAction, type ConnectorPolicySpec, extractConnectors, extractAgents, grantsByAgent, loadManifestForEdit, type ConfigWriterRef } from '../projects/surface';
 import { type RulesMatrix, rulesMatrix } from './agent-rules-matrix';
 import { normalizeConditions } from './policy';
 import { canonicalConnectorAlias } from '../shared/connector-alias';
+import { db } from '../shared/db';
 import { loadRow, mutateProjectConnectorManifest, type CrudResult } from './manifest-mutation';
 import { platformConnectorEntry } from './kortix-agent/host';
 import { ownValue } from './request-names';
@@ -103,7 +106,10 @@ export async function getConnectorPoliciesFromManifest(
   return { policies: rulesFromManifest(set?.policies), policySetFound: set !== undefined };
 }
 
-/** Agent `agent`'s own set on connector `slug`, inline in its block (`policy_sets.<slug>` as a table, AD41), else null. */
+/**
+ * Agent `agent`'s own set on connector `slug`, inline in its block (`policy_sets.<slug>` as a table, AD41), else null.
+ * On `kortix`, without its permission rules, and null for a set of permission rules only (AD95, `agentOwnRuleSet`).
+ */
 export function agentOwnSetIn(manifest: { raw: Record<string, unknown> }, slug: string, agent: string): Record<string, unknown> | null {
   const agents = manifest.raw.agents;
   // An own key of `agents` only: an inherited name (`__proto__`, `constructor`) is no agent.
@@ -112,8 +118,7 @@ export function agentOwnSetIn(manifest: { raw: Record<string, unknown> }, slug: 
   if (!sets || typeof sets !== 'object' || Array.isArray(sets)) return null;
   const wanted = canonicalConnectorAlias(slug);
   const key = Object.keys(sets).find((candidate) => canonicalConnectorAlias(candidate.trim()) === wanted);
-  const set = key === undefined ? null : (sets as Record<string, unknown>)[key];
-  return set && typeof set === 'object' && !Array.isArray(set) ? (set as Record<string, unknown>) : null;
+  return key === undefined ? null : agentOwnRuleSet(wanted, (sets as Record<string, unknown>)[key]);
 }
 
 /** Validate an API rule list. Returns the clean manifest rules or a 400. */
@@ -369,6 +374,17 @@ export async function listConnectorPolicySetsFromManifest(
   return { sets, agents };
 }
 
+/** Whether the synced row of set `name` holds exactly `set`, on a connector whose last sync succeeded. */
+async function policySetIsSynced(projectId: string, slug: string, name: string, set: Record<string, unknown>): Promise<boolean> {
+  const [row] = await db
+    .select({ policies: connectorPolicySets.policies, status: connectors.status })
+    .from(connectorPolicySets)
+    .innerJoin(connectors, eq(connectors.connectorId, connectorPolicySets.connectorId))
+    .where(and(eq(connectors.projectId, projectId), eq(connectors.slug, slug), eq(connectorPolicySets.name, name)))
+    .limit(1);
+  return row?.status === 'active' && isDeepStrictEqual(rulesFromManifest(row.policies), rulesFromManifest(set.policies));
+}
+
 /**
  * Create a set, or change its description. Rules are written through
  * `setConnectorPoliciesInManifest(…, policySet)`, the one rule writer.
@@ -388,6 +404,8 @@ export async function upsertConnectorPolicySetInManifest(
   const bad = checkSetName(name);
   if (bad) return bad;
   let created = false;
+  // The set as it stands, when this save changes nothing: no commit, and no sync when its row holds it too.
+  let unchanged: Record<string, unknown> | null = null;
   const result = await mutateProjectConnectorManifest(
     projectId,
     accountId,
@@ -396,6 +414,7 @@ export async function upsertConnectorPolicySetInManifest(
       const target = policySetTarget(manifest, slug);
       if (!target.ok) return target;
       const sets = policySetsOf(target.entry) ?? {};
+      unchanged = null;
       created = !Object.hasOwn(sets, name);
       if (created && Object.keys(sets).length >= MAX_POLICY_SETS_PER_CONNECTOR) {
         return policySetError(400, 'policy_set_limit', `at most ${MAX_POLICY_SETS_PER_CONNECTOR} policy sets per connector`);
@@ -406,7 +425,13 @@ export async function upsertConnectorPolicySetInManifest(
         else delete set.description;
       }
       if (policies) set.policies = policies.map((rule) => ({ match: rule.match, action: rule.action }));
+      // An empty save asks for a sync alone.
       if (!created && description === undefined && !policies) return { ok: true, commitMessage: null };
+      // A held copy is saved again, so the writer still hears that it waits for approval.
+      if (!created && !manifest.held && isDeepStrictEqual(set, sets[name])) {
+        unchanged = set;
+        return { ok: true, commitMessage: null };
+      }
       sets[name] = set;
       target.entry.policy_sets = sets;
       manifest.raw.connectors = target.current;
@@ -419,6 +444,8 @@ export async function upsertConnectorPolicySetInManifest(
     },
     slug,
     writer,
+    undefined,
+    async () => unchanged !== null && (await policySetIsSynced(projectId, slug, name, unchanged)),
   );
   return result.ok ? { ...result, created } : result;
 }

@@ -1,3 +1,4 @@
+import { useSessionFileSource } from '@/components/session/SessionFileScope';
 /**
  * `image-gen`. Port of packages/ui `session/tool/tools/image-gen-tool.tsx`
  * and its frame (`files/renderers/image-frame.tsx`); the state mapping is
@@ -173,6 +174,7 @@ function SandboxImageAttempt({ path, sha256, alt, openLabel, seed, cover, onRati
   const { t } = useTranslation();
   const image = useSandboxImage(path, true);
   const sandboxUrl = useSandboxUrl();
+  const fileSource = useSessionFileSource();
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     if (image.phase !== 'error') return;
@@ -205,7 +207,7 @@ function SandboxImageAttempt({ path, sha256, alt, openLabel, seed, cover, onRati
             setLoaded(true);
             onRatio(ratio);
             // The file sheet and a `show` of the same bytes draw this source next (R38).
-            if (image.source) rememberSharedImage(sandboxUrl, path, sha256, image.source, size);
+            if (image.source && !fileSource) rememberSharedImage(sandboxUrl, path, sha256, image.source, size);
           }}
           onPress={onPress}
         />
@@ -312,7 +314,8 @@ function ImageGenFrame({ image, seed, busy, model, fill }: {
   const { openFile, openExternal } = useToolNavigation();
   const filePath = image.imagePath && isLocalSandboxFilePath(image.imagePath) ? image.imagePath : null;
   // A remount starts at the ratio the image already measured (R38).
-  const shared = useSharedImage(useSandboxUrl(), filePath, image.sha256);
+  const fileSource = useSessionFileSource();
+  const shared = useSharedImage(useSandboxUrl(), fileSource ? null : filePath, fileSource ? undefined : image.sha256);
   const [natural, setNatural] = useState<number | null>(shared?.ratio ?? null);
   const [urlLoaded, setUrlLoaded] = useState(false);
   const onRatio = useCallback((ratio: number | null) => setNatural(ratio), []);

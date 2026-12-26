@@ -88,7 +88,7 @@ export function DriveActionRow({
   className?: string;
 }) {
   return (
-    <div className={cn(DRIVE_ACTION_ROW_CLASS, className)}>
+    <div data-drive-actions className={cn(DRIVE_ACTION_ROW_CLASS, className)}>
       {leading}
       {actions ? <ButtonGroup className="ml-auto shrink-0">{actions}</ButtonGroup> : null}
     </div>

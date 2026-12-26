@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from '../../../i18n';
+import { useLocale, useTranslations } from '../../../i18n';
 /**
  * A proposed change, and the two things you can do about it.
  *
@@ -46,6 +46,7 @@ import {
 } from '../../../changes';
 import { EmptyState } from '../../../primitives/empty-state';
 import { useProjectManifestHealth } from '../../../internal/lib/manifest-health';
+import { agoLocale } from '../../../internal/lib/relative-time';
 import { useProjectCans } from '../../../internal/lib/use-project-can';
 import { REVIEW_CONTROL_ACTIONS, changeRequestControlsFrom, isSuggestionReviewStale } from '@kortix/sdk';
 import {
@@ -71,7 +72,7 @@ import { useUiRouter } from '../../../providers/ui-provider';
 import { ChangeRequestStatusBadge } from './change-request-status-badge';
 import { ChangeRequestOutcomeNote } from './change-request-outcome-note';
 import { ChangeRequestRevertButton } from './change-request-revert-button';
-import { canRevertChangeRequest } from '../change-request-outcome';
+import { canRevertChangeRequest } from '../../../internal/lib/change-request-outcome';
 import { useChangeRequestRecovery } from '../hooks/use-change-request-recovery';
 import {
   useChangeRequest,
@@ -89,8 +90,6 @@ import {
  */
 export const diffRendererViewportClass = diffViewportClass;
 
-const relative = (iso: string) => formatDistanceToNowStrict(new Date(iso), { addSuffix: true });
-
 interface ChangeRequestDetailDialogProps {
   crId: string | null;
   onClose: () => void;
@@ -103,6 +102,8 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
   const tChange = useTranslations('sessionUi.changeRequest');
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const tUndo = useTranslations('hardcodedUi.reviewUndo');
+  const locale = useLocale();
+  const relative = (iso: string) => formatDistanceToNowStrict(new Date(iso), { addSuffix: true, locale: agoLocale(locale) });
   const router = useUiRouter();
   const open = crId !== null;
   const detailQuery = useChangeRequest(crId);

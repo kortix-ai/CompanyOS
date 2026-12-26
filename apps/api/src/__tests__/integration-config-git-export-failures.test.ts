@@ -87,7 +87,7 @@ describe('the config git export failure count', () => {
     expect(fileAt(w.bare, 'main', 'prompts/a.md').toString()).toBe('A.\n');
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v2, attempts: 0, lastErrorCode: 'path_skipped' });
     expect(warned.filter(([line]) => line.includes(w.projectId))).toEqual([
-      [`[config-git-export] project ${w.projectId}: counting the paths git cannot keep in version ${v2} failed; the status keeps its code`, { error: 'DriveStorageError' }],
+      [`[config-git-export] project ${w.projectId}: counting the paths git cannot keep in version ${v2} failed; the status keeps its code`, { error: 'DriveStorageError (internal)' }],
     ]);
   });
 });

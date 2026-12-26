@@ -23,6 +23,9 @@ import {
   removeBotImessageHandle,
   removeBotMember,
   resolveBotInboxItem,
+  getBotLayout,
+  setBotLayout,
+  setBotTabs,
   unarchiveBot,
   updateBot,
   createBotTask,
@@ -33,6 +36,7 @@ import {
   listBotMessages,
   sendBotMessage,
   type Bot,
+  type BotAvatar,
   type BotMessage,
   type BotMessagesResponse,
   type BotTask,
@@ -44,8 +48,11 @@ import {
   type BotImessageHandle,
   type BotImessagePairing,
   type BotInboxItem,
+  type BotLayout,
   type BotMember,
   type BotRun,
+  type BotTab,
+  type BotTabsResponse,
 } from './bots';
 import { getNeedsYou, type NeedsYouResponse } from './needs-you';
 
@@ -142,6 +149,31 @@ describe('bots client', () => {
       ['PATCH /workspaces/p1/bots/b1', { name: 'Ops bot', agent_name: null }],
       ['POST /workspaces/p1/bots/b1/archive', {}],
       ['POST /workspaces/p1/bots/b1/unarchive', {}],
+    ]);
+  });
+
+  test('create and update round-trip BotAvatar configuration and clear it with null', async () => {
+    const avatar: BotAvatar = {
+      kind: 'pixel-bot',
+      shape: 'vinyl-neko',
+      color: '#7c3aed',
+      finish: 'flat2d',
+      grid_size: 28,
+      led_color: 'mint',
+      display_mode: 'icon',
+      eye_style: 'blocks',
+      work_style: 'wave',
+      icon_name: 'Rocket',
+    };
+    routes['POST /workspaces/p1/bots'] = { status: 201, body: { ...BOT, avatar } };
+    routes['PATCH /workspaces/p1/bots/b1'] = { status: 200, body: { ...BOT, avatar: null } };
+    const created = await createBot('p1', { name: 'Ops', color: '#7c3aed', avatar });
+    expect(created.avatar).toEqual(avatar);
+    const cleared = await updateBot('p1', 'b1', { avatar: null });
+    expect(cleared.avatar).toBeNull();
+    expect(calls.map((c) => [c.key, c.body])).toEqual([
+      ['POST /workspaces/p1/bots', { name: 'Ops', color: '#7c3aed', avatar }],
+      ['PATCH /workspaces/p1/bots/b1', { avatar: null }],
     ]);
   });
 
@@ -292,6 +324,51 @@ describe('bots client', () => {
     expect(calls).toHaveLength(1);
   });
 
+  test('setBotTabs PUTs the whole ordered list and returns the tabs as stored', async () => {
+    const tabs: BotTab[] = [
+      { id: 'plan', title: 'Plan', kind: 'artifact', ref: 'a1' },
+      { id: 'drive', title: 'Drive', kind: 'page', ref: 'drive' },
+    ];
+    const stored: BotTabsResponse = { bot_id: 'b1', tabs, can_edit: true };
+    routes['PUT /workspaces/p1/bots/b1/tabs'] = { status: 200, body: stored };
+    expect(await setBotTabs('p1', 'b1', tabs)).toEqual(stored);
+    expect(calls.map((c) => [c.key, c.body])).toEqual([['PUT /workspaces/p1/bots/b1/tabs', { tabs }]]);
+    // The Bot read carries the same list.
+    const bot: Bot = { ...BOT, tabs };
+    expect(bot.tabs?.map((tab) => tab.kind)).toEqual(['artifact', 'page']);
+  });
+
+  test('setBotTabs rejects a refusal with ApiError and never reaches the host error handler', async () => {
+    const errors: unknown[] = [];
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok', onError: (e: unknown) => errors.push(e) });
+    routes['PUT /workspaces/p1/bots/b1/tabs'] = { status: 403, body: { error: "A session changes the tabs of its own agent's page only.", code: 'bot_forbidden' } };
+    const error = await setBotTabs('p1', 'b1', []).catch((e: unknown) => e);
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 403, code: 'bot_forbidden' });
+    expect(errors).toEqual([]);
+  });
+
+  test('getBotLayout and setBotLayout read and replace the caller\'s own arrangement', async () => {
+    const layout: BotLayout = { sections: [{ id: 's1', name: 'Work', agents: ['b1'] }], pins: { top: ['b1'], rail: [] } };
+    routes['GET /workspaces/p1/bot-layout'] = { status: 200, body: { layout: null, updated_at: null } };
+    routes['PUT /workspaces/p1/bot-layout'] = { status: 200, body: { layout, updated_at: '2026-12-24T00:00:00.000Z' } };
+    expect(await getBotLayout('p1')).toEqual({ layout: null, updated_at: null });
+    expect(await setBotLayout('p1', layout, { keepalive: true })).toEqual({ layout, updated_at: '2026-12-24T00:00:00.000Z' });
+    expect(calls.map((c) => c.key)).toEqual(['GET /workspaces/p1/bot-layout', 'PUT /workspaces/p1/bot-layout']);
+    expect(calls[1]?.body).toEqual(layout);
+  });
+
+  test('an API without the arrangement route rejects with a 404 and never reaches the host error handler', async () => {
+    const errors: unknown[] = [];
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok', onError: (e: unknown) => errors.push(e) });
+    routes['GET /workspaces/p1/bot-layout'] = { status: 404, body: { error: 'Not found' } };
+    const error = await getBotLayout('p1').catch((e: unknown) => e);
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
+    expect(error).toMatchObject({ status: 404 });
+    expect(errors).toEqual([]);
+  });
+
   test('an API refusal rejects with the ApiError and its code', async () => {
     routes['PATCH /workspaces/p1/bots/b1'] = { status: 403, body: { error: 'bot_forbidden', message: 'Needs configure.' } };
     const error = await updateBot('p1', 'b1', { visibility: 'private' }).catch((e: unknown) => e);
@@ -363,6 +440,11 @@ describe('bots client v1 (Bots = Agents)', () => {
     ]);
   });
 
+  test('getNeedsYou keeps the bot and encodes the page cursor', async () => {
+    routes['GET /workspaces/p1/needs-you?bot=ops&cursor=a%2Fb'] = { status: 200, body: { ...NEEDS_YOU, total: 201, next_cursor: null } };
+    expect(await getNeedsYou('p1', { bot: 'ops', cursor: 'a/b' })).toMatchObject({ total: 201, next_cursor: null });
+  });
+
   test('getNeedsYou sends the caller\'s time zone as ?tz= when given', async () => {
     routes['GET /workspaces/p1/needs-you?tz=Asia%2FKolkata'] = { status: 200, body: NEEDS_YOU };
     routes['GET /workspaces/p1/needs-you?bot=ops&tz=America%2FNew_York'] = { status: 200, body: NEEDS_YOU };
@@ -420,6 +502,8 @@ describe('project(id).bots', () => {
     await bots.create({ name: 'Ops' });
     await bots.get('b1');
     await bots.update('b1', { description: 'x' });
+    routes['DELETE /workspaces/P1/bots/b1'] = { status: 200, body: { bot_id: 'b1', removed_triggers: ['daily'] } };
+    expect(await bots.delete('b1')).toEqual({ bot_id: 'b1', removed_triggers: ['daily'] });
     await bots.archive('b1');
     await bots.unarchive('b1');
     expect((await bots.chat('b1')).session_id).toBe('s1');
@@ -444,6 +528,7 @@ describe('project(id).bots', () => {
       'POST /workspaces/P1/bots',
       'GET /workspaces/P1/bots/b1',
       'PATCH /workspaces/P1/bots/b1',
+      'DELETE /workspaces/P1/bots/b1',
       'POST /workspaces/P1/bots/b1/archive',
       'POST /workspaces/P1/bots/b1/unarchive',
       'POST /workspaces/P1/bots/b1/chat',
@@ -525,7 +610,7 @@ describe('bot tasks', () => {
   });
 
   test('a refusal rejects with an ApiError that keeps the status and the code', async () => {
-    serve({ 'POST /workspaces/P1/bots/b1/tasks': { status: 409, body: { error: 'bot_task_limit', message: 'Too many tasks.', retry_at: '2026-12-11T10:10:00Z' } } }, []);
+    serve({ 'POST /workspaces/P1/bots/b1/tasks': { status: 409, body: { error: 'bot_task_exists', message: 'Another chat holds this task.' } } }, []);
     const error = await createBotTask('P1', 'b1', { task_id: TASK.task_id, title: 'x' }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(409);
@@ -567,6 +652,15 @@ describe('bot tasks', () => {
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(409);
     await expect(requestBotSuggestions('P1', '..')).rejects.toThrow('bot id');
+  });
+
+  test('the facade replaces the tabs as workspace(id).bots.setTabs', async () => {
+    const calls: Call[] = [];
+    const tabs: BotTab[] = [{ id: 'g1', title: 'Ship', kind: 'goal', ref: 'g1' }];
+    serve({ 'PUT /workspaces/P1/bots/b1/tabs': { status: 200, body: { bot_id: 'b1', tabs, can_edit: true } } }, calls);
+    const kortix = createKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
+    expect(await kortix.workspace('P1').bots.setTabs('b1', tabs)).toEqual({ bot_id: 'b1', tabs, can_edit: true });
+    expect(calls.map((c) => c.key)).toEqual(['PUT /workspaces/P1/bots/b1/tabs']);
   });
 
   test('the facade asks for suggestions as project(id).bots.tasks.requestSuggestions', async () => {
@@ -741,3 +835,24 @@ describe('sendBotMessage (a person message to the chat)', () => {
   });
 });
 
+
+test('agent review defaults and workflow overrides travel together', async () => {
+  const calls: Call[] = [];
+  const review_policy = {
+    mode: 'human',
+    workflows: { digest: { mode: 'agent', reviewer: 'editor', instructions: 'Check the date.' } },
+  } as const;
+  serve({ 'PATCH /workspaces/p1/bots/b1': { status: 200, body: { ...BOT, review_policy } } }, calls);
+  const agent = await updateBot('p1', 'b1', { review_policy });
+  expect(agent.review_policy).toEqual(review_policy);
+  expect(calls[0]?.body).toEqual({ review_policy });
+});
+
+test('a workflow override can leave the default merge policy untouched', async () => {
+  const calls: Call[] = [];
+  const review_policy = { workflows: { digest: { mode: 'human' } } } as const;
+  serve({ 'PATCH /workspaces/p1/bots/b1': { status: 200, body: { ...BOT, review_policy } } }, calls);
+  const agent = await updateBot('p1', 'b1', { review_policy });
+  expect(agent.review_policy?.mode).toBeUndefined();
+  expect(calls[0]?.body).toEqual({ review_policy });
+});

@@ -25,6 +25,19 @@ export function agentConfigQueryKey(projectId: string, agentName: string) {
 }
 
 /**
+ * Whether a viewer may change one agent's config. With `path_access` on, the
+ * agent-config read names the viewer's level on the agent's file (`access`),
+ * and that level decides (manage saves, write saves or suggests, read
+ * suggests). Without it, `project.agent.write` decides. Pure.
+ */
+export function agentConfigCanWrite(
+  config: Pick<AgentConfigResponse, 'access'> | undefined,
+  agentWrite: boolean,
+): boolean {
+  return config?.access ? true : agentWrite;
+}
+
+/**
  * Keyed on the route's agent name, not on project-detail having listed it, so
  * the agent page runs this read in parallel with detail instead of after it.
  * An agent missing from the manifest answers 404; the global retry policy
@@ -76,10 +89,22 @@ export function applyAgentConfigSaveResponse(
   );
 }
 
-export function useUpdateAgentConfig(projectId: string, agentName: string) {
+/**
+ * How every save of a workspace's agents runs. One at a time, whoever started
+ * them (`scope`): all of them write kortix.yaml, and a dialog closed and
+ * opened again must not race its own earlier save. `onError`: every caller
+ * says itself what failed, so the app adds no second, generic toast.
+ */
+export function agentConfigSaveOptions(projectId: string) {
+  return { scope: { id: `agent-config:${projectId}` }, onError: () => {} };
+}
+
+/** `options.showErrors: false`: the caller shows the server's reason itself, so the app does not show it too. */
+export function useUpdateAgentConfig(projectId: string, agentName: string, options?: { showErrors?: boolean }) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (block: AgentConfigBlock) => updateAgentConfig(projectId, agentName, block),
+    ...agentConfigSaveOptions(projectId),
+    mutationFn: (block: AgentConfigBlock) => updateAgentConfig(projectId, agentName, block, options),
     onSuccess: (response) => {
       // The save response is the committed block, so the cache takes it as is.
       // A refetch would repeat the forced Git read for data already in hand.

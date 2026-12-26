@@ -1,5 +1,6 @@
 // Branch diffing & merging (powers the change-request layer) + diffStat.
 
+import { timeStage } from '../../lib/server-timing';
 import { validateRef, validateSha } from '../git-ref';
 import {
   ensureCommitTrees,
@@ -9,6 +10,7 @@ import {
   isPushRefusal,
   isRemotePushPolicyRejection,
   isTransientGitMirrorError,
+  mirrorHoldingRange,
   refreshMirror,
   runGit,
   runGitBuffer,
@@ -197,8 +199,10 @@ async function computeDiffByRange(
   baseRevish: string,
   headRevish: string,
   hideAt?: DiffHideAt,
+  /** The store, when it is known to hold both revisions. Absent: fetched first. */
+  held: string | null = null,
 ): Promise<BranchDiffSummary> {
-  const repoPath = await refreshMirror(project, true);
+  const repoPath = held ?? (await refreshMirror(project, true));
 
   // Resolve the input revs so we can also surface the SHAs and merge base.
   // For branch names we still hit refs/heads/<name> to disambiguate from any
@@ -232,7 +236,7 @@ async function computeDiffByRange(
   // state (KRTX-2010).
   const noOutput = { stdout: '', stderr: '' };
   const readPatch = (excludes: string[] = []) =>
-    runGitBuffer(
+    timeStage('git_diff', () => runGitBuffer(
       ['diff', '--no-color', '-M', range, ...(excludes.length > 0 ? ['--', ...excludes] : [])],
       repoPath,
       false,
@@ -242,13 +246,13 @@ async function computeDiffByRange(
       undefined,
       undefined,
       DIFF_PATCH_MAX_BUFFER_BYTES,
-    )
+    ))
       .then((r) => ({ stdout: r.stdout.toString(), truncated: false }))
       .catch(() => ({ stdout: '', truncated: true }));
   const fileList = () =>
     Promise.all([
-      runGit(['diff', '--name-status', '-z', renames, range], repoPath, false).catch(() => noOutput),
-      withContent ? runGit(['diff', '--numstat', '-M', range], repoPath, false).catch(() => noOutput) : noOutput,
+      timeStage('git_diff', () => runGit(['diff', '--name-status', '-z', renames, range], repoPath, false)).catch(() => noOutput),
+      withContent ? timeStage('git_diff', () => runGit(['diff', '--numstat', '-M', range], repoPath, false)).catch(() => noOutput) : noOutput,
     ]);
   const hide = hideAt ? await hideAt({ base: baseSha, head: headSha, mergeBase }) : null;
   let changes: ReturnType<typeof parseGitFileChanges>;
@@ -321,7 +325,7 @@ export async function getDiffBetweenShas(
 ): Promise<BranchDiffSummary> {
   validateSha(baseSha);
   validateSha(headSha);
-  return computeDiffByRange(project, baseSha, headSha, hideAt);
+  return computeDiffByRange(project, baseSha, headSha, hideAt, await mirrorHoldingRange(project, baseSha, headSha));
 }
 
 /**
@@ -809,9 +813,12 @@ export async function mergeBranches(
   // branch that changes a config path (409 `served_from_config_volume`). The
   // change set is read only then: flag off costs no git call.
   // Dynamic import: `projects/lib` imports this module.
-  const { assertNoServedConfigPaths, volumeServedWriteRule } = await import('../lib/config-volume-head');
+  const { assertDefaultBranchRead, assertNoServedConfigPaths, volumeServedWriteRule } = await import('../lib/config-volume-head');
   const rule = await volumeServedWriteRule(project, baseRef);
-  if (rule) assertNoServedConfigPaths(rule, await mergedPaths(repoPath, mergeBase, headSha));
+  if (rule) {
+    assertNoServedConfigPaths(rule, await mergedPaths(repoPath, mergeBase, headSha));
+    await assertDefaultBranchRead(project, baseRef);
+  }
 
   // Fast-forward: just advance base to head and push.
   if (mergeBase === baseShaBefore) {

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://kortix.com/schema/kortix.schema.json",
   "title": "Kortix manifest (kortix.yaml)",
-  "description": "kortix.yaml. The project registers skills, tools, commands and extensions; each agent is one block of behavior (prompt, model, permission) and enables registered things by name. The format has no version: it changes only by adding optional keys. Unknown keys are errors when you write the file; a running project ignores them.",
+  "description": "kortix.yaml. The project registers skills, tools, commands and extensions; each agent is one block of behavior (prompt, model, tool permissions) and enables registered things by name. The format has no version: it changes only by adding optional keys. Unknown keys are errors when you write the file; a running project ignores them.",
   "type": "object",
   "properties": {
     "kortix_version": {
@@ -461,7 +461,7 @@
               },
               "repos": {
                 "type": "array",
-                "description": "Explicit clones of the workspace repository, on the session branch. Needs `workspace.gitops.read` in the agent's `kortix_permissions`. None by default.",
+                "description": "Explicit clones of the workspace repository, on the session branch. Needs `workspace.gitops.read` in the agent's Kortix permissions (`kortix_permissions`, or an Allow rule in `policy_sets.kortix`). None by default.",
                 "items": {
                   "type": "object",
                   "properties": {
@@ -3932,6 +3932,141 @@
               }
             ]
           },
+          "avatar": {
+            "type": "object",
+            "description": "Sculptured Pixel Bot avatar customization (shape, 2D/3D finish, pixel density, eyes, working animation, LED color, or icon mode).",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "pixel-bot"
+                ]
+              },
+              "shape": {
+                "type": "string",
+                "enum": [
+                  "soft-pod",
+                  "studio-pod",
+                  "halo-crown",
+                  "vinyl-neko",
+                  "sprout-dome",
+                  "fluted-arch",
+                  "faceted-gem",
+                  "puffy-pillow",
+                  "astro-helmet",
+                  "wavy-toy",
+                  "jelly-frame",
+                  "cloud-clover",
+                  "crest-badge",
+                  "stacked-totem",
+                  "soft-diamond",
+                  "aero-capsule",
+                  "bear-vinyl",
+                  "aero-wings",
+                  "crown-crest",
+                  "hex-pill",
+                  "bunny-pod",
+                  "fox-ears",
+                  "dino-crest",
+                  "owl-tuft",
+                  "frog-dome",
+                  "retro-tv",
+                  "pocket-egg",
+                  "deep-diver",
+                  "cozy-beanie",
+                  "boombox-pod",
+                  "saturn-orb",
+                  "crescent-moon",
+                  "samurai-crest",
+                  "star-plush",
+                  "mecha-visor",
+                  "wave-lantern",
+                  "lotus-bloom",
+                  "acorn-cap",
+                  "ribbon-bow",
+                  "twin-antenna"
+                ]
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+              },
+              "finish": {
+                "type": "string",
+                "enum": [
+                  "ceramic",
+                  "voxel",
+                  "dither",
+                  "metal",
+                  "stealth",
+                  "flat2d"
+                ]
+              },
+              "grid_size": {
+                "type": "integer",
+                "enum": [
+                  20,
+                  24,
+                  28,
+                  32,
+                  36
+                ]
+              },
+              "led_color": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "cyan",
+                      "amber",
+                      "mint",
+                      "rose",
+                      "white",
+                      "match"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+                  }
+                ]
+              },
+              "display_mode": {
+                "type": "string",
+                "enum": [
+                  "eyes",
+                  "icon"
+                ]
+              },
+              "eye_style": {
+                "type": "string",
+                "enum": [
+                  "blocks",
+                  "ovals",
+                  "wink",
+                  "happy",
+                  "hearts",
+                  "cat",
+                  "visor",
+                  "chill"
+                ]
+              },
+              "work_style": {
+                "type": "string",
+                "enum": [
+                  "scan",
+                  "wave",
+                  "bounce",
+                  "sweep"
+                ]
+              },
+              "icon_name": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+              }
+            }
+          },
           "hidden": {
             "type": "boolean",
             "deprecated": true,
@@ -3941,7 +4076,7 @@
             "type": "object",
             "description": "Accepted. Sessions do not use it."
           },
-          "permission": {
+          "tool_permissions": {
             "oneOf": [
               {
                 "type": "string",
@@ -4087,7 +4222,7 @@
               }
             ],
             "default": "allow",
-            "description": "Which tool calls run, ask a person, or never run: `allow`, `ask` or `deny` (`\"*\"` and `all` also mean `allow`). `skill` belongs to `skills`; `task` is an error: which agents an agent calls is a rule on its Kortix page."
+            "description": "Which tool calls run, ask a person, or never run: `allow`, `ask` or `deny` (`\"*\"` and `all` also mean `allow`), for every tool or per tool, with glob patterns per tool. `skill` belongs to `skills`; `task` is an error: which agents an agent calls is a rule on its Kortix page."
           },
           "prompt": {
             "type": "string",
@@ -4123,7 +4258,7 @@
               "off"
             ],
             "default": "on",
-            "description": "`on`: the model gets every tool plus `codemode`, which runs one JavaScript script that calls the other tools. `only`: `codemode` alone. `off`: no `codemode`. A script's calls follow the agent's `permission`."
+            "description": "`on`: the model gets every tool plus `codemode`, which runs one JavaScript script that calls the other tools. `only`: `codemode` alone. `off`: no `codemode`. A script's calls follow the agent's `tool_permissions`."
           },
           "context": {
             "type": "string",
@@ -4356,7 +4491,7 @@
           },
           "policy_sets": {
             "type": "object",
-            "description": "Connector slug → the name of a policy set on that connector, or this agent's own set inline: `{ description, policies }`, at most 200 rules. A built-in connector (`kortix`, `kortix_toolbox`) takes an inline set with no declaration. Default: the base rules.",
+            "description": "Connector slug → the name of a policy set on that connector, or this agent's own set inline: `{ description, policies }`, at most 200 rules. A built-in connector (`kortix`, `kortix_toolbox`) takes an inline set with no declaration. On `kortix`, a rule whose `match` starts with `workspace.` names Kortix permissions (`workspace.session.start`, `workspace.*`): Allow grants them, the first matching rule decides, and no rule is Block. The agent's role caps them; `kortix validate --scopes` prints every name. Default: the base rules.",
             "additionalProperties": {
               "oneOf": [
                 {
@@ -4558,7 +4693,7 @@
             "default": "none"
           },
           "kortix_permissions": {
-            "description": "Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. `kortix validate --scopes` prints individual permissions.",
+            "description": "Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. Under `\"*\"` an administrative change (members, roles, workspace settings) asks a person first; a list runs what it names without asking, so an agent on `\"*\"` cannot move its own entry to a list: a person does. `kortix validate --scopes` prints individual permissions. The older form: a workspace with Drive-style access writes the agent's Kortix permissions as rules in `policy_sets.kortix` (the switch converts this key), and every reader takes either form.",
             "oneOf": [
               {
                 "type": "array",
@@ -4592,6 +4727,8 @@
                     "project.command.write",
                     "project.file.read",
                     "project.file.write",
+                    "project.memory.read",
+                    "project.memory.write",
                     "project.settings.write",
                     "project.sandbox.write",
                     "project.model.read",
@@ -4671,6 +4808,8 @@
                     "workspace.command.write",
                     "workspace.file.read",
                     "workspace.file.write",
+                    "workspace.memory.read",
+                    "workspace.memory.write",
                     "workspace.settings.write",
                     "workspace.sandbox.write",
                     "workspace.model.read",
@@ -4747,6 +4886,7 @@
                     "member.*",
                     "member.super_admin.*",
                     "members.*",
+                    "memory.*",
                     "model.*",
                     "policy.*",
                     "project.*",
@@ -4765,6 +4905,7 @@
                     "project.gitops.*",
                     "project.gitops.ref.*",
                     "project.members.*",
+                    "project.memory.*",
                     "project.model.*",
                     "project.review.*",
                     "project.sandbox.*",
@@ -4811,6 +4952,7 @@
                     "workspace.member.*",
                     "workspace.member.super_admin.*",
                     "workspace.members.*",
+                    "workspace.memory.*",
                     "workspace.model.*",
                     "workspace.policy.*",
                     "workspace.review.*",
@@ -4981,6 +5123,154 @@
             ],
             "deprecated": true
           },
+          "permission": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "`allow`, `ask` or `deny`. `\"*\"` and `all` also mean `allow`.",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "ask",
+                      "allow",
+                      "deny"
+                    ]
+                  },
+                  {
+                    "pattern": "^\\s*(?:\\*|[aA][lL][lL])\\s*$(?![\\s\\S])"
+                  }
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "todowrite": {
+                    "type": "string",
+                    "description": "`allow`, `ask` or `deny`. `\"*\"` and `all` also mean `allow`.",
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "ask",
+                          "allow",
+                          "deny"
+                        ]
+                      },
+                      {
+                        "pattern": "^\\s*(?:\\*|[aA][lL][lL])\\s*$(?![\\s\\S])"
+                      }
+                    ]
+                  },
+                  "question": {
+                    "type": "string",
+                    "description": "`allow`, `ask` or `deny`. `\"*\"` and `all` also mean `allow`.",
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "ask",
+                          "allow",
+                          "deny"
+                        ]
+                      },
+                      {
+                        "pattern": "^\\s*(?:\\*|[aA][lL][lL])\\s*$(?![\\s\\S])"
+                      }
+                    ]
+                  },
+                  "webfetch": {
+                    "type": "string",
+                    "description": "`allow`, `ask` or `deny`. `\"*\"` and `all` also mean `allow`.",
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "ask",
+                          "allow",
+                          "deny"
+                        ]
+                      },
+                      {
+                        "pattern": "^\\s*(?:\\*|[aA][lL][lL])\\s*$(?![\\s\\S])"
+                      }
+                    ]
+                  },
+                  "websearch": {
+                    "type": "string",
+                    "description": "`allow`, `ask` or `deny`. `\"*\"` and `all` also mean `allow`.",
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "ask",
+                          "allow",
+                          "deny"
+                        ]
+                      },
+                      {
+                        "pattern": "^\\s*(?:\\*|[aA][lL][lL])\\s*$(?![\\s\\S])"
+                      }
+                    ]
+                  },
+                  "doom_loop": {
+                    "type": "string",
+                    "description": "`allow`, `ask` or `deny`. `\"*\"` and `all` also mean `allow`.",
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "ask",
+                          "allow",
+                          "deny"
+                        ]
+                      },
+                      {
+                        "pattern": "^\\s*(?:\\*|[aA][lL][lL])\\s*$(?![\\s\\S])"
+                      }
+                    ]
+                  },
+                  "skill": false,
+                  "task": false
+                },
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "description": "`allow`, `ask` or `deny`. `\"*\"` and `all` also mean `allow`.",
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "ask",
+                            "allow",
+                            "deny"
+                          ]
+                        },
+                        {
+                          "pattern": "^\\s*(?:\\*|[aA][lL][lL])\\s*$(?![\\s\\S])"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string",
+                        "description": "`allow`, `ask` or `deny`. `\"*\"` and `all` also mean `allow`.",
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "ask",
+                              "allow",
+                              "deny"
+                            ]
+                          },
+                          {
+                            "pattern": "^\\s*(?:\\*|[aA][lL][lL])\\s*$(?![\\s\\S])"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "deprecated": true,
+            "description": "Deprecated: use `tool_permissions` (same value)."
+          },
           "kortix_cli": {
             "description": "Deprecated: use `kortix_permissions` (same value).",
             "oneOf": [
@@ -5016,6 +5306,8 @@
                     "project.command.write",
                     "project.file.read",
                     "project.file.write",
+                    "project.memory.read",
+                    "project.memory.write",
                     "project.settings.write",
                     "project.sandbox.write",
                     "project.model.read",
@@ -5095,6 +5387,8 @@
                     "workspace.command.write",
                     "workspace.file.read",
                     "workspace.file.write",
+                    "workspace.memory.read",
+                    "workspace.memory.write",
                     "workspace.settings.write",
                     "workspace.sandbox.write",
                     "workspace.model.read",
@@ -5171,6 +5465,7 @@
                     "member.*",
                     "member.super_admin.*",
                     "members.*",
+                    "memory.*",
                     "model.*",
                     "policy.*",
                     "project.*",
@@ -5189,6 +5484,7 @@
                     "project.gitops.*",
                     "project.gitops.ref.*",
                     "project.members.*",
+                    "project.memory.*",
                     "project.model.*",
                     "project.review.*",
                     "project.sandbox.*",
@@ -5235,6 +5531,7 @@
                     "workspace.member.*",
                     "workspace.member.super_admin.*",
                     "workspace.members.*",
+                    "workspace.memory.*",
                     "workspace.model.*",
                     "workspace.policy.*",
                     "workspace.review.*",
@@ -5325,7 +5622,7 @@
                   },
                   "repos": {
                     "type": "array",
-                    "description": "Explicit clones of the workspace repository, on the session branch. Needs `workspace.gitops.read` in the agent's `kortix_permissions`. None by default.",
+                    "description": "Explicit clones of the workspace repository, on the session branch. Needs `workspace.gitops.read` in the agent's Kortix permissions (`kortix_permissions`, or an Allow rule in `policy_sets.kortix`). None by default.",
                     "items": {
                       "type": "object",
                       "properties": {

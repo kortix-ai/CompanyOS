@@ -33,6 +33,7 @@ const CODE_PATTERNS: readonly RegExp[] = [
 
 /** English values that keep "project" in a sense other than the Kortix container. */
 const ALLOWED: Readonly<Record<string, string>> = {
+  'signupChat.company.personalHint': "the person's own projects, not a Kortix container",
   'showcase.subtitle': 'a piece of work: "from simple requests to mega-complex projects"',
   'tools.getProjectStructure': 'the software project an agent inspects',
   'tools.buildProject': 'the software project an agent builds',
@@ -57,6 +58,11 @@ const ALLOWED: Readonly<Record<string, string>> = {
     'code: a permission prefix placeholder, "e.g. project."',
   'hardcodedUi.i18nComplete.text633dcfcb4a68': 'code: the `project:` key of a YAML sample',
   'hardcodedUi.i18nComplete.textbff69807309f': 'code: the analytics bootstrap script',
+  'gitSync.warning': 'the folder named `Project` in Files',
+  'gitSync.onDescription': 'the folder named `Project` in Files',
+  'gitSync.problem.folderTaken': 'the folder named `Project` in Files',
+  'gitSync.problem.tooManyFiles': 'the folder named `Project` in Files',
+  'settings.featureFlags.flags.config_one_tree.description': 'the folder named `Project` in Files',
   'hardcodedUi.i18nComplete.text544792b85010':
     'hidden search keywords: "project" finds the workspace switcher for people who learned the old word',
 };
@@ -112,6 +118,26 @@ describe('English copy says "workspace", not "project"', () => {
     expect(withoutCode('Back to projects')).toMatch(PROJECT_WORD);
     expect(withoutCode('Create a project')).toMatch(PROJECT_WORD);
   });
+});
+
+// The product says "agent" everywhere: an Agent's pages, their sidebar entry
+// and their desktop tab never say "bot". The catalog keeps the old `bot` key
+// names, and a Slack, Telegram or Teams bot elsewhere in the copy is a real bot.
+const AGENT_SURFACES = [
+  'botPage.',
+  'bots.',
+  'botTasks.',
+  'sidebar.iconRail.bot',
+  'sidebar.botTemplates',
+  'desktopTabs.pages.bots',
+];
+
+test('the Agent surfaces say "agent", not "bot"', () => {
+  const values = [...english].filter(([key]) => AGENT_SURFACES.some((prefix) => key.startsWith(prefix)));
+  expect(values.length).toBeGreaterThan(50);
+  const offenders = values.filter(([, value]) => /\bbots?\b/i.test(withoutCode(value)));
+  expect(offenders.map(([key, value]) => `${key} = ${value}`)).toEqual([]);
+  expect(en.sidebar.iconRail.bot).toBe('Agents');
 });
 
 /**

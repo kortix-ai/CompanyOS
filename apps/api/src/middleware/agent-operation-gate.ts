@@ -14,7 +14,7 @@
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { CallResult } from '../connectors/gateway';
-import { loadPlatformConnectorRules, loadProjectPoliciesFor } from '../connectors/project-policies';
+import { loadGateRules } from '../connectors/project-policies';
 import type { Policy } from '../connectors/policy';
 import { config } from '../config';
 import {
@@ -33,6 +33,7 @@ import { loadedProjectMetadata } from '../feature-flags/for-project';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { agentListAllows, agentPolicySet } from '../iam/agent-scope';
 import type { AgentGrant } from '@kortix/db';
+import type { ConfigChangeRefused } from '@kortix/api-contract';
 import { isHumanOnlyAction } from '@kortix/shared/workspace-actions';
 import { getAgentGrant } from './agent-scope';
 import { getRequestOnBehalfOf } from './on-behalf-of';
@@ -349,14 +350,14 @@ async function decideRequest(c: Context, operation: Operation, input: DecisionIn
   // The same rules the gateway reads for a call through the `kortix`
   // connector, so the rules page, the gateway and a direct call agree.
   const setName = agentPolicySet(grant, KORTIX_CONNECTOR_SLUG);
-  const [stored, own, trust] = await Promise.all([
-    projectId ? loadProjectPoliciesFor(projectId) : Promise.resolve([] as Policy[]),
-    projectId
-      ? loadPlatformConnectorRules(projectId, KORTIX_CONNECTOR_SLUG, setName, grant?.agent ?? null)
-      : Promise.resolve({ connectorPolicies: [] as Policy[], setPolicies: setName ? null : undefined }),
-    // A key outside a session read no outside message: it acts with the agent's own trust.
-    c.get('sessionId') ? enforcedSessionTrust(projectId, c.get('sessionId') as string) : Promise.resolve('principal' as const),
-  ]);
+  const connectorCall = c.req.path.startsWith('/v1/connectors/') && c.req.path.endsWith('/call');
+  const bound = (c.get('sessionId') as string | undefined) || null;
+  const { projectPolicies: stored, own } = projectId
+    ? await loadGateRules(projectId, grant?.agent ?? null, setName, { keepMetadata: bound !== null || connectorCall, keepProject: connectorCall })
+    : { projectPolicies: [] as Policy[], own: { connectorPolicies: [] as Policy[], setPolicies: setName ? null : undefined } };
+  // The project's metadata is in the request now, so this reads only for a project with `untrusted_sessions` on.
+  // A key outside a session read no outside message: it acts with the agent's own trust.
+  const trust = bound ? await enforcedSessionTrust(projectId, bound) : ('principal' as const);
   const projectPolicies = stored.filter(isKortixPolicy);
   const conditional = [...projectPolicies, ...own.connectorPolicies, ...(own.setPolicies ?? [])].some(
     (p) => (p.conditions?.length ?? 0) > 0 || p.conditionsInvalid,
@@ -383,6 +384,51 @@ async function decideRequest(c: Context, operation: Operation, input: DecisionIn
   return { decision, ...(boundary ? { boundary } : {}) };
 }
 
+/** The config writes that, in view mode, hold a change for a person where the agent boundary blocks it. */
+const BOUNDARY_HOLD_OPERATIONS: ReadonlySet<string> = new Set(['config.changes.create', 'config.restore', 'config.versions.revert']);
+const CONFIG_BOUNDARY_HOLD = 'configBoundaryHold';
+
+/**
+ * Owner decision (Drive-style access, 2026-12-05): in view mode a config
+ * write the path levels allow but that changes another agent's config the
+ * caller may not configure becomes a change request for a person who may,
+ * not a refusal. True, and the reason stored for the write path, for an
+ * agent session's config write that only the agent boundary's default
+ * blocks (no person's rule decided it), on a
+ * seeded `path_access` workspace whose metadata the request has read (the
+ * session trust check). The write path then holds the change
+ * (`needs_person`: 403 `agent_boundary`), and still refuses what it refuses
+ * (a path at level none: 404, validation, the secret scan, the grant
+ * ceiling). Anything else: false, and the gate refuses as before.
+ */
+async function holdsForBoundary(c: Context, operation: Operation, decision: KortixRuleDecision, boundary: AgentBoundary | undefined): Promise<boolean> {
+  // A person's rule that blocks (`@agents: block`, `@agents.<name>: block`, `kortix.@agents: block`) is their decision:
+  // it stays a 403. Only the boundary's default is held.
+  if (decision.source !== 'boundary' || decision.action !== 'block' || decision.ruled || !boundary || !BOUNDARY_HOLD_OPERATIONS.has(operation.id)) return false;
+  const projectId = (c.get('tokenProjectId') as string | undefined) ?? null;
+  if (!c.get('sessionId') || !projectId) return false;
+  const loaded = loadedProjectMetadata(projectId);
+  const metadata = loaded ? await loaded : undefined;
+  if (metadata === undefined || !resolveFeatureFlag(metadata, 'path_access')) return false;
+  const { pathAccessSeedOf } = await import('../iam/path-access');
+  if (pathAccessSeedOf(metadata) === null) return false;
+  // The text names no agent: it reaches the session and its held change, and the session may not see every agent.
+  const reason: ConfigChangeRefused = {
+    status: 'refused',
+    http_status: 403,
+    code: 'agent_boundary',
+    error: 'This change changes other agents\' config. A person who may configure them accepts it, or allows this agent under "Configure other agents" on its Kortix page.',
+    action: operation.action,
+  };
+  c.set(CONFIG_BOUNDARY_HOLD, reason);
+  return true;
+}
+
+/** The reason the gate stored for holding this request's config write for a person ({@link holdsForBoundary}), or null. */
+export function configBoundaryHold(c: Context): ConfigChangeRefused | null {
+  return (c.get(CONFIG_BOUNDARY_HOLD) as ConfigChangeRefused | undefined) ?? null;
+}
+
 /** Decide the request: nothing for allow, a Response for ask, a thrown 403 for block. */
 export async function gateAgentOperation(c: Context): Promise<Response | undefined> {
   if (!isAgentRequest(c)) return undefined;
@@ -404,6 +450,7 @@ export async function gateAgentOperation(c: Context): Promise<Response | undefin
   c.set('operation', operation);
   if (decision.action === 'always_run') return undefined;
   if (decision.action === 'require_approval') return askThroughGateway(c, operation, path);
+  if (await holdsForBoundary(c, operation, decision, boundary)) return undefined;
   throw refusal(operation, decision, boundary);
 }
 
@@ -413,20 +460,27 @@ export async function gateAgentOperation(c: Context): Promise<Response | undefin
  * `/Config`): decided as the `config.changes.create` it is, so a save in
  * Files and `kortix config push` get one answer. The gate above decided the
  * Files operation, which names no agent: its path is in the query and its
- * body is the file. Any config path can hold any agent's config (`*`, as
- * agent-boundary-targets.ts reads the config change). A rule with conditions
- * applies as if it matched. Ask cannot hold a file's bytes: 403
- * `approval_required`, and the push asks. Nothing for a person.
+ * body is the file. `changes`: the config paths the write changes (null: a
+ * path no config path maps to). Any config path can hold any agent's config
+ * (`*`); in view mode the paths name the agents they configure, as
+ * agent-boundary-targets.ts reads a config change, and a write only the
+ * boundary blocks is held for a person ({@link holdsForBoundary}). A rule
+ * with conditions applies as if it matched. Ask cannot hold a file's bytes:
+ * 403 `approval_required`, and the push asks. Nothing for a person.
  */
-export async function gateConfigTreeWrite(c: Context): Promise<void> {
+export async function gateConfigTreeWrite(c: Context, changes: ReadonlyArray<{ path: string }> | null = null): Promise<void> {
   if (!isAgentRequest(c)) return;
   const declared = operationById('config.changes.create')?.operation;
   if (!declared) throw new Error('config.changes.create is not a registered operation');
   const { decision, boundary } = await decideRequest(c, declared, {
-    boundary: async (caller) => ({ caller, kind: 'configure', targets: ['*'] }),
+    boundary: async (caller, projectId) => {
+      const { configWriteAgents } = await import('../projects/surface');
+      return { caller, kind: 'configure', targets: await configWriteAgents(projectId, changes) };
+    },
     args: async () => null,
   });
   if (decision.action === 'always_run') return;
+  if (await holdsForBoundary(c, declared, decision, boundary)) return;
   if (decision.action !== 'require_approval') throw refusal(declared, decision, boundary);
   const message = 'Saving config needs a person\'s approval. Use `kortix config push`: it asks for the approval and saves after it.';
   throw json403({ error: true, status: 403, code: 'approval_required', operation: declared.id, action: declared.action, message }, message);

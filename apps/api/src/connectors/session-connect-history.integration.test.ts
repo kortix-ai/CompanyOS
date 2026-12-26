@@ -6,7 +6,8 @@ import { db, withDbTransaction } from '../shared/db';
 
 import { dbConnectorRouterDeps } from './db-deps';
 import { serializeConnection } from '../projects/lib/connection-view';
-import { composioConnectionMetadata, mergeRequestingSession, takeRequestingSession } from './db-deps-connect';
+import { mergeRequestingSession, takeRequestingSession } from './connect-request';
+import { composioConnectionMetadata } from './db-deps-connect';
 
 const outsideTransaction = new AsyncResource('connect-history-stamp');
 
@@ -105,7 +106,7 @@ test('a new session stamp preserves a completion committed while the stamp waits
 });
 
 test('public connection views omit internal session references without mutating stored metadata', () => {
-  const metadata = { requesting_session_id: sessionId, connect_session_ids: [sessionId], provider: 'composio' };
+  const metadata = { requesting_session_id: sessionId, requesting_session_at: '2026-01-01T00:00:00.000Z', connect_session_ids: [sessionId], provider: 'composio' };
   const view = serializeConnection({ connectionId, connectorAlias: 'calendar', ownerType: 'project',
     ownerId: null, label: 'Calendar', status: 'active', isDefault: true, metadata });
   expect(view.metadata).toEqual({ provider: 'composio' });

@@ -1,7 +1,9 @@
 'use client';
 
-import { useReviewSessionSummary } from '../../../internal/hooks/use-review-session-summary';
+import { useReviewNeeds, useReviewSessionSummary } from '../../../internal/hooks/use-review-session-summary';
 import { GrantRequestsSection } from '../../../access/grant-requests/grant-requests-section';
+import { JoinRequestsSection } from '../../../access/join-requests/join-requests-section';
+import { AutoDismissRow } from '../../../workspace/review/auto-dismiss-row';
 import { useTranslations } from '../../../i18n';
 /**
  * Review Center wired to live data: fetches the project's review items, maps the
@@ -33,6 +35,7 @@ import {
   type ChangeRequestDismissInput,
   type ReviewSegment,
   type ReviewVerdict,
+  changeRequestControlsFrom,
   closeChangeRequest,
   listProjectSessions,
   listReviewItems,
@@ -43,9 +46,9 @@ import {
   reviewVerdictAllowed,
   setChangeRequestRisk,
 } from '@kortix/sdk';
-import { clearStartStash, contract, qk, reviewItemsOf, useFeatureFlag, useSessionAsks } from '@kortix/sdk/react';
+import { clearStartStash, contract, qk, reviewItemsOf, useFeatureFlag, useGrantRequests, useNeedsYou, useSessionAsks } from '@kortix/sdk/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useUiRouter, useUiSearchParams } from '../../../providers/ui-provider';
+import { useUiRouter, useUiSearchParams, useUiViewerId } from '../../../providers/ui-provider';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   invalidateReviewInbox,
@@ -55,7 +58,7 @@ import {
   useReviewItemById,
   useReviewItems,
   withFreshApprovalDetail,
-} from '../../../workspace/review/hooks/use-review-items';
+} from '../../../files/project/hooks/use-review-items';
 import { mapApiReviewItem } from '../../../workspace/review/map';
 import {
   connectorCallId,
@@ -63,7 +66,7 @@ import {
   isApprovalExpiredError,
   itemDeepLink,
 } from '../../../workspace/review/review-actions';
-import { DECK_KINDS, deckOrder } from '../../../session/prompts/ask-deck-model';
+import { DECK_KINDS, isAskLink } from '../../../session/prompts/ask-deck-model';
 import { ReviewCenter } from '../../../workspace/review/review-center';
 import { readMergeError, isStillMerging } from '../../../files/project/merge-failure';
 import {
@@ -77,10 +80,11 @@ const AskDeck = lazy(() =>
 );
 import { REVIEW_VERDICT_ANNOUNCED } from '../../../workspace/review/review-reducer';
 import type { ReviewedAccept } from '../../../workspace/review/types';
-import { isEasyApply } from '../../../files/project/risk-copy';
+import type { AllReviewItems } from '../../../workspace/review/review-center';
+import { ACCESS_REQUEST_PREFIX, accessRequestRows, feedRequestRows, isRequestId, JOIN_REQUEST_PREFIX } from './access-request-rows';
 
-/** Pages Merge all reads at most (200 items each): a bound on a runaway walk. */
-const MERGE_ALL_MAX_PAGES = 20;
+/** Pages a bulk action reads at most (200 items each): a bound on a runaway walk. */
+const READ_ALL_MAX_PAGES = 20;
 
 /**
  * How many session deep links the inbox warms up front. A page holds up to 50
@@ -106,17 +110,24 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   const cans = useProjectCans(projectId, REVIEW_CONTROL_ACTIONS);
   const deckFlag = useFeatureFlag(projectId, 'review_swipe');
   const deckEnabled = deckFlag.enabled;
-  // The deck claims the inbox's empty pane only while an agent asks something
-  // (or the asks still load). With none, its own "Nothing waits on you" would
-  // sit beside rows that do wait, so the pane shows "Select an item" instead.
-  // Same query as the deck's own: a cache hit, not a second request.
+  // What agents ask is in the same list as the reviews. An answered ask leaves
+  // it at once: the card holds the answer for its 5 s Undo window.
   const asks = useSessionAsks(projectId, { enabled: Boolean(projectId) });
-  const [selectedAskId, setSelectedAskId] = useState<string | null>(null);
-  const [currentAskId, setCurrentAskId] = useState<string | null>(null);
   const [hiddenAskIds, setHiddenAskIds] = useState<ReadonlySet<string>>(() => new Set());
-  const deckAsks = deckOrder((asks.data?.asks ?? []).filter((ask) => DECK_KINDS.has(ask.kind)), [], hiddenAskIds);
-  const deckShows =
-    asks.isLoading || asks.isError || (asks.data?.asks ?? []).some((ask) => DECK_KINDS.has(ask.kind));
+  const openAsks = useMemo(
+    () => (asks.data?.asks ?? []).filter((ask) => DECK_KINDS.has(ask.kind) && !hiddenAskIds.has(ask.id)),
+    [asks.data, hiddenAskIds],
+  );
+  // Requests no session carries, from the one needs-you list: access a person or an
+  // agent asks for, and people asking to join. An older API lists access requests alone.
+  const tGrant = useTranslations('grantRequests');
+  const viewerId = useUiViewerId();
+  const requests = useGrantRequests(projectId);
+  const feed = useNeedsYou(projectId);
+  const accessRequests = useMemo(() => {
+    const named = accessRequestRows(requests.data?.requests ?? [], viewerId, (key, values) => tGrant(key as never, values as never));
+    return feed.data ? feedRequestRows(feed.data, named) : named;
+  }, [requests.data, feed.data, viewerId, tGrant]);
   const qc = useQueryClient();
   const router = useUiRouter();
   const closeCustomize = useSettingsPanelStore((s) => s.close);
@@ -139,16 +150,31 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   const lowRiskReadyTotal = segment === 'needs_you' ? data?.pages[0]?.low_risk_ready_total : undefined;
   // A link names one item (`?id=cr:…` from a session's change list). It may be
   // in another segment or past the loaded pages: read it by id.
-  const idParam = useUiSearchParams()?.get('id') ?? null;
+  const search = useUiSearchParams();
+  const idParam = search?.get('id') ?? null;
+  // An ask (`?id=question:…`) and an access request are not review items: they have no by-id read.
+  const askParam = isAskLink(idParam) ? idParam : null;
+  const requestLinked = isRequestId(idParam);
+  const itemParam = askParam || requestLinked ? null : idParam;
+  // The card loads with the first ask or ask link, then stays: a staged answer outlives the list.
+  const askWanted = Boolean(askParam) || openAsks.length > 0 || accessRequests.length > 0;
+  const [askUsed, setAskUsed] = useState(askWanted);
+  if (askWanted && !askUsed) setAskUsed(true);
   const linkedMissing = Boolean(
-    idParam && isFetched && !rows.some((row) => row.review_item_id === idParam),
+    itemParam && isFetched && !rows.some((row) => row.review_item_id === itemParam),
   );
   // An opened connector approval is read by id too, even when it is on the
   // page: that read loads its content once (a legacy row's draft or pull
   // request). The list item shows until it answers, then its detail swaps in.
-  const openedCall = Boolean(idParam?.startsWith('call:'));
-  const linked = useReviewItemById(projectId, idParam, linkedMissing || openedCall);
-  const linkedRow = linkedMissing ? linked.data : undefined;
+  const openedCall = Boolean(itemParam?.startsWith('call:'));
+  const linked = useReviewItemById(projectId, itemParam, linkedMissing || openedCall);
+  // The open item can leave its list between two reads: it stays on screen, with
+  // a note being typed, until the read by id answers.
+  const listed = itemParam ? rows.find((row) => row.review_item_id === itemParam) : undefined;
+  const [kept, setKept] = useState(listed);
+  if (listed && listed !== kept) setKept(listed);
+  const lastSeen = !linked.isError && kept?.review_item_id === itemParam ? kept : undefined;
+  const linkedRow = linkedMissing ? (linked.data ?? lastSeen) : undefined;
   const act = useActReviewItem();
   const bulk = useBulkActReviewItems();
   const resolve = useResolveReviewApproval();
@@ -172,8 +198,12 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
     for (const s of sessions ?? []) {
       if (s.name) m[s.session_id] = s.name;
     }
+    // The row names its own session: it reaches past the sessions listed here.
+    for (const row of linkedRow ? [...rows, linkedRow] : rows) {
+      if (row.origin_session_id && row.origin_session_title) m[row.origin_session_id] = row.origin_session_title;
+    }
     return m;
-  }, [sessions]);
+  }, [sessions, rows, linkedRow]);
 
   const items = useMemo(
     () =>
@@ -292,20 +322,26 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
     return item ? { label: number != null ? `#${number} ${item.title}` : item.title } : undefined;
   }
 
-  /** Every open change Merge all may merge, read through every page (the list holds only the loaded ones). */
-  async function listLowRiskReady(): Promise<string[]> {
-    const ids: string[] = [];
+  /** Every open item, read through every page: Merge all and Dismiss old reach past the loaded ones. */
+  async function listAllItems(): Promise<AllReviewItems> {
+    const all: AllReviewItems = { items: [], complete: false };
     let cursor: string | undefined;
-    for (let page = 0; page < MERGE_ALL_MAX_PAGES; page += 1) {
+    for (let page = 0; page < READ_ALL_MAX_PAGES; page += 1) {
       const res = await listReviewItems(projectId, { segment: 'needs_you', limit: 200, cursor });
-      for (const row of res.review_items) {
-        const item = mapApiReviewItem(row, projectName, sessionLabels);
-        if (isEasyApply(item) && reviewVerdictAllowed(item, 'approve', cans)) ids.push(item.id);
-      }
-      if (!res.next_cursor) break;
+      for (const row of res.review_items) all.items.push(mapApiReviewItem(row, projectName, sessionLabels));
+      if (!res.next_cursor) return { ...all, complete: true };
       cursor = res.next_cursor;
     }
-    return ids;
+    return all;
+  }
+
+  /** Whether the change is already where the action would put it: somebody else, or a lost answer. */
+  async function alreadyIs(crId: string, status: 'merged' | 'closed'): Promise<boolean> {
+    try {
+      return (await fetchChangeRequest(projectId, crId)).change_request.status === status;
+    } catch {
+      return false;
+    }
   }
 
   function actOnItem(
@@ -456,51 +492,61 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
     router.push(href);
   }
 
-  // The Needs you tab's count: review items waiting on the viewer (the server's total, every page).
-  const { totalNeedsYou: needsYouTotal, segmentTotals } = useReviewSessionSummary(projectId, {
-    enabled: !!projectId,
-  });
+  // The one count every surface shows, and whether a store behind it did not answer.
+  const needs = useReviewNeeds(projectId);
+  const { segmentTotals } = useReviewSessionSummary(projectId, { enabled: !!projectId });
   return (
     <>
     {undo.confirm}
     <ReviewCenter
-      sessionAsks={deckAsks}
-      needsYouRequests={projectId ? <GrantRequestsSection workspaceId={projectId} sessionlessOnly /> : undefined}
-      selectedAskId={currentAskId}
-      onSelectAsk={setSelectedAskId}
+      sessionAsks={openAsks}
+      accessRequests={accessRequests}
+      renderAccessRequest={(id) => (
+        <div className="space-y-6">
+          <GrantRequestsSection
+            workspaceId={projectId}
+            sessionlessOnly
+            highlightId={id?.startsWith(ACCESS_REQUEST_PREFIX) ? id.slice(ACCESS_REQUEST_PREFIX.length) : null}
+          />
+          <JoinRequestsSection
+            workspaceId={projectId}
+            highlightId={id?.startsWith(JOIN_REQUEST_PREFIX) ? id.slice(JOIN_REQUEST_PREFIX.length) : null}
+          />
+        </div>
+      )}
       needsYouDeck={
-        projectId && deckShows
-          ? ({ paused }) => (
-              // `empty={null}`: in the 5 s Undo window after the last card,
-              // the deck draws nothing (the inbox shows its own empty state)
-              // rather than "Nothing waits on you" beside rows that do.
+        projectId && askUsed
+          ? ({ paused, keysOff, visibleAskIds, selectedAskId, onClearSelection }) => (
+              // `empty={null}`: in the 5 s Undo window after the last card the
+              // deck draws nothing; the page shows its own empty state.
               <Suspense fallback={null}>
                 <AskDeck
                   projectId={projectId}
                   onOpenSession={openSession}
                   empty={null}
                   paused={paused}
-                  onCurrentAskChange={setCurrentAskId}
+                  keysOff={keysOff}
+                  visibleAskIds={visibleAskIds}
                   onHiddenAskIdsChange={setHiddenAskIds}
                   selectedAskId={selectedAskId}
-                  onClearSelection={() => setSelectedAskId(null)}
+                  onClearSelection={onClearSelection}
                 />
               </Suspense>
             )
           : undefined
       }
+      autoDismiss={(days) => <AutoDismissRow projectId={projectId} days={days} />}
       initialItems={items}
       // Behind `review_swipe`: Needs you opens on the swipe deck.
       deckEnabled={deckEnabled}
-      // The Review page shows one item at a time, the first one open (or the cards).
-      layout="focus"
       defaultView={deckEnabled ? 'cards' : 'list'}
       segment={segment}
       onSegmentChange={setSegment}
       loadMore={
         hasNextPage
           ? {
-              onLoadMore: () => void fetchNextPage(),
+              pages: data?.pages.length,
+              onLoadMore: () => void fetchNextPage({ cancelRefetch: false }),
               isLoading: isFetchingNextPage,
               isError: isFetchNextPageError,
             }
@@ -510,14 +556,16 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       isFetching={isFetching}
       // A linked item outside the pages holds the skeleton until its own read settles.
       // The Cards flag settles first too: Cards opens on the deck, not on the first item.
-      isFetched={isFetched && !deckFlag.isLoading && (!linkedMissing || linked.isFetched)}
+      // A linked access request waits for the requests, loaded or failed.
+      isFetched={isFetched && !deckFlag.isLoading && (!linkedMissing || linked.isFetched) && (!requestLinked || (requests.isFetched && feed.isFetched))}
       isError={isError}
+      incomplete={needs.incomplete || asks.isError || requests.isError || feed.isError}
       sessionLabels={sessionLabels}
       onAct={handleAct}
       onBulkAct={handleBulkAct}
-      // Merge all in the Low risk section: one merge per change, low risk only.
+      // One merge per change, low risk only.
       // The server rates each one again on the commits it lands.
-      onMergeLowRisk={async (id) => {
+      onMergeLowRisk={!changeRequestControlsFrom(cans).canMerge ? undefined : async (id) => {
         const crId = crChangeRequestId(id);
         if (!crId) throw new Error('Not a change request');
         try {
@@ -527,30 +575,55 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
           // land, so read the change until it settles.
           if (readMergeError(e).code === 'CR_NOTHING_TO_MERGE') return;
           if (
-            isStillMerging(e) &&
-            (await waitForChangeRequest(
-              () => fetchChangeRequest(projectId, crId),
-              (cr) => cr.status === 'merged',
-            ))
+            isStillMerging(e)
+              ? await waitForChangeRequest(
+                  () => fetchChangeRequest(projectId, crId),
+                  (cr) => cr.status === 'merged',
+                )
+              : await alreadyIs(crId, 'merged')
           ) {
             return;
           }
           throw e;
         }
       }}
-      onMergeLowRiskDone={refreshInbox}
-      verdictAllowed={(item, verdict) => reviewVerdictAllowed(item, verdict, cans)}
-      onRefresh={() => void refetch()}
+      // One change of a bulk dismiss: no toast of its own, the run says how it ended.
+      onCloseChange={!changeRequestControlsFrom(cans).canClose ? undefined : async (id) => {
+        const crId = crChangeRequestId(id);
+        if (!crId) throw new Error('Not a change request');
+        try {
+          await closeChangeRequest(projectId, crId);
+        } catch (e) {
+          if (!(await alreadyIs(crId, 'closed'))) throw e;
+        }
+      }}
+      onBulkChangesDone={() => {
+        invalidateAfterChangeRequestWrite(qc, projectId);
+        refreshInbox();
+      }}
+      // Work decisions need the displayed revision. Neither a swipe nor a bulk action carries it.
+      verdictAllowed={(item, verdict) => !(item.kind === 'output' && item.detail.work) && reviewVerdictAllowed(item, verdict, cans)}
+      onRefresh={() => {
+        void refetch();
+        refreshInbox();
+        void requests.refetch();
+        void feed.refetch();
+      }}
       recoveringCrId={startingCrId}
       onRecoverChange={recoverChange}
       onOpenSession={openSession}
       lowRiskReadyTotal={lowRiskReadyTotal}
-      needsYouTotal={needsYouTotal}
+      needsYouTotal={needs.total}
       segmentTotals={segmentTotals}
-      listLowRiskReady={listLowRiskReady}
+      listAllItems={listAllItems}
       onPrefetch={(item) => {
         const crId = crChangeRequestId(item.id);
-        if (crId) prefetchChange(crId, { mergePreview: item.status === 'needs_you' });
+        if (crId) {
+          prefetchChange(crId, {
+            mergePreview: item.status === 'needs_you',
+            headRef: item.kind === 'change' ? item.detail.advanced.headRef : undefined,
+          });
+        }
       }}
       onReply={async (id, input) => {
         const crId = crChangeRequestId(id);

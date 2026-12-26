@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { startSessionLogSync } from '../core/session-log/sync-controller';
+import { retainSessionLog, startSessionLogSync } from '../core/session-log/sync-controller';
 import { getSessionCacheOwnership, resolveSessionCacheOwnerScope, sessionCacheOwnerScopesConflict } from '../browser/session-sync/session-cache-ownership';
 import { onTabVisible } from '../browser/session-sync/visibility';
 import { useSyncStore } from '../browser/stores/sync-store';
@@ -358,6 +358,15 @@ export function useSessionLogSync(
   }, [boxReady]);
 
   return state;
+}
+
+/**
+ * Keeps a session's log while this component is mounted, also while no reader of it runs: a host
+ * that keeps a session view mounted but hidden (its effects, so its reads, stopped) holds it from
+ * outside that view, so the view shown again still has every page it had read (KRTX-5860).
+ */
+export function useRetainSessionLog(sessionId: string): void {
+  useEffect(() => retainSessionLog(useSyncStore.getState, sessionId), [sessionId]);
 }
 
 function scheduleRetry(run: () => void, ms: number): () => void {

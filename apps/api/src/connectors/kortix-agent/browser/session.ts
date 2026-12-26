@@ -64,6 +64,7 @@ export { SessionBrowserError, type AccountGate } from './session-context';
 export { sessionBrowserLiveLink, takeOverSessionBrowser, releaseSessionBrowser, requestHumanHandoff, type BrowserRequestAnswer } from './handoff';
 import { asksForWebsite } from '@kortix/api-contract/browser-intent';
 import { placeNextToBoxes } from './placement';
+import { sandboxOwnershipMarker } from '../../../platform/sandbox-ownership';
 import * as platinum from './platinum';
 import { type BrowserSettings, DEFAULT_BROWSER_SETTINGS, browserCreateFields, settingsFromStored, settingsToStored } from './settings';
 import { EU_BOUNDARY_COUNTRIES } from './site';
@@ -541,7 +542,7 @@ async function ensureOwnBrowser(
       profileId: null,
       fields: await fields,
       maxDurationMinutes: settings.max_minutes,
-      metadata: platinumMetadata(session, run.runId),
+      metadata: { ...platinumMetadata(session, run.runId), 'kortix.managed': await sandboxOwnershipMarker() },
       idempotencyKey: `kortix-session-browser-${run.runId}`,
       waitMs: Math.max(1_000, opts.deadline - Date.now()),
       // agent-browser waits ~30 s for a launch: a template copy is asked about again by the next launch (same key).
@@ -940,8 +941,9 @@ export interface SessionBrowserSweepResult {
  * 2. A create nobody finished in 3 minutes → delete what Platinum made, close.
  * 0. An agent's request for a person whose handoff ended (timeout, Done on
  *    Platinum's own page) or whose browser stopped → tell the agent.
- * 3. Platinum browsers tagged `kortix_purpose=session` whose run is closed or
- *    missing (a lost answer, a crash between create and record) → delete.
+ * 3. This environment's Platinum browsers tagged `kortix_purpose=session` and
+ *    `kortix.managed=<this deployment>` whose run is closed or missing (a lost
+ *    answer, a crash between create and record) → delete.
  */
 export async function sweepSessionBrowsers(limit = 100): Promise<SessionBrowserSweepResult> {
   const result: SessionBrowserSweepResult = { alive: 0, closed: 0, strays: 0, requestsEnded: 0, errors: 0 };
@@ -991,7 +993,9 @@ export async function sweepSessionBrowsers(limit = 100): Promise<SessionBrowserS
     }
   }
   try {
-    const tagged = (await platinum.listBrowsers({ kortix_purpose: 'session' })).filter((b) => b.status !== 'deleted');
+    // Only this environment's session browsers: deployments share one Platinum key, so
+    // "not open in this database" belongs to another environment and is never ours to delete.
+    const tagged = (await platinum.listBrowsers({ kortix_purpose: 'session', 'kortix.managed': await sandboxOwnershipMarker() })).filter((b) => b.status !== 'deleted');
     const runIds = tagged.map((b) => b.metadata?.kortix_run).filter((id): id is string => typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id));
     const open = new Set(
       runIds.length === 0
@@ -1009,8 +1013,14 @@ export async function sweepSessionBrowsers(limit = 100): Promise<SessionBrowserS
       const age = browser.created_at ? now - Date.parse(browser.created_at) : Infinity;
       if (typeof runId === 'string' && open.has(runId)) continue;
       if (age < PENDING_ABANDON_MS) continue;
-      await platinum.deleteBrowser(browser.id).catch(() => {});
-      result.strays += 1;
+      try {
+        await platinum.deleteBrowser(browser.id);
+        logger.info('[session-browser] stray browser deleted', { browserId: browser.id, runId: typeof runId === 'string' ? runId : null });
+        result.strays += 1;
+      } catch (error) {
+        result.errors += 1;
+        logger.warn('[session-browser] stray browser delete failed; the next tick retries', { browserId: browser.id, error: String(error).slice(0, 300) });
+      }
     }
   } catch (error) {
     result.errors += 1;

@@ -58,7 +58,7 @@ const PUBLIC_MAIL_DOMAINS = new Set([
 type Home = 'managed' | 'own';
 
 /** A price in dollars, as precise as it is: `$1`, `$0.0009`. */
-function usd(amount: number): string {
+export function usd(amount: number): string {
   return `$${amount.toLocaleString('en-US', { maximumFractionDigits: 4 })}`;
 }
 export type Senders = 'me' | 'team' | 'anyone' | 'custom';
@@ -109,11 +109,14 @@ export function senderPolicyFor(
 export function EmailConnectForm({
   projectId,
   account,
+  agentName,
   onConnected,
 }: {
   projectId: string;
   /** The new account's name and owner: you only, or the project (shared). */
   account: { label?: string; share: 'me' | 'project' };
+  /** The agent its mail starts. Unset: the workspace's default agent. */
+  agentName?: string;
   onConnected: (inbox: EmailInbox) => void;
 }) {
   const t = useTranslations('emailConnect');
@@ -185,6 +188,7 @@ export function EmailConnectForm({
       {
         projectId,
         share: account.share,
+        ...(agentName ? { agent_name: agentName } : {}),
         ...(account.label?.trim() ? { label: account.label.trim() } : {}),
         ...(home === 'own' ? { api_key: key } : {}),
         display_name: displayName.trim() || undefined,

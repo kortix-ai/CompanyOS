@@ -2,6 +2,7 @@
 // One payload shape for Expo `data` and the Web Push JSON body, so a tap
 // routes the same way on both.
 import { pushTypeOf, type NotificationKindName } from '@kortix/shared/notification-kinds';
+import { workspaceSettingsPath } from '@kortix/shared/workspace-settings';
 import type { PushDeviceTokenRow } from './device-tokens';
 import type { ExpoPushMessage } from './expo-push';
 
@@ -72,6 +73,17 @@ export function pushBodyFor(kind: NotificationKindName, detail: string): string 
  */
 export const REMINDER_ID_PREFIX = 'reminder.';
 
+/** The dedupe key of an access request a person decides in Review: the ask id `grant:<request id>`. */
+export const GRANT_DEDUPE_PREFIX = 'grant:';
+
+/** The dedupe key of a submitted output that waits for its reviewer: `work:<review item id>:<version>:…`. */
+export const WORK_DEDUPE_PREFIX = 'work:';
+
+/** A `/workspaces/…` path under the old `/projects/…` prefix (why: `notificationUrl`). */
+function legacyPrefix(path: string): string {
+  return path.replace(/^\/workspaces/, '/projects');
+}
+
 /** The web path a notification opens. `notification=` lets the page mark it read. */
 export function notificationUrl(input: {
   notificationId: string;
@@ -80,32 +92,40 @@ export function notificationUrl(input: {
   triggerSlug: string | null;
   kind?: string;
   accountId?: string;
+  dedupeKey?: string | null;
 }): string {
   // Still `/projects/…`, not the web's `/workspaces/…` (2026-11-06): mobile
   // builds before then open an artifact push only for a `/projects/` path
   // (apps/mobile/lib/notifications/push.ts). The web redirects the old path,
   // `public/sw.js` and the notification center rewrite it, and emails name the
   // canonical page (notification-email.ts `absoluteAppUrl`). Switch once no
-  // supported mobile build predates the change.
+  // supported mobile build predates the change. The part after the project id
+  // may move: no mobile build reads it for a settings page (a tap opens
+  // `data.projectId`).
   const query = `?notification=${encodeURIComponent(input.notificationId)}`;
   // A Capture fleet-health alert opens the account's Devices page.
   if (input.kind?.startsWith('capture_device_') && input.accountId) {
     return `/capture/${encodeURIComponent(input.accountId)}/devices${query}`;
   }
-  // Changes waiting for review open the workspace's Review page (flag `review_automation`).
-  if (input.kind === 'review_waiting' && input.projectId) {
+  // Changes waiting for review (flag `review_automation`) and access requests open the workspace's Review page.
+  if ((input.kind === 'review_waiting' || input.dedupeKey?.startsWith(GRANT_DEDUPE_PREFIX)) && input.projectId) {
     return `/projects/${encodeURIComponent(input.projectId)}/review${query}`;
+  }
+  // A submitted output opens itself in Review.
+  if (input.dedupeKey?.startsWith(WORK_DEDUPE_PREFIX) && input.projectId) {
+    const id = input.dedupeKey.split(':')[1] ?? '';
+    return `/projects/${encodeURIComponent(input.projectId)}/review${query}&id=${encodeURIComponent(id)}`;
   }
   // A channel health alert opens the Channels tab of the workspace's connectors.
   if (input.kind?.startsWith('channel_') && input.projectId) {
-    return `/projects/${encodeURIComponent(input.projectId)}/admin/connectors?scope=channels&notification=${encodeURIComponent(input.notificationId)}`;
+    return legacyPrefix(workspaceSettingsPath(input.projectId, 'connectors', { scope: 'channels', notification: input.notificationId }));
   }
   if (input.projectId && input.sessionId) {
     return `/projects/${encodeURIComponent(input.projectId)}/sessions/${encodeURIComponent(input.sessionId)}${query}`;
   }
   if (input.projectId && input.triggerSlug) {
     // One Triggers page lists kortix.yaml and runtime triggers (loops included).
-    return `/projects/${encodeURIComponent(input.projectId)}/admin/triggers${query}`;
+    return legacyPrefix(workspaceSettingsPath(input.projectId, 'triggers', { notification: input.notificationId }));
   }
   if (input.projectId) return `/projects/${encodeURIComponent(input.projectId)}${query}`;
   return `/projects${query}`;
@@ -120,6 +140,7 @@ export function buildPushContent(input: {
   sessionId: string | null;
   triggerSlug: string | null;
   accountId?: string;
+  dedupeKey?: string | null;
   answerButtons?: PushAnswerButtons | null;
   /** The push body in place of the kind's line (`pushBodyFor`): a report's first line. */
   pushBody?: string | null;

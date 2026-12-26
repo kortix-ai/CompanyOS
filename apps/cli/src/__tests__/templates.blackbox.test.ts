@@ -1,20 +1,20 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { cliCommand } from './support/cli-command.ts';
 
 // `kortix templates add <id>` adds a template to the workspace repository: its
 // files in the root layout (agents/, skills/, <id>.yaml, a settings JSON) plus
 // one line under imports: in kortix.yaml. The one-prompt setup guide runs it
 // with --repo <code repository> --json and acts on `next`.
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 let repo: string;
 
 function kortix(args: string[]) {
   const home = join(repo, '.home');
-  const r = spawnSync('bun', [CLI_ENTRY, ...args], {
+  const r = spawnSync(cliCommand[0], [...cliCommand.slice(1), ...args], {
     cwd: repo,
     encoding: 'utf8',
     env: { ...process.env, HOME: home, XDG_CONFIG_HOME: home, KORTIX_NO_UPDATE_CHECK: '1', NO_COLOR: '1' },
@@ -129,4 +129,19 @@ test('onboard prints the chosen template, then the setup guide; an unknown templ
   expect(steps.stdout).toContain('# Software Factory (`software-factory`)');
   expect(steps.stdout).toContain('**Ask**');
   expect(steps.stdout).not.toContain('# Set up a Kortix workspace for this project');
+});
+
+test('add with a kortix.yaml that is a link out of the checkout: refused, nothing written outside', () => {
+  git(['remote', 'add', 'origin', 'https://github.com/acme/shop.git']);
+  const outside = mkdtempSync(join(tmpdir(), 'kortix-templates-outside-'));
+  try {
+    // A link that leads to a file not there yet: the bootstrap would create it outside.
+    symlinkSync(join(outside, 'kortix.yaml'), join(repo, 'kortix.yaml'));
+    const r = kortix(['templates', 'add', 'software-factory', '--json']);
+    expect(r.code).not.toBe(0);
+    expect(`${r.stdout}${r.stderr}`).toContain('kortix.yaml is outside the folder');
+    expect(readdirSync(outside)).toEqual([]);
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+  }
 });

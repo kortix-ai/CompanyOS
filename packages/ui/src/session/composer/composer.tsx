@@ -5,6 +5,7 @@ import { type UiSlashAction, useUiHostConfig, useUiViewerId } from '../../provid
 import { attachmentMime } from '../../internal/lib/attachment-mime';
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
+import { RAISED_SURFACE_CLASS } from '../../lib/raised-surface';
 import { isImageFile } from '../../internal/lib/utils/file-utils';
 import type {
   Agent,
@@ -34,6 +35,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useInsertionEffect,
   useLayoutEffect,
   useMemo,
   useContext,
@@ -62,8 +64,10 @@ import { useModelConnectionGate } from '../models/use-model-connection-gate';
 import { NO_AGENT_ACCESS_HINT, NO_AGENT_ACCESS_LABEL } from './composer-agent-access';
 import { resolveProgramAgent } from './agent-selector';
 import { useComposerDropZone } from './composer-drop-zone';
-import type { DraftScope, StoredDraft, StoredUpload } from './draft/composer-draft';
-import { finishedDraftUploads, keepUnsentUploadFile, restoreDraftUploads, sentDraftUpload } from './draft/draft-uploads';
+import type { DraftScope, StoredDraft, StoredPaste } from './draft/composer-draft';
+import { finishedDraftUploads, keepUnsentUploadFile, restoreDraftUploads, takeUnsentUploadFile } from './draft/draft-uploads';
+import { pastedFile, pastedFileId, storedPastedFiles } from './draft/pasted-files';
+import { forgetPastedTexts, keepPastedText, readPastedText } from './draft/pasted-text-store';
 import { useComposerDraft, type DraftDocInput } from './draft/use-composer-draft';
 import { commandBlocker, sendBlocker, sendBlockerMessage } from './send-blockers';
 import {
@@ -91,7 +95,7 @@ import {
   takeNewBillingRefusals,
   type AttachmentSubmission,
 } from './attachment-submission';
-import { AttachmentTiles } from './attachment-tiles';
+import type { RestoringPaste } from './attachment-tiles';
 import {
   draftWillRunCommand,
   planCommandAttachments,
@@ -195,6 +199,8 @@ export interface SessionChatInputProps {
   /** See `SendStopControl`. Default true. */
   canStop?: boolean;
   isSending?: boolean;
+  /** See `SendStopControl`. */
+  onCancelSend?: () => void;
   /**
    * The session sits on a rewound path: sending commits it, restoring keeps
    * the removed messages and file changes. Renders a compact Restore control
@@ -259,8 +265,9 @@ export interface SessionChatInputProps {
    * `split` is where the chip sat in `args` — display only. Without it every
    * consumer rebuilds the sent message as `/name` + args, so a command typed
    * mid-sentence (`explain /webapp to me`) came back reordered to the front.
+   * A host that returns `false` did not take the command: its draft stays.
    */
-  onCommand?: (command: Command, args?: string, split?: { before: string; after: string }) => void;
+  onCommand?: (command: Command, args?: string, split?: { before: string; after: string }) => boolean | void;
   /**
    * Hold a command the session cannot run yet (a turn is running, or the box
    * is waking) and run it when it can — `held-commands.ts`. A host without it
@@ -328,6 +335,8 @@ export interface SessionChatInputProps {
   /** The model catalog failed to load: the picker offers this retry. */
   onRetryModels?: () => void;
   autoFocus?: boolean;
+  /** False: typing on the page does not go to this input (`useComposerFocus`). */
+  typeAhead?: boolean;
   placeholder?: string;
   /**
    * The editor's accessible name, when a screen has more than one composer
@@ -449,6 +458,12 @@ export interface SessionChatInputProps {
    * Default false.
    */
   hideUpload?: boolean;
+  /**
+   * The longest message, in bytes, a pasted text may make before it goes out
+   * as a `.txt` file. A host with a shorter message limit than a session (an
+   * Agent chat) sets it. Default `PASTED_INLINE_MAX_BYTES`.
+   */
+  pasteInlineMaxBytes?: number;
   /**
    * The host owns the model (a Bot): the `/` menu drops its Switch model and
    * Set reasoning effort rows. Pass no `onModelChange` either, so the toolbar
@@ -608,6 +623,17 @@ export const COMPOSER_DOCK_TRAY_CLASS = 'bg-card flex w-full flex-col rounded-2x
 export const COMPOSER_DOCK_TRAY_BOTTOM_CLASS =
   'bg-card w-full rounded-b-2xl border border-t-0 px-1 pb-1';
 
+/**
+ * The raised card of the main chat inputs (an agent's chat, a session, the
+ * project home): the popover fill, one step off the page, a 1px ring in place of
+ * the border, and a small shadow even on all sides (the window's bottom edge
+ * would cut off a downward one). Dark only strengthens the ring and the shadow,
+ * which the near-black page would hide. Under a visible layer (a notice, the
+ * strip) the ring gives way to the global border, so the stack keeps one edge.
+ */
+export const COMPOSER_RAISED_CARD_CLASS =
+  `${RAISED_SURFACE_CLASS} [[data-smooth-height]:has([data-composer-stack]>:not(:empty))~*>&]:border-border [[data-smooth-height]:has([data-composer-stack]>:not(:empty))~*>&]:ring-0`;
+
 /** Stable empty defaults so a fresh `[]` per render never breaks memoization. */
 export const EMPTY_AGENTS: Agent[] = [];
 export const EMPTY_COMMANDS: Command[] = [];
@@ -679,6 +705,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   modelsLoading = false,
   onRetryModels,
   autoFocus,
+  typeAhead,
   placeholder = 'Ask anything…',
   hint,
   onArrowUpAtStart,
@@ -796,6 +823,24 @@ function ComposerImpl(props: SessionChatInputProps) {
     (id: string) => setPasteList((current) => current.filter((paste) => paste.id !== id)),
     [setPasteList],
   );
+  /**
+   * The pastes the stored draft names, until their text is back from this
+   * device (`draft/pasted-text-store.ts`). One whose text is gone stays, says
+   * so, and blocks Send until it is removed: a paste never leaves unnoticed.
+   */
+  const [restoringPastes, setRestoringPastes] = useState<RestoringPaste[]>([]);
+  const restoringPastesRef = useRef<RestoringPaste[]>([]);
+  /** Settles when the last restore is done. A Send in that moment waits for it. */
+  const pastesRestoredRef = useRef<Promise<void>>(Promise.resolve());
+  const setRestoringList = useCallback((next: RestoringPaste[]) => {
+    restoringPastesRef.current = next;
+    setRestoringPastes(next);
+  }, []);
+  const removeRestoringPaste = useCallback(
+    (id: string) => setRestoringList(restoringPastesRef.current.filter((paste) => paste.id !== id)),
+    [setRestoringList],
+  );
+  const viewerId = useUiViewerId();
   const quoteListLabels = useMemo(
     () => ({
       count: tThreads('quoteCount', { count: quotes.length }),
@@ -814,6 +859,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The host takes no device files (`hideUpload`): every way in but the `@` Drive pick is off.
   const hideUpload = props.hideUpload ?? false;
+  const { pasteInlineMaxBytes } = props;
   const { takeFiles, modelPickerEnabled, contextMeterEnabled, runtimeSlashEnabled, useSlashActions, agentLabels } =
     useUiHostConfig();
   // The host's own `/` rows. The config is fixed for the app's life, so the hook is the same one every render.
@@ -823,6 +869,8 @@ function ComposerImpl(props: SessionChatInputProps) {
   const runnableCommands = runtimeSlashEnabled ? (runnableCommandsProp ?? runtimeCommands) : EMPTY_COMMANDS;
   const dragDepthRef = useRef(0);
   const savedDocBeforeQuestionRef = useRef<JSONContent | null>(null);
+  /** The lock the editor's text is in; `null` until the first editor. */
+  const questionLockAppliedRef = useRef<boolean | null>(null);
   // A host that owns the controller leaves this composer's own one idle: hooks
   // run unconditionally, and a controller without a project does nothing.
   const ownPromptAttachments = usePromptAttachments(hostPromptAttachments ? null : projectId);
@@ -861,17 +909,19 @@ function ComposerImpl(props: SessionChatInputProps) {
     () => finishedDraftUploads(attachedFiles, promptAttachmentItems),
     [attachedFiles, promptAttachmentItems],
   );
-  /**
-   * Finished uploads a kept-on-screen send (`clearOnSend={false}`) holds until its host takes it.
-   * Submitting them hides them from the tray's list, but they are still the draft's: a reload
-   * while the host waits brings them back with the text.
-   */
-  const [sendingUploads, setSendingUploads] = useState<readonly StoredUpload[]>([]);
+  // A pasted file is stored as the paste it is, with its handle: its text comes back too.
+  const pastedFiles = useMemo(
+    () => storedPastedFiles(attachedFiles, finishedUploads),
+    [attachedFiles, finishedUploads],
+  );
   const draftUploads = useMemo(() => {
-    const listed = finishedUploads.map(({ upload }) => upload);
-    const ids = new Set(listed.map((upload) => upload.attachment_id));
-    return [...listed, ...sendingUploads.filter((upload) => !ids.has(upload.attachment_id))];
-  }, [finishedUploads, sendingUploads]);
+    const pasted = new Set(pastedFiles.map((paste) => paste.upload?.attachment_id));
+    return finishedUploads.flatMap(({ upload }) => (pasted.has(upload.attachment_id) ? [] : [upload]));
+  }, [finishedUploads, pastedFiles]);
+  const storedPastes = useMemo(
+    () => [...pastedFiles, ...restoringPastes.map(({ missing: _missing, ...paste }) => paste)],
+    [pastedFiles, restoringPastes],
+  );
   const finishedUploadsRef = useRef(finishedUploads);
   useEffect(() => {
     finishedUploadsRef.current = finishedUploads;
@@ -894,15 +944,104 @@ function ComposerImpl(props: SessionChatInputProps) {
   useEffect(() => {
     draftScopedRef.current = !!draftScope;
   }, [draftScope]);
-  useEffect(
+  // Activity disconnects passive/layout effects on hide, but the tray still owns its
+  // upload IDs and previews. Only transfer or revoke them when the composer unmounts.
+  useInsertionEffect(
     () => () => {
-      if (!draftScopedRef.current) return;
-      keepFilesForThisTab();
-      promptAttachmentsRef.current.forget(finishedUploadsRef.current.map(({ uploadId }) => uploadId));
+      const files = attachedFilesRef.current;
+      // A text still loading has no tray to land in.
+      restoringPastesRef.current = [];
+      if (draftScopedRef.current) {
+        keepFilesForThisTab();
+        const attachments = promptAttachmentsRef.current;
+        // Not a send's: it still waits for them, and releases them itself.
+        const ids = finishedUploadsRef.current
+          .map(({ uploadId }) => uploadId)
+          .filter((id) => !activeSubmissionIdsRef.current.has(id));
+        // Forget can notify a host that shares this controller. Do that outside insertion.
+        if (ids.length > 0) queueMicrotask(() => attachments.forget(ids));
+      }
+      for (const file of files) {
+        if (file.kind === 'local') revokeUnsentPreview(file.localUrl);
+      }
     },
     [keepFilesForThisTab],
   );
 
+  /** Adds what a stored draft held to the tray. */
+  const attachRestored = useCallback(
+    (build: () => AttachedFile[]) => {
+      try {
+        const next = [...attachedFilesRef.current, ...build()];
+        attachedFilesRef.current = next;
+        setAttachedFiles(next);
+      } catch (error) {
+        // Over a message limit: the stored files are not restored.
+        errorToast(error instanceof Error ? error.message : tComposerAttachments('couldNotAttach'));
+      }
+    },
+    [tComposerAttachments],
+  );
+  /**
+   * Brings the pastes a draft names back with their text, so each card opens and a host that needs
+   * the File gets it. Without the text, a finished upload still attaches by its handle.
+   */
+  const restoreStoredPastes = useCallback(
+    async (stored: readonly StoredPaste[]) => {
+      const here = new Set([
+        ...pastesRef.current.map((paste) => paste.id),
+        ...attachedFilesRef.current.map(pastedFileId),
+        ...restoringPastesRef.current.map((paste) => paste.id),
+      ]);
+      const wanted = stored.filter((paste) => !here.has(paste.id));
+      if (wanted.length === 0 || !viewerId) return;
+      const uploads = {
+        restore: promptAttachmentsRef.current.restore,
+        createObjectURL: (file: File) => URL.createObjectURL(file),
+      };
+      const attach = (paste: StoredPaste, file?: File) =>
+        attachRestored(() => {
+          if (paste.upload) {
+            if (file) keepUnsentUploadFile(paste.upload.attachment_id, file);
+            const restored = restoreDraftUploads([paste.upload], uploads);
+            if (restored.length > 0) return restored;
+          }
+          if (!file) return [];
+          return stageComposerFiles([file], {
+            addMany: promptAttachmentsRef.current.addMany,
+            createObjectURL: uploads.createObjectURL,
+            isImage: () => false,
+          });
+        });
+      // A session switch: this tab still holds the File.
+      const toRead = wanted.filter((paste) => {
+        const file = paste.upload && takeUnsentUploadFile(paste.upload.attachment_id);
+        if (file) attach(paste, file);
+        return !file;
+      });
+      if (toRead.length === 0) return;
+      setRestoringList([...restoringPastesRef.current, ...toRead]);
+      const texts = await Promise.all(toRead.map((paste) => readPastedText(viewerId, paste.id)));
+      const tiles: PastedContent[] = [];
+      let left = restoringPastesRef.current;
+      toRead.forEach((paste, index) => {
+        // Removed while it loaded, or the composer is gone.
+        if (!left.some(({ id }) => id === paste.id)) return;
+        const text = texts[index] ?? null;
+        if (text === null && !paste.upload) {
+          left = left.map((held) => (held.id === paste.id ? { ...held, missing: true } : held));
+          return;
+        }
+        left = left.filter(({ id }) => id !== paste.id);
+        if (paste.filename)
+          attach(paste, text === null ? undefined : pastedFile(text, paste.filename, paste.id));
+        else if (text !== null) tiles.push({ id: paste.id, text });
+      });
+      restorePastes(tiles);
+      setRestoringList(left);
+    },
+    [attachRestored, restorePastes, setRestoringList, viewerId],
+  );
   /**
    * Put a stored draft back into the live editor.
    *
@@ -913,34 +1052,30 @@ function ComposerImpl(props: SessionChatInputProps) {
    * Attachments are only seeded into an EMPTY tray. Anything already attached
    * was added by the person in this mount and outranks a stored list. A
    * finished upload comes back by its handle (`restoreDraftUploads`); an
-   * unfinished one was never stored.
+   * unfinished one was never stored. A paste comes back with its text, and an
+   * unfinished or expired upload of it starts again from that text.
    */
   const handleDraftRestore = useCallback(
     (draft: StoredDraft) => {
       setDocumentWithoutStealingFocus(editorRef.current, draft.doc);
       const uploads = draft.uploads ?? [];
       if ((draft.files.length > 0 || uploads.length > 0) && attachedFilesRef.current.length === 0) {
-        let restored: AttachedFile[] = [];
-        try {
-          restored = restoreDraftUploads(uploads, {
+        attachRestored(() => draft.files);
+        attachRestored(() =>
+          restoreDraftUploads(uploads, {
             restore: promptAttachmentsRef.current.restore,
             createObjectURL: (file) => URL.createObjectURL(file),
-          });
-        } catch (error) {
-          // Over a message limit: the stored files are not restored.
-          errorToast(error instanceof Error ? error.message : tComposerAttachments('couldNotAttach'));
-        }
-        const next = [...draft.files, ...restored];
-        attachedFilesRef.current = next;
-        setAttachedFiles(next);
+          }),
+        );
       }
+      pastesRestoredRef.current = restoreStoredPastes(draft.storedPastes ?? []);
       restoreQuoteTexts(draft.quotes ?? []);
       restorePastes(draft.pastes ?? []);
     },
-    [restoreQuoteTexts, restorePastes, tComposerAttachments],
+    [attachRestored, restoreQuoteTexts, restorePastes, restoreStoredPastes],
   );
 
-  const { handleDocChange, clearSavedDraft, sendRefused } = useComposerDraft({
+  const { handleDocChange, sendStarted, clearSavedDraft: clearStoredDraft, sendRefused } = useComposerDraft({
     active: draftActive,
     scope: draftScope,
     handoffScope: draftHandoffScope,
@@ -950,9 +1085,51 @@ function ComposerImpl(props: SessionChatInputProps) {
     quotes: quoteTexts,
     pastes,
     uploads: draftUploads,
+    storedPastes,
     hasPrefill: !!prefill && !prefill.restoreDraft,
     onRestore: handleDraftRestore,
   });
+
+  /**
+   * Every paste in the draft has its text on this device from the moment it is
+   * in the composer: the draft names a paste it cannot hold. A paste that
+   * leaves (its X, undo, a send) takes its text along; one a refused send puts
+   * back is kept again.
+   */
+  const keptTextIdsRef = useRef(new Set<string>());
+  /** The texts of a sent message a composer still shows (`clearOnSend` false). They go when it does. */
+  const sentTextIdsRef = useRef<string[]>([]);
+  useEffect(() => {
+    if (!draftScope || !viewerId || draftActive === false) return;
+    const texts = new Map<string, string | File | null>(restoringPastes.map(({ id }) => [id, null]));
+    for (const { id, text } of pastes) texts.set(id, text);
+    for (const attached of attachedFiles) {
+      const id = pastedFileId(attached);
+      if (id && attached.kind === 'local') texts.set(id, attached.file);
+    }
+    const kept = keptTextIdsRef.current;
+    keptTextIdsRef.current = new Set(texts.keys());
+    forgetPastedTexts(viewerId, [...kept].filter((id) => !texts.has(id)));
+    for (const [id, text] of texts) {
+      if (text === null || kept.has(id)) continue;
+      if (typeof text === 'string') keepPastedText(viewerId, id, text);
+      else
+        void text.text().then((body) => {
+          if (keptTextIdsRef.current.has(id)) keepPastedText(viewerId, id, body);
+        });
+    }
+  }, [attachedFiles, draftActive, draftScope, pastes, restoringPastes, viewerId]);
+  const clearSavedDraft = useCallback(() => {
+    sentTextIdsRef.current = [...keptTextIdsRef.current];
+    clearStoredDraft();
+  }, [clearStoredDraft]);
+  const viewerIdRef = useLatestRef(viewerId);
+  useInsertionEffect(
+    () => () => {
+      if (viewerIdRef.current) forgetPastedTexts(viewerIdRef.current, sentTextIdsRef.current);
+    },
+    [viewerIdRef],
+  );
 
   /**
    * Tiles pasted since the editor last changed, newest last. A tile paste never
@@ -975,6 +1152,8 @@ function ComposerImpl(props: SessionChatInputProps) {
   const handleEditorDocChange = useCallback(
     (doc: DraftDocInput, isEmpty: boolean) => {
       pasteUndoRef.current = [];
+      // Edited after a send: what is on screen is a draft again, its pastes too.
+      sentTextIdsRef.current = [];
       if (!applyingHistoryRef.current && historyIndexRef.current !== null) {
         historyIndexRef.current = null;
         setHistoryIndex(null);
@@ -1037,15 +1216,6 @@ function ComposerImpl(props: SessionChatInputProps) {
       }
     },
     [addPromptAttachments, tComposerAttachments, takeFiles],
-  );
-
-  useEffect(
-    () => () => {
-      for (const file of attachedFilesRef.current) {
-        if (file.kind === 'local') revokeUnsentPreview(file.localUrl);
-      }
-    },
-    [],
   );
 
   const handleFileSelect = useCallback(
@@ -1165,7 +1335,6 @@ function ComposerImpl(props: SessionChatInputProps) {
   // attachment marked with its Drive path, so it reaches the agent like any
   // upload: no session mount changes, no second file transport.
   const drivesOn = useFeatureFlag(projectId ?? null, 'drives').enabled;
-  const viewerId = useUiViewerId();
   const queryClient = useQueryClient();
   /** Drive paths still downloading: a second pick of one attaches nothing, and Send waits. */
   const pendingDrivePathsRef = useRef(new Set<string>());
@@ -1282,7 +1451,7 @@ function ComposerImpl(props: SessionChatInputProps) {
       // A long paste becomes a tile instead of flooding the editor; one too
       // large to send inline goes out as a `.txt` attachment (`classifyPaste`).
       const text = e.clipboardData?.getData('text/plain') ?? '';
-      const kind = classifyPaste(text, editorRef.current?.getContent().text ?? '', pastesRef.current);
+      const kind = classifyPaste(text, editorRef.current?.getContent().text ?? '', pastesRef.current, pasteInlineMaxBytes);
       if (kind === 'inline') return;
       e.preventDefault();
       if (kind === 'tile' || hideUpload) {
@@ -1291,12 +1460,11 @@ function ComposerImpl(props: SessionChatInputProps) {
         setPasteList((current) => [...current, { id, text: trimPastedText(text) }]);
         return;
       }
-      const names = attachedFilesRef.current.map((af) =>
-        af.kind === 'local' ? af.file.name : af.filename,
-      );
-      appendAttachedFiles([
-        new File([text], nextPastedTextFileName(names), { type: 'text/plain' }),
-      ]);
+      const names = [
+        ...attachedFilesRef.current.map((af) => (af.kind === 'local' ? af.file.name : af.filename)),
+        ...restoringPastesRef.current.map((paste) => paste.filename ?? ''),
+      ];
+      appendAttachedFiles([pastedFile(text, nextPastedTextFileName(names))]);
     };
     // Capture, so this runs before the editor's own undo keymap.
     const onKeyDownCapture = (e: KeyboardEvent) => {
@@ -1313,7 +1481,7 @@ function ComposerImpl(props: SessionChatInputProps) {
       editorElement.removeEventListener('paste', onPasteCapture, true);
       editorElement.removeEventListener('keydown', onKeyDownCapture, true);
     };
-  }, [editorElement, disabled, lockForQuestion, hideUpload, appendAttachedFiles, setPasteList]);
+  }, [editorElement, disabled, lockForQuestion, hideUpload, pasteInlineMaxBytes, appendAttachedFiles, setPasteList]);
 
   /**
    * Whether the draft carries a `/` command chip — the other half of the
@@ -1448,6 +1616,7 @@ function ComposerImpl(props: SessionChatInputProps) {
     ref: composerFocusRef,
     autoFocus,
     disabled: editorDisabled,
+    typeAhead,
     onTypeAhead: handleTypeAhead,
   });
 
@@ -1486,7 +1655,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   const canSubmit =
     !isEmpty ||
     attachedFiles.length > 0 ||
-    (!lockForQuestion && (quotes.length > 0 || pastes.length > 0));
+    (!lockForQuestion && (quotes.length > 0 || pastes.length > 0 || restoringPastes.length > 0));
   /**
    * No agent may run this prompt. Refused here rather than at the server:
    * `lockForQuestion` is exempt because answering an open question is not a new
@@ -1499,6 +1668,7 @@ function ComposerImpl(props: SessionChatInputProps) {
     disabled || noModelAction === 'refuse' || agentUnavailable || lockForApproval;
   /** A failed upload refuses Send. The Send control's tooltip says why. */
   const attachmentFailed = attachmentsBlockSend(promptAttachmentItems);
+  const pasteMissing = restoringPastes.some((paste) => paste.missing);
   /** The selected model cannot read an attached image: the tray under the card and Send say so. */
   const modelRejectingImages = modelRejectingAttachedImages({
     files: attachedFiles,
@@ -1553,6 +1723,7 @@ function ComposerImpl(props: SessionChatInputProps) {
         prefillFiles,
         prefillMode,
         editorReady: editorElement != null,
+        submittedPrefillId: submittedPrefillIdRef.current,
       })
     ) {
       return;
@@ -1676,18 +1847,25 @@ function ComposerImpl(props: SessionChatInputProps) {
     restorePastes,
   ]);
 
+  // A question takes the draft out of the editor, its end puts it back. Hiding a
+  // kept chat destroys its editor, and the next one gets the stored draft back when
+  // `editorElement` reports it: until then the change waits, or the draft would
+  // land in the answer. The first editor keeps its restored text, also under a
+  // question that is already open: it can be a half-typed answer.
   useEffect(() => {
+    const editor = editorRef.current;
+    if (!editorElement || editor?.getElement() !== editorElement) return;
+    const applied = questionLockAppliedRef.current;
+    questionLockAppliedRef.current = lockForQuestion;
+    if (applied === null || applied === lockForQuestion) return;
     if (lockForQuestion) {
-      const wasEmpty = editorRef.current?.isEmpty() ?? true;
-      savedDocBeforeQuestionRef.current = wasEmpty
-        ? null
-        : (editorRef.current?.getDocument() ?? null);
-      editorRef.current?.clear();
+      savedDocBeforeQuestionRef.current = editor.isEmpty() ? null : editor.getDocument();
+      editor.clear();
     } else if (savedDocBeforeQuestionRef.current) {
-      setDocumentWithoutStealingFocus(editorRef.current, savedDocBeforeQuestionRef.current);
+      setDocumentWithoutStealingFocus(editor, savedDocBeforeQuestionRef.current);
       savedDocBeforeQuestionRef.current = null;
     }
-  }, [lockForQuestion]);
+  }, [lockForQuestion, editorElement]);
 
   // Each quote request appends to the list, at once — locked, disabled or
   // not, editor mounted or not. The list is not the editor document, so the
@@ -1883,6 +2061,13 @@ function ComposerImpl(props: SessionChatInputProps) {
         return;
       }
 
+      // A paste whose text is gone cannot be sent, and must not be left out silently. A stash
+      // went out before it; an answer to a question takes only the typed text.
+      if (!stash && !lockForQuestion && restoringPastesRef.current.some((paste) => paste.missing)) {
+        errorToast(tComposerAttachments('failedBlocksSend'));
+        return;
+      }
+
       // A stashed draft was captured out of the editor (and the editor cleared)
       // when its Enter arrived mid-send — see `createSubmitLatch`. It is
       // submitted as captured; the live editor belongs to whatever the user
@@ -1962,7 +2147,7 @@ function ComposerImpl(props: SessionChatInputProps) {
           );
           return;
         } else {
-          onCommand?.(plan.command, plan.args, plan.split);
+          if (onCommand?.(plan.command, plan.args, plan.split) === false) return;
         }
         // The command is on its way; the draft that produced it is spent.
         // Deliberately NOT on either refusal path above (`guard.kind ===
@@ -2024,9 +2209,13 @@ function ComposerImpl(props: SessionChatInputProps) {
       if ((!trimmed && filesNow.length === 0) || submitDisabled) return;
 
       // Send never waits for an upload: the selection is handed to this send
-      // now. Only a failed upload refuses, and the Send control says why.
+      // now. Only a failed upload refuses, and the Send control says why. A
+      // composer that keeps the sent text on screen keeps its files listed too:
+      // the tiles go on drawing their progress, and the saved draft keeps each
+      // finished file until the host takes the send.
       const attachmentSubmission =
-        stash?.attachmentSubmission ?? captureAttachmentSubmission(filesNow, promptAttachments);
+        stash?.attachmentSubmission ??
+        captureAttachmentSubmission(filesNow, promptAttachments, undefined, clearOnSend === false);
       if (!attachmentSubmission) return;
 
       const filesToSend = filesNow.length > 0 ? [...filesNow] : undefined;
@@ -2063,35 +2252,7 @@ function ComposerImpl(props: SessionChatInputProps) {
           attachedFilesRef.current.map((file) => (file.kind === 'remote' ? file.url : file.uploadId)),
         ]);
       const sentDraft = reset.clear ? null : draftSnapshot();
-      // The kept draft's files stay saved until the host takes or refuses the send: a ready
-      // one now, one still uploading once it finishes.
-      const heldUploads: StoredUpload[] = [];
-      const hold = (uploads: StoredUpload[]) => {
-        heldUploads.push(...uploads);
-        setSendingUploads((held) => [...held, ...uploads]);
-      };
-      const sendSettled = new AbortController();
-      if (!reset.clear) {
-        const ready = finishedDraftUploads(filesNow, promptAttachments.attachments);
-        if (ready.length > 0) hold(ready.map(({ upload }) => upload));
-        for (const file of filesNow) {
-          const uploadId = attachedFileUploadId(file);
-          if (!uploadId || ready.some((entry) => entry.uploadId === uploadId)) continue;
-          promptAttachments.whenReady([uploadId], { signal: sendSettled.signal }).then(
-            ([part]) => {
-              const upload = sentDraftUpload(file, part);
-              if (upload && !sendSettled.signal.aborted) hold([upload]);
-            },
-            // A failed upload refuses the send; its draft returns with the tray.
-            () => {},
-          );
-        }
-      }
-      const releaseHeldUploads = () => {
-        sendSettled.abort();
-        if (heldUploads.length > 0)
-          setSendingUploads((held) => held.filter((upload) => !heldUploads.includes(upload)));
-      };
+      if (sentDraft !== null) sendStarted();
       // The host paints the message, then returns. A send with uploads returns
       // right after the paint (`deliverAfterPaint`), so the next Send never waits
       // behind them. The host releases the uploads after its POST; a send it keeps
@@ -2104,14 +2265,12 @@ function ComposerImpl(props: SessionChatInputProps) {
           onSend(trimmed, filesToSend, mentionsToSend, attachmentSubmission, placement),
         onSent: () => {
           if (sentDraft !== null && draftSnapshot() === sentDraft) clearSavedDraft();
-          releaseHeldUploads();
           for (const url of reset.urlsToRevoke) revokeUnsentPreview(url);
         },
         onFailed: () => {
           // The host refused the send before anything durable happened. Its uploads
           // are back in the tray, and the draft returns: a failed file shows its
           // Retry; a ready one sends again without re-upload.
-          releaseHeldUploads();
           sendRefused();
           const currentDoc = editorRef.current?.getDocument() ?? null;
           const currentIsEmpty = editorRef.current?.isEmpty() ?? true;
@@ -2175,6 +2334,7 @@ function ComposerImpl(props: SessionChatInputProps) {
       onCommand,
       onHoldCommand,
       clearSavedDraft,
+      sendStarted,
       sendRefused,
       handleDocChange,
       setQuoteList,
@@ -2185,6 +2345,7 @@ function ComposerImpl(props: SessionChatInputProps) {
       onQuestionAction,
       onSend,
       promptAttachments,
+      tComposerAttachments,
     ],
   );
 
@@ -2209,7 +2370,13 @@ function ComposerImpl(props: SessionChatInputProps) {
     dispatchSubmissionRef.current = dispatchSubmission;
   });
   const submitLatchRef = useRef<(() => Promise<void>) | null>(null);
-  const handleSubmit = useCallback((placement: 'transcript' | 'composer' = 'transcript') => {
+  const handleSubmit = useCallback(async (placement: 'transcript' | 'composer' = 'transcript'): Promise<void> => {
+    // The draft's pastes are still coming back from this device (milliseconds): the message takes
+    // them along. One task later the render that lists them is done.
+    if (restoringPastesRef.current.some((paste) => !paste.missing)) {
+      await pastesRestoredRef.current;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
     submitPlacementRef.current = placement;
     // A stash whose dispatch no host took comes back as it left: merged into
     // whatever the user typed since, with its files back in the tray.
@@ -2413,6 +2580,8 @@ function ComposerImpl(props: SessionChatInputProps) {
     retryAttachedFile,
     pastes,
     removePaste,
+    restoringPastes,
+    removeRestoringPaste,
     commandAttachmentPlan,
     editorDisabled,
     editorRef,
@@ -2446,7 +2615,7 @@ function ComposerImpl(props: SessionChatInputProps) {
     isEmpty,
     canSubmit,
     submitDisabled,
-    attachmentFailed,
+    attachmentFailed: attachmentFailed || pasteMissing,
     modelRejectingImages,
     imagesUnsupportedReason,
     modelUnavailable,

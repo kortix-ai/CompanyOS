@@ -1226,6 +1226,12 @@
     "chartTapHint": "Toque para ver um valor",
     "checklistReady": "{{done}}/{{total}} prontos",
     "closeMap": "Fechar mapa",
+    "connectAdd": "Adicionar",
+    "connect": "Conectar",
+    "connected": "Conectado",
+    "connectFix": "Corrigir",
+    "connectNeedsFix": "Há um problema com este conector.",
+    "connectSetUp": "Configurar",
     "directions": "Rotas",
     "imageCount_one": "{{count}} imagem",
     "imageCount_other": "{{count}} imagens",
@@ -1238,6 +1244,8 @@
     "pieOfTotal": "{{value}} de {{total}}",
     "showAllPlaces": "Mostrar todos os lugares",
     "showData": "Mostrar dados",
+    "showAll": "Mostrar todos ({{count}})",
+    "showLess": "Mostrar menos",
     "showOnMap": "Mostrar no mapa",
     "unavailable": "Não foi possível exibir este conteúdo.",
     "website": "Site"
@@ -1279,6 +1287,7 @@
     "backToWorkspaces": "Voltar aos espaços de trabalho"
   },
   "approvals": {
+    "changeRequestAsk": "Aprovar esta alteração?",
     "waitingManagers": "Alguém que gerencia este espaço de trabalho pode aprovar ou negar a chamada.",
     "waitingTitle": "Aguardando aprovação",
     "waitingWho": "A pessoa que iniciou esta sessão ou alguém que gerencia este espaço de trabalho pode aprovar ou negar a chamada."
@@ -1689,6 +1698,7 @@
       "loadFailed": "Não foi possível carregar este chat.",
       "tryAgain": "Tentar de novo",
       "earlierConversation": "Conversa anterior",
+      "starting": "Iniciando…",
       "viewWork": "Ver trabalho",
       "notFoundTitle": "Este agente não existe mais",
       "notFoundDescription": "Foi removido ou você não pode usá-lo.",

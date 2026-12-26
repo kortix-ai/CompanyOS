@@ -90,13 +90,13 @@ export let volumeName = '';
 export const keys: Record<string, string> = {};
 export const tokenIds: Record<string, string> = {};
 
-/** The project's flags and folder record, as the import and an operator leave them. `pathAccess` turns `path_access` on. */
-export async function setProject(state: { configVolume: boolean; made: boolean; pathAccess?: boolean }) {
+/** The project's flags and folder record, as the import and an operator leave them. `pathAccess` turns `path_access` on, `oneTree` `config_one_tree` with it. */
+export async function setProject(state: { configVolume: boolean; made: boolean; pathAccess?: boolean; oneTree?: boolean; memoryV2?: boolean }) {
   await db
     .update(projects)
     .set({
       metadata: {
-        experimental: { shared_drives: true, config_volume: state.configVolume, ...(state.pathAccess ? { path_access: true } : {}) },
+        experimental: { shared_drives: true, config_volume: state.configVolume, ...(state.pathAccess || state.oneTree ? { path_access: true } : {}), ...(state.oneTree ? { config_one_tree: true } : {}), ...(state.memoryV2 ? { memory_v2: true } : {}) },
         ...(state.made ? { project_folder: MADE } : {}),
       },
     })

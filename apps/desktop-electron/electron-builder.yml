@@ -24,6 +24,12 @@ directories:
 
 # `version` comes from package.json; CI overrides it from the root VERSION file
 # via --config.extraMetadata.version=$VERSION.
+extraMetadata:
+  # Where the packaged app reports native crashes (src/crash-telemetry.js): the
+  # DSN of the production web app. A DSN is public; the web bundle carries it too.
+  kortixDesktopSentryDsn: https://6f4NMwjEPjvrsJ6Dbvba8fgr@s2871734.eu-central-1a.betterstackdata.com/1
+beforePack: scripts/require-crash-dsn.js
+
 files:
   - src/**/*
   - assets/**/*
@@ -144,6 +150,11 @@ linux:
   target:
     - AppImage
   artifactName: ${productName}-${version}-${arch}.${ext}
+
+# The Windows installer uses electron-builder's default NSIS toolset. Toolset
+# "1.2.1" (NSIS 3.12) starts makensis through a .cmd wrapper, and the build
+# fails on Windows with "unterminated string parsing line". Before setting it
+# again, dispatch the Desktop workflow from the branch: it builds on Windows.
 
 # No native modules to rebuild — keeps packaging fast.
 npmRebuild: false

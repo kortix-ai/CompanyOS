@@ -318,13 +318,14 @@ export async function listConnectors(
   actingUserId?: string | null,
   options: { includeSchemas?: boolean } = {},
 ): Promise<AdminConnectorView[]> {
-  await ensureProjectComputer(projectId, actingUserId ?? null);
-  let rows = await db.select().from(connectors).where(eq(connectors.projectId, projectId));
+  const readRows = async () => db.select().from(connectors).where(eq(connectors.projectId, projectId));
+  const [computerWritten, readNow] = await Promise.all([ensureProjectComputer(projectId, actingUserId ?? null), readRows()]);
+  let rows = computerWritten ? await readRows() : readNow;
   // `kortix` is in every project: one with no row yet gets it here
   // (`kortix-agent/ensure.ts`); the connector sweep never makes it.
   if (lacksKortixConnector(rows)) {
     await ensurePlatformConnectors(projectId, [KORTIX_CONNECTOR_SLUG]);
-    rows = await db.select().from(connectors).where(eq(connectors.projectId, projectId));
+    rows = await readRows();
   }
   const conns = await hideMachinelessComputers(
     hideSupersededSlack(rows.filter((row) => !isRetiredProvider(row.providerType))),
@@ -364,6 +365,8 @@ export async function listConnectors(
     connectedChannelSlugs,
     entitledByConnector,
     validBoundSecrets,
+    ownershipRows,
+    fallbackIcons,
   ] =
     await Promise.all([
       db
@@ -444,6 +447,24 @@ export async function listConnectors(
                 eq(projectSecrets.consumer, 'connector'),
               ),
             ),
+      db
+        .select({
+          connectorId: connectorConnections.connectorId,
+          ownerType: connectorConnections.ownerType,
+        })
+        .from(connectorConnections)
+        .where(
+          and(
+            inArray(
+              connectorConnections.connectorId,
+              conns.map((row) => row.connectorId),
+            ),
+            eq(connectorConnections.status, 'active'),
+          ),
+        ),
+      connectorIconsFor(
+        conns.map((row) => ({ slug: row.slug, name: row.name, provider: row.providerType, config: row.config })),
+      ),
     ]);
   // A catalog fetched with one member's personal account
   // (`config.catalog_source: 'member'`) is listed only to a caller with a
@@ -478,24 +499,6 @@ export async function listConnectors(
   // inert no-op, but the field stays on the wire so an older client keeps
   // parsing the response. It answers one question: does this connector's live
   // set of accounts look private-only?
-  const ownershipRows =
-    conns.length === 0
-      ? []
-      : await db
-          .select({
-            connectorId: connectorConnections.connectorId,
-            ownerType: connectorConnections.ownerType,
-          })
-          .from(connectorConnections)
-          .where(
-            and(
-              inArray(
-                connectorConnections.connectorId,
-                conns.map((row) => row.connectorId),
-              ),
-              eq(connectorConnections.status, 'active'),
-            ),
-          );
   const memberOwned = new Set<string>();
   const projectOwned = new Set<string>();
   for (const row of ownershipRows) {
@@ -531,9 +534,6 @@ export async function listConnectors(
     }
   }
   for (const slug of authorizedComposioSlugs) connectedSlugs.add(slug);
-  const fallbackIcons = await connectorIconsFor(
-    conns.map((row) => ({ slug: row.slug, name: row.name, provider: row.providerType, config: row.config })),
-  );
   const candidates = conns.map((row) => {
     const { auth, hasAuth } = authOf(row);
     const config = row.config as {

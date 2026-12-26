@@ -155,6 +155,10 @@ test('Apps CRUD uses the project-scoped API contract', async () => {
   expect(await listApps('project-1')).toEqual([app]);
   expect(last()).toMatchObject({ method: 'GET', url: 'http://backend.test/v1/workspaces/project-1/apps' });
 
+  // An agent's own Apps: the ones a session of that agent deployed.
+  await listApps('project-1', { madeByAgent: 'product designer' });
+  expect(last()).toMatchObject({ method: 'GET', url: 'http://backend.test/v1/workspaces/project-1/apps?made_by_agent=product+designer' });
+
   await createApp('project-1', { slug: 'demo', name: 'Demo' });
   expect(last()).toMatchObject({
     method: 'POST',

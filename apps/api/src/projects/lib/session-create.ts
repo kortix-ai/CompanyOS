@@ -2,6 +2,7 @@ import type { EnvironmentNetwork } from '@kortix/shared/sandbox';
 import { produceIfWanted, sessionAudience, sessionCreatedEvent } from '../events/producers';
 import { copySessionLog, withForkAttachmentCleanup } from '../session-log-fork';
 import { trustOfMetadata } from '../../shared/session-trust';
+import { getImpersonationContext, IMPERSONATION_INVALID_CODE, sessionCreateSharesBeyondCreator } from '../../shared/impersonation';
 import { platformDefaultModelId } from '../../llm-gateway/models/served-managed-models';
 import { servableProjectCatalog } from '../../llm-gateway/models/servable-catalog';
 import { randomUUID } from 'node:crypto';
@@ -144,11 +145,11 @@ import {
   parseColleagueAccess,
 } from './colleague-access';
 import { surfaceSessionIdOf } from './session-asks';
-import { childSessionLimitRefusal } from './child-session-limit';
 import type { SessionInvocationSource } from '../session-lifecycle/types';
 import { captureProductEvent } from '../../shared/product-analytics';
 import type { AnalyticsSource } from '../../middleware/analytics-source';
 import { markSessionReachedAtCreate } from '../../drives/session-reach';
+import { withoutAgentViewScope } from '../../drives/own-files';
 /** Every status a failed create answers with. Routes that create a session
  *  declare these, so the published spec lists them. */
 export const SESSION_CREATE_ERROR_STATUSES = [400, 402, 403, 404, 409, 415, 429, 500, 503] as const;
@@ -1054,7 +1055,13 @@ async function resolveSessionModel(params: {
           teamsRequiresUserIdentity: config.TEAMS_REQUIRE_USER_IDENTITY !== false,
         })
       : null;
-  const scope = personalUserId === undefined ? {} : { personalUserId };
+  // A child session does not exist yet: its caller's live session shows that
+  // a service account acts as its own agent (the factory's merge gate starts a
+  // Codex reviewer this way), so workspace-shared keys count for the child.
+  const scope = {
+    ...(personalUserId === undefined ? {} : { personalUserId }),
+    ...(input.callerSessionId ? { callerSessionId: input.callerSessionId } : {}),
+  };
 
   // Model: normalize + fail-fast at create. Validate against the same
   // servability resolver the gateway uses and store the runtime ref form
@@ -1559,6 +1566,9 @@ function buildSessionCreateMetadata(params: {
   // would have used, instead of leaking the scaffolding into a project-visible
   // title when this create-time attempt fails.
   const explicitTitleSource = normalizeString(body.title_source ?? body.titleSource);
+  // A composer's words are stored too: `pending_prompt` keeps only its picks, so
+  // the turn-end title retry would have nothing to title from.
+  const storedTitleSource = explicitTitleSource ?? (initialPrompt ? null : titleSourceForCreate(body));
   const invocationSource =
     typeof (input.metadata as Record<string, unknown> | undefined)?.source === 'string'
       ? ((input.metadata as Record<string, unknown>).source as string)
@@ -1617,8 +1627,8 @@ function buildSessionCreateMetadata(params: {
     // pre-deploy web bundle replays `pending_prompt.text` client-side, so
     // storing the text would double-send it.
     ...(pendingPromptConversion ? { pending_prompt: pendingPromptConversion.metadataPicks } : {}),
-    ...(explicitTitleSource
-      ? { title_source: explicitTitleSource.slice(0, TITLE_SOURCE_MAX_CHARS) }
+    ...(storedTitleSource
+      ? { title_source: storedTitleSource.slice(0, TITLE_SOURCE_MAX_CHARS) }
       : {}),
     ...(sessionModel ? { model: sessionModel } : {}),
     ...(sessionModelSource ? { model_source: sessionModelSource } : {}),
@@ -2125,18 +2135,17 @@ export async function createProjectSession(rawInput: {
   const { project, userId, body } = input;
   const projectId = project.projectId;
   const accountId = project.accountId;
+  // Act-as (shared/impersonation.ts): every create path, not only POST /sessions, keeps the operator's session private
+  // and in no Space. A trigger's run is the trigger's choice.
+  if (getImpersonationContext() && sessionCreateSharesBeyondCreator({ body, visibility: input.visibility, source: input.metadata?.source })) {
+    return { error: { status: 403, body: { error: 'Impersonated requests cannot file a session into a Space, fork one, start a child or share it', code: IMPERSONATION_INVALID_CODE } } };
+  }
   if (!input.callerSessionId && body.parent_session_id !== undefined) {
     const parentId = SessionCreateInputSchema.shape.parent_session_id.safeParse(body.parent_session_id);
     if (!parentId.success || !parentId.data) return { error: { status: 400, body: { error: 'Invalid parent session' } } };
     const parent = await loadVisibleSession({ row: project, userId, actor: input.parentActor }, parentId.data, null, null);
     if (!parent || sessionIsTombstoned(parent.row)) return { error: { status: 404, body: { error: 'Not found' } } };
   }
-  // A session starting its own child: the cap on children per window (child-session-limit.ts), before any side effect.
-  if (input.callerSessionId) {
-    const limited = await childSessionLimitRefusal(input.callerSessionId, projectId);
-    if (limited) return { error: limited };
-  }
-
   // The id first: a /workspace-volume session starts opening its volume now,
   // so the open runs alongside the checks below instead of before the box create.
   const identity = resolveSessionIdentity({ input, projectId, accountId });
@@ -2224,6 +2233,9 @@ export async function createProjectSession(rawInput: {
   const agent = await resolveSessionAgent({ input, projectId, channelAgents });
   if (agent.error) return { error: agent.error };
   const { loadedAgents, projectDefaultAgent, agentName, platformMetaAgent, repositoryAccess, configVersion } = agent;
+  // AD84: My Kortix acts as its person and sees their whole folder; a create
+  // that named no agent stored the rule's `agent_view` before the agent was known.
+  if (isMyKortixAgentName(agentName)) input = { ...input, metadata: withoutAgentViewScope(input.metadata) };
   const colleagueAccessCheck = await checkColleagueAccessForCreate({ input, projectId, colleague: agent.myKortixColleague });
   if (colleagueAccessCheck.error) return { error: colleagueAccessCheck.error };
   const { colleagueAccess } = colleagueAccessCheck;

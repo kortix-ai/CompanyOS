@@ -53,6 +53,8 @@ import {
   type ReactNode,
 } from 'react';
 
+import type { ChangeRequest } from '@kortix/sdk';
+
 import { useProjectContext } from '../../files/project/context';
 // NOT `@kortix/sdk/react`'s change-request hook. See the note above — this is
 // a cache-coherence requirement, not a style preference.
@@ -67,6 +69,7 @@ import { useProjectCan } from '../../internal/lib/use-project-can';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { anchorOutcomes, type TurnSpan } from './anchor-outcomes';
 import { changeRequestOutcomes } from './change-request-outcomes';
+import { changeRequestsAwaitingPerson } from './change-requests-awaiting-person';
 import type { Outcome } from '../../internal/outcomes/outcome-types';
 
 interface OutcomesStore {
@@ -99,6 +102,7 @@ export function SessionOutcomesProvider({
   children,
   onJump,
   jumping,
+  onAwaitingPersonChange,
 }: {
   /** The git session id a change request records as `origin_session_id`. */
   projectSessionId: string | undefined;
@@ -109,6 +113,9 @@ export function SessionOutcomesProvider({
   children: ReactNode;
   onJump: (resolveTurn: () => string | undefined, createdAt: number) => Promise<void>;
   jumping: boolean;
+  /** The requests that wait on a person, for the card docked on the chat input,
+   *  which sits outside this provider. A stable array while nothing changed. */
+  onAwaitingPersonChange?: (requests: ChangeRequest[]) => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   // No `projectId` argument: this hook reads it from `ProjectFilesProvider`,
@@ -122,6 +129,14 @@ export function SessionOutcomesProvider({
   const { data } = useSessionChangeRequests(projectSessionId, { refetchInterval: busy ? 5_000 : 60_000, enabled: allowed });
   const requests = useMemo(() => allowed ? (data?.change_requests ?? []) : [], [allowed, data?.change_requests]);
   useRefreshChangeRequestsOnTurnEnd(busy, projectSessionId);
+
+  const awaitingPerson = useMemo(
+    () => changeRequestsAwaitingPerson(requests, projectSessionId),
+    [requests, projectSessionId],
+  );
+  useEffect(() => {
+    onAwaitingPersonChange?.(awaitingPerson);
+  }, [awaitingPerson, onAwaitingPersonChange]);
 
   const all = useMemo(
     // Change requests are the only outcome a turn produces. The derived

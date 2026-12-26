@@ -360,11 +360,11 @@ flow(
         });
       });
 
-      await ctx.step('the admin removes the binding; files returns to 200', async () => {
-        const r = await ctx.client.as(admin).del('/v1/accounts/:accountId/iam/assignments/:assignmentId', {
-          params: { accountId: team.id, assignmentId },
-        });
-        r.status([200, 204]);
+      await ctx.step('an agent with no role reaches every agent action, so the admin (who lacks some) cannot remove its only binding → 403 grant_exceeds_own_access; the owner removes it; files returns to 200', async () => {
+        const unbind = (by: Principal) =>
+          ctx.client.as(by).del('/v1/accounts/:accountId/iam/assignments/:assignmentId', { params: { accountId: team.id, assignmentId } });
+        (await unbind(admin)).status(403).body().has('$.code', 'grant_exceeds_own_access');
+        (await unbind(ctx.P.OWNER)).status([200, 204]);
         await eventually('ceiling removal', async () => {
           const files = await filesOf(run, project.id);
           return { ok: files.statusCode === 200, detail: `${files.statusCode} ${files.text().slice(0, 200)}` };
@@ -2097,12 +2097,12 @@ flow(
         const own = await ctx.client.as(asker).get('/v1/workspaces/:projectId/grant-requests', { params });
         if (!own.text().includes(requestId)) throw new Error(`the asker does not see their own request: ${own.text()}`);
       });
-      await ctx.step("with Needs you on (kortix_v2_ux), the owner's list holds the request no session carries, linked to Settings › Access", async () => {
+      await ctx.step("with Needs you on (kortix_v2_ux), the owner's list holds the request no session carries, linked to Review", async () => {
         await world.setFeature('kortix_v2_ux', true);
         const needs = await world.owner.get('/v1/workspaces/:projectId/needs-you', { params });
         needs.status(200);
         const item = needs.json<{ items: Array<{ id: string; kind: string; href: string; session_id: string | null }> }>().items.find((i) => i.id === `ask:grant:${requestId}`);
-        if (!item || item.kind !== 'grant' || item.session_id !== null || !item.href.includes(`request=${requestId}`)) throw new Error(`needs-you ${needs.text().slice(0, 800)}`);
+        if (!item || item.kind !== 'grant' || item.session_id !== null || !item.href.includes(`/review?id=${encodeURIComponent(`request:${requestId}`)}`)) throw new Error(`needs-you ${needs.text().slice(0, 800)}`);
         const bystanderNeeds = await ctx.client.as(bystander).get('/v1/workspaces/:projectId/needs-you', { params });
         if (bystanderNeeds.text().includes(requestId)) throw new Error("a member who may not decide sees it in Needs you");
       });
@@ -2173,6 +2173,150 @@ flow(
       });
     } finally {
       if (appId) await world.owner.del('/v1/workspaces/:projectId/apps/:appId', { params: { ...params, appId } }).catch(() => {});
+      await world.close();
+    }
+  },
+);
+
+// ── AGP-21 — a person asks for a session they may not read; only who may share it sees and decides it ──
+flow(
+  'AGP-21',
+  {
+    domain: 'agent-principals',
+    requires: ['database'],
+    timeoutMs: 180_000,
+    routes: [
+      'GET /v1/workspaces/:projectId/sessions/:sessionId',
+      'GET /v1/sessions/:sessionId',
+      'PUT /v1/workspaces/:projectId/sessions/:sessionId/sharing',
+      'POST /v1/workspaces/:projectId/grant-requests',
+      'GET /v1/workspaces/:projectId/grant-requests',
+      'POST /v1/workspaces/:projectId/grant-requests/:requestId/decide',
+      'GET /v1/notifications',
+    ],
+  },
+  async (ctx) => {
+    const SESSION = '/v1/workspaces/:projectId/sessions/:sessionId';
+    const REQUESTS = '/v1/workspaces/:projectId/grant-requests';
+    const DECIDE = '/v1/workspaces/:projectId/grant-requests/:requestId/decide';
+    const TITLE = 'Synthetic quarterly plan';
+    const { team, project, world } = await governedWorld(ctx);
+    const [sharer, asker, colleague] = [await projectMember(team, project.id), await projectMember(team, project.id), await projectMember(team, project.id)];
+    const as = (who: Principal) => ctx.client.as(who);
+    const params = { projectId: project.id };
+    const ask = (who: Principal, resource_id: string, reason?: string) =>
+      as(who).post(REQUESTS, { resource_type: 'session', resource_id, level: 'read', ...(reason ? { reason } : {}) }, { params });
+    const decide = (who: Principal, requestId: string, decision: 'allow' | 'deny') => as(who).post(DECIDE, { decision }, { params: { ...params, requestId } });
+    const read = (who: Principal, sessionId: string) => as(who).get(SESSION, { params: { ...params, sessionId } });
+    const requestsOf = async (who: Principal) =>
+      (await as(who).get(REQUESTS, { params })).status(200).json<{ requests: Array<{ request_id: string; requester_name?: string | null; resource_name?: string | null }> }>().requests;
+    const noMarker = (label: string, text: string) => {
+      if (text.includes('request_access')) throw new Error(`${label} offers a request: ${text}`);
+    };
+    try {
+      const sessionId = await insertSession(world, sharer.userId!, 'private', { metadata: { name: TITLE } });
+
+      await ctx.step("a member opening a colleague's private session → 404 that names the request and nothing about the session", async () => {
+        const refused = await read(asker, sessionId);
+        refused.status(404).body()
+          .has('$.request_access.resource_type', 'session').has('$.request_access.resource_id', sessionId).has('$.request_access.level', 'read');
+        if (refused.text().includes(TITLE) || refused.text().includes(sharer.userId!)) throw new Error(`the refusal leaks the session: ${refused.text()}`);
+      });
+      await ctx.step("no request is offered for an unknown or a deleted session, one whose person left, one in another member's direct chat, by the id-only lookup, or to a person outside the workspace", async () => {
+        const deleted = await insertSession(world, sharer.userId!, 'private', { metadata: { deletedAt: new Date().toISOString() } });
+        const orphaned = await insertSession(world, crypto.randomUUID(), 'private');
+        const dm = await world.db.query<{ space_id: string }>(
+          `INSERT INTO kortix.project_spaces (account_id, project_id, kind, name, dm_user_id, dm_agent_name, created_by)
+           VALUES ($1, $2, 'dm', 'kortix', $3, 'kortix', $3) RETURNING space_id`,
+          [team.id, project.id, sharer.userId],
+        );
+        const spaceId = dm.rows[0]?.space_id;
+        const thread = await insertSession(world, sharer.userId!, 'private', { spaceId });
+        const dmRun = await insertSession(world, sharer.userId!, 'private', { spaceId, metadata: { source: 'trigger:nightly', trigger_kind: 'git', trigger_slug: 'nightly' } });
+        await world.db.query('UPDATE kortix.project_sessions SET created_by = NULL WHERE session_id = $1', [dmRun]);
+        for (const id of [crypto.randomUUID(), deleted, orphaned, thread, dmRun]) {
+          noMarker('a session no request opens', (await read(asker, id)).status(404).text());
+          (await ask(asker, id)).status(404).body().has('$.code', 'grant_resource_not_found');
+        }
+        noMarker('the lookup by id', (await as(asker).get('/v1/sessions/:sessionId', { params: { sessionId } })).status(404).text());
+        noMarker('a non-member', (await read(ctx.P.NONMEMBER, sessionId)).status([403, 404]).text());
+        (await ask(ctx.P.NONMEMBER, sessionId)).status([403, 404]);
+        (await ask(sharer, sessionId)).status(400).body().has('$.code', 'grant_already_held');
+      });
+
+      let requestId = '';
+      await ctx.step('the member asks (202 open); asking again returns the same request', async () => {
+        const asked = await ask(asker, sessionId, 'I pick this up next week');
+        asked.status(202).body().has('$.status', 'open').has('$.requester_type', 'user');
+        requestId = asked.json<{ request_id: string }>().request_id;
+        (await ask(asker, sessionId)).status(202).body().has('$.request_id', requestId);
+      });
+      await ctx.step('the asker sees their own request without the session title; a colleague and a workspace manager who may not share the session neither see nor decide it', async () => {
+        const own = (await requestsOf(asker)).find((r) => r.request_id === requestId);
+        if (!own || JSON.stringify(own).includes(TITLE)) throw new Error(`own request ${JSON.stringify(own)}`);
+        for (const who of [colleague, ctx.P.OWNER]) {
+          if ((await requestsOf(who)).some((r) => r.request_id === requestId)) throw new Error('a person who may not share the session sees the request');
+          (await decide(who, requestId, 'allow')).status(403).body().has('$.code', 'grant_decider_not_allowed');
+        }
+        (await decide(asker, requestId, 'allow')).status(403);
+        (await read(asker, sessionId)).status(404);
+      });
+      await ctx.step('the session owner is told once, with a link to Review, and reads who asks for which session', async () => {
+        const row = await waitFor(async () => {
+          const inbox = (await as(sharer).get('/v1/notifications', { query: { limit: 50 } })).status(200).json<{ notifications: Array<{ kind: string; session_id: string | null; title: string; body: string; url: string; resolved: boolean }> }>();
+          const rows = inbox.notifications.filter((n) => n.session_id === sessionId);
+          if (rows.length > 1) throw new Error(`told ${rows.length} times`);
+          return rows[0];
+        }, { until: (found) => found !== undefined, timeoutMs: 15_000, intervalMs: 250, description: 'the owner is told' });
+        if (row?.kind !== 'permission' || row.title !== TITLE || row.resolved || !row.body.includes('asks for access') || !row.url.includes('/review')) throw new Error(`notification ${JSON.stringify(row)}`);
+        const seen = (await requestsOf(sharer)).find((r) => r.request_id === requestId);
+        if (seen?.resource_name !== TITLE || !seen.requester_name) throw new Error(`the owner sees ${JSON.stringify(seen)}`);
+      });
+      await ctx.step('the owner denies: the session stays private and the member may ask again', async () => {
+        (await decide(sharer, requestId, 'deny')).status(200).body().has('$.outcome', null);
+        const told = (await as(sharer).get('/v1/notifications', { query: { limit: 50 } })).status(200).json<{ notifications: Array<{ session_id: string | null; resolved: boolean }> }>();
+        if (!told.notifications.every((n) => n.session_id !== sessionId || n.resolved)) throw new Error('a decided request still waits on the owner');
+        (await read(sharer, sessionId)).status(200).body().has('$.visibility', 'private').has('$.sharing.mode', 'private');
+        (await read(asker, sessionId)).status(404);
+        (await decide(sharer, requestId, 'allow')).status(409);
+        const again = await ask(asker, sessionId);
+        again.status(202);
+        const next = again.json<{ request_id: string }>().request_id;
+        if (next === requestId) throw new Error('a denied request was reused');
+        requestId = next;
+      });
+      await ctx.step('the owner allows: the member reads the session, and the people it was shared with keep it', async () => {
+        (await as(sharer).put('/v1/workspaces/:projectId/sessions/:sessionId/sharing', { mode: 'members', memberIds: [colleague.userId] }, { params: { ...params, sessionId } })).status(200);
+        (await decide(sharer, requestId, 'allow')).status(200).body().has('$.outcome', 'granted');
+        (await read(asker, sessionId)).status(200).body().has('$.can_manage_sharing', false);
+        (await read(colleague, sessionId)).status(200);
+        const members = (await read(sharer, sessionId)).status(200).json<{ sharing: { mode: string; memberIds: string[] } }>().sharing;
+        if (members.mode !== 'members' || members.memberIds.length !== 2) throw new Error(`sharing ${JSON.stringify(members)}`);
+      });
+      await ctx.step('a request for a session shared with the workspace since then is granted without narrowing it', async () => {
+        const wide = await insertSession(world, sharer.userId!, 'private');
+        const asked = (await ask(asker, wide)).status(202).json<{ request_id: string }>().request_id;
+        (await as(sharer).put('/v1/workspaces/:projectId/sessions/:sessionId/sharing', { mode: 'project' }, { params: { ...params, sessionId: wide } })).status(200);
+        (await decide(sharer, asked, 'allow')).status(200).body().has('$.outcome', 'granted');
+        (await read(colleague, wide)).status(200).body().has('$.visibility', 'project');
+      });
+      await ctx.step('a trigger run no person owns: the workspace manager sees and allows the request', async () => {
+        const run = await insertSession(world, sharer.userId!, 'private', { metadata: { name: 'Synthetic nightly run', source: 'trigger:nightly', trigger_kind: 'git', trigger_slug: 'nightly' } });
+        await world.db.query('UPDATE kortix.project_sessions SET created_by = NULL WHERE session_id = $1', [run]);
+        const asked = (await ask(asker, run)).status(202).json<{ request_id: string }>().request_id;
+        if ((await requestsOf(colleague)).some((r) => r.request_id === asked)) throw new Error('a member sees the request for a trigger run');
+        (await decide(ctx.P.OWNER, asked, 'allow')).status(200).body().has('$.outcome', 'granted');
+        (await read(asker, run)).status(200).body().has('$.can_manage_sharing', false);
+      });
+      await ctx.step('an agent session may not ask for a session → 400 grant_request_unsupported', async () => {
+        await world.fund();
+        await world.writeManifest(manifest({ outreach: { kortix_permissions: ['project.session.read'], skills: [] } }));
+        await world.grantRun('outreach', asker);
+        const session = await world.mintAgentSession({ agent: 'outreach', launcher: asker });
+        (await session.client.post(REQUESTS, { resource_type: 'session', resource_id: sessionId, level: 'read' }, { params }))
+          .status(400).body().has('$.code', 'grant_request_unsupported');
+      });
+    } finally {
       await world.close();
     }
   },

@@ -12,9 +12,10 @@ import Hint from '../primitives/hint';
 import { KIND_GLYPH, artifactKindOf } from '../primitives/kind-glyphs';
 import { Skeleton } from '../primitives/skeleton';
 import { useUiComponents, useUiRouter } from '../providers/ui-provider';
-import { ChatOutcomeCard, ChatOutcomeCopyAction } from '../internal/components/chat-outcome-card';
+import { ChatOutcomeAction, ChatOutcomeCard, ChatOutcomeCopyAction } from '../internal/components/chat-outcome-card';
+import { Download } from '../internal/icons/download';
 import { pruneFrames, useFrameStatus } from '../apps/app-preview-pool';
-import { ArtifactFileThumbnail, ArtifactFileView } from './artifact-file-view';
+import { ArtifactFileThumbnail, ArtifactFileView, downloadArtifactFile } from './artifact-file-view';
 import { ArtifactFrame, SLIDE_STAGE } from './artifact-frame';
 import { artifactFrameKey, parseArtifactUrl } from './frame-policy';
 
@@ -25,7 +26,7 @@ const COPY = {
 } as const;
 
 /** What a session needs to show an artifact: its title, type and a page to frame (or a file to open). */
-interface ShownArtifact {
+export interface ShownArtifact {
   title: string;
   type: 'doc' | 'html' | 'file' | 'canvas';
   /** `slides` lays an HTML deck out at 1920 × 1080. */
@@ -40,10 +41,24 @@ interface ShownArtifact {
   href: string | null;
 }
 
-/** The artifact a URL names, as the caller may see it: a project artifact, or a public one. */
-function useShownArtifact(url: string): { artifact: ShownArtifact | null; failed: boolean } {
+/** A project artifact as a session shows it: now, or at the `version` it was read at. */
+export function shownArtifact(detail: ArtifactDetail, version?: string): ShownArtifact {
+  return {
+    title: detail.title,
+    type: detail.type,
+    kind: detail.kind,
+    entry: detail.entry,
+    src: detail.version.view_url,
+    revision: version ?? detail.updated_at,
+    frameKey: artifactFrameKey(detail, version),
+    href: `/workspaces/${detail.project_id}/artifacts/${detail.artifact_id}`,
+  };
+}
+
+/** The artifact a URL names, as the caller may see it: a project artifact (now, or at `version`), or a public one. */
+export function useShownArtifact(url: string, version?: string): { artifact: ShownArtifact | null; failed: boolean } {
   const ref = parseArtifactUrl(url);
-  const inProject = useArtifact(ref?.projectId ?? null, ref?.projectId ? ref.artifactId : null);
+  const inProject = useArtifact(ref?.projectId ?? null, ref?.projectId ? ref.artifactId : null, version);
   const [shared, setShared] = useState<{ artifact: ShownArtifact | null; failed: boolean }>({ artifact: null, failed: false });
   const publicId = ref && !ref.projectId ? ref.artifactId : null;
 
@@ -69,19 +84,7 @@ function useShownArtifact(url: string): { artifact: ShownArtifact | null; failed
   if (publicId) return shared;
   const detail: ArtifactDetail | undefined = inProject.data;
   if (!detail) return { artifact: null, failed: inProject.isError };
-  return {
-    artifact: {
-      title: detail.title,
-      type: detail.type,
-      kind: detail.kind,
-      entry: detail.entry,
-      src: detail.version.view_url,
-      revision: detail.updated_at,
-      frameKey: artifactFrameKey(detail),
-      href: `/workspaces/${detail.project_id}/artifacts/${detail.artifact_id}`,
-    },
-    failed: false,
-  };
+  return { artifact: shownArtifact(detail, version), failed: false };
 }
 
 /**
@@ -127,6 +130,21 @@ function ArtifactThumb({ artifact, frameKey }: { artifact: ShownArtifact | null;
   );
 }
 
+/** An artifact's live first page for a gallery card: its own frame, dropped when the card leaves. Its kind's glyph when it cannot be drawn. */
+export function ArtifactGalleryThumb({ url, version }: { url: string; /** The version to draw; absent: now. */ version?: string }) {
+  const { artifact, failed } = useShownArtifact(url, version);
+  const id = useId();
+  const frameKey = artifact ? `${artifact.frameKey}:gallery:${id}` : '';
+  useEffect(() => () => pruneFrames(new Set(), (key) => key === frameKey), [frameKey]);
+  const page = useFrameStatus(frameKey);
+  const framed = !!artifact && !(artifact.type === 'file' && artifact.entry);
+  if (failed || (framed && page === 'failed')) {
+    const Glyph = KIND_GLYPH[artifact ? artifactKindOf(artifact) : 'doc'];
+    return <Glyph aria-hidden className="text-muted-foreground absolute inset-0 m-auto size-8" />;
+  }
+  return <ArtifactThumb artifact={artifact} frameKey={frameKey} />;
+}
+
 /**
  * An artifact a chat message hands over or links to, under its text: a small
  * card on the bubble's surface (`ChatOutcomeCard`), with the kind glyph and
@@ -152,6 +170,7 @@ export function ArtifactChatCard({ url, shape, className }: { url: string; shape
   if (page === 'loaded' && !drawn) setDrawn(true);
   if (failed) return null;
   const framed = !!artifact && !(artifact.type === 'file' && artifact.entry);
+  const entry = artifact?.entry;
   const Glyph = KIND_GLYPH[artifact ? artifactKindOf(artifact) : 'doc'];
   return (
     <ChatOutcomeCard
@@ -161,7 +180,16 @@ export function ArtifactChatCard({ url, shape, className }: { url: string; shape
       glyph={artifact ? <Glyph /> : <Skeleton className="size-4 shrink-0" />}
       title={artifact ? artifact.title : <Skeleton className="h-3.5 w-32" />}
       titleText={artifact?.title}
-      action={<ChatOutcomeCopyAction label={t('copyLink')} copiedLabel={t('copied')} text={() => new URL(url, window.location.href).href} />}
+      // Download the artifact's own file. Until its record loads (or with no file to save): the link.
+      action={
+        entry ? (
+          <ChatOutcomeAction label={t('download')} onClick={() => downloadArtifactFile(artifact!.src, entry)}>
+            <Download />
+          </ChatOutcomeAction>
+        ) : (
+          <ChatOutcomeCopyAction label={t('copyLink')} copiedLabel={t('copied')} text={() => new URL(url, window.location.href).href} />
+        )
+      }
       state={!artifact ? 'loading' : !framed || drawn ? 'ready' : page === 'failed' ? 'failed' : 'loading'}
       fallback={<Glyph className="text-muted-foreground size-8" />}
     >
@@ -232,22 +260,40 @@ function ArtifactPagePreview({ url, onClose }: { url: string; onClose: () => voi
         </Hint>
       </div>
       <div className="bg-muted relative min-h-0 flex-1">
-        {artifact?.type === 'file' && artifact.entry ? (
-          <div className="absolute inset-0">
-            <ArtifactFileView viewUrl={artifact.src} entry={artifact.entry} revision={artifact.revision} />
-          </div>
-        ) : artifact ? (
-          <ArtifactFrame
-            frameKey={artifact.frameKey}
-            src={artifact.src}
-            title={artifact.title}
-            stage={artifact.kind === 'slides' ? SLIDE_STAGE : undefined}
-            className="absolute inset-0 size-full border-0"
-          />
+        {artifact ? (
+          <ArtifactPreviewBody artifact={artifact} />
         ) : failed ? (
           <p className="text-muted-foreground p-6 text-sm">{copy.unavailable}</p>
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** A read-only preview inside a positioned container. */
+export function ArtifactPreviewBody({
+  artifact,
+  keepFocus,
+  onStatusChange,
+}: {
+  artifact: ShownArtifact;
+  /** Leave the keyboard where it is when the page appears. */
+  keepFocus?: boolean;
+  /** Reports a file artifact's viewer. A framed page reports through `useFrameStatus(artifact.frameKey)`. */
+  onStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
+}) {
+  return artifact.type === 'file' && artifact.entry ? (
+    <div className="absolute inset-0">
+      <ArtifactFileView viewUrl={artifact.src} entry={artifact.entry} revision={artifact.revision} onStatusChange={onStatusChange} />
+    </div>
+  ) : (
+    <ArtifactFrame
+      frameKey={artifact.frameKey}
+      src={artifact.src}
+      title={artifact.title}
+      stage={artifact.kind === 'slides' ? SLIDE_STAGE : undefined}
+      className="absolute inset-0 size-full border-0"
+      keepFocus={keepFocus}
+    />
   );
 }

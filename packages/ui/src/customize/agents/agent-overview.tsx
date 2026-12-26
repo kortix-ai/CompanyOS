@@ -18,12 +18,13 @@
  */
 
 import { isPrimaryAgent, type AgentCapabilityGrant, type AgentConfigBlock, type ProjectConfigSummary } from '@kortix/sdk';
-import { EyedropperIcon, PencilSimpleIcon } from '@phosphor-icons/react';
+import { EyedropperIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react';
 import { useAgentFeedback, useFeatureFlag } from '@kortix/sdk/react';
 import { type KeyboardEvent, type ReactNode, useState } from 'react';
 
 import { useTranslations as useI18nTranslations } from '../../i18n';
 import { agentDisplayName } from '../../internal/components/agent-mark';
+import { Button } from '../../primitives/button';
 import { cn } from '../../internal/lib/utils';
 import { InlineCodeText } from '../../markdown/inline-code-text';
 import { Input } from '../../primitives/input';
@@ -36,6 +37,7 @@ import {
   SelectValue,
 } from '../../primitives/select';
 import { StatusDot } from '../../primitives/status';
+import { SettingsRowGroup } from '../../primitives/settings-row';
 import { SettingsSectionHeader } from '../../primitives/settings-section-header';
 import { Switch } from '../../primitives/switch';
 import { EditorSection, EditorSectionStyleProvider, SettingRow } from '../sections/view/agent-editor-primitives';
@@ -45,7 +47,7 @@ import {
   useLocalizedAgentConfigCatalog,
 } from '../sections/view/agent-editor';
 import { AgentFileScopeSection } from './agent-file-scope-section';
-import { AgentInstructions } from './agent-instructions';
+import { AgentInstructions } from './lazy-agent-panels';
 import { radioStep } from './radio-step';
 
 type Agent = ProjectConfigSummary['agents'][number];
@@ -342,6 +344,11 @@ export function OverviewSettings({
   projectId,
   identityElsewhere = false,
   environment,
+  sections,
+  onDelete,
+  deleteBlocked,
+  identityRows,
+  simple = false,
 }: {
   agent: Agent;
   config: ProjectConfigSummary;
@@ -359,10 +366,21 @@ export function OverviewSettings({
   identityElsewhere?: boolean;
   /** The agent's environment rows, after Space (the simple editor, `kortix_v2_ux` on). */
   environment?: ReactNode;
+  /** More sections of the page. They stand before the danger zone, which ends it. */
+  sections?: ReactNode;
+  /** Ask for the agent to be deleted: the last row of the page. Absent: no such row. */
+  onDelete?: () => void;
+  /** Why the agent cannot be deleted now: the button is off and the row says it. */
+  deleteBlocked?: string;
+  /** Rows at the top of Properties (the General page's Description and Color). */
+  identityRows?: ReactNode;
+  /** The editor with `kortix_v2_ux` on: where the agent is saved is not shown. The stored values stay as they are. */
+  simple?: boolean;
 }) {
   const t = useI18nTranslations('agentEditor.tabs');
   const tPrimary = useI18nTranslations('agentPrimary');
   const tSettings = useI18nTranslations('agentSettings.general');
+  const tCommon = useI18nTranslations('common');
   const primaryLabel = identityElsewhere ? tSettings('inSidebar') : tPrimary('showInSidebar');
   const behavior = block.behavior ?? {};
   const enabled = block.enabled !== false;
@@ -376,9 +394,26 @@ export function OverviewSettings({
   const spaceNames = new Set(spaces.map((s) => s.name));
   const face = colorFace(behavior.color, t);
   const value = (text: string) => <p className="text-foreground text-sm sm:text-right">{text}</p>;
+  const tWorkspace = useI18nTranslations('settings.workspace');
+  const deleteRow = onDelete ? (
+    <SettingRow label={t('deleteAgent', { name: agentDisplayName(agent.name, agent.title) })} help={deleteBlocked}>
+      {simple ? (
+        // Workspace General's own delete row: red text, no fill.
+        <Button variant="ghost" className="text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={!!deleteBlocked} onClick={onDelete}>
+          {tCommon('delete')}
+        </Button>
+      ) : (
+        <Button variant="secondary" onClick={onDelete}>
+          <TrashIcon />
+          {tCommon('delete')}
+        </Button>
+      )}
+    </SettingRow>
+  ) : null;
   return (
     <>
       <EditorSection title={t('properties')}>
+        {identityRows}
         <SettingRow label={t('enabled')} help={t('enabledHelp', { name: agentDisplayName(agent.name, agent.title) })}>
           <div className="flex sm:justify-end">
             {editor ? (
@@ -464,17 +499,23 @@ export function OverviewSettings({
         {projectId ? <AgentFeedbackRow projectId={projectId} agentName={agent.name} /> : null}
       </EditorSection>
 
-      <EditorSection title={t('source')}>
-        <SettingRow label={t('sourceConfig')}>
-          <SourceValue value="kortix.yaml" />
-        </SettingRow>
-        <SettingRow label={t('sourceKey')}>
-          <SourceValue value={`agents.${agent.name}`} />
-        </SettingRow>
-        <SettingRow label={t('sourceInstructions')}>
-          <SourceValue value={sourcePath} />
-        </SettingRow>
-      </EditorSection>
+      {simple ? sections : null}
+      {simple ? (
+        deleteRow ? <EditorSection title={tWorkspace('dangerZone')}>{deleteRow}</EditorSection> : null
+      ) : (
+        <EditorSection title={t('source')}>
+          <SettingRow label={t('sourceConfig')}>
+            <SourceValue value="kortix.yaml" />
+          </SettingRow>
+          <SettingRow label={t('sourceKey')}>
+            <SourceValue value={`agents.${agent.name}`} />
+          </SettingRow>
+          <SettingRow label={t('sourceInstructions')}>
+            <SourceValue value={sourcePath} />
+          </SettingRow>
+          {deleteRow}
+        </EditorSection>
+      )}
     </>
   );
 }

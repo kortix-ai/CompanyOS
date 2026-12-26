@@ -92,6 +92,9 @@ export interface QuestionPromptHandle {
 
 interface QuestionPromptProps {
   request: QuestionRequest;
+  renderPreview?: (file: NonNullable<QuestionInfo['options'][number]['preview']>) => React.ReactNode;
+  /** What the question is about, above its options. */
+  renderFiles?: (files: NonNullable<QuestionInfo['files']>) => React.ReactNode;
   onReply: (requestId: string, answers: QuestionAnswer[]) => void | Promise<void>;
   onReject: (requestId: string) => void;
   onDiscuss?: (text: string) => Promise<unknown>;
@@ -105,7 +108,7 @@ interface QuestionPromptProps {
 // ---------------------------------------------------------------------------
 
 export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPromptProps>(
-  function QuestionPrompt({ request, onReply, onReject, onActionChange, onDiscuss }, ref) {
+  function QuestionPrompt({ request, renderPreview, renderFiles, onReply, onReject, onActionChange, onDiscuss }, ref) {
     const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
     const tCommon = useTranslations('common');
     const tQuestion = useTranslations('questionPrompt');
@@ -317,6 +320,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
       if (event.metaKey || event.ctrlKey || event.altKey || locked) return;
       const target = event.target as HTMLElement;
+      if (target.tagName === 'VIDEO') return;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return;
       if (/^[1-9]$/.test(event.key)) {
         const index = Number(event.key) - 1;
@@ -356,6 +360,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     const customExtras = isMulti
       ? currentAnswers.filter((answer) => !options.some((option) => option.label === answer))
       : [];
+    const compare = renderPreview && options.length === 2 && options.every((option) => option.preview);
     const primaryLabel = replying
       ? tQuestion('submitting')
       : isSingle
@@ -367,7 +372,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     return (
       <div
         ref={cardRef}
-        className="bg-background relative isolate z-10 mb-1 w-full overflow-hidden rounded-xl border wrap-anywhere"
+        className="@container/question bg-background relative isolate z-10 mb-1 w-full overflow-hidden rounded-xl border wrap-anywhere"
         onKeyDown={onKeyDown}
         aria-busy={replying || undefined}
       >
@@ -441,16 +446,23 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
           </p>
         )}
 
+        {currentQuestion.files?.length && renderFiles ? (
+          <div className="max-h-[min(50vh,24rem)] overflow-y-auto px-4 pt-3">{renderFiles(currentQuestion.files)}</div>
+        ) : null}
+
         <div
           ref={rowsRef}
           role="group"
           aria-label={tI18nComplete.raw('text9a72221a2747')}
-          className="divide-border max-h-[min(50vh,22rem)] divide-y overflow-y-auto px-1.5 pt-1"
+          className={cn(
+            'divide-border max-h-[min(50vh,22rem)] divide-y overflow-y-auto px-1.5 pt-1',
+            compare && '@lg/question:grid @lg/question:grid-cols-2 @lg/question:divide-y-0 [&>:nth-child(n+3)]:col-span-full',
+          )}
         >
           {options.map((opt, i) => {
             const isPicked = currentAnswerSet.has(opt.label);
             const { title: optTitle, recommended } = splitRecommended(opt.label);
-            return (
+            const choice = (
               <button
                 key={opt.label}
                 type="button"
@@ -477,6 +489,14 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
                 </span>
                 <PickedCheck picked={isPicked} />
               </button>
+            );
+            const preview = opt.preview && renderPreview?.(opt.preview);
+            if (!preview) return choice;
+            return (
+              <div key={opt.label} role="group" aria-label={optTitle} className="min-w-0">
+                {choice}
+                <div className="px-3 pb-3">{preview}</div>
+              </div>
             );
           })}
           {/* Typed answers added to a several-choice question: picked rows, a click removes one. */}

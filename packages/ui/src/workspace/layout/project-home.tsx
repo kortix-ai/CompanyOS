@@ -1,7 +1,6 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { hubTarget } from '../../internal/stores/account-panel-store';
 import { SplitNoticeBanner } from '../settings/split-notice-banner';
 import { SetupBanner } from '../setup/setup-banner';
 import { useTranslations } from '../../i18n';
@@ -12,6 +11,7 @@ import {
   type ComposerChatCall,
   type ComposerOptions,
 } from '../../session/composer/composer-chat-input';
+import { COMPOSER_RAISED_CARD_CLASS } from '../../session/composer/composer';
 import { ComposerDropZone } from '../../session/composer/composer-drop-zone';
 import type { DraftScope } from '../../session/composer/draft/composer-draft';
 import type { AttachedFile } from '../../session/composer/session-chat-input';
@@ -36,8 +36,9 @@ import {
   type SessionPromptOverrides,
 } from '@kortix/sdk';
 import type { AttachmentSubmission } from '../../session/composer/attachment-submission';
-import { contract, qk, useProjectConfig, useRuntimeAgents, type Command } from '@kortix/sdk/react';
+import { contract, qk, useAgentFileScope, useProjectConfig, useRuntimeAgents, type Command } from '@kortix/sdk/react';
 import { MY_KORTIX_SANDBOX_SLUG, isMyKortixAgentName } from '@kortix/shared';
+import { reviewHref } from '../../internal/lib/capability-tab-routes';
 import { AccessRequestsBell } from '../home/access-requests-bell';
 import { NoAgentHome, type NoAgentReason } from '../home/no-agent-home';
 import { composerSelectableAgents } from '../../session/composer/composer-agent-access';
@@ -56,9 +57,8 @@ import { ProjectHomeWallpaper, ProjectHomeWelcomeBody } from '../home/welcome-bo
 import { useProjectHomeCall } from './use-project-home-call';
 import { useProjectHomeSend } from './use-project-home-send';
 import { SpacePicker } from '../session-spaces/space-picker';
-import { YourFilesChip } from '../home/your-files-chip';
 import type { FileScope } from '../../files/drives/own-file-scope';
-import { useFileScopeAvailable } from '../../files/drives/file-scope-menu';
+import { FileScopeChoices, useFileScopeAvailable, useFileScopeText } from '../../files/drives/file-scope-menu';
 
 // This path is this view's public surface — the instant session shell and the
 // IAM tests already import from here, so the moved pieces keep their address.
@@ -172,12 +172,12 @@ function ProjectHomeView({
 
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
-  // Your files (flag `path_access`): undefined until the person chooses, so the
-  // create sends no `file_scope` and the API applies their saved default.
+  // Your files (flag `path_access`, decision AD84): undefined until the person
+  // chooses in the session settings menu, so the create sends no `file_scope`
+  // and the API applies their saved default for the agent, else none of
+  // their files.
   const [fileScope, setFileScope] = useState<FileScope | undefined>(undefined);
-  // A choice is sent only while the chip shows: with the flag off the create is today's.
   const fileScopeOn = useFileScopeAvailable(projectId);
-  const chosenScope = fileScopeOn ? fileScope : undefined;
   const [prefill, setPrefill] = useState<{
     text: string;
     id: number;
@@ -325,13 +325,18 @@ function ProjectHomeView({
   useEffect(() => {
     if (wizardFinished && firstChatRequested) setWizardFinished(false);
   }, [firstChatRequested, wizardFinished]);
-  const firstChat = (firstChatPending && firstChatRequested) || wizardFinished;
-  // Resolved during render so the bell is an anchor and Next holds its payload
-  // in the segment cache. `account_id` arrives on a different query than the
-  // count, so the bell can paint before the destination exists.
-  const accessRequestsTo = accountId
-    ? hubTarget(accountId, { tab: 'access-projects', project: projectId })
-    : null;
+  const firstChatNow = (firstChatPending && firstChatRequested) || wizardFinished;
+  // Held while a create runs. The session's address replaces `?chat=first`
+  // before this page leaves, and the other layout is another composer: it would
+  // mount with the sent message as its draft and hand that to the new session.
+  const [firstChatHeld, setFirstChatHeld] = useState(firstChatNow);
+  if (!creating && firstChatHeld !== firstChatNow) setFirstChatHeld(firstChatNow);
+  const firstChat = creating ? firstChatHeld : firstChatNow;
+  // A choice is sent only while the Files row shows: with the flag off the
+  // create is today's. My Kortix acts as its person and sees all their files
+  // (AD84), so it has no row and sends no choice.
+  const filesRowShown = fileScopeOn && !onSend && !firstChat && !metaSelected;
+  const chosenScope = filesRowShown ? fileScope : undefined;
 
   const handleSend = useCallback(
     (
@@ -429,17 +434,20 @@ function ProjectHomeView({
   // project. Memoized because it crosses into a `React.memo`-wrapped composer.
   const draftScope = useMemo<DraftScope>(() => ({ kind: 'project', projectId }), [projectId]);
 
-  // The template chooser lives inside the overrides panel, not on the bar —
-  // the bar keeps only agent + model. Meta takes a fixed sandbox, so it gets
-  // the indicator instead of a picker whose choice would be ignored.
+  // The template chooser is the Sandbox row of the session settings (the
+  // gear, or the `chat_input` control), not on the bar — the bar keeps only
+  // agent + model. Meta takes a fixed sandbox, so it gets the indicator
+  // instead of a picker whose choice would be ignored.
   const resetSandbox = useCallback(() => setSelectedSlug(null), []);
+  const tFileScope = useTranslations('fileScope');
+  const tThreads = useTranslations('threads');
   const sandboxSlot = useMemo(
     () =>
       !metaSelected && showSandboxPicker
         ? {
             summary: selectedSlug
               ? (sandboxItems.find((t) => t.slug === selectedSlug)?.name ?? selectedSlug)
-              : 'Agent default',
+              : tThreads('chatInputAgentDefault'),
             overridden: selectedSlug !== null,
             control: (
               <SandboxPicker
@@ -450,14 +458,37 @@ function ProjectHomeView({
               />
             ),
             onReset: resetSandbox,
-            resetLabel: 'Reset to agent default',
+            resetLabel: tFileScope('resetDefault'),
           }
         : undefined,
-    [metaSelected, showSandboxPicker, selectedSlug, sandboxItems, activeSlug, resetSandbox],
+    [metaSelected, showSandboxPicker, selectedSlug, sandboxItems, activeSlug, resetSandbox, tFileScope, tThreads],
+  );
+
+  // The Files row of the session settings menu (AD84): untouched it shows the
+  // person's saved default for the agent (the API answers none of their files
+  // when nothing is saved), and the create sends nothing.
+  const fileScopeText = useFileScopeText();
+  const savedFileScope = useAgentFileScope(projectId, selectedAgent, { enabled: filesRowShown && fileScope === undefined });
+  const shownFileScope =
+    fileScope !== undefined ? fileScope : savedFileScope.isSuccess ? savedFileScope.data.file_scope : undefined;
+  const resetFileScope = useCallback(() => setFileScope(undefined), []);
+  const filesSlot = useMemo(
+    () =>
+      filesRowShown
+        ? {
+            summary: shownFileScope === undefined ? tFileScope('label') : fileScopeText.value(shownFileScope),
+            overridden: fileScope !== undefined,
+            control: <FileScopeChoices projectId={projectId} value={shownFileScope} onChange={setFileScope} />,
+            onReset: resetFileScope,
+            resetLabel: tFileScope('resetDefault'),
+          }
+        : undefined,
+    [filesRowShown, shownFileScope, fileScope, fileScopeText, projectId, resetFileScope, tFileScope],
   );
 
   const composer = (
     <ComposerChatInput
+      cardClassName={COMPOSER_RAISED_CARD_CLASS}
       onSend={handleSend}
       onCommand={handleCommand}
       projectId={projectId}
@@ -467,6 +498,7 @@ function ProjectHomeView({
       // with the spinner in the send slot. The session page then draws it as
       // the first turn. A refused send unlocks the same text for a retry.
       isSending={creating}
+      onCancelSend={onSend ? undefined : defaultSend.cancelSend}
       disabled={creating}
       clearOnSend={false}
       autoFocus
@@ -491,14 +523,12 @@ function ProjectHomeView({
       prefill={prefill}
       onAgentSelectionChange={setSelectedAgent}
       sandboxSlot={sandboxSlot}
+      filesSlot={filesSlot}
       call={call}
       // A host's own `onSend` decides where a session goes; the first chat is the onboarding.
       toolbarSlot={
         onSend || firstChat ? undefined : (
-          <>
-            <SpacePicker projectId={projectId} value={selectedSpace} onChange={setSelectedSpace} />
-            <YourFilesChip projectId={projectId} agentName={selectedAgent} value={fileScope} onChange={setFileScope} />
-          </>
+          <SpacePicker projectId={projectId} value={selectedSpace} onChange={setSelectedSpace} />
         )
       }
     />
@@ -512,7 +542,7 @@ function ProjectHomeView({
       <SidebarToggle placement="floating" />
       <AccessRequestsBell
         requests={accessRequests.data?.requests ?? []}
-        to={accessRequestsTo}
+        href={reviewHref(projectId)}
       />
       {/* Not while the project is in its first-chat era, and not over the
           onboarding wizard: onboarding owns those screens. The era starts when

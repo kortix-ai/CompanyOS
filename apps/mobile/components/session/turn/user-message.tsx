@@ -17,6 +17,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Platform, Pressable, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useOpenSessionFile, useSessionFileSource } from '@/components/session/SessionFileScope';
+import { isSessionAttachmentRef } from '@kortix/sdk';
 import { useColorScheme } from 'nativewind';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
@@ -44,9 +46,10 @@ import type { Command } from '@/lib/session/runtime-data';
 import type { SessionLogTurn } from '@kortix/sdk';
 import { recordTimeMs } from '@/lib/session/turn-meta';
 import { type ChannelPlatform, channelPromptTail, isChannelFileLabel, parseChannelMessage } from '@kortix/shared';
-import { parsePeerMessagePrompt, parseReminderPrompt, parseTriggerEvent, type ChannelMessageInfo } from '@kortix/shared';
+import { parseApprovalNotice, parsePeerMessagePrompt, parseReminderPrompt, parseTriggerEvent, type ChannelMessageInfo } from '@kortix/shared';
 import { agentNoticeOf } from '@/lib/session/agent-notice';
 import { AgentNotice } from './agent-notice';
+import { ApprovalNotice } from './approval-notice';
 import { PeerMessage } from './peer-message';
 import { KortixLogo } from '@/components/kortix/KortixLogo';
 import { SourcePill } from './source-pill';
@@ -385,6 +388,8 @@ function UserMessageImpl({
   const triggerEventInfo = useMemo(() => parseTriggerEvent(rawText), [rawText]);
   // A reminder fire: platform-written `[REMINDER …]` header + the reminder text.
   const reminderInfo = useMemo(() => parseReminderPrompt(rawText), [rawText]);
+  // How a person decided a held connector call, or what the approved call did.
+  const approvalInfo = useMemo(() => parseApprovalNotice(rawText), [rawText]);
   // A background sub-agent's or a workflow run's end, delivered as a prompt: nobody typed it.
   // The API delivers it as harness context (`synthetic`), which `rawText` leaves out, so it is
   // read from every text block, as `peerInfo` below and web `useTurnUserContent` do.
@@ -485,6 +490,7 @@ function UserMessageImpl({
   // An agent's finish: a quiet line and its report, not a bubble (web `SubagentNoticeRow`).
   if (agentNotice) return <AgentNotice prompt={agentNotice} onOpenSession={onSessionMention} />;
   if (peerInfo) return <PeerMessage info={peerInfo} />;
+  if (approvalInfo) return <ApprovalNotice notice={approvalInfo} />;
 
   // A prompt a person did not type here (Slack / Teams / Telegram, a reminder,
   // a trigger): the source pill over the files a channel sender sent and the
@@ -1161,12 +1167,17 @@ function MessageAttachmentTile({
   onOpenPath?: (path: string) => void;
   onLongPressPaste?: () => void;
 }) {
-  const source = localOrResolvedSource(file.localUri, file.src);
+  const fileSource = useSessionFileSource();
+  const openFile = useOpenSessionFile();
+  const storedRef = isSessionAttachmentRef(file.attachment) ? file.attachment : isSessionAttachmentRef(file.src) ? file.src : undefined;
+  const source = localOrResolvedSource(file.localUri, storedRef ?? file.src);
   const path = source && 'path' in source ? source.path : '';
   const directUri = source && 'uri' in source ? source.uri : null;
   const isImage = isPreviewableImage(file.filename, file.mime);
-  const image = useSandboxImage(path, isImage && !!path);
-  const open = path && onOpenPath ? () => onOpenPath(path) : undefined;
+  const imagePath = source && 'attachmentRef' in source && fileSource ? source.attachmentRef : path;
+  const image = useSandboxImage(imagePath, isImage && !!imagePath);
+  const open = storedRef && fileSource ? () => openFile(storedRef, undefined, undefined, file.filename)
+    : path && onOpenPath ? () => onOpenPath(path) : undefined;
 
   // After the hook (rules of hooks): a paste has no path, so it loads nothing.
   if (file.pasted) {
@@ -1186,7 +1197,7 @@ function MessageAttachmentTile({
       <AttachmentTile filename={file.filename} mime={file.mime} imageSource={{ uri: directUri }} onPress={open} />
     );
   }
-  if (isImage && path && image.phase === 'load' && image.source) {
+  if (isImage && imagePath && image.phase === 'load' && image.source) {
     return (
       <AttachmentTile
         filename={file.filename}
@@ -1198,7 +1209,7 @@ function MessageAttachmentTile({
       />
     );
   }
-  if (isImage && path && image.phase === 'tap-to-load') {
+  if (isImage && imagePath && image.phase === 'tap-to-load') {
     const size = image.sizeBytes !== null ? formatMegabytes(image.sizeBytes) : null;
     return (
       <AttachmentTile

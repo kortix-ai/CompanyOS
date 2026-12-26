@@ -1,5 +1,5 @@
 /**
- * Needs you (flag `kortix_v2_ux`): `GET /v1/workspaces/:workspaceId/needs-you`.
+ * Needs you: `GET /v1/workspaces/:workspaceId/needs-you`, with or without the Bots UI (`kortix_v2_ux`).
  *
  * One list of what waits on the caller, from the stores that hold it, with no
  * store of its own (bots-as-agents D12). The stores are read at the same time,
@@ -8,22 +8,26 @@
  * `failed_sources`, so one broken source never empties the whole list and the
  * client can say the list is partial.
  *
- * Stores (stores.ts): open and resolved session asks, Review items (native
+ * Stores (stores.ts): open and resolved session asks, access requests, requests
+ * to join the workspace, Review items (native
  * items, change requests, connector calls held for approval), and goals that
- * wait on their creator. tasks-store.ts: the caller's Bot tasks that are ready
- * for review (`task_ready`), and the ones they marked done today.
+ * wait on their creator. A Bot task waits on nobody: its Bot reports the result
+ * in the chat, so no `task_ready` item is listed. A task's open ask is listed
+ * through the asks store.
  */
 import type { NeedsYouResponse, NeedsYouSource } from '@kortix/api-contract';
+import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import { type Actor, actorForUser } from '../../../iam/actor';
 import { filterAccessibleObjects } from '../../../iam/authorize';
 import { logger } from '../../../lib/logger';
-import { loadProjectAgents } from '../../agents';
 import type { ProjectRow } from '../serializers';
-import { type AgentRoster, attributeChains, loadSessionChains, rosterOf } from './attribution';
+import { type AgentRoster, attributeChains, loadSessionChains } from './attribution';
 import { type SourceItem, assembleNeedsYou, sessionIdsOf } from './map';
+import { rosterFor } from './roster';
 import {
   type NeedsYouCaller,
   readOpenAsks,
+  readOpenJoinRequests,
   readOpenSessionlessGrants,
   readOpenGoals,
   readOpenReview,
@@ -31,7 +35,6 @@ import {
   readResolvedGoals,
   readResolvedReview,
 } from './stores';
-import { readOpenTasks, readResolvedTasks } from './tasks-store';
 
 export type { NeedsYouCaller } from './stores';
 
@@ -47,20 +50,6 @@ async function isolated(store: string, source: NeedsYouSource, failed: NeedsYouS
     });
     failed.push(source);
     return [];
-  }
-}
-
-/** The project's Bots and default agent. An unreadable config reads as no Bots: items keep their agent, without a Bot. */
-async function rosterFor(project: ProjectRow): Promise<AgentRoster> {
-  const metadata = project.metadata && typeof project.metadata === 'object' ? (project.metadata as Record<string, unknown>) : {};
-  try {
-    return rosterOf(await loadProjectAgents(project, { memoByCommit: true }), metadata.default_agent);
-  } catch (error) {
-    logger.warn('[needs-you] the agent config could not be read; no item is attributed to a Bot', {
-      projectId: project.projectId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return rosterOf(null, metadata.default_agent);
   }
 }
 
@@ -84,33 +73,36 @@ async function rosterAndUsable(project: ProjectRow, userId: string, actor: Actor
 
 /**
  * What waits on the caller, and what the caller resolved since `dayStart`.
- * `bot` keeps one Bot's items (an agent slug); null keeps all.
+ * `bot` keeps one Bot's items (an agent slug); null keeps all. `session` keeps
+ * what that session or a session it spawned raised, and what it shows for one.
  */
 export async function listNeedsYou(input: {
   project: ProjectRow;
   caller: NeedsYouCaller;
   dayStart: Date;
   bot: string | null;
+  session?: string | null;
   /** Skip the resolved stores (`resolved_today` empty): for a caller that reads only `by_bot`. */
   openOnly?: boolean;
+  after?: Parameters<typeof assembleNeedsYou>[0]['after'];
 }): Promise<NeedsYouResponse> {
   const { caller, dayStart, project } = input;
   const id = project.projectId;
   const none = async (): Promise<SourceItem[]> => [];
   const failed: NeedsYouSource[] = [];
-  const [{ roster, usable }, openAsks, openReview, openGoals, openTasks, doneAsks, doneReview, doneGoals, doneTasks] = await Promise.all([
+  const [{ roster, usable }, openAsks, openGrants, openJoins, openReview, openGoals, doneAsks, doneReview, doneGoals] = await Promise.all([
     rosterAndUsable(project, caller.userId, caller.actor),
-    isolated('asks', 'asks', failed, id, async () => [...(await readOpenAsks(caller)), ...(await readOpenSessionlessGrants(caller))]),
+    isolated('asks', 'asks', failed, id, () => readOpenAsks(caller)),
+    isolated('grants', 'asks', failed, id, () => readOpenSessionlessGrants(caller)),
+    isolated('join_requests', 'asks', failed, id, () => readOpenJoinRequests(caller)),
     isolated('review', 'review', failed, id, () => readOpenReview(caller)),
     isolated('goals', 'goals', failed, id, () => readOpenGoals(caller)),
-    isolated('tasks', 'tasks', failed, id, () => readOpenTasks(project, caller)),
     input.openOnly ? none() : isolated('asks_resolved', 'asks', failed, id, () => readResolvedAsks(caller, dayStart)),
     input.openOnly ? none() : isolated('review_resolved', 'review', failed, id, () => readResolvedReview(caller, dayStart)),
     input.openOnly ? none() : isolated('goals_resolved', 'goals', failed, id, () => readResolvedGoals(caller, dayStart)),
-    input.openOnly ? none() : isolated('tasks_resolved', 'tasks', failed, id, () => readResolvedTasks(project, caller, dayStart)),
   ]);
-  const open = [...openAsks, ...openReview, ...openGoals, ...openTasks];
-  const resolved = [...doneAsks, ...doneReview, ...doneGoals, ...doneTasks];
+  const open = [...openAsks, ...openGrants, ...openJoins, ...openReview, ...openGoals];
+  const resolved = [...doneAsks, ...doneReview, ...doneGoals];
   let chains: Awaited<ReturnType<typeof loadSessionChains>> = [];
   try {
     chains = await loadSessionChains(id, sessionIdsOf(open, resolved), caller.userId);
@@ -120,7 +112,18 @@ export async function listNeedsYou(input: {
       error: error instanceof Error ? error.message : String(error),
     });
   }
-  return assembleNeedsYou({ open, resolved, attribution: attributeChains(chains, roster, usable), bot: input.bot, failed });
+  const { session } = input;
+  return assembleNeedsYou({
+    open,
+    resolved,
+    attribution: attributeChains(chains, roster, usable),
+    bot: input.bot,
+    session: session ? { id: session, raisedBy: new Set(chains.filter((node) => node.sessionId === session).map((node) => node.startId)) } : null,
+    // The Bot pages exist only in the Bots UI: without it an ask opens its session.
+    botLinks: resolveFeatureFlag(project.metadata, 'kortix_v2_ux'),
+    after: input.after,
+    failed,
+  });
 }
 
 /** How long one caller's per-Bot counts are reused: the Bot list's poll interval. */

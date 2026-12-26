@@ -55,7 +55,15 @@ describe('agentSuggestionsRequestNote', () => {
     expect(note).toContain('at most 3');
     expect(note).toContain('Do not start the work now.');
     expect(note).toContain('If nothing is connected, suggest nothing');
-    expect(note).toContain('ONE short line');
+    // The list shows the tasks: the one post only says what was looked through, and the chat never draws it.
+    expect(note).toContain('End with ONE post of one plain sentence');
+    expect(note).toContain('Do not list the tasks, and ask nothing.');
+  });
+
+  test('names what the person dismissed, so it is not called open again', () => {
+    const told = agentSuggestionsRequestNote(null, ['Review the login page', 'Reply <b>now</b>']);
+    expect(told).toContain('The person dismissed these: «Review the login page», «Reply b now /b». They no longer wait for a pick.');
+    expect(note).not.toContain('dismissed');
   });
 
   test('asks for fewer suggestions than a chat holds', () => {
@@ -71,7 +79,7 @@ describe('agentSuggestionsRequestNote', () => {
     expect(named).toContain('Your connected apps: Synthetic Tracker (`tracker`), Mail (`mail`).');
     expect(named).toContain("kortix connectors call <slug> <action> '<json>'");
     expect(named).toContain('kortix connectors discover "');
-    expect(named).toContain('If nothing is open, suggest nothing and say so.');
+    expect(named).toContain('If nothing is open, suggest nothing.');
     expect(named).not.toContain('If nothing is connected');
     expect(named).toContain('kortix board suggest "');
     expect(named.length).toBeLessThan(1400);

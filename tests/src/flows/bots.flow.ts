@@ -27,18 +27,23 @@
 import { createHmac } from 'node:crypto';
 import {
   BotChatSchema,
+  BotLayoutResponseSchema,
+  BotLayoutSchema,
   BotListResponseSchema,
   BotMessagesResponseSchema,
   BotRunListResponseSchema,
   BotRunSchema,
+  BotDeleteResponseSchema,
   BotSchema,
   BotSuggestionCreateResponseSchema,
+  BotTabsResponseSchema,
   BotTaskDetailSchema,
   BotTaskListResponseSchema,
   BotTaskSchema,
   PostChatMessageResponseSchema,
   NeedsYouResponseSchema,
   type Bot,
+  type BotLayoutResponse,
   type BotListResponse,
   type BotMessagesResponse,
   type BotRunListResponse,
@@ -55,9 +60,12 @@ const ROUTES = [
   'POST /v1/projects/:projectId/bots',
   'GET /v1/projects/:projectId/bots/:botId',
   'PATCH /v1/projects/:projectId/bots/:botId',
+  'DELETE /v1/projects/:projectId/bots/:botId',
   'POST /v1/projects/:projectId/bots/:botId/chat',
   'POST /v1/projects/:projectId/bots/:botId/read',
   'GET /v1/projects/:projectId/bots/:botId/runs',
+  'GET /v1/projects/:projectId/bots/:botId/tabs',
+  'PUT /v1/projects/:projectId/bots/:botId/tabs',
   'GET /v1/projects/:projectId/bot-runs',
   'PUT /v1/projects/:projectId/sessions/:sessionId/plan',
   'POST /v1/projects/:projectId/bots/:botId/tasks',
@@ -101,6 +109,7 @@ const TASKS = '/v1/workspaces/:projectId/bot-tasks';
 const TASK = `${TASKS}/:taskId`;
 const BOT_TASKS = `${BOT}/tasks`;
 const BOT_MESSAGES = `${BOT}/messages`;
+const BOT_TABS = `${BOT}/tabs`;
 const CHAT_MESSAGES = '/v1/workspaces/:projectId/sessions/:sessionId/chat-messages';
 const BOT_SUGGESTIONS = `${BOT}/suggestions`;
 const CHAT_SUGGESTIONS = '/v1/workspaces/:projectId/sessions/:sessionId/chat-suggestions';
@@ -260,6 +269,27 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       if (all.map((run) => run.session_id).join(',') !== task.sessionId) throw new Error(`all runs ${JSON.stringify(all)}`);
       (await world.owner.get(ALL_RUNS, { params })).status(200).body().has('$.runs', []);
       (await asMember.get(BOT, { params: ledger })).status(200).body().has('$.working_count', 1).has('$.sessions_count', 1).has('$.status', 'working');
+    });
+
+    await ctx.step("tabs: the owner PUTs → 200 and every member reads them; a member with use only → 403; bad input → 400 bot_invalid; the agent's own session → 200; its session on another agent's page writes nothing", async () => {
+      const plan = { id: 'plan', title: 'Plan', kind: 'page', ref: 'triggers' };
+      const drive = { id: 'drive', title: 'Drive', kind: 'page', ref: 'drive' };
+      (await world.owner.get(BOT_TABS, { params: ledger })).status(200).body().schema(BotTabsResponseSchema).has('$.tabs', []).has('$.can_edit', true);
+      (await world.owner.put(BOT_TABS, { tabs: [plan, drive] }, { params: ledger })).status(200).body().schema(BotTabsResponseSchema).has('$.tabs', [plan, drive]);
+      (await asMember.get(BOT_TABS, { params: ledger })).status(200).body().has('$.tabs', [plan, drive]).has('$.can_edit', false);
+      (await asMember.get(BOT, { params: ledger })).status(200).body().has('$.tabs', [plan, drive]);
+      (await asMember.put(BOT_TABS, { tabs: [] }, { params: ledger })).status(403).body().has('$.code', 'bot_forbidden');
+      (await world.owner.put(BOT_TABS, { tabs: [{ ...plan, ref: 'settings' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
+      // An artifact, App or goal tab names one of this workspace.
+      for (const kind of ['app', 'goal']) (await world.owner.put(BOT_TABS, { tabs: [{ ...plan, kind, ref: 'none' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
+      (await world.owner.put(BOT_TABS, { tabs: [{ ...plan, kind: 'artifact', ref: '/Users/nobody/Artifacts/none' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
+      (await world.owner.put(BOT_TABS, { tabs: [plan, { ...drive, id: 'plan' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
+      (await task.client.put(BOT_TABS, { tabs: [drive] }, { params: ledger })).status(200).body().has('$.tabs', [drive]).has('$.can_edit', true);
+      // Another agent's page: 403 when the session may see that Bot, 404 when it may not; never written.
+      const desk = { ...params, botId: 'team-desk' };
+      (await task.client.put(BOT_TABS, { tabs: [plan] }, { params: desk })).status([403, 404]);
+      (await world.owner.get(BOT_TABS, { params: desk })).status(200).body().has('$.tabs', []);
+      (await world.owner.get(BOT_TABS, { params: ledger })).status(200).body().has('$.tabs', [drive]);
     });
 
     const steps = [
@@ -518,6 +548,19 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       const { rows } = await world.db.query<{ n: string }>('SELECT count(*) AS n FROM kortix.agent_chat_messages WHERE message_id = $1', [messageId]);
       if (Number(rows[0]?.n) !== 1) throw new Error(`message rows ${rows[0]?.n}`);
     });
+
+    await ctx.step('DELETE /bots/:botId: a member on a Team Bot → 403 bot_forbidden and it stays; its owner and the workspace owner delete two at once → 200 each, both gone from the list; a repeat → 404 bot_not_found', async () => {
+      const own = { ...params, botId: personal.bot_id };
+      const team = { ...params, botId: 'team-desk' };
+      (await asMember.del(BOT, { params: team })).status(403).body().has('$.code', 'bot_forbidden');
+      (await world.owner.get(BOT, { params: team })).status(200);
+      const [mine, theirs] = await Promise.all([asMember.del(BOT, { params: own }), world.owner.del(BOT, { params: team })]);
+      mine.status(200).body().schema(BotDeleteResponseSchema).has('$.bot_id', personal.bot_id).has('$.removed_triggers', []);
+      theirs.status(200).body().schema(BotDeleteResponseSchema).has('$.bot_id', 'team-desk');
+      const left = (await world.owner.get(BOTS, { params })).status(200).json<{ bots: Bot[] }>().bots.map((bot) => bot.bot_id);
+      if (left.includes('team-desk') || left.includes(personal.bot_id) || !left.includes('ledger')) throw new Error(`bots left: ${left.join(', ')}`);
+      (await world.owner.del(BOT, { params: team })).status(404).body().has('$.code', 'bot_not_found');
+    });
   } finally {
     // Cascades to agent_chat_runs.
     if (chatIds.length > 0) await world.db.query('DELETE FROM kortix.agent_chats WHERE chat_id = ANY($1::uuid[])', [chatIds]).catch(() => {});
@@ -570,8 +613,12 @@ flow('BOT-3', flowMeta('spaces', ['GET /v1/workspaces/:workspaceId/needs-you', '
   const { project, world } = await openWorld(ctx);
   const params = { projectId: project.id };
   try {
-    await ctx.step('with kortix_v2_ux off, GET /needs-you → 403 feature_disabled; an anonymous caller → 401', async () => {
-      (await world.owner.get(NEEDS_YOU, { params })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'kortix_v2_ux');
+    await ctx.step('with kortix_v2_ux off, GET /needs-you → 200 in the contract shape and no link opens a Bot page; an anonymous caller → 401', async () => {
+      const off = (await world.owner.get(NEEDS_YOU, { params })).status(200);
+      off.body().schema(NeedsYouResponseSchema);
+      const { items, resolved_today } = off.json<NeedsYouResponse>();
+      const bot = [...items, ...resolved_today].find((item) => item.href.startsWith('/bot/'));
+      if (bot) throw new Error(`a Bot link with the flag off: ${JSON.stringify(bot)}`);
       (await ctx.client.as(ctx.P.ANON).get(NEEDS_YOU, { params })).status(401);
     });
 
@@ -586,10 +633,58 @@ flow('BOT-3', flowMeta('spaces', ['GET /v1/workspaces/:workspaceId/needs-you', '
       }
     });
 
-    await ctx.step('?bot=ledger narrows to one Bot → 200; an unknown tz or a bot longer than a slug → 400 needs_you_invalid', async () => {
+    await ctx.step('?bot=ledger narrows to one Bot → 200; an unknown tz, a bot longer than a slug or a session that is no id → 400 needs_you_invalid', async () => {
       (await world.owner.get(NEEDS_YOU, { params, query: { bot: 'ledger' } })).status(200).body().schema(NeedsYouResponseSchema);
       (await world.owner.get(NEEDS_YOU, { params, query: { tz: 'Not/AZone' } })).status(400).body().has('$.code', 'needs_you_invalid');
       (await world.owner.get(NEEDS_YOU, { params, query: { bot: 'x'.repeat(65) } })).status(400).body().has('$.code', 'needs_you_invalid');
+      (await world.owner.get(NEEDS_YOU, { params, query: { session: 'mine' } })).status(400).body().has('$.code', 'needs_you_invalid');
+    });
+  } finally {
+    await world.close();
+  }
+});
+
+const LAYOUT = '/v1/workspaces/:projectId/bot-layout';
+
+flow('BOT-5', flowMeta('spaces', ['GET /v1/workspaces/:workspaceId/bot-layout', 'PUT /v1/workspaces/:workspaceId/bot-layout', 'PATCH /v1/projects/:projectId/features'], { timeoutMs: 60_000 }), async (ctx) => {
+  const { team, project, world } = await openWorld(ctx);
+  const params = { projectId: project.id };
+  const layout = {
+    sections: [{ id: 'top', name: '', agents: ['ledger'] }, { id: 'work', name: 'Work', agents: ['helper', 'gone'] }],
+    pins: { top: ['ledger'], rail: [] },
+  };
+  try {
+    await ctx.step('with kortix_v2_ux off, GET and PUT /bot-layout → 403 feature_disabled; an anonymous caller → 401', async () => {
+      (await world.owner.get(LAYOUT, { params })).status(403).body().has('$.code', 'feature_disabled');
+      (await world.owner.put(LAYOUT, layout, { params })).status(403).body().has('$.code', 'feature_disabled');
+      (await ctx.client.as(ctx.P.ANON).get(LAYOUT, { params })).status(401);
+    });
+
+    await world.setFeature('kortix_v2_ux', true);
+    const member = await team.addMember('member');
+    await team.grantProjectRole(project.id, member.userId!, 'member');
+    const asMember = ctx.client.as(member);
+
+    await ctx.step('the owner has none → nulls; saves sections and pins → 200, and reads the same back', async () => {
+      (await world.owner.get(LAYOUT, { params })).status(200).body().has('$.layout', null).has('$.updated_at', null);
+      const saved = (await world.owner.put(LAYOUT, layout, { params })).status(200);
+      saved.body().schema(BotLayoutResponseSchema);
+      const read = (await world.owner.get(LAYOUT, { params })).status(200).json<BotLayoutResponse>();
+      const expected = JSON.stringify(BotLayoutSchema.parse(layout));
+      if (JSON.stringify(BotLayoutSchema.parse(read.layout)) !== expected) throw new Error(`read back: ${JSON.stringify(read)}`);
+      if (read.updated_at !== saved.json<BotLayoutResponse>().updated_at) throw new Error('updated_at differs from the save');
+    });
+
+    await ctx.step("another member never sees the owner's: they read none, and saving theirs leaves the owner's", async () => {
+      (await asMember.get(LAYOUT, { params })).status(200).body().has('$.layout', null);
+      (await asMember.put(LAYOUT, { sections: [], pins: { top: ['helper'], rail: [] } }, { params })).status(200);
+      (await world.owner.get(LAYOUT, { params })).status(200).body().has('$.layout.sections[1].name', 'Work');
+    });
+
+    await ctx.step('a non-member → 403 for read and write; a body with another key → 400 bot_invalid', async () => {
+      (await ctx.client.as(ctx.P.NONMEMBER).get(LAYOUT, { params })).status(403);
+      (await ctx.client.as(ctx.P.NONMEMBER).put(LAYOUT, layout, { params })).status(403);
+      (await world.owner.put(LAYOUT, { ...layout, owner: 'x' }, { params })).status(400).body().has('$.code', 'bot_invalid');
     });
   } finally {
     await world.close();

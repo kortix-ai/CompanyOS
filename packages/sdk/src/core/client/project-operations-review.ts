@@ -92,6 +92,15 @@ export function bindProjectOperationsReview(projectId: string) {
       create: (input: P.BotCreateInput) => P.createBot(projectId, input),
       get: (botId: string) => P.getBot(projectId, botId),
       update: (botId: string, input: P.BotUpdateInput) => P.updateBot(projectId, botId, input),
+      /** Delete the Bot and the triggers that start it → `{ bot_id, removed_triggers }`. Its chats and files stay. */
+      delete: (botId: string) => P.deleteBot(projectId, botId),
+      /** Replace the Agent page's tabs after Chat (the whole ordered list, at most 20) → `{ bot_id, tabs, can_edit }`. */
+      setTabs: (botId: string, tabs: P.BotTab[]) => P.setBotTabs(projectId, botId, tabs),
+      /** The caller's own sections and pins of the Agents list; the last write wins. */
+      layout: {
+        get: () => P.getBotLayout(projectId),
+        set: (layout: P.BotLayout, options?: { keepalive?: boolean }) => P.setBotLayout(projectId, layout, options),
+      },
       /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. */
       archive: (botId: string) => P.archiveBot(projectId, botId),
       /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. */
@@ -188,6 +197,14 @@ export function bindProjectOperationsReview(projectId: string) {
 
     /** Memory: the Markdown files of the project's Drive (`drives` flag). A layer key is `company` or a channel's or DM's space id. */
     memory: {
+      stores: {
+        list: (...a: DropFirst<Parameters<typeof P.listMemoryStore>>) => P.listMemoryStore(projectId, ...a),
+        get: (...a: DropFirst<Parameters<typeof P.getMemoryStorePage>>) => P.getMemoryStorePage(projectId, ...a),
+        save: (...a: DropFirst<Parameters<typeof P.saveMemoryStorePage>>) => P.saveMemoryStorePage(projectId, ...a),
+        delete: (...a: DropFirst<Parameters<typeof P.deleteMemoryStorePage>>) => P.deleteMemoryStorePage(projectId, ...a),
+        history: (...a: DropFirst<Parameters<typeof P.listMemoryStorePageHistory>>) => P.listMemoryStorePageHistory(projectId, ...a),
+        search: (...a: DropFirst<Parameters<typeof P.searchMemoryStore>>) => P.searchMemoryStore(projectId, ...a),
+      },
       /** One layer: its Drive folder and page counts. */
       layer: (layerKey: string) => P.getWorkspaceMemoryLayer(projectId, layerKey),
       pages: {
@@ -218,11 +235,14 @@ export function bindProjectOperationsReview(projectId: string) {
         P.listReviewItems(projectId, params),
       /** The needs-you counts, in total and by session. For a badge, not the list. */
       summary: () => P.getReviewSummary(projectId),
-      get: (reviewItemId: string) => P.getReviewItem(projectId, reviewItemId),
+      get: (...a: DropFirst<Parameters<typeof P.getReviewItem>>) => P.getReviewItem(projectId, ...a),
       submit: (input: Parameters<typeof P.submitReviewItem>[1]) =>
         P.submitReviewItem(projectId, input),
       act: (...a: DropFirst<Parameters<typeof P.actReviewItem>>) =>
         P.actReviewItem(projectId, ...a),
+      /** Put an output or a decision off for later, for the caller only. `until` null: no end. */
+      snooze: (...a: DropFirst<Parameters<typeof P.snoozeReviewItem>>) => P.snoozeReviewItem(projectId, ...a),
+      unsnooze: (reviewItemId: string) => P.unsnoozeReviewItem(projectId, reviewItemId),
       bulkAct: (input: Parameters<typeof P.bulkActReviewItems>[1]) =>
         P.bulkActReviewItems(projectId, input),
       /** The workspace review policy: reminders and dismissal after N days. */

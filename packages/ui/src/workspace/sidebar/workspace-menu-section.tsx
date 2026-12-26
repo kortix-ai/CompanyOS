@@ -87,7 +87,7 @@ export function WorkspaceMenuSection({
     <>
       {/* Always mounted: this list is the whole directory, so a conditional
           search box would make workspace N+7 unreachable. */}
-      <div className="p-0.5">
+      <div className="p-0.5 max-md:px-0 max-md:pb-2">
         <InputGroupSearch>
           <InputGroupSearchIcon>
             <MagnifyingGlassIcon />
@@ -125,7 +125,7 @@ export function WorkspaceMenuSection({
         ) : visible.length === 0 && query.trim() ? (
           <div className="text-muted-foreground px-2 py-3 text-xs">{t('noMatches')}</div>
         ) : (
-          <DropdownMenuGroup className="p-0.5">
+          <DropdownMenuGroup className="md:p-0.5">
             {visible.map((row) => {
               if (row.state !== 'active') {
                 const acting =
@@ -134,7 +134,7 @@ export function WorkspaceMenuSection({
                 return (
                   <DropdownMenuItem
                     key={row.workspaceId}
-                    className="cursor-pointer px-1.5"
+                    className="cursor-pointer md:px-1.5"
                     disabled={acting}
                     data-state={row.state}
                     // Keep the menu open while the action runs; navigation closes it.
@@ -176,7 +176,7 @@ export function WorkspaceMenuSection({
                   key={row.workspaceId}
                   asChild
                   disabled={loading}
-                  className={cn('cursor-pointer px-1.5', active && 'bg-muted')}
+                  className={cn('cursor-pointer md:px-1.5', active && 'bg-muted')}
                 >
                   {/* Default `auto` prefetch: a forced full prefetch would
                       render one RSC payload per row on every submenu open. */}
@@ -230,10 +230,10 @@ export function WorkspaceMenuSection({
       {actions || (captureOn && activeAccountId) ? (
         <>
           <DropdownMenuSeparator />
-          <div className="p-0.5">
+          <div className="md:p-0.5">
             {actions?.(directory)}
             {captureOn && activeAccountId ? (
-              <DropdownMenuItem asChild className="cursor-pointer px-1.5" size="sm">
+              <DropdownMenuItem asChild className="cursor-pointer md:px-1.5" size="sm">
                 <Link href={captureHref(activeAccountId, 'devices')}>
                   <MonitorPlayIcon className="size-4 shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{tCapture('title')}</span>

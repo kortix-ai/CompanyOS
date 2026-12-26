@@ -1226,6 +1226,12 @@
     "chartTapHint": "タップして値を表示",
     "checklistReady": "{{done}}/{{total}} 完了",
     "closeMap": "地図を閉じる",
+    "connectAdd": "追加",
+    "connect": "接続",
+    "connected": "接続済み",
+    "connectFix": "修正",
+    "connectNeedsFix": "このコネクタに問題があります。",
+    "connectSetUp": "設定",
     "directions": "経路",
     "imageCount_one": "{{count}}枚の画像",
     "imageCount_other": "{{count}}枚の画像",
@@ -1238,6 +1244,8 @@
     "pieOfTotal": "{{total}}のうち{{value}}",
     "showAllPlaces": "すべての場所を表示",
     "showData": "データを表示",
+    "showAll": "{{count}}件すべて表示",
+    "showLess": "折りたたむ",
     "showOnMap": "地図で表示",
     "unavailable": "このコンテンツを表示できませんでした。",
     "website": "ウェブサイト"
@@ -1279,6 +1287,7 @@
     "backToWorkspaces": "ワークスペースに戻る"
   },
   "approvals": {
+    "changeRequestAsk": "この変更を承認しますか？",
     "waitingManagers": "このワークスペースを管理する人が、この呼び出しを承認または拒否できます。",
     "waitingTitle": "承認待ち",
     "waitingWho": "このセッションを開始した人、またはこのワークスペースを管理する人が、この呼び出しを承認または拒否できます。"
@@ -1676,6 +1685,7 @@
       "loadFailed": "このチャットを読み込めませんでした。",
       "tryAgain": "再試行",
       "earlierConversation": "以前の会話",
+      "starting": "起動中…",
       "viewWork": "作業を見る",
       "notFoundTitle": "このエージェントはありません",
       "notFoundDescription": "削除されたか、使用する権限がありません。",

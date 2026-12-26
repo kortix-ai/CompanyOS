@@ -1,7 +1,7 @@
 'use client';
 
 import { MagnifyingGlassIcon } from '@phosphor-icons/react';
-import { useRef, useState, type ComponentProps } from 'react';
+import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 
 import { cn } from '../lib/utils';
 import { Button } from './button';
@@ -30,6 +30,7 @@ export type ExpandableSearchSize = keyof typeof SIZES;
  *
  * - Click (or Enter/Space) opens it and focuses the input.
  * - Escape clears the query, closes it, and gives focus back to the button.
+ * - The × clears the query; on an empty search it closes it.
  * - Leaving it empty (blur) closes it; with a query it stays open, so the
  *   filter it applies is always visible.
  *
@@ -71,10 +72,17 @@ export function ExpandableSearch({
   const preset = SIZES[size];
   const expanded = open || value.length > 0;
 
-  const close = (refocus: boolean) => {
+  const refocus = useRef(false);
+  const close = (focusButton: boolean) => {
     setOpen(false);
-    if (refocus) requestAnimationFrame(() => buttonRef.current?.focus());
+    refocus.current = focusButton;
   };
+  // Before paint: a dialog around the search takes the focus the input drops.
+  useLayoutEffect(() => {
+    if (expanded || !refocus.current) return;
+    refocus.current = false;
+    buttonRef.current?.focus({ preventScroll: true });
+  }, [expanded]);
 
   if (!expanded) {
     return (
@@ -121,7 +129,8 @@ export function ExpandableSearch({
       <InputGroupSearchClear
         // Keep focus in the input: a mousedown on the button would blur it first and close an empty search.
         onMouseDown={(event) => event.preventDefault()}
-        onClick={() => onValueChange('')}
+        // With nothing to clear, it closes the search.
+        onClick={() => (value ? onValueChange('') : close(true))}
       />
     </InputGroupSearch>
   );

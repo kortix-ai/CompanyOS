@@ -1,19 +1,23 @@
 'use client';
 
-import type { Drive } from '@kortix/sdk';
-import { getFileIcon, useDriveFolder } from '@kortix/ui/files';
+import type { Drive, DriveEntry } from '@kortix/sdk';
+import { driveDisplayLabel, getFileIcon, ListedItemDialog, useDriveFolder, useFolderAccess } from '@kortix/ui/files';
+import type { FileNode } from '@kortix/ui/internal/files/types';
 import { useFilesStore } from '@kortix/ui/internal/stores/files-store';
 import { ErrorState } from '@kortix/ui/error-state';
 import { Button } from '@kortix/ui/button';
 import { Home } from '@kortix/ui/internal/icons/home';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { cn } from '@kortix/ui';
-import { CaretRightIcon, FolderSimpleIcon, HardDriveIcon, HardDrivesIcon, HashIcon, UserIcon, UsersIcon, GitBranchIcon } from '@phosphor-icons/react';
+import { CaretRightIcon, FolderSimpleIcon, HardDriveIcon, HardDrivesIcon, HashIcon, UserIcon, UsersIcon, GitBranchIcon, SunDimIcon } from '@phosphor-icons/react';
 import { type ComponentType, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
+import { Popover, PopoverContent, PopoverTrigger } from '@kortix/ui/popover';
 import { useTranslations } from '@/i18n/use-translations';
 
-import { distinguishPeople, driveFolderTest, toDrivePath, useConfigTreeInFiles, useHeldDrives } from './drive-explorer-source';
+import { distinguishPeople, driveFolderTest, toDrivePath, useConfigTreeInFiles, useDriveListedAccessFor, useHeldDrives } from './drive-explorer-source';
+
+import { useFilesMemory } from './drive-memory';
 
 const USERS = '/Users';
 
@@ -80,7 +84,11 @@ export function DriveFolderTree({
   const openFile = useFilesStore((s) => (s.view === 'viewer' && s.selectedFilePath ? toDrivePath(s.selectedFilePath) : null));
   const [drawn, setDrawn] = useState<string | null>(null);
   const marked = repo?.active ? null : openFile && drawn === openFile ? openFile : path;
-  const tree = { drive, isDrive, current: repo?.active ? null : path, openFile, onDrawn: setDrawn, marked, expanded, leaves, onToggle: toggle, onLeaf: markLeaf, onOpen };
+  // "Can list" (AD82): a file seen by name only asks for access, in the dialog the grid opens, never the preview.
+  const listedAccess = useDriveListedAccessFor(drive.driveId, drive.projectId);
+  const [listed, setListed] = useState<FileNode | null>(null);
+  const onListed = useCallback((e: DriveEntry) => setListed({ name: e.name, path: e.path, absolute: e.path, type: 'file', ignored: false, listOnly: true }), []);
+  const tree = { drive, isDrive, current: repo?.active ? null : path, openFile, onDrawn: setDrawn, marked, expanded, leaves, onToggle: toggle, onLeaf: markLeaf, onOpen, onListed };
 
   return (
     // Absolute, so the tree scrolls by itself and never sets the page's height:
@@ -88,6 +96,7 @@ export function DriveFolderTree({
     // clips it, so neither the tree nor the grid could scroll. The host draws
     // the column (`DriveTreeColumn` in files-view.tsx).
     <nav aria-label={t('folderTree')} className="absolute inset-0 flex flex-col gap-3 overflow-y-auto p-2">
+      <MemoryPlace drive={drive} path={path} onOpen={onOpen} />
       {personal ? (
         <ul className={LIST}>
           <PlaceRow icon={Home} label={t('myDrive')} active={marked === personal} onClick={() => onOpen(personal)} />
@@ -102,6 +111,9 @@ export function DriveFolderTree({
         </li>
         {repo ? <PlaceRow icon={GitBranchIcon} label={tSidebar('repo')} active={repo.active} onClick={repo.onOpen} /> : null}
       </ul>
+      {listedAccess ? (
+        <ListedItemDialog node={listed} workspaceId={listedAccess.workspaceId} request={listed ? listedAccess.requestFor(listed) : null} onClose={() => setListed(null)} />
+      ) : null}
     </nav>
   );
 }
@@ -126,6 +138,40 @@ const GUIDE = 'relative before:absolute before:inset-y-0 before:start-(--guide) 
 const indent = (depth: number) => ({ paddingInlineStart: `calc(var(--spacing) * ${1 + 4 * depth})` });
 /** The slot's centre of a row at `depth`: where its children's guide runs. */
 const guideAt = (depth: number): CSSProperties & { '--guide': string } => ({ '--guide': `calc(var(--spacing) * ${3.5 + 4 * depth} - 0.5px)` });
+
+/** One Files shortcut over the ordinary Drive folders. */
+function MemoryPlace({ drive, path, onOpen }: { drive: Drive; path: string; onOpen: (path: string) => void }) {
+  const t = useTranslations('drives');
+  const { enabled, v2, wiki: wikiFolder, agents: agentsFolder } = useFilesMemory(drive.projectId);
+  const personal = drive.personalFolder ? `${drive.personalFolder}/Memory` : null;
+  const wiki = useFolderAccess(drive.driveId, wikiFolder, enabled);
+  const agents = useFolderAccess(drive.driveId, agentsFolder, v2);
+  const mine = useFolderAccess(drive.driveId, personal ?? '/', enabled && !!personal);
+  const [open, setOpen] = useState(false);
+  const choices = [
+    ...(wiki.isSuccess ? [{ label: t('memory.wiki'), path: wikiFolder }] : []),
+    ...(v2 && agents.isSuccess ? [{ label: t('memory.agents'), path: agentsFolder }] : []),
+    ...(personal && mine.isSuccess ? [{ label: t('memory.onlyMe'), path: personal }] : []),
+  ];
+  if (!enabled || !choices.length) return null;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="ghost" className={cn('justify-start gap-2 px-2', choices.some((item) => item.path === path) && 'bg-active')}>
+          <SunDimIcon className="text-muted-foreground" />
+          {t('memory.title')}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="flex w-44 flex-col gap-0.5 p-1">
+        {choices.map((item) => (
+          <Button key={item.path} type="button" variant="ghost" className="justify-start" {...PICK} onClick={() => { setOpen(false); onOpen(item.path); }}>
+            {item.label}
+          </Button>
+        ))}
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 /** A place people go first: one click, no caret; its glyph sits in the caret slot. */
 function PlaceRow({ icon: Icon, label, active, onClick }: { icon: Glyph; label: string; active: boolean; onClick: () => void }) {
@@ -156,6 +202,8 @@ interface TreeProps {
   onToggle: (path: string) => void;
   onLeaf: (path: string, leaf: boolean) => void;
   onOpen: (path: string) => void;
+  /** A file at "Can list" (AD82) was picked: ask for access to it. */
+  onListed: (entry: DriveEntry) => void;
 }
 
 function TreeChildren({ parent, depth, ...tree }: TreeProps & { parent: string; depth: number }) {
@@ -200,6 +248,7 @@ function TreeChildren({ parent, depth, ...tree }: TreeProps & { parent: string; 
     <>
       {entries.map((e) => {
         if (e.type !== 'dir') {
+          const listOnly = e.access === 'list';
           return (
             <FileRow
               key={e.path}
@@ -209,7 +258,10 @@ function TreeChildren({ parent, depth, ...tree }: TreeProps & { parent: string; 
               active={tree.marked === e.path}
               open={tree.openFile === e.path}
               onDrawn={tree.onDrawn}
+              // Asking for access moves nothing, so the tree's sheet stays open under the dialog.
+              pick={!listOnly}
               onClick={() => {
+                if (listOnly) return tree.onListed(e);
                 if (tree.current === null) tree.onOpen(parent);
                 openFileWithList(e.path, files, files.indexOf(e.path));
               }}
@@ -220,7 +272,7 @@ function TreeChildren({ parent, depth, ...tree }: TreeProps & { parent: string; 
         const channel = e.name.startsWith('#');
         const icon = folderGlyph(e.path, { mine, channel, drive: tree.isDrive(e.path) });
         return (
-          <TreeRow key={e.path} {...tree} depth={depth} path={e.path} name={e.path === USERS ? t('users') : mine ? t('treeYou', { name: e.name }) : channel ? e.name.slice(1) : e.name} icon={icon}>
+          <TreeRow key={e.path} {...tree} depth={depth} path={e.path} name={driveDisplayLabel(e.path, t) ?? (e.path === USERS ? t('users') : mine ? t('treeYou', { name: e.name }) : channel ? e.name.slice(1) : e.name)} icon={icon}>
             <TreeChildren {...tree} parent={e.path} depth={depth + 1} />
           </TreeRow>
         );
@@ -230,7 +282,7 @@ function TreeChildren({ parent, depth, ...tree }: TreeProps & { parent: string; 
 }
 
 /** A file's row; the one the preview shows tells the tree it is drawn, before paint. */
-function FileRow({ path, name, depth, active, open, onDrawn, onClick }: { path: string; name: string; depth: number; active: boolean; open: boolean; onDrawn: TreeProps['onDrawn']; onClick: () => void }) {
+function FileRow({ path, name, depth, active, open, onDrawn, pick, onClick }: { path: string; name: string; depth: number; active: boolean; open: boolean; onDrawn: TreeProps['onDrawn']; pick: boolean; onClick: () => void }) {
   useLayoutEffect(() => {
     if (!open) return;
     onDrawn(path);
@@ -240,7 +292,7 @@ function FileRow({ path, name, depth, active, open, onDrawn, onClick }: { path: 
   return (
     <li className={cn(ROW, rowFill(active))} style={indent(depth)}>
       <span aria-hidden className={SLOT} />
-      <button type="button" title={name} aria-current={active ? 'true' : undefined} {...PICK} onClick={onClick} className={ROW_TARGET}>
+      <button type="button" title={name} aria-current={active ? 'true' : undefined} {...(pick ? PICK : {})} onClick={onClick} className={ROW_TARGET}>
         {icon}
         <span className="truncate">{name}</span>
       </button>

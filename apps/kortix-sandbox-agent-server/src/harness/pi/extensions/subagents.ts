@@ -136,6 +136,8 @@ export interface KortixHost {
    * for every other session.
    */
   frontRouter?(): FrontRouter | null
+  /** My Kortix talking with its person: work a workspace agent is made for goes to that agent first. */
+  dispatches?(): boolean
   /** The agent this session runs as (its resolved name). */
   currentAgentName?(): string
   /** Every tool this session's agent may use: a child's `tools` must name only these. */
@@ -160,12 +162,8 @@ export interface KortixHost {
   projectApi(): { apiUrl: string; projectId: string; token: string } | null
 }
 
-/** What bounds a workflow run on this box. */
+/** What bounds a workflow run on this box. There is no fixed count cap: the depth cap is the only refusal. */
 export interface WorkflowLimits {
-  /** Children one run keeps working at once: the workflow cap, never above the box's separate-session cap. */
-  maxParallel: number
-  /** `agent()` calls one run may make (`KORTIX_WORKFLOW_MAX_AGENTS`). */
-  maxAgents: number
   /** Why this session cannot run a workflow (it is at the subagent depth cap). */
   refusal?: string
   /** This session's subagent depth (0 for a session a person started) and the cap. */
@@ -239,6 +237,12 @@ export interface SpawnSessionInput {
   onQuiet?: (since: number) => void
   /** The most this call waits for a separate child's turn; 30 min when absent. */
   waitMs?: number
+  /**
+   * Checked before the create (and before each capacity wait retry): false ends
+   * the call as aborted, like an aborted signal. A workflow pauses its queued
+   * launches with this, so a hold starts no new agent.
+   */
+  beforeCreate?: () => Promise<boolean>
   signal?: AbortSignal
   /** Called once the child exists, before its model runs. */
   onSession?: (session: { sessionId: string; model: { providerID: string; modelID: string } }) => void
@@ -436,11 +440,19 @@ interface InlineAgent {
   secrets?: string[]
 }
 
-function describe(types: Map<string, SubagentType>, anyProjectAgent = false, top = false, teams = false, otherAgents = false): string {
+const WHEN_TO_USE =
+  'When to use: independent work to run in parallel, a long job that should keep running after your turn, or work that needs an agent with access or a computer you lack. ' +
+  'Do the work yourself when it is a handful of tool calls, a file you can read or edit, or a command you can run: a subagent knows only what you put in the prompt, and you see only its summary. When in doubt, do not spawn.'
+
+/** {@link WHEN_TO_USE} for My Kortix with its person (`KortixHost.dispatches`): the rule of its own prompt, "Who does the work". */
+const WHEN_TO_DISPATCH =
+  'When to use: work that an agent under "Agents you can hand work to" is made for: hand it over before you start it yourself. Also independent work to run in parallel, a long job that should keep running after your turn, or work that needs an agent with access or a computer you lack. ' +
+  'Do not use it to answer a question or give advice, or for work no agent is made for: do that yourself. A subagent knows only what you put in the prompt, and you see only its summary.'
+
+function describe(types: Map<string, SubagentType>, anyProjectAgent = false, top = false, teams = false, otherAgents = false, dispatches = false): string {
   return [
     'Launch a subagent to handle a complex, multi-step task on its own, with a fresh context. The subagent returns one final report.',
-    'When to use: independent work to run in parallel, a long job that should keep running after your turn, or work that needs an agent with access or a computer you lack. ' +
-      'Do the work yourself when it is a handful of tool calls, a file you can read or edit, or a command you can run: a subagent knows only what you put in the prompt, and you see only its summary. When in doubt, do not spawn.',
+    dispatches ? WHEN_TO_DISPATCH : WHEN_TO_USE,
     anyProjectAgent || types.size > 0 ? 'Pick a named agent type below, or define an inline ephemeral agent in the call.' : 'Define an inline ephemeral agent in the call.',
     '',
     ...(anyProjectAgent
@@ -467,7 +479,7 @@ function describe(types: Map<string, SubagentType>, anyProjectAgent = false, top
     '- A follow-up with task_id (or the name of a finished subagent) needs no subagent_type: the subagent keeps its own agent and instructions.',
     '',
     'Session (where the subagent runs):',
-    '- session: "separate" (default): the subagent gets its own new Kortix session with its own computer. It is linked to this session as its parent, the user sees it in the sidebar, and it keeps running after your turn ends. Use it for real tasks, long or parallel work, and any whole job you hand to another agent.',
+    '- session: "separate" (default): the subagent gets its own new Kortix session with its own computer. It is linked to this session as its parent, the user sees it in the sidebar, and it keeps running after your turn ends. Use it for real tasks, long or parallel work, and any whole job you hand to another agent. There is no fixed cap on how many separate sessions can run at once: launch as many as the work needs. A launch is never refused for a count; when capacity is briefly full it waits and starts by itself.',
     '- session: "same": the subagent runs inside this session, on this computer. It starts instantly and costs no extra computer. Use it for quick lookups and small sub-steps.',
     '- If a separate session is not possible here, the subagent runs in this session and the result says so.',
     '',
@@ -538,7 +550,7 @@ function register(pi: ExtensionAPI, host: KortixHost): void {
     const top = host.subagentDepth() === 0 && host.separateSessions()
     const types = subagentTypes(host)
     const anyProjectAgent = host.anyProjectAgent?.() === true
-    const description = describe(types, anyProjectAgent, top, host.teamLeadForSpawn() !== null, host.namesProjectAgents?.() === true)
+    const description = describe(types, anyProjectAgent, top, host.teamLeadForSpawn() !== null, host.namesProjectAgents?.() === true, host.dispatches?.() === true)
     const parameters = parametersFor(types.has('general') || anyProjectAgent)
     // Several calls in one message run their subagents at the same time.
     const tool = (name: string, toolDescription: string) => ({
@@ -556,7 +568,9 @@ function register(pi: ExtensionAPI, host: KortixHost): void {
         // failed hand-offs were follow-ups refused for a missing description.
         const description = called.description?.trim() || (called.task_id ? 'Follow-up' : '')
         if (!description) throw new Error('description: name the task in 3-5 words. Nothing was started.')
-        const params: SubagentParams = { ...called, description }
+        // A project agent this box does not compile runs only in its own session, whatever the call asks.
+        const elsewhere = !!called.subagent_type && !types.has(called.subagent_type) && startsProjectAgents(host)
+        const params: SubagentParams = { ...called, description, ...(elsewhere ? { session: 'separate' as const } : {}) }
         const spawn = resolveSpawn(params, host)
         const shape = spawnShape(params, host)
         const result = await host.spawnSession({
@@ -691,6 +705,11 @@ function sameSessionLabel(params: SubagentParams): string | undefined {
   return params.name.trim().replace(/^@/, '') || undefined
 }
 
+/** A separate session may name a project agent this box does not compile. */
+function startsProjectAgents(host: KortixHost): boolean {
+  return host.anyProjectAgent?.() === true || host.namesProjectAgents?.() === true
+}
+
 /** The call's name, team, fork and background shape. */
 function spawnShape(params: SubagentParams, host: KortixHost): Pick<SpawnSessionInput, 'background' | 'handle' | 'teammate' | 'fork'> {
   const given = typeof params.name === 'string' && params.name.trim() ? params.name.trim().replace(/^@/, '') : undefined
@@ -796,7 +815,7 @@ function resolveSpec(params: SubagentParams, host: KortixHost): Omit<SpawnSessio
     // (2026-11-10): `general` stays one explicit choice among the rest.
     if (anyProjectAgent) {
       throw new Error(
-        'Name who works: set subagent_type to a workspace agent (kortix_agents list shows them; "general" runs with your own access), or pass an inline `agent: { instructions }` spec. Nothing was started.',
+        'Name who works: set subagent_type to a workspace agent (`kortix agents ls` shows them; "general" runs with your own access), or pass an inline `agent: { instructions }` spec. Nothing was started.',
       )
     }
     // No type named: the general-purpose agent, where this session may start it.
@@ -809,7 +828,7 @@ function resolveSpec(params: SubagentParams, host: KortixHost): Omit<SpawnSessio
   // The title is the task alone: the child carries its agent as `agent_name`, and every list shows it from there.
   const type = types.get(params.subagent_type)
   // A project agent this box does not compile: the API authorizes the name and the child runs as it.
-  if (!type && (anyProjectAgent || host.namesProjectAgents?.() === true) && params.session !== 'same') {
+  if (!type && startsProjectAgents(host)) {
     return { title: params.description, agent: params.subagent_type, systemPrompt: SUBAGENT_PROMPT }
   }
   if (!type) {

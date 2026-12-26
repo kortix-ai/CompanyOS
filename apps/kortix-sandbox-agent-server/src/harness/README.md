@@ -484,7 +484,7 @@ pi declares in its capabilities what its oracle suites passed against:
 `PI_CAPABILITIES` (`@kortix/api-contract/session-log`, `capabilities.ts`:
 apps/api reads the same manifest for the switch preflight,
 `POST /v1/projects/:p/sessions/:s/log/switch-preflight`), field `harness_versions` (a semver range, today
-`1.0.3 || 1.2.0 || 1.4.0`) and field `schema_minors` (today `[1]`). Both are written
+`1.0.3 || 1.2.0 || 1.4.0 || 1.10.0`) and field `schema_minors` (today `[1]`). Both are written
 by hand, never derived from the pin. `session-log-adapter-versions.test.ts`
 reads them and fails when a pin leaves them:
 
@@ -498,7 +498,8 @@ reads them and fails when a pin leaves them:
   (`pi-images.test.ts` fails when it does not).
   `pi-host-modules.test.ts` fails when pi's `VIRTUAL_MODULES` gains a module: add it to
   `PI_HOST_MODULES` (apps/api `pi-packages/prebuild.ts`) and to `hostModules()` (`pi/extensions/prebuilt.ts`).
-  It also fails when pi moves its `typebox` pin: move the daemon's `typebox` with it. A
+  It also fails when pi-coding-agent moves its `typebox` pin (pi-ai has no runtime
+  `typebox` since 1.10.0): move the daemon's `typebox` with it. A
   different version puts three more TypeBox copies in the binary (pi 1.4.0, compiled
   darwin-arm64: +1,328 modules, +1.0 MB, boot +20 ms, RSS +11 MB).
 - The schema: `SESSION_LOG_MINOR` in `@kortix/api-contract/session-log`.
@@ -512,7 +513,7 @@ To bump a harness or the minor:
    (`helpers/fake-model.ts`, dummy key, isolated home), the golden and recorded
    logs, the boot, the journal, the guard.
 3. Fix the adapter until they pass. Then add the version to
-   `harness_versions` (`1.2.0 || 1.4.0` while boxes on the old pin still run)
+   `harness_versions` (`1.4.0 || 1.10.0` while boxes on the old pin still run)
    or the minor to `schema_minors`.
 
 The suites run in the `packages` lane (`tests/bin/package-quality.ts` runs
@@ -546,6 +547,16 @@ Frame classification (`V1_TRANSCRIPT_EVENTS` in
   `question.replied`, `question.rejected`, `todo.updated`, and every frame
   beyond `KortixSessionEvent` (`session.created`, `session.updated`,
   `session.diff`, `session.compacted`, pty, lsp, `kortix.*` daemon frames).
+
+`kortix.chat.draft` is one of the daemon frames: `{ runtime_session_id,
+draft_id, state: writing|sent|failed, text }`. A chat session answers with
+`kortix board post`, a `bash` call, so its answer is no assistant text.
+`pi/chat-draft.ts` reads the post's text out of the arguments of that call
+while the model writes them and publishes the whole text so far, at most every
+80 ms; then `sent` or `failed` once the command ends. Only the session's own
+agent publishes it, only for a command that is the post itself with its text
+inline, and only up to the first text the shell fills in (`$`, a backtick). A
+post it cannot read shows when it is stored.
 
 The copy is a `tap` on the v1 bus (`kortixEventBus()` installs it): a
 daemon-internal listener that runs before the subscribers and is not counted
@@ -916,7 +927,7 @@ fix too.
 > **pi is the only harness.** OpenCode is deleted ("OpenCode is deleted"
 > above). What pi does not serve is listed at the end of this section.
 
-pi (`@earendil-works/pi-agent-core` and `pi-coding-agent`, 1.4.0) is bundled
+pi (`@earendil-works/pi-agent-core` and `pi-coding-agent`, 1.10.0) is bundled
 into the daemon binary and runs INSIDE the daemon process. There is no child
 process, no port, no RPC and no second sandbox: pi-coding-agent's built-in
 `bash`/`read`/`write`/`edit` run on `/workspace` in this process, Kortix adds
@@ -1300,7 +1311,10 @@ space's watcher and a router keep their own prompts (`kortixHarness`).
   nor the prompt picks a variant; threshold compaction.
 
 My Kortix is one agent on this harness like any other: its prompt is `MY_KORTIX_PROMPT`
-(apps/api), and its long guide is the managed skill `kortix-my-kortix`.
+(apps/api), and its long guide is the managed skill `kortix-my-kortix`. In a session a person
+started, it hands work to the workspace agent made for it first (`PiRuntime.dispatches`): every
+turn reads the workspace's agents (`dispatchAgentsSection`, `front.ts`) and its `agent` tool says
+so. The sessions it starts do their own task and get neither.
 
 ### codemode
 
@@ -1328,7 +1342,10 @@ default: the other tools stay declared), `only` (requests declare codemode alone
   none, whatever the session's mode), `spawnSession` adds
   pi's tool (`childCodemodeTool`, reached by a relative path into pi's
   `dist/extensions/codemode/tool.js`) with the context pi's executor reads: `tools`,
-  `executeTool` and `sessionManager.getBranch()`. Each script call runs pi-agent-core's
+  `executeTool` and `sessionManager.getBranch()`. Since pi 1.10.0 pi lists the callable tools in a
+  `codemode` system-prompt section that only its extension writes, so with `only` (direct tools
+  hidden) the child's codemode description carries that section: every declaration, from
+  `codemodeSection` (`@earendil-works/pi-codemode/discovery`). Each script call runs pi-agent-core's
   `runToolCall` with the child's own `beforeToolCall` and `afterToolCall`: validation, the
   subagent's and the session's rules (`deny` blocks, `ask` asks), and the extension handlers,
   one call at a time — as the child's own direct calls run. The permission checks are identical,
@@ -1482,13 +1499,17 @@ call started; compaction and context records do not count): a failed last
 assistant message is an error, an earlier turn's report is never returned,
 and an answer over 16,000 characters is cut with a `[truncated: …]` marker. `task_id` sends a follow-up through `POST …/sessions/:child/prompts`
 to a child of this session only. An aborted call, and a wait past the 30 min
-ceiling, stop the child. Guardrails: at most
-`KORTIX_PI_CLOUD_SUBAGENTS_MAX` (4) children wait at once per parent, and a
-session at depth `KORTIX_PI_CLOUD_SUBAGENTS_MAX_DEPTH` (2, from
-`kortix.subagent.depth`) starts no separate child. Both refuse the call with
-an error that names `session: "same"` as the way to run it here. A separate
-child runs its own pi with the `agent` tool, so it may delegate again up to
-that depth.
+ceiling, stop the child. There is no fixed count of children per parent: a
+launch is never refused for a count. A create or follow-up prompt that the
+API answers 408, 429, 502, 503 or 504 waits (`Retry-After`, else exponential
+backoff) and retries by itself until answered, the call aborts, or the wait
+ceiling passes. The one guardrail is depth: a session at
+`KORTIX_PI_CLOUD_SUBAGENTS_MAX_DEPTH` (2, from `kortix.subagent.depth`)
+starts no separate child and refuses with an error that names
+`session: "same"` as the way to run it here. A separate child runs its own pi
+with the `agent` tool, so it may delegate again up to that depth. Stopping
+the parent call stops its children, including a child created while the call
+was already aborting.
 
 **Background** (`run_in_background: true`, separate sessions only). The
 default is `true` for a separate call from a session at depth 0 (a session a
@@ -1505,9 +1526,8 @@ turn, source `system:subagent-finished`, holding a `session-report` element
 child's `<task_result>` or `<task_error>`. It wakes a stopped parent, so it
 survives this box restarting. A `task_id` follow-up to a background child
 returns at once too. A background call routed to `same` (asked for, or no
-control plane) waits, and the result says so. The live cap counts this box's
-slots plus the background children `GET …/sessions?parent=<this>` lists as
-provisioning or working.
+control plane) waits, and the result says so. A background launch does not
+read the child list unless it names a child to reuse.
 
 **Workflows.** The `workflow` tool (`pi/extensions/workflow.ts`) starts each
 `agent()` through the same spawn, with three more inputs: `stallMs` (a child
@@ -1665,6 +1685,17 @@ threshold, an overflow or a cut answer there still compacts. The boundary
 appends a `context_edit` that omits the failed attempt, as pi's own retry does.
 A child session has no loop to re-enter and keeps the out-of-loop retry
 (`transient-retry.ts`).
+
+A model call that answers resets the count: only failures in a row use up the
+retries, so a long turn whose connection drops now and then never runs out.
+
+A model call that sends nothing for `KORTIX_PI_MODEL_SILENCE_MS` (default 3 min,
+never above `KORTIX_PI_NO_PROGRESS_MS`) fails as a transient "timed out" error and is retried the same way
+(`model-stall.ts`). The gateway's keep-alives hold a silent upstream open, so pi
+is the only side that sees the stall. A call that writes more than 2,000 blank
+characters in a row into a tool call's arguments fails the same way: a stuck
+model sends those without end, so it is never silent. While a model call runs, the turn's
+no-progress watchdog stands down: it covers only the gaps between calls.
 
 A `/summarize` is a turn of its own, named by its compaction marker (the user
 message with the `compaction` part): when the compaction that

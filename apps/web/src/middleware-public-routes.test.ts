@@ -45,6 +45,8 @@ test('every supported public surface accepts an explicit locale prefix', async (
     '/changelog/releases',
     '/changelog/releases/page/2',
     '/contact',
+    '/working-session',
+    '/de/working-session',
     '/design-system',
     '/developers',
     '/download',

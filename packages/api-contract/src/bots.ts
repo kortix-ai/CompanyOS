@@ -36,12 +36,15 @@
  * Errors: `404 bot_not_found` (no such primary agent, or the caller may not
  * use it), `403 bot_forbidden` (visible, but the action needs a right the
  * caller lacks), `400 bot_invalid`, `409 bot_exists` (create: the slug is
- * taken), `410 bot_route_retired`. With the flag off every route answers like
+ * taken), `409 bot_is_default` (delete: the workspace default, with My Kortix
+ * off), `403 bot_triggers_need_delete` (delete: it has triggers the caller may
+ * not delete), `410 bot_route_retired`. With the flag off every route answers like
  * any flag-gated route (`requireFeatureFlag`).
  */
 import { z } from 'zod';
 
 import { BotRunStepSchema } from './multi-agent';
+import { SPACE_TABS_MAX, TabIdSchema, TabRefSchema, TabTitleSchema, uniqueTabIds } from './tab-fields';
 
 export const BOT_LIMITS = {
   name_chars: 80,
@@ -77,6 +80,15 @@ export const BOT_MEMORY_LAYER_KEY_RE = /^bot:([0-9a-f-]{36})(:me)?$/i;
 export function botMemoryLayerKey(botId: string, scope: 'bot' | 'mine'): string {
   return scope === 'bot' ? `bot:${botId}` : `bot:${botId}:me`;
 }
+
+/**
+ * The memory layer key of an agent (`/v1/workspaces/:id/memory/layers/:key/*`):
+ * `agent:<slug>`, the pages that agent reads and saves, shared by everyone who
+ * uses it. The API answers it in `Bot.memory_layer_keys.bot`; clients never build it.
+ */
+export const AGENT_MEMORY_LAYER_KEY_RE = /^agent:([a-z0-9][a-z0-9_-]{0,127})$/;
+
+export const agentMemoryLayerKey = (slug: string): string => `agent:${slug}`;
 
 export const BotVisibilitySchema = z.enum(['private', 'workspace']);
 
@@ -126,7 +138,193 @@ export const BotAccessSchema = z.object({
 });
 export type BotAccess = z.infer<typeof BotAccessSchema>;
 
+const reviewRule = z.object({
+  mode: z.enum(['human', 'agent', 'automatic']),
+  reviewer: z.string().trim().min(1).max(128).optional(),
+  instructions: z.string().trim().max(4000).optional(),
+}).strict();
+
+export const AgentReviewPolicySchema = reviewRule.partial({ mode: true }).extend({
+  workflows: z.record(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,127}$/i), reviewRule)
+    .refine((rules) => Object.keys(rules).length <= 50).optional(),
+});
+
+export const BOT_AVATAR_SHAPES = [
+  'soft-pod', 'studio-pod', 'halo-crown', 'vinyl-neko', 'sprout-dome',
+  'fluted-arch', 'faceted-gem', 'puffy-pillow', 'astro-helmet', 'wavy-toy',
+  'jelly-frame', 'cloud-clover', 'crest-badge', 'stacked-totem', 'soft-diamond',
+  'aero-capsule', 'bear-vinyl', 'aero-wings', 'crown-crest', 'hex-pill',
+  'bunny-pod', 'fox-ears', 'dino-crest', 'owl-tuft', 'frog-dome',
+  'retro-tv', 'pocket-egg', 'deep-diver', 'cozy-beanie', 'boombox-pod',
+  'saturn-orb', 'crescent-moon', 'samurai-crest', 'star-plush', 'mecha-visor',
+  'wave-lantern', 'lotus-bloom', 'acorn-cap', 'ribbon-bow', 'twin-antenna',
+] as const;
+
+export const BOT_AVATAR_FINISHES = ['ceramic', 'voxel', 'dither', 'metal', 'stealth', 'flat2d'] as const;
+export const BOT_AVATAR_GRID_SIZES = [20, 24, 28, 32, 36] as const;
+export const BOT_AVATAR_DISPLAY_MODES = ['eyes', 'icon'] as const;
+export const BOT_AVATAR_EYE_STYLES = ['blocks', 'ovals', 'wink', 'happy', 'hearts', 'cat', 'visor', 'chill'] as const;
+export const BOT_AVATAR_WORK_STYLES = ['scan', 'wave', 'bounce', 'sweep'] as const;
+export const BOT_AVATAR_LED_PRESETS = ['cyan', 'amber', 'mint', 'rose', 'white', 'match'] as const;
+
+const BOT_AVATAR_HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const BOT_AVATAR_ICON_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
+
+/** Sculptured Pixel Bot avatar customization stored in `kortix.yaml` (`agents.<slug>.avatar`). */
+export const BotAvatarSchema = z.object({
+  kind: z.literal('pixel-bot').optional(),
+  shape: z.enum(BOT_AVATAR_SHAPES).optional(),
+  color: z.string().regex(BOT_AVATAR_HEX_RE, 'a hex color').optional(),
+  finish: z.enum(BOT_AVATAR_FINISHES).optional(),
+  grid_size: z
+    .union([
+      z.literal(BOT_AVATAR_GRID_SIZES[0]),
+      z.literal(BOT_AVATAR_GRID_SIZES[1]),
+      z.literal(BOT_AVATAR_GRID_SIZES[2]),
+      z.literal(BOT_AVATAR_GRID_SIZES[3]),
+      z.literal(BOT_AVATAR_GRID_SIZES[4]),
+    ])
+    .optional(),
+  led_color: z
+    .union([z.enum(BOT_AVATAR_LED_PRESETS), z.string().regex(BOT_AVATAR_HEX_RE, 'a hex color')])
+    .optional(),
+  display_mode: z.enum(BOT_AVATAR_DISPLAY_MODES).optional(),
+  eye_style: z.enum(BOT_AVATAR_EYE_STYLES).optional(),
+  work_style: z.enum(BOT_AVATAR_WORK_STYLES).optional(),
+  icon_name: z.string().regex(BOT_AVATAR_ICON_NAME_RE, 'an icon name').optional(),
+});
+export type BotAvatar = z.infer<typeof BotAvatarSchema>;
+
+/**
+ * What an Agent page's tab shows, after Chat. Chat is not a kind: it is
+ * always the first tab and is never stored. `ref` names the target: an
+ * artifact id (`artifact`), an App id or slug (`app`), a goal id (`goal`), or
+ * one of {@link BOT_TAB_PAGES} (`page`).
+ */
+export const BOT_TAB_KINDS = ['artifact', 'app', 'goal', 'page'] as const;
+/** The sections of the Agent's panel a `page` tab opens. */
+export const BOT_TAB_PAGES = ['drive', 'review', 'skills', 'triggers', 'connectors', 'artifacts', 'apps', 'goals'] as const;
+
+/**
+ * One stored tab of an Agent page (`agent_profiles.tabs`): the same shape as
+ * a channel's tab (`SpaceTabSchema`), with the Agent page's own kinds. Every
+ * member who opens the Agent sees the same tabs.
+ */
+export const BotTabSchema = z
+  .object({
+    /** Stable: the client's key for the tab. 1–64 of `A-Za-z0-9_-`. */
+    id: TabIdSchema,
+    title: TabTitleSchema,
+    kind: z.enum(BOT_TAB_KINDS),
+    ref: TabRefSchema,
+  })
+  .strict()
+  .superRefine((tab, ctx) => {
+    if (tab.kind === 'page' && !(BOT_TAB_PAGES as readonly string[]).includes(tab.ref)) {
+      ctx.addIssue({ code: 'custom', path: ['ref'], message: `A page tab names one of: ${BOT_TAB_PAGES.join(', ')}.` });
+    }
+  });
+export type BotTab = z.infer<typeof BotTabSchema>;
+
+/**
+ * `PUT /workspaces/:id/bots/:botId/tabs`: the whole ordered list, replacing
+ * the stored one (add, remove, rename and reorder in one call). Ids are
+ * unique, and so is each target (`kind` + `ref`).
+ */
+export const BotTabsInputSchema = z
+  .object({
+    tabs: z
+      .array(BotTabSchema)
+      .max(SPACE_TABS_MAX)
+      .superRefine(uniqueTabIds)
+      .superRefine((tabs, ctx) => {
+        const seen = new Set<string>();
+        tabs.forEach((tab, index) => {
+          const target = `${tab.kind}:${tab.ref}`;
+          if (seen.has(target)) ctx.addIssue({ code: 'custom', path: [index, 'ref'], message: `The ${tab.kind} "${tab.ref}" is in the list twice.` });
+          seen.add(target);
+        });
+      }),
+  })
+  .strict();
+export type BotTabsInput = z.infer<typeof BotTabsInputSchema>;
+
+/** `DELETE /workspaces/:id/bots/:botId`. */
+export const BotDeleteResponseSchema = z.object({
+  bot_id: z.string(),
+  /** The slugs of the kortix.yaml triggers that started the agent and went with it. */
+  removed_triggers: z.array(z.string()),
+});
+export type BotDeleteResponse = z.infer<typeof BotDeleteResponseSchema>;
+
+/** `GET` and `PUT /workspaces/:id/bots/:botId/tabs`. */
+export const BotTabsResponseSchema = z.object({
+  bot_id: z.string(),
+  /** The tabs after Chat, in order. */
+  tabs: z.array(BotTabSchema),
+  /** The caller may replace them: a person who may configure the Agent, or the Agent's own session. */
+  can_edit: z.boolean(),
+});
+export type BotTabsResponse = z.infer<typeof BotTabsResponseSchema>;
+
+/** What one person's saved arrangement of the Agents list may hold. */
+export const BOT_LAYOUT_LIMITS = {
+  sections: 100,
+  nameLength: 100,
+  idLength: 128,
+  /** Agents in one section, or in one pin list. */
+  agents: 500,
+  /** The whole arrangement as JSON, in characters. */
+  jsonLength: 48_000,
+} as const;
+
+/** Postgres `jsonb` refuses U+0000 and a lone surrogate. */
+const storableText = (value: string) => !/[\u0000\p{Cs}]/u.test(value);
+const layoutText = (max: number) => z.string().max(max).refine(storableText, 'Holds a character that cannot be stored.');
+const layoutAgents = z
+  .array(layoutText(BOT_LAYOUT_LIMITS.idLength).min(1))
+  .max(BOT_LAYOUT_LIMITS.agents);
+
+/** One section: its name and the Agents filed in it. The section `top` has no name: its Agents list above every heading. */
+export const BotLayoutSectionSchema = z
+  .object({
+    id: layoutText(BOT_LAYOUT_LIMITS.idLength).min(1),
+    name: layoutText(BOT_LAYOUT_LIMITS.nameLength),
+    agents: layoutAgents,
+  })
+  .strict();
+export type BotLayoutSection = z.infer<typeof BotLayoutSectionSchema>;
+
+/**
+ * One person's arrangement of the Agents list in one workspace: the sections
+ * in order, and the pinned Agents. A slug that names no Agent any more is
+ * kept and draws nowhere. Whether a section is folded stays on the device.
+ */
+export const BotLayoutSchema = z
+  .object({
+    sections: z.array(BotLayoutSectionSchema).max(BOT_LAYOUT_LIMITS.sections),
+    pins: z
+      .object({
+        /** Listed first in the Agents list. */
+        top: layoutAgents,
+        /** Shown as their own button on the icon rail. */
+        rail: layoutAgents,
+      })
+      .strict(),
+  })
+  .strict()
+  .refine((layout) => JSON.stringify(layout).length <= BOT_LAYOUT_LIMITS.jsonLength, 'The arrangement is too large.');
+export type BotLayout = z.infer<typeof BotLayoutSchema>;
+
+/** `GET` and `PUT /workspaces/:id/bot-layout`: null when the person saved none. */
+export const BotLayoutResponseSchema = z.object({
+  layout: BotLayoutSchema.nullable(),
+  updated_at: z.string().nullable(),
+});
+export type BotLayoutResponse = z.infer<typeof BotLayoutResponseSchema>;
+
 export const BotSchema = z.object({
+  review_policy: AgentReviewPolicySchema.optional(),
   bot_id: z.string(),
   project_id: z.string(),
   name: z.string(),
@@ -163,6 +361,8 @@ export const BotSchema = z.object({
   // ── v1 (Bots = Agents). Optional on the wire type so older readers keep compiling; the v1 API always sends them. ──
   /** The agent's color from kortix.yaml, for its mark. */
   color: z.string().nullable().optional(),
+  /** The agent's Sculptured Pixel Bot avatar customization from kortix.yaml. */
+  avatar: BotAvatarSchema.nullable().optional(),
   /** My Kortix: the platform's own agent, listed first, not editable. */
   builtin: z.boolean().optional(),
   /** The caller created it as a Personal Bot. */
@@ -189,6 +389,8 @@ export const BotSchema = z.object({
   capabilities_limited: z.boolean().optional(),
   /** The agent's model pin from kortix.yaml; null = the workspace default. */
   model: z.string().nullable().optional(),
+  /** The Agent page's tabs after Chat, in order, the same for every member (`PUT …/bots/:botId/tabs`). */
+  tabs: z.array(BotTabSchema).optional(),
 });
 export type Bot = z.infer<typeof BotSchema>;
 
@@ -203,6 +405,8 @@ export const BotCreateInputSchema = z.object({
   visibility: BotVisibilitySchema.optional(),
   /** v1: the agent's color. */
   color: z.string().max(32).nullable().optional(),
+  /** v1: the agent's Sculptured Pixel Bot avatar customization. */
+  avatar: BotAvatarSchema.nullable().optional(),
   /** v1: the agent's model pin; null = the workspace default. */
   model: z.string().max(200).nullable().optional(),
 });
@@ -211,6 +415,7 @@ export type BotCreateInput = z.infer<typeof BotCreateInputSchema>;
 const ConnectorSlugSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/, 'a connector slug');
 
 export const BotUpdateInputSchema = BotCreateInputSchema.partial().extend({
+  review_policy: AgentReviewPolicySchema.optional(),
   /** The full new list (replaces the old one). Needs `configure`. */
   blocked_connectors: z.array(ConnectorSlugSchema).max(BOT_LIMITS.blocked_connectors_max).optional(),
   /** v1: mount the Bot's own Drive folder in its sessions. Needs `configure`. */
@@ -231,6 +436,8 @@ export const BotChatWorkerSchema = z.object({
   /** The thread it works on: its root message. */
   thread_root_id: z.string().uuid(),
   status: z.enum(['running', 'done', 'failed']),
+  /** `running`, and no model works yet: its computer boots or its prompt is on the way. Absent otherwise and from an older server. */
+  starting: z.boolean().optional(),
   /** ISO 8601. */
   created_at: z.string(),
 });
@@ -499,7 +706,6 @@ export const BOT_ROUTES = {
  * - A task's child session (`session_id`) is also its reply thread.
  *
  * Errors: `404 bot_task_not_found` (no such task, or another person's),
- * `409 bot_task_limit` (the chat started too many sessions; `retry_at`),
  * `409 bot_task_exists` (`task_id` names a task of another chat),
  * `409 bot_suggestion_limit` (the chat holds `suggestions_max` suggestions),
  * `400 bot_invalid`, `404 bot_not_found`, `403 bot_forbidden`.
@@ -630,7 +836,7 @@ export const BotTaskUpdateInputSchema = z.object({
   title: z.string().trim().min(1).max(BOT_TASK_LIMITS.title_chars).optional(),
   /**
    * `done` / `archived` close it (and cancel its session's active reminders); `started` re-opens it without a new turn.
-   * On a suggestion: `started` starts it (its session is created; `409 bot_task_limit` keeps it a suggestion),
+   * On a suggestion: `started` starts it (its session is created),
    * `archived` dismisses it, `done` is `400 bot_invalid`.
    * `suggested` undoes a dismissal: only a task of origin `suggestion` that is `archived` and was never started
    * (no session) returns to the suggestions. Any other task is `400 bot_invalid`; `409 bot_suggestion_limit` when
@@ -691,12 +897,13 @@ export const BOT_TASK_ROUTES = {
  *
  * - A `person` message is stored when a prompt reaches the chat session (web,
  *   mobile and CLI alike), idempotent on the prompt's own message id.
- * - An `agent` message is a post: `kortix board post` from the chat session or
- *   one of its task sessions (`cli`), or, at the end of a chat session's turn,
- *   the turn's last visible text (`auto`). The platform skips the `auto` post
- *   when that text is empty or equals (trimmed, whitespace collapsed) a message
- *   the session already posted since the turn's person message. A task session
- *   never auto-posts.
+ * - An `agent` message is a post the agent writes for the person (`cli`,
+ *   `kortix board post` from the chat session or one of its task sessions): the
+ *   outcome in words, with the files, artifacts or ```openui blocks that show
+ *   it. What a session writes as its own text is not a message.
+ * - `auto` is the safety net: a turn a person asked for that ended well with no
+ *   post gets its last text as one message. A turn that posted gets nothing
+ *   more. A task session never auto-posts.
  * - `seq` orders one chat, from 1. A page is the newest messages before
  *   `before`, returned oldest first.
  *
@@ -708,9 +915,10 @@ export const BotMessageAuthorSchema = z.enum(BOT_MESSAGE_AUTHORS);
 export type BotMessageAuthor = z.infer<typeof BotMessageAuthorSchema>;
 
 /**
- * `person`: a message the person sent. `cli`: `kortix chat post`. `auto`: the
- * turn-end post. `notice`: an outcome the agent could not report itself (its
- * work could not start, or failed); the UI shows it as a quiet error row.
+ * `person`: a message the person sent. `cli`: `kortix board post`. `auto`: the
+ * last text of a turn that posted nothing. `notice`: an outcome the agent could
+ * not report itself (its work could not start, failed, or was stopped); the UI
+ * shows it as a quiet error row.
  */
 export const BOT_MESSAGE_SOURCES = ['person', 'cli', 'auto', 'notice'] as const;
 export const BotMessageSourceSchema = z.enum(BOT_MESSAGE_SOURCES);
@@ -726,6 +934,22 @@ export const BotMessageArtifactSchema = z.object({
   url: z.string(),
 });
 export type BotMessageArtifact = z.infer<typeof BotMessageArtifactSchema>;
+
+/**
+ * What an agent's message came from, when that is not the person's message
+ * above it. `task`: the report of work it ran in the background. `suggestions`:
+ * the person asked what it can do. `reminder`, `trigger`, `channel` and
+ * `change_request`: what woke it.
+ */
+export const BOT_MESSAGE_ORIGIN_KINDS = ['task', 'suggestions', 'reminder', 'trigger', 'channel', 'change_request'] as const;
+export const BotMessageOriginSchema = z.object({
+  kind: z.enum(BOT_MESSAGE_ORIGIN_KINDS),
+  /** The task's id, the trigger's slug, the channel (`slack`, `email`, …) or the change request's id. */
+  id: z.string().nullable(),
+  /** The task's title, the trigger's slug or the change request's number. */
+  label: z.string().nullable(),
+});
+export type BotMessageOrigin = z.infer<typeof BotMessageOriginSchema>;
 
 export const BotMessageSchema = z.object({
   message_id: z.string().uuid(),
@@ -765,6 +989,8 @@ export const BotMessageSchema = z.object({
    */
   artifacts: z.array(BotMessageArtifactSchema).optional(),
   source: BotMessageSourceSchema,
+  /** Sent in a page of messages, on agent messages; null: it answers the person, or its origin is not known. Optional on the wire. */
+  origin: BotMessageOriginSchema.nullable().optional(),
   /** ISO 8601. */
   created_at: z.string(),
 });
@@ -790,8 +1016,16 @@ export const BotMessagesQuerySchema = z.object({
 });
 export type BotMessagesQuery = z.infer<typeof BotMessagesQuerySchema>;
 
-/** A post from a Bot session (`kortix board post`). */
+/**
+ * A post from a Bot session (`kortix board post`): the outcome message, with
+ * the outcome itself as files, artifacts, or ```openui blocks in the text.
+ */
 export const PostChatMessageBodySchema = z.object({
+  /**
+   * Markdown for the person, the outcome first. It may hold ```openui blocks
+   * (`@kortix/sdk/genui`) after at least one line of words; a block that does
+   * not render as written answers `400 bot_invalid` with the reason.
+   */
   text: z.string().min(1).max(BOT_LIMITS.message_text_max),
   /** Files to attach, as paths in the posting session's workspace. */
   files: z.array(z.object({ path: z.string() })).max(10).optional(),
@@ -820,8 +1054,15 @@ export const PostPersonMessageBodySchema = z.object({
   text: z.string().max(BOT_LIMITS.message_text_max),
   /** Files already uploaded to the workspace, as paths. */
   files: z.array(z.object({ path: z.string().min(1).max(1_024) })).max(10).optional(),
-  /** Reply in this thread: the `message_id` of a top-level message of the same chat. Absent: a new thread. */
+  /** Reply in this thread: the `message_id` of a top-level message of the same chat. Absent: a new thread, or with `continue_thread` the chat's last thread. */
   thread_root_id: z.string().uuid().optional(),
+  /**
+   * True, with no `thread_root_id`: the server picks the thread. The message continues the chat's last thread
+   * when that thread can take it (its worker has not started, or it is idle and recent), and starts a new
+   * thread otherwise; where a thread router is set up, a follow-up joins the recent thread it is about. The stored
+   * message's `thread_root_id` says where it went. Absent: a message with no `thread_root_id` always starts a new thread.
+   */
+  continue_thread: z.boolean().optional(),
 });
 export type PostPersonMessageBody = z.infer<typeof PostPersonMessageBodySchema>;
 

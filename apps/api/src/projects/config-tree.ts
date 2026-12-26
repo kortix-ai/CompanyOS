@@ -55,7 +55,7 @@
  * names (`If-Match`). A version's message names no path: a reader of the
  * versions may not see every path.
  */
-import { CONFIG_CHANGE_MAX_BYTES, CONFIG_CHANGE_MAX_PATHS, CONFIG_FILE_NOT_TEXT_CODE } from '@kortix/api-contract';
+import { CONFIG_CHANGE_MAX_BYTES, CONFIG_CHANGE_MAX_PATHS, CONFIG_FILE_NOT_TEXT_CODE, type ConfigChangeRefused } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
 import { MANIFEST_FILENAME } from '@kortix/manifest-schema';
 import { pathWithinFolder } from '../drives/folders';
@@ -71,6 +71,7 @@ import {
   configTreeTopLevel,
   configReadWrites,
   generalAccessOn,
+  listedTreePath,
   loadConfigPrincipal,
   managesRootByRole,
   pathAccessSeedOf,
@@ -80,7 +81,7 @@ import {
   type PathLevel,
 } from '../iam/path-access';
 import { isContentPath, levelOpensPath, type ConfigPathRules } from './config-source/config-paths';
-import { CONFIG_LIST_MAX_PAGES, readConfigFileBytes, readConfigTree, statConfigPath, type ConfigVolume } from './config-volume';
+import { CONFIG_LIST_MAX_PAGES, configFileExistsAt, readConfigFileBytes, readConfigTree, statConfigPath, type ConfigVolume } from './config-volume';
 import {
   directApplyRefusal,
   storageRefusal,
@@ -95,7 +96,7 @@ import { isRepoFileNotFoundError } from './git/files';
 import { configHoldRule } from './lib/config-save';
 import { levelReadRules } from './lib/config-volume-head';
 import { servedConfigVolume } from './lib/config-volume-files';
-import { configTreeLevels, resourceDeniersAtVersions, type ResourceDenier } from './lib/project-resources';
+import { configTreeLevels, type ConfigTreeLevels, resourceDeniersAtVersions, type ResourceDenier } from './lib/project-resources';
 import type { ProjectRow } from './lib/serializers';
 
 /** One workspace's config tree for one request, at the head it read. */
@@ -111,8 +112,8 @@ export interface ConfigTree {
   writes: ReadonlySet<string>;
   /** False for an agent session whose workspace has no repository access: it sees no config folder. */
   repository: boolean;
-  /** The read scope's level at a config path of the head (`configTreeLevels`). */
-  level: (path: string, writes: ReadonlySet<string>) => PathLevel;
+  /** The read scope's level at a config path of the head (`configTreeLevels`), and its hidden test (`level.hidden`). */
+  level: ConfigTreeLevels;
   /**
    * Without `project.file.read`: the rules of the paths a level opens
    * (`levelOpensPath`, the served manifest's); a listing and a read show no
@@ -120,6 +121,15 @@ export interface ConfigTree {
    * workspace content.
    */
   opens: ConfigPathRules | null;
+  /**
+   * Decision AD82: the rules of the paths a level opens, whatever IAM's file
+   * read, read when a "Can list" row reaches the caller: a listing at "Can
+   * list" names only such a path ({@link configTreeListed}). Null: no row
+   * reaches the caller.
+   */
+  listRules: ConfigPathRules | null;
+  /** The workspace's `config_one_tree` (One Tree Plan P1): app source is in the tree, and only `memory/` is content. */
+  oneTree: boolean;
 }
 
 /** Who asks, as the route reads it. */
@@ -142,7 +152,8 @@ export interface ConfigTreeEntry {
   size: number;
   /** The config volume names no time per file. */
   mtime: number;
-  access: PathLevel;
+  /** `list` (AD82): a general access row at "Can list" shows the name, and the level is none. */
+  access: PathLevel | 'list';
 }
 
 /** A refusal of the config tree itself, before the write path: the route answers it as Files answers its own. */
@@ -160,10 +171,12 @@ export const CONFIG_TREE_PATH_INVALID_CODE = 'config_tree_path_invalid';
 
 const refuse = (status: ConfigTreeRefusal['status'], message: string, code?: string): ConfigTreeWrite => ({ ok: false, refusal: { status, message, ...(code ? { code } : {}) } });
 const notFound = () => refuse(404, 'File or folder not found');
-const pathInvalid = (path: string) =>
+const pathInvalid = (path: string, oneTree: boolean) =>
   refuse(
     400,
-    `${path} is no config file. /Config holds the config path for path (an agent is /Config/agents/<name>.yaml, a skill /Config/skills/<slug>/); memory/ and apps/ are in /Project.`,
+    oneTree
+      ? `${path} is no file of /Config. /Config holds the repository path for path (an app is /Config/apps/<name>/, an agent /Config/agents/<name>.yaml); memory/ is the folder /Memory.`
+      : `${path} is no config file. /Config holds the config path for path (an agent is /Config/agents/<name>.yaml, a skill /Config/skills/<slug>/); memory/ and apps/ are in /Project.`,
     CONFIG_TREE_PATH_INVALID_CODE,
   );
 
@@ -185,11 +198,13 @@ export async function loadConfigTree(row: ProjectRow, caller: ConfigTreeCaller):
   // workspace (A2.3): an agent's level is its config grants only (Q5).
   // An owner or an admin manages `/Config`, the root (AD81, `rootLevel`): one role read, for a person or a service account only.
   const ownerOrAdmin = await managesRootByRole(caller.actor, projectId, principal.kind);
-  const access: ConfigAccessFacts = { ...principal, root: row.manifestPath ?? MANIFEST_FILENAME, fileRead, seeded: pathAccessSeedOf(row.metadata) !== null, ownerOrAdmin };
+  const access: ConfigAccessFacts = { ...principal, root: row.manifestPath ?? MANIFEST_FILENAME, fileRead, seeded: pathAccessSeedOf(row.metadata) !== null, ownerOrAdmin, ...(resolveFeatureFlag(row.metadata, 'config_one_tree') ? { oneTree: true } : {}) };
   // Without `project.file.read` a level opens config paths only (`levelOpensPath`), as the raw file routes and history decide it.
   const opens = fileRead ? null : await levelReadRules(row);
+  const listRules = access.listed?.length ? (opens ?? (await levelReadRules(row))) : null;
   const level = await configTreeLevels({ actor: caller.actor, projectId, row, access, ...(opens ? { opens } : {}) }, cv.head);
-  return { row, actor: caller.actor, cv, head: cv.head, access, writes, repository, level, opens };
+  const oneTree = resolveFeatureFlag(row.metadata, 'config_one_tree');
+  return { row, actor: caller.actor, cv, head: cv.head, access, writes, repository, level, opens, listRules, oneTree };
 }
 
 /** The config volume the Files tree shows, or null: `path_access` is off (read from the row, no query) or the volume does not serve `row`. */
@@ -214,10 +229,59 @@ export function configTreeAccess(tree: ConfigTree, path: string): PathLevel {
   return configPath ? tree.level(configPath, tree.writes) : 'none';
 }
 
+/**
+ * Decision AD82: the caller sees tree path `path` by name only: its level is
+ * none, a general access row at "Can list" that reaches the caller covers it
+ * (`listedTreePath`), the read scope does not hide it (AD45: an agent or a
+ * skill IAM closes stays unnamed), and a level opens its config path
+ * (`levelOpensPath`, {@link ConfigTree.listRules}), whatever IAM's file read:
+ * a file no config path names and workspace content are never listed. A read
+ * of it answers 403 with the access request.
+ */
+export function configTreeListed(tree: ConfigTree, path: string): boolean {
+  if (!tree.access.listed?.length || configTreeAccess(tree, path) !== 'none' || !listedTreePath(path, tree.access)) return false;
+  if (CONFIG_TREE_FOLDERS.includes(path)) return true;
+  const configPath = configPathOf(path, tree.access.root);
+  return !!configPath && !!tree.listRules && !tree.level.hidden(configPath) && levelOpensPath(configPath, tree.listRules);
+}
+
+/**
+ * Decision AD82 for a read or a save of file `path`: {@link configTreeListed},
+ * and the head holds a file there. A free name and a name the read scope
+ * hides then answer alike (404, or the refusal they had before), so no answer
+ * tells a hidden agent or skill from a name nobody uses (AD45). One stat.
+ */
+export async function configTreeListedFile(tree: ConfigTree, path: string): Promise<boolean> {
+  if (!configTreeListed(tree, path)) return false;
+  const configPath = configPathOf(path, tree.access.root);
+  return !!configPath && (await configFileExistsAt(tree.cv, configPath, tree.head));
+}
+
+/** The level a listing shows at tree path `path`: the caller's level, else `list` where {@link configTreeListed}. */
+function shownAccess(tree: ConfigTree, path: string): PathLevel | 'list' {
+  const access = configTreeAccess(tree, path);
+  return access === 'none' && configTreeListed(tree, path) ? 'list' : access;
+}
+
+/**
+ * The level a listing shows at folder `folder` below a top folder, which holds
+ * a file the listing shows: {@link shownAccess}, else `list` where a "Can
+ * list" row covers it (`listedTreePath`) and the read scope does not hide it
+ * (AD45), the level the folder's sharing shows (AD82). A level opens no such
+ * folder by itself (`levelOpensPath`) when the root imports its files one by
+ * one: a resource collection's own folder (`app-configs`, AD91).
+ */
+function shownFolderAccess(tree: ConfigTree, folder: string): PathLevel | 'list' {
+  const access = shownAccess(tree, folder);
+  if (access !== 'none' || !listedTreePath(folder, tree.access)) return access;
+  const configPath = configPathOf(folder, tree.access.root);
+  return configPath && !tree.level.hidden(configPath) ? 'list' : access;
+}
+
 /** The config path of Files path `path`, or null: it names no config file (an area folder, `/Config/agents/notes.md`, workspace content). */
 function configFileOf(tree: ConfigTree, path: string): string | null {
   const configPath = configPathOf(path, tree.access.root);
-  return configPath && !isContentPath(configPath) ? configPath : null;
+  return configPath && !isContentPath(configPath, { oneTree: tree.oneTree }) ? configPath : null;
 }
 
 /**
@@ -238,15 +302,25 @@ function shownFile(tree: ConfigTree, path: string): boolean {
 export function configTreeTopEntries(tree: ConfigTree): ConfigTreeEntry[] {
   if (!tree.repository) return [];
   const top = CONFIG_TREE.config;
-  const access = configTreeAccess(tree, top);
-  const sees = access !== 'none' || reachedAreas(tree).length > 0 || configTreeAccess(tree, configAreaProbe(top, tree.access.root)) !== 'none' || tree.access.grants.some((g) => pathWithinFolder(g.path, top));
+  const access = shownAccess(tree, top);
+  // AD82: a "Can list" row in `/Config` shows it too.
+  const listedIn = tree.access.listed?.some((row) => pathWithinFolder(row, top)) ?? false;
+  const sees =
+    access !== 'none' ||
+    listedIn ||
+    reachedAreas(tree).length > 0 ||
+    configTreeAccess(tree, configAreaProbe(top, tree.access.root)) !== 'none' ||
+    tree.access.grants.some((g) => pathWithinFolder(g.path, top));
   return sees ? [{ path: top, name: top.slice(1), type: 'dir' as const, size: 0, mtime: 0, access }] : [];
 }
 
-/** The area folders of `/Config` (`/Config/agents`, `/Config/skills`) the caller reaches: a level above none there, or a config grant in it. */
+/** The area folders of `/Config` (`/Config/agents`, `/Config/skills`) the caller reaches: a level above none there, a config grant in it, or "Can list" (AD82). */
 function reachedAreas(tree: ConfigTree): string[] {
   return [CONFIG_TREE.agents, CONFIG_TREE.skills].filter(
-    (area) => configTreeAccess(tree, area) !== 'none' || tree.access.grants.some((g) => pathWithinFolder(g.path, area)),
+    (area) =>
+      shownAccess(tree, area) !== 'none' ||
+      tree.access.grants.some((g) => pathWithinFolder(g.path, area)) ||
+      (tree.access.listed?.some((row) => pathWithinFolder(row, area)) ?? false),
   );
 }
 
@@ -274,7 +348,7 @@ async function filesUnder(tree: ConfigTree, folder: string): Promise<TreeFile[]>
     throw err;
   }
   return listed
-    .filter((f) => !isContentPath(f.path))
+    .filter((f) => !isContentPath(f.path, { oneTree: tree.oneTree }))
     .map((f) => ({ tree: treePath(f.path, root), path: f.path, size: f.size ?? 0 }))
     .filter((f) => f.tree !== folder && pathWithinFolder(f.tree, folder));
 }
@@ -288,28 +362,31 @@ async function filesUnder(tree: ConfigTree, folder: string): Promise<TreeFile[]>
  * agent's prompt folder). A top folder is always there; one the caller
  * reaches only through a grant below it lists empty until a file is there.
  */
-export async function listConfigTreeFolder(tree: ConfigTree, folder: string): Promise<{ access: PathLevel; entries: ConfigTreeEntry[] } | null> {
+export async function listConfigTreeFolder(tree: ConfigTree, folder: string): Promise<{ access: PathLevel | 'list'; entries: ConfigTreeEntry[] } | null> {
   const files = await filesUnder(tree, folder);
   const top = CONFIG_TREE_FOLDERS.includes(folder);
   if (!top && files.length === 0) return null;
-  const access = configTreeAccess(tree, folder);
-  const visible = files.filter((f) => shownFile(tree, f.path) && configTreeAccess(tree, f.tree) !== 'none');
+  // AD82: an entry at "Can list" shows by name ({@link configTreeListed}).
+  const visible = files.filter((f) => (shownFile(tree, f.path) && configTreeAccess(tree, f.tree) !== 'none') || configTreeListed(tree, f.tree));
   if (!top && visible.length === 0) return null;
+  const access = top ? shownAccess(tree, folder) : shownFolderAccess(tree, folder);
   const granted = tree.access.grants.some((g) => pathWithinFolder(g.path, folder));
   // `/Config` shows each area folder the caller reaches, empty or not (AD81), as the root shows `/Config` for it.
   const areas = folder === CONFIG_TREE.config ? reachedAreas(tree) : [];
   if (access === 'none' && visible.length === 0 && !granted && areas.length === 0) return null;
   const entries = new Map<string, ConfigTreeEntry>();
-  for (const area of areas) entries.set(area, { path: area, name: area.slice(folder.length + 1), type: 'dir', size: 0, mtime: 0, access: configTreeAccess(tree, area) });
+  for (const area of areas) entries.set(area, { path: area, name: area.slice(folder.length + 1), type: 'dir', size: 0, mtime: 0, access: shownAccess(tree, area) });
   for (const f of visible) {
     const rest = f.tree.slice(folder.length + 1);
     const slash = rest.indexOf('/');
     if (slash < 0) {
-      entries.set(f.tree, { path: f.tree, name: rest, type: 'file', size: f.size, mtime: 0, access: configTreeAccess(tree, f.tree) });
+      // A file at "Can list" shows no size: its name only.
+      const fileAccess = shownAccess(tree, f.tree);
+      entries.set(f.tree, { path: f.tree, name: rest, type: 'file', size: fileAccess === 'list' ? 0 : f.size, mtime: 0, access: fileAccess });
       continue;
     }
     const dir = `${folder}/${rest.slice(0, slash)}`;
-    if (!entries.has(dir)) entries.set(dir, { path: dir, name: rest.slice(0, slash), type: 'dir', size: 0, mtime: 0, access: configTreeAccess(tree, dir) });
+    if (!entries.has(dir)) entries.set(dir, { path: dir, name: rest.slice(0, slash), type: 'dir', size: 0, mtime: 0, access: shownFolderAccess(tree, dir) });
   }
   return { access, entries: [...entries.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) };
 }
@@ -352,6 +429,8 @@ export interface ConfigTreeRequest {
   onBehalfOfUserId?: string | null;
   /** `claimRequestAnswer(c)`: asked last, before a hold commits. */
   claimAnswer: () => boolean;
+  /** `configBoundaryHold(c)`: in view mode, the agent boundary refused the write, so it is held for a person with this reason. */
+  needsPerson?: ConfigChangeRefused | null;
 }
 
 /** The writer of a config tree write ({@link configTreeWriter}): a writer of the config write path. */
@@ -389,7 +468,7 @@ const filesWord = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
  */
 export async function writeConfigTreeFile(tree: ConfigTree, path: string, bytes: Uint8Array, opts: ConfigTreeWriteOptions): Promise<ConfigTreeWrite> {
   const configPath = configFileOf(tree, path);
-  if (!configPath) return pathInvalid(path);
+  if (!configPath) return pathInvalid(path, tree.oneTree);
   if (!shownFile(tree, configPath) || configTreeAccess(tree, path) === 'none') return notFound();
   const content = textOf(bytes);
   if (content === null) return notText('This file');
@@ -449,7 +528,7 @@ export async function moveConfigTreePath(tree: ConfigTree, from: string, to: str
   for (const f of found.files) {
     const target = `${to}${f.tree.slice(from.length)}`;
     const configPath = configFileOf(tree, target);
-    if (!configPath) return pathInvalid(target);
+    if (!configPath) return pathInvalid(target, tree.oneTree);
     if (!shownFile(tree, configPath) || configTreeAccess(tree, target) === 'none') return notFound();
     moves.push({ from: f, to: configPath });
   }

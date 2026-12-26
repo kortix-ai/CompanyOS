@@ -14,7 +14,10 @@ import { db } from '../../shared/db';
 import { logger } from '../../lib/logger';
 import { exponentialBackoffMs } from '../../shared/backoff';
 import { endComputeSession } from '../../billing/services/compute-metering';
-import { classifySandboxProvisioningFailure } from '../../platform/services/sandbox-provisioning-error';
+import {
+  REPOSITORY_NOT_FOUND_PATTERN,
+  classifySandboxProvisioningFailure,
+} from '../../platform/services/sandbox-provisioning-error';
 import { accountDataBoundary } from '../../accounts/data-boundary';
 import { withProjectGitAuth } from '../lib/git';
 import { EU_BOUNDARY_SANDBOX_PROVIDER } from '../lib/provider-precedence';
@@ -105,6 +108,9 @@ export async function allocateRuntimeOnOpen(
   }
   if (sandboxCallbackUnreachableReason()) return;
   await transitionSession('provision', sessionId, { error: null });
+  // A new box compiles its agent at boot: a dropped agent is re-pointed first, or the box never starts.
+  const { agentForNewBox } = await import('../../config-releases/repoint');
+  session = { ...session, agentName: await agentForNewBox(loaded.row, { ...session, sessionId }) };
   // A new box takes its env and image from the agent's grant of NOW, both ways.
   // View mode is decided first from the row this request read: in view mode no roster read decides (M1).
   const { access: repositoryAccess, byView: repositoryAccessByView } = await refreshSessionRepositoryVerdict(
@@ -413,6 +419,16 @@ export const TRANSIENT_PROVISION_MAX_RETRIES = 6;
 const TRANSIENT_PROVISION_RETRY_BASE_MS = 5_000;
 const TRANSIENT_PROVISION_RETRY_CAP_MS = 60_000;
 
+/**
+ * Fewer for a refused Git credential (35 s of backoff): a revoked one needs a
+ * person, who must hear it soon. Every git read of one attempt already repeats
+ * "not found" with the credential it resolved (projects/git/mirror.ts), so that
+ * attempt is slow: one more, which resolves the credential again, decides it.
+ */
+function maxGitRetries(providerError: unknown): number {
+  return REPOSITORY_NOT_FOUND_PATTERN.test(String(providerError)) ? 1 : 3;
+}
+
 /** A provision that failed with nothing to preserve, and that a later attempt may clear. */
 export function transientProvisionFailure(row: typeof sessionSandboxes.$inferSelect): boolean {
   if (row.status !== 'error' || row.externalId) return false;
@@ -420,7 +436,11 @@ export function transientProvisionFailure(row: typeof sessionSandboxes.$inferSel
   if (typeof metadata.failureTransient === 'boolean') return metadata.failureTransient;
   // Rows failed before the flag was written: classify the stored provider text.
   const raw = metadata.lastProvisioningError ?? metadata.provisioningError;
-  return typeof raw === 'string' && classifySandboxProvisioningFailure(raw).transient;
+  // No reason recorded at all (v0.18.17 closed a failed configuration read with
+  // none): nothing proves it permanent, the row never had a box, and the retries
+  // are bounded. A stored category or message is a reason: /start answers it.
+  if (typeof raw !== 'string' || raw === '') return !metadata.failureCategory && !metadata.errorMessage;
+  return classifySandboxProvisioningFailure(raw).transient;
 }
 
 /** Atomic: of concurrent polls exactly one deletes the failed row and re-provisions. */
@@ -449,9 +469,9 @@ async function claimFailedProvisionRow(row: typeof sessionSandboxes.$inferSelect
 /**
  * A provision (a new session, or a retired row's wake) that failed for a reason a
  * later attempt can clear — the provider at capacity, rate limited, a transient
- * 5xx — is re-attempted by `/start` itself, with backoff, instead of replaying
- * the failure until someone presses Restart. Nothing is lost: the failed row
- * never had a box.
+ * 5xx, a refused Git credential — is re-attempted by `/start` itself, with
+ * backoff, instead of replaying the failure until someone presses Restart.
+ * Nothing is lost: the failed row never had a box.
  *
  * Three answers, each with a `retriable` its message agrees with: waiting
  * (`starting`, retriable, "retrying automatically"), re-provisioning
@@ -481,6 +501,8 @@ export async function retryTransientProvisionFailure(
   const failure = sessionStartFailureFromSandbox(row);
   const category = failure?.category ?? 'sandbox-provider';
   const retries = Number(metadata.transientRetryCount ?? 0) || 0;
+  const gitRefused = category === 'git-auth';
+  const gitRetries = Number(metadata.gitRetryCount ?? 0) || 0;
   const failedAtMs = parseTimestampMs(metadata.initFailedAt) ?? row.updatedAt.getTime();
   const evidence = {
     check: typeof metadata.lastProvisioningError === 'string' ? metadata.lastProvisioningError.slice(0, 200) : category,
@@ -489,7 +511,11 @@ export async function retryTransientProvisionFailure(
     attempts: retries + 1,
   };
 
-  if (retries >= TRANSIENT_PROVISION_MAX_RETRIES || !canAllocate()) {
+  if (
+    retries >= TRANSIENT_PROVISION_MAX_RETRIES ||
+    (gitRefused && gitRetries >= maxGitRetries(metadata.lastProvisioningError)) ||
+    !canAllocate()
+  ) {
     return {
       stage: 'failed',
       agent_name: visible.row.agentName ?? 'default',
@@ -499,7 +525,9 @@ export async function retryTransientProvisionFailure(
       reason: 'provider_transient_retries_exhausted',
       failure: {
         category,
-        message: `The sandbox provider could not start this session after ${retries + 1} attempts. Restart the session to try again.`,
+        message: gitRefused
+          ? `Kortix could not access this workspace's Git repository after ${gitRetries + 1} attempts. Check its connection in Git settings, then restart the session.`
+          : `The sandbox provider could not start this session after ${retries + 1} attempts. Restart the session to try again.`,
         retryable: true,
         evidence: { ...evidence, next_retry_at: null },
       },
@@ -535,6 +563,7 @@ export async function retryTransientProvisionFailure(
     const prevAttempt = Number(metadata.platinumCreateAttempt);
     await allocate(loaded, visible.row, projectId, sessionId, {
       transientRetryCount: retries + 1,
+      ...(gitRefused || gitRetries ? { gitRetryCount: gitRetries + Number(gitRefused) } : {}),
       platinumCreateAttempt: (Number.isFinite(prevAttempt) && prevAttempt > 0 ? prevAttempt : 1) + 1,
     });
   }

@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 /**
  * Integration test (in-process app, real Postgres, Platinum faked at `fetch`):
  * a session's view release in view mode (Drive-style Access Plan A5.1,
@@ -45,6 +46,7 @@ const { app } = await import('../index');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
+const { agentDefaultLikeTheSwitch } = await import('./helpers/agent-default-like-the-switch');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const commits = await import('../projects/git/commits');
 const { buildConfigRelease, CONFIG_RELEASE_FORMAT_V3, __clearConfigReleaseCachesForTests } = await import('../config-releases/builder');
@@ -206,8 +208,9 @@ async function setUp(label: string, metadata: Record<string, unknown>, projectRo
   await insertIntoView(db, accountMembers, [{ userId: person, accountId, accountRole: 'member' as const, isSuperAdmin: false }]);
   await insertIntoView(db, projectMembers, [{ accountId, projectId: w.projectId, userId: person, projectRole }]);
   const sa = {
-    alpha: await ensureAgentServiceAccount({ accountId, projectId: w.projectId, agentName: 'alpha' }),
-    beta: await ensureAgentServiceAccount({ accountId, projectId: w.projectId, agentName: 'beta' }),
+    // The role the path_access switch gives an agent with no role: this workspace stores the flag without it.
+    alpha: await agentDefaultLikeTheSwitch(await ensureAgentServiceAccount({ accountId, projectId: w.projectId, agentName: 'alpha' })),
+    beta: await agentDefaultLikeTheSwitch(await ensureAgentServiceAccount({ accountId, projectId: w.projectId, agentName: 'beta' })),
   };
   const session = async (agent: 'alpha' | 'beta' | 'default') => {
     const sessionId = crypto.randomUUID();
@@ -815,6 +818,7 @@ describe("view mode, a roster read that fails (an outage): today's answer, never
       __clearConfigReleaseCachesForTests();
       // Every config volume call fails, the roster's read first (Platinum faked at `fetch`); the client's waits between retries are skipped.
       const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+      const storageSleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
       fake.inject(/./, 503, 'unavailable', Number.MAX_SAFE_INTEGER);
       try {
         const res = await postDescriptor(w, w.alpha.sessionId, w.alpha.token);
@@ -823,6 +827,7 @@ describe("view mode, a roster read that fails (an outage): today's answer, never
       } finally {
         fake.clearFaults();
         sleep.mockRestore();
+        storageSleep.mockRestore();
       }
     };
     const [seeded, today] = [await ask(on), await ask(off)];

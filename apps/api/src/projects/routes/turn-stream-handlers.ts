@@ -9,8 +9,7 @@
 import { recordInitialPromptClaim, recordPromptTurnEnd } from '../speed/session-timings';
 import { produce, sessionEventContext, sessionTurnEndedEvent } from '../events/producers';
 import { ABORT_END_ERROR_NAMES } from '../session-turn-ledger';
-import { SUBAGENT_NOTIFY_PARENT_KEY, type TurnStreamRelayBody } from '@kortix/api-contract/runtime-relay';
-import { TEAM_LEAD_KEY } from '@kortix/api-contract/multi-agent';
+import type { TurnStreamRelayBody } from '@kortix/api-contract/runtime-relay';
 import { isTurnErrorCode } from '@kortix/api-contract/transcript';
 import { projectSessions } from '@kortix/db';
 import { genuiToMarkdown } from '@kortix/sdk/genui';
@@ -25,6 +24,7 @@ import {
 } from '../../channels/turn-relay';
 import { chatTurnSettlement, notifySessionEvent, turnEndPushType } from '../../notifications/session-push';
 import { logger } from '../../lib/logger';
+import { memoryV2Metadata } from '../../memory/turn-body';
 import { db } from '../../shared/db';
 import { trackDetached } from '../../shared/drain';
 import { turnEndNotificationContext, turnPromptSource } from '../lib/notification-recipients';
@@ -54,7 +54,7 @@ import {
   turnEndWorkDue,
 } from '../session-turn-ledger';
 import { onPeerTurnEnded } from '../peer-messages/service';
-import { autoPostTurnReply } from '../lib/agent-bots/messages';
+import { settleTurnReply } from '../lib/agent-bots/messages';
 import { agentChatOwnerOfSession } from '../lib/agent-bots/runs';
 import { settleThreadWorkerTurn } from '../lib/agent-bots/threads';
 import { notifyParentOfSubagentTurn, notifyTaskReady } from '../subagent-notice';
@@ -131,7 +131,7 @@ export async function claimInitialTurn(
   authenticatedSandboxMetadata: unknown,
   turnStreamMetadata: Record<string, unknown>,
   runtimeSessionId: string | null,
-  boot: { sessionId: string; projectId: string; accountId: string; agentName: string | null; promptBody: boolean },
+  boot: { sessionId: string; projectId: string; accountId: string; agentName: string | null; createdBy?: string | null; parentSessionId?: string | null; promptBody: boolean },
 ): Promise<Response> {
   const claimStartedMs = Date.now();
   const denial = requireSandboxCredential(c, authenticatedSandboxId, 'initial_turn_claim');
@@ -194,6 +194,24 @@ export async function claimInitialTurn(
     typeof turnStreamMetadata.initial_context === 'string'
       ? turnStreamMetadata.initial_context
       : undefined;
+  // New daemons admit the same body as ordinary prompts. Old daemons keep
+  // the existing prompt/context fields; they never receive a rewritten prompt.
+  let firstBody: Record<string, unknown> | undefined;
+  if (boot.promptBody && await memoryV2Metadata(boot.projectId) !== undefined) {
+    const { withTurnStartLayers } = await import('../../sandbox-proxy/forward/turn-start');
+    const text = context ? `${prompt}\n\n${context}` : prompt;
+    const raw = new TextEncoder().encode(JSON.stringify({ message_id: messageId, parts: [{ type: 'text', text }] }));
+    const layered = await withTurnStartLayers({
+      record: { projectId: boot.projectId, accountId: boot.accountId, sessionId: boot.sessionId, agentName: boot.agentName },
+      userId: boot.createdBy ?? boot.accountId,
+      sandboxAuthored: true,
+      // A creator is only a candidate: the freshly minted token must agree.
+      // Automations and unlinked senders have no bound person on that token.
+      // Another session's agent wrote a child's prompt, not the creator.
+      memoryPrompter: boot.parentSessionId ? null : (boot.createdBy ?? null),
+    }, raw.buffer);
+    if (layered) firstBody = JSON.parse(new TextDecoder().decode(layered));
+  }
   // The prompt's speed record (projects/speed): its wait for this box, and this claim.
   void recordInitialPromptClaim({
     sessionId: boot.sessionId,
@@ -206,6 +224,7 @@ export async function claimInitialTurn(
     initial_turn: {
       prompt,
       ...(context ? { context } : {}),
+      ...(firstBody ? { body: firstBody } : {}),
       turn_token: turnToken,
       message_id: messageId,
     },
@@ -576,18 +595,9 @@ async function publishTurnEnd(
       activeTurnCount: turnCompletion.activeTurnCount,
     });
   }
-  // The turn's last assistant text (kortixd sends it on `end`): the reply a
-  // chat thread gets when the agent ran no `slack send` of its own.
-  const finalText = status === 'idle' && typeof body.text === 'string' ? relayAnswerText(body.text) || undefined : undefined;
   const turnMessageId = typeof body.turn_message_id === 'string' && body.turn_message_id ? body.turn_message_id : null;
-  // A turn no Slack message started (a colleague's report) answers the thread
-  // when its prompt's source says the platform started it for that thread.
-  // Only a turn that ended: a retryable error (`non_terminal`) still runs, and
-  // a late frame while another turn runs is stale.
-  const followUp = turnMessageId && turnEndWorkDue(turnCompletion)
-    ? { messageId: turnMessageId, source: () => turnPromptSource(sessionId, turnMessageId) }
-    : undefined;
-  const ok = relayEnd ? await relayTurnEnd(sessionId, status, errorInfo, finalText, followUp) : false;
+  // Slack settles its live plan here; only an explicit send delivers a reply.
+  const ok = relayEnd ? await relayTurnEnd(sessionId, status, errorInfo, turnMessageId ?? undefined) : false;
   // A Telegram chat has no live turn that shows the error. Tell it when no Slack
   // or Teams turn carried the end. The gate is the push's own (turnEndPushType):
   // an end that closed a root turn in THIS call with a non-abort error, so once
@@ -616,6 +626,7 @@ async function publishTurnEnd(
   // queued prompt is promoted next; the promoted prompt itself has not run
   // yet, so it is named and its answer waits for its own turn end.
   if (relayEnd && !childSession && turnEndWorkDue(turnCompletion)) {
+    const finalText = status === 'idle' && typeof body.text === 'string' ? relayAnswerText(body.text) || undefined : undefined;
     trackDetached(
       notifyTurnAnswer({
         projectId,
@@ -628,24 +639,26 @@ async function publishTurnEnd(
         promotedPromptKey: promotedPromptId,
       }),
     );
-    // A Bot chat's turn ended: its last visible text is posted to the person's DM, unless the agent
-    // already posted it this turn (`kortix board post`). One row per turn, so a re-sent end writes
-    // nothing. Only a chat's own session (a task session never posts), only while `kortix_v2_ux` is on.
-    // Tracked, never awaited, never throws.
+    // An Agent chat's turn ended. The agent answers with its own post (`kortix board post`); a turn that
+    // posted nothing for a person who asked gets the safety net (`settleTurnReply`). One row per turn, so
+    // a re-sent end writes nothing. Only a chat's own session (a task session never posts), only while
+    // `kortix_v2_ux` is on. Tracked, never awaited, never throws.
     // A thread's worker then settles: it is no longer working (unless a queued prompt runs next), and a task's
     // thread reaches Ready for review with a push (agent-bots/threads.ts).
     const aborted = status === 'error' && Boolean(errorInfo?.name && ABORT_END_ERROR_NAMES.includes(errorInfo.name));
     const endedAt = new Date();
     trackDetached(
-      autoPostTurnReply({ sessionId, status, finalText, turnMessageId }).then(async () => {
+      settleTurnReply({ sessionId, status, finalText, turnMessageId }).then(async (posted) => {
+        const reply = posted ?? finalText;
         const ready = await settleThreadWorkerTurn(sessionId, {
           promoted: promotedPromptId !== null,
           failed: status === 'error' && !aborted,
-          finalText,
+          stopped: aborted,
+          reply,
           turnMessageId,
           endedAt,
         });
-        if (ready) await notifyTaskReady(ready, finalText ?? '');
+        if (ready) await notifyTaskReady(ready, reply ?? '');
       }),
     );
   }
@@ -661,9 +674,8 @@ async function publishTurnEnd(
   });
 }
 
-// `end` / `turn_end` carry no text — the sandbox observed the runtime turn
-// finish (idle) or die (error) without the agent closing its Slack message;
-// finalize it gracefully instead of letting it rot into a timeout failure.
+// `end` / `turn_end` report that the runtime finished (idle) or failed (error).
+// Settle the Slack plan without treating the frame's text as a Slack answer.
 // (`turn_end` is the alias newer sandboxes send, with status + the runtime
 // session id for the server-side root-session guard.)
 export async function settleTurnEnd(
@@ -690,19 +702,18 @@ export async function settleTurnEnd(
   trackDetached(refreshSessionListAtTurnEnd(ctx));
   const promotedPromptId = await promoteAfterTurnEnd(ctx, body, settled);
   const response = await publishTurnEnd(c, ctx, body, settled, promotedPromptId);
-  // THE TURN ENDED, SO A BACKGROUND SUBAGENT'S PARENT HEARS IT (subagent-notice.ts).
+  // THE TURN ENDED, SO A CHILD SETTLES ITS BOT RUN AND A BACKGROUND SUBAGENT'S
+  // PARENT HEARS IT (subagent-notice.ts).
   // After the promotion: a prompt queued for this child starts its next turn
   // first, so the child is not finished yet. Tracked, never awaited.
-  // A teammate (agent teams: `team_lead`) always tells its lead.
+  // A teammate (agent teams: `team_lead`) always tells its lead. A foreground
+  // child tells nobody but still settles its Bot run there, so the Bot chat
+  // stops showing it as work.
   // Also for `already_closed` while no turn runs, as below: the parent's agents
   // line polls its children, and that session-list read closes the child's turn
   // just before this frame. The notice key carries the turn id, so a re-sent end
   // writes nothing.
-  if (
-    turnEndWorkDue(settled.turnCompletion) &&
-    ctx.childSession &&
-    (ctx.turnStreamMetadata[SUBAGENT_NOTIFY_PARENT_KEY] === true || typeof ctx.turnStreamMetadata[TEAM_LEAD_KEY] === 'string')
-  ) {
+  if (turnEndWorkDue(settled.turnCompletion) && ctx.childSession) {
     trackDetached(
       notifyParentOfSubagentTurn({
         sessionId: ctx.sessionId,

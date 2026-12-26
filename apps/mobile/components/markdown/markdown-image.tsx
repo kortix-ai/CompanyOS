@@ -27,7 +27,7 @@ import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { markdownPalette } from '@/components/markdown/markdown-theme';
 import { useSandboxImage } from '@/components/session/turn/use-sandbox-image';
-import { useToolFilePreviewStore } from '@/stores/tool-file-preview-store';
+import { useOpenSessionFile } from '@/components/session/SessionFileScope';
 import { IMAGE_FADE, imageCachePolicy } from '@/lib/files/image-cache';
 import { cachedImageAspect, rememberImageAspect } from '@/lib/markdown/image-aspect-cache';
 import { ImageIcon } from '@/lib/icons';
@@ -193,11 +193,6 @@ function RemoteImage({
   );
 }
 
-/** A sandbox file needs the session's token, so it opens in the app's file preview, not a browser. */
-function openSandboxPreview(path: string) {
-  useToolFilePreviewStore.getState().openPreview(path);
-}
-
 function SandboxImage({
   path,
   src,
@@ -214,6 +209,7 @@ function SandboxImage({
   look?: MarkdownImageLook;
 }) {
   const image = useSandboxImage(path, true);
+  const openSandboxPreview = useOpenSessionFile();
   // A failed file hands its failure to the caller, as a failed remote image does (FramedImage). Once per
   // failure: the caller's handler is a new function on every render.
   const onError = useRef(look?.onError);

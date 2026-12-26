@@ -23,7 +23,7 @@ import { useIsMobile } from '../../internal/hooks';
 import { ModelConnectionLayoutContext } from '../models/model-connection-layout';
 import { ImagesUnsupportedBar, ModelConnectionBar } from '../models/model-connection-gate';
 import { AnimatedComposerPlaceholder } from './animated-placeholder';
-import { AttachmentTiles } from './attachment-tiles';
+import { AttachmentTiles, type RestoringPaste } from './attachment-tiles';
 import { DictationBar } from './dictation/dictation-bar';
 import { DictationControl } from './dictation/dictation-control';
 import { DictationGlow } from './dictation/dictation-glow';
@@ -41,6 +41,7 @@ import { shouldFocusEditorFromPadding } from './composer-logic';
 import { ComposerToolbar } from './composer-toolbar';
 import { ComposerUnderbar, type ComposerUnderbarProps } from './composer-underbar';
 import type { ContextUsage } from './context-usage';
+import { useContextRingVisible } from './context-ring-visibility';
 import { ChatInputOverridesProvider } from './chat-input/chat-input-overrides';
 import type { ComposerEditorHandle } from './editor/composer-editor';
 import { controlToOpenFor, type SlashAction } from './menus/slash-actions';
@@ -89,6 +90,8 @@ export interface ComposerCardDerived {
   retryAttachedFile: (id: string) => void;
   pastes: PastedContent[];
   removePaste: (id: string) => void;
+  restoringPastes: RestoringPaste[];
+  removeRestoringPaste: (id: string) => void;
   commandAttachmentPlan: ReturnType<typeof import('./command-attachments').planCommandAttachments>;
   editorDisabled: boolean;
   editorRef: RefObject<ComposerEditorHandle | null>;
@@ -149,6 +152,8 @@ export function ComposerCard({
   retryAttachedFile,
   pastes,
   removePaste,
+  restoringPastes,
+  removeRestoringPaste,
   onOpenPastedContent,
   commandAttachmentPlan,
   editorDisabled,
@@ -208,6 +213,7 @@ export function ComposerCard({
   escCount = 0,
   isBusy = false,
   isSending = false,
+  onCancelSend,
   onStop,
   stopDisabled = false,
   canStop = true,
@@ -238,7 +244,7 @@ export function ComposerCard({
   call,
   inline = false,
   hideAgentPicker = false,
-  hideContextMeter = false,
+  hideContextMeter: hideContextMeterProp = false,
 }: ComposerCardProps) {
   const connectionsAbove = useContext(ModelConnectionLayoutContext) === 'above';
   const cardRef = useRef<HTMLDivElement>(null);
@@ -309,6 +315,14 @@ export function ComposerCard({
       window.removeEventListener('keyup', onKeyUp);
     };
   }, []);
+  // Cancel leaves the screen with the lock it ends, and the focus went with it:
+  // the draft it gives back takes the focus.
+  const cancelledRef = useRef(false);
+  useEffect(() => {
+    if (editorDisabled || !cancelledRef.current) return;
+    cancelledRef.current = false;
+    editorRef.current?.focus();
+  }, [editorDisabled, editorRef]);
   // Tab cycles the agent from the editor (`composer.tsx`). The agent is off
   // screen during a take, so Tab keeps its usual job: moving focus to the
   // bar's controls. Capture on the card stops it before the editor sees it.
@@ -321,14 +335,14 @@ export function ComposerCard({
     card.addEventListener('keydown', keepTab, true);
     return () => card.removeEventListener('keydown', keepTab, true);
   }, [recording, cardRef]);
+  const hasTiles = attachedFiles.length > 0 || pastes.length > 0 || restoringPastes.length > 0;
   // Browsing prompt history opens the card too: its "x of y" line needs the two-row layout.
   const collapsed =
     !recording &&
     inline &&
     !wrapped &&
     !historyPosition &&
-    attachedFiles.length === 0 &&
-    pastes.length === 0 &&
+    !hasTiles &&
     commandAttachmentPlan.kind !== 'refuse';
 
   /*
@@ -342,14 +356,18 @@ export function ComposerCard({
   // The agent rail (`agent_rail`, desktop): the agent is the one picked on the rail, whose
   // sidebar is open, so the composer offers no second way to change it.
   const agentRailOn = useFeatureFlag(projectId ?? null, 'agent_rail').enabled;
+  // The context window ring shows unless turned off in Settings › Appearance.
+  const contextRingVisible = useContextRingVisible();
+  const hideContextMeter = hideContextMeterProp || !contextRingVisible;
   const isMobile = useIsMobile();
   const noAgentPicker = hideAgentPicker || (agentRailOn && !isMobile);
   // Inside a space the `@` menu is its people and agents (`menus/space-mentions.ts`).
   const spaceMentions = useContext(SpaceMentionContext);
+  const goalsOn = useFeatureFlag(mentionProjectId ?? null, 'goals').enabled === true;
   // The `+` menu's categories: the same list a bare `@` shows.
   const mentionCategories = useMemo(
-    () => availableMentionCategories({ space: !!spaceMentions, drive: !!driveMentions, project: !!mentionProjectId }),
-    [spaceMentions, driveMentions, mentionProjectId],
+    () => availableMentionCategories({ space: !!spaceMentions, drive: !!driveMentions, project: !!mentionProjectId, goals: goalsOn }),
+    [spaceMentions, driveMentions, mentionProjectId, goalsOn],
   );
   const handleMentionCategory = useCallback(
     (id: MentionCategoryId) => editorRef.current?.typeTrigger?.(categoryTrigger(id)),
@@ -431,11 +449,12 @@ export function ComposerCard({
       onDrop={handleDropFiles}
       className={cn(
         // The global border (`border`: 0.8px `border-border`), like every other
-        // surface. No shadow: it sits in the page, flat.
+        // surface. Flat by default; the main chat inputs raise it through
+        // `cardClassName` (`COMPOSER_RAISED_CARD_CLASS`).
         'bg-background relative isolate z-10 w-full rounded-2xl border',
         // `inline` draws its own even inset (below); the full composer keeps its top band,
         // and so does `inline` while tiles sit above the text.
-        collapsed || (inline && attachedFiles.length === 0 && pastes.length === 0) ? 'pt-0' : 'pt-3',
+        collapsed || (inline && !hasTiles) ? 'pt-0' : 'pt-3',
         // The drag border swaps colour AND gains a ring. Without this it
         // snapped: a hard flash the moment a file crossed the card.
         'duration-normal ease-default transition-[border-color]',
@@ -452,8 +471,9 @@ export function ComposerCard({
         // A host tab on the top edge (`cardTab`, `data-composer-tab`) sits on this corner.
         '[[data-composer-tab]+&]:rounded-tl-none',
         // Docked ask: the card sits inset on the muted tray
-        // (`COMPOSER_DOCK_TRAY_CLASS`), fully rounded, concentric with it.
-        questionActive && 'rounded-xl',
+        // (`COMPOSER_DOCK_TRAY_CLASS`), fully rounded, concentric with it. The page
+        // fill, since a raised card's fill equals the tray's in dark.
+        questionActive && 'bg-background rounded-xl',
       )}
     >
       {/* What the dimmed card is asking for. Without it the drag state said
@@ -508,6 +528,8 @@ export function ComposerCard({
           onRetry={retryAttachedFile}
           pastes={pastes}
           onRemovePaste={removePaste}
+          restoring={restoringPastes}
+          onRemoveRestoring={removeRestoringPaste}
           onOpenPaste={
             onOpenPastedContent ? (paste) => onOpenPastedContent(paste.id, paste.text) : undefined
           }
@@ -549,7 +571,7 @@ export function ComposerCard({
                   'flex min-w-0 flex-col p-1.5 [&_[contenteditable]]:max-h-[31vh] sm:[&_[contenteditable]]:max-h-[28vh]'
                 : 'flex min-w-0 flex-col px-1.5 pb-1.5',
             lockForApproval && 'composer-locked-approval',
-            (attachedFiles.length > 0 || pastes.length > 0) && 'pt-3',
+            hasTiles && 'pt-3',
           )}
         >
           {/*
@@ -611,6 +633,7 @@ export function ComposerCard({
                 spaceMentions={spaceMentions}
                 driveMentions={driveMentions}
                 mentionProjectId={mentionProjectId}
+                mentionAgent={selectedAgent}
                 commands={commands}
                 // The pickers are off screen during a take: no palette row may open one.
                 actions={recording ? slashActions.filter((action) => !controlToOpenFor(action.id)) : slashActions}
@@ -655,6 +678,7 @@ export function ComposerCard({
                   models={models}
                   selectedModel={availableSelectedModel}
                   onContextClick={hideContextMeter ? undefined : onContextClick}
+                  plainContextCard
                   agentsSlot={underbarSlot}
                   chatInput={chatInput}
                 />
@@ -684,6 +708,13 @@ export function ComposerCard({
             toolbarSlot={inlineUnderbar ? toolbarSlot : undefined}
             rewind={rewind}
             isSending={isSending}
+            onCancelSend={
+              onCancelSend &&
+              (() => {
+                cancelledRef.current = true;
+                onCancelSend();
+              })
+            }
             isBusy={isBusy}
             onStop={onStop}
             stopDisabled={stopDisabled}
@@ -755,6 +786,7 @@ export function ComposerCard({
         models={models}
         selectedModel={availableSelectedModel}
         onContextClick={hideContextMeter ? undefined : onContextClick}
+        plainContextCard
         toolbarSlot={toolbarSlot}
         agentsSlot={underbarSlot}
         chatInput={chatInput}

@@ -9,6 +9,11 @@
  * plan, and never configures a Bot.
  *
  * Bot tasks (`/bot-tasks`, `/bots/:botId/tasks`): projects/lib/agent-bots/tasks.ts.
+ * The Agent page's tabs (`/bots/:botId/tabs`): `getAgentBotTabs` and
+ * `setAgentBotTabs` in projects/lib/agent-bots/service.ts. The agent's own
+ * session may replace them, so the routes ask only `project.read` (`read` tier).
+ * The caller's own sections and pins of the Agents list (`/bot-layout`):
+ * projects/lib/agent-bots/layout.ts. A person's own credential only.
  * Suggestions (`/bots/:botId/suggestions`, `/sessions/:sessionId/chat-suggestions`): a Bot
  * proposes tasks and the person starts or dismisses them: projects/lib/agent-bots/suggestions.ts.
  *
@@ -32,6 +37,9 @@ import {
   BotMessagesQuerySchema,
   BotMessagesResponseSchema,
   BotCreateInputSchema,
+  BotDeleteResponseSchema,
+  BotLayoutResponseSchema,
+  BotLayoutSchema,
   BotListResponseSchema,
   BotRunListResponseSchema,
   BotRunPlanBodySchema,
@@ -40,6 +48,8 @@ import {
   BotSuggestionCreateInputSchema,
   BotSuggestionCreateResponseSchema,
   BotSuggestionsRequestResponseSchema,
+  BotTabsInputSchema,
+  BotTabsResponseSchema,
   BotTaskCreateInputSchema,
   BotTaskDetailSchema,
   BotTaskListResponseSchema,
@@ -54,6 +64,8 @@ import {
 } from '@kortix/api-contract';
 import { canonicalAgentName } from '@kortix/shared';
 import type { Context } from 'hono';
+import { appVisibleToViewer } from '../../apps/route-access';
+import { PROJECT_ACTIONS } from '../../iam';
 import { captureActorEvent } from '../../analytics/actor-event';
 import { requireFeatureFlag } from '../../feature-flags/gate';
 import { mayWriteConfigPath } from '../../iam/path-access';
@@ -67,7 +79,10 @@ import { loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
 import { artifactReaderOf } from '../lib/artifact-access';
 import { projectsApp } from '../lib/app';
 import type { ProjectRow } from '../lib/serializers';
+import { namedGoalReaderOf } from '../goals/http-access';
 import * as bots from '../lib/agent-bots/service';
+import type { TabAccess } from '../lib/agent-bots/tab-targets';
+import * as botLayout from '../lib/agent-bots/layout';
 import * as botTasks from '../lib/agent-bots/tasks';
 import * as botMessages from '../lib/agent-bots/messages';
 import * as botSuggestions from '../lib/agent-bots/suggestions';
@@ -172,6 +187,17 @@ function handler(fn: (c: BotContextC, scope: Scope) => Promise<Response>, tier: 
     }
   }) as never;
 }
+
+/** What the caller may name as a tab: the Apps and artifacts it sees, the goals its person reads (agent-bots/tab-targets.ts). */
+const tabAccessOf = (c: BotContextC, scope: Scope): TabAccess => ({
+  artifacts: () => artifactReaderOf(c, scope.project.projectId),
+  apps: async () => {
+    const { userId, iam } = scope.actor;
+    if (!(await projectCapabilityAllowed(c, userId, scope.project.accountId, scope.project.projectId, PROJECT_ACTIONS.PROJECT_APP_READ))) return null;
+    return (app) => appVisibleToViewer(app, { userId, actor: iam }, 'open');
+  },
+  goals: () => namedGoalReaderOf(c, { userId: scope.actor.userId, row: scope.project }),
+});
 
 const param = (c: BotContextC, name: string) => c.req.param(name) ?? '';
 
@@ -353,7 +379,7 @@ function registerBotWriteRoutes(): void {
       description:
         'Needs `configure` (the Personal Bot owner, or `project.agent.write`). `name`, `description`, `instructions`, `model` and `color` change the ' +
         "agent's kortix.yaml block; `visibility` changes its grants (`workspace` needs `project.agent.write`); `drive_enabled` and `capabilities` " +
-        'change its profile. My Kortix takes only `drive_enabled` and `capabilities`. Flag `kortix_v2_ux`.',
+        'change its profile. My Kortix takes `review_policy` and `capabilities`. Flag `kortix_v2_ux`.',
       ...auth,
       request: { params: botParams, body: { content: { 'application/json': { schema: lenientBody(BotUpdateInputSchema.shape) } } } },
       responses: { 200: json(BotSchema, 'The Bot'), ...BOT_ERRORS, ...errors(409) },
@@ -361,8 +387,34 @@ function registerBotWriteRoutes(): void {
     handler(async (c, scope) => {
       const body = await parseBody(c, BotUpdateInputSchema);
       if (body instanceof Response) return body;
+      if (body.review_policy !== undefined) {
+        const off = requireFeatureFlag(c, scope.project.metadata, 'review_outcome');
+        if (off) return off;
+      }
       return c.json(await bots.updateAgentBot(scope.project, scope.actor, param(c, 'botId'), body), 200);
     }),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'delete',
+      path: '/{workspaceId}/bots/{botId}',
+      operationId: 'bots.delete',
+      // The Personal Bot's owner deletes it without project.agent.write (the service checks).
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'human',
+      tags: ['bots'],
+      summary: 'Delete a Bot',
+      description:
+        "Needs `configure` (the Personal Bot owner, or `project.agent.write`). Removes the agent and the triggers that start it from kortix.yaml in one " +
+        "save (`removed_triggers`: needs `project.trigger.delete` when it has any, `403 bot_triggers_need_delete`) and pauses its reminders. Its chats, " +
+        "sessions and files stay. Deletes sent at the same time are saved together, so none refuses another. Deleting the default agent makes My Kortix " +
+        "the default; `409 bot_is_default` when My Kortix is off. Flag `kortix_v2_ux`.",
+      ...auth,
+      request: { params: botParams },
+      responses: { 200: json(BotDeleteResponseSchema, 'What was deleted'), ...BOT_ERRORS, ...errors(409) },
+    }),
+    handler(async (c, scope) => c.json(await bots.deleteAgentBot(scope.project, scope.actor, param(c, 'botId')), 200)),
   );
 
   projectsApp.openapi(
@@ -444,9 +496,111 @@ const BOT_SLUG_MAX = 64;
 
 /**
  * Bot tasks (`BOT_TASK_ROUTES`): the caller's tasks, derived status on every read. Errors:
- * `404 bot_task_not_found` (no such task, or another person's), `409 bot_task_limit` (`retry_at`),
- * `409 bot_task_exists`, `409 bot_suggestion_limit`, `400 bot_invalid`, `404 bot_not_found`, `403 bot_forbidden`.
+ * `404 bot_task_not_found` (no such task, or another person's), `409 bot_task_exists`,
+ * `409 bot_suggestion_limit`, `400 bot_invalid`, `404 bot_not_found`, `403 bot_forbidden`.
  */
+/**
+ * The Agent page's tabs after Chat, the same for every member who opens the
+ * Agent. Tier `read`: the agent's own session sets them (`kortix agents tabs`)
+ * even when its `kortix_permissions` grant no session start. The service
+ * decides who may write (`botTabsAccess`).
+ */
+function registerBotTabRoutes(): void {
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/bots/{botId}/tabs',
+      operationId: 'bots.tabs.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
+      tags: ['bots'],
+      summary: "Read the tabs of an agent's page",
+      description:
+        "The tabs after Chat on the agent's page, in order, and `can_edit`: the caller may replace them. A person reads them when they may use or " +
+        "configure the agent; a session token reads its own agent's tabs, or another agent's it may see. Flag `kortix_v2_ux`.",
+      ...auth,
+      request: { params: botParams },
+      responses: { 200: json(BotTabsResponseSchema, 'The tabs'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => c.json(await bots.getAgentBotTabs(scope.project, scope.actor, param(c, 'botId')), 200), 'read'),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'put',
+      path: '/{workspaceId}/bots/{botId}/tabs',
+      operationId: 'bots.tabs.set',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
+      tags: ['bots'],
+      summary: "Replace the tabs of an agent's page",
+      description:
+        "The whole ordered list after Chat (Chat is always first and is never stored): add, remove, rename and reorder in one call. Every member " +
+        'who opens the agent sees the same tabs. At most 20 tabs, titles 1–60 characters, ids 1–64 of `A-Za-z0-9_-`, each id and each target once. ' +
+        "`ref`: an artifact, App or goal by its id, link or name (an artifact also by its path in Files, an App by its slug), stored as its id, or `drive`, `review`, `skills`, `triggers`, `connectors`, `artifacts`, `apps` or `goals` (`page`). " +
+        "A person needs `configure` (the agent's owner, or `project.agent.write`). A session token may for its own agent only. Anyone else who " +
+        'sees the agent gets `403 bot_forbidden`. Flag `kortix_v2_ux`.',
+      ...auth,
+      request: { params: botParams, body: { content: { 'application/json': { schema: lenientBody(BotTabsInputSchema.shape) } } } },
+      responses: { 200: json(BotTabsResponseSchema, 'The tabs as stored'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      const body = await parseBody(c, BotTabsInputSchema);
+      if (body instanceof Response) return body;
+      return c.json(await bots.setAgentBotTabs(scope.project, scope.actor, param(c, 'botId'), body.tabs, tabAccessOf(c, scope)), 200);
+    }, 'read'),
+  );
+}
+
+/** The caller's own arrangement of the Agents list. */
+function registerBotLayoutRoutes(): void {
+  const description =
+    "The caller's sections in order (`{ id, name, agents }`, `agents` are `bot_id`s; the nameless section `top` lists above every heading) and pins. " +
+    "Private: nobody reads another person's. A person's own credential only: `403 bot_forbidden` for any other. Flag `kortix_v2_ux`.";
+  const personOf = (scope: Scope): string => {
+    if (!scope.person) throw new AgentBotError(403, 'bot_forbidden', 'Only a person has an arrangement of the Agents list.');
+    return scope.actor.userId;
+  };
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/bot-layout',
+      operationId: 'bots.layout.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'human',
+      tags: ['bots'],
+      summary: "Read the caller's sections and pins of the Agents list",
+      description: `${description} \`layout\` is null when the caller saved none.`,
+      ...auth,
+      request: { params: projectParams },
+      responses: { 200: json(BotLayoutResponseSchema, 'The arrangement'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => c.json(await botLayout.getAgentListLayout(scope.project.projectId, personOf(scope)), 200), 'read'),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'put',
+      path: '/{workspaceId}/bot-layout',
+      operationId: 'bots.layout.set',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'human',
+      tags: ['bots'],
+      summary: "Replace the caller's sections and pins of the Agents list",
+      description: `${description} The whole arrangement; the last write wins. At most 100 sections, 500 agents in each, names up to 100 characters, 48,000 characters of JSON.`,
+      ...auth,
+      request: { params: projectParams, body: { content: { 'application/json': { schema: lenientBody(BotLayoutSchema.shape) } } } },
+      responses: { 200: json(BotLayoutResponseSchema, 'The arrangement as stored'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      const userId = personOf(scope);
+      const body = await parseBody(c, BotLayoutSchema);
+      if (body instanceof Response) return body;
+      return c.json(await botLayout.setAgentListLayout(scope.project.projectId, userId, body), 200);
+    }, 'read'),
+  );
+}
+
 function registerBotTaskRoutes(): void {
   projectsApp.openapi(
     createRoute({
@@ -519,8 +673,8 @@ function registerBotTaskRoutes(): void {
       summary: 'Add a task for a Bot',
       description:
         "Needs `use`; a person only. The task starts at once in its own session, a background child of the caller's chat with the Bot " +
-        '(created when needed). `task_id` is generated by the client: repeating it returns the same task. `409 bot_task_limit` with `retry_at` ' +
-        'when the chat started too many sessions; `409 bot_task_exists` when the id names a task of another chat. Flag `kortix_v2_ux`.',
+        '(created when needed). `task_id` is generated by the client: repeating it returns the same task. `409 bot_task_exists` when the id names ' +
+        'a task of another chat. Flag `kortix_v2_ux`.',
       ...auth,
       request: { params: botParams, body: { content: { 'application/json': { schema: lenientBody(BotTaskCreateInputSchema.shape) } } } },
       responses: { 201: json(BotTaskSchema, 'The task'), ...BOT_ERRORS, ...errors(409, 503) },
@@ -546,8 +700,8 @@ function registerBotTaskRoutes(): void {
       description:
         'The task owner only (a person). `title` renames it. `state: done` (Mark as done) and `archived` close it and switch off the active ' +
         'reminders of its session; `started` re-opens it without a new turn. On a suggestion (`state: suggested`): `started` starts it in its own ' +
-        "session, a background child of the caller's chat with the Bot (`409 bot_task_limit` with `retry_at` when the chat started too many " +
-        'sessions: it stays a suggestion); `archived` dismisses it; `done` is `400 bot_invalid`. `state: suggested` undoes a dismissal: only a ' +
+        "session, a background child of the caller's chat with the Bot (a refusal leaves it a suggestion); `archived` dismisses it; `done` " +
+        'is `400 bot_invalid`. `state: suggested` undoes a dismissal: only a ' +
         'dismissed suggestion that was never started returns to the suggestions (`400 bot_invalid` for any other task, ' +
         '`409 bot_suggestion_limit` when the chat is full). ' +
         "`404 bot_task_not_found` for another person's task. Flag `kortix_v2_ux`.",
@@ -654,7 +808,10 @@ function registerBotMessageRoutes(): void {
       summary: 'Send a message to an agent',
       description:
         "The caller's message to their own chat with the agent. It is stored first, then routed: a new message (no `thread_root_id`) starts a thread " +
-        'and a session that works on it; a reply in a thread goes to that thread\'s session. The agent answers in the chat. `message_id` (generated ' +
+        'and a session that works on it; a reply in a thread goes to that thread\'s session. With `continue_thread: true` and no `thread_root_id`, ' +
+        "the message joins the chat's last thread while that thread can take it (its last message is no notice and at most 15 min old, and its session " +
+        'is not at work), else it starts a thread. Where a thread router is set up, a message that follows up on one of the recent threads joins that thread, ' +
+        'and new work starts a thread; the returned `thread_root_id` names the thread. The agent answers in the chat. `message_id` (generated ' +
         'by the caller) makes a retry return the same message (`200`) and start nothing new; the same id with other content is `409 message_id_conflict`. ' +
         'A new thread waits its turn when 5 already run; `429 bot_thread_limit` when 25 work or wait. `503 bot_chat_unavailable` when the message was not stored. ' +
         'A person only: a session token is `403 bot_forbidden`. Flag `kortix_v2_ux`.',
@@ -692,6 +849,7 @@ function registerBotMessageRoutes(): void {
         'and Kortix artifacts named by id or URL (`artifacts`; each must be an artifact of this workspace the session may read, else `400 bot_invalid`, ' +
         'one answer for an unknown, foreign or unreadable one). The message also carries, once per chat, the artifacts the session created and the ' +
         "workspace's artifacts its text links; each comes back as `{ artifact_id, url }`. " +
+        'A generative UI block in `text` (a fenced `openui` block) that does not render as written is refused with `400 bot_invalid` and the reason. ' +
         "`message_id` (generated by the caller) makes a retry return the same message. Only the session's own token: `403 bot_forbidden` for " +
         'any other caller, `404 bot_not_found` when the session is not an agent chat or one of its tasks. Flag `kortix_v2_ux`.',
       ...auth,
@@ -895,6 +1053,8 @@ function registerBotReminderRoutes(): void {
 export function registerBotRoutes(): void {
   registerBotReadRoutes();
   registerBotWriteRoutes();
+  registerBotTabRoutes();
+  registerBotLayoutRoutes();
   registerBotTaskRoutes();
   registerBotMessageRoutes();
   registerBotReminderRoutes();

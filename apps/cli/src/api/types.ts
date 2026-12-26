@@ -367,6 +367,8 @@ export interface ProjectTrigger {
   max_runs_per_hour?: number | null;
   /** Runs it may start in a UTC day; null = no daily cap. Older servers omit it. */
   max_runs_per_day?: number | null;
+  /** Who may read its runs on top of their sharing (`session_readers`). Absent when unset. */
+  session_readers?: { humans: 'none' | 'members'; agents: string[] };
   /** Overlap (KRTX-1721), every session mode. Null when unset: skip for cron, allow otherwise. */
   overlap?: 'skip' | 'allow' | null;
   /** Set while the trigger paused itself after a sustained run-limit breach (KRTX-1721). */
@@ -400,10 +402,23 @@ export interface TriggerFireResponse {
   // collapsed into it (no new session). The route serves it (apps/api
   // projects/routes/triggers.ts fire handler).
   status: 'queued' | 'fired' | 'deduped';
+  deduped?: boolean;
   reason?: string | null;
   session_id?: string | null;
+  command_id?: string | null;
   /** The run this fire recorded (null only when the run write failed). */
   run_id?: string | null;
+}
+
+/** Narrow, visibility-checked receipt for one execution. No payload or spend. */
+export interface TriggerRunOutcome {
+  run_id: string;
+  slug: string;
+  session_id: string | null;
+  command_id: string | null;
+  outcome: 'running' | 'succeeded' | 'failed' | 'unknown';
+  error: string | null;
+  cleanup_session_id: string | null;
 }
 
 /** `POST …/triggers/:slug/fire` with `dry_run: true` (200). Nothing is written. */

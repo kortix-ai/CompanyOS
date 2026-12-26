@@ -13,6 +13,7 @@
  * `runtime-rest-client.test.ts` pins every route's method, path, query and
  * body against the requests the generated client sent.
  */
+import { ApiError } from '../http/api/errors';
 import type {
   Agent,
   AgentPartInput,
@@ -506,9 +507,12 @@ export function fetchEventTransport(fetchFn: typeof fetch = globalThis.fetch): R
   return async function* ({ url, headers, signal }) {
     const response = await fetchFn(new Request(url, { method: 'GET', headers, signal, redirect: 'follow' }));
     if (!response.ok) {
-      throw Object.assign(new Error(`SSE failed: ${response.status} ${response.statusText}`), {
-        status: response.status,
-      });
+      await response.body?.cancel();
+      throw new ApiError(`SSE failed: ${response.status} ${response.statusText}`, { status: response.status });
+    }
+    if (!response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream')) {
+      await response.body?.cancel();
+      throw new ApiError('Expected text/event-stream from the event stream endpoint', { status: 415 });
     }
     if (!response.body) throw new Error('No body in SSE response');
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -572,6 +576,7 @@ export function fetchEventTransport(fetchFn: typeof fetch = globalThis.fetch): R
       }
     } finally {
       signal.removeEventListener('abort', cancel);
+      await reader.cancel().catch(() => {});
       reader.releaseLock();
     }
   };

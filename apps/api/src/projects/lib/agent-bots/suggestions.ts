@@ -11,7 +11,8 @@
  *   `BOT_TASK_LIMITS.suggestions_max` suggestions.
  * - The person asks for suggestions (`requestBotSuggestions`): one hidden
  *   message goes into the chat session, and the Bot answers it with
- *   `kortix board suggest` calls and one short line. At most one request per
+ *   `kortix board suggest` calls and one post that lists them, since the chat
+ *   is where the person sees and starts them. At most one request per
  *   chat session and minute. The message names the connected apps the Bot
  *   holds (`suggestionApps`): a Bot may not list the workspace's connectors
  *   itself. With no app, nothing is queued.
@@ -22,7 +23,7 @@ import { BOT_TASK_LIMITS, type BotSuggestionCreateInput, type BotTask } from '@k
 import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN } from '@kortix/shared';
 import { sessionLifecycleCommands } from '@kortix/db';
 import { agentChatTasks, agentChats } from '@kortix/db/schema';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { agentAccessView, type AgentAccessView } from '../../../connectors/agent-access-view';
 import { db } from '../../../shared/db';
 import { buildContinueSessionCommandValues, drainSessionLifecycleQueue } from '../../session-lifecycle';
@@ -94,9 +95,11 @@ async function connectedApps(project: ProjectRow, actor: BotActor, agentName: st
  * The hidden message that asks the Bot for suggestions. The Bot answers it (it
  * is no `noReply` note). `apps`: the connected apps the Bot holds, named with
  * the slug its calls take, because a Bot may not list the workspace's
- * connectors itself; null when the server could not read them. Pure.
+ * connectors itself; null when the server could not read them. `dismissed`:
+ * titles the person turned down. The Bot cannot see that itself, and would go
+ * on calling them open. Pure.
  */
-export function agentSuggestionsRequestNote(apps: readonly SuggestionApp[] | null = null): string {
+export function agentSuggestionsRequestNote(apps: readonly SuggestionApp[] | null = null, dismissed: readonly string[] = []): string {
   const named = (apps ?? []).slice(0, REQUEST_APPS_MAX);
   const look = named.length
     ? [
@@ -105,6 +108,7 @@ export function agentSuggestionsRequestNote(apps: readonly SuggestionApp[] | nul
         '`kortix connectors discover "<what you look for>"` finds the action, `kortix connectors show <slug>.<action>` its input, `kortix connectors call <slug> <action> \'<json>\'` runs it.',
       ]
     : ['Look at your connected connectors and at what is open there for this person: issues, pull requests, mail, calendar, tickets.'];
+  const gone = dismissed.map((title) => `«${title.replace(/[<>\s]+/g, ' ').trim()}»`).join(', ');
   const body = [
     'The person asked what you can do for them now.',
     ...look,
@@ -112,8 +116,9 @@ export function agentSuggestionsRequestNote(apps: readonly SuggestionApp[] | nul
     'kortix board suggest "<verb-first title, at most 8 words>" --detail "<one line: why it matters now and where, for example: assigned to you, due Friday, in the issue tracker>"',
     'Suggest only work you can do with what is connected. Do not start the work now.',
     'The command never adds a task this chat already holds: there is nothing to list or check first.',
-    named.length ? 'If nothing is open, suggest nothing and say so.' : 'If nothing is connected, suggest nothing and name the connector that would help.',
-    'Then reply with ONE short line: how many tasks you suggested, or that nothing is open. Do not list them: the Tasks panel shows them.',
+    ...(gone ? [`The person dismissed these: ${gone}. They no longer wait for a pick. Do not suggest or mention them again.`] : []),
+    named.length ? 'If nothing is open, suggest nothing.' : 'If nothing is connected, suggest nothing and name the connector that would help.',
+    'They show as a list with a Start button. End with ONE post of one plain sentence: what you looked through and, with no suggestion, why. Do not list the tasks, and ask nothing.',
   ];
   return `${BOT_HANDOFF_OPEN}\n${body.join('\n')}\n${BOT_HANDOFF_CLOSE}`;
 }
@@ -121,6 +126,19 @@ export function agentSuggestionsRequestNote(apps: readonly SuggestionApp[] | nul
 /** The queue key of a request: one per chat session and minute, so a second click in that minute queues nothing. Pure. */
 export function suggestionsRequestKey(chatSessionId: string, now: Date): string {
   return `agent-suggest:${chatSessionId}:${Math.floor(now.getTime() / REQUEST_WINDOW_MS)}`;
+}
+
+/** How many dismissed suggestions a request names, the last ones dismissed. */
+const DISMISSED_MAX = 10;
+
+async function dismissedTitles(chatId: string): Promise<string[]> {
+  const rows = await db
+    .select({ title: agentChatTasks.title })
+    .from(agentChatTasks)
+    .where(and(eq(agentChatTasks.chatId, chatId), eq(agentChatTasks.origin, 'suggestion'), eq(agentChatTasks.state, 'archived'), isNull(agentChatTasks.startedAt)))
+    .orderBy(desc(agentChatTasks.archivedAt))
+    .limit(DISMISSED_MAX);
+  return rows.map((row) => row.title);
 }
 
 /** How many suggestions a chat holds. */
@@ -243,7 +261,7 @@ export async function requestBotSuggestions(
         accountId: project.accountId,
         actorUserId: actor.userId,
         sessionId: chat.session_id,
-        text: agentSuggestionsRequestNote(apps),
+        text: agentSuggestionsRequestNote(apps, await dismissedTitles(chatRow.chatId)),
         idempotencyKey,
       }),
     )

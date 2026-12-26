@@ -70,6 +70,7 @@ import {
 const HIDDEN_POLL_MS = 60_000;
 
 const ARRIVAL_LABEL = {
+  review: 'arrival.openReview',
   session: 'arrival.openSession',
   channels: 'arrival.openChannels',
   reminders: 'arrival.openReminders',

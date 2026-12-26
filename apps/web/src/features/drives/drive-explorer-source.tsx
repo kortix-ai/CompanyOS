@@ -11,8 +11,8 @@
  */
 
 import type { FileNode } from '@kortix/ui/internal/files/types';
-import { FILE_SAVE_SUGGESTED, type FileContentResult, type FileSource } from '@kortix/ui/file-viewer';
-import type { ExplorerQueryResult, FileExplorerSource } from '@kortix/ui/files';
+import { FILE_SAVE_SUGGESTED, type FileContentResult, type FileSource, type ListedRefusal } from '@kortix/ui/file-viewer';
+import type { ExplorerQueryResult, FileExplorerSource, ListedAccessRequest } from '@kortix/ui/files';
 import { saveDriveFile, useDriveLimitMessage, useFolderAccess } from '@kortix/ui/files';
 import { useHeldWriteToast } from '@kortix/ui/internal/lib/held-write-toast';
 import { blobToFileContent, typedDriveBlob } from '@kortix/ui/internal/files/session-drive-files';
@@ -20,17 +20,20 @@ import {
   type ConfigChangeHeld,
   type DriveEntry,
   deleteDriveFile,
+  driveListOnlyRefusal,
   driveWriteHeld,
   downloadDriveFile,
   listDriveFolder,
   makeDriveFolder,
   moveDriveFile,
   readDriveFile,
+  requestAccessOf,
   uploadDriveFile,
 } from '@kortix/sdk';
 import { changeRequestsKey, driveFolderQueryOptions, qk, useFeatureFlag, useWorkspaceSearch } from '@kortix/sdk/react';
 import { useTranslations } from '@/i18n/use-translations';
-import { CONFIG_TREE_ROOT, isConfigTreePath } from './folder-audience';
+import { isMemoryShortcut, isMemoryTextPage, useFilesMemory } from './drive-memory';
+import { CONFIG_TREE_ROOT, isConfigTreePath, listedDecidingPath } from './folder-audience';
 import { useFilesStore } from '@kortix/ui/internal/stores/files-store';
 import { ScopedCache } from '@kortix/ui/internal/lib/storage/managed-storage';
 import { type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -195,7 +198,7 @@ const idle = <T,>(): ExplorerQueryResult<T> => ({
 });
 
 function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
-  const { driveId, userId, personalFolder } = useDriveFilesContext();
+  const { driveId, projectId, userId, personalFolder } = useDriveFilesContext();
   const t = useTranslations('drives');
   const path = toDrivePath(dirPath);
   const scope = userId ? `${userId}:${driveId}:${path}` : null;
@@ -210,6 +213,9 @@ function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
     if (!scope || !query.data || query.dataUpdatedAt === 0) return;
     if (query.data.entries.length <= MAX_CACHED_ENTRIES) folderCache.set(scope, query.data);
   }, [scope, query.data, query.dataUpdatedAt]);
+  const memory = useFilesMemory(projectId);
+  const missingMemory = memory.enabled && isMemoryShortcut(path, personalFolder, memory) && (query.error as { status?: number } | null)?.status === 404;
+  const memoryAccess = useFolderAccess(driveId, path, missingMemory);
   const held = useHeldDrives(driveId, path === '/' ? query.data?.entries : undefined);
   const listed = path === '/' ? held.entries : query.data?.entries;
   const entries = useMemo(() => path === '/Users' && listed ? distinguishPeople(listed) : listed, [path, listed]);
@@ -223,14 +229,16 @@ function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
           absolute: e.path,
           type: e.type === 'dir' ? 'directory' : 'file',
           ignored: false,
+          // "Can list" (AD82): the name shows, and opening it asks for access.
+          ...(e.access === 'list' ? { listOnly: true } : {}),
         })),
     [entries, personalFolder, t],
   );
   return {
-    data,
-    isLoading: query.isLoading || (!!query.data && !entries && !held.error),
+    data: missingMemory && memoryAccess.isSuccess ? [] : data,
+    isLoading: (missingMemory && memoryAccess.isPending) || query.isLoading || (!!query.data && !entries && !held.error),
     isFetching: query.isFetching,
-    error: query.error ?? held.error,
+    error: missingMemory && memoryAccess.isSuccess ? null : query.error ?? held.error,
     refetch: () => Promise.all([query.refetch(), held.retry()]),
   };
 }
@@ -276,36 +284,57 @@ function useDriveBlob(filePath: string | null) {
  * Save an edit over `filePath`, conditional on the version the viewer read: a
  * file someone changed since is refused (409 `file_changed`), never clobbered.
  */
-async function saveDriveEdit(queryClient: QueryClient, driveId: string, filePath: string, file: File) {
-  const read = queryClient.getQueryData<{ blob: Blob; version: string | null }>(blobKey(driveId, filePath));
-  await uploadDriveFile(driveId, toDrivePath(filePath), file, { ifMatch: read?.version ?? null });
-  await queryClient.invalidateQueries({ queryKey: blobKey(driveId, filePath) });
+async function saveDriveEdit(queryClient: QueryClient, driveId: string, filePath: string, file: File, revision?: string) {
+  const written = await uploadDriveFile(driveId, toDrivePath(filePath), file, { ifMatch: revision });
+  await queryClient.invalidateQueries({ queryKey: blobKey(driveId, filePath), refetchType: 'none' });
+  return { revision: written.version };
+}
+
+async function driveFileContent(read: { blob: Blob; version: string | null }) {
+  return { ...(await blobToFileContent(read.blob)), revision: read.version ?? undefined };
 }
 
 function useDriveFileContent(filePath: string | null): FileContentResult {
   const blob = useDriveBlob(filePath);
-  const [data, setData] = useState<FileContentResult['data']>(undefined);
+  const [decoded, setDecoded] = useState<{ path: string | null; content: Awaited<ReturnType<typeof driveFileContent>>; updatedAt: number }>();
   useEffect(() => {
     let cancelled = false;
-    const b = blob.data?.blob;
-    if (!b) {
-      setData(undefined);
-      return;
-    }
-    void blobToFileContent(b).then((content) => {
-      if (!cancelled) setData(content);
+    const read = blob.data;
+    if (!read) return;
+    void driveFileContent(read).then((content) => {
+      if (!cancelled) setDecoded({ path: filePath, content, updatedAt: blob.dataUpdatedAt });
     });
     return () => {
       cancelled = true;
     };
-  }, [blob.data]);
+  }, [blob.data, blob.dataUpdatedAt, filePath]);
+  // While a refresh decodes new bytes, keep displaying the previous bytes with their own revision.
+  const current = blob.data && decoded?.path === filePath ? decoded : undefined;
+  const data = current?.content;
   return {
     data,
     isLoading: blob.isLoading || (!!blob.data && !data),
     error: blob.error,
-    refetch: blob.refetch,
-    dataUpdatedAt: blob.dataUpdatedAt,
+    refetch: async () => {
+      const refreshed = await blob.refetch();
+      return { data: refreshed.data ? await driveFileContent(refreshed.data) : undefined };
+    },
+    dataUpdatedAt: current?.updatedAt,
   };
+}
+
+/**
+ * The "Can list" refusal of the read of `filePath` (AD82: 403 `list_only`),
+ * with the access request it names: the preview asks for access in place of
+ * the file. The same read as the preview's, so no second request.
+ */
+function useDriveListedRefusal(filePath: string | null): ListedRefusal | null {
+  const { projectId } = useDriveFilesContext();
+  const { error } = useDriveBlob(filePath);
+  return useMemo(() => {
+    const request = driveListOnlyRefusal(error) ? requestAccessOf(error) : null;
+    return request && projectId ? { workspaceId: projectId, request } : null;
+  }, [error, projectId]);
 }
 
 function useDriveBinaryBlob(filePath: string | null) {
@@ -356,16 +385,17 @@ function useAnnounceSuggestion(projectId: string | undefined): (held: ConfigChan
 }
 
 function useDriveFileViewerSource(): FileSource {
-  const { driveId, projectId, configTree } = useDriveFilesContext();
+  const { driveId, projectId, personalFolder, configTree } = useDriveFilesContext();
   const upload = useDriveUpload(driveId);
   const queryClient = useQueryClient();
-  // With the config tree in Files, a config file opens in the editor: Save writes it at edit, and the API
-  // holds a save at view as a suggestion (202 `drive_write_held`). Every other file previews as before.
-  const selected = useFilesStore((s) => s.selectedFilePath);
-  const editConfig = configTree && !!selected && isConfigTreePath(toDrivePath(selected));
-  // The caller's level on that file, from the access read the share panel shows: at view, Save reads "Suggest".
-  const access = useFolderAccess(driveId, editConfig ? toDrivePath(selected) : '', editConfig);
+  const { enabled: memoryOn, wiki } = useFilesMemory(projectId);
+  const path = toDrivePath(useFilesStore((s) => s.selectedFilePath));
+  const editConfig = configTree && isConfigTreePath(path);
+  const memoryPage = memoryOn && isMemoryTextPage(path, personalFolder, wiki);
+  const access = useFolderAccess(driveId, editConfig || memoryPage ? path : '', editConfig || memoryPage);
+  // Config can offer a suggestion at read access; Memory uses the existing raw Files write permission only.
   const suggests = editConfig && access.data?.access === 'read';
+  const editable = editConfig || (memoryPage && (access.data?.access === 'write' || access.data?.access === 'manage'));
   const announce = useAnnounceSuggestion(projectId);
   return useMemo<FileSource>(
     () => ({
@@ -373,11 +403,15 @@ function useDriveFileViewerSource(): FileSource {
       bytesOnly: true,
       useFileContent: useDriveFileContent,
       useBinaryBlob: useDriveBinaryBlob,
+      useListedRefusal: useDriveListedRefusal,
       download: (filePath, fileName) => saveDriveFile(driveId, toDrivePath(filePath), fileName),
       upload: (file, targetPath) => upload(file, targetPath),
-      save: async (filePath, file) => {
+      save: async (filePath, file, revision) => {
+        if (memoryOn && isMemoryTextPage(toDrivePath(filePath), personalFolder, wiki) && !revision) {
+          throw new Error('Reload the file before saving.');
+        }
         try {
-          await saveDriveEdit(queryClient, driveId, filePath, file);
+          return await saveDriveEdit(queryClient, driveId, filePath, file, revision);
         } catch (error) {
           const held = configTree ? driveWriteHeld(error) : null;
           if (!held) throw error;
@@ -385,10 +419,10 @@ function useDriveFileViewerSource(): FileSource {
           return FILE_SAVE_SUGGESTED;
         }
       },
-      ...(editConfig ? { editablePreview: true } : {}),
+      ...(editable ? { editablePreview: true } : {}),
       ...(suggests ? { suggests: true } : {}),
     }),
-    [driveId, upload, queryClient, editConfig, configTree, suggests, announce],
+    [driveId, upload, queryClient, editable, memoryOn, wiki, personalFolder, configTree, suggests, announce],
   );
 }
 
@@ -428,6 +462,30 @@ function useDriveMutation<TArgs>(
 
 const parentOf = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
 
+/**
+ * An item at "Can list" (AD82) asks for read on the path that decides it,
+ * the same request the API's 403 `list_only` carries; a person who manages
+ * it decides.
+ */
+function useDriveListedAccess(): ListedAccessRequest | null {
+  const { driveId, projectId } = useDriveFilesContext();
+  return useDriveListedAccessFor(driveId, projectId);
+}
+
+/** {@link useDriveListedAccess} for drive `driveId` of workspace `projectId`, outside the explorer (the folder tree). */
+export function useDriveListedAccessFor(driveId: string, projectId: string | null | undefined): ListedAccessRequest | null {
+  return useMemo(
+    () =>
+      projectId
+        ? {
+            workspaceId: projectId,
+            requestFor: (node: FileNode) => ({ resourceType: 'folder', resourceId: `${driveId}:${listedDecidingPath(toDrivePath(node.path))}`, level: 'read' }),
+          }
+        : null,
+    [driveId, projectId],
+  );
+}
+
 export const driveExplorerSource: FileExplorerSource = {
   capabilities: {
     write: true,
@@ -449,6 +507,7 @@ export const driveExplorerSource: FileExplorerSource = {
   },
   useFileViewerSource: useDriveFileViewerSource,
   useFileList: useDriveFileList,
+  useListedAccessRequest: useDriveListedAccess,
   // Files has no compute behind it to park.
   useReadinessParked: () => false,
   useGitStatus: () => ({ data: undefined }),

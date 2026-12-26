@@ -3,6 +3,7 @@ import { configureKortix } from '../../http/config';
 import {
   closeChangeRequest,
   getChangeRequest,
+  getChangeRequestDiffWithRevision,
   listChangeRequests,
   openChangeRequest,
   replyToChangeRequest,
@@ -50,6 +51,12 @@ test('listChangeRequests sends limit and cursor and returns next_cursor', async 
   const page = await listChangeRequests('P1', 'all', { limit: 100, cursor: '101' });
   expect(calls[0].url).toBe('http://test.local/workspaces/P1/change-requests?status=all&limit=100&cursor=101');
   expect(page.next_cursor).toBe('51');
+});
+
+test('listChangeRequests narrows to one agent', async () => {
+  nextResponse = { status: 200, body: { change_requests: [] } };
+  await listChangeRequests('P1', 'all', { agent: 'builder' });
+  expect(calls[0].url).toBe('http://test.local/workspaces/P1/change-requests?status=all&agent=builder');
 });
 
 // Config Volume P1.3: a change request an agent opens may merge by itself.
@@ -212,4 +219,21 @@ test('setChangeRequestRisk PATCHes /risk and throws the refusal', async () => {
   expect(res.review_item.risk).toBe('high');
   nextResponse = { status: 409, body: { error: 'Only a change to documents can be lowered.', code: 'CR_RISK_OVERRIDE_REFUSED', reason: 'not_content' } };
   await expect(setChangeRequestRisk('P1', 'cr-1', { level: 'low' })).rejects.toThrow('can be lowered');
+});
+
+// A chat link reads the change request it names: a reader without access gets a plain link, not an error toast.
+test('showErrors: false keeps a refused read of a change request and its diff quiet', async () => {
+  const errors: unknown[] = [];
+  configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok', onError: (error) => errors.push(error) });
+  try {
+    nextResponse = { status: 403, body: { error: 'Forbidden' } };
+    await expect(getChangeRequest('P1', 'cr-1', { showErrors: false })).rejects.toThrow();
+    await expect(getChangeRequestDiffWithRevision('P1', 'cr-1', { showErrors: false })).rejects.toThrow();
+    await expect(getChangeRequestDiffWithRevision('P1', 'cr-1', { head_ref: 'branch', showErrors: false })).rejects.toThrow();
+    expect(errors).toEqual([]);
+    await expect(getChangeRequest('P1', 'cr-1')).rejects.toThrow();
+    expect(errors).toHaveLength(1);
+  } finally {
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
+  }
 });

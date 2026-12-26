@@ -16,8 +16,10 @@ import { SESSION_OWN_HELD_READ_OPERATIONS } from '../../iam/kortix-rules';
 import { actorOf, type Actor } from '../../iam/actor';
 import { buildDenialError } from '../../iam/denial-message';
 import { MANIFEST_FILENAME } from '@kortix/manifest-schema';
+import { canonicalTreePath } from '../../shared/config-folders';
 import type { ProjectAccessAction } from '../access';
 import type { ConfigStoreProject } from '../config-source';
+import type { ConfigTreeCaller } from '../config-tree';
 import { authorizeProjectAccess, loadProjectRow, resolveRequestedProjectAccount } from './project-access';
 import { projectCreationDenial } from './project-quota';
 import { normalizeString } from './serializers';
@@ -118,7 +120,60 @@ async function configReadVerdict(actor: Actor, projectId: string, request: Confi
   const verdict = await authorize(actor, action, { type: 'project', id: projectId });
   if (verdict.allowed) return { fileRead: true };
   if (verdict.reason === 'project_role_insufficient' && (await configLevelReads(actor, projectId, request))) return { fileRead: false };
+  // AD82: a file the caller sees by name ("Can list") answers with the access request to send. Only a read at the
+  // config volume head, or a write: a level opens nothing at a git ref or an older version, so no request would.
+  if (verdict.reason === 'project_role_insufficient' && !request.under && request.paths.length === 1 && (!request.readAtHead || (await request.readAtHead())))
+    await refuseConfigListed(actor, projectId, request.row, request.paths[0]!);
   throw buildDenialError(action, verdict.reason);
+}
+
+/**
+ * Decision AD82: refuse a read of config path `configPath` (a repository
+ * path) with 403 `list_only` and the access request to send, when the
+ * caller sees the path by name only: stored general access is on, a "Can
+ * list" row reaches the caller there (iam/path-access.ts `listedTreePath`),
+ * a config listing shows the path (a level opens it, `levelOpensPath`, so
+ * never workspace content or a file no config path names: the Files tree's
+ * own test, projects/config-tree.ts `configTreeListed`), the read scope does not hide it (AD45: its agent or
+ * skill, wherever the config declares it), and the head holds a file there.
+ * Returns otherwise:
+ * the caller answers as before (404 or its own refusal), so a hidden name
+ * and a free name answer alike. The
+ * request names the path whose access decides it (`levelTreeOf`) at read,
+ * on the project's Drive, as `PUT /v1/drives/{driveId}/access` takes it.
+ */
+export async function refuseConfigListed(actor: Actor, projectId: string, row: ConfigRequestPaths['row'], requested: string): Promise<void> {
+  const { generalAccessOn, levelTreeOf, listedTreePath, loadConfigPrincipal, skillIdsOfTree, treePath, CONFIG_TREE } = await import('../../iam/path-access');
+  if (!generalAccessOn(row.metadata)) return;
+  // One spelling for every test below (`skills/x/./SKILL.md` is `skills/x/SKILL.md`), as the stores read it.
+  const configPath = canonicalTreePath(requested);
+  const root = row.manifestPath ?? MANIFEST_FILENAME;
+  const facts = await loadConfigPrincipal(actor, projectId, { general: true });
+  const tree = treePath(configPath, root);
+  if (!listedTreePath(tree, { ...facts, root })) return;
+  const at = levelTreeOf(tree, root);
+  const { objectRuleFor } = await import('../../iam/authorize');
+  const [agents, skills] = await Promise.all([objectRuleFor(actor, projectId, 'agent'), objectRuleFor(actor, projectId, 'skill')]);
+  if (at.startsWith(`${CONFIG_TREE.agents}/`) && !agents.usable(at.slice(CONFIG_TREE.agents.length + 1).replace(/\.ya?ml$/i, ''))) return;
+  if (skillIdsOfTree(at).some((slug) => !skills.usable(slug))) return;
+  // AD45: a file the read scope hides wherever the config declares it (an agent's prompt, a skill folder outside `skills/`).
+  const project = 'accountId' in row ? row : await loadProjectRow(projectId);
+  if (!project) return;
+  // A file of the volume no config level opens (`docs/open.md`): no listing shows it, so it answers as a free name.
+  const [{ levelOpensPath }, { levelReadRules }] = await Promise.all([import('../config-source/config-paths'), import('./config-volume-head')]);
+  if (!levelOpensPath(configPath, await levelReadRules(project))) return;
+  const { scopeHidesAtHead } = await import('./project-resources');
+  if (await scopeHidesAtHead({ actor, projectId, row: project }, configPath)) return;
+  // A name the head holds no file at answers as before: a free name and a hidden one answer alike (AD45).
+  const [{ servedConfigVolume }, { configFileExistsAt }] = await Promise.all([import('./config-volume-files'), import('../config-volume')]);
+  const cv = await servedConfigVolume(project);
+  if (!cv?.head || !(await configFileExistsAt(cv, configPath, cv.head))) return;
+  const { ensureProjectDrive } = await import('../../drives/service');
+  const drive = await ensureProjectDrive(actor.accountId, projectId);
+  const { requestAccessFields } = await import('../../iam/request-access');
+  const ask = requestAccessFields('folder', `${drive.driveId}:${at}`, 'read');
+  const message = `You can see ${at} in the list but not open it. Ask for access: ${ask.ask}`;
+  throw new HTTPException(403, { message, res: new Response(JSON.stringify({ error: message, code: 'list_only', ...ask }), { status: 403, headers: { 'content-type': 'application/json' } }) });
 }
 
 /**
@@ -134,8 +189,9 @@ async function configReadVerdict(actor: Actor, projectId: string, request: Confi
  * decide each path after the gate, and a read the level opened filters every
  * path by level (`fileRead: false`). With the flag off (read from `row`, no
  * query), or for a request that names no path, the gate answers as before.
- * Only a person counts: a session never reaches its person's grants, and an
- * agent keeps its own read right. Only where IAM refused for the role
+ * Only a person counts, and a session that acts as its person (My Kortix,
+ * AD85) at the person's rule and general access: it never reaches its
+ * person's grants (AD12), and an agent keeps its own read right. Only where IAM refused for the role
  * (`project_role_insufficient`), and only for a credential with no key scope
  * (a browser login, an unscoped PAT): a workspace key whose scope leaves the
  * read out, or any other refusal, answers as before.
@@ -180,7 +236,8 @@ async function configLevelReads(actor: Actor, projectId: string, request: Config
     import('../../iam/path-access'),
   ]);
   const named = (path: string) => (request.under && path === '') || configRelativePath(path) !== null;
-  if (request.paths.some((path) => !named(path) || isContentPath(path))) return false;
+  const oneTree = resolveFeatureFlag(request.row.metadata, 'config_one_tree');
+  if (request.paths.some((path) => !named(path) || isContentPath(path, { oneTree }))) return false;
   const root = request.row.manifestPath ?? MANIFEST_FILENAME;
   // Stored general access (A2.12): the person's general rows stand for the rule (the row, no query).
   const general = generalAccessOn(request.row.metadata);
@@ -260,6 +317,23 @@ export type ConfigVolumeRequest = () => Promise<boolean>;
 
 /** {@link ConfigVolumeRequest} of a route that serves only the config volume head (it answers 409 `config_volume_off` without one). */
 export const CONFIG_VOLUME_ROUTE: ConfigVolumeRequest = async () => true;
+
+/**
+ * The caller of the config tree (projects/config-tree.ts `loadConfigTree`):
+ * IAM's answers as the raw config routes ask them. An agent session's
+ * repository gate runs for the repository actions. The tree serves only the
+ * config volume head, at the caller's level: in view mode the gate does not
+ * refuse a session (M1 is git only; {@link ConfigVolumeRequest}).
+ */
+export function configTreeCallerOf(c: Context, row: { accountId: string; projectId: string; metadata: unknown }, actor: Actor, userId: string): ConfigTreeCaller {
+  const may = (action: string) => projectCapabilityAllowed(c, userId, row.accountId, row.projectId, action, CONFIG_VOLUME_ROUTE);
+  return {
+    actor,
+    fileRead: () => may(PROJECT_ACTIONS.PROJECT_FILE_READ),
+    may,
+    repository: () => agentSessionWorkspaceAllowsRepository(c, row.accountId, row.projectId, row, CONFIG_VOLUME_ROUTE),
+  };
+}
 
 /**
  * The requests whose agent session the repository gate let through for the config alone ({@link ConfigVolumeRequest}:
@@ -344,7 +418,7 @@ export async function assertAgentSessionWorkspaceAllowsRepository(
 
 export async function loadProjectForUser(c: Context<AppEnv>, projectId: string, action: ProjectAccessAction) {
   const userId = c.get('userId') as string;
-  const row = await loadProjectRow(projectId);
+  const row = await loadProjectRow(projectId, c);
   if (!row) return null;
   requestProjectRows.set(c, row);
 

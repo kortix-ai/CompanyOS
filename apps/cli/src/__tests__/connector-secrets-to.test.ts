@@ -1,3 +1,4 @@
+import { cliCommand } from './support/cli-command.ts';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -12,7 +13,6 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
  */
 
 const CLI_ROOT = resolve(import.meta.dir, '..', '..');
-const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
 const PROJECT_ID = 'proj-test-1234';
 // Quotes and a backslash: the JSON-escaped copy inside the MCP text content must go too.
 const PASSWORD = 'Pw"9\\zQ-synthetic';
@@ -72,7 +72,7 @@ describe('connectors call --secrets-to', () => {
 
   async function run(cmd: string[]) {
     const proc = Bun.spawn({
-      cmd: [process.execPath, CLI_ENTRY, ...cmd],
+      cmd: [...cliCommand, ...cmd],
       cwd: CLI_ROOT,
       env: {
         ...(process.env as Record<string, string>),

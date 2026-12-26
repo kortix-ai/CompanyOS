@@ -1,14 +1,17 @@
 import { withBetterStack } from '@logtail/next';
-import { withSentryConfig } from '@sentry/nextjs';
+import { withSentryConfig } from '@sentry/nextjs/config';
 import fs from 'fs';
+import { globalErrorMessages } from './src/app/global-error-messages';
+import { homeCatalog } from './src/i18n/home-catalog';
 import { createMDX } from 'fumadocs-mdx/next';
 import type { NextConfig } from 'next';
-import { PHASE_PRODUCTION_BUILD } from 'next/constants';
+import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from 'next/constants';
 import createNextIntlPlugin from 'next-intl/plugin';
 import path from 'path';
 import { buildBlumeDocs, getBlumeDocsOutputPaths } from './scripts/blume-docs.mjs';
 import { BLOG_ORIGIN } from './src/config/blog-origin';
 import { resolveTurbopackFileSystemCacheForBuild } from './src/config/turbopack-build-cache';
+import { turbopackDevSettings } from './src/config/turbopack-dev';
 import { relativizeTurbopackLoaders } from './src/config/turbopack-portable-loaders';
 import { locales } from './src/i18n/catalog.mjs';
 import { DESKTOP_SHELL_HEADER, workspaceRedirects } from './src/lib/workspace-redirects';
@@ -42,10 +45,11 @@ const embedFrameHeaders = () => [
 // commit on the source file and writes src/lib/seo/content-timestamps.json,
 // which public-content.ts reads at runtime with a graceful fallback to
 // `undefined` when absent. Runs here (belt-and-suspenders, same pattern as
-// viewer-wasm) so any path that invokes `next build`/`next dev` directly
-// regenerates the manifest. A missing git binary, shallow clone, or write
-// failure leaves the committed manifest in place rather than blocking a build.
-refreshContentTimestamps();
+// viewer-wasm) so any path that invokes `next build` directly regenerates the
+// manifest. `next dev` reads the committed one: 33 `git log` calls per start
+// also left the file modified in every worktree. A missing git binary, shallow
+// clone, or write failure leaves the committed manifest in place rather than
+// blocking a build. Called from `config(phase)` below.
 
 // --- Viewer wasm asset guarantee ------------------------------------------
 // Document viewers (PDF/DOCX/XLSX) fetch their wasm engines from `public/`
@@ -140,15 +144,15 @@ if (missingEmojibaseOutputs.length > 0) {
 function ensureBlumeDocsBuilt(phase: string) {
   // Runs for BOTH `next build` and `next dev`. /docs is served by THIS app out
   // of public/docs/ in every environment — there is deliberately no second
-  // server. buildBlumeDocs() no-ops when public/docs/ is already newer than
-  // content/docs/ and blume.config.ts, so a warm `next dev` pays nothing; a
-  // cold one pays a single ~6s Astro build instead of serving a 404.
+  // server. `next build` rebuilds when content/docs/ or blume.config.ts is newer
+  // than public/docs/; `next dev` builds only when public/docs/ is missing.
   // Editing a doc while `next dev` is running does NOT hot-reload: run
-  // `pnpm docs:build` (or restart) to refresh public/docs/.
+  // `pnpm docs:build` to refresh public/docs/.
   const isBuild = phase === PHASE_PRODUCTION_BUILD;
   let blumeDocsError: unknown = null;
   try {
-    buildBlumeDocs();
+    // A stale /docs is good enough for `next dev`; a rebuild held its start for up to 38 s after a merge.
+    if (isBuild || getBlumeDocsOutputPaths().some((output) => !fs.existsSync(output))) buildBlumeDocs();
   } catch (err) {
     blumeDocsError = err;
   }
@@ -283,7 +287,7 @@ const ALLOWED_PROXY_ORIGINS =
         ...EXTRA_ALLOWED_ORIGINS,
       ];
 
-const nextConfig = (): NextConfig => ({
+const nextConfig = (phase: string): NextConfig => ({
   poweredByHeader: false,
   // The frontend data layer lives in the @kortix/sdk workspace package (TS
   // source), so Next must transpile it.
@@ -301,6 +305,9 @@ const nextConfig = (): NextConfig => ({
   // Inline the resolved version so NEXT_PUBLIC_KORTIX_VERSION is available in
   // both the server (runtime-config) and client bundles, even on Vercel.
   env: {
+    NEXT_PUBLIC_HOME_MESSAGES: JSON.stringify(homeCatalog()),
+    NEXT_PUBLIC_GLOBAL_ERROR_MESSAGES: JSON.stringify(globalErrorMessages()),
+    NEXT_PUBLIC_UI_HOST_I18N: 'true',
     NEXT_PUBLIC_KORTIX_VERSION: KORTIX_VERSION,
     NEXT_PUBLIC_KORTIX_COMMIT: KORTIX_COMMIT,
   },
@@ -327,8 +334,8 @@ const nextConfig = (): NextConfig => ({
   // missing config" later or wonders whether we missed the release. The knobs
   // we set are turbopackMemoryEviction and turbopackFileSystemCacheForDev
   // (both below) — and both only as escape hatches that default to upstream's
-  // value when their env var is unset. 16.4 adds turbopackGc (below), which we
-  // turn on: upstream defaults it off. turbopackFileSystemCacheForBuild (also
+  // value when their env var is unset. turbopackGc (below) is
+  // on by default since 16.5 and stays stated here. turbopackFileSystemCacheForBuild (also
   // below) defaults to upstream's on, except on machines that cannot hold its
   // memory: it OOM-killed the build on an 11 GB sandbox (KRTX-4741).
   //
@@ -447,23 +454,10 @@ const nextConfig = (): NextConfig => ({
     serverActions: {
       allowedOrigins: ALLOWED_PROXY_ORIGINS,
     },
-    // Escape hatch for memory-constrained machines. 16.3 advertises "up to 90%
-    // less dev RAM". That number is eviction-OFF vs eviction-ON within 16.3
-    // (see the chart in /blog/next-16-3-turbopack), not 16.2 vs 16.3. It did
-    // not reproduce here in EITHER framing. Dev-server tree RSS, 24GB Mac,
-    // same 46 routes, sampled 30s after the last compile:
-    //   16.2.0                       5085 MB   (swap 17.9G used at sample)
-    //   16.3.0 eviction false        5559 MB   (swap 15.0G)  <- upstream "Before"
-    //   16.3.0 eviction 'full'       5382 MB   (swap 14.6G)
-    //   16.3.0 eviction 'auto'       7842 MB   (swap 10.7G)  <- shipped default
-    // Turning eviction OFF was not 10x worse; it was the CHEAPEST 16.3 config.
-    // Note the swap column: the run with the MOST free RAM produced the HIGHEST
-    // RSS. On a machine this size the reading tracks OS memory pressure more
-    // than the flag, so treat the deltas as indicative, not exact. The safe
-    // claim: no 16.3 config measured below 16.2, and 90% never appeared.
-    // Default stays 'auto' (upstream's). Set KORTIX_TURBOPACK_EVICTION=full
-    // when the laptop is thrashing. Disk cost is real either way:
-    // .next/dev/cache grew 3.8GB -> 14-15GB.
+    // Escape hatch: KORTIX_TURBOPACK_EVICTION=full|false. 'full' lowers what the
+    // dev server keeps between compiles; it does not lower the peak. Measure with
+    // `footprint -p <pid>`, not RSS: under memory pressure macOS compresses the
+    // Turbopack heap and RSS drops while the memory is still in use.
     turbopackMemoryEviction: resolveTurbopackMemoryEviction(),
     // Upstream's default (on) unless KORTIX_TURBOPACK_FS_CACHE=off. The
     // deterministic test stack turns it off because a failed cache restore
@@ -476,10 +470,10 @@ const nextConfig = (): NextConfig => ({
     // build cache off; 16 GB CI runners keep it (and its warm 36.3 s -> 1.9 s
     // compile). KORTIX_TURBOPACK_BUILD_CACHE=on|off overrides.
     turbopackFileSystemCacheForBuild: resolveTurbopackFileSystemCacheForBuild(),
-    // Without GC (the default, and the only mode before 16.4) the persistent
-    // cache keeps every task it ever computed. Each `git merge origin/dev`
-    // adds a new set, so a busy worktree's .next/dev/cache/turbopack reached
-    // 20GB in 2 days and 60GB in one case. GC drops unreachable work from
+    // On by default since 16.5; stated because losing it filled a disk. Without
+    // GC the persistent cache keeps every task it ever computed. Each `git merge
+    // origin/dev` adds a new set, so a busy worktree's .next/dev/cache/turbopack
+    // reached 20GB in 2 days and 60GB in one case. GC drops unreachable work from
     // memory and from that cache. It is a no-op when the FS cache is off, and
     // Turbopack skips it when turbopackMemoryEviction is false.
     turbopackGc: true,
@@ -493,6 +487,7 @@ const nextConfig = (): NextConfig => ({
       'motion',
       '@base-ui/react',
     ],
+    ...turbopackDevSettings(phase === PHASE_DEVELOPMENT_SERVER),
   },
 
   // Enable compression
@@ -1241,6 +1236,10 @@ const nextConfig = (): NextConfig => ({
         source: '/api/session-attachment-media/:path*',
         headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" }],
       },
+      {
+        source: '/api/session-workspace-media/:path*',
+        headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" }],
+      },
       // The session page is framed by host pages for a living (the Share
       // dialog's Embed snippet). Its rule must come after the global
       // `/:path*` rule: for the same header key, the LAST matching rule wins,
@@ -1338,10 +1337,11 @@ const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 // — see ensureBlumeDocsBuilt above for why that, not `process.env.NEXT_PHASE`,
 // is the only reliable signal that this is a production build.
 export default function config(phase: string) {
+  if (phase === PHASE_PRODUCTION_BUILD) refreshContentTimestamps();
   ensureBlumeDocsBuilt(phase);
 
   // Relative loader paths keep the Turbopack dev cache valid in another worktree (see turbopack-portable-loaders.ts).
-  return withSentryConfig(withBetterStack(relativizeTurbopackLoaders(withMDX(withNextIntl(nextConfig())), __dirname)), {
+  return withSentryConfig(withBetterStack(relativizeTurbopackLoaders(withMDX(withNextIntl(nextConfig(phase))), __dirname)), {
     // Suppresses source map uploading logs during build
     silent: true,
 

@@ -1,3 +1,4 @@
+import { cliCommand } from './support/cli-command.ts';
 import {
   chmodSync,
   existsSync,
@@ -76,7 +77,7 @@ async function runCli(args: string[], cwd = tmp, extraEnv: Record<string, string
   for (const key of SANDBOX_ENV_OVERRIDES) delete env[key];
   Object.assign(env, extraEnv);
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...cliCommand, ...args],
     cwd,
     env,
     stdout: 'pipe',
@@ -505,6 +506,44 @@ describe('kortix CLI black-box behavior', () => {
     for (const name of ['access <subcommand>', 'roles <subcommand>', 'grants <subcommand>']) {
       expect(beforeSection).not.toContain(name);
       expect(afterSection).not.toContain(name);
+    }
+  });
+
+  test('top-level help exits when workspace feature discovery times out', async () => {
+    const aborted = Promise.withResolvers<void>();
+    const calls: string[] = [];
+    server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      idleTimeout: 0,
+      async fetch(req) {
+        if (new URL(req.url).pathname !== '/v1/workspaces/proj_e2e') return new Response(null, { status: 404 });
+        calls.push(`${req.method} ${req.headers.get('authorization')}`);
+        req.signal.addEventListener('abort', () => aborted.resolve(), { once: true });
+        await aborted.promise;
+        return new Response(null, { status: 503 });
+      },
+    });
+    const configFile = writeConfig(`http://127.0.0.1:${server.port}`, true);
+    const proc = Bun.spawn([process.execPath, '--no-env-file', CLI_ENTRY, '--help'], {
+      cwd: tmp,
+      env: { PATH: process.env.PATH, HOME: tmp, KORTIX_CONFIG_FILE: configFile, KORTIX_DISABLE_SANDBOX_ENV_FILE: '1', NO_COLOR: '1' },
+      stdout: 'pipe',
+      stderr: 'pipe',
+      timeout: 3_000,
+    });
+    try {
+      const [code, stdout, stderr] = await Promise.all([
+        proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text(),
+      ]);
+      expect(stdout).toContain('apps <subcommand>');
+      expect(stdout).not.toContain('tasks [<lead>]');
+      expect(stderr).toBe('');
+      expect(calls).toEqual(['GET Bearer tok_blackbox']);
+      expect(code).toBe(0);
+      await aborted.promise;
+    } finally {
+      aborted.resolve();
     }
   });
 

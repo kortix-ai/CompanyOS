@@ -3,7 +3,7 @@
 import { isMyKortixAgentName, MY_KORTIX_DISPLAY_NAME } from '@kortix/shared';
 import { getProject, primaryAgents, type ProjectConfigSummary } from '@kortix/sdk';
 import { contract, qk, useProjectConfig } from '@kortix/sdk/react';
-import { ChatsCircleIcon, ListChecksIcon, MagnifyingGlassIcon, NavigationArrowIcon, PlusIcon } from '@phosphor-icons/react';
+import { ChatsCircleIcon, GearSixIcon, ListChecksIcon, MagnifyingGlassIcon, NavigationArrowIcon, PlusIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, type ReactNode } from 'react';
 
@@ -12,10 +12,10 @@ import { SidebarGlyph as PanelLeft } from '../../../icons/sidebar-toggle';
 import { AgentMark, agentDisplayName } from '../../../internal/components/agent-mark';
 import { useReviewNeedsYouCount } from '../../../internal/hooks/use-review-session-summary';
 import { useOpenNewAgent } from '../../../internal/layout/project-capability-nav';
-import { CustomizeGlyph, useCapabilityAccess } from '../../../internal/layout/project-settings-nav';
+import { useCapabilityAccess } from '../../../internal/layout/project-settings-nav';
 import { PROJECT_ACTIONS } from '../../../internal/lib/project-actions';
 import { useProjectCan } from '../../../internal/lib/use-project-can';
-import { adminPath, uiRoutes } from '../../../lib/routes';
+import { uiRoutes } from '../../../lib/routes';
 import { cn } from '../../../lib/utils';
 import { Button } from '../../../primitives/button';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../../../primitives/context-menu';
@@ -28,6 +28,7 @@ import { useUiPathname } from '../../../providers/ui-provider';
 import { RAIL_HINT_OFFSET, RailButton } from '../project-rail';
 import { PinnedRailItem, type PinnablePage } from '../rail-pins';
 import { PROJECT_PLACE, samePlace, type RailPlace } from './place';
+import { settingsSectionHref } from '../../admin/simple-settings';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
 const modSymbol = isMac ? '⌘' : 'Ctrl';
@@ -103,12 +104,8 @@ export function AgentRail({
   const reviewCount = useReviewNeedsYouCount(projectId);
   const openNewAgent = useOpenNewAgent();
   const canCreate = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE).allowed === true;
-  const customizeHref =
-    access.settled && access.tabs.length > 0
-      ? access.tabs.includes('agent')
-        ? adminPath(projectId, 'agents')
-        : adminPath(projectId)
-      : null;
+  // One settings page: the gear opens it on General, for everyone (Personal is theirs).
+  const settingsHref = settingsSectionHref(projectId, 'general');
   const sessionsHref = uiRoutes().sessions(projectId);
 
   const hover = (next: RailPlace) =>
@@ -227,16 +224,14 @@ export function AgentRail({
         ) : null}
         {/* The help menu brings its own trigger: sized here to match the rail. */}
         {help ? <div className="[&_button]:size-8 [&_button]:rounded-lg [&_svg]:size-4.5!">{help}</div> : null}
-        {customizeHref ? (
-          <RailButton
-            label={t('customize')}
-            href={customizeHref}
-            current={place.kind === 'project'}
-            {...hover(PROJECT_PLACE)}
-          >
-            <CustomizeGlyph />
-          </RailButton>
-        ) : null}
+        <RailButton
+          label={t('settings')}
+          href={settingsHref}
+          current={place.kind === 'project'}
+          {...hover(PROJECT_PLACE)}
+        >
+          <GearSixIcon />
+        </RailButton>
         <RailButton
           label={
             <span className="flex items-center gap-1.5">

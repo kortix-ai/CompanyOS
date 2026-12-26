@@ -13,7 +13,8 @@ export interface SandboxProvisioningFailure {
   isGitAuth: boolean;
   /**
    * The same input may succeed on a later attempt: the provider was at
-   * capacity, rate limited, or answered a transient 5xx. A transient failure
+   * capacity, rate limited, or answered a transient 5xx, or the Git host
+   * refused a credential the next attempt resolves again. A transient failure
    * keeps the session's volume and is re-attempted by the next `/start`; every
    * other category is a configuration state that fails identically each time.
    */
@@ -48,6 +49,10 @@ export const SANDBOX_PROVIDER_CAPACITY_MESSAGE =
 
 export const SANDBOX_PROVIDER_FAILURE_MESSAGE =
   'The sandbox provider could not start this session. Try again.';
+
+/** A failure before the provider was asked: the session's configuration, secrets or credential could not be read. */
+export const SESSION_SETUP_FAILURE_MESSAGE =
+  "Kortix could not read this session's configuration and secrets. Try again.";
 
 export const SANDBOX_PROVIDER_STORAGE_FULL_MESSAGE =
   'The sandbox provider is out of storage, so no new session can start on it. ' +
@@ -95,8 +100,12 @@ const CAPACITY_PATTERN =
  */
 const TRANSIENT_HTTP_PATTERN = /(?:->|\bstatus(?: code)?:?|\bHTTP(?:\/[\d.]+)?)\s*(?:429|500|502|503|504)\b/i;
 
+/** git's answer when the credential cannot see the repository, or it is gone. */
+export const REPOSITORY_NOT_FOUND_PATTERN = /repository '[^']*' not found/i;
+
+/** git's own words only: another host's "access denied" or 403 (a registry, the provider) is not a Git failure. */
 const GIT_AUTH_PATTERN =
-  /could not read Username|terminal prompts disabled|Authentication failed|fatal: could not read|Invalid username or password|remote: Repository not found|HTTP 401|HTTP 403|access denied|Permission denied \(publickey\)/i;
+  /could not read Username|terminal prompts disabled|Authentication failed|fatal: could not read|Invalid username or password|remote: Repository not found|unable to access '[^']*': The requested URL returned error: 40[13]|RPC failed; HTTP 40[13]|HTTP Basic: Access denied|Permission denied \(publickey\)/i;
 
 /**
  * The project's own network-boundary config is unusable, so `resolveNetworkBoundaryBindings`
@@ -129,9 +138,13 @@ const CATEGORY_POLICY: Record<
   { userMessage: string | typeof FROM_RAW; transient: boolean | ((rawMessage: string) => boolean) }
 > = {
   'provider-capacity': { userMessage: SANDBOX_PROVIDER_CAPACITY_MESSAGE, transient: true },
+  // Transient: a GitHub outage fails the token mint, and git then reports a
+  // missing credential exactly as it reports a revoked one. The next attempt
+  // resolves the credential again, which tells the two apart.
   'git-auth': {
-    userMessage: "Couldn't access the project's Git repository. Check the project's Git credentials and try again.",
-    transient: false,
+    userMessage:
+      "Kortix could not access this workspace's Git repository. If this continues, check its connection in Git settings. Try again.",
+    transient: true,
   },
   'invalid-secret-boundary-policy': { userMessage: INVALID_SECRET_BOUNDARY_POLICY_MESSAGE, transient: false },
   'snapshot-too-large': { userMessage: SNAPSHOT_TOO_LARGE_MESSAGE, transient: false },
@@ -179,7 +192,8 @@ export function classifySandboxProvisioningFailure(error: unknown): SandboxProvi
   }
   const isStorageFull = STORAGE_FULL_PATTERN.test(rawMessage);
   const isCapacity = isStorageFull || CAPACITY_PATTERN.test(rawMessage);
-  const isGitAuth = !isCapacity && GIT_AUTH_PATTERN.test(rawMessage);
+  const isGitAuth =
+    !isCapacity && (GIT_AUTH_PATTERN.test(rawMessage) || REPOSITORY_NOT_FOUND_PATTERN.test(rawMessage));
 
   if (INVALID_SECRET_BOUNDARY_POLICY_PATTERN.test(rawMessage)) {
     return failure('invalid-secret-boundary-policy', rawMessage);
@@ -201,4 +215,16 @@ export function classifySandboxProvisioningFailure(error: unknown): SandboxProvi
   }
 
   return failure('sandbox-provider', rawMessage);
+}
+
+/**
+ * A failure before the provider was asked (the box env build). The provider's
+ * generic copy is replaced: the reads that failed (git, secrets, the database)
+ * can succeed on the next `/start`, so it is transient. A specific category keeps its own copy.
+ */
+export function classifySessionSetupFailure(error: unknown): SandboxProvisioningFailure {
+  const failure = classifySandboxProvisioningFailure(error);
+  return failure.userMessage === SANDBOX_PROVIDER_FAILURE_MESSAGE
+    ? { ...failure, userMessage: SESSION_SETUP_FAILURE_MESSAGE, transient: true }
+    : failure;
 }

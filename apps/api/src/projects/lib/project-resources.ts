@@ -24,6 +24,7 @@ import {
   generalAccessOn,
   generalReadsEveryTop,
   grantLevel,
+  levelTreeOf,
   levelTreePath,
   loadConfigPrincipal,
   NO_CONFIG_WRITES,
@@ -34,6 +35,7 @@ import {
   type PathFacts,
   type PathLevel,
   roleRuleReadsEveryTop,
+  skillIdsOfTree,
   skillsFolderOf,
   treePath,
 } from '../../iam/path-access';
@@ -560,6 +562,7 @@ async function readAccessOf(ctx: ResourceAccessContext): Promise<ConfigAccessFac
     root: ctx.row.manifestPath ?? MANIFEST_FILENAME,
     seeded: pathAccessSeedOf(ctx.row.metadata) !== null,
     ...(levelOpened ? { fileRead: false } : {}),
+    ...(resolveFeatureFlag(ctx.row.metadata, 'config_one_tree') ? { oneTree: true } : {}),
   };
 }
 
@@ -674,7 +677,7 @@ export function buildResourceDenier(
   // or a folder that holds only content): a read IAM opened reads it, as `/Project` follows repository access
   // ({@link GENERAL_LEAVES_TO_IAM}). The scope's hidden test comes first: a closed agent's prompt or a closed
   // skill's folder declared there stays hidden ({@link SCOPE_HIDES_BEFORE_CONTENT}).
-  const opens = terms.opens ?? { manifestPath: access?.root ?? null };
+  const opens: ConfigPathRules = { ...(terms.opens ?? { manifestPath: access?.root ?? null }), ...(access?.oneTree ? { oneTree: true } : {}) };
   const general = !!access && generalAccessOf(access) !== undefined;
   const isDenied = levelOpened
     ? (path: string) => !levelOpensPath(path, opens) || scoped(path)
@@ -707,9 +710,9 @@ export function buildResourceDenier(
   return { isDenied, containsDenied, denied: [...exact, ...prefixes] };
 }
 
-/** Whether `path` is workspace content (`isContentPath`), or a folder whose every path is (`memory`, `apps/<name>`). */
-function holdsOnlyContent(path: string): boolean {
-  return isContentPath(path) || isContentPath(`${path}/child`);
+/** Whether `path` is workspace content (`isContentPath`), or a folder whose every path is (`memory`, `apps/<name>`; one tree: `memory` only). */
+function holdsOnlyContent(path: string, rules: Pick<ConfigPathRules, 'oneTree'> = {}): boolean {
+  return isContentPath(path, rules) || isContentPath(`${path}/child`, rules);
 }
 
 /**
@@ -742,7 +745,7 @@ export const SCOPE_HIDES_BEFORE_CONTENT = true;
 
 /** Whether stored general access leaves `path` to IAM ({@link GENERAL_LEAVES_TO_IAM}). */
 function leftToIam(path: string, opens: ConfigPathRules): boolean {
-  return GENERAL_LEAVES_TO_IAM === 'content' ? holdsOnlyContent(trimPath(path)) : !levelOpensPath(path, opens);
+  return GENERAL_LEAVES_TO_IAM === 'content' ? holdsOnlyContent(trimPath(path), opens) : !levelOpensPath(path, opens);
 }
 
 /** What a scope hides of a config ({@link scopeFactsOf}), before any grant. */
@@ -1232,38 +1235,66 @@ const LEVELS_LOW_FIRST: readonly PathLevel[] = ['none', 'read', 'write', 'manage
  * asks the same level with no write action, after its own
  * `project.file.read`, so a path is none here exactly where it answers 404.
  * When a config cannot decide the scope, every path but a root manifest is
- * none ({@link failClosedDenier}), as there.
+ * none ({@link failClosedDenier}), as there. `hidden` (the names "Can list"
+ * never shows, AD82 and AD45) also holds every skill folder whose slug IAM
+ * closes to the caller, declared in the manifest or not, as
+ * lib/http-project-access.ts `refuseConfigListed` asks it.
  */
 export async function configTreeLevels(
   ctx: ResourceAccessContext & { access: ConfigAccessFacts },
   at: string,
-): Promise<(path: string, writes: ReadonlySet<string>) => PathLevel> {
+): Promise<ConfigTreeLevels> {
   const open = scopeLevel(() => false, { access: ctx.access });
   const openLevel = (path: string, writes: ReadonlySet<string>) => open(path, writes).level;
   const rules = await scopeRules({ ...ctx, need: 'read' });
-  if (!rules) return openLevel;
+  if (!rules) return Object.assign(openLevel, { hidden: () => false });
+  const root = ctx.row.manifestPath ?? MANIFEST_FILENAME;
+  // A skill folder IAM closes by its slug, wherever the manifest declares it or not.
+  const closedSkill = (path: string) => skillIdsOfTree(levelTreeOf(treePath(trimPath(path), root), root)).some((slug) => !rules.skill.usable(slug));
   const shut = failClosedDenier(ctx.row.manifestPath);
   const failClosed = (path: string, writes: ReadonlySet<string>): PathLevel => (shut.isDenied(path) ? 'none' : openLevel(path, writes));
   const head = await headScope(ctx);
-  if (!head) return failClosed;
+  if (!head) return Object.assign(failClosed, { hidden: (path: string) => shut.isDenied(path) || closedSkill(path) });
   const declared = [head.declared];
   if (at !== ctx.row.defaultBranch && at !== head.at) {
     try {
       declared.push(await declaredResourcesAt(ctx.row, at, () => withProjectGitAuth(ctx.row)));
     } catch (err) {
       logFailClosed(ctx, 'the config at a version', err);
-      return failClosed;
+      return Object.assign(failClosed, { hidden: (path: string) => shut.isDenied(path) });
     }
   }
-  const scopes = declared.map((d) => {
-    const { hides, levelPath } = scopeFactsOf(d, ...scopeInputs(d, rules));
-    return scopeLevel(hides, { access: rules.access, levelPath });
-  });
-  return (path, writes) => {
+  const facts = declared.map((d) => scopeFactsOf(d, ...scopeInputs(d, rules)));
+  const scopes = facts.map(({ hides, levelPath }) => scopeLevel(hides, { access: rules.access, levelPath }));
+  const level = (path: string, writes: ReadonlySet<string>) => {
     const levels = scopes.map((scope) => scope(path, writes).level);
-    return LEVELS_LOW_FIRST.find((level) => levels.includes(level))!;
+    return LEVELS_LOW_FIRST.find((l) => levels.includes(l))!;
   };
+  return Object.assign(level, { hidden: (path: string) => facts.some(({ hides }) => hides(trimPath(path))) || closedSkill(path) });
 }
+
+/**
+ * Whether the read scope hides config path `path` from the caller at the
+ * head (decision AD45): a file of an agent or a skill IAM closes to them,
+ * wherever the config declares it (a prompt in `memory/`, a skill folder
+ * outside `skills/`). Such a path never shows by name, not even at "Can
+ * list" (AD82). A head that does not load hides every path (fails closed).
+ */
+export async function scopeHidesAtHead(ctx: ResourceAccessContext, path: string): Promise<boolean> {
+  const rules = await scopeRules({ ...ctx, need: 'read' });
+  if (!rules) return false;
+  const head = await headScope(ctx);
+  if (!head) return true;
+  return scopeFactsOf(head.declared, ...scopeInputs(head.declared, rules)).hides(path);
+}
+
+/**
+ * The Files tree's levels ({@link configTreeLevels}) and the read scope's
+ * hidden test: a config path of an agent or a skill IAM closes to the
+ * caller (decision AD45). A path it hides never shows by name, not even at
+ * "Can list" (AD82).
+ */
+export type ConfigTreeLevels = ((path: string, writes: ReadonlySet<string>) => PathLevel) & { hidden: (path: string) => boolean };
 
 /** The configs {@link resourceDeniersAtVersions} and {@link resourceDeniersAtRefs} read at once. */
 const VERSION_CONFIG_READS_AT_ONCE = 4;

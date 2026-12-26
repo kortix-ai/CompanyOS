@@ -1,5 +1,8 @@
 // Web Crypto before anything can call the SDK (Hermes has no `crypto` global).
 import '@/lib/polyfills/web-crypto';
+// Then the error hooks, so an error in any module below reports. A side-effect
+// import: Metro's inline requires would delay the re-export further down.
+import '@/lib/error-reporting';
 import '@/global.css';
 
 import { ROOBERT_FONTS } from '@/lib/utils/fonts';
@@ -78,9 +81,10 @@ import { createSseTransport } from '@/lib/session/sse-transport';
 import { API_URL, kortixGetToken } from '@/api/config';
 import {
   clearWebRegistrationHandoff,
-  consumeAuthCallbackState,
+  consumeAuthCallbackPkce,
   grantWebRegistrationHandoff,
 } from '@/lib/auth/callback-state';
+import { exchangeMobileHandoff, readMobileHandoffCode } from '@/lib/auth/mobile-handoff';
 import {
   isMobileAuthCallbackUrl,
   isMobileRegistrationHandoffUrl,
@@ -147,7 +151,7 @@ function hideSplash() {
   SplashScreen.hideAsync().catch(() => {});
 }
 
-export { ErrorBoundary } from 'expo-router';
+export { ErrorBoundary } from '@/lib/error-reporting/boundary';
 
 export default function RootLayout() {
   const { colorScheme } = useColorScheme();
@@ -341,61 +345,20 @@ export default function RootLayout() {
           // Only use explicit returnUrl if provided (e.g., from web redirect)
           const returnUrl = (parsedUrl.queryParams?.returnUrl as string) || '/';
 
-          // Extract tokens - check query params first (from smart redirect), then hash fragment (legacy)
-          let access_token: string | null = null;
-          let refresh_token: string | null = null;
           const code =
             typeof parsedUrl.queryParams?.code === 'string' ? parsedUrl.queryParams.code : null;
+          const handoffCode = readMobileHandoffCode(url);
 
-          // Method 1: Query params (from smart redirect page)
-          if (parsedUrl.queryParams?.access_token && parsedUrl.queryParams?.refresh_token) {
-            access_token = parsedUrl.queryParams.access_token as string;
-            refresh_token = parsedUrl.queryParams.refresh_token as string;
-            log.log('🔑 Tokens found in query params');
-          }
-
-          // Method 2: Hash fragment (legacy Supabase direct redirect)
-          if (!access_token || !refresh_token) {
-            if (hashFragment) {
-              log.log('🔍 Checking hash fragment for tokens...');
-
-              try {
-                const hashParams = new URLSearchParams(hashFragment);
-                access_token = access_token || hashParams.get('access_token');
-                refresh_token = refresh_token || hashParams.get('refresh_token');
-
-                // Also try parsing as JSON (some formats)
-                if (!access_token && hashFragment.startsWith('{')) {
-                  const hashData = JSON.parse(decodeURIComponent(hashFragment));
-                  access_token = hashData.access_token || hashData.accessToken;
-                  refresh_token = hashData.refresh_token || hashData.refreshToken;
-                }
-              } catch (parseError) {
-                log.warn('⚠️ Error parsing hash fragment:', parseError);
-                // Try direct extraction
-                const accessTokenMatch = hashFragment.match(/access_token=([^&]+)/);
-                const refreshTokenMatch = hashFragment.match(/refresh_token=([^&]+)/);
-                access_token =
-                  access_token ||
-                  (accessTokenMatch ? decodeURIComponent(accessTokenMatch[1]) : null);
-                refresh_token =
-                  refresh_token ||
-                  (refreshTokenMatch ? decodeURIComponent(refreshTokenMatch[1]) : null);
-              }
-            }
-          }
-
-          log.log('🔑 Token extraction result:', {
-            hasAccessToken: !!access_token,
-            hasRefreshToken: !!refresh_token,
+          log.log('🔑 Auth callback credential:', {
+            hasHandoffCode: !!handoffCode,
             hasCode: !!code,
             termsAccepted,
             returnUrl,
           });
 
-          if ((access_token && refresh_token) || code) {
-            const stateOk = await consumeAuthCallbackState(callbackState);
-            if (!stateOk) {
+          if (handoffCode || code) {
+            const callback = await consumeAuthCallbackPkce(callbackState);
+            if (!callback.ok) {
               log.warn('⚠️ Auth callback rejected: missing or invalid state');
               isHandlingDeepLink = false;
               replace('/auth');
@@ -412,16 +375,30 @@ export default function RootLayout() {
               email?: string | null;
               user_metadata?: Record<string, unknown>;
             } | null = null;
-            let sessionError: Error | null = null;
+            let sessionError: { message?: string } | null = null;
 
-            if (access_token && refresh_token) {
-              log.log('✅ Setting session with tokens...');
-              const { data, error } = await supabase.auth.setSession({
-                access_token,
-                refresh_token,
+            if (handoffCode) {
+              if (!callback.codeVerifier) {
+                await clearWebRegistrationHandoff();
+                log.warn('⚠️ Auth callback rejected: missing PKCE verifier');
+                isHandlingDeepLink = false;
+                replace('/auth');
+                return;
+              }
+              log.log('✅ Exchanging one-time mobile handoff code...');
+              const exchanged = await exchangeMobileHandoff({
+                apiUrl: API_URL,
+                code: handoffCode,
+                codeVerifier: callback.codeVerifier,
+                state: callbackState ?? '',
               });
-              callbackUser = data.user;
-              sessionError = error;
+              if (exchanged.session) {
+                const { data, error } = await supabase.auth.setSession(exchanged.session);
+                callbackUser = data.user;
+                sessionError = error;
+              } else {
+                sessionError = exchanged.error ?? { message: 'Could not finish signing in.' };
+              }
             } else if (code) {
               log.log('✅ Exchanging auth callback code...');
               const { data, error } = await supabase.auth.exchangeCodeForSession(code);
@@ -473,8 +450,8 @@ export default function RootLayout() {
               isHandlingDeepLink = false;
             }, 1000);
           } else {
-            // No tokens found - could be an error we didn't catch or a malformed URL
-            log.warn('⚠️ No tokens found in URL - redirecting to auth');
+            // No handoff code or authorization code — malformed or unrelated URL.
+            log.warn('⚠️ No auth credential found in URL - redirecting to auth');
             isHandlingDeepLink = false;
             replace('/auth');
           }

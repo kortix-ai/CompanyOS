@@ -3,10 +3,11 @@
  * `kortix_v2_ux`).
  *
  * The DM is stored apart from the sessions that do the work, Slack style: it
- * holds every prompt the person sends and every message the agent posts. The
- * platform posts the last message of each thread worker's turn in its thread; `post`
- * is for a message before that (a question while working, a file, the result
- * of long work) and for a task session, which never posts by itself.
+ * holds every prompt the person sends and every message the agent posts.
+ * `post` is how the agent answers: the person never sees the text a session
+ * writes for itself. A post is the outcome in words, with what shows it: files,
+ * Kortix artifacts, or an ```openui block in the text (the API refuses one that
+ * does not render and says why).
  *
  * Wire contract: `BOT_MESSAGE_ROUTES` in packages/api-contract/src/bots.ts.
  * - Inside a session (KORTIX_SESSION_ID): `/workspaces/:id/sessions/:sid/chat-messages`
@@ -21,6 +22,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { genuiToMarkdown } from '@kortix/sdk/genui';
 import { clientFromAuth } from '../api/client.ts';
 import { sandboxEnvValue } from '../api/sandbox-env.ts';
 import {
@@ -46,16 +48,18 @@ const HELP = help`Usage: kortix board post|history [<agent>] [options]
 An agent's chat with a person holds every prompt the person sends and every
 message the agent posts; the work runs in the sessions it links to.
 
-The chat has threads, and each thread has its own session. In it, the last
-message of each turn is posted in that thread for you. Post earlier with
-kortix board post (it posts in your thread): a question while you work, a
-file, the result of long work. A task session never posts by itself: post
-from it.
+The person sees only what is posted: the text a session writes for itself
+never reaches them. End each turn with one post. Its first sentence is the
+outcome; what shows it goes with it:
 
-Hand over the deliverable itself, never a report about it: a Kortix artifact
-(slides, doc, sheet, page) with --artifact shows as a live preview in the
-chat; a file goes with --file. An artifact this session made, or one whose
-link is in the text, is attached by itself once per chat.
+  an artifact   --artifact: slides, a doc, a sheet or a page, as a live
+                preview. One this session made, or one whose link is in the
+                text, is attached by itself once per chat.
+  a file        --file: the finished file they asked for, never sources,
+                zips, notes or a report about the work.
+  a block       an \`\`\`openui block in the text, for figures, a comparison, a
+                ranking or steps (syntax: the kortix-genui skill). A block
+                that does not render is refused with the reason.
 
 Subcommands:
   post "<text>"             Post a message to the person now. "-" reads the
@@ -73,7 +77,9 @@ Subcommands:
 Options:
   <agent>                   history, outside a session: the agent's slug.
   --file <path>             post: attach a file from this computer. Repeat it
-                            for more files (at most 10).
+                            for more files (at most 10). An .html file needs
+                            its artifact in the same post: hand over a page
+                            with kortix artifacts publish and --artifact.
   --artifact <id|url>       post: hand over a Kortix artifact of this
                             workspace, by its id or its link. Repeat it for
                             more artifacts (at most 10).
@@ -98,7 +104,14 @@ Examples:
   kortix board post "The report is ready: 3 of 4 checks pass."
   kortix board post "Here is the deck." --file /workspace/out/deck.pdf
   kortix board post "The Q3 deck: 12 slides." --artifact 3f1c8a52-9b7e-4c1d-8f2a-6e5d4c3b2a19
-  kortix board post - < summary.md
+  kortix board post - <<'EOF'
+  Signups grew every day this week, to 170 on Wednesday.
+
+  \`\`\`openui
+  root = BarChart(["Mon", "Tue", "Wed"], [s], "the signups export", "users")
+  s = Series("Signups", [120, 150, 170])
+  \`\`\`
+  EOF
   kortix board history --search invoice
   kortix board history --thread 3f1c8a52-9b7e-4c1d-8f2a-6e5d4c3b2a19
   kortix board history ledger --limit 20
@@ -170,7 +183,7 @@ export function renderHistory(page: ChatMessagesPage, reader: ChatReader, opts: 
     // A reply names its thread, so `--thread <root_id>` can read the rest of it; a thread read names none.
     const thread = message.thread_root_id && !opts.thread ? ` · in thread ${message.thread_root_id}` : '';
     out.push(`${C.bold}#${message.seq}${C.reset}  ${authorLabel(message, reader)} ${C.dim}· ${formatUtcInstant(message.created_at)}${thread}${C.reset}`);
-    for (const line of terminalText(message.text).split('\n')) out.push(`  ${line}`);
+    for (const line of terminalText(genuiToMarkdown(message.text)).split('\n')) out.push(`  ${line}`);
     for (const file of message.files) out.push(`  ${C.dim}file${C.reset}  ${terminalName(file.path)}`);
     for (const artifact of message.artifacts ?? []) out.push(`  ${C.dim}artifact${C.reset}  ${terminalName(artifact.url)}`);
     out.push('');
@@ -294,6 +307,12 @@ export async function runChat(argv: string[]): Promise<number> {
         return fail(`--file ${file}: no such file.`);
       }
       if (!isFile) return fail(`--file ${file}: not a file.`);
+      // A lone page file shows without its styles and images. The API refuses it too.
+      if (/\.html?$/i.test(path)) {
+        return fail(
+          `--file ${file}: a page goes out as an artifact, with its styles and images. Run kortix artifacts publish <the page's folder, or the .html file when it is self-contained>, then post it with --artifact <id>. If they asked for the source, post a .zip.`,
+        );
+      }
       files.push({ path });
     }
     if (flags.artifacts.length > ARTIFACTS_MAX) return fail(`At most ${ARTIFACTS_MAX} --artifact per post; got ${flags.artifacts.length}.`);

@@ -13,6 +13,7 @@ import { APPROVAL_RERUN_WINDOW_MS } from '../connectors/approval-expiry';
 import { isPlainRecord } from '../connectors/args-preview';
 import type { serializeReviewItem } from './review-items';
 import type { ApprovalResolvers } from './lib/approval-authority';
+import { autoMergeRecordOf } from './change-requests';
 import { storedRiskOf } from './change-request-risk';
 import { validRiskOverride } from './change-request-risk-override';
 
@@ -42,6 +43,8 @@ const CALL_RISK: Record<'read' | 'write' | 'destructive', ReviewItemDTO['risk']>
   write: 'medium',
   destructive: 'high',
 };
+/** The rated risk of a connector call: an unrated one reads as medium. */
+export const callRisk = (risk: ConnectorCallRow['risk']): ReviewItemDTO['risk'] => (risk ? CALL_RISK[risk] : 'medium');
 
 /**
  * A pending-approval connector tool call, presented as an `approval` review item.
@@ -82,7 +85,7 @@ export function connectorCallToReviewItem(
     status: includeArgsPreview ? 'needs_you' : 'waiting',
     can_resolve: includeArgsPreview,
     resolvers: options.resolvers ?? null,
-    risk: ex.risk ? CALL_RISK[ex.risk] : 'medium',
+    risk: callRisk(ex.risk),
     source: 'agent',
     title: `Approve: ${ex.actionPath}`,
     summary: `${ex.actionPath} · awaiting approval`,
@@ -266,7 +269,7 @@ function stringLines(value: unknown): string[] | null {
  * The agent's report (`metadata.outcome`, change-request-outcome.ts) as the
  * item detail shows it. Absent keys stay absent, so an old row reads as before.
  */
-function crOutcomeDetail(meta: Record<string, unknown>): Record<string, unknown> {
+export function crOutcomeDetail(meta: Record<string, unknown>): Record<string, unknown> {
   const outcome = isPlainRecord(meta.outcome) ? meta.outcome : null;
   if (!outcome) return {};
   const summary = nonEmptyString(outcome.summary);
@@ -281,14 +284,18 @@ function crOutcomeDetail(meta: Record<string, unknown>): Record<string, unknown>
   };
 }
 
-/**
- * The revert as the item detail shows it: `reverted_at`, from the revert
- * columns (`revert.reverted_at`). How it was merged is the change request's own
- * `merge_mode` and `auto_merge`, read from the request.
- */
+// Only the merge record can attribute an automatic merge. A held check
+// followed by a manual merge carries no automatic attribution.
 function crHistoryDetail(cr: ChangeRequestRow): Record<string, unknown> {
-  const reverted = cr.status === 'merged' && cr.revertCommitSha && cr.revertedAt ? cr.revertedAt.toISOString() : null;
-  return reverted ? { reverted_at: reverted } : {};
+  if (cr.status !== 'merged') return {};
+  const auto = autoMergeRecordOf(cr);
+  return {
+    ...(cr.revertCommitSha && cr.revertedAt ? { reverted_at: cr.revertedAt.toISOString() } : {}),
+    ...(auto?.status === 'merged' ? {
+      merge_mode: 'auto',
+      auto_merge: { status: auto.status, agent: auto.agent, checked_at: auto.checked_at },
+    } : {}),
+  };
 }
 
 /** The agent's choices (`metadata.outcome.options`, C6), each with `recommended` set. */
@@ -323,6 +330,41 @@ function crPeopleDetail(cr: ChangeRequestRow, meta: Record<string, unknown>): Re
   };
 }
 
+/** The level a change request shows: a person's level for its head (open only), else the stored rating, else medium. */
+export function changeRequestRisk(cr: Pick<ChangeRequestRow, 'status' | 'headCommitSha' | 'metadata'>): ReviewItemDTO['risk'] {
+  const override = cr.status === 'open' ? validRiskOverride(cr.metadata, cr.headCommitSha) : null;
+  return override?.level ?? storedRiskOf(cr.metadata, null)?.level ?? 'medium';
+}
+
+const SUMMARY_MAX = 300;
+
+/** The first sentence line of a Markdown description, without its marks. Headings, code, tables and comments are skipped. */
+function firstPlainLine(markdown: string | null): string | null {
+  let fenced = false;
+  for (const raw of (markdown ?? '').split('\n')) {
+    const line = raw.trim();
+    if (line.startsWith('```')) fenced = !fenced;
+    if (fenced || !line || /^(#|```|<|\||!\[|[-*_]{3,}$)/.test(line)) continue;
+    const text = line
+      .replace(/^(?:[-*+]|\d+\.|>)\s+(?:\[[ x]\]\s+)?/i, '')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\*\*|__|`/g, '')
+      .trim();
+    if (text) return text;
+  }
+  return null;
+}
+
+/** What the change does, in plain words: the agent's own summary, else its description, else how much it touches. Branch names stay in `detail`. */
+export function changeRequestSummary(cr: Pick<ChangeRequestRow, 'description' | 'metadata'>): string {
+  const outcome = crOutcomeDetail(isPlainRecord(cr.metadata) ? cr.metadata : {}).outcome_summary as string | undefined;
+  const said = outcome ?? firstPlainLine(cr.description);
+  if (said) return said.length <= SUMMARY_MAX ? said : `${said.slice(0, SUMMARY_MAX - 1).trimEnd()}…`;
+  const files = storedRiskOf(cr.metadata, null)?.files_changed;
+  if (typeof files !== 'number' || files < 1) return 'A change to this workspace';
+  return files === 1 ? 'Changes 1 file' : `Changes ${files} files`;
+}
+
 /** A Change Request, presented as a `change` review item. */
 export function changeRequestToReviewItem(cr: ChangeRequestRow): ReviewItemDTO {
   const meta = isPlainRecord(cr.metadata) ? cr.metadata : {};
@@ -344,10 +386,10 @@ export function changeRequestToReviewItem(cr: ChangeRequestRow): ReviewItemDTO {
     status,
     // The stored rating (change-request-risk.ts). Until the first one is
     // computed the change reads as medium: never low on no evidence.
-    risk: override?.level ?? risk?.level ?? 'medium',
+    risk: changeRequestRisk(cr),
     source: 'web',
     title: cr.title,
-    summary: `#${cr.number} · ${cr.headRef} → ${cr.baseRef}`,
+    summary: changeRequestSummary(cr),
     detail: {
       cr_id: cr.crId,
       number: cr.number,

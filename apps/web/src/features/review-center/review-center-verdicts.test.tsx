@@ -71,6 +71,10 @@ mock.module('@kortix/ui/providers/ui-provider', () => ({
   }),
 }));
 
+// The rows are in the page's list, closed at first.
+Object.assign(globalThis, { localStorage: window.localStorage });
+window.localStorage.setItem('kortix:review-list-open', '1');
+
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { NextIntlClientProvider } = await import('@/i18n/use-translations');
 const { PROJECT_ACTIONS, reviewVerdictAllowed } = await import('@kortix/sdk');
@@ -186,7 +190,7 @@ describe('an item opens in the detail pane beside the list', () => {
     mount([OUTPUT, CHANGE], MANAGER);
     expect(pane()?.textContent).toContain(OUTPUT.title);
     expect(pane()?.textContent).toContain('the page');
-    expect(pane()?.textContent).toContain('Approve & publish');
+    expect(buttons()).toContain('Approve');
     // The list is still drawn: the change request's row sits beside the pane.
     expect(text()).toContain(CHANGE.title);
     // The open item's row is marked as the current one.
@@ -222,18 +226,18 @@ describe('the review page of one item', () => {
     search = `id=${OUTPUT.id}`;
     mount([OUTPUT], MEMBER);
     expect(text()).toContain(OUTPUT.title);
-    expect(buttons()).not.toContain('Approve & publish');
+    expect(buttons()).not.toContain('Approve');
     expect(buttons()).not.toContain('Request changes');
   });
 
   test('a manager gets both verdicts on a native output', () => {
     search = `id=${OUTPUT.id}`;
     mount([OUTPUT], MANAGER);
-    expect(buttons()).toContain('Approve & publish');
+    expect(buttons()).toContain('Approve');
     expect(buttons()).toContain('Request changes');
   });
 
-  // A change request's one verb is in the pane's action pill: "Merge it".
+  // A change request's one verb is in the pane's action pill: "Merge".
   // Ask for changes is a mode of Reply, the composer that writes to the
   // session that proposed the change; E opens it in that mode.
   /** The pane's reply composer, or null while the pill is closed. */
@@ -259,7 +263,7 @@ describe('the review page of one item', () => {
   test('a merge-only role gets Merge and no Ask for changes on a change request', () => {
     search = `id=${PROPOSED.id}`;
     mount([PROPOSED], MERGER);
-    expect(buttons()).toContain('Merge it');
+    expect(buttons()).toContain('Merge');
     // E opens nothing and sends nothing.
     press('e');
     expect(composer()).toBeNull();
@@ -273,7 +277,7 @@ describe('the review page of one item', () => {
   test('a reviewer gets Ask for changes and no Merge on a change request', () => {
     search = `id=${PROPOSED.id}`;
     mount([PROPOSED], REVIEWER);
-    expect(buttons()).not.toContain('Merge it');
+    expect(buttons()).not.toContain('Merge');
     press('e');
     expect(composer()?.getAttribute('data-mode')).toBe('changes');
     const changes = openModeMenu().find((row) => row.dataset.testid === 'composer-changes');
@@ -283,7 +287,7 @@ describe('the review page of one item', () => {
 
   /** Opens the change pane's ⋯ menu and returns its rows. */
   function openPaneMenu(): HTMLElement[] {
-    const trigger = document.querySelector<HTMLButtonElement>('article [data-testid="change-overflow"]');
+    const trigger = document.querySelector<HTMLButtonElement>('[data-testid="change-overflow"]');
     if (!trigger) return [];
     act(() => {
       trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
@@ -293,13 +297,11 @@ describe('the review page of one item', () => {
     return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
   }
 
-  // The pane's action pill holds the verdicts: Open session sits in its ⋯ menu.
-  test('a change request opens the session that proposed it from the ⋯ menu', () => {
+  test('a change request opens the session that proposed it from the line under its title', () => {
     search = `id=${PROPOSED.id}`;
     mount([PROPOSED], REVIEWER);
-    expect(buttons()).not.toContain('Open session');
-    const open = openPaneMenu().find((row) => row.textContent?.includes('Open session'));
-    expect(open).toBeDefined();
+    const open = document.querySelector<HTMLButtonElement>('article [data-testid="review-session"]');
+    expect(open?.textContent).toBe('Open session');
     act(() => open!.click());
     expect(calls).toContain('open ses_origin');
   });
@@ -326,7 +328,7 @@ describe('the review page of one item', () => {
   test('a built-in member gets neither on a change request', () => {
     search = `id=${PROPOSED.id}`;
     mount([PROPOSED], MEMBER);
-    expect(buttons()).not.toContain('Merge it');
+    expect(buttons()).not.toContain('Merge');
     openReply();
     expect(composer()?.getAttribute('data-mode')).toBe('ask');
     expect(openModeMenu()).toEqual([]);
@@ -434,7 +436,7 @@ describe('the review page of one item', () => {
     document.body.innerHTML = '';
     mount([CONFLICTED], MANAGER);
     expect(buttons()).toContain('Fix conflicts');
-    expect(buttons()).not.toContain('Merge it');
+    expect(buttons()).not.toContain('Merge');
   });
 });
 
@@ -490,7 +492,9 @@ describe('j and k with an item open', () => {
     search = `id=${encodeURIComponent(order[1])}`;
     mount(items, MANAGER);
     press('j');
-    expect(replaced.at(-1)).toContain(`id=${encodeURIComponent(order[2])}`);
+    const titleOf = (id: string) => items.find((item) => item.id === id)!.title;
+    expect(document.querySelector('article')?.textContent).toContain(titleOf(order[2]!));
+    expect(document.querySelector('article')?.textContent).not.toContain(titleOf(order[1]!));
   });
 });
 
@@ -498,14 +502,15 @@ describe('Enter with an item open', () => {
   test('on a focused button in the pane is that button\'s, not "open the cursor row"', () => {
     search = `id=${OUTPUT.id}`;
     mount([OUTPUT, CHANGE], MANAGER);
-    const verdict = [...document.querySelectorAll<HTMLButtonElement>('article button')].find(
-      (b) => b.textContent?.trim() === 'Approve & publish',
+    const verdict = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (b) => b.textContent?.trim() === 'Approve',
     )!;
     act(() => verdict.focus());
     act(() => {
       verdict.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     });
     // The shortcut stood aside: no navigation to any row.
+    expect(document.querySelector('article')?.textContent).toContain(OUTPUT.title);
     expect(replaced).toEqual([]);
   });
 });

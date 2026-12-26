@@ -692,10 +692,7 @@
       "count": 2
     },
     "kortix-api/projects-surface": {
-      "count": 6
-    },
-    "no-restricted-imports": {
-      "count": 2
+      "count": 4
     },
     "no-restricted-syntax": {
       "count": 2
@@ -711,7 +708,7 @@
       "count": 2
     },
     "no-console": {
-      "count": 2
+      "count": 1
     }
   },
   "src/config-releases/session-agent.ts": {
@@ -914,10 +911,10 @@
   },
   "src/drives/routes.ts": {
     "kortix-api/path-access-decision": {
-      "count": 6
+      "count": 4
     },
     "kortix-api/path-access-read-gate": {
-      "count": 2
+      "count": 1
     }
   },
   "src/ensure-schema.ts": {
@@ -987,11 +984,6 @@
   },
   "src/http-errors.ts": {
     "kortix-api/projects-surface": {
-      "count": 1
-    }
-  },
-  "src/iam/actor.ts": {
-    "no-restricted-properties": {
       "count": 1
     }
   },
@@ -1117,11 +1109,8 @@
       "count": 1
     }
   },
-  "src/llm-gateway/credentials/opencode-console.ts": {
+  "src/llm-gateway/credentials/stored-login.ts": {
     "kortix-api/projects-surface": {
-      "count": 1
-    },
-    "kortix-api/replica-local": {
       "count": 1
     }
   },
@@ -2353,7 +2342,7 @@
       "count": 4
     },
     "no-console": {
-      "count": 7
+      "count": 5
     }
   },
   "src/sandbox-proxy/forward/access.ts": {
@@ -2945,6 +2934,11 @@
   "src/worker/jobs/trigger-scheduler.ts": {
     "kortix-api/projects-surface": {
       "count": 2
+    }
+  },
+  "src/iam/token-credential.ts": {
+    "no-restricted-properties": {
+      "count": 1
     }
   }
 }

@@ -46,6 +46,7 @@ import {
   buildSandboxInitFailureMetadata,
   buildSandboxInitSuccessMetadata,
   isSnapshotStillBuilding,
+  isStaleCreateKey,
   retrySandboxProvisionCreate,
   SANDBOX_INIT_MAX_ATTEMPTS,
   sandboxInitMetadataPatch,
@@ -75,7 +76,7 @@ import { resolveLlmGatewayBaseUrl } from '../../llm-gateway/sandbox-base-url';
 import { RuntimeIdentityConflictError } from '../../projects/runtime-identity-error';
 import { instanceStampMetadata } from '../../projects/instance-scope';
 import { withTimeout, configuredTimeoutMs } from '../../shared/with-timeout';
-import { classifySandboxProvisioningFailure } from './sandbox-provisioning-error';
+import { classifySandboxProvisioningFailure, classifySessionSetupFailure } from './sandbox-provisioning-error';
 import { myKortixSessionGrant, recordProvisionTiming } from '../../projects/surface';
 import { devTunnelStamp } from '../dev-tunnel-stamp';
 import { resolveSessionOnBehalfOf } from '../../projects/lib/on-behalf-of';
@@ -446,6 +447,8 @@ interface SessionProvisionState {
   lastProvisionAttempt: number;
   lastProvisionMaxAttempts: number;
   platinumCreateAttempt: number;
+  /** Attempts advanced past a key Platinum had used for another create body. */
+  staleCreateKeySkips: number;
   // Drives mount on Platinum only: resolved on the first Platinum attempt and
   // reused by every later one, so a retry keeps the same create body. The
   // provider drops them itself when Platinum refuses the create over them.
@@ -647,6 +650,7 @@ export async function provisionSessionSandbox(opts: {
     lastProvisionAttempt: SANDBOX_INIT_MAX_ATTEMPTS,
     lastProvisionMaxAttempts: SANDBOX_INIT_MAX_ATTEMPTS,
     platinumCreateAttempt: 0,
+    staleCreateKeySkips: 0,
     driveMounts: undefined,
     driveMountsResolved: false,
     workspaceVolume: undefined,
@@ -765,6 +769,15 @@ export async function provisionSessionSandbox(opts: {
   }
   const sandboxRows = rowResult.value;
   const sessionToken = tokenResult.value;
+  // Fetch cold memory indexes while the box boots, not on the first prompt's deadline.
+  void import('../../memory/turn-body').then(async ({ memoryV2Metadata }) => {
+    const metadata = await memoryV2Metadata(projectId);
+    if (metadata !== undefined) {
+      const { prewarmMemoryTurn } = await import('../../memory/store-turn');
+      await prewarmMemoryTurn({ projectId, accountId, metadata }, opts.agentName, userId);
+    }
+  }).catch((error: unknown) => logger.warn('[memory] prewarm failed', { error: String(error) }));
+
   const [sandbox] = sandboxRows;
   if (!sandbox) throw new RuntimeIdentityConflictError(sandboxId);
   tl.mark('row+tokens');
@@ -787,8 +800,20 @@ export async function provisionSessionSandbox(opts: {
   // (principal.freeModelsOnly, resolve-candidates.ts).
 
   const extraEnvVars = await extraEnvRead.catch(async (error) => {
-    // The row exists and no box ever will: close it. The caller fails the session.
-    await transitionSandbox('failProvisioning', sandbox.sandboxId).catch(() => null);
+    // The row exists and no box ever will: close it, with the real cause. A row
+    // closed without one reads as "The sandbox provider could not start this
+    // session", which blames the provider for a Kortix-side failure.
+    const raw = error instanceof Error ? error.message : String(error);
+    const failure = classifySessionSetupFailure(error);
+    await transitionSandbox('failProvisioning', sandbox.sandboxId, {
+      metadata: sandboxInitMetadataPatch(sandbox.metadata as Record<string, unknown> | null, {
+        initStatus: 'failed',
+        errorMessage: failure.userMessage,
+        lastProvisioningError: raw.slice(0, 500),
+        failureCategory: failure.category,
+        failureTransient: failure.transient,
+      }),
+    }).catch(() => null);
     throw error;
   });
 
@@ -1205,6 +1230,16 @@ async function createAttemptSandbox(
       providerCreateInput.createAttempt = state.platinumCreateAttempt;
       return null;
     }
+    // S1: Platinum already used this attempt's key for another create body: an
+    // earlier box of this session (a row inserted fresh after a recover counts
+    // from 1 again). That create is not this one, so the next attempt gets a
+    // fresh key. Bounded: a session has few earlier creates.
+    if (isStaleCreateKey(createErr) && state.staleCreateKeySkips < 5) {
+      state.staleCreateKeySkips += 1;
+      state.platinumCreateAttempt += 1;
+      providerCreateInput.createAttempt = state.platinumCreateAttempt;
+      return null;
+    }
     throw createErr;
   }
   return { result, attempts };
@@ -1294,7 +1329,7 @@ async function settleSandboxStoppedDuringCreate(
     // `/Project` level is followed after it. A folder that does not leave the
     // box throws, and the failure path removes the box.
     const { recordBootedBox } = await import('../../drives/service');
-    await recordBootedBox(sandbox.sandboxId, { provider: providerName, externalId: result.externalId }, boot.mountedDrives, (kept) =>
+    await recordBootedBox(sandbox.sandboxId, { provider: providerName, externalId: result.externalId, oneTree: state.driveMounts?.oneTree === true }, boot.mountedDrives, (kept) =>
       transitionSandbox('stop', sandbox.sandboxId, {
         columns: { externalId: result.externalId, baseUrl: result.baseUrl || null },
         metadata: sandboxInitMetadataPatch(snapshot, kept === boot.mountedDrives ? stopMetadata : { ...stopMetadata, driveMounts: kept }),
@@ -1383,7 +1418,7 @@ async function activateProvisionedSandbox(
   const { recordBootedBox } = await import('../../drives/service');
   const finished = await recordBootedBox(
     sandbox.sandboxId,
-    { provider: providerName, externalId: result.externalId },
+    { provider: providerName, externalId: result.externalId, oneTree: state.driveMounts?.oneTree === true },
     boot.mountedDrives,
     (kept) =>
       transitionSandbox('activate', sandbox.sandboxId, {

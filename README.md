@@ -9,31 +9,33 @@
 
 **The open-source CompanyOS: the operating system for the AI-native company.**
 
+The leading open-source alternative to Claude Cowork and ChatGPT Work.
+
 Open Source &nbsp;·&nbsp; Extensible &nbsp;·&nbsp; Multiplayer &nbsp;·&nbsp; Sovereign
 
-Connect every data source, orchestrate agents, and keep their skills, memory and connectors in one
-git repo you own.
+[![TRY KORTIX CLOUD →](https://img.shields.io/badge/TRY%20KORTIX%20CLOUD%20%E2%86%92-%230099FF?style=for-the-badge)](https://kortix.com/auth?utm_source=github&utm_medium=readme&utm_campaign=readme_cta)
 
-Build custom agents on pi and ship them from that repo. Schedules, webhooks, your tools' events
-and your team's messages start them. My Kortix routes the work, and swarms of agents run it in
-parallel, each on its own cloud computer with state that persists.
+<img src="apps/web/public/media/showcase/kortix-readme.gif" alt="The Kortix CompanyOS home page: the sovereign CompanyOS, and an agent building a revenue dashboard for a sample company in its own session" width="880" />
 
-Agents connect to 3,000+ apps, build and host the apps your company needs, and land every change
-through a review your team approves. Share agents and context across your whole team.
-Open source, any model, on your infrastructure or ours.
+</div>
 
 [![GitHub stars](https://img.shields.io/github/stars/kortix-ai/CompanyOS?style=flat&color=111111&label=Stars)](https://github.com/kortix-ai/CompanyOS/stargazers)
 [![Release](https://img.shields.io/github/v/release/kortix-ai/CompanyOS?style=flat&color=111111&label=Release)](https://github.com/kortix-ai/CompanyOS/releases/latest)
 [![Guide](https://img.shields.io/badge/Guide-kortix.com%2Fdocs-111111.svg)](https://kortix.com/docs/guide)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-111111.svg)](#contributing)
 
-[Website](https://kortix.com) · [Guide](https://kortix.com/docs/guide) · [Cloud](https://kortix.com/auth) · [AI Transformation](https://kortix.com/services) · [Manifesto](MANIFESTO.md)
+[Website](https://kortix.com) · [Guide](https://kortix.com/docs/guide) · [AI Transformation](https://kortix.com/services) · [Manifesto](MANIFESTO.md)
 
-<br />
+Connect every data source, orchestrate agents, and keep their skills, memory and connectors in one
+place, shared across your whole team.
 
-<img src="apps/web/public/media/showcase/kortix-readme.gif" alt="The Kortix CompanyOS home page: the sovereign CompanyOS, and an agent building a revenue dashboard for a sample company in its own session" width="880" />
+Build custom agents on pi and ship them from your workspace's Git repo. Schedules, webhooks, your tools' events
+and your team's messages start them. My Kortix routes the work, and swarms of agents run it in
+parallel, each on its own cloud computer with state that persists.
 
-</div>
+Agents connect to 3,000+ apps, build and host the apps your company needs, and land every change
+through a review your team approves. Open source, any model (BYOK), managed in our cloud or
+self-hosted on your infra.
 
 ---
 
@@ -222,7 +224,7 @@ pulls its images from Docker Hub, so this is a self-hosted install, not a discon
 One isolated machine per session · per-resource permissions for people and agents · roles, groups
 and an audit trail · SAML 2.0 single sign-on and SCIM 2.0 · connector credentials held server-side
 · secrets encrypted at rest with a key per project · merge deny-by-default for agents · approval
-rules you set · Kortix Cloud, your VPC or on-prem. **SOC 2 Type I verified.**
+rules you set · Kortix Cloud, your VPC or on-prem. **SOC 2 Type II verified.**
 [Security →](https://kortix.com/security)
 
 ---

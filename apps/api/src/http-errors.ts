@@ -44,6 +44,7 @@ import {
   isPersonRoleDenial,
   isPreviewSandboxDenied,
 } from './shared/dead-credential-log';
+import { errorSqlstate } from './shared/error-cause';
 import { inspectDatabaseError, isDatabaseUnavailableError } from './shared/database-errors';
 import { logWindowDecision, logWindowWarnDecision } from './shared/log-window';
 import {
@@ -242,7 +243,9 @@ function handleHttpException(
   // failed. Same line, same fields, same grouping; only the severity moves.
   const level = err.status >= 500 ? 'error' : 'warn';
   const line = `${method} ${path} -> ${err.status} [HTTPException]${reason ? ` ${reason}` : ''}`;
-  const fields = { status: err.status, message: err.message, reason, path, method };
+  // Two refusals with one sentence differ by the code of their cause (storage's, a database's SQLSTATE).
+  const code = errorSqlstate(err);
+  const fields = { status: err.status, message: err.message, reason, path, method, ...(code ? { code } : {}) };
   // A dead-credential refusal is the one 4xx a caller can receive forever:
   // the typed body already tells it to stop (code session_token_revoked),
   // but a caller that does not read it — an in-sandbox agent CLI retrying

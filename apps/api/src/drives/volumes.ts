@@ -1,6 +1,8 @@
 // The storage behind a drive: one Platinum volume in drive sync mode. Every
 // call here speaks the Platinum volumes API; nothing above this file does.
 
+import { failureText } from '../shared/error-cause';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { drives } from '@kortix/db';
 import { eq } from 'drizzle-orm';
@@ -155,8 +157,23 @@ export function folderTooLarge(body: PlatinumRefusal, atWrite: boolean): DriveSt
 /** Platinum's 403 quota_exceeded, by the limit it names. */
 function quotaExceeded(body: PlatinumRefusal, path: string): DriveStorageError {
   const limit = body.limit ?? 'bytes';
-  if ((limit === 'bytes' || limit === 'stored_bytes') && body.scope !== 'org') {
-    // The project's volume is full (its size, or what it stores with history).
+  if (limit === 'stored_bytes' && body.scope !== 'org') {
+    // The volume's stored-bytes budget: Platinum's estimate of what it stores with
+    // history, pending uploads and every write since its last sweep. Not the files
+    // the project holds, so not the plan's limit, and deleting files frees nothing
+    // before the next sweep. The numbers go to the log (the volume's route, not the
+    // file's path in its query), never to the person.
+    const detail = limitDetail('stored_bytes', body);
+    logger.error(`[drives] Platinum refused a write for a volume's stored-bytes budget: ${path.split('?')[0]}`, { ...detail, scope: body.scope ?? 'volume' });
+    return new DriveStorageError(
+      403,
+      "Not saved: Kortix storage for this project is at capacity. It counts file history and recent uploads, not only your files, so this is not your plan's Files limit. Try again in a few minutes.",
+      'quota_exceeded',
+      detail,
+    );
+  }
+  if (limit === 'bytes' && body.scope !== 'org') {
+    // The project's volume is full: its size, what one project's Files can hold.
     const detail = limitDetail('volume_bytes', body);
     const numbers = detail.max !== undefined && detail.used !== undefined ? `: ${formatBytes(detail.used)} of ${formatBytes(detail.max)} used` : '';
     return new DriveStorageError(
@@ -330,7 +347,7 @@ async function call(volume: DriveVolume | null, path: string, init: RequestInit 
         if (head.code !== 'unavailable') break;
       }
       await res.body?.cancel();
-      await Bun.sleep(delay);
+      await sleep(delay, undefined, { signal: init.signal ?? undefined });
       init.signal?.throwIfAborted();
       attempts++;
       res = await platinumFetch(path, init, origin);
@@ -347,7 +364,7 @@ async function call(volume: DriveVolume | null, path: string, init: RequestInit 
       const code = (head as { code?: string }).code;
       if (code !== 'transfer_limit_exceeded' && code !== 'rate_limited') break;
       await res.body?.cancel();
-      await Bun.sleep(wait);
+      await sleep(wait, undefined, { signal: init.signal ?? undefined });
       init.signal?.throwIfAborted();
       attempts++;
       res = await platinumFetch(path, init, origin);
@@ -365,7 +382,7 @@ async function call(volume: DriveVolume | null, path: string, init: RequestInit 
     // throttles dead-credential refusals: the first failure of a route shape
     // per window logs, the rest count toward its next line's `suppressed`.
     const { log, suppressed } = logWindowDecision(callLogKey(init.method ?? 'GET', path), Date.now());
-    if (log) logger.warn(`[drives] ${init.method ?? 'GET'} ${path} failed:`, { error: err instanceof Error ? err.message : String(err), suppressed });
+    if (log) logger.warn(`[drives] ${init.method ?? 'GET'} ${path} failed:`, { error: failureText(err), suppressed });
     throw new DriveStorageError(503, 'Drive storage is unavailable, try again shortly', 'drive_storage_unavailable');
   }
   // A mutation may have changed the folder tree (even a refusal can have
@@ -405,6 +422,11 @@ async function call(volume: DriveVolume | null, path: string, init: RequestInit 
       if (code === 'volume_in_other_region') {
         logger.warn(`[drives] ${init.method ?? 'GET'} ${path} -> 409 ${text.slice(0, 300)}`);
         throw new DriveStorageError(409, 'These files live in another region than this session', code);
+      }
+      if (code === 'directory_not_empty') throw new DriveStorageError(409, 'That folder is not empty', code);
+      // Every other code is no taken name (`mount_state_changed`: the box's mount settles). The code says which.
+      if (code !== undefined && !NAME_TAKEN_CODES.has(code)) {
+        throw new DriveStorageError(409, 'Files changed while this ran. Try again in a moment.', code);
       }
       throw new DriveStorageError(409, 'A file or folder with that name already exists', code);
     case 412:
@@ -458,6 +480,9 @@ async function callJson<T>(volume: DriveVolume | null, path: string, init: Reque
 
 const v = (volume: DriveVolume) => `/v1/volumes/${encodeURIComponent(volume.name)}`;
 
+/** The 409 codes that mean another file or folder has the name. */
+const NAME_TAKEN_CODES: ReadonlySet<string> = new Set(['path_exists', 'already_exists', 'is_a_directory', 'volume_exists']);
+
 /**
  * A volume's type, fixed when storage creates it. `block` syncs through
  * commits: each write is a commit, a mount pulls and saves. `sharedfs` is
@@ -484,6 +509,10 @@ export interface VolumeInfo {
   head_stamp?: string | null;
   /** The volume's history setting; null is storage's default policy. Absent from a storage version without the setting. */
   retention?: VolumeRetention | null;
+  /** A block volume's sync mode: `drive` (live sync, keep-both) or `git` (a mount is one writer's working copy). */
+  sync_mode?: string;
+  /** Boxes that mount the volume and run now. A stopped box does not count. */
+  live_mounts?: number;
 }
 
 /**
@@ -715,6 +744,10 @@ export interface VolumeEntry {
   type: 'file' | 'dir' | 'symlink';
   size: number;
   mtime: number;
+  /** The file's permission bits, when storage reports them. */
+  mode?: number;
+  /** The file's version, when a listing reports it (a shared volume): equal versions are the same file. */
+  version?: string | null;
 }
 
 /**
@@ -831,8 +864,6 @@ export async function listVolumeFilesPage(
 
 export interface VolumeFileStat extends VolumeEntry {
   version: string | null;
-  /** The file's permission bits, when storage reports them. */
-  mode?: number;
 }
 
 /** `signal` and a timeout of `ms`, whichever aborts first; the timeout alone without `signal`. */
@@ -1050,7 +1081,7 @@ async function commitSharedUpload(volume: DriveVolume, uploadId: string): Promis
     });
   }
   await removeVolumeFile(volume, dir, true).catch((err: unknown) => {
-    logger.warn(`[drives] removing the staging folder of upload ${uploadId} failed`, { error: err instanceof Error ? err.message : String(err) });
+    logger.warn(`[drives] removing the staging folder of upload ${uploadId} failed`, { error: failureText(err) });
   });
   return { outcome: 'written', commit_id: null, files: plan.files.length };
 }
@@ -1084,7 +1115,7 @@ async function sweepSharedUploads(volume: DriveVolume, now: number): Promise<voi
     }
   } catch (err) {
     if (err instanceof DriveStorageError && err.status === 404) return;
-    logger.warn(`[drives] sweeping abandoned uploads of ${volume.name} failed`, { error: err instanceof Error ? err.message : String(err) });
+    logger.warn(`[drives] sweeping abandoned uploads of ${volume.name} failed`, { error: failureText(err) });
   }
 }
 
@@ -1363,10 +1394,11 @@ export async function getVolumeCommit(volume: DriveVolume, commitId: string, opt
  * Platinum's verdict on whether the volume holds everything written to it:
  * `ok` once no mount, merge queue, open commit or block not yet in object
  * storage holds a write. `probe=false` reads it from Platinum's database.
+ * `reason` is the code of the worst finding, `ageSeconds` how long it holds.
  */
-export async function volumeHealth(volume: DriveVolume): Promise<{ status: string; reason: string | null }> {
-  const r = await callJson<{ status?: string; reason?: string | null }>(volume, `${v(volume)}/health?probe=false`, { signal: AbortSignal.timeout(15_000) });
-  return { status: r.status ?? 'unknown', reason: r.reason ?? null };
+export async function volumeHealth(volume: DriveVolume): Promise<{ status: string; reason: string | null; ageSeconds: number | null }> {
+  const r = await callJson<{ status?: string; reason?: string | null; reasons?: Array<{ code?: string; age_seconds?: number | null }> }>(volume, `${v(volume)}/health?probe=false`, { signal: AbortSignal.timeout(15_000) });
+  return { status: r.status ?? 'unknown', reason: r.reason ?? null, ageSeconds: r.reasons?.find((x) => x.code === r.reason)?.age_seconds ?? null };
 }
 
 /** One mount of a volume on a sandbox, running or stopped. */
@@ -1375,6 +1407,10 @@ export interface VolumeMount {
   mountPath: string;
   /** Platinum's mount state: `mounted`/`pulling`/`pending`/`unmounting`/`unflushed` on a live guest, `parked` on a stopped one. */
   state: string;
+  /** The mount holds writes not yet committed to the volume (`unflushed`, or `dirty_bytes` above 0). */
+  unsaved: boolean;
+  /** The mount's newest commit (a `side` commit the merge job lands on the head), null before its first. */
+  lastCommitId: string | null;
 }
 
 /** Every mount of the volume that has not ended, on any sandbox (`GET /v1/volumes/:v/mounts`). */
@@ -1384,6 +1420,8 @@ export async function listVolumeMounts(volume: DriveVolume): Promise<VolumeMount
     sandboxId: String(m.sandbox_id ?? ''),
     mountPath: String(m.mount_path ?? ''),
     state: String(m.state ?? ''),
+    unsaved: m.unflushed === true || Number(m.dirty_bytes ?? 0) > 0,
+    lastCommitId: typeof m.last_commit_id === 'string' ? m.last_commit_id : null,
   }));
 }
 
@@ -1440,7 +1478,7 @@ export async function platinumVolumeLimits(): Promise<PlatinumMountLimits> {
       // limits read is the designed outage signal, one line per window, not
       // one per retry.
       const { log, suppressed } = logWindowDecision('platinum volume limits', Date.now());
-      if (log) logger.warn('[drives] reading the Platinum volume limits failed:', { error: err instanceof Error ? err.message : String(err), suppressed });
+      if (log) logger.warn('[drives] reading the Platinum volume limits failed:', { error: failureText(err), suppressed });
       platinumLimitsCache = { value: {}, at: Date.now() + PLATINUM_LIMITS_RETRY_MS };
       return {} as PlatinumMountLimits;
     })
@@ -1474,6 +1512,17 @@ export interface SandboxVolumeMount {
   readOnly: boolean;
   /** The folder of the volume mounted, `/` for all of it. */
   subdir: string;
+  /** Platinum's mount state (`mounted`, `pending`, `failed`, …); absent from an older Platinum. */
+  state?: string;
+}
+
+/**
+ * A mount Platinum lists but never put in the guest: held `pending` or
+ * `failed`. Dev 2026-12-17: on a host that served no Files, a folder stayed
+ * `pending` for good, and an attach at its path answered that mount again (202).
+ */
+export function mountNotInGuest(m: Pick<SandboxVolumeMount, 'state'>): boolean {
+  return m.state === 'pending' || m.state === 'failed';
 }
 
 /** The volume mounts a sandbox has now, or null when Platinum cannot say. */
@@ -1494,6 +1543,7 @@ export async function sandboxVolumeMounts(externalId: string): Promise<SandboxVo
       volume: String(m.volume_name ?? m.volume_id ?? ''),
       readOnly: m.read_only === true,
       subdir: typeof m.subdir === 'string' && m.subdir ? m.subdir : '/',
+      ...(typeof m.state === 'string' ? { state: m.state } : {}),
     }));
   } catch {
     return null;
@@ -1567,6 +1617,10 @@ export async function detachSandboxVolume(externalId: string, mountPath: string)
     });
   } catch (err) {
     if (err instanceof DriveStorageError && err.status === 404) return;
+    // A running box keeps a folder that a process in it has open.
+    if (err instanceof DriveStorageError && err.code === 'volume_busy') {
+      throw new DriveStorageError(409, 'A program in the session still uses this folder', err.code);
+    }
     throw err;
   }
 }
@@ -1609,6 +1663,48 @@ export function guestUnmountScript(root: string, keep: readonly string[], mounti
     // The mount point as the kernel escaped it: `\NNN` becomes `\0NNN`, which `printf %b` reads as one octal byte.
     `t=$(printf '%b' "$(printf '%s' "$p" | sed 's/\\\\\\([0-7][0-7][0-7]\\)/\\\\0\\1/g')"); ` +
     `umount "$t" 2>/dev/null || umount -l "$t" || rc=1; done; exit $rc; }`
+  );
+}
+
+/** The box's own daemons: never ended to free a folder. A box whose daemon holds one for good is stopped instead (drives/service.ts). */
+const GUEST_DAEMONS = ['kortix-agent', 'kortixd', 'invm-agent'];
+
+/**
+ * End the processes of a running box that use the mount at `mountPath`:
+ * storage keeps a folder in the box while one has a file, its working
+ * directory or a mapping in it. SIGTERM, then SIGKILL after about 2 s.
+ */
+export async function endGuestHolders(externalId: string, mountPath: string): Promise<void> {
+  await execInSandbox(
+    externalId,
+    `holders() { ${guestHoldersScript(mountPath)}; }; ` +
+      `p=$(holders); [ -n "$p" ] || exit 0; kill $p 2>/dev/null; ` +
+      `for _ in 1 2 3 4; do sleep 0.5; p=$(holders); [ -n "$p" ] || exit 0; done; kill -9 $p 2>/dev/null; sleep 0.2; exit 0`,
+  );
+}
+
+/**
+ * The script that prints the pid of every process that uses the mount at
+ * `mountPath`, through any path the same mount has (the daemon binds folders
+ * at other paths too), as storage's own check in the guest decides it. It
+ * leaves out pid 1, itself and {@link GUEST_DAEMONS}. `proc`: a test passes its own.
+ */
+export function guestHoldersScript(mountPath: string, proc = '/proc'): string {
+  // Reads the mount table `T`, then paths from stdin: exit 0 when the nearest mount of one path is device `D`.
+  const uses =
+    'BEGIN { while ((getline l < ENVIRON["T"]) > 0) { split(l, f, " "); p = f[5]; gsub(/\\\\040/, " ", p); gsub(/\\\\011/, "\\t", p); gsub(/\\\\012/, "\\n", p); gsub(/\\\\134/, "\\\\", p); dev[p] = f[3] } } ' +
+    '/^\\// { sub(/ \\(deleted\\)$/, ""); best = ""; for (p in dev) if (length(p) > length(best) && ($0 == p || p == "/" || index($0, p "/") == 1)) best = p; if (dev[best] == ENVIRON["D"]) { hit = 1; exit } } ' +
+    'END { exit !hit }';
+  return (
+    `P=${shellQuote(proc)}; export M=${shellQuote(mountinfoPath(mountPath))}; ` +
+    `export D=$(awk '$5 == ENVIRON["M"] { d = $3 } END { print d }' "$P/self/mountinfo"); ` +
+    `if [ -n "$D" ]; then export X=$(printf '%02x:%02x' "\${D%%:*}" "\${D##*:}"); ` +
+    `for d in "$P"/[0-9]*; do pid=\${d##*/}; ` +
+    `case "$pid" in 1|"$$"|"$PPID") continue;; esac; ` +
+    `{ read -r c < "$d/comm"; } 2>/dev/null || continue; ` +
+    `case "$c" in ${GUEST_DAEMONS.join('|')}) continue;; esac; ` +
+    `if readlink "$d/cwd" "$d/root" "$d/exe" "$d"/fd/* 2>/dev/null | T="$d/mountinfo" awk ${shellQuote(uses)} || ` +
+    `awk '$4 == ENVIRON["X"] { hit = 1; exit } END { exit !hit }' "$d/maps" 2>/dev/null; then echo "$pid"; fi; done; fi`
   );
 }
 

@@ -94,6 +94,7 @@ import { LegacyChatGptUsage, SubscriptionUsageSection } from '../sections/view/s
 import { useTranslations } from '../../i18n';
 import { LLM_PROVIDERS, LLM_PROVIDER_BY_ID, type LlmProviderEntry } from '../../internal/lib/llm-providers';
 import { cn } from '../../internal/lib/utils';
+import { ListRowsSkeleton, useLoadReveal } from '../shared/capability-skeleton';
 import { useModelAccess } from '@kortix/sdk/react';
 
 // ─── View ────────────────────────────────────────────────────────────────────
@@ -600,17 +601,18 @@ function SignInSubRows({
 function ManagedUpgradeRow({ projectId, row }: { projectId: string; row: AccordionRowHeaderProps['row'] }) {
   const t = useTranslations('sessionUi.modelGate');
   const tAccess = useTranslations('modelAccess');
-  const { openUpgrade } = useModelConnectionGate(undefined, { projectId });
+  const tTrial = useTranslations('signupTrial');
+  const { openUpgrade, trialOffer } = useModelConnectionGate(undefined, { projectId, offerTrial: true });
   return (
     <div className="flex items-center gap-3">
       <ProviderLogoStatus providerId={row.id} label={row.label} status={row.status} size="medium" />
       <span className="min-w-0 flex-1">
         <span className="text-foreground block truncate text-sm font-medium">{row.label}</span>
-        <span className="text-muted-foreground block truncate text-xs">{tAccess('managedRowHint')}</span>
+        <span className="text-muted-foreground block truncate text-xs">{trialOffer?.line ?? tAccess('managedRowHint')}</span>
       </span>
       <Button type="button" className="shrink-0" onClick={openUpgrade}>
         <CreditCardIcon className="size-3.5 shrink-0" />
-        {t('upgrade')}
+        {trialOffer ? tTrial('startAction') : t('upgrade')}
       </Button>
     </div>
   );
@@ -848,18 +850,16 @@ export function ProviderAccordion({
     };
   }, [searchable, connectedIds, pooled.pooledProviderIds, search, access.data]);
 
+  const loading = providerStateLoading || pooled.isLoading;
+  const reveal = useLoadReveal(loading);
   const searching = search.trim().length > 0;
   const visibleAvailable = available.slice(0, searching ? available.length : visibleCount);
   const hiddenCount = available.length - visibleAvailable.length;
 
-  if (providerStateLoading || pooled.isLoading) {
+  if (loading) {
     return (
-      <div
-        className="flex min-h-[200px] items-center justify-center"
-        role="status"
-        aria-label={tI18nComplete.raw('text7f619ff13aa8')}
-      >
-        <Loading className="text-muted-foreground size-4 shrink-0" />
+      <div role="status" aria-busy aria-label={tI18nComplete.raw('text7f619ff13aa8')}>
+        <ListRowsSkeleton />
       </div>
     );
   }
@@ -972,7 +972,7 @@ export function ProviderAccordion({
   const empty = inUse.length === 0 && visibleAvailable.length === 0;
 
   return (
-    <div className={cn('flex flex-col gap-1', className)} data-provider-accordion="">
+    <div className={cn('flex flex-col gap-1', reveal, className)} data-provider-accordion="">
       {searchOpen ? (
         <div className="pb-2">
           <InputGroupSearch>

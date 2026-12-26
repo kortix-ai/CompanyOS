@@ -94,7 +94,7 @@ function useArtifactFileContent(path: string | null): FileContentResult {
   };
 }
 
-function useArtifactBinaryBlob(path: string | null): BinaryBlobResult {
+export function useArtifactBinaryBlob(path: string | null): BinaryBlobResult {
   const blob = useArtifactBlob(path);
   const bytes = blob.data ?? null;
   // Made in an effect, not a memo, as `useSvgObjectUrl` in the Files viewer
@@ -119,7 +119,8 @@ function useArtifactBinaryBlob(path: string | null): BinaryBlobResult {
   };
 }
 
-function ArtifactFilesProvider({ viewUrl, revision, children }: { viewUrl: string; revision?: string; children: ReactNode }) {
+/** The files of one artifact, at the version its signed `viewUrl` serves. */
+export function ArtifactFilesProvider({ viewUrl, revision, children }: { viewUrl: string; revision?: string; children: ReactNode }) {
   const files = useMemo(() => ({ viewUrl, revision }), [viewUrl, revision]);
   const source = useMemo<FileSource>(
     () => ({
@@ -148,7 +149,13 @@ interface ArtifactFileProps {
 }
 
 /** The artifact's entry file, read-only, filling its box. */
-export function ArtifactFileView({ viewUrl, entry, revision, className }: ArtifactFileProps) {
+export function ArtifactFileView({
+  viewUrl,
+  entry,
+  revision,
+  className,
+  onStatusChange,
+}: ArtifactFileProps & { onStatusChange?: (status: 'loading' | 'ready' | 'error') => void }) {
   return (
     <ArtifactFilesProvider viewUrl={viewUrl} revision={revision}>
       <FileContentRenderer
@@ -157,6 +164,7 @@ export function ArtifactFileView({ viewUrl, entry, revision, className }: Artifa
         showHeader={false}
         fitOnOpen
         className={cn('bg-background h-full', className)}
+        onStatusChange={onStatusChange}
       />
     </ArtifactFilesProvider>
   );

@@ -51,7 +51,9 @@ import { startBrowserAccountsWorker, stopBrowserAccountsWorker } from './browser
 import { startProductUsageWorker, stopProductUsageWorker } from './product-usage';
 import { startResidentialProxyBillingWorker, stopResidentialProxyBillingWorker } from './residential-proxy-billing';
 import { startRetentionErasureWorker, stopRetentionErasureWorker } from './retention-erasure';
+import { startReviewAgentChecksWorker, stopReviewAgentChecksWorker } from './review-agent-checks';
 import { startReviewRemindersWorker, stopReviewRemindersWorker } from './review-reminders';
+import { startSignupTrialRemindersWorker, stopSignupTrialRemindersWorker } from './signup-trial-reminders';
 import { startReviewStaleDismissWorker, stopReviewStaleDismissWorker } from './review-stale-dismiss';
 import { startSessionLogPurgeWorker, stopSessionLogPurgeWorker } from './session-log-purge';
 import { startStorageBillingWorker, stopStorageBillingWorker } from './storage-billing';
@@ -60,6 +62,8 @@ import { startSpaceWatcher, stopSpaceWatcher } from './space-watcher';
 import { startSpaceMemoryJob, stopSpaceMemoryJob } from './space-memory';
 import { startGoalReconciler, stopGoalReconciler } from './goal-reconciler';
 import { startConfigGitExport, stopConfigGitExport } from './config-git-export';
+import { startOneTreeSwitch, stopOneTreeSwitch } from './one-tree-switch';
+import { startRepoSync, stopRepoSync } from './repo-sync';
 import { startEvalRunner, stopEvalRunner } from './eval-runner';
 import { startWorkspaceCacheBuilder, stopWorkspaceCacheBuilder } from './workspace-cache-builder';
 import { startSlackTurnGc, stopSlackTurnGc } from './slack-turn-gc';
@@ -70,6 +74,7 @@ import { startTunnelForwardExpiry, stopTunnelForwardExpiry } from './tunnel-forw
 import { startWorkspaceIdFillWorker, stopWorkspaceIdFillWorker } from './workspace-id-fill';
 import { startWorkspaceSplitWorker, stopWorkspaceSplitWorker } from './workspace-split';
 import { startLegacyCredentialBackfillWorker, stopLegacyCredentialBackfillWorker } from './legacy-credential-backfill';
+import { startAgentRoleBackfillWorker, stopAgentRoleBackfillWorker } from './agent-role-backfill';
 
 import { startSalesOutbox, stopSalesOutbox } from './sales-outbox';
 
@@ -95,6 +100,9 @@ export const JOBS: readonly Job[] = [
   // Move legacy LLM keys and connector rows to their canonical stores: at
   // boot, then daily. On by default on self-host, off on Kortix cloud.
   { ticks: { 'legacy-credential-backfill': 26 * HOUR }, start: startLegacyCredentialBackfillWorker, stop: stopLegacyCredentialBackfillWorker },
+  // AD86: every agent with no role gets the agent-default role: an hour after
+  // the term starts (the old replicas have drained), then daily.
+  { ticks: { 'agent-role-backfill': 26 * HOUR }, start: startAgentRoleBackfillWorker, stop: stopAgentRoleBackfillWorker },
   // Resume durable sandbox-provider migrations a stop left mid-flight.
   { ticks: { 'provider-transition': 30 * MIN }, start: startProviderTransitionWorker, stop: stopProviderTransitionWorker },
   { ticks: { 'app-deployments': 60 * MIN }, start: startAppDeploymentWorker, stop: stopAppDeploymentWorker },
@@ -125,7 +133,11 @@ export const JOBS: readonly Job[] = [
   // Review (flag `review_automation`): reminders about waiting changes on working day 2 and 5,
   // and the dismissal of a change still waiting after `stale_dismiss_days`. Never merges.
   { ticks: { 'review-reminders': 45 * MIN }, start: startReviewRemindersWorker, stop: stopReviewRemindersWorker },
+  // Reminder emails for a signup trial Checkout left without a card: 5 min between ticks, up to 50 sends.
+  { ticks: { 'signup-trial-reminders': 30 * MIN }, start: startSignupTrialRemindersWorker, stop: stopSignupTrialRemindersWorker },
   { ticks: { 'review-stale-dismiss': 3 * HOUR }, start: startReviewStaleDismissWorker, stop: stopReviewStaleDismissWorker },
+  // Agent checks of submitted outputs that a restart cut off (flag `review_outcome`): up to 10 model calls of 150 s per tick, side by side.
+  { ticks: { 'review-agent-checks': 15 * MIN }, start: startReviewAgentChecksWorker, stop: stopReviewAgentChecksWorker },
   // Change requests agent sessions opened, 7 days without activity (flag `change_request_lifecycle`): closed, 100 per tick.
   // Stale limit: 10 min between ticks + up to 100 closes with their notices, with margin.
   { ticks: { 'change-request-expiry': 30 * MIN }, start: startChangeRequestExpirySweeper, stop: stopChangeRequestExpirySweeper },
@@ -173,6 +185,12 @@ export const JOBS: readonly Job[] = [
   // Config volumes (flag `config_volume`): each version becomes one git commit. Every 20 s, 10 projects × 20 versions per tick.
   // Stale limit: 20 s between ticks + a tick of up to 10 projects' fetch, reads and push, with margin.
   { ticks: { 'config-git-export': 15 * MIN }, start: startConfigGitExport, stop: stopConfigGitExport },
+  // GitHub sync (a workspace setting): both directions between a repository's default branch, the config and /Project. Every 20 s, 4 workspaces at once.
+  // Stale limit: a first pass copies a whole repository: up to 90 s of writes after its reads, for each workspace in turn.
+  { ticks: { 'repo-sync': 30 * MIN }, start: startRepoSync, stop: stopRepoSync },
+  // Switches to one tree (flag `config_one_tree`) whose process stopped: undone, or finished. Every minute, 5 per tick.
+  // Stale limit: a minute between ticks + 5 switches of a whole repository's files, with margin.
+  { ticks: { 'one-tree-switch': 60 * MIN }, start: startOneTreeSwitch, stop: stopOneTreeSwitch },
   // Workspace cache (flag `platinum_cache`): each project's daily rebuild by its recorded builder.
   { ticks: { 'workspace-cache-builder': 20 * MIN }, start: startWorkspaceCacheBuilder, stop: stopWorkspaceCacheBuilder },
   // Idle sessions off a fallback model once their own model serves again.

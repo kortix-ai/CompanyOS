@@ -5056,10 +5056,11 @@ export function SessionChat({
       ? 0
       : firstPaintStart(turns, trailingStart, firstPaintRows, agentRunLayout);
   // A view the first rows do not fill shows them from its top, and the deferred pass would then
-  // move the newest reply down. Runs before the paint: double the rows until the view scrolls.
+  // move the newest reply down. Before the paint, double the rows until the view scrolls. A hidden
+  // chat measures 0 and has nothing to fill.
   useLayoutEffect(() => {
     const view = scrollRef.current;
-    if (firstSettledTurn > 0 && view && view.scrollHeight <= view.clientHeight) setFirstPaintRows((rows) => rows * 2);
+    if (firstSettledTurn > 0 && view?.clientHeight && view.scrollHeight <= view.clientHeight) setFirstPaintRows((rows) => rows * 2);
   }, [firstSettledTurn, firstPaintRows, scrollRef]);
   const trailingTurnContext: TurnRowRenderContext | null = turns.length > 0
     ? {

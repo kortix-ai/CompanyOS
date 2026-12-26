@@ -1887,6 +1887,8 @@ test.each([
   { turnHeight: 600, commits: '3 → 30' },
   // One-line turns: the rows double, before the paint, until the view is full.
   { turnHeight: 130, commits: '3 → 5 → 9 → 30' },
+  // A hidden chat measures 0: nothing to fill.
+  { turnHeight: 0, commits: '3 → 30' },
 ])('the first paint fills the view with $turnHeight px turns (KRTX-5854)', async ({ turnHeight, commits }) => {
   const mounted = await mountLikeANavigation(
     Array.from({ length: 30 }, (_, t) => exchange(`user-${t}`, t * 10 + 1, `synthetic question ${t}`, `synthetic answer ${t}`)).flat(),

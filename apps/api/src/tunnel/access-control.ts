@@ -34,14 +34,7 @@ export interface ReportedComputerAccess {
   pendingRequest?: { capability: string; requestedAt: string; change?: ComputerAccessChange } | null;
   desktopPermissions?: { accessibility: boolean; screenRecording: boolean } | null;
   /** The owner's sessions linked to the machine now, and their ports on its `localhost`. */
-  links?: ReportedComputerLink[];
-}
-
-export interface ReportedComputerLink {
-  sessionId: string;
-  projectId: string;
-  sessionTitle: string;
-  ports: { port: number; local: number; name?: string; web?: true }[];
+  links?: z.infer<typeof reportedLinks>;
 }
 
 /** How long a machine holds a relayed change for its owner (agent-tunnel ACCESS_HOLD_MS). */
@@ -58,7 +51,8 @@ function isoOrNull(value: unknown): string | null | undefined {
   return Number.isNaN(at.getTime()) ? undefined : at.toISOString();
 }
 
-const reportedLink = z.object({
+const reportedLinks = z
+  .array(z.object({
   sessionId: z.string().min(1).max(128),
   projectId: z.string().min(1).max(128),
   sessionTitle: z.string().max(200),
@@ -68,12 +62,12 @@ const reportedLink = z.object({
         port: z.number().int().min(1).max(65535),
         local: z.number().int().min(1).max(65535),
         name: z.string().max(64).optional().catch(undefined),
-        web: z.literal(true).optional().catch(undefined),
+        web: z.literal(true).optional(),
       }),
     )
     .max(200),
-});
-const reportedLinks = z.array(reportedLink).max(100);
+  }))
+  .max(100);
 
 /** A change from a request body or a report: only known fields, each with its type. Null if anything is wrong. */
 export function parseAccessChange(value: unknown): ComputerAccessChange | null {

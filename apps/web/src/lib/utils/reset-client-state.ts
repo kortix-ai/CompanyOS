@@ -132,11 +132,11 @@ export async function resetClientState({
 
   // Does NOT statically import the stores it resets. Each persisted store
   // registers its own reset at its OWN module scope (see
-  // `persisted-store-registry.ts`) so that `reset-client-state.ts` — reachable
-  // from every route through `AuthProvider` — cannot drag a feature-heavy
+  // `persisted-store-registry.ts`) so that `reset-client-state.ts` — loaded for
+  // every signed-in user (`signed-in-state.ts`) — cannot drag a feature-heavy
   // store's transitive imports (e.g. `session-browser-store.ts` →
   // `kortix-computer-store.ts` → the shiki-backed markdown renderer) into
-  // every route's initial JS chunk. `connectors-page.chunk.test.ts` is the
+  // that chunk. `connectors-page.chunk.test.ts` is the
   // regression this avoids; it was tripped once already during this change.
   //
   // NOT wrapped in try/catch, unlike every other step in this function — a

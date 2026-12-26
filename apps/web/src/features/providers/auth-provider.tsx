@@ -9,10 +9,9 @@ import {
 } from '@/lib/auth/browser-session';
 import { IDENTITY_MARKER_KEY, shouldResetClientState } from '@/lib/auth/identity-marker';
 import { performSignOut } from '@/lib/auth/perform-sign-out';
-import { adoptDeviceCaches } from '@/lib/device-caches';
+import { browserHoldsSessionCookie } from '@/lib/auth/session-present';
 import { safeGetItem, safeSetItem } from '@kortix/ui/internal/lib/storage/managed-storage';
 import { rememberValidatedUser } from '@/lib/supabase/mfa';
-import { resetClientState } from '@/lib/utils/reset-client-state';
 import type { User } from '@supabase/supabase-js';
 import {
   createContext,
@@ -45,6 +44,17 @@ type AuthContextType = {
 
 const AUTH_BOOTSTRAP_TIMEOUT_MS = 15_000;
 
+/** What the retry screen says about a failed sign-in read. */
+function authError(error: unknown): Error {
+  if (
+    error instanceof SessionUnavailableError ||
+    (error instanceof Error && error.message.startsWith('Authentication did not answer'))
+  ) {
+    return new Error('Authentication is not responding. Check your connection and retry.');
+  }
+  return error instanceof Error ? error : new Error('Authentication failed');
+}
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 let initialSessionRead: Promise<BrowserSession | null> | null = null;
@@ -55,7 +65,8 @@ let initialSessionReadTaken = false;
  * validates the session with GoTrue) during the first render, once per
  * document. The bootstrap effect runs only after the page hydrates, and
  * hydration waits for the i18n catalog (`I18nProvider`). Started here, the
- * auth round trip runs beside the catalog download instead of after it.
+ * auth round trip runs beside the catalog download instead of after it. So does
+ * the signed-in state's chunk, when this browser holds a session.
  */
 function startInitialSessionRead() {
   if (typeof window === 'undefined' || initialSessionRead || initialSessionReadTaken) return;
@@ -63,6 +74,7 @@ function startInitialSessionRead() {
   // The bootstrap awaits it and handles the error. This handler only keeps a
   // rejection that lands before it awaits from reading as unhandled.
   initialSessionRead.catch(() => {});
+  if (browserHoldsSessionCookie()) void import('@/lib/auth/signed-in-state').catch(() => {});
 }
 
 /** The first bootstrap takes the started read, once. Retries read again. */
@@ -95,18 +107,28 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => {
     let active = true;
+    let signOuts = 0;
     /**
      * Make the client state safe to hand to `nextUserId`, then record that it
      * belongs to them. Resolves only once any wipe has finished, so callers can
-     * publish the new user immediately after awaiting it.
+     * publish the new user immediately after awaiting it. False: a sign-out
+     * landed meanwhile, so the session must not be published.
      */
-    const adoptUser = async (nextUserId: string) => {
+    const adoptUser = async (nextUserId: string): Promise<boolean> => {
+      const signOutsBefore = signOuts;
+      // A failed download rejects: nobody publishes a user over state this
+      // document could not reset.
+      const { adoptDeviceCaches, resetClientState } = await import('@/lib/auth/signed-in-state').catch(() => {
+        throw new SessionUnavailableError(null);
+      });
+      if (signOuts !== signOutsBefore) return false;
+
+      // Read after the download: another adoption may have finished meanwhile.
       const mustReset = shouldResetClientState({
         inDocumentUserId: lastUserIdRef.current,
         persistedUserId: safeGetItem(IDENTITY_MARKER_KEY),
         nextUserId,
       });
-
       if (mustReset) {
         // Cross-tab SIGNED_IN can replace the user without SIGNED_OUT.
         // Fence pending requests before cleanup yields or the new token lands.
@@ -120,6 +142,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           // the whole app parked on the loading frame forever.
           console.error('[AuthProvider] Failed to clear state for the incoming user:', error);
         }
+        if (signOuts !== signOutsBefore) return false;
       }
 
       lastUserIdRef.current = nextUserId;
@@ -127,6 +150,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       // Before the publish, like the reset above: the first frame that knows
       // this user already has their cached projects and sessions to render.
       adoptDeviceCaches(nextUserId);
+      return true;
     };
 
     const getInitialSession = async () => {
@@ -151,8 +175,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         // whoever the markers name, and handing it to a different account —
         // even for the length of one render — is the bug this guard exists for.
         if (currentSession?.user?.id) {
-          await adoptUser(currentSession.user.id);
-          if (!active) return;
+          const adopted = await adoptUser(currentSession.user.id);
+          if (!adopted || !active) return;
         }
 
         setSession(currentSession);
@@ -164,14 +188,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       } catch (error) {
         if (!active) return;
         console.warn('[AuthProvider] Failed to bootstrap initial session:', error);
-        setBootstrapError(
-          error instanceof SessionUnavailableError ||
-            (error instanceof Error && error.message.startsWith('Authentication did not answer'))
-            ? new Error('Authentication is not responding. Check your connection and retry.')
-            : error instanceof Error
-              ? error
-              : new Error('Authentication failed'),
-        );
+        setBootstrapError(authError(error));
       } finally {
         if (active) setIsLoading(false);
       }
@@ -184,15 +201,24 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     // relays them over a BroadcastChannel, as auth-js did).
     const unsubscribe = onBrowserAuthChange(async (event, newSession) => {
       const nextUserId = newSession?.user?.id;
+      if (event === 'SIGNED_OUT') signOuts += 1;
 
       // A cross-user switch (another tab signed in as someone else) arrives as
       // SIGNED_IN. Publishing first would hand the previous account's mounted
       // caches to the new user for the whole length of the reset, which is
       // long enough for every consumer that reads on mount to fetch against
-      // them.
-      if (nextUserId && event === 'SIGNED_IN') {
-        await adoptUser(nextUserId);
-        if (!active) return;
+      // them. Any event does it for a user this document has not adopted yet: a
+      // refresh can land while the bootstrap still downloads the state.
+      if (nextUserId && (event === 'SIGNED_IN' || lastUserIdRef.current !== nextUserId)) {
+        let adopted: boolean;
+        try {
+          adopted = await adoptUser(nextUserId);
+        } catch (error) {
+          // The app's gate shows its retry, which bootstraps again.
+          if (active) setBootstrapError(authError(error));
+          return;
+        }
+        if (!adopted || !active) return;
       }
 
       // Silent token refresh updates the cached bearer token without cascading
@@ -233,9 +259,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           }
           break;
         }
-        case 'SIGNED_OUT':
+        case 'SIGNED_OUT': {
           setBootstrapAuthToken(null);
           setCachedAuthToken(null);
+          const { resetClientState } = await import('@/lib/auth/signed-in-state');
           await resetClientState();
           // This branch no longer calls `safeRemoveItem(IDENTITY_MARKER_KEY)`
           // directly — an earlier revision did, which deleted the exact
@@ -252,6 +279,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           // unconditionally (`safeSetItem` in `adoptUser`, above) regardless
           // of whether this branch ran.
           break;
+        }
         case 'TOKEN_REFRESHED':
           if (newSession?.access_token) {
             setCachedAuthToken(newSession.access_token);

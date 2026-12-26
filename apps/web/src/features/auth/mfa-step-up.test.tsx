@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, mock, test } from 'bun:test';
-import { createElement } from 'react';
+import { createElement, Fragment, lazy, Suspense } from 'react';
 import { act, create } from 'react-test-renderer';
 
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
@@ -11,8 +11,9 @@ Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, con
  * - `MfaGate` — mounted in the `(app)` shell. An aal1 session with a verified
  *   TOTP factor gets the challenge INSTEAD of the app; nothing of the app
  *   renders or fetches until the code verifies.
- * - `MfaStepUpProvider` — the existing per-action step-up dialog, unchanged:
- *   it opens on `kortix:mfa-required` and stays dismissible.
+ * - `MfaStepUpPrompt` — the per-action step-up dialog, mounted here as the root
+ *   layout mounts it (`SecurityPromptHosts`): it loads and opens on
+ *   `kortix:mfa-required` and stays dismissible.
  * - `requestMfaStepUp` — the shared "run now, or after the code verifies"
  *   helper the Security tab uses for remove-factor / sign-out-other-devices.
  *
@@ -176,9 +177,18 @@ mock.module('@phosphor-icons/react', () => ({
 // The app's provider wires the SDK on mount; these tests need only its QueryClient.
 mock.module('@/lib/kortix-config', () => ({ ensureKortixConfigured: () => {} }));
 
+// `next/dynamic` outside Next is its server build, which never loads: the same lazy import, client-side.
+mock.module('next/dynamic', () => ({
+  default: (load: () => Promise<React.ComponentType>) => {
+    const Loaded = lazy(async () => ({ default: await load() }));
+    return () => createElement(Suspense, { fallback: null }, createElement(Loaded));
+  },
+}));
+
 const { QueryClient, QueryClientProvider, useMutation } = await import('@tanstack/react-query');
 const { ReactQueryProvider } = await import('@/app/react-query-provider');
-const { MfaStepUpProvider, MfaGate, requestMfaStepUp } = await import('./mfa-step-up');
+const { MfaGate, requestMfaStepUp } = await import('./mfa-step-up');
+const { SecurityPromptHosts } = await import('./security-prompt-hosts');
 const { clearPendingMfaAction } = await import('@kortix/ui/internal/auth/mfa-pending-action');
 
 // ─── Render helpers ─────────────────────────────────────────────────────────
@@ -562,13 +572,13 @@ describe('MfaGate under the app QueryClient', () => {
   });
 });
 
-// ─── MfaStepUpProvider (the per-action step-up, behavior unchanged) ─────────
-describe('MfaStepUpProvider', () => {
+// ─── MfaStepUpPrompt (the per-action step-up) ───────────────────────────────
+describe('MfaStepUpPrompt', () => {
   test('opens the dismissible dialog on kortix:mfa-required and keeps the app rendered', async () => {
     session = { access_token: 't' };
     user = { created_at: '2020-01-01T00:00:00.000Z', factors: [{ id: 'f-totp', factor_type: 'totp', status: 'verified' }] };
     aal = { data: { currentLevel: 'aal1', nextLevel: 'aal2' }, error: null };
-    const root = await mount(createElement(MfaStepUpProvider, null, APP));
+    const root = await mount(createElement(Fragment, null, APP, createElement(SecurityPromptHosts)));
 
     expect(serialize(root)).toContain('APP CONTENT');
     expect(input(root)).toBeUndefined();
@@ -587,7 +597,7 @@ describe('MfaStepUpProvider', () => {
     session = { access_token: 't' };
     user = { created_at: '2020-01-01T00:00:00.000Z', factors: [{ id: 'f-totp', factor_type: 'totp', status: 'verified' }] };
     aal = { data: { currentLevel: 'aal1', nextLevel: 'aal2' }, error: null };
-    const root = await mount(createElement(MfaStepUpProvider, null, APP));
+    const root = await mount(createElement(Fragment, null, APP, createElement(SecurityPromptHosts)));
     await act(async () => {
       window.dispatchEvent(new CustomEvent('kortix:mfa-required'));
     });
@@ -602,15 +612,22 @@ describe('MfaStepUpProvider', () => {
 
     expect(input(root)).toBeUndefined();
     expect(challengeAndVerifyCalls).toEqual([]);
+
+    // The next refused request asks again.
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('kortix:mfa-required'));
+    });
+    await settle();
+    expect(input(root)).toBeDefined();
   });
 });
 
-describe('MfaStepUpProvider with no factor enrolled', () => {
+describe('MfaStepUpPrompt with no factor enrolled', () => {
   const openNoFactor = async () => {
     session = { access_token: 't' };
     user = { created_at: '2020-01-01T00:00:00.000Z', factors: [] };
     aal = { data: { currentLevel: 'aal1', nextLevel: 'aal1' }, error: null };
-    const root = await mount(createElement(MfaStepUpProvider, null, APP));
+    const root = await mount(createElement(Fragment, null, APP, createElement(SecurityPromptHosts)));
     await act(async () => {
       window.dispatchEvent(new CustomEvent('kortix:mfa-required'));
     });

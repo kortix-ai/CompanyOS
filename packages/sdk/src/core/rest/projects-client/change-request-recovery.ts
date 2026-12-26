@@ -197,19 +197,28 @@ export async function recoverChangeRequest(
       if (!(error instanceof ApiError) || error.status !== 403 || !['forbidden', 'role', 'project_role_insufficient', 'resource_scope_insufficient'].includes(error.code ?? '')) throw error;
     }
   }
-  const session = await createWorkspaceSession(projectId, {
-    ...(options?.attemptId ? { session_id: options.attemptId } : {}),
-    ...(origin ? { parent_session_id: origin.session_id, agent_name: origin.agent_name ?? undefined } : {}),
-    initial_prompt: buildChangeRequestRecoveryPrompt(target, blocker),
-    ...(isHeld(target) ? {} : { base_ref: target.headRef }),
-    name: recoverySessionName(target, blocker),
-    metadata: {
-      kind: 'change-request-recovery',
-      change_request_id: target.crId,
-      change_request_number: target.number,
-      blocker: blocker.kind,
-      ...(target.originSessionId ? { origin_session_id: target.originSessionId } : {}),
-    },
-  });
-  return session.session_id;
+  const attemptId = options?.attemptId;
+  try {
+    const session = await createWorkspaceSession(projectId, {
+      ...(attemptId ? { session_id: attemptId } : {}),
+      ...(origin ? { parent_session_id: origin.session_id, agent_name: origin.agent_name ?? undefined } : {}),
+      initial_prompt: buildChangeRequestRecoveryPrompt(target, blocker),
+      ...(isHeld(target) ? {} : { base_ref: target.headRef }),
+      name: recoverySessionName(target, blocker),
+      metadata: {
+        kind: 'change-request-recovery',
+        change_request_id: target.crId,
+        change_request_number: target.number,
+        blocker: blocker.kind,
+        ...(target.originSessionId ? { origin_session_id: target.originSessionId } : {}),
+      },
+    });
+    return session.session_id;
+  } catch (error) {
+    // An earlier try of this attempt created the session and its answer was lost: that session is the recovery.
+    if (!attemptId || !(error instanceof ApiError) || error.code !== 'session_already_exists') throw error;
+    const existing = await getWorkspaceSession(projectId, attemptId, { showErrors: false });
+    if (existing.metadata.change_request_id !== target.crId) throw error;
+    return existing.session_id;
+  }
 }

@@ -98,7 +98,6 @@ test('a held config change that fails validation is remade the same way', async 
   expect(prompt).not.toContain('source branch');
 });
 test('a retry with the same attempt id repeats the same request: one prompt, or one session', async () => {
-  const attemptId = '11111111-2222-4333-8444-555555555555';
   promptStatus = 500;
   await expect(recovery.recoverChangeRequest('project', heldTarget, blocker, { attemptId })).rejects.toThrow();
   promptStatus = 200;
@@ -106,4 +105,28 @@ test('a retry with the same attempt id repeats the same request: one prompt, or 
   expect(calls.filter((c) => c.url.endsWith('/prompts')).map((c) => (c.body as { client_message_id: string }).client_message_id)).toEqual([attemptId, attemptId]);
   await recovery.recoverChangeRequest('project', { ...heldTarget, originSessionId: null }, blocker, { attemptId });
   expect(calls.at(-1)?.body).toMatchObject({ session_id: attemptId });
+});
+
+// A session create is not repeatable: the id of a create whose answer was lost answers 409.
+const lostCreate = (stored: Record<string, unknown>) => {
+  configureKortix({ backendUrl: 'https://recovery.test/v1', getToken: async () => 'test', fetch: async (input, init) => {
+    const url = String(input);
+    calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (init?.method === 'POST') return Response.json({ error: 'A session with this id already exists', code: 'session_already_exists' }, { status: 409 });
+    return Response.json(stored);
+  } });
+};
+const noOrigin = { ...heldTarget, originSessionId: null };
+const attemptId = '11111111-2222-4333-8444-555555555555';
+test('Try again after a session was created but its answer was lost returns that session, with no second one and no second prompt', async () => {
+  lostCreate({ session_id: attemptId, metadata: { kind: 'change-request-recovery', change_request_id: 'change' } });
+  expect(await recovery.recoverChangeRequest('project', noOrigin, blocker, { attemptId })).toBe(attemptId);
+  expect(calls.map((c) => c.url)).toEqual([
+    'https://recovery.test/v1/workspaces/project/sessions',
+    `https://recovery.test/v1/workspaces/project/sessions/${attemptId}`,
+  ]);
+});
+test('an existing session of another change is never taken for this recovery', async () => {
+  lostCreate({ session_id: attemptId, metadata: { kind: 'change-request-recovery', change_request_id: 'another-change' } });
+  await expect(recovery.recoverChangeRequest('project', noOrigin, blocker, { attemptId })).rejects.toMatchObject({ code: 'session_already_exists' });
 });

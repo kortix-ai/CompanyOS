@@ -113,8 +113,9 @@ mock.module('@kortix/sdk/react', () => ({
   useFeatureFlag: () => ({ enabled: true, isLoading: false }),
   useSessionWorking: () => ({
     state: busy ? 'working' : 'idle',
+    source: 'server',
     turnId: busy ? 'user-fixture' : null,
-    serverOpenTurnToken: null,
+    serverOpenTurnToken: busy && !pendingDelivery ? 'turn-token' : null,
     ...(pendingDelivery ? { pendingDelivery: true } : {}),
   }),
 }));
@@ -546,6 +547,59 @@ describe('SessionChat transcript rows', () => {
       expect(markup.match(/>Thinking/g)?.length ?? 0).toBe(rows);
       expect(markup).not.toContain('data-testid="session-busy-indicator"');
     } finally {
+      busy = false;
+      fixtureMessages = baseFixtureMessages;
+    }
+  });
+
+  test('a confirmed turn stays visible between a partial reply and a delayed tool', () => {
+    const clock = spyOn(Date, 'now').mockReturnValue(70_001);
+    const answer = { ...baseFixtureMessages[1], info: {
+      ...baseFixtureMessages[1].info, time: { created: 2, completed: 3 },
+    } };
+    const working = 'data-testid="session-working-row"';
+    busy = true;
+    try {
+      fixtureMessages = [baseFixtureMessages[0], answer];
+      const restored = renderChat();
+      expect(restored).toContain('synthetic answer');
+      expect(restored).toContain(working);
+      expect(restored).toContain('>Working</span>');
+      expect(restored).toContain('1m 10s');
+      expect(restored).not.toContain('Thinking');
+
+      fixtureMessages = [baseFixtureMessages[0], { ...answer, parts: [answerPart, RUNNING_CALL] }];
+      const tool = renderChat();
+      expect(tool).toContain('Working on the computer');
+      expect(tool).toContain('1m 10s');
+      expect(tool).not.toContain(working);
+
+      const queuedPrompt = userFixture('queued-fixture', 'synthetic queued follow-up');
+      fixtureMessages = [baseFixtureMessages[0], answer, {
+        ...queuedPrompt, info: { ...queuedPrompt.info, time: { created: 4 } },
+      }];
+      const queued = renderChat();
+      expect(queued.split(working)).toHaveLength(2);
+      expect(queued.indexOf('data-turn-id="user-fixture"')).toBeLessThan(queued.indexOf(working));
+      expect(queued.indexOf(working)).toBeLessThan(queued.indexOf('data-turn-id="queued-fixture"'));
+
+      for (const error of [
+        { name: 'AbortError', data: { message: 'Stopped' } },
+        { name: 'UnknownError', data: { message: 'Synthetic provider failure' } },
+      ]) {
+        fixtureMessages = [baseFixtureMessages[0], { ...answer, info: { ...answer.info, error } }];
+        expect(renderChat()).not.toContain(working);
+      }
+
+      fixtureMessages = [baseFixtureMessages[0], answer];
+      pendingDelivery = true;
+      expect(renderChat()).not.toContain(working);
+      pendingDelivery = false;
+      busy = false;
+      expect(renderChat()).not.toContain(working);
+    } finally {
+      clock.mockRestore();
+      pendingDelivery = false;
       busy = false;
       fixtureMessages = baseFixtureMessages;
     }

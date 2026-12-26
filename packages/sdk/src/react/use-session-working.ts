@@ -405,6 +405,7 @@ export function useSessionWorking(
     serverVerdict && query.data
       ? projectServerWorking({
           working: serverVerdict,
+          turns: query.data.turns,
           atMs: query.data.atMs,
           optimistic,
           abort,

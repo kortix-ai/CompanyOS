@@ -622,6 +622,7 @@ type HarnessSwitchesMap = ReturnType<typeof sessionLogHarnessSwitches>;
 interface TurnRowRenderContext {
   lastCompactionTurnIndex: number;
   activeTurnId: string | null;
+  running?: boolean;
   pendingDelivery: boolean;
   pendingPromptsByMessageId: ReadonlyMap<string, SessionPrompt>;
   agentRunLayout: AgentRunLayoutValue;
@@ -767,6 +768,9 @@ function renderTranscriptTurnEntry(
         fullTextState={ctx.fullTextStates[turn.id] ?? 'idle'}
         onLoadFullText={ctx.onLoadFullText}
         showBusyRow={ctx.fallbackBusyRowTurnId === turn.id}
+        showWorkingFallback={ctx.running === true && (confirmedActive || (
+          isTurnWorking && ctx.activeTurnId === null && turn.assistant.some((reply) => reply.status === 'streaming')
+        ))}
         pendingDelivery={ctx.pendingDelivery && (rowLive || ctx.fallbackBusyRowTurnId === turn.id)}
         viewportClassName={switchesBefore && !ctx.transcriptRows ? 'mt-6' : turnGap}
         turn={turn}
@@ -2949,8 +2953,8 @@ export function SessionChat({
   }, [turns, workingTurn, activeTurnId, working.pendingDelivery, deliveringPromptIds]);
   /**
    * Is ANY turn going to draw the waiting row of a messages-only thread, its
-   * typing dots? Everywhere else no row says that a prompt waits: Stop does,
-   * and "Thinking" is only for an open thought (KRTX-6060).
+   * typing dots? In the full transcript a confirmed turn can draw a neutral
+   * Working line. An unstarted prompt never draws it.
    *
    * `resolveWorkingTurn` deliberately declines to name a turn in two states,
    * and both are states in which the session is very much working:
@@ -4988,6 +4992,7 @@ export function SessionChat({
     ? {
         lastCompactionTurnIndex,
         activeTurnId,
+        running: isServerBusy && !working.pendingDelivery && (working.source === 'stream' || serverHoldsTurn),
         pendingDelivery: !!working.pendingDelivery,
         pendingPromptsByMessageId,
         agentRunLayout,

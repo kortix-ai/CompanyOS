@@ -22283,6 +22283,10 @@
       "undoNotAttributableHint": "Annulez plutôt la fusion de cet autre changement.",
       "undoEmpty": "Les fichiers sont déjà tels qu’avant cette fusion.",
       "personOnly": "Seule une personne peut annuler une fusion.",
+      "busy": "Kortix n’a pas pu enregistrer cela pour le moment.",
+      "outdated": "Ce changement est trop ancien pour être fusionné.",
+      "outdatedHint": "Rejetez-le et demandez à l’agent de le refaire.",
+      "recoveryFailed": "Impossible de demander à l’agent de corriger ce changement.",
       "action": {
         "solveWithAgent": "Résoudre avec l’agent",
         "fixWithAgent": "Corriger avec l’agent",
@@ -22716,7 +22720,8 @@
         "conflictsWhy": "L’agent peut le résoudre. Ensuite, cela revient ici.",
         "nothing": "Votre espace de travail contient déjà ceci. Fermer ?",
         "nothingWhy": "La fermeture ne change rien.",
-        "merged": "Fusionné dans votre espace de travail."
+        "merged": "Fusionné dans votre espace de travail.",
+        "replaced": "Remplacé par #{number}"
       },
       "details": "Détails",
       "about": "À propos",

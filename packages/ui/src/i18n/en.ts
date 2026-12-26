@@ -6997,6 +6997,10 @@ const catalog = {
       "undoNotAttributableHint": "Undo the merge of that change instead.",
       "undoEmpty": "The files are already as they were before this merge.",
       "personOnly": "Only a person can undo a merge.",
+      "busy": "Kortix could not save this right now.",
+      "outdated": "This change is too old to merge.",
+      "outdatedHint": "Dismiss it and ask the agent to make it again.",
+      "recoveryFailed": "Could not ask the agent to fix this change.",
       "action": {
         "solveWithAgent": "Solve with agent",
         "fixWithAgent": "Fix with agent",
@@ -7430,7 +7434,8 @@ const catalog = {
         "conflictsWhy": "The agent can solve it. Then this comes back here.",
         "nothing": "Your workspace already has this. Close it?",
         "nothingWhy": "Closing it changes nothing.",
-        "merged": "Merged into your workspace."
+        "merged": "Merged into your workspace.",
+        "replaced": "Replaced by #{number}"
       },
       "details": "Details",
       "about": "About",

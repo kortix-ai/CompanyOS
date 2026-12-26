@@ -11,10 +11,11 @@
 // are the same, the stored rating stands and only its time is written. The
 // merge itself never trusts the stored value: it classifies again.
 
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, notLike, sql, type SQL } from 'drizzle-orm';
 import { changeRequests } from '@kortix/db';
 import { db } from '../shared/db';
 import { logger } from '../lib/logger';
+import { HELD_HEAD_REF_PREFIX, isHeldChangeRequest } from './change-requests';
 import { classifyCommits, resolveMergeTips, type MergeClassification, type MergeTips } from './change-request-governance';
 import {
   RISK_RULES_VERSION,
@@ -205,6 +206,7 @@ export async function openChangeRequestsWithOutdatedRisk(
       and(
         eq(changeRequests.projectId, projectId),
         eq(changeRequests.status, 'open'),
+        notLike(changeRequests.headRef, `${HELD_HEAD_REF_PREFIX}%`),
         sql`(
           (${changeRequests.metadata} -> 'risk' ->> 'rules_version') is distinct from ${String(RISK_RULES_VERSION)}
           or (${changeRequests.headCommitSha} is not null
@@ -218,9 +220,9 @@ export async function openChangeRequestsWithOutdatedRisk(
   return rows.map((row) => row.crId);
 }
 
-/** Whether a stored value must be computed again for this row. */
-export function riskNeedsCompute(row: { status: string; metadata: unknown; headCommitSha: string | null }): boolean {
-  if (row.status !== 'open') return false;
+/** Whether a stored value must be computed again for this row. Never for a held config change: it has no branch to rate. */
+export function riskNeedsCompute(row: Pick<typeof changeRequests.$inferSelect, 'status' | 'metadata' | 'headCommitSha' | 'headRef'>): boolean {
+  if (row.status !== 'open' || isHeldChangeRequest(row)) return false;
   const stored = storedRiskOf(row.metadata, row.headCommitSha);
   if (!stored) return true;
   return Date.now() - Date.parse(stored.computed_at) > STALE_AFTER_MS;

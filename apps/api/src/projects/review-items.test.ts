@@ -281,6 +281,12 @@ describe('change request ratings the inbox reads', () => {
     expect(asked).toEqual([]);
   });
 
+  test('a held config change is never queued: it has no branch to rate', () => {
+    const asked: string[] = [];
+    changeRequestInboxItem(crRow({ crId: uuid(37), headRef: 'held:synthetic', metadata: { held_change: { base: 'vc_1' } } }), (crId) => asked.push(crId));
+    expect(asked).toEqual([]);
+  });
+
   test('the list queues the outdated ratings of open change requests past the loaded page', async () => {
     const asked: string[] = [];
     const sources: InboxSources = {

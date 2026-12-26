@@ -2309,6 +2309,12 @@ visible origin session and returns its ID. It uses queue delivery, so a running
 turn is not interrupted. The origin prompt updates the existing change request
 and leaves application to the person. A visible archived origin creates a child;
 an unavailable origin creates a root with `metadata.origin_session_id`.
+A held config change (`head_ref` `held:…`) has no Git branch: the prompt has the
+agent make the change again on the current config, close the request and push a
+replacement that a person merges.
+After a failure that does not say whether the request arrived, call it again
+with the same `{ attemptId }` (a v4 UUID, the fourth argument): the server queues
+one prompt, or creates one session, per id.
 `createWorkspaceSession` accepts an optional `parent_session_id` for a visible
 same-project parent. This groups the new session without inheriting the parent's
 sharing or automation identity. A session-bound credential retains its own

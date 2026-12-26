@@ -22283,6 +22283,10 @@
       "undoNotAttributableHint": "Mach stattdessen das Zusammenführen dieser Änderung rückgängig.",
       "undoEmpty": "Die Dateien sind bereits so wie vor diesem Zusammenführen.",
       "personOnly": "Nur eine Person kann ein Zusammenführen rückgängig machen.",
+      "busy": "Kortix konnte das gerade nicht speichern.",
+      "outdated": "Diese Änderung ist zu alt zum Zusammenführen.",
+      "outdatedHint": "Verwirf sie und bitte den Agenten, sie neu zu erstellen.",
+      "recoveryFailed": "Der Agent konnte nicht gebeten werden, diese Änderung zu korrigieren.",
       "action": {
         "solveWithAgent": "Mit Agent lösen",
         "fixWithAgent": "Mit Agent beheben",
@@ -22716,7 +22720,8 @@
         "conflictsWhy": "Der Agent kann das lösen. Danach erscheint es wieder hier.",
         "nothing": "Dein Workspace enthält das bereits. Schließen?",
         "nothingWhy": "Das Schließen ändert nichts.",
-        "merged": "In deinen Workspace gemergt."
+        "merged": "In deinen Workspace gemergt.",
+        "replaced": "Ersetzt durch #{number}"
       },
       "details": "Details",
       "about": "Info",

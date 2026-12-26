@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, create } from 'react-test-renderer';
 
 import { ProjectFilesProvider } from '../context';
-import { changeRequestKeys, useChangeRequest, useChangeRequestDiff, useMergeChangeRequest } from './use-change-requests';
+import { changeRequestKeys, useChangeRequest, useChangeRequestDiff, useChangeRequestMergePreview, useMergeChangeRequest } from './use-change-requests';
 
 // Drive-style Access Plan A6.9: with `path_access` on, an accept names the
 // revision the reviewer read (`expected_revision`): the revision of the change
@@ -64,6 +64,7 @@ const calls: Array<{ method: string; path: string; body: string | undefined }> =
 /** What each GET of the change request answers, and what the diff shows. */
 let current: ChangeRequest = gitRequest;
 let patch = '+description: rev 1\n';
+let preview = { is_up_to_date: false, can_merge: true, conflicts: [] as string[] };
 let answer: () => Response = () => Response.json({ ...merged, change_request: current });
 configureKortix({
   backendUrl: 'http://api.example.test/v1',
@@ -74,6 +75,7 @@ configureKortix({
     calls.push({ method, path: url.pathname, body: typeof init?.body === 'string' ? init.body : undefined });
     if (method === 'POST') return answer();
     if (url.pathname.endsWith('/diff')) return Response.json(diffOf(patch));
+    if (url.pathname.endsWith('/merge-preview')) return Response.json(preview);
     return Response.json({ change_request: current });
   },
 });
@@ -81,6 +83,7 @@ afterAll(() => configureKortix({ backendUrl: '', getToken: async () => null }));
 beforeEach(() => {
   calls.length = 0;
   patch = '+description: rev 1\n';
+  preview = { is_up_to_date: false, can_merge: true, conflicts: [] };
   answer = () => Response.json({ ...merged, change_request: current });
 });
 
@@ -237,4 +240,64 @@ test('a capture with no revision (a git change request, or no diff read at the s
   });
   expect(posts()).toEqual([{ method: 'POST', path: '/v1/workspaces/p1/change-requests/cr-person/merge', body: '{}' }]);
   await view.unmount();
+});
+
+/** The merge preview as a surface reads it, and the merge beside it. */
+async function mountPreview() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  let merge: Merge | undefined;
+  let conflicts: string[] | undefined;
+  function Probe() {
+    conflicts = useChangeRequestMergePreview('cr-held').data?.conflicts;
+    merge = useMergeChangeRequest();
+    return null;
+  }
+  let renderer: ReturnType<typeof create> | undefined;
+  await act(async () => {
+    renderer = create(
+      <QueryClientProvider client={client}>
+        <ProjectFilesProvider value={{ projectId: 'p1', ref: 'main' }}>
+          <Probe />
+        </ProjectFilesProvider>
+      </QueryClientProvider>,
+    );
+  });
+  await settle();
+  return {
+    client,
+    merge: (crId: string) => merge?.mutateAsync(crId).catch(() => undefined),
+    conflicts: () => conflicts,
+    unmount: async () => {
+      await act(async () => renderer?.unmount());
+      client.clear();
+    },
+  };
+}
+
+test('a change that read as ready and is refused for a conflict: the preview is read again, so the surface shows the conflict', async () => {
+  const view = await mountPreview();
+  expect(view.conflicts()).toEqual([]);
+  preview = { is_up_to_date: false, can_merge: false, conflicts: ['skills/notes/SKILL.md'] };
+  answer = () => Response.json({ error: 'conflict', code: 'MERGE_CONFLICT', conflicts: preview.conflicts }, { status: 409 });
+  await act(async () => {
+    await view.merge('cr-held');
+  });
+  await settle();
+  expect(view.conflicts()).toEqual(['skills/notes/SKILL.md']);
+  await view.unmount();
+});
+
+test('a conflict is read again on a timer until it is resolved; a ready change is not', async () => {
+  const interval = (view: Awaited<ReturnType<typeof mountPreview>>) => {
+    const query = view.client.getQueryCache().find({ queryKey: changeRequestKeys.preview('p1', 'cr-held') });
+    const every = query?.observers[0]?.options.refetchInterval;
+    return query && typeof every === 'function' ? every(query) : every;
+  };
+  const ready = await mountPreview();
+  expect(interval(ready)).toBe(false);
+  await ready.unmount();
+  preview = { is_up_to_date: false, can_merge: false, conflicts: ['skills/notes/SKILL.md'] };
+  const conflicted = await mountPreview();
+  expect(interval(conflicted)).toBe(8_000);
+  await conflicted.unmount();
 });

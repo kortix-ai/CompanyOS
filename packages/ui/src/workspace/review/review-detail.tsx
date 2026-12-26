@@ -57,6 +57,8 @@ import { cn } from '../../internal/lib/utils';
 import { useFilePreviewStore } from '../../internal/stores/file-preview-store';
 import { agentDisplayName } from '@kortix/shared';
 import { Badge } from '../../primitives/badge';
+import { uiRoutes } from '../../lib/routes';
+import { UiLink } from '../../providers/ui-provider';
 import { Button } from '../../primitives/button';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import {
@@ -81,7 +83,7 @@ import { ChangeOutputPreview } from './change-output-preview';
 import { isPreviewableOutput } from './change-output-tiles';
 import { ChangeOutputs, type ChangeOutputFile } from './change-outputs';
 import { DismissReasonPopover } from './dismiss-reason-popover';
-import { isSuggestionRef } from './map';
+import { isHeldRef, isSuggestionRef } from './map';
 import { readMergeError } from '../../files/project/merge-failure';
 import { commentAnchors, useOutputComments } from './output-comments';
 import { outputKind, outputShape, SMALL_LINES } from './output-shape';
@@ -221,6 +223,7 @@ function ChangeBody({
   conflicts,
   nothingToMerge,
   mergeLine,
+  replacedBy,
   talk,
   onSetRisk,
   riskShown,
@@ -231,6 +234,8 @@ function ChangeBody({
   nothingToMerge: boolean;
   /** How the merge landed, for a merged change ("Merged into main"). */
   mergeLine: string | null;
+  /** The change request that took this one's place. */
+  replacedBy?: { cr_id: string; number: number } | null;
   talk?: ChangeTalk;
   onSetRisk?: (level: SettableRisk) => void;
   /** The risk is named under the title already. */
@@ -362,7 +367,15 @@ function ChangeBody({
     />
   ) : null;
 
-  const question = changeQuestion({ item, conflicts, nothingToMerge, t: tPage });
+  const reviewPath = uiRoutes().review?.(projectId);
+  const question =
+    replacedBy && reviewPath ? (
+      <UiLink href={`${reviewPath}?id=${encodeURIComponent(`cr:${replacedBy.cr_id}`)}`} className="hover:underline">
+        {tPage('plain.replaced', { number: replacedBy.number })}
+      </UiLink>
+    ) : (
+      changeQuestion({ item, conflicts, nothingToMerge, t: tPage })
+    );
   const why =
     item.status === 'approved' || mergeLine
       ? mergeLine
@@ -577,7 +590,8 @@ function ChangeBody({
 }
 
 /** Medium and high risk are named on the page, with why. Low and unrated wait behind Details. */
-const risky = (item: Extract<ReviewItem, { kind: 'change' }>) => item.risk === 'medium' || item.risk === 'high';
+const risky = (item: Extract<ReviewItem, { kind: 'change' }>) =>
+  (item.risk === 'medium' || item.risk === 'high') && !(isUnrated(item) && isHeldRef(item.detail.advanced.headRef));
 
 const DETAILS_OPEN_KEY = 'kortix:review-details-open';
 
@@ -603,11 +617,11 @@ function useDetailsOpen(): [boolean, (open: boolean) => void] {
   ];
 }
 
-/** The branch the work is on and its commit, for a person who reads git. A suggestion has neither. */
+/** The branch the work is on and its commit, for a person who reads git. A held config change has neither. */
 function ChangeRefs({ item }: { item: Extract<ReviewItem, { kind: 'change' }> }) {
   const tOutcome = useTranslations('hardcodedUi.reviewOutcome');
   const { headRef, baseRef, headSha } = item.detail.advanced;
-  if (!headRef || isSuggestionRef(headRef)) return null;
+  if (!headRef || isHeldRef(headRef)) return null;
   return (
     <div data-testid="change-refs" className="text-muted-foreground flex min-w-0 items-center gap-1 text-sm">
       <span className="min-w-0 truncate" title={headRef}>
@@ -1403,6 +1417,7 @@ function ChangeProperties({
   onSetRisk,
   showRisk,
   conflicted = false,
+  replaced = false,
 }: {
   item: Extract<ReviewItem, { kind: 'change' }>;
   onSetRisk?: (level: SettableRisk) => void;
@@ -1410,6 +1425,8 @@ function ChangeProperties({
   showRisk: boolean;
   /** An open change that conflicts with its base: the badge says so, in orange. */
   conflicted?: boolean;
+  /** Another change took its place: the line below says so, not a "Rejected" badge. */
+  replaced?: boolean;
 }) {
   const tPage = useTranslations('hardcodedUi.reviewPage');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -1437,7 +1454,7 @@ function ChangeProperties({
             ? tOutcome('status.dismissed')
             : reviewStatusLabel(item.status, tI18nComplete);
   const fallback = ROW_STATUS_GLYPH[item.status];
-  const showStatus = glyph !== 'open' || conflicted;
+  const showStatus = (glyph !== 'open' && !replaced) || conflicted;
   const suggestion = item.detail.crId && isSuggestionRef(item.detail.advanced.headRef) ? item.detail.crId : null;
   if (!showStatus && !showRisk && !suggestion) return null;
   return (
@@ -1731,8 +1748,9 @@ export function ReviewDetail({
   const record = useChangeRequest(crId).data?.change_request ?? null;
   const [composing, setComposing] = useState(false);
 
+  // The last check of a change that is closed now is history: its conflict is over.
   const previewHasConflicts = Boolean(
-    mergePreview.data && !mergePreview.data.is_up_to_date && !mergePreview.data.can_merge,
+    item.status === 'needs_you' && mergePreview.data && !mergePreview.data.is_up_to_date && !mergePreview.data.can_merge,
   );
   const conflicts =
     item.kind === 'change'
@@ -2081,7 +2099,7 @@ export function ReviewDetail({
                 ) : null}
               </InlineMeta>
               {shownChange ? (
-                <ChangeProperties item={shownChange} onSetRisk={setRisk} showRisk={showRisk} conflicted={conflicts.length > 0} />
+                <ChangeProperties item={shownChange} onSetRisk={setRisk} showRisk={showRisk} conflicted={conflicts.length > 0} replaced={!!record?.superseded_by} />
               ) : null}
             </div>
 
@@ -2104,6 +2122,7 @@ export function ReviewDetail({
                     conflicts={conflicts}
                     nothingToMerge={nothingToMerge}
                     mergeLine={change.detail.revertedAt ? null : merged}
+                    replacedBy={record?.superseded_by}
                     embedded={!!artifactUrl}
                     talk={talk}
                   />

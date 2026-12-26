@@ -174,7 +174,9 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
   const previewHasConflicts = Boolean(
     cr?.status === 'open' && preview && !preview.is_up_to_date && !preview.can_merge,
   );
-  const conflictPaths = previewHasConflicts ? (preview?.conflicts ?? []) : mergeErrorConflicts;
+  // A preview read after the refusal is the newer answer: a resolved conflict stops blocking the merge.
+  const conflictResolved = previewQuery.dataUpdatedAt > mergeMutation.submittedAt;
+  const conflictPaths = previewHasConflicts ? (preview?.conflicts ?? []) : conflictResolved ? null : mergeErrorConflicts;
   const alreadyApplied = Boolean(cr?.status === 'open' && preview?.is_up_to_date);
 
   const recoveryBlocker: ChangeRequestRecoveryBlocker | null =

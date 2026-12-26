@@ -12,7 +12,7 @@ const REQUIRED = {
 // to false (a fresh self-host or cloud deployment has the landing page on)
 // and is a boolean by the time it reaches this schema — env-config.ts /
 // public-env-server.ts already did the `=== 'true'` coercion.
-describe('RuntimeEnvSchema — self-host configuration flags', () => {
+describe('parseRuntimeEnv — self-host configuration flags', () => {
   test('DISABLE_LANDING_PAGE defaults to false', () => {
     const env = parseRuntimeEnv(REQUIRED);
     expect(env.DISABLE_LANDING_PAGE).toBe(false);
@@ -34,7 +34,7 @@ describe('RuntimeEnvSchema — self-host configuration flags', () => {
 // CLOUD-ONLY: Kortix's own managed model lineup ("Managed · Included with
 // your plan") must never appear on a self-host by default. Mirrors the
 // backend's KORTIX_MANAGED_PROVIDER_ENABLED.
-describe('RuntimeEnvSchema — MANAGED_PROVIDER_ENABLED', () => {
+describe('parseRuntimeEnv — MANAGED_PROVIDER_ENABLED', () => {
   test('defaults false (self-host)', () => {
     const env = parseRuntimeEnv(REQUIRED);
     expect(env.MANAGED_PROVIDER_ENABLED).toBe(false);
@@ -49,7 +49,7 @@ describe('RuntimeEnvSchema — MANAGED_PROVIDER_ENABLED', () => {
 // Self-host account-creation restriction: KORTIX_PUBLIC_RESTRICT_ACCOUNT_CREATION.
 // Defaults false (cloud is unaffected); the self-host CLI sets it explicitly
 // via SHARED_FEATURE_FLAG_DEFAULTS.
-describe('RuntimeEnvSchema — RESTRICT_ACCOUNT_CREATION', () => {
+describe('parseRuntimeEnv — RESTRICT_ACCOUNT_CREATION', () => {
   test('defaults to false', () => {
     const env = parseRuntimeEnv(REQUIRED);
     expect(env.RESTRICT_ACCOUNT_CREATION).toBe(false);
@@ -78,6 +78,10 @@ describe('parseRuntimeEnv — checks and defaults', () => {
   test('accepts root-relative SUPABASE_URL and BACKEND_URL (same-origin proxy)', () => {
     const env = parseRuntimeEnv({ ...REQUIRED, SUPABASE_URL: '/supabase', BACKEND_URL: '/v1' });
     expect([env.SUPABASE_URL, env.BACKEND_URL]).toEqual(['/supabase', '/v1']);
+  });
+
+  test('trims APP_URL: links are built by appending to it', () => {
+    expect(parseRuntimeEnv({ ...REQUIRED, APP_URL: ' https://kortix.example ' }).APP_URL).toBe('https://kortix.example');
   });
 
   test.each([

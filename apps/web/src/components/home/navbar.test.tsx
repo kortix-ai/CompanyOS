@@ -469,7 +469,7 @@ test('a right-click on the logo loads the brand menu at the pointer and keeps th
   ]);
 });
 
-test('a long press opens the brand menu; a tap or a scroll does not', async () => {
+test('a long press opens the brand menu, also under a drifting finger; a tap or a scroll does not', async () => {
   brandMenuAt.length = 0;
   await mountNavbar();
   const touches = [{ clientX: 40, clientY: 24 }];
@@ -477,10 +477,11 @@ test('a long press opens the brand menu; a tap or a scroll does not', async () =
   await onLogo('touchstart', { touches });
   await onLogo('touchend', { touches: [] }, 550);
   await onLogo('touchstart', { touches });
-  await onLogo('touchmove', { touches }, 550);
+  await onLogo('touchmove', { touches: [{ clientX: 40, clientY: 44 }] }, 550);
   expect(brandMenu()).toBeNull();
 
-  await onLogo('touchstart', { touches }, 550);
+  await onLogo('touchstart', { touches });
+  await onLogo('touchmove', { touches: [{ clientX: 43, clientY: 22 }] }, 550);
   expect(brandMenu()).not.toBeNull();
   expect(brandMenuAt).toEqual([{ x: 40, y: 24 }]);
 });

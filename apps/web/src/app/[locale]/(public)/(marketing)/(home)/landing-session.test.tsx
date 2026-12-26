@@ -4,7 +4,7 @@
  * signed-out one never downloads the signed-in state.
  */
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
-import { act, createElement } from 'react';
+import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Window } from 'happy-dom';
 
@@ -60,7 +60,7 @@ const Landing = createElement(LandingAuthGate, null, createElement('main'));
 const DeepPage = createElement('article');
 
 /** Renders `page` under the one provider, as a client navigation does. */
-const show = (page: typeof DeepPage) => act(async () => root.render(createElement(AuthProvider, null, page)));
+const show = (page: ReactNode) => act(async () => root.render(createElement(AuthProvider, null, page)));
 
 beforeEach(() => {
   session = null;

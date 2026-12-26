@@ -150,6 +150,7 @@ export function parseRuntimeEnv(raw: Partial<RuntimeEnv>): RuntimeEnv {
   if (!isBaseUrl(env.BACKEND_URL)) {
     throw new Error('BACKEND_URL must be an absolute http(s) URL or a root-relative path (e.g. "/v1")');
   }
+  env.APP_URL = env.APP_URL.trim();
   if (!scheme(env.APP_URL)) throw new Error('APP_URL must be a valid URL');
   return env;
 }

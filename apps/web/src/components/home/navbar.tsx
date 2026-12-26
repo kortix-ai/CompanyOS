@@ -65,6 +65,8 @@ const LEAVE_GRACE_MS = 150;
 const HOVER_CLICK_GRACE_MS = 400;
 /** iOS sends no `contextmenu`: this long a press on the logo opens the brand menu. */
 const LONG_PRESS_MS = 500;
+/** A resting finger drifts this far; past it, the touch is a scroll. */
+const LONG_PRESS_DRIFT_PX = 10;
 /** The mega menu is a desktop surface; below this width the drawer takes over. */
 const DESKTOP_QUERY = '(min-width: 1024px)';
 
@@ -131,7 +133,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
   const triggerRefs = useRef<Partial<Record<MenuId, HTMLButtonElement | null>>>({});
   const panelRefs = useRef<Partial<Record<MenuId, HTMLDivElement | null>>>({});
   const timerRef = useRef<number | undefined>(undefined);
-  const longPressRef = useRef<number | undefined>(undefined);
+  const longPressRef = useRef({ timer: 0, x: 0, y: 0 });
   const hoverOpenedAtRef = useRef(0);
   const focusPanelRef = useRef(false);
 
@@ -173,6 +175,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
   const solid = solidAtTop || scrolled || openMenu !== null || isDrawerOpen;
 
   const clearTimer = () => window.clearTimeout(timerRef.current);
+  const cancelLongPress = () => window.clearTimeout(longPressRef.current.timer);
 
   const setMenu = useCallback((id: MenuId | null, opts?: { instant?: boolean }) => {
     window.clearTimeout(timerRef.current);
@@ -233,7 +236,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
   useEffect(
     () => () => {
       window.clearTimeout(timerRef.current);
-      window.clearTimeout(longPressRef.current);
+      window.clearTimeout(longPressRef.current.timer);
     },
     [],
   );
@@ -422,11 +425,18 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
   const onLogoTouchStart = (event: TouchEvent) => {
     const { clientX: x, clientY: y } = event.touches[0];
     cancelLongPress();
-    if (event.touches.length === 1) {
-      longPressRef.current = window.setTimeout(() => setBrandMenuAt({ x, y }), LONG_PRESS_MS);
-    }
+    if (event.touches.length > 1) return;
+    longPressRef.current = {
+      timer: window.setTimeout(() => setBrandMenuAt({ x, y }), LONG_PRESS_MS),
+      x,
+      y,
+    };
   };
-  const cancelLongPress = () => window.clearTimeout(longPressRef.current);
+  const onLogoTouchMove = (event: TouchEvent) => {
+    const { clientX, clientY } = event.touches[0];
+    const { x, y } = longPressRef.current;
+    if (Math.max(Math.abs(clientX - x), Math.abs(clientY - y)) > LONG_PRESS_DRIFT_PX) cancelLongPress();
+  };
 
   const signInLabel = tHardcodedUi.raw('componentsHomeNavbar.logIn');
   const getStartedLabel = tHardcodedUi.raw('componentsHomeNavbar.line312JsxTextGetStarted');
@@ -492,7 +502,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
                 setBrandMenuAt({ x: event.clientX, y: event.clientY });
               }}
               onTouchStart={onLogoTouchStart}
-              onTouchMove={cancelLongPress}
+              onTouchMove={onLogoTouchMove}
               onTouchEnd={cancelLongPress}
               onTouchCancel={cancelLongPress}
               className="text-foreground outline-ring flex h-16 w-fit shrink-0 items-center rounded-md [-webkit-touch-callout:none] focus-visible:outline-2"

@@ -107,30 +107,33 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => {
     let active = true;
+    let signOuts = 0;
     /**
      * Make the client state safe to hand to `nextUserId`, then record that it
      * belongs to them. Resolves only once any wipe has finished, so callers can
-     * publish the new user immediately after awaiting it.
+     * publish the new user immediately after awaiting it. False: a sign-out
+     * landed meanwhile, so the session must not be published.
      */
-    const adoptUser = async (nextUserId: string) => {
-      const mustReset = shouldResetClientState({
-        inDocumentUserId: lastUserIdRef.current,
-        persistedUserId: safeGetItem(IDENTITY_MARKER_KEY),
-        nextUserId,
-      });
-
-      if (mustReset) {
-        // Cross-tab SIGNED_IN can replace the user without SIGNED_OUT.
-        // Fence pending requests before cleanup yields or the new token lands.
-        setBootstrapAuthToken(null);
-        setCachedAuthToken(null);
-      }
+    const adoptUser = async (nextUserId: string): Promise<boolean> => {
+      const signOutsBefore = signOuts;
       // A failed download rejects: nobody publishes a user over state this
       // document could not reset.
       const { adoptDeviceCaches, resetClientState } = await import('@/lib/auth/signed-in-state').catch(() => {
         throw new SessionUnavailableError(null);
       });
+      if (signOuts !== signOutsBefore) return false;
+
+      // Read after the download: another adoption may have finished meanwhile.
+      const mustReset = shouldResetClientState({
+        inDocumentUserId: lastUserIdRef.current,
+        persistedUserId: safeGetItem(IDENTITY_MARKER_KEY),
+        nextUserId,
+      });
       if (mustReset) {
+        // Cross-tab SIGNED_IN can replace the user without SIGNED_OUT.
+        // Fence pending requests before cleanup yields or the new token lands.
+        setBootstrapAuthToken(null);
+        setCachedAuthToken(null);
         try {
           await resetClientState();
         } catch (error) {
@@ -139,6 +142,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           // the whole app parked on the loading frame forever.
           console.error('[AuthProvider] Failed to clear state for the incoming user:', error);
         }
+        if (signOuts !== signOutsBefore) return false;
       }
 
       lastUserIdRef.current = nextUserId;
@@ -146,6 +150,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       // Before the publish, like the reset above: the first frame that knows
       // this user already has their cached projects and sessions to render.
       adoptDeviceCaches(nextUserId);
+      return true;
     };
 
     const getInitialSession = async () => {
@@ -170,8 +175,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         // whoever the markers name, and handing it to a different account —
         // even for the length of one render — is the bug this guard exists for.
         if (currentSession?.user?.id) {
-          await adoptUser(currentSession.user.id);
-          if (!active) return;
+          const adopted = await adoptUser(currentSession.user.id);
+          if (!adopted || !active) return;
         }
 
         setSession(currentSession);
@@ -196,6 +201,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     // relays them over a BroadcastChannel, as auth-js did).
     const unsubscribe = onBrowserAuthChange(async (event, newSession) => {
       const nextUserId = newSession?.user?.id;
+      if (event === 'SIGNED_OUT') signOuts += 1;
 
       // A cross-user switch (another tab signed in as someone else) arrives as
       // SIGNED_IN. Publishing first would hand the previous account's mounted
@@ -203,14 +209,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       // long enough for every consumer that reads on mount to fetch against
       // them.
       if (nextUserId && event === 'SIGNED_IN') {
+        let adopted: boolean;
         try {
-          await adoptUser(nextUserId);
+          adopted = await adoptUser(nextUserId);
         } catch (error) {
           // The app's gate shows its retry, which bootstraps again.
           if (active) setBootstrapError(authError(error));
           return;
         }
-        if (!active) return;
+        if (!adopted || !active) return;
       }
 
       // Silent token refresh updates the cached bearer token without cascading

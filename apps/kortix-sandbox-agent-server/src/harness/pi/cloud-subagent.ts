@@ -533,7 +533,7 @@ export async function cloudSpawnSession(
   }
   if (!created) return { sessionId: '', status: 'error', text: '', error: 'child session create got no response', model }
   if (created.status !== 201 && created.status !== 202) {
-    const body = (await created.text().catch(() => '')).slice(0, 2000)
+    const body = await created.text().catch(() => '')
     // A colleague whose access waits for the person: nothing started, and that is not a failure.
     const pending = created.status === 409 ? accessApproval(body) : null
     if (pending) return { sessionId: '', status: 'awaiting_approval', text: pending.text, ...(pending.askId ? { askId: pending.askId } : {}), model }

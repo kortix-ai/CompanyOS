@@ -621,7 +621,7 @@ for (const first of ['idle send', 'accepted first send'] as const) {
   });
 
   // A delivery that never ran ends its turn too, and the server sends the same prompt again. A reading can also miss work during a slow boot.
-  test.each(['its delivery ends without a run', 'one reading says idle'])(`a starting ${first} that still waits in the inbox keeps Starting after %s`, async (gap) => {
+  test.each(['its delivery ends without a run', 'one reading says idle', 'a Retry of its failed row'])(`a starting ${first} that still waits in the inbox keeps Starting after %s`, async (gap) => {
     if (first === 'accepted first send') seededPrompt = { id: 'msg_test', text: 'next prompt' };
     await renderQueue(first === 'idle send' ? [] : [paintedSend]);
     if (first === 'idle send') await act(async () => { await composer?.onSend('next prompt', {}); });
@@ -631,8 +631,10 @@ for (const first of ['idle send', 'accepted first send'] as const) {
     await renderQueue([paintedSend]);
     expect(startingTurns()).toEqual(['msg_test']);
     // The end of the turn can arrive before the prompt is back in the inbox.
-    if (gap === 'one reading says idle') runtime = { ...works, isBusy: false };
-    else {
+    if (gap !== 'its delivery ends without a run') {
+      runtime = { ...works, isBusy: false };
+      if (gap === 'a Retry of its failed row') prompts = [queued('test', { state: 'failed' })];
+    } else {
       prompts = EMPTY_PROMPTS;
       lastEnded = { message_id: 'msg_test', end_reason: 'abandoned' };
     }

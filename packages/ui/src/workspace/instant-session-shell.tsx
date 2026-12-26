@@ -130,9 +130,9 @@ export function InstantSessionShell({
   const firstPromptRow = promptInbox.prompts.find((p) => isFirstPromptRow(p));
   // Latched, like the bubble it stands under: the chat clears the preview once the transcript
   // carries the prompt, and this shell still covers the chat until the chat is ready.
-  const hasPreview = useFirstPromptPreviewStore((s) => !!s.previewBySession[sessionId]);
-  const [sentHere, setSentHere] = useState(hasPreview);
-  if (hasPreview && !sentHere) setSentHere(true);
+  const sending = useFirstPromptPreviewStore((s) => !!s.previewBySession[sessionId]) && !hasTranscript;
+  const [sentHere, setSentHere] = useState(sending);
+  if (sending && !sentHere) setSentHere(true);
   const starting = sentHere && promptCanStart(firstPromptRow) &&
     stage !== 'failed' && stage !== 'stopped';
   const send = useInstantSessionSend({

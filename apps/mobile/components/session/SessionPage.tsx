@@ -1320,13 +1320,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   );
   // A startup is over once its turn ended, or once the session worked on it and then went
   // idle. That is final, also with no reply (a Stop on another device): the next turn must
-  // not show it again. Any end reason but these two is a delivery that never ran, and a
-  // prompt still in the inbox is starting.
+  // not show it again. Any end reason but these two is a delivery that never ran. A prompt
+  // the inbox still has to send is not over, and a failed one can be retried.
   const lastEnded = useSessionTurnOutcome(projectId ?? '', projectSessionId ?? '').last_ended;
   // `held`: Stop parked the prompt. The runtime can still take it before the turn ends.
   const startupEnded = startupPrompt?.reason === 'held' || (!!startupTurn && lastEnded?.message_id === startupTurn.id &&
     (lastEnded.end_reason === 'completed' || lastEnded.end_reason === 'failed'));
-  const startupWorks = startupPrompt?.state === 'queued' || startupPrompt?.state === 'delivering' || (isBusy && !startupEnded);
+  const startupWorks = (!!startupPrompt && startupPrompt.state !== 'waiting') || (isBusy && !startupEnded);
   if (working && startingSend?.sessionId === sessionId) {
     if (startupWorks && !startingSend.worked) setStartingSend({ ...startingSend, worked: true });
     else if (!startupWorks && (startingSend.worked || startupEnded)) setStartingSend(null);

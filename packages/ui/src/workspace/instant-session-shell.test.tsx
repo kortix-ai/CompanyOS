@@ -70,3 +70,8 @@ test('a prompt read back from the inbox after a reload shows no Starting', async
   }];
   expect(await show(false)).toEqual(['synthetic prompt']);
 });
+
+test('a chat that already has its transcript shows no Starting when it opens', async () => {
+  setFirstPromptPreview(ID, 'synthetic prompt', []);
+  expect(await show(true)).toEqual(['synthetic prompt']);
+});

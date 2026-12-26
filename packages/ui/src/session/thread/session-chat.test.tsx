@@ -1646,6 +1646,8 @@ test.each([
   ['warm send', 'one reading says idle'],
   ['first prompt', 'its delivery ends without a run'],
   ['first prompt', 'one reading says idle'],
+  ['warm send', 'a Retry of its failed row'],
+  ['first prompt', 'a Retry of its failed row'],
 ])('a %s that still waits in the inbox keeps Starting after %s', async (kind, gap) => {
   const { useFirstPromptPreviewStore } = await import('../composer/stores/session-composer-handoff-store');
   const { setFirstPromptPreview, clearFirstPromptPreview } = useFirstPromptPreviewStore.getState();
@@ -1674,12 +1676,15 @@ test.each([
     inboxPrompts = [row];
     expect(await labels()).toBe(1);
     // The end of the turn can arrive before the prompt is back in the inbox.
-    if (gap === 'one reading says idle') busy = false;
-    else {
+    if (gap !== 'its delivery ends without a run') {
+      busy = false;
+      if (gap === 'a Retry of its failed row') inboxPrompts = [{ ...row, state: 'failed', reason: null }];
+    } else {
       inboxPrompts = [];
       persistedOutcome = { last_ended: { turn_token: 'abandoned', message_id: sentId, end_reason: 'abandoned', ended_at: null } };
     }
-    await labels();
+    if (gap === 'a Retry of its failed row') expect(await labels()).toBe(0);
+    else await labels();
     inboxPrompts = [{ ...row, state: 'queued', reason: null }];
     busy = true;
     expect(await labels()).toBe(1);

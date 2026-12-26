@@ -3021,8 +3021,8 @@ export function SessionChat({
   const endedPromptId = lastEnded?.end_reason === 'completed' || lastEnded?.end_reason === 'failed' ? lastEnded.message_id : undefined;
   const startupPhase = (turnId: string | undefined, row: SessionPrompt | undefined) => {
     if (stoppedHere) return 'idle';
-    // A prompt that still waits in the inbox is starting, also when one reading says idle.
-    if (row && promptCanStart(row)) return 'works';
+    // The inbox still has to send it, also when one reading says idle. A failed row can be retried.
+    if (row && row.state !== 'waiting') return 'works';
     // `held`: Stop parked it. The runtime can still take it before the turn ends.
     if (row?.reason === 'held' || (turnId && turnId === endedPromptId)) return 'ended';
     return working.state === 'working' ? 'works' : 'idle';

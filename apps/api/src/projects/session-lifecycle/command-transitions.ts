@@ -1,3 +1,4 @@
+import type { SessionDeliveryOutcome } from './types';
 import type { SessionPromptAdmissionReason } from '@kortix/api-contract';
 import { notifyAuthorOfUndeliveredMessage } from './undelivered-notice';
 import { projectSessions, sessionLifecycleCommands } from '@kortix/db';
@@ -394,6 +395,7 @@ export async function markCommandFailed(
   opts: {
     retryable: boolean;
     attempts: number;
+    deliveryOutcome?: SessionDeliveryOutcome;
     sessionId?: string | null;
     result?: Record<string, unknown>;
     /** The prompt was fenced by goal state, not by an unhealthy session. */
@@ -430,7 +432,7 @@ export async function markCommandFailed(
   // console.warn deep in the drain — invisible to alerting while the user's
   // session sat "queued — agent picking up" forever. Make it a real error.
   const payload = (row.payload ?? {}) as Record<string, unknown>;
-  const cause = deadLetterCause(error);
+  const cause = deadLetterCause(error, opts.deliveryOutcome);
   // Severity follows the CAUSE — see `deadLetterCause` and the sampler above:
   // a terminal customer-state refusal (out of credits, a model the account is
   // not entitled to, a workspace mode its manifest forbids) is not a platform

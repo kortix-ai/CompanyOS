@@ -224,6 +224,8 @@ export const defaultUiNavigation: UiNavigation = {
 
 /** Values the host knows and the UI reads. Every field has a default. */
 export interface UiHostConfig {
+  /** Show the standalone Goals list, creation, and discovery. Existing goal links still work. */
+  standaloneGoalsEnabled?: boolean;
   /** Same-origin route prefix for authenticated stored audio/video (no token in the URL). */
   sessionAttachmentMediaPath?: string;
   /** Same-origin media range requests for a session workspace volume. */

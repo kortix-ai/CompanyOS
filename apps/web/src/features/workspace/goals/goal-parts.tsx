@@ -7,7 +7,7 @@ import { Hint } from '@kortix/ui/hint';
 import { Close } from '@kortix/ui/icons';
 import { UnifiedMarkdown } from '@kortix/ui/markdown';
 import { Skeleton } from '@kortix/ui/skeleton';
-import { uiRoutes } from '@kortix/ui';
+import { uiRoutes, useUiHostConfig } from '@kortix/ui';
 import { ProjectPageHeader } from '@kortix/ui/workspace';
 import { useTranslations } from '@/i18n/use-translations';
 import { CaretRightIcon, CircleDashedIcon, FolderOpenIcon } from '@phosphor-icons/react';
@@ -23,7 +23,8 @@ function GoalFrame({ projectId, title, controls, onClose, children }: { projectI
   const tPanel = useTranslations('botPage.panel');
   // The tab strip above it closes it.
   const inTab = useInPanelTab();
-  const listHref = uiRoutes().goals(projectId) ?? '#';
+  const { standaloneGoalsEnabled } = useUiHostConfig();
+  const listHref = standaloneGoalsEnabled ? uiRoutes().goals(projectId) : null;
   // In a panel beside a chat: one bar with the controls and the panel's close button. The goal names itself below it.
   if (onClose)
     return (
@@ -50,7 +51,7 @@ function GoalFrame({ projectId, title, controls, onClose, children }: { projectI
       <ProjectPageHeader
         title={title}
         breadcrumb={
-          <>
+          listHref && <>
             <Link href={listHref} className="text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded-md text-sm outline-none focus-visible:ring-2">
               {t('title')}
             </Link>
@@ -80,7 +81,8 @@ function GoalSkeleton() {
 /** No goal to show: it does not exist, or the viewer may not read it. One sentence, and the way back. */
 function GoalUnavailable({ projectId, kind }: { projectId: string; kind: 'notFound' | 'noAccess' }) {
   const t = useTranslations('goals');
-  const listHref = uiRoutes().goals(projectId);
+  const { standaloneGoalsEnabled } = useUiHostConfig();
+  const listHref = standaloneGoalsEnabled ? uiRoutes().goals(projectId) : null;
   return (
     <EmptyState
       title={kind === 'notFound' ? t('notFound') : t('noAccess')}

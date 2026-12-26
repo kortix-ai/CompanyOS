@@ -78,11 +78,20 @@ describe('root dispatch characterization (KRTX-1341)', () => {
     });
   }
 
-  test('`remind --help` routes through the reminders adapter with the add-verb default', async () => {
-    const result = await runCli(['remind', '--help']);
+  test('root help presents Triggers as the only scheduling command group', async () => {
+    const result = await runCli(['--help']);
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain('Usage: kortix loops');
-    expect(result.stdout).toContain('kortix loop "<prompt>"');
+    expect(result.stdout).toMatch(/^\s+triggers <subcommand>/m);
+    expect(result.stdout).not.toMatch(/^\s+loops <subcommand>/m);
+  });
+
+  test('legacy scheduling commands still resolve and point to Triggers', async () => {
+    for (const command of ['loops', 'loop', 'reminders', 'remind']) {
+      const result = await runCli([command, '--help']);
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain('kortix triggers add');
+      expect(result.stdout).not.toMatch(/Uses? Loops|Loops are a/i);
+    }
   });
 
   test('`skills` hands the invoked name down so its own help text matches how it was called', async () => {

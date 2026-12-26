@@ -76,10 +76,10 @@ export async function continueSession(
     .where(eq(projectSessions.sessionId, sessionId))
     .limit(1);
 
-  if (!session) return 'no-session';
+  if (!session) return 'target-gone';
   // A deleted workspace's sessions take no more messages (KRTX-1714): a chat
   // reply in a bound thread, a trigger, a prompt queued before the delete.
-  if (session.projectStatus === 'archived') return 'no-session';
+  if (session.projectStatus === 'archived') return 'target-gone';
   // A parked session is a parked RUNTIME (`runtime_boot_failed` /
   // `runtime_wake_failed` stamp it), not a bad prompt. It is deliberately not
   // auto-restarted — see the 2026-08-24 learning — but the prompt waits for the
@@ -90,7 +90,7 @@ export async function continueSession(
   // follow-up (Slack reply, scheduled trigger, etc.) would revive a session
   // the user explicitly deleted.
   const sessionMeta = (session.metadata ?? {}) as Record<string, unknown>;
-  if (sessionIsTombstoned(session)) return 'no-session';
+  if (sessionIsTombstoned(session)) return 'target-gone';
   if (command.projectId && command.projectId !== session.projectId) {
     console.warn('[session-lifecycle] command project does not own the session; refusing delivery', {
       sessionId,

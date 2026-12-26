@@ -398,33 +398,22 @@ describe('the links manager', () => {
     expect(hello.readOnly).toBe(false);
   });
 
-  test('a first link in 12 h notifies once; a log line per open and close; status lists the links', async () => {
-    let clock = 1_000_000_000;
+  test('a link logs its open and close, status lists it, and nothing notifies', () => {
     const home = tempHome();
-    const { links, launched, lines } = manager(home, { now: () => clock });
+    const { links, launched, lines } = manager(home);
     links.open(open('ses_1'), FS_PERMISSION);
     links.open(open('ses_1', TICKET_2), FS_PERMISSION);
-    expect(launched).toHaveLength(1);
-    expect(launched[0]!.args.slice(-2)).toEqual(['Kortix', "Fix the login bug can use this computer's files"]);
     expect(lines.some((line) => line.includes('Fix the login bug') && line.includes('127.0.0.1:9') && /open/i.test(line))).toBe(true);
 
     const listed = readComputerLinks(home);
     expect(listed).toHaveLength(1);
-    expect(listed[0]).toMatchObject({ sessionId: 'ses_1', sessionTitle: 'Fix the login bug', state: 'connecting' });
+    expect(listed[0]).toMatchObject({ sessionId: 'ses_1', projectId: 'prj_1', sessionTitle: 'Fix the login bug', state: 'connecting' });
     expect(Number.isNaN(Date.parse(listed[0]!.since))).toBe(false);
 
     links.close('ses_1', 'test');
     expect(lines.some((line) => /closed/i.test(line) && line.includes('test'))).toBe(true);
     expect(readComputerLinks(home)).toEqual([]);
-
-    links.open(open('ses_1'), FS_PERMISSION);
-    expect(launched).toHaveLength(1);
-    clock += 12 * 3_600_000 + 1;
-    links.close('ses_1', 'test');
-    links.open(open('ses_1'), FS_PERMISSION);
-    expect(launched).toHaveLength(2);
-    links.open(open('ses_2', TICKET, ''), FS_PERMISSION);
-    expect(launched.at(-1)!.args.at(-1)).toBe("a session can use this computer's files");
+    expect(launched).toEqual([]);
   });
 
   test('access turned off while linked: the next request is refused and the link stops', async () => {

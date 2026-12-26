@@ -67,6 +67,7 @@ let railOn = false;
 let agentRailOn = false;
 // Every other flag: a project that turned on every other experiment.
 let otherFlagsOn = false;
+let standaloneGoalsEnabled = false;
 const realSdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...realSdkReact,
@@ -156,6 +157,7 @@ const realUiProvider = await import('@kortix/ui/providers/ui-provider');
 mock.module('@kortix/ui/providers/ui-provider', () => ({
   ...realUiProvider,
   useUiViewerId: () => 'synthetic-viewer',
+  useUiHostConfig: () => ({ standaloneGoalsEnabled }),
 }));
 mock.module('@kortix/ui/internal/layout/open-command-palette', () => ({
   openCommandPalette: () => undefined,
@@ -222,6 +224,7 @@ afterEach(async () => {
   railOn = false;
   agentRailOn = false;
   otherFlagsOn = false;
+  standaloneGoalsEnabled = false;
   newSessionCalls = 0;
   reviewAccess = { settled: true, tabs: ['review'] };
   if (root) {
@@ -379,7 +382,7 @@ test('sidebar_rail on, desktop: Home and Review, then More; Settings below at th
 
 // The pages this harness serves (Drive needs a platform that stores files). Apps and Artifacts are
 // two rows (#14612): Apps shows to a caller who can deploy an App, Artifacts with the `artifacts` flag.
-const PAGE_HREFS = ['review', 'settings/general', 'goals', 'apps', 'artifacts'].map((page) => `/workspaces/synthetic-project/${page}`);
+const PAGE_HREFS = ['review', 'settings/general', 'apps', 'artifacts'].map((page) => `/workspaces/synthetic-project/${page}`);
 const linkedHrefs = (scope: ParentNode | null) =>
   scope ? [...scope.querySelectorAll('a[href]')].map((a) => a.getAttribute('href') ?? '') : [];
 
@@ -441,6 +444,7 @@ test('sidebar_rail on: every page stays reachable, on the rail or in its More me
   await act(async () => rail?.querySelector<HTMLButtonElement>('button[aria-label="more"]')?.click());
   // The More menu is portaled out of the rail: the rail plus the open menu are the whole navigation.
   for (const href of PAGE_HREFS) expect(linkedHrefs(document)).toContain(href);
+  expect(linkedHrefs(document)).not.toContain('/workspaces/synthetic-project/goals');
   // A page on the rail is not repeated in the menu.
   expect(linkedHrefs(document).filter((href) => href === REVIEW_HREF)).toHaveLength(1);
   expect(linkedHrefs(document).filter((href) => href === '/workspaces/synthetic-project/artifacts')).toHaveLength(1);
@@ -448,6 +452,7 @@ test('sidebar_rail on: every page stays reachable, on the rail or in its More me
 
 test('sidebar_rail on: the pin on a More row puts that page on the rail before More, and the pin again takes it off', async () => {
   otherFlagsOn = true;
+  standaloneGoalsEnabled = true;
   railOn = true;
   await mountSidebar(1280, seedAppDeployer);
   const rail = (container as unknown as HTMLElement).querySelector('nav[aria-label="navigation"]')!;

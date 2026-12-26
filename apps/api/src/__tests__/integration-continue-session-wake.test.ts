@@ -176,7 +176,7 @@ describe('the pre-delivery wake', () => {
       opened = true;
       return { stage: 'ready', sandbox: null, runtime_session_id: null };
     };
-    expect(await deliver(sessionId)).toBe('no-session');
+    expect(await deliver(sessionId)).toBe('target-gone');
     expect(opened).toBe(false);
     expect((await statuses(sessionId)).session).toBe('stopped');
   });

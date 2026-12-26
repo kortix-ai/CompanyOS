@@ -14,6 +14,7 @@ import type { AttachedFile } from '../types';
 import {
   type DraftScope,
   type StoredDraft,
+  type StoredPaste,
   type StoredUpload,
   draftScopeKey,
   serializeDraft,
@@ -31,6 +32,7 @@ const SAVE_DEBOUNCE_MS = 400;
 const NO_QUOTES: readonly string[] = [];
 const NO_PASTES: readonly PastedContent[] = [];
 const NO_UPLOADS: readonly StoredUpload[] = [];
+const NO_STORED_PASTES: readonly StoredPaste[] = [];
 
 /** A composer's sendable content, compared to tell a sent message from a new draft. */
 function sentKey(doc: JSONContent, quotes: readonly string[], pastes: readonly PastedContent[]): string {
@@ -61,6 +63,8 @@ export interface UseComposerDraftInput {
    * progress tick is not.
    */
   uploads?: readonly StoredUpload[];
+  /** The pastes the draft names and does not hold. Saved and scheduled like `uploads`. */
+  storedPastes?: readonly StoredPaste[];
   /** An explicit prefill outranks a stored draft — see `shouldRestoreDraft`. */
   hasPrefill: boolean;
   /** Called once, with the validated draft, when it is this draft's turn. */
@@ -76,6 +80,11 @@ function resolveDraftDoc(doc: DraftDocInput): JSONContent {
 export interface UseComposerDraftResult {
   /** Wire straight to `ComposerEditor`'s `onDocChange` / `onDocChangeLazy`. */
   handleDocChange: (doc: DraftDocInput, isEmpty: boolean) => void;
+  /**
+   * A send left that keeps its text on screen until the host accepts it. The
+   * draft stays stored, but the home handoff does not carry it over.
+   */
+  sendStarted: () => void;
   /** Call on a SUCCESSFUL send. Never on a refusal — those keep the text. */
   clearSavedDraft: () => void;
   /** The host refused the send: what is on screen is a draft again. */
@@ -101,6 +110,7 @@ export function useComposerDraft({
   quotes = NO_QUOTES,
   pastes = NO_PASTES,
   uploads = NO_UPLOADS,
+  storedPastes = NO_STORED_PASTES,
   hasPrefill,
   onRestore,
 }: UseComposerDraftInput): UseComposerDraftResult {
@@ -122,7 +132,11 @@ export function useComposerDraft({
   const quotesRef = useRef(quotes);
   const pastesRef = useRef(pastes);
   const uploadsRef = useRef(uploads);
-  const uploadsKey = uploads.map((upload) => upload.attachment_id).join(',');
+  const storedPastesRef = useRef(storedPastes);
+  const uploadsKey = [
+    ...uploads.map((upload) => upload.attachment_id),
+    ...storedPastes.map((paste) => `${paste.id}:${paste.upload?.attachment_id ?? ''}`),
+  ].join(',');
   const uploadsKeyRef = useRef(uploadsKey);
   const pendingRef = useRef<{ doc: DraftDocInput; isEmpty: boolean } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -138,6 +152,12 @@ export function useComposerDraft({
    */
   const sentRef = useRef<string | null>(null);
   const submittedRef = useRef(false);
+  /**
+   * `sentKey` of a send the host has not answered yet. The session page can
+   * replace project home before the send settles, when the editor is gone and
+   * nobody can tell the sent text from a draft: the handoff reads this instead.
+   */
+  const sendingRef = useRef<string | null>(null);
 
   /**
    * Write whatever is pending, now.
@@ -167,6 +187,7 @@ export function useComposerDraft({
         quotes: quotesRef.current,
         pastes: pastesRef.current,
         uploads: uploadsRef.current,
+        storedPastes: storedPastesRef.current,
         userId: userIdRef.current,
       }),
     );
@@ -182,7 +203,7 @@ export function useComposerDraft({
       flush();
       const target = handoffScope?.current;
       if (target && source && ownerId) {
-        const draft = readDraft(source, ownerId);
+        const draft = sendingRef.current === null ? readDraft(source, ownerId) : null;
         if (draft) writeDraft(target, draft);
         clearDraft(source);
       }
@@ -213,6 +234,12 @@ export function useComposerDraft({
   const handleDocChange = useCallback(
     (doc: DraftDocInput, isEmpty: boolean) => {
       submittedRef.current = false;
+      if (
+        sendingRef.current !== null &&
+        sendingRef.current !== sentKey(resolveDraftDoc(doc), quotesRef.current, pastesRef.current)
+      ) {
+        sendingRef.current = null;
+      }
       scheduleSave(doc, isEmpty);
     },
     [scheduleSave],
@@ -226,6 +253,7 @@ export function useComposerDraft({
    */
   useEffect(() => {
     uploadsRef.current = uploads;
+    storedPastesRef.current = storedPastes;
     if (
       quotesRef.current === quotes &&
       pastesRef.current === pastes &&
@@ -245,7 +273,12 @@ export function useComposerDraft({
       submittedRef.current ? { type: 'doc', content: [{ type: 'paragraph' }] } : doc,
       submittedRef.current || editor.isEmpty(),
     );
-  }, [quotes, pastes, uploads, uploadsKey, editorReady, editorRef, scheduleSave]);
+  }, [quotes, pastes, uploads, storedPastes, uploadsKey, editorReady, editorRef, scheduleSave]);
+
+  const sendStarted = useCallback(() => {
+    const doc = editorRef.current?.getDocument();
+    sendingRef.current = doc ? sentKey(doc, quotesRef.current, pastesRef.current) : null;
+  }, [editorRef]);
 
   const clearSavedDraft = useCallback(() => {
     submittedRef.current = true;
@@ -254,6 +287,7 @@ export function useComposerDraft({
       timerRef.current = null;
     }
     pendingRef.current = null;
+    sendingRef.current = null;
     const editor = editorRef.current;
     sentRef.current =
       editor && !editor.isEmpty()
@@ -319,7 +353,8 @@ export function useComposerDraft({
   const sendRefused = useCallback(() => {
     submittedRef.current = false;
     sentRef.current = null;
+    sendingRef.current = null;
   }, []);
 
-  return { handleDocChange, clearSavedDraft, sendRefused };
+  return { handleDocChange, sendStarted, clearSavedDraft, sendRefused };
 }

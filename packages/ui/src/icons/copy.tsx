@@ -8,7 +8,8 @@ import { cn } from '../lib/utils';
 /**
  * The copy glyph: two rounded squares. The only copy icon in Kortix UI, never
  * Phosphor `CopyIcon` or `CopySimpleIcon`. `size-4` unless the caller sizes
- * it. Takes Phosphor's props, so it drops into any `Icon` slot; `weight` and
+ * it. The view box leaves Phosphor's margin around the squares, so they stand as
+ * large as the icons beside them. Takes Phosphor's props, so it drops into any `Icon` slot; `weight` and
  * `mirrored` do nothing here.
  */
 export const Copy = forwardRef<SVGSVGElement, IconProps>(function Copy(
@@ -21,7 +22,7 @@ export const Copy = forwardRef<SVGSVGElement, IconProps>(function Copy(
       xmlns="http://www.w3.org/2000/svg"
       width={size ?? 20}
       height={size ?? 20}
-      viewBox="0 0 24 24"
+      viewBox="-2 -2 28 28"
       fill="none"
       stroke={color}
       strokeWidth={2}

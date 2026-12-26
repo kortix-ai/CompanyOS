@@ -95,6 +95,9 @@ export async function readAccessAt(project: ProjectRow, drive: DriveRow | null, 
   return readAccess(project, drive, grantsOfManifestText(manifest?.content ?? null), top, apply);
 }
 
+/** {@link AccessWorld.narrowed} of the workspace now, whatever its config declares. */
+export const narrowedMembers = async (project: ProjectRow): Promise<number> => addPeople(project, await baseLevels(project, new Map(), false));
+
 /** The level of the workspace, of each role and of each agent. */
 async function baseLevels(project: ProjectRow, agents: ReadonlyMap<string, AgentGrant>, apply: boolean): Promise<Map<string, TreeLevel>> {
   const { accountId, projectId } = project;

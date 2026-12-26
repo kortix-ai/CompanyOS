@@ -34,36 +34,12 @@ import {
   type ChangeRequestStatus,
   type VersionDiffPreview,
 } from '../api/change-requests';
+import { changeRequestKeys } from '../../../internal/lib/change-request-keys';
 import { useProjectContext } from '../context';
 import { branchKeys } from './use-branches';
 import { commitKeys } from './use-commits';
 
-export const changeRequestKeys = {
-  all: ['project-files', 'change-requests'] as const,
-  /** Project-scoped, status-agnostic prefix — every CR list/detail/diff/preview
-   *  for one project, regardless of status. Used for "something about this
-   *  project's CRs changed" invalidation; `all` above is unscoped (every
-   *  project) and too broad for that. */
-  project: (projectId: string) => ['project-files', 'change-requests', projectId] as const,
-  /** Every status bucket for one project — the prefix `list` nests under. */
-  listScope: (projectId: string) =>
-    ['project-files', 'change-requests', projectId, 'list'] as const,
-  list: (projectId: string, status: ChangeRequestStatus | 'all') =>
-    ['project-files', 'change-requests', projectId, 'list', status] as const,
-  /** One session's change requests, every status. Nested under `listScope`,
-   *  so each project and list invalidation reaches it as well. */
-  sessionList: (projectId: string, sessionId: string) =>
-    ['project-files', 'change-requests', projectId, 'list', 'session', sessionId] as const,
-  /** The sidebar's newest change requests (every status), nested under `listScope`. */
-  sidebarRecent: (projectId: string) =>
-    ['project-files', 'change-requests', projectId, 'list', 'recent'] as const,
-  detail: (projectId: string, crId: string) =>
-    ['project-files', 'change-requests', projectId, crId] as const,
-  diff: (projectId: string, crId: string) =>
-    ['project-files', 'change-requests', projectId, crId, 'diff'] as const,
-  preview: (projectId: string, crId: string) =>
-    ['project-files', 'change-requests', projectId, crId, 'merge-preview'] as const,
-};
+export { changeRequestKeys };
 
 /**
  * `useVersionDiff`'s key family — kept local (not exported elsewhere) since
@@ -89,7 +65,7 @@ const versionDiffKeys = {
  * more than one of them. The panel's own entry is paged (`useChangeRequestPages`,
  * `{ pages, pageParams }`) and sits in the same scope, so both shapes count.
  */
-type ChangeRequestList = { change_requests: ChangeRequest[] };
+export type ChangeRequestList = { change_requests: ChangeRequest[] };
 export type CachedListEntry = readonly [
   readonly unknown[],
   ChangeRequestList | InfiniteData<ChangeRequestList> | undefined,
@@ -115,7 +91,8 @@ export function findCachedChangeRequest(
       : 'pages' in data
         ? data.pages.flatMap((page) => page.change_requests)
         : data.change_requests;
-    const cr = rows.find((row) => row.cr_id === crId);
+    // This only saves a wait: a list in another shape is a miss, never a crash of the page.
+    const cr = rows?.find((row) => row.cr_id === crId);
     if (cr) return { cr, key };
   }
   return undefined;
@@ -464,6 +441,9 @@ export function invalidateTurnChangeRequestReads(qc: QueryClient, projectId: str
  */
 export function invalidateAfterChangeRequestWrite(qc: QueryClient, projectId: string): void {
   invalidateChangeRequestReads(qc, projectId);
+  // The Review lists and what waits on each person name it too.
+  qc.invalidateQueries({ queryKey: qk.project.reviewItemsScope(projectId) });
+  qc.invalidateQueries({ queryKey: qk.project.needsYou(projectId) });
   // Branches list shows ahead/behind that may shift after a merge.
   qc.invalidateQueries({ queryKey: branchKeys.list(projectId) });
   // The merge commit lands on the default branch — commit list goes stale.

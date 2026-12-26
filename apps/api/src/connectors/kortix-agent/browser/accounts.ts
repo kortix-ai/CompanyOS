@@ -14,6 +14,7 @@
  * is one `browser_account_runs` row and one compute window (./usage.ts).
  */
 import { and, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { workspaceSettingsPath } from '@kortix/shared/workspace-settings';
 import { browserAccountRuns, browserAccounts, connectorConnections, connectors } from '@kortix/db';
 import { accountDataBoundary } from '../../../accounts/data-boundary-core';
 import { checkBillingAdmission } from '../../../billing/services/billing-gate';
@@ -179,7 +180,7 @@ async function viewOne(row: AccountRow, connection: ConnectionRow, viewerHolder:
 /** The Kortix page where a person signs an account in again. */
 export function personUrl(projectId: string, connectionId: string): string {
   const base = (config.FRONTEND_URL || '').replace(/\/+$/, '');
-  return `${base}/workspaces/${projectId}/admin/connectors/kortix/${KORTIX_AGENT_SLUGS.browser.replace(/_/g, '-')}?browser_account=${connectionId}`;
+  return `${base}${workspaceSettingsPath(projectId, 'connectors')}/kortix/${KORTIX_AGENT_SLUGS.browser.replace(/_/g, '-')}?browser_account=${connectionId}`;
 }
 
 /** Kortix ids only (no PII): Platinum's own usage can be split per workspace. */

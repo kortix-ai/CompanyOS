@@ -161,7 +161,7 @@ function CenteredState({ children }: { children: ReactNode }) {
   return (
     <div className="bg-background flex min-h-0 flex-1 flex-col">
       <div className="flex h-12 shrink-0 items-center px-3">
-        <SidebarToggle />
+        <SidebarToggle className="ml-0.5" />
       </div>
       <div className="flex min-h-0 flex-1 items-center justify-center px-4">{children}</div>
     </div>
@@ -221,7 +221,7 @@ function SpaceView({ projectId, space, renderFolder, renderFile }: { projectId: 
           data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
         >
           <div className="flex shrink-0 items-center">
-            <SidebarToggle />
+            <SidebarToggle className="ml-0.5" />
           </div>
           {/* Full height, so the active tab's underline lands on the header's bottom border. */}
           <TabsList type="underline" size="sm" className={cn(

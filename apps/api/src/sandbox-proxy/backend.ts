@@ -525,28 +525,6 @@ export async function markSandboxUsed(sandboxId: string): Promise<void> {
   }
 }
 
-/**
- * Mark a sandbox row errored after the proxy exhausts its retries, so we stop
- * hammering a dead provider instance on every subsequent request.
- */
-export async function markSandboxErrored(externalId: string): Promise<void> {
-  try {
-    const [row] = await db
-      .select({ sandboxId: sessionSandboxes.sandboxId, status: sessionSandboxes.status })
-      .from(sessionSandboxes)
-      .where(and(eq(sessionSandboxes.externalId, externalId), ne(sessionSandboxes.status, 'archived')))
-      .orderBy(...preferredSandboxOrder())
-      .limit(1);
-    if (!row) return;
-    const { transitionSandbox } = await import('../projects/surface');
-    const errored = await transitionSandbox('proxyError', row.sandboxId);
-    if (!errored) return;
-    console.warn(`[PREVIEW] Auto-marked session sandbox ${row.sandboxId} (external: ${externalId}) as error after all retries failed`);
-  } catch (err) {
-    console.warn('[PREVIEW] Failed to auto-mark sandbox as error:', err);
-  }
-}
-
 /** Drop every cached entry for a sandbox (service key + all per-port links). */
 export function invalidateSandbox(externalId: string): void {
   serviceKeyCache.delete(externalId);

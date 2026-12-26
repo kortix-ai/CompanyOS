@@ -13,7 +13,8 @@
  * needs, and lower it when a change saves some.
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { accountMembers, changeRequests, sessionLogMessages, sessionLogThreads, sessionLogs } from '@kortix/db';
+import { accountMembers, changeRequests, projects, sessionLogMessages, sessionLogThreads, sessionLogs } from '@kortix/db';
+import { eq } from 'drizzle-orm';
 import { config } from '../config';
 import { ensureProjectDrive } from '../drives/service';
 import { app } from '../index';
@@ -21,6 +22,7 @@ import { createAccountToken } from '../repositories/account-tokens';
 import { db } from '../shared/db';
 import { insertIntoView } from './helpers/compat-views';
 import { localTestDatabaseUrl, removeSeeded, seedProject, seedSession, type SeededProject } from './helpers/integration-fixtures';
+import { createLocalGitUpstream, type LocalGitUpstream } from './helpers/local-git-upstream';
 
 /** Route, its statement budget, and the fields its answer must have (`[]`: an array). More fields are no break. `:x` is filled from the fixture. */
 const READS: Array<[path: string, statements: number | null, fields: string]> = [
@@ -41,13 +43,14 @@ const READS: Array<[path: string, statements: number | null, fields: string]> = 
   ['/v1/workspaces/:w/goals', 17, 'goals'],
   // No budget: it starts the risk rating of open requests, and counts what of that ends before the answer.
   ['/v1/workspaces/:w/review/items', null, 'review_items next_cursor low_risk_ready_total'],
-  ['/v1/workspaces/:w/review/summary', 31, 'needs_you_total needs_you_by_session segment_totals'],
+  // 2 of them read whether the caller may decide: who may not is not waited on (#15071).
+  ['/v1/workspaces/:w/review/summary', 33, 'needs_you_total needs_you_by_session segment_totals'],
   ['/v1/workspaces/:w/secrets', 24, 'items required optional can_manage manifest_status manifest_path agent_scope'],
   ['/v1/workspaces/:w/sessions', 33, '[]'],
   ['/v1/workspaces/:w/sessions?q=nothing&parent=root', 20, '[]'],
   ['/v1/workspaces/:w/sessions/:s', 33, 'session_id account_id project_id workspace_id branch_name base_ref runtime_session_id name labels agent_name status metadata created_by visibility origin sharing is_owner can_access runtime_status created_at updated_at'],
   ['/v1/workspaces/:w/sessions/:s/audit', 20, 'session_id agent audit_access count events next_cursor actions'],
-  ['/v1/workspaces/:w/sessions/:s/drives', 21, 'drives personal skipped skippedMessage'],
+  ['/v1/workspaces/:w/sessions/:s/drives', 19, 'drives personal skipped skippedMessage'],
   ['/v1/workspaces/:w/sessions/:s/log', 20, 'session generation thread_id threads messages has_more source'],
   ['/v1/workspaces/:w/sessions/:s/message-authors', 20, 'authors initial_author stops'],
   ['/v1/workspaces/:w/sessions/:s/model-usage', 22, 'latest billed_cost turns'],
@@ -69,7 +72,9 @@ const READS: Array<[path: string, statements: number | null, fields: string]> = 
 const OWN = new Set(['/v1/me', '/v1/notifications', '/v1/usage/session-costs', '/v1/usage/cost-by-project', '/v1/usage/cost-summary']);
 
 const FLAGS = { artifacts: true, channels: true, drives: true, goals: true, kortix_v2_ux: true, reminders: true, shared_drives: true };
+const MANIFEST = 'kortix_version: 3\n';
 const tokens: Record<string, string> = { bad: 'kortix_pat_00000000000000000000000000000000' };
+let upstream: LocalGitUpstream;
 let mine: SeededProject;
 let theirs: SeededProject;
 let owner: string;
@@ -120,10 +125,12 @@ async function addMessages(session: string, from: number, to: number): Promise<v
 const platinumKey = config.PLATINUM_API_KEY;
 
 beforeAll(async () => {
+  upstream = createLocalGitUpstream('read-gate', { 'kortix.yaml': MANIFEST });
   localTestDatabaseUrl();
   // Artifacts and goals are available only where storage is configured. No read here reaches it.
   config.PLATINUM_API_KEY = 'read-gate';
   mine = await seedProject('read-gate', { metadata: { experimental: FLAGS } });
+  await db.update(projects).set({ repoUrl: upstream.repoUrl, defaultBranch: 'main', manifestPath: 'kortix.yaml' }).where(eq(projects.projectId, mine.project_id));
   theirs = await seedProject('read-gate-other', { metadata: { experimental: FLAGS } });
   owner = await person(mine, 'owner');
   await person(theirs, 'stranger');
@@ -140,6 +147,7 @@ beforeAll(async () => {
 afterAll(async () => {
   config.PLATINUM_API_KEY = platinumKey;
   await removeSeeded([mine, theirs]);
+  upstream.remove();
 });
 
 /** The statements of every read, as the owner. */

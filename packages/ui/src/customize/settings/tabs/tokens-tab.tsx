@@ -526,7 +526,7 @@ export function TokensTab({
 
       {/* Apps you signed in to with Kortix act as you: the person's own list. */}
       {mode === 'workspace' ? null : (
-        <ConnectedApps relativeTime={(iso) => localizedRelativeTime(iso, locale, renderedAt)} />
+        <ConnectedApps hideEmpty={mode === 'personal'} relativeTime={(iso) => localizedRelativeTime(iso, locale, renderedAt)} />
       )}
 
       {accountId && mode !== 'personal' ? (

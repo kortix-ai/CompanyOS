@@ -38,6 +38,10 @@ import { isAccountCreationRestricted, isBillingEnabled } from '@/lib/config';
 import { sanitizeAuthReturnUrl } from '@/lib/auth/return-url';
 import { cn, uiRoutes } from '@kortix/ui';
 import { qk } from '@kortix/sdk/react';
+import { useExperimentVariant } from '@/lib/analytics/experiments';
+import { emailDomain, isWorkEmail } from '@kortix/shared/personal-email';
+import Loading from '@kortix/ui/loading';
+import { useSignupChatStore } from '../signup-chat/signup-chat-store';
 import { readSignupAnswers, saveSignupUseCase, signupQuestionsDone } from './signup-answers';
 import { continueSetupIn, SignupQuestions } from './signup-questions';
 
@@ -117,6 +121,11 @@ const ICON_WIDTH = '2.8rem';
  * Once both are done the workspace opens on its setup wizard, past the use
  * case answered here; the wizard ends on the signup trial's Checkout. A failed
  * create shows the form, its error and Try again.
+ *
+ * The experiment `signup-chat` replaces those questions, the wizard and the
+ * Checkout with one chat (`SignupChatHost`, over this page). This form still
+ * runs its create, behind the chat's first answer, and opens the workspace
+ * under it.
  */
 export function WorkspaceCreateForm({
   connectComputer: connectComputerProp = false,
@@ -195,7 +204,11 @@ export function WorkspaceCreateForm({
       : connectComputer
         ? (projectId) => router.replace(`/workspaces/${encodeURIComponent(projectId)}/settings/computer`)
         : autoCreate
-          ? setFirstCreated
+          ? (projectId, project) => {
+              const chat = useSignupChatStore.getState();
+              if (chat.userId) chat.setWorkspace(projectId, project.account_id);
+              setFirstCreated(projectId);
+            }
           : undefined,
   });
   const submitting = status === 'creating';
@@ -251,24 +264,41 @@ export function WorkspaceCreateForm({
   // workspace.
   const [questionsDone, setQuestionsDone] = useState(signupQuestionsDone);
   const [answered, setAnswered] = useState(() => Boolean(readSignupAnswers().heard_from));
-  const asking = autoCreate && !restrictedOut && !questionsDone;
+  const chatOwner = useSignupChatStore((chat) => chat.userId);
+  const chatWork = useSignupChatStore((chat) => Boolean(chat.answers.work));
+  const chatWorkspace = useSignupChatStore((chat) => chat.projectId);
+  const chatting = autoCreate && Boolean(user) && chatOwner === user?.id;
+  // Read once per person, and only by someone who has answered nothing yet:
+  // the read is the experiment's exposure.
+  const arm = useExperimentVariant('signupChat', { enabled: autoCreate && !restrictedOut && !chatting && !answered });
+  useEffect(() => {
+    if (arm.variant !== 'chat' || chatting || !user) return;
+    useSignupChatStore.getState().start(user.id, isWorkEmail(user.email) ? emailDomain(user.email) : null);
+  }, [arm.variant, chatting, user]);
+  const asking = autoCreate && !restrictedOut && !chatting && !questionsDone;
   const autoCreated = useRef(false);
   useEffect(() => {
-    if (!autoCreate || !answered || autoCreated.current || !canSubmit) return;
+    // A reload of the chat with a workspace: it was created already.
+    if (!autoCreate || autoCreated.current || !canSubmit) return;
+    if (chatting ? !chatWork || chatWorkspace : !answered) return;
     autoCreated.current = true;
     void create(effectiveState);
-  }, [autoCreate, answered, canSubmit, effectiveState, create]);
+  }, [autoCreate, answered, canSubmit, chatWork, chatWorkspace, chatting, effectiveState, create]);
 
   // Open it on its setup wizard, past the use case: answered or skipped, it
   // was asked once.
   const enterFirstWorkspace = useCallback(
     async (projectId: string) => {
+      if (chatting) {
+        router.replace(uiRoutes().project(encodeURIComponent(projectId)));
+        return;
+      }
       const updated = await saveSignupUseCase(projectId);
       if (updated) queryClient.setQueryData(qk.project.summary(projectId), updated);
       continueSetupIn(projectId);
       router.replace(uiRoutes().project(encodeURIComponent(projectId)));
     },
-    [queryClient, router],
+    [chatting, queryClient, router],
   );
   const entered = useRef(false);
   useEffect(() => {
@@ -276,6 +306,23 @@ export function WorkspaceCreateForm({
     entered.current = true;
     void enterFirstWorkspace(firstCreated);
   }, [firstCreated, asking, enterFirstWorkspace]);
+
+  // The chat says why its create failed, and tries again.
+  const chatError = chatting && status === 'error' ? createError : null;
+  useEffect(() => {
+    if (!chatting) return;
+    useSignupChatStore.getState().setCreateProblem(chatError ? { message: chatError, retry: canRetry ? retry : null } : null);
+  }, [chatting, chatError, canRetry, retry]);
+
+  if (chatting) return null;
+  // Not the questions for a moment and then the chat: the arm decides first.
+  if (asking && !answered && (arm.deciding || arm.variant === 'chat')) {
+    return (
+      <div className="bg-background fixed inset-0 z-50 flex items-center justify-center" role="status" aria-busy="true">
+        <Loading className="size-4" />
+      </div>
+    );
+  }
 
   // One screen from the first question to the opened workspace. It ends early
   // only for a create that failed: the form says why and tries again.

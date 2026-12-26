@@ -7,7 +7,7 @@
  * given account it is a menu that names the current level.
  */
 
-import { CaretDownIcon, CheckIcon, PlusIcon } from '@phosphor-icons/react';
+import { CaretDownIcon, CheckIcon, EyeIcon, type Icon, LightningIcon, PlusIcon, ShieldCheckIcon, SlidersHorizontalIcon } from '@phosphor-icons/react';
 
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
@@ -19,15 +19,24 @@ import type { AccessLevel } from './access-level';
 
 type Preset = Exclude<AccessLevel, 'custom'> | 'base';
 
-/** One choice: its name, and a line on what it does. */
-function LevelItem({ label, help, checked, onSelect }: { label: string; help: string; checked: boolean; onSelect: () => void }) {
+/** One choice: its glyph, its name in title ink, and one quiet line on what it does. */
+function LevelItem({ icon: Glyph, label, help, checked, onSelect }: { icon: Icon; label: string; help: string; checked: boolean; onSelect: () => void }) {
   return (
-    <DropdownMenuItem onSelect={onSelect} className="items-start">
+    <DropdownMenuItem onSelect={onSelect} className="items-start gap-2.5 py-2">
+      {/* Centred in the title's own line (`h-lh`), not at the row's top: the title is the line it names. */}
+      <span aria-hidden className="text-foreground flex h-lh shrink-0 items-center">
+        {/* Measured 0.8px above the title's optical centre with the line box centred (all four glyphs, 15px). */}
+        <Glyph className="size-4 translate-y-[0.8px]" />
+      </span>
       <span className="min-w-0 flex-1">
-        <span className="block">{label}</span>
+        <span className="text-foreground block font-medium">{label}</span>
         <span className="text-muted-foreground block text-xs text-pretty">{help}</span>
       </span>
-      {checked ? <CheckIcon className="mt-0.5 size-4 shrink-0" /> : null}
+      {checked ? (
+        <span className="flex h-lh shrink-0 items-center">
+          <CheckIcon className="size-4 translate-y-[0.8px]" />
+        </span>
+      ) : null}
     </DropdownMenuItem>
   );
 }
@@ -37,11 +46,11 @@ function LevelItems({ value, onPick, onCustomize }: { value: AccessLevel | 'base
   const tSets = useTranslations('connectorPolicySets');
   return (
     <>
-      <LevelItem label={tSets('baseRules')} help={t('levelDefaultHelp')} checked={value === 'base'} onSelect={() => onPick('base')} />
-      <LevelItem label={t('readAccess')} help={t('levelReadHelp')} checked={value === 'read'} onSelect={() => onPick('read')} />
-      <LevelItem label={t('fullAccess')} help={t('levelFullHelp')} checked={value === 'full'} onSelect={() => onPick('full')} />
+      <LevelItem icon={ShieldCheckIcon} label={tSets('baseRules')} help={t('levelDefaultHelp')} checked={value === 'base'} onSelect={() => onPick('base')} />
+      <LevelItem icon={EyeIcon} label={t('readAccess')} help={t('levelReadHelp')} checked={value === 'read'} onSelect={() => onPick('read')} />
+      <LevelItem icon={LightningIcon} label={t('fullAccess')} help={t('levelFullHelp')} checked={value === 'full'} onSelect={() => onPick('full')} />
       <DropdownMenuSeparator />
-      <LevelItem label={t('customize')} help={t('levelCustomHelp')} checked={value === 'custom'} onSelect={onCustomize} />
+      <LevelItem icon={SlidersHorizontalIcon} label={t('customize')} help={t('levelCustomHelp')} checked={value === 'custom'} onSelect={onCustomize} />
     </>
   );
 }
@@ -75,7 +84,7 @@ export function GiveAccessButton({
             <CaretDownIcon className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-72">
+        <DropdownMenuContent align="end" className="w-80">
           <LevelItems value={null} onPick={onPick} onCustomize={onCustomize} />
         </DropdownMenuContent>
       </DropdownMenu>
@@ -124,7 +133,7 @@ export function AccessLevelMenu({
           {saving ? <Loading className="size-3.5 shrink-0" /> : <CaretDownIcon className="size-3.5 shrink-0" />}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-72">
+      <DropdownMenuContent align="end" className="w-80">
         <LevelItems value={value ?? (ruleSet ? null : 'base')} onPick={onPick} onCustomize={onCustomize} />
       </DropdownMenuContent>
     </DropdownMenu>

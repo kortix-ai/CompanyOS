@@ -33,7 +33,14 @@ const useNoContentSearch: NonNullable<FileExplorerSource['useFileContentSearch']
   error: null,
 });
 
-export function FileSearch({ pathLabel }: { pathLabel?: (path: string) => string | undefined } = {}) {
+export function FileSearch({
+  pathLabel,
+  onOpenFile,
+}: {
+  pathLabel?: (path: string) => string | undefined;
+  /** Opens a file somewhere else than this explorer's preview. */
+  onOpenFile?: (path: string) => void;
+} = {}) {
   const tI18nHardcoded = useTranslations('hardcodedUi');
   const tHardcodedUi = useTranslations('hardcodedUi');
   const [query, setQuery] = useState('');
@@ -94,12 +101,14 @@ export function FileSearch({ pathLabel }: { pathLabel?: (path: string) => string
     (item: SearchItem) => {
       if (item.path.endsWith('/')) {
         navigateToPath(item.path.slice(0, -1));
+      } else if (onOpenFile) {
+        onOpenFile(item.path);
       } else {
         openFile(item.path, item.line?.number);
       }
       closeSearch();
     },
-    [openFile, navigateToPath, closeSearch],
+    [openFile, onOpenFile, navigateToPath, closeSearch],
   );
 
   // Scroll the item at the given index into view within the list container

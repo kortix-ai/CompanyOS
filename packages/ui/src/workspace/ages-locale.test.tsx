@@ -11,7 +11,7 @@ import frMessages from '../../../../apps/web/translations/fr.json';
 const win = new Window({ url: 'http://localhost/workspaces/p1/sessions' });
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
 Object.assign(globalThis, {
-  window: win, document: win.document, navigator: win.navigator,
+  window: win, document: win.document, navigator: win.navigator, localStorage: win.localStorage,
   Event: win.Event, CustomEvent: win.CustomEvent,
   getComputedStyle: win.getComputedStyle.bind(win),
   MutationObserver: win.MutationObserver, ResizeObserver: win.ResizeObserver,
@@ -21,6 +21,9 @@ Object.assign(globalThis, {
 
 // A fold in motion when a test unmounts it rejects through happy-dom's `animate`; without it, motion runs in JS.
 Reflect.deleteProperty(win.Element.prototype, 'animate');
+
+// The Review page's rows are in its list, closed at first.
+win.localStorage.setItem('kortix:review-list-open', '1');
 
 // Noon: hours ago is still "Today", whenever this runs.
 setSystemTime(new Date().setHours(12, 0, 0, 0));
@@ -152,7 +155,7 @@ const { SessionApprovalNotice } = await import('../session/prompts/session-appro
 const { AskDeck } = await import('../session/prompts/ask-deck');
 const { SessionMetadataList } = await import('../session/tool/shared/session-helpers');
 const { ScheduleDetailSheet } = await import('../customize/triggers/schedule/schedule-detail-sheet');
-const { ProjectSandboxAlert } = await import('./sidebar/footer/project-sandbox-alert');
+const { WorkspaceAlerts } = await import('./sidebar/footer/workspace-alerts');
 const { SANDBOX_HEALTH_QUERY_KEY } = await import('./sidebar/footer/sandbox-health');
 const { SessionIdsProvider } = await import('../providers/session-ids');
 const { MOCK_ITEMS } = await import('./review/mock-data');
@@ -232,7 +235,7 @@ describe('ages follow the reader language', () => {
     ['session list in a tool result', () => (
       <SessionMetadataList sessions={[{ id: 's1', slug: 's1', title: 'Report', time: { created: Date.parse(HOURS_AGO(3)), updated: Date.parse(HOURS_AGO(3)) } }]} />
     ), '3h ago', 'vor 3 Std.'],
-    ['sandbox build alert', () => <div data-testid="sandbox"><ProjectSandboxAlert projectId="p1" /></div>, '3h ago', 'vor 3 Std.'],
+    ['sandbox build alert', () => <div data-testid="sandbox"><WorkspaceAlerts projectId="p1" /></div>, '3h ago', 'vor 3 Std.'],
     ['schedule that never ran', () => (
       <ScheduleDetailSheet projectId="p1" trigger={TRIGGER} controls={{ canCreate: true, canFire: true, canUpdate: true, canDelete: true }} eventsEnabled={false} open initialTab="settings"
         onOpenChange={() => undefined} onRun={() => undefined} running={false} onDelete={() => undefined} onMutated={() => undefined} />

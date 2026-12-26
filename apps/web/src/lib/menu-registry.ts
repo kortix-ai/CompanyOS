@@ -406,7 +406,7 @@ export const menuRegistry: MenuItemDef[] = [
   {
     id: 'nav-workspace-settings',
     // The switcher's bottom action: the one settings surface per workspace
-    // (`/workspaces/<id>/admin`), which opens on the first section the caller
+    // (`/workspaces/<id>/settings`), which opens on the first section the caller
     // may see. It replaced the "Accounts" switcher row: a workspace is one
     // account and its project, so there is no account to switch to.
     label: 'Workspace settings',
@@ -414,7 +414,7 @@ export const menuRegistry: MenuItemDef[] = [
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
-    href: '/workspaces/{projectId}/admin',
+    href: '/workspaces/{projectId}/settings',
     requiresProject: true,
     keywords: 'workspace settings organizations teams manage',
   },
@@ -507,7 +507,7 @@ export const menuRegistry: MenuItemDef[] = [
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
-    href: '/workspaces/{projectId}/admin/general',
+    href: '/workspaces/{projectId}/settings/general',
     requiresProject: true,
     keywords:
       'settings general workspace rename delete danger zone name description git repo repository github clone branch remote',
@@ -519,7 +519,7 @@ export const menuRegistry: MenuItemDef[] = [
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
-    href: '/workspaces/{projectId}/admin/sandbox',
+    href: '/workspaces/{projectId}/settings/sandbox',
     requiresProject: true,
     // Snapshots merged into this section — a snapshot is a sandbox template's
     // build history — so both vocabularies answer here.
@@ -532,7 +532,7 @@ export const menuRegistry: MenuItemDef[] = [
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
-    href: '/workspaces/{projectId}/admin/feature-flags',
+    href: '/workspaces/{projectId}/settings/feature-flags',
     requiresProject: true,
     keywords: 'feature flags flag experimental labs beta toggle enable disable',
   },
@@ -543,7 +543,7 @@ export const menuRegistry: MenuItemDef[] = [
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
-    href: '/workspaces/{projectId}/admin/models',
+    href: '/workspaces/{projectId}/settings/models',
     requiresProject: true,
     // The reported bug's row. `llm gateway providers budgets anthropic openai
     // openrouter` came off `proj-customize`'s bag, where they pointed at
@@ -560,7 +560,7 @@ export const menuRegistry: MenuItemDef[] = [
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
-    href: '/workspaces/{projectId}/admin/models?tab=providers&provider=openai',
+    href: '/workspaces/{projectId}/settings/models?tab=providers&provider=openai',
     requiresProject: true,
     keywords: 'chatgpt openai codex subscription usage limits weekly allowance quota',
   },
@@ -571,7 +571,7 @@ export const menuRegistry: MenuItemDef[] = [
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
-    href: '/workspaces/{projectId}/admin/models?tab=providers&provider=anthropic',
+    href: '/workspaces/{projectId}/settings/models?tab=providers&provider=anthropic',
     requiresProject: true,
     keywords: 'anthropic claude code subscription usage limits weekly allowance quota fable',
   },
@@ -583,7 +583,7 @@ export const menuRegistry: MenuItemDef[] = [
     showIn: ['commandPalette'],
     kind: 'navigate',
     // Workspace settings › Agents (2026-11-08); `/customize/agents` redirects.
-    href: '/workspaces/{projectId}/admin/agents',
+    href: '/workspaces/{projectId}/settings/agents',
     requiresProject: true,
     hiddenWhenFlag: 'kortix_v2_ux',
     keywords: 'agents subagents ai',
@@ -595,7 +595,7 @@ export const menuRegistry: MenuItemDef[] = [
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
-    href: '/workspaces/{projectId}/admin/skills',
+    href: '/workspaces/{projectId}/settings/skills',
     requiresProject: true,
     hiddenWhenFlag: 'kortix_v2_ux',
     keywords: 'skills abilities',
@@ -611,7 +611,7 @@ export const menuRegistry: MenuItemDef[] = [
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
-    href: '/workspaces/{projectId}/admin/connectors',
+    href: '/workspaces/{projectId}/settings/connectors',
     requiresProject: true,
     hiddenWhenFlag: 'kortix_v2_ux',
     // 'apps' removed: it is the label of `proj-apps` (deployments), so the
@@ -647,7 +647,7 @@ export const menuRegistry: MenuItemDef[] = [
     // "slack" and "inbox" are words people type, and the scope query lands
     // them on the inbound half rather than the outbound one.
     // 'connections' stays off this bag — it names `proj-connectors`.
-    href: '/workspaces/{projectId}/admin/connectors?scope=channels',
+    href: '/workspaces/{projectId}/settings/connectors?scope=channels',
     requiresProject: true,
     hiddenWhenFlag: 'kortix_v2_ux',
     keywords: 'channels channel slack teams discord email telegram phone sms text call number inbox inbound messaging',
@@ -664,7 +664,7 @@ export const menuRegistry: MenuItemDef[] = [
     // `?rules=1` opens the Global rules sheet on arrival — the Connectors page
     // hosts `PoliciesPanel` and reads that param (`connectors-page.tsx`), so
     // this entry now reaches the destination its label names.
-    href: '/workspaces/{projectId}/admin/connectors?rules=1',
+    href: '/workspaces/{projectId}/settings/connectors?rules=1',
     requiresProject: true,
     hiddenWhenFlag: 'kortix_v2_ux',
     keywords: 'policies approval block require_approval rules tools connector guardrails',
@@ -681,7 +681,7 @@ export const menuRegistry: MenuItemDef[] = [
     // two ways to start it, not two separate rows. `/workspaces/{id}/settings/
     // schedules` and `/settings/webhooks` no longer resolve to a tab; both
     // redirect here via `legacySectionRedirect`.
-    href: '/workspaces/{projectId}/admin/triggers',
+    href: '/workspaces/{projectId}/settings/triggers',
     requiresProject: true,
     hiddenWhenFlag: 'kortix_v2_ux',
     // The combined bag both retired rows carried, so neither query goes dark.
@@ -695,13 +695,13 @@ export const menuRegistry: MenuItemDef[] = [
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
-    href: '/workspaces/{projectId}/admin/secrets',
+    href: '/workspaces/{projectId}/settings/secrets',
     requiresProject: true,
     keywords: 'secrets secret env environment variables credentials vault egress store',
   },
   {
     // The one Members row. "Workspace members", "Invite members" and
-    // "Workspace · Members" all opened /workspaces/<id>/admin/members, so the
+    // "Workspace · Members" all opened /workspaces/<id>/settings/members, so the
     // palette offers it once; the page has the Invite button.
     id: 'proj-members',
     label: 'Members',
@@ -798,7 +798,7 @@ export const menuRegistry: MenuItemDef[] = [
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
-    href: '/workspaces/{projectId}/admin/evals',
+    href: '/workspaces/{projectId}/settings/evals',
     requiresProject: true,
     requiresFlag: 'evals',
     keywords: 'evals eval benchmark score harbor terminal-bench tasks leaderboard',
@@ -813,7 +813,7 @@ export const menuRegistry: MenuItemDef[] = [
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
-    href: '/workspaces/{projectId}/admin/repo',
+    href: '/workspaces/{projectId}/settings/code',
     requiresProject: true,
     keywords: 'repo repository git files browser explorer code',
   },
@@ -853,7 +853,7 @@ export const menuRegistry: MenuItemDef[] = [
   //
   // `proj-config-feature-flags` outlived that sentence by a day. The row was
   // still here on 2026-09-03, twenty-five lines under its own obituary, with
-  // `href: '/workspaces/{projectId}/admin/feature-flags'` — a route
+  // `href: '/workspaces/{projectId}/settings/feature-flags'` — a route
   // `app/` no longer contains. Typing "feature flag" returned TWO rows: this
   // one, under Navigation, labelled "Settings · Feature flags" and landing on
   // a dead URL, and the derived `settings-tab-feature-flags` under "Settings ·
@@ -1015,7 +1015,7 @@ export const menuRegistry: MenuItemDef[] = [
   // referral modal was removed with them.
   // ──────────────────────────────────────────────────────────────────────────
   // `pref-general` is gone. It opened the `general` settings tab — the project
-  // WORKSPACE tab — which is a `?section=` on `/workspaces/[id]/admin/general` now, not
+  // WORKSPACE tab — which is a `?section=` on `/workspaces/[id]/settings/general` now, not
   // a settings tab at all. A `kind: 'settings'` row could only name a tab, and
   // there is no user-scoped tab this row meant, so it was removed rather than
   // repointed at an unrelated pane. Nothing rendered it: its only declared

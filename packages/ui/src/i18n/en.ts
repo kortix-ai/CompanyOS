@@ -19,6 +19,8 @@ const catalog = {
     "reconnect": "Reconnect GitHub",
     "openSettings": "Open Git settings",
     "reconnectError": "Could not open the GitHub install page. Try again.",
+    "accessRefused": "Kortix cannot access {repository}. Its saved access may have expired or been revoked, or the repository was moved or deleted.",
+    "accessRefusedManaged": "Kortix hosts this workspace’s repository and could not open it. Retry in a few minutes. If it keeps failing, contact support.",
     "reasons": {
       "app_uninstalled": "The Kortix GitHub App was uninstalled from {owner}, so Kortix cannot reach {repository}. A GitHub owner of {owner} must reinstall it.",
       "app_suspended": "The Kortix GitHub App is suspended on {owner}, so Kortix cannot reach {repository}. A GitHub owner of {owner} must unsuspend it in GitHub settings.",
@@ -384,14 +386,7 @@ const catalog = {
   },
   "settings": {
     "rail": {
-      "settings": "Preferences",
-      "backToApp": "Back to app",
-      "hideSidebar": "Hide sidebar",
-      "showSidebar": "Show sidebar",
-      "close": "Close",
       "docs": "Docs",
-      "search": "Search preferences",
-      "searchNoResults": "No matches",
       "groups": {
         "workspace": "Workspace",
         "personal": "Personal",
@@ -487,17 +482,14 @@ const catalog = {
       "localTitle": "Work on this locally",
       "localDescription": "Edit this workspace on your own computer.",
       "installTitle": "Install the Kortix command line",
-      "installHint": "A one-time setup on macOS or Linux. Skip this if you already have it.",
+      "installHint": "Paste this into Terminal on macOS or Linux.",
       "installCommand": "Install command",
       "cloneTitle": "Copy the workspace to your computer",
-      "cloneHint": "Downloads the code and links the folder.",
       "cloneCommand": "Clone command",
       "setupTitle": "Finish setup inside the new folder",
-      "setupHint": "Writes the local config and fetches secrets.",
       "setupCommand": "Setup command",
       "secretsCommand": "Secrets command",
       "ownClientTitle": "Use your own Git client",
-      "ownClientDescription": "Clone with plain <code>git</code> instead of the Kortix command line.",
       "ownClientHelp": "Clone with any Git client, using a Kortix API key as the password.",
       "cloneAddressDescription": "Clone from this address with any Git client. Kortix signs the request for you, so there is no access token to create, paste, or keep on your machine.",
       "cloneAddress": "Clone address",
@@ -517,7 +509,25 @@ const catalog = {
       "invite": "Invite",
       "title": "Git repo",
       "loadFailed": "Could not load this workspace's repository",
-      "retry": "Retry"
+      "retry": "Retry",
+      "steps": {
+        "login": "Sign in",
+        "loginHint": "Opens your browser. Approve it there.",
+        "cloneHint": "Puts the code in a new folder, <code>{folder}</code>.",
+        "setup": "Open the folder and set it up",
+        "setupHint": "Sets up your coding agent and writes a <code>.env</code> file with the name of each secret. Values stay in Kortix.",
+        "push": "Send your work back",
+        "pushHint": "After you commit. Gets the latest first, then sends your changes."
+      },
+      "people": {
+        "workspaceTitle": "Invite to the workspace",
+        "workspaceHint": "For most people. They chat with agents and see the work. No GitHub needed.",
+        "workspaceLabel": "Invite by email",
+        "workspaceAction": "Invite people",
+        "codeTitle": "Invite to the code",
+        "codeHint": "For developers. They need a GitHub account.",
+        "codeNext": "GitHub emails them an invite. They get access once they accept it."
+      }
     },
     "workspace": {
       "updateFailed": "Failed to update workspace",
@@ -1205,22 +1215,6 @@ const catalog = {
     "referralShareTitle": "Refer Friends",
     "referralShareSubtitle": "Get 400 credits",
     "new": "New",
-    "mcpPromo": {
-      "title": "Use Kortix in ChatGPT and Claude",
-      "description": "Add Kortix to the AI chat you already use. Start agents, follow their work and use your connectors from there.",
-      "cta": "Connect"
-    },
-    "desktopPromo": {
-      "title": "Get the desktop app",
-      "description": "Hand Kortix a task from any app with Quick Entry, and connect this computer in one click.",
-      "cta": "Download"
-    },
-    "phonePromo": {
-      "title": "Kortix on your phone",
-      "description": "Every session in your pocket. A push tells you when one finishes or needs your answer.",
-      "cta": "Get the app"
-    },
-    "promos": "Ways to use Kortix",
     "upgrade": "Upgrade",
     "chats": "Chats",
     "library": "Files",
@@ -1385,6 +1379,7 @@ const catalog = {
       "countWarnings": "{warnings, plural, one {# warning} other {# warnings}}",
       "errorsOff": "Agents and triggers with an error are off until it is fixed.",
       "warningsOnly": "Everything still runs.",
+      "line": "Line {line}",
       "error": "Error",
       "warning": "Warning",
       "fix": "Fix with My Kortix",
@@ -1820,7 +1815,9 @@ const catalog = {
       "stepBodyUpgrade": "Agents in {workspace} need a model to answer. Connect your ChatGPT or Claude plan, add a provider key, or upgrade to the Credits plan for Kortix models.",
       "stepBodyMember": "Agents in {workspace} need a model to answer. Connect your own ChatGPT or Claude plan or provider key, or ask someone who manages this workspace to connect a model for everyone.",
       "stepThisWorkspace": "this workspace",
-      "stepBack": "Back to workspaces"
+      "stepBack": "Back to workspaces",
+      "trialHere": "Try Kortix models free for {days} days. A card is required.",
+      "trialElsewhere": "Try Kortix models free for {days} days in {workspace}. A card is required."
     },
     "providerRecovery": {
       "savedPrompt": "Saved prompt",
@@ -1834,6 +1831,7 @@ const catalog = {
       "delete": "Delete"
     },
     "composerMenus": {
+      "thisAgent": "This agent",
       "noMatches": "No matches",
       "mentionSuggestions": "Mention suggestions",
       "searching": "Searching…",
@@ -2288,7 +2286,8 @@ const catalog = {
     "routeErrors": {
       "crossSite": "Cross-site request refused",
       "invalidRequest": "Invalid request",
-      "missingSession": "No session after verification"
+      "missingSession": "No session after verification",
+      "mobileHandoffFailed": "Could not complete the mobile handoff"
     }
   },
   "tools": {
@@ -2414,6 +2413,8 @@ const catalog = {
       "jsonItems": "{count, plural, one {JSON · # item} other {JSON · # items}}",
       "failedSentence": "The workflow stopped before it finished.",
       "runningCount": "{count} running",
+      "workingCount": "{count} working",
+      "waitingCount": "{count} waiting",
       "spent": "Spent {credits} credits",
       "spentHint": "What Kortix billed for this run so far: model calls and computer time of the run and its agents.",
       "waitingForYou": "Waiting for you · not started",
@@ -3157,7 +3158,9 @@ const catalog = {
       "expired": "This upload expired. Remove it and attach the file again.",
       "checkConnection": "Check your connection, then retry.",
       "driveFileUnavailable": "{name} could not be attached from Drive. It may have moved, or you can no longer open it.",
-      "driveFilePending": "Wait for the Drive file to finish attaching, then send."
+      "driveFilePending": "Wait for the Drive file to finish attaching, then send.",
+      "pastedNotLoaded": "Text lost. Paste it again.",
+      "pastedNotShown": "This device no longer has the text to show. The uploaded file is still attached."
     },
     "i18nComplete": {
       "noModelAddProviderKey": "Add provider key",
@@ -6598,6 +6601,8 @@ const catalog = {
       "text9d2b6f0c41ae": "Rules",
       "openThreadAction": "Open thread",
       "untitledThread": "Untitled thread",
+      "textfe1a97562904": "Allow Kortix to use Work laptop?",
+      "text74deff8d23bc": "Allow for 1 hour",
       "text73738b374f4b": "Workspace admin",
       "textc08f99e3947d": "Loops",
       "text37737d817d12": "Back to workspace",
@@ -6797,7 +6802,7 @@ const catalog = {
       "denyDescription": "The agents do not run these actions.",
       "denyConfirm": "Deny {count}",
       "dismissTitle": "Dismiss {count, plural, one {# item} other {# items}}?",
-      "dismissDescription": "They move to Done.",
+      "dismissDescription": "{count, plural, one {It moves} other {They move}} to Done.",
       "dismissConfirm": "Dismiss {count}",
       "riskNone": "No risk",
       "riskLow": "Low risk",
@@ -6812,7 +6817,8 @@ const catalog = {
       "reasonPreviewUnavailable": "content unavailable",
       "reasonForbidden": "not allowed",
       "reasonNotFound": "not found",
-      "reasonNotBulkActionable": "decide individually"
+      "reasonNotBulkActionable": "decide individually",
+      "merge": "Merge"
     },
     "reviewRisk": {
       "filter": "Risk",
@@ -6923,10 +6929,6 @@ const catalog = {
       "denied": "Access denied",
       "deniedDescription": "My Kortix gets your answer.",
       "failed": "Could not send your decision. Try again."
-    },
-    "reviewPane": {
-      "emptyTitle": "Select an item",
-      "emptyDescription": "Its details open here. Press J and K to move through the list."
     },
     "reviewDeck": {
       "label": "Review cards",
@@ -7132,6 +7134,21 @@ const catalog = {
       "copyFailed": "Could not copy"
     },
     "reviewWork": {
+      "did": {
+        "submitted": "submitted",
+        "comment": "commented",
+        "ask": "asked",
+        "changes": "requested changes",
+        "approve": "approved",
+        "reject": "rejected",
+        "takeover": "took over",
+        "reassign": "reassigned",
+        "assign_agent": "handed over",
+        "escalate": "requested human review"
+      },
+      "viewVersion": "View version {number}",
+      "chatWith": "Chat with {agent}",
+      "chatPlaceholder": "Reply or give the next task…",
       "closeActivity": "Close activity",
       "reassign": "Reassign",
       "reassignFailed": "Could not reassign this review. Try again.",
@@ -7175,21 +7192,11 @@ const catalog = {
         "reject": "Reject version",
         "comment": "Post comment"
       },
-      "event": {
-        "reassign": "reassigned",
-        "submitted": "submitted",
-        "ask": "asked about",
-        "comment": "commented on",
-        "changes": "requested changes to",
-        "approve": "approved",
-        "reject": "rejected",
-        "takeover": "took over the review of",
-        "escalate": "requested human review of"
-      },
       "delivery": {
         "pending": "Waiting for the agent.",
         "sent": "Sent to the agent.",
-        "failed": "Saved, but the agent hasn’t received it."
+        "failed": "Saved, but the agent hasn’t received it.",
+        "resend": "Send again"
       },
       "receipt": {
         "reassign": "Review reassigned.",
@@ -7200,8 +7207,43 @@ const catalog = {
         "reject": "Version rejected.",
         "comment": "Comment saved.",
         "takeover": "You’re reviewing this version.",
-        "escalate": "A person needs to review this version."
-      }
+        "escalate": "A person needs to review this version.",
+        "assign_agent": "Handed to an agent to check."
+      },
+      "versionGone": "This version can’t be opened. It is private or no longer stored.",
+      "title": "Review",
+      "notFound": "This item is no longer available.",
+      "approveAsk": "Approve this work?",
+      "openNamed": "Open {name}",
+      "notSaved": "Couldn’t confirm your response. Try again.",
+      "approveWork": "Approve",
+      "autoAdvance": "Open the next one after an answer",
+      "needsYou": "Needs you",
+      "previous": "Previous",
+      "nextItem": "Next",
+      "notePlaceholder": "Ask a question or say what to change",
+      "youAsked": "You asked for",
+      "snooze": {
+        "snooze": "Snooze",
+        "title": "Snooze until",
+        "until": "Snoozed until {time}",
+        "snoozed": "Snoozed",
+        "undo": "Undo",
+        "back": "Bring back now",
+        "hour": "In one hour",
+        "tomorrow": "Tomorrow morning",
+        "monday": "Next Monday",
+        "choose": "Choose date and time",
+        "time": "Time",
+        "indefinitely": "Until I bring it back"
+      },
+      "changesPlaceholder": "Say what to change",
+      "waitingForYou": "Waiting for your decision.",
+      "agentLooking": "{agent} is checking this version",
+      "agents": "Agents",
+      "people": "People",
+      "openQuestionFile": "Open file {current} of {total}",
+      "questionFile": "File {current}"
     },
     "reviewPage": {
       "review": "Review",
@@ -7316,14 +7358,100 @@ const catalog = {
           "code": "Code",
           "config": "Config",
           "other": "Other files"
-        }
+        },
+        "agent": "Agent",
+        "session": "Session",
+        "allAgents": "All agents",
+        "allSessions": "All sessions",
+        "group": "Group by",
+        "noGroup": "No grouping",
+        "person": "Person",
+        "fileType": "File type",
+        "quick": "Quick fixes",
+        "someone": "Someone",
+        "status": "Status"
       },
       "peek": {
         "show": "Show list",
         "hide": "Hide list",
         "title": "Review list",
-        "search": "Search changes"
-      }
+        "search": "Search changes",
+        "closeSearch": "Close search"
+      },
+      "noAgent": "No agent",
+      "noSession": "No session",
+      "untitledSession": "Untitled session",
+      "incomplete": {
+        "title": "This list is incomplete",
+        "description": "Some items did not load.",
+        "retry": "Retry"
+      },
+      "menu": {
+        "title": "More actions",
+        "select": "Select items",
+        "mergeLowRisk": "Merge low-risk changes",
+        "nothingLowRisk": "No low-risk change is ready to merge",
+        "mergeAgent": "Merge low-risk changes from {agent}",
+        "fromAgent": "All from {agent}.",
+        "allAgents": "All agents"
+      },
+      "old": {
+        "title": "Dismiss old changes",
+        "olderThan": "Older than",
+        "days": "{count} days",
+        "description": "The work is kept. You can reopen a change from Done.",
+        "filtered": "Only changes that match your filters are listed.",
+        "count": "{count, plural, one {# change} other {# changes}}",
+        "none": "No change is this old.",
+        "confirm": "{count, plural, one {Dismiss # change} other {Dismiss # changes}}",
+        "cancel": "Cancel",
+        "failed": "The older changes did not load. Try again.",
+        "auto": "Dismiss old changes automatically after {count} days",
+        "autoHint": "People are reminded first. Reopen brings a change back.",
+        "autoFailed": "Could not save this setting."
+      },
+      "partial": "This covers the {count} items loaded so far. Run it again for the rest.",
+      "run": {
+        "dismissing": "Dismissing {done} of {total}",
+        "dismissed": "{done} dismissed",
+        "dismissedSome": "{done} dismissed · {skipped} not dismissed",
+        "stopped": "Stopped. {done} dismissed, {left} not started.",
+        "notDismissed": "Could not dismiss it. Try again."
+      },
+      "toast": {
+        "updated": "Updated",
+        "approved": "Approved",
+        "denied": "Denied",
+        "sentBack": "Sent back to the agent",
+        "answered": "Answered"
+      },
+      "plain": {
+        "conflicts": "Someone changed the same files. Fix that first?",
+        "conflictsWhy": "The agent can solve it. Then this comes back here.",
+        "nothing": "Your workspace already has this. Close it?",
+        "nothingWhy": "Closing it changes nothing.",
+        "merged": "Merged into your workspace."
+      },
+      "details": "Details",
+      "about": "About",
+      "conflictFiles": "Files changed twice",
+      "position": "{at} of {total}",
+      "back": "Back to agents"
+    },
+    "filterMenu": {
+      "since": "Since",
+      "today": "Today",
+      "week": "Last week",
+      "month": "Last month",
+      "older": "Older",
+      "custom": "Custom…",
+      "none": "None",
+      "apply": "Apply",
+      "noResults": "No results",
+      "find": "Search {name}",
+      "from": "From",
+      "to": "To",
+      "clear": "Clear filters"
     }
   },
   "commandPalette": {
@@ -8547,12 +8675,7 @@ const catalog = {
     "connectTitle": "Add Kortix to Chrome",
     "connectDescription": "Let your sessions use Chrome, with your logins. You see what they do and can stop them at any time.",
     "promoLabel": "Kortix in Chrome",
-    "dismissPromo": "Dismiss",
     "steps": {
-      "open": {
-        "title": "Open in Chrome",
-        "description": "Use Chrome, Edge, Brave or Arc. Copy the link and open it there."
-      },
       "install": {
         "title": "Add the extension",
         "description": "From the Chrome Web Store.",
@@ -8568,12 +8691,22 @@ const catalog = {
         "description": "Your browser appears here."
       }
     },
+    "next": {
+      "install": {
+        "title": "Add Kortix to Chrome",
+        "description": "Agents work in your own browser, with your logins.",
+        "otherBrowsers": "Edge, Brave and Arc work too."
+      },
+      "connect": {
+        "title": "Sign in to Kortix",
+        "description": "This connects the browser to your account."
+      }
+    },
     "addToChrome": "Add to Chrome",
-    "finishInChrome": "Chrome opened a Kortix tab. Click Connect there.",
+    "finishInChrome": "Add it in the store. Then click Connect in the Kortix tab that opens.",
     "connect": "Connect",
     "connecting": "Connecting…",
     "done": "Done",
-    "unsupported": "Open Kortix in Chrome, Edge, Brave or Arc to connect it.",
     "connectFailed": "Could not connect the browser. Try again.",
     "online": "Online",
     "offline": "Offline",
@@ -8604,12 +8737,6 @@ const catalog = {
       "own": "Only tabs it opens",
       "all": "All tabs",
       "description": "Which tabs a session can see."
-    },
-    "how": {
-      "title": "How it works",
-      "group": "Each session works in its own tab group, with a glow on the page.",
-      "control": "Take over or Stop from the bar on the page at any time.",
-      "own": "Only your own sessions can use your browser."
     },
     "copyLink": "Copy link",
     "linkCopied": "Link copied",
@@ -8689,14 +8816,6 @@ const catalog = {
     "onlyYouDescription": "Only you, in every workspace, in your private sessions.",
     "everyoneDescription": "Everyone in the workspace can use it, including automations.",
     "promoLine": "Let Kortix work with your local files and take control of your computer.",
-    "promo": {
-      "title": "Connect your work computer",
-      "titleThis": "Connect this computer",
-      "description": "Agents work with your local files, run programs and use the apps on your screen. You decide what they may do.",
-      "cta": "Connect",
-      "ctaOneClick": "Connect in one click"
-    },
-    "dismissPromo": "Dismiss",
     "useCliInstead": "Use the CLI instead",
     "cliHint": "The command shows a code and opens a page where you approve this device. It then runs in the background.",
     "localComputerTitle": "Your computer",
@@ -9220,6 +9339,8 @@ const catalog = {
   },
   "genui": {
     "showData": "Show data",
+    "showAll": "Show all {count}",
+    "showLess": "Show less",
     "openImage": "Open image",
     "viewAllImages": "View all {count}",
     "pieFocus": "{label} is {percent}% of the total",
@@ -9411,8 +9532,7 @@ const catalog = {
       "storage": "Check the folder in Files, then resume it.",
       "flag_off": "Turn on Goals for this workspace, then resume it.",
       "setup": "This finishes by itself within a minute."
-    },
-    "search": "Search goals"
+    }
   },
   "agentEditor": {
     "manage": "Manage",
@@ -9657,7 +9777,10 @@ const catalog = {
       "suggestChanges": "Suggest changes",
       "suggestNote": "{changed}. A person with manage on this agent accepts them.",
       "accessSuggestNote": "Access changes are suggestions. A person with manage on this agent accepts them.",
-      "suggestionOpen": "Suggestion #{number} open"
+      "suggestionOpen": "Suggestion #{number} open",
+      "colorReset": "Reset color",
+      "colorSample": "Your message",
+      "messageColor": "Message color"
     },
     "myKortix": {
       "allowed": "Allowed",
@@ -9769,6 +9892,7 @@ const catalog = {
       "rows": {
         "general": "General",
         "instructions": "Instructions",
+        "memory": "Memory",
         "model": "Model",
         "people": "People",
         "channels": "Channels",
@@ -9827,6 +9951,10 @@ const catalog = {
       "usesTitle": "What it can use",
       "changeAvatar": "Change avatar"
     },
+    "memory": {
+      "shared": "Shared with everyone who uses it.",
+      "personal": "Each person has their own."
+    },
     "people": {
       "manage": "Manage access",
       "personalTitle": "Personal",
@@ -9860,7 +9988,7 @@ const catalog = {
       "manageItem": "Manage {name}",
       "copied": "Copied",
       "copyFailed": "Could not copy",
-      "copyAddress": "Copy address",
+      "copyAddress": "Copy email",
       "copyNumber": "Copy number",
       "remove": "Remove",
       "removeTitle": "Remove {name}?",
@@ -9872,7 +10000,9 @@ const catalog = {
       "emailSendersMe": "Only you can write to it. You can change this later.",
       "emailSendersAnyone": "Anyone can write to it. You can change this later.",
       "cancel": "Cancel",
-      "save": "Save"
+      "save": "Save",
+      "allAddresses": "All email addresses",
+      "allNumbers": "All phone numbers"
     },
     "folder": {
       "title": "Own folder",
@@ -9895,13 +10025,23 @@ const catalog = {
       "title": "{name} settings",
       "close": "Close",
       "openFullPage": "Open full page",
-      "saved": "Saved {name}",
-      "saveFailed": "Could not save {name}",
+      "saved": "Changes saved",
+      "saveFailed": "Couldn't save changes",
       "discardTitle": "Discard your changes?",
       "discardDescription": "Your edits to {name} are not saved.",
       "discard": "Discard",
       "loadError": "Could not load the settings of {name}",
-      "retry": "Try again"
+      "retry": "Try again",
+      "saving": "Saving changes…",
+      "deleteTitle": "Delete {name}?",
+      "deleteDescription": "This removes the agent from the workspace. Its past chats and files stay.",
+      "deleteWithTriggers": "This removes the agent and its {count, plural, one {# trigger} other {# triggers}} from the workspace. Its past chats and files stay.",
+      "deleteDefault": "My Kortix becomes the default agent.",
+      "deleting": "Deleting {name}…",
+      "deleted": "{name} deleted",
+      "deleteFailed": "Couldn't delete {name}",
+      "deleteIsDefault": "This is the default agent. Choose another default agent first.",
+      "deleteTriggersForbidden": "You need permission to delete the triggers of {name}"
     },
     "inherits": {
       "missing": "This connector is no longer in the workspace.",
@@ -9992,7 +10132,8 @@ const catalog = {
       "all": "All",
       "mine": "Yours",
       "shared": "Shared with you",
-      "pinned": "Pinned"
+      "pinned": "Pinned",
+      "review": "Review"
     },
     "search": "Search artifacts",
     "loadError": "Could not load artifacts.",
@@ -10967,7 +11108,27 @@ const catalog = {
         "convert": "Convert",
         "save": "Save to Kortix"
       }
-    }
+    },
+    "reviewState": {
+      "needsYou": "Needs you",
+      "snoozed": "Snoozed",
+      "withReviewer": "With a reviewer",
+      "waitingForChanges": "Waiting for changes",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "done": "Done",
+      "dismissed": "Dismissed"
+    },
+    "reviewNeedYou": "{count, plural, one {# needs you} other {# need you}}",
+    "reviewOutputs": "{count, plural, one {# output} other {# outputs}}",
+    "reviewVersion": "Version {number}",
+    "reviewFolderName": "{agent}, {date}",
+    "reviewNoSession": "No session",
+    "reviewEmpty": "Outputs an agent submits for review show here.",
+    "reviewLoadFailed": "Could not load the outputs for review.",
+    "keepInArtifacts": "Keep in Artifacts",
+    "keptInArtifacts": "Kept in Artifacts",
+    "keepFailed": "Could not keep the artifact"
   },
   "emailConnect": {
     "homeTitle": "Where the inbox lives",
@@ -11192,8 +11353,9 @@ const catalog = {
         "explainChannel": "Kortix memory: what agents know about {place}. They read it before every reply.",
         "explainDm": "Kortix memory: what agents know about you and {place}. They read it before every reply."
       },
+      "back": "Memory",
       "allPages": "All pages",
-      "noMatches": "No page matches “{query}”.",
+      "noMatches": "Nothing matches “{query}”.",
       "loadError": "Could not load this memory.",
       "pageLoadError": "Could not load this page.",
       "retry": "Try again",
@@ -11207,6 +11369,10 @@ const catalog = {
       "delete": "Delete",
       "deleteTitle": "Delete “{title}”?",
       "deleteDescription": "This can't be undone.",
+      "noteDeleted": "Note deleted",
+      "noteDeleteFailed": "Could not delete the note. Try again.",
+      "undo": "Undo",
+      "actions": "More actions",
       "deleted": "Page deleted",
       "deleteFailed": "Could not delete the page. Try again.",
       "relatedPages": "Related pages",
@@ -11249,6 +11415,8 @@ const catalog = {
       },
       "remember": {
         "label": "Something for {place} to remember",
+        "title": "Add a note",
+        "saving": "Saving to memory…",
         "placeholder": "Tell {place} something to remember…",
         "hint": "Saved as a note with your name",
         "send": "Save to memory",
@@ -11256,13 +11424,14 @@ const catalog = {
           "secret": "That looks like a secret. Keep secrets in Secrets.",
           "readOnly": "This memory is read-only.",
           "failed": "Could not save. Try again."
-        },
-        "open": "Remember this…"
+        }
       },
       "empty": {
         "title": "No memory in {place} yet",
         "titleDm": "No memory with {place} yet",
+        "titleAgent": "{place} has no memory yet",
         "description": "Agents save what they learn here, and read it before every reply.",
+        "descriptionAgent": "What it learns as it works shows up here.",
         "titleCompany": "No Workspace memory yet",
         "openCompany": "Open Workspace memory · {count, plural, one {# page} other {# pages}}"
       },
@@ -11970,6 +12139,17 @@ const catalog = {
       "no": "No"
     }
   },
+  "mediaViewer": {
+    "title": "Preview",
+    "close": "Close preview",
+    "previous": "Previous",
+    "next": "Next",
+    "position": "{index} of {total}",
+    "loading": "Loading",
+    "imageUnavailable": "This image can't be shown here.",
+    "videoUnavailable": "This video can't be played here.",
+    "download": "Download"
+  },
   "imageGen": {
     "generating": "Generating image",
     "editing": "Editing image",
@@ -11987,11 +12167,13 @@ const catalog = {
   },
   "appsModal": {
     "mock": {
-      "group": "Kortix · Return my order",
-      "button": "Start return",
-      "working": "Kortix is working",
-      "takeOver": "Take over",
-      "stop": "Stop"
+      "working": "Working in Chrome",
+      "ask": "Get my latest invoice",
+      "invoices": "Invoices",
+      "download": "Download",
+      "saved": "Saved",
+      "file": "{month} invoice.pdf",
+      "composer": "Ask Kortix…"
     }
   },
   "sessionDesktop": {
@@ -12033,7 +12215,10 @@ const catalog = {
     "captchaSolving": "Solving a captcha…",
     "captchaSolved": "Captcha solved",
     "captchaFailed": "Captcha needs you",
-    "onPage": "On {host}"
+    "onPage": "On {host}",
+    "off": "The Agent browser is off for this workspace.",
+    "offHint": "Turn it on to watch the agent browse and take control.",
+    "turnOn": "Turn on for this workspace"
   },
   "browserLive": {
     "title": "Live",
@@ -12552,8 +12737,15 @@ const catalog = {
     "cardGithubUser": "GitHub account",
     "cardGithubRepo": "Repository"
   },
+  "markdownChangeRequestLinks": {
+    "open": "Open",
+    "checking": "Checking",
+    "merged": "Merged",
+    "reverted": "Reverted",
+    "closed": "Dismissed",
+    "files": "{count, plural, one {# file} other {# files}}"
+  },
   "markdownSessionLinks": {
-    "working": "Working",
     "untitled": "New session"
   },
   "subscriptionUsage": {
@@ -12590,40 +12782,43 @@ const catalog = {
     "notReported": "Not reported"
   },
   "gatewayRouting": {
-    "exceptions": "Exceptions",
     "modeLabel": "When a model fails",
     "modeCustom": "Use my backups",
     "modeInherit": "Let Kortix pick",
     "modeDisabled": "Show the error",
-    "stopNote": "The error is shown right away.",
-    "addBackups": "Add backups",
-    "add": "Add",
-    "noBackups": "No backups · the error is shown",
-    "sendImages": "Send images to <model></model>",
+    "noBackups": "No backups",
+    "addBackup": "Add a backup",
+    "tryEarlier": "Try earlier",
+    "tryLater": "Try later",
+    "remove": "Remove",
+    "useOwn": "Use its own backups",
+    "openAgent": "Open agent",
+    "special": "Special requests",
+    "imageRequests": "Requests with images",
+    "undo": "Undo",
+    "saved": "Routing saved",
+    "agentSaved": "{agent}: backups saved",
+    "agentFollows": "{agent} follows the workspace",
     "autoModel": "Auto ({model})",
     "sameModels": "The same models",
-    "chooseModel": "Choose model",
     "addException": "Add an exception",
-    "removeException": "Remove exception",
-    "noExceptions": "No exceptions.",
     "modelDefaults": "Model defaults",
     "searchModels": "Search models",
     "noModels": "No models found",
-    "notConnected": "Provider not connected",
-    "removeModel": "Remove {model}",
-    "unsaved": "Unsaved changes",
-    "discard": "Discard",
-    "save": "Save",
-    "ifThisFails": "If this fails",
-    "tryInOrder": "Try in order",
-    "onlyOnHeader": "Only on",
-    "projectDefault": "Workspace default · every request",
-    "kortixPicks": "Kortix picks",
-    "useMyOwn": "Use my own",
+    "notConnected": "Not connected",
     "agentTitle": "If the model fails",
-    "agentInherits": "Follows the workspace routing.",
-    "agentOwn": "Set for this agent.",
-    "agentReset": "Use workspace routing"
+    "agentReset": "Use workspace routing",
+    "workspace": "Workspace",
+    "agents": "Agents",
+    "filterAll": "All",
+    "agentsEmpty": "Every agent follows the workspace.",
+    "agentsFailed": "Could not load the agents.",
+    "sourceOwn": "Own backups",
+    "sourceNone": "No backups",
+    "sourceWorkspace": "Follows the workspace",
+    "sourceException": "{model} exception",
+    "pickedByKortix": "Picked by Kortix",
+    "errorShown": "The error is shown"
   },
   "sessionModelSwitch": {
     "agentSession": "Agent session · {id}",
@@ -12816,7 +13011,10 @@ const catalog = {
         "keys": "Keys",
         "folders": "Shared folders",
         "rules": "Rules",
-        "workspace": "Workspace"
+        "workspace": "Workspace",
+        "repository": "Repository",
+        "gitPeople": "Invite people",
+        "gitLocal": "Work locally"
       }
     },
     "models": {
@@ -12916,6 +13114,13 @@ const catalog = {
     "connected": "Connected",
     "connect": "Connect",
     "cardFailed": "Could not connect {app}. Try again.",
+    "add": "Add",
+    "addApp": "Add {app}",
+    "setUp": "Set up",
+    "setUpApp": "Set up {app}",
+    "fix": "Fix",
+    "fixApp": "Fix {app}",
+    "needsFix": "Something is wrong with this connector.",
     "blockedTitle": "Open {app} to sign in",
     "blockedDescription": "Your browser blocked the sign-in window. Open it with the button below. This page updates by itself.",
     "doneTitle": "{app} connected",
@@ -13669,7 +13874,17 @@ const catalog = {
       },
       "showAll": "Show all templates",
       "customTitle": "An agent of your own",
-      "customizeAvatar": "Customize agent avatar"
+      "customizeAvatar": "Customize agent avatar",
+      "nameYourAgent": "Name your agent",
+      "modelLabel": "Model",
+      "modelDefault": "Workspace default",
+      "accessLabel": "Access",
+      "addPeople": "Add people or groups",
+      "searchPeople": "Search people and groups",
+      "loadingPeople": "Loading people",
+      "noPeople": "No people or groups found",
+      "owner": "Owner",
+      "addPeopleFailed": "The agent is created, but these people could not be added: {names}"
     },
     "chat": {
       "privateHint": "Private chat. Only you see it.",
@@ -13688,7 +13903,13 @@ const catalog = {
         "ask": "What should I work on first?",
         "putToWork": "Put {name} to work",
         "ownTitle": "Write your own",
-        "ownHint": "Write what you want in the message box"
+        "ownHint": "Write what you want in the message box",
+        "can": "I can {list}.",
+        "canGoals": "set and track goals",
+        "canDocuments": "write documents",
+        "canApps": "build small apps",
+        "canChecks": "check things on a schedule",
+        "canBrowse": "use a web browser"
       },
       "examples": {
         "first": "What can you do for me?",
@@ -13714,8 +13935,6 @@ const catalog = {
       "earlierFailed": "Could not load earlier messages.",
       "dismissFailed": "Could not dismiss the question. Try again.",
       "waitsElsewhere": "{count, plural, one {# ask waits outside this chat} other {# asks wait outside this chat}}",
-      "threadNeedsInput": "{count, plural, one {Needs your input} other {# things need your input}}",
-      "answerInThread": "Answer",
       "openAsk": "Open",
       "votedWaiting": "{count, plural, one {Voted on # question · waiting for others} other {Voted on # questions · waiting for others}}",
       "reminder": "Reminder",
@@ -13740,37 +13959,233 @@ const catalog = {
       "threadLimit": "{name} is already working on 25 things. Try again when one finishes.",
       "driveFilesOnly": "This file can't be sent here. Send a file from your device, your folder, or the Agent's folder.",
       "uploadFailed": "The file did not upload. Try again.",
-      "workingOn": "Working on <b>{title}</b>"
+      "workingOn": "Working on <b>{title}</b>",
+      "starters": {
+        "goal": {
+          "title": "Set a goal",
+          "line": "Say what to reach and I track the steps",
+          "message": "Help me set up a goal. Ask me what I want to reach and by when, then suggest the steps and create it once I agree."
+        },
+        "document": {
+          "title": "Write a document",
+          "line": "A brief, plan or report you can share",
+          "message": "Write a document for me. Ask me what it is about and who will read it, then show me a first version."
+        },
+        "app": {
+          "title": "Build an app",
+          "line": "A small tool for you or your team",
+          "message": "Build a small app for my team. Ask me what it should do and who will use it, then make a first version."
+        },
+        "check": {
+          "title": "Set up a regular check",
+          "line": "I look on a schedule and tell you what I find",
+          "message": "Set up a regular check for me. Ask me what to look at and how often, then tell me here when something needs me."
+        },
+        "ideas": {
+          "title": "Suggest something",
+          "line": "Ideas that fit your work",
+          "message": "Look at what you can reach in this workspace and suggest three useful things you could do for me. Do not start any of them yet."
+        },
+        "roleMessage": "{title}. If you need anything from me first, ask me here.",
+        "role": {
+          "software-factory": {
+            "title": "Review open pull requests",
+            "line": "See what waits and what can move forward"
+          },
+          "product-engineer": {
+            "title": "Plan a small feature",
+            "line": "From a rough idea to clear first steps"
+          },
+          "qa-engineer": {
+            "title": "Test a key flow",
+            "line": "Go through it step by step and list what breaks"
+          },
+          "code-health": {
+            "title": "Find outdated packages",
+            "line": "A short list, the most urgent first"
+          },
+          "release-notes": {
+            "title": "Write this week’s release notes",
+            "line": "What changed, in plain words"
+          },
+          "product-designer": {
+            "title": "Review a screen",
+            "line": "What confuses people and how to fix it"
+          },
+          "technical-writer": {
+            "title": "Write a getting started guide",
+            "line": "The first steps for a new user"
+          },
+          "data-analyst": {
+            "title": "Answer a question with data",
+            "line": "A clear number and where it comes from"
+          },
+          "research-analyst": {
+            "title": "Research a topic",
+            "line": "A short summary with sources"
+          },
+          "marketing-writer": {
+            "title": "Draft a launch post",
+            "line": "A first version you can edit"
+          },
+          "sales-outbound": {
+            "title": "Find companies to contact",
+            "line": "A short list that fits your best customers"
+          },
+          "customer-support": {
+            "title": "Sort the open support requests",
+            "line": "What is urgent and what to reply"
+          },
+          "chief-of-staff": {
+            "title": "Plan my day",
+            "line": "What needs you first and what can wait"
+          },
+          "recruiter": {
+            "title": "Write a job post",
+            "line": "A clear first version for an open role"
+          }
+        }
+      },
+      "step": {
+        "thinking": "Thinking",
+        "handoff": "Handing off to another agent",
+        "checkIn": "Checking in with another agent",
+        "newTask": "Starting a task",
+        "progress": "Updating progress",
+        "taskList": "Going through the task list",
+        "planning": "Planning",
+        "readFiles": "Reading files",
+        "searchFiles": "Searching files",
+        "readPage": "Reading a web page",
+        "searchWeb": "Searching the web",
+        "searchImages": "Searching for images",
+        "makeImage": "Creating an image",
+        "makeVideo": "Creating a video",
+        "makeSlides": "Creating a presentation",
+        "share": "Sharing the result",
+        "change": "Making changes"
+      },
+      "origin": {
+        "task": "Task",
+        "reminder": "Reminder",
+        "trigger": "Trigger",
+        "channel": "Channel",
+        "email": "Email",
+        "phone": "Phone call",
+        "changeRequest": "Change request #{number}",
+        "changeRequestPlain": "Change request"
+      }
     },
     "add": {
-      "label": "Add",
-      "tabsLabel": "Agent tabs",
-      "chat": "Chat",
+      "tabsLabel": "Pinned",
       "new": "New {kind}",
-      "newGoal": "New goal",
       "import": "Import",
-      "all": "View all",
-      "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors",
-      "saveFailed": "The tabs were not saved. Try again.",
+      "saveFailed": "The pins were not saved. Try again.",
       "options": "Options for {name}",
-      "removeTab": "Remove tab",
-      "removed": "{name} removed",
-      "undo": "Undo"
+      "undo": "Undo",
+      "unpin": "Unpin",
+      "unpinned": "{name} unpinned",
+      "morePins": "{count} more pinned",
+      "full": "The header holds {count} pins. Unpin one first."
     },
     "panel": {
       "label": "{name} details",
       "close": "Close",
-      "unsaved": "Unsaved changes",
-      "discard": "Discard",
-      "save": "Save",
       "browser": "Browser",
       "files": "Files",
       "terminal": "Terminal",
-      "more": "Tools and folder"
+      "more": "Tools and folder",
+      "tabsLabel": "Panel tabs",
+      "addTab": "Add a tab",
+      "closeTab": "Close {name}",
+      "showMore": "Show more",
+      "noReview": "Nothing to review yet.",
+      "reviewFailed": "Reviews did not load",
+      "noArtifacts": "Nothing published yet.",
+      "artifactsFailed": "Artifacts did not load",
+      "noTerminal": "The terminal opens once the agent has worked on something.",
+      "tab": {
+        "review": "Review",
+        "artifacts": "Artifacts",
+        "tasks": "Tasks",
+        "browser": "Browser",
+        "terminal": "Terminal",
+        "apps": "Apps",
+        "drive": "Drive",
+        "goals": "Goals",
+        "triggers": "Triggers",
+        "skills": "Skills",
+        "connectors": "Connectors",
+        "new": "New tab"
+      },
+      "artifact": "Artifact",
+      "scope": {
+        "label": "Whose to show",
+        "agent": "This agent",
+        "all": "All agents"
+      },
+      "filter": {
+        "kind": "Type",
+        "allKinds": "All types",
+        "status": "Status",
+        "allStatuses": "All statuses"
+      },
+      "reviewFilter": {
+        "agent": "Agent",
+        "created": "Date created",
+        "updated": "Last updated",
+        "files": "Files changed",
+        "asc": "Ascending",
+        "desc": "Descending"
+      },
+      "reviewStatus": {
+        "needs_you": "Needs you",
+        "waiting": "Waiting",
+        "done": "Done",
+        "approved": "Approved or merged",
+        "merged": "Merged",
+        "rejected": "Rejected",
+        "dismissed": "Dismissed"
+      },
+      "noMatch": "Nothing matches.",
+      "clearSearch": "Clear search and filter",
+      "showAll": "Show all agents",
+      "pin": "Pin {name} to the header",
+      "unpin": "Unpin {name}",
+      "searchApps": "Search apps",
+      "searchGoals": "Search goals",
+      "searchReview": "Search reviews",
+      "noApps": "No apps yet.",
+      "appsFailed": "Apps did not load",
+      "appGone": "This app is no longer available.",
+      "noGoals": "No goals yet.",
+      "goalsFailed": "Goals did not load",
+      "newTab": {
+        "search": "Search or open…",
+        "sections": "Sections",
+        "recent": "Recent",
+        "matches": "Results"
+      },
+      "editSkills": "Edit skills",
+      "noSkills": "No skills yet.",
+      "editConnectors": "Edit connectors",
+      "noConnectors": "No connectors yet.",
+      "connectorsFailed": "Could not load the connectors",
+      "terminalSession": "Session",
+      "sessionFrom": "Session · {time}",
+      "thisSession": "This session",
+      "sessionWorking": "Working",
+      "driveRoot": "All files",
+      "driveFileMissing": "This file is no longer in the Drive.",
+      "reviewKind": {
+        "output": "Output",
+        "change": "Change",
+        "approval": "Approval",
+        "question": "Question",
+        "access": "Access",
+        "goal": "Goal",
+        "task": "Task"
+      }
     },
     "tabs": {
       "work": "Tasks",
@@ -13898,6 +14313,21 @@ const catalog = {
       "hideBots": "Hide agents",
       "showArchived": "Show archived",
       "compactView": "Compact view",
+      "newSection": "New section",
+      "sectionName": "Name, or leave empty for a line",
+      "moveToSection": "Move to section",
+      "renameSection": "Rename",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "removeSection": "Remove section",
+      "otherAgents": "Other agents",
+      "sectionEmpty": "Drag an agent here",
+      "sectionOptions": "{name} options",
+      "topOfList": "Top of the list",
+      "noMessages": "No messages yet",
+      "stateReply": "New reply",
+      "stateWaiting": "{count, plural, one {Waiting for you} other {# things wait for you}}",
+      "stateWorking": "{count, plural, one {Working now} other {Working on # tasks}}",
       "copyLink": "Copy link",
       "linkCopied": "Link copied",
       "pinTop": "Pin to top",
@@ -13916,8 +14346,7 @@ const catalog = {
         "idle": "Idle",
         "archived": "Archived"
       },
-      "search": "Search agents",
-      "allAgents": "All agents and subagents"
+      "search": "Search agents"
     },
     "header": {
       "settings": "Settings",
@@ -14041,6 +14470,24 @@ const catalog = {
     }
   },
   "botTasks": {
+    "title": "Tasks",
+    "planning": "Planning the steps…",
+    "tabsLabel": "Task views",
+    "tabs": {
+      "all": "All",
+      "suggested": "Suggested",
+      "scheduled": "Scheduled",
+      "suggestions": "Suggestions"
+    },
+    "groups": {
+      "needs_you": "Needs you",
+      "failed": "Failed",
+      "ready": "Ready for review",
+      "working": "Working",
+      "scheduled": "Scheduled",
+      "suggested": "Suggested",
+      "done": "Done"
+    },
     "status": {
       "suggested": "Suggested",
       "needs_you": "Needs you",
@@ -14055,6 +14502,110 @@ const catalog = {
       "today": "{time}",
       "tomorrow": "Tomorrow {time}",
       "weekday": "{day} {time}"
+    },
+    "row": {
+      "markDone": "Mark “{title}” as done",
+      "more": "More actions for “{title}”",
+      "open": "Open",
+      "waiting": "Waiting for your answer",
+      "cancelReminder": "Cancel reminder",
+      "cancelReminderOf": "Cancel the reminder “{title}”"
+    },
+    "add": {
+      "label": "Add a task",
+      "placeholder": "What should {bot} do?",
+      "yourBot": "your agent",
+      "botPicker": "Choose the agent",
+      "botPicked": "Agent: {bot}. Choose another",
+      "botSearch": "Search agents"
+    },
+    "filter": {
+      "label": "Show the tasks of one agent",
+      "all": "All agents"
+    },
+    "empty": {
+      "title": "No tasks yet",
+      "description": "Add a task above, or start from a suggestion.",
+      "viewSuggestions": "View suggestions",
+      "nothingOpen": "Nothing open.",
+      "done": "No finished tasks yet"
+    },
+    "emptyScheduled": {
+      "title": "Nothing scheduled",
+      "description": "Timed tasks and reminders show up here."
+    },
+    "suggested": {
+      "ask": "Suggest tasks",
+      "askBot": "Suggest more tasks",
+      "looking": "{bot} is looking for tasks…",
+      "lookingIn": "{bot} is looking through {count, plural, one {# app} other {# apps}}…",
+      "emptyTitle": "No suggestions yet",
+      "emptyDescription": "Ask {bot} to look for work in your connected apps.",
+      "noneTitle": "Nothing to suggest right now",
+      "noneDescription": "{bot} found no new work in your connected apps.",
+      "noAppsTitle": "No app connected",
+      "noAppsDescription": "Connect an app so {bot} can find work for you.",
+      "connect": "Connect an app",
+      "start": "Start",
+      "startTask": "Start “{title}”",
+      "dismiss": "Dismiss “{title}”"
+    },
+    "loadFailed": "Tasks did not load",
+    "loadFailedDescription": "Check the connection, then try again.",
+    "tryAgain": "Try again",
+    "detail": {
+      "back": "Back to tasks",
+      "pager": "{index} of {total}",
+      "prev": "Previous task",
+      "next": "Next task",
+      "more": "Task actions",
+      "markDone": "Mark as done",
+      "openSession": "Open session",
+      "rename": "Rename",
+      "renameLabel": "Task title",
+      "reopen": "Reopen",
+      "archive": "Archive",
+      "remindMe": "Remind me",
+      "remind": {
+        "hour": "In 1 hour",
+        "later": "Later today",
+        "tomorrow": "Tomorrow"
+      },
+      "remindPrompt": "Remind me about: {title}",
+      "updated": "Updated {time}",
+      "openInChat": "Open in chat",
+      "outputs": "Files from this task",
+      "reply": "Reply to task",
+      "starting": "The task is starting…",
+      "send": "Send",
+      "select": "Select a task to see its work.",
+      "notFound": "This task is not here",
+      "notFoundDescription": "It was archived, or it belongs to someone else.",
+      "loadFailed": "This task did not load",
+      "startTask": "Start task"
+    },
+    "toast": {
+      "done": "Marked as done",
+      "undo": "Undo",
+      "retry": "Retry",
+      "doneFailed": "The task was not marked as done",
+      "archived": "Task archived",
+      "archiveFailed": "The task was not archived",
+      "addFailed": "The task was not added",
+      "limit": "Too many tasks started. Try again at {time}.",
+      "renameFailed": "The task was not renamed",
+      "reopenFailed": "The task was not reopened",
+      "replyFailed": "The reply was not sent",
+      "reminderSet": "Reminder set for {time}",
+      "reminderFailed": "The reminder was not set",
+      "started": "Task started",
+      "startFailed": "The task was not started",
+      "dismissFailed": "The suggestion was not dismissed",
+      "dismissed": "Suggestion dismissed",
+      "suggestFailed": "The request did not reach {bot}",
+      "suggestLimit": "Start or dismiss a suggestion first",
+      "reminderCancelled": "Reminder cancelled",
+      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
     }
   },
   "gitHosting": {
@@ -14218,7 +14769,9 @@ const catalog = {
       "workflow": "GitHub Actions files change only in GitHub.",
       "configPath": "The config already has a file at this path.",
       "link": "Links and submodules are not copied.",
-      "name": "Its name or folder does not work on both sides."
+      "name": "Its name or folder does not work on both sides.",
+      "blocked": "A file or folder with the same name is in the way.",
+      "notTaken": "Files does not take this file."
     },
     "more": "{count, plural, one {# more file} other {# more files}}",
     "oneTree": {
@@ -14298,6 +14851,26 @@ const catalog = {
     "createTriggerFor": "Create a trigger on {event}",
     "appConnector": "App connector",
     "appConnectorWith": "App connector · {app}"
+  },
+  "signupTrial": {
+    "startedTitle": "Your free trial has started",
+    "startedDescription": "Your workspace is ready. Type your first prompt.",
+    "pendingTitle": "Your trial is still being set up",
+    "pendingDescription": "It can take a minute. Try again.",
+    "canceledTitle": "Your trial has not started",
+    "canceledDescription": "Nothing was charged. Start the 7-day free trial whenever you are ready.",
+    "resumingTitle": "Opening your free trial",
+    "resumingDescription": "No charge today.",
+    "startAction": "Start free trial",
+    "retryAction": "Try again",
+    "offerTitle": "Start your {days}-day free trial",
+    "offerDescription": "Get {credits} credits and managed models. A card is required. No charge today; after {days} days, {price} a month until you cancel.",
+    "offerFailed": "Could not open the trial checkout. Try again.",
+    "setupTitle": "Setting up your workspace",
+    "setupDescription": "Your 7-day trial has started. This takes a few seconds.",
+    "setupFailedTitle": "Your workspace is not ready yet",
+    "setupFailedDescription": "Your trial is active and nothing is lost. Try again to finish the setup.",
+    "invitesFailed": "Some invites were not sent: {emails}. Invite them again in Settings."
   },
   "connectorRulesDraft": {
     "unsaved": "Unsaved",
@@ -14498,10 +15071,10 @@ const catalog = {
     "accessLabel": "{agent}'s access",
     "accessHelp": "You can change it, or set Allow, Ask or Block per tool, on the agent's Connectors page.",
     "connectDescription": "Adds an account of the app to the workspace and gives it to {agent}.",
-    "levelDefaultHelp": "The connector's rules, the same for every agent.",
-    "levelReadHelp": "Reads run. Anything else asks a person first.",
-    "levelFullHelp": "Every tool runs.",
-    "levelCustomHelp": "Allow, Ask or Block per tool, for this agent and account only.",
+    "levelDefaultHelp": "Follows this connection's own rules.",
+    "levelReadHelp": "Looks things up. Asks before any change.",
+    "levelFullHelp": "Uses every tool without asking.",
+    "levelCustomHelp": "Allow, ask or block each tool.",
     "giveAccess": "Give access",
     "connectorAccessDescription": "Who may use each {connector} account, and what each agent may do with it.",
     "accountNoAgents": "No agent uses this account yet",
@@ -14621,6 +15194,16 @@ const catalog = {
       "reason": "Reason (optional)",
       "sent": "Requested — a person who may grant it decides",
       "failed": "The request did not go through."
+    },
+    "inReview": "{count, plural, one {# request waits for a decision} other {# requests wait for a decision}}",
+    "openReview": "Open Review",
+    "join": {
+      "title": "{count, plural, one {# person asks to join} other {# people ask to join}}",
+      "decline": "Decline",
+      "approvedToast": "Approved. They are a Member now.",
+      "declinedToast": "Request declined",
+      "loadFailed": "The requests to join did not load",
+      "retry": "Try again"
     }
   },
   "sessionSimple": {
@@ -14647,6 +15230,51 @@ const catalog = {
     "iconFrame": "Icon frame",
     "color": "Color",
     "customColor": "Custom color"
+  },
+  "promo": {
+    "label": "Ways to use Kortix",
+    "close": "Put away",
+    "desktop": {
+      "title": "Get the desktop app",
+      "description": "Press {shortcut} in any app to give Kortix a task.",
+      "cta": "Download app"
+    },
+    "phone": {
+      "title": "Get the mobile app",
+      "description": "See when a session finishes or needs you, and reply from your phone.",
+      "cta": "Get mobile app"
+    },
+    "mcp": {
+      "title": "Connect Claude and ChatGPT",
+      "description": "Start Kortix agents and read their results in either app.",
+      "cta": "Connect an app"
+    },
+    "chrome": {
+      "title": "Install the Chrome extension",
+      "description": "Kortix works in your own browser, on the sites you are signed in to.",
+      "cta": "Install extension"
+    },
+    "computer": {
+      "title": "Connect this computer",
+      "description": "Kortix agents use its files and apps. You decide what they may do.",
+      "cta": "Connect computer",
+      "ctaOneClick": "Connect in one click"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Get the Kortix desktop app",
+        "description": "Press {shortcut} in any app to ask Kortix and attach your screen."
+      },
+      "phone": {
+        "title": "Get the Kortix mobile app",
+        "description": "Scan the code with your phone. The app notifies you when a session finishes."
+      },
+      "backup": {
+        "title": "Choose your backup model",
+        "description": "A backup model gave this answer. You can pick which one Kortix uses.",
+        "cta": "Choose backup model"
+      }
+    }
   }
 };
 

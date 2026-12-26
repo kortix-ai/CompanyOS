@@ -141,6 +141,12 @@ const DescriptorSchema = z
     view: z
       .object({ key: z.string().regex(VIEW_KEY, 'view.key must be 64 hex characters') })
       .nullish(),
+    /**
+     * The workspace keeps every file in one tree (`config_one_tree`), and this
+     * session has one: the box lays it out in `/workspace`. Sent only then, so
+     * a box that runs while its workspace moves learns it here.
+     */
+    one_tree: z.boolean().optional(),
   })
   .superRefine((value, ctx) => {
     const issue = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message })

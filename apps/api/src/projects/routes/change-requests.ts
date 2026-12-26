@@ -30,6 +30,7 @@ import {
   resolveBranchAheadState,
   resolveLiveBranchTips,
 } from '../git';
+import { transientGitMirrorCause } from '../git/mirror';
 import { createRoute, z } from '@hono/zod-openapi';
 import { changeRequests, projectSessions, sessionSandboxes } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
@@ -175,6 +176,7 @@ export function registerChangeRequestsRoutes(): void {
           .object({
             status: queryText('`open`, `merged`, `closed` or `all`. Default: every status. Anything else is a 400.'),
             origin_session_id: queryText('Only the change requests this session opened.'),
+            agent: queryText('Only the change requests opened from a session of this agent (its name).'),
             limit: queryText(
               `Change requests per page, an integer from 1 to ${CHANGE_REQUEST_LIST_MAX_LIMIT}. Default ${CHANGE_REQUEST_LIST_DEFAULT_LIMIT}. Anything else is a 400.`,
             ),
@@ -250,6 +252,7 @@ export function registerChangeRequestsRoutes(): void {
         await listChangeRequestsForProject(projectId, {
           status: statusFilter as 'open' | 'merged' | 'closed' | 'all' | undefined,
           originSessionId: originSessionId ?? undefined,
+          agent: normalizeString(c.req.query('agent')) ?? undefined,
           limit,
           cursor: cursor ?? undefined,
           visibleTo: await changeRequestVisibleTo(c, loaded, view),
@@ -1022,6 +1025,8 @@ export function registerChangeRequestsRoutes(): void {
         });
       } catch (error) {
         rethrowDatabaseError(error);
+        // Git is busy, not broken: the retryable 503, never git's own words.
+        if (transientGitMirrorCause(error)?.kind === 'busy') throw error;
         return c.json(
           {
             // git's own text can name a path: in view mode a reader without `project.file.read` gets the fixed one (M1).
@@ -1050,7 +1055,7 @@ export function registerChangeRequestsRoutes(): void {
       },
       responses: {
         200: json(z.any(), 'OK'),
-        ...errors(400, 404),
+        ...errors(400, 404, 503),
       },
     }),
     async (c) => {
@@ -1078,6 +1083,8 @@ export function registerChangeRequestsRoutes(): void {
         return c.json(hidden ? { ...preview, conflicts: preview.conflicts.filter((path) => !hidden.isDenied(path)) } : preview);
       } catch (error) {
         rethrowDatabaseError(error);
+        // Git is busy, not broken: the retryable 503, never git's own words.
+        if (transientGitMirrorCause(error)?.kind === 'busy') throw error;
         return c.json(
           {
             // git's own text can name a path: in view mode a reader without `project.file.read` gets the fixed one (M1).

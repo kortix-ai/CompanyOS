@@ -72,7 +72,7 @@ import { useUiRouter } from '../../../providers/ui-provider';
 import { ChangeRequestStatusBadge } from './change-request-status-badge';
 import { ChangeRequestOutcomeNote } from './change-request-outcome-note';
 import { ChangeRequestRevertButton } from './change-request-revert-button';
-import { canRevertChangeRequest } from '../change-request-outcome';
+import { canRevertChangeRequest } from '../../../internal/lib/change-request-outcome';
 import { useChangeRequestRecovery } from '../hooks/use-change-request-recovery';
 import {
   useChangeRequest,

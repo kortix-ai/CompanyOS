@@ -632,7 +632,7 @@ jobs:
             --build-env NEXT_PUBLIC_KORTIX_COMMIT="$SOURCE_SHA" \
             | tail -n1)"
           echo "Vercel deployment: ${url}"
-          npx vercel alias set "$url" "$WEB_HOST" --token "$VERCEL_TOKEN"
+          npx --yes vercel@65.14.0 alias set "$url" "$WEB_HOST" --token "$VERCEL_TOKEN"
 
   verify:
     name: Verify live staging API and Vercel web

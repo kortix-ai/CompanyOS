@@ -238,7 +238,7 @@ export function GeneralTabView({
               {workspaceRows}
               {workspaceId ? (
                 <SettingsRow label={copy.workspaceId} description={copy.workspaceIdDescription}>
-                  <CopyRow value={workspaceId} wrap className="w-full" />
+                  <CopyRow value={workspaceId} compact wrap className="max-w-full min-w-0" />
                 </SettingsRow>
               ) : null}
             </SettingsRowGroup>
@@ -564,7 +564,7 @@ function GeneralWorkspaceRows({
 
 /** Container: owns every hook (React Query, IAM probe, archive dialog state)
  *  and renders `GeneralTabView` with real data + slots. Only ever mounted
- *  while this tab is active (`SettingsTabPane` in `settings-panel.tsx`
+ *  while this tab is active (`SettingsTabPane` in `settings-tab-pane.tsx`
  *  returns `null` otherwise), so nothing here fetches on panel open. */
 export function GeneralTab({
   projectId,

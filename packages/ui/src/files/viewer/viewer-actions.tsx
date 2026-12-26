@@ -46,6 +46,7 @@ import {
 } from '../../internal/share/use-session-public-shares';
 import { track } from '../../lib/telemetry';
 import { cn } from '../../lib/utils';
+import { useInPanelTab } from './in-panel-tab';
 import { useIsExpanded, useToggleExpanded } from '../../internal/stores/kortix-computer-store';
 import type { CreateSessionPublicShareInput } from '@kortix/sdk';
 import {
@@ -559,8 +560,9 @@ export function PanelWidthButton({
 }) {
   const isExpanded = useIsExpanded();
   const toggleExpanded = useToggleExpanded();
+  const inTab = useInPanelTab();
 
-  if (isMobile) return null;
+  if (isMobile || inTab) return null;
 
   const label = isExpanded ? 'Exit full screen' : 'Full screen';
 

@@ -9,7 +9,6 @@ import { isPlatinumNotRunningVerdict } from '../../shared/platinum-not-running';
 import {
   buildSandboxUpstreamHeaders,
   invalidatePreviewLink,
-  markSandboxErrored,
   markSandboxUsed,
   resolveSandboxIngress,
   wakeSandbox,
@@ -73,15 +72,10 @@ export async function forwardWithRetry(
     // daemon's exact-message probe match the message that exists.
     effectiveMessageId: null,
     wakeTriggered: false,
-    // Only a CONFIRMED-dead provider signal (box stopped/archived) errors the row.
-    // A transient unreachable / RX stall must NEVER error a sandbox whose daemon
-    // health is green — that briefly flipped healthy boxes to 'error' (surfacing
-    // the chat as failed + lagging the session list, 2026-06-14). For microVM
-    // providers there is no such signal, so the preview proxy never errors the row;
-    // liveness is owned by the health-check loop + reconciler, not a port request.
-    sawDeadSignal: false,
-    // False until this request reaches the non-idempotent upstream fetch.
-    // Failures before it, such as env synchronization, are safe to retry.
+    // False until this request reaches the non-idempotent upstream fetch, and
+    // again once that attempt PROVED the box never saw the body: a later
+    // attempt that fails before its own fetch is then no ambiguous failure.
+    // Failures before the fetch, such as env synchronization, are safe to retry.
     promptDeliveryMayHaveReachedUpstream: false,
     // A blocking session-turn (`POST /session/:id/message`) whose single attempt
     // (it gets ~the whole remaining budget, see proxyAttemptTimeoutMs) still hit
@@ -454,6 +448,7 @@ async function handleUpstreamFailureStatus(
       port,
       attempt: attempt + 1,
     });
+    state.promptDeliveryMayHaveReachedUpstream = false;
     invalidatePreviewLink(sandboxId, port);
     await upstream.body?.cancel().catch(() => {});
     await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
@@ -498,6 +493,7 @@ async function handleUpstreamFailureStatus(
       logger.info(
         `[PREVIEW] Sandbox ${sandboxId}:${port} returned ${upstream.status} (port not ready, attempt ${attempt + 1}/${MAX_RETRIES + 1})`,
       );
+      state.promptDeliveryMayHaveReachedUpstream = false;
       invalidatePreviewLink(sandboxId, port);
       await upstream.body?.cancel().catch(() => {});
       await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
@@ -608,6 +604,8 @@ async function recoverFromAttemptError(
     state.promptDeliveryMaybeAccepted = true;
     return 'stop';
   }
+  // Refused, or never dialled: the box does not hold the body.
+  state.promptDeliveryMayHaveReachedUpstream = false;
 
   // The proxy's own connect timer fired: the dial never reached the box.
   // A stale cached ingress times out exactly once and the retry below
@@ -617,16 +615,11 @@ async function recoverFromAttemptError(
     recordDialTimeout(plan.sseStallKey);
   }
 
-  // A provider control-plane not-running verdict (the typed 409
-  // `sandbox_not_running` the expose throws — matched by name, the contract
-  // its expose tests pin) is the provider CONFIRMING the box is dead: mark
-  // it, so the give-up below flips the row to 'error' and later requests
-  // fast-fail with a retryable `sandbox not ready` instead of every one of
-  // them burning the full 50 s retry budget against a confirmed-dead box
-  // (KRTX-4751). A bare 409 (empty body, a CP
-  // mid-degradation) is NOT this class — only the typed, body-confirmed
-  // signal counts.
-  if (isPlatinumNotRunningVerdict(err)) state.sawDeadSignal = true;
+  // A Platinum not-running verdict (the typed 409 `sandbox_not_running` the
+  // expose throws) is its routine answer for a STOPPED box, not a dead one;
+  // the box keeps its workspace volume and wakes again. Never flip the row to
+  // 'error' from a proxy request: liveness belongs to the reaper and the
+  // session-open path.
 
   // One wake per request — EXCEPT a not-running verdict, which is the one
   // error that changes the box's world: the provider itself just refused
@@ -652,14 +645,11 @@ async function giveUpForward(req: ForwardRequest, state: ForwardState): Promise<
     return longTurnTimeoutResponse(origin);
   }
 
-  // All retries exhausted. Only error the row when the provider CONFIRMED the
-  // sandbox is dead — never on a transient unreachable / RX stall, which would
-  // flip a health-green box to 'error' (the chat-failed + session-list-lag bug,
-  // 2026-06-14). When not confirmed-dead, fail just this request gracefully; the
-  // health-check loop owns liveness and will retry the box.
-  if (state.sawDeadSignal) {
-    await markSandboxErrored(sandboxId);
-  }
+  // All retries exhausted. The proxy never errors the row: a transient
+  // unreachable / RX stall would flip a health-green box to 'error' (the
+  // chat-failed + session-list-lag bug, 2026-06-14), and a provider not-running
+  // verdict is a stopped box, not a dead one. Fail just this request; the
+  // health-check loop and reaper own liveness and the open path resumes it.
   // The sandbox was never reachable. For a prompt delivery this path is only
   // taken after every attempt PROVED nothing was delivered (connection refused,
   // or out of budget before a second try) — an ambiguous 5xx/timeout/reset would

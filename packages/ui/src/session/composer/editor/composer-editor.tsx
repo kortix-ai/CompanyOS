@@ -179,6 +179,8 @@ export interface ComposerEditorProps {
   driveMentions?: DriveMentionSource | null;
   /** The project whose artifacts and Apps the `@` menu lists; null lists neither. */
   mentionProjectId?: string | null;
+  /** The agent the message goes to: its own work leads the `@` menu. */
+  mentionAgent?: string | null;
 
   /** `/` menu data + the two things a row selection can produce — see `menus/slash-controller.ts`. */
   commands?: Command[];
@@ -477,6 +479,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       spaceMentions,
       driveMentions,
       mentionProjectId,
+      mentionAgent,
       commands,
       onSelectCommand,
       onSelectAction,
@@ -519,6 +522,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
     const spaceMentionsRef = useLatestRef(spaceMentions ?? null);
     const driveMentionsRef = useLatestRef(driveMentions ?? null);
     const mentionProjectIdRef = useLatestRef(mentionProjectId ?? null);
+    const mentionAgentRef = useLatestRef(mentionAgent ?? null);
     const currentSessionIdRef = useLatestRef(currentSessionId);
     const commandsRef = useLatestRef(commands ?? []);
 
@@ -645,6 +649,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
             getSpaceMentions: () => spaceMentionsRef.current,
             getDriveMentions: () => driveMentionsRef.current,
             getProjectId: () => mentionProjectIdRef.current,
+            getAgentName: () => mentionAgentRef.current,
             getSkills: () =>
               commandsRef.current
                 .filter((command) => command.source === 'skill' && command.name)

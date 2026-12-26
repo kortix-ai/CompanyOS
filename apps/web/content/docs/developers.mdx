@@ -282,7 +282,7 @@ https://<api-host>/v1/git/<workspace_id>.git
 On Kortix Cloud this is `https://api.kortix.com/v1/git/<workspace_id>.git`. Find it in two places:
 
 - `kortix workspaces info <workspace_id> --json`, field `git_origin_url`.
-- **Workspace admin** → **Git repo** → **Use your own Git client** → **Clone address**.
+- **Settings** → **Git** → **Work locally** → **Use your own Git client**.
 
 Clone `git_origin_url`, not `repo_url`. `repo_url` is the upstream repository that Kortix forwards to.
 
@@ -304,7 +304,7 @@ Optional: run `kortix init --force` to configure your local coding agents in the
 </Step>
 </Steps>
 
-**Workspace admin** → **Git repo** → **Work on this locally** shows the same three steps with the commands filled in.
+**Settings** → **Git** → **Work locally** shows the same steps with the commands filled in.
 
 The clone does three things:
 
@@ -739,9 +739,20 @@ The change request dialog on the Files page and on a session's change card follo
 | `kortix review show <item>` | Shows one item, with a connector call's arguments. |
 | `kortix review act <item> <verdict> [--message <t>] [--revision <r>]` | Decides one item. `cr:<id> approve` merges the change request. With `path_access` on, a held change with a revision is accepted at a revision you saw: `--revision` names the one `kortix cr diff` printed. Without it, at a terminal, the command shows the title, the revision and the files, and merges that revision only when you confirm; a write after that read is a new revision, so the merge answers `suggestion_changed` and nothing is merged. Without a terminal, or with `--json`, it merges nothing and exits `2`. |
 | `kortix review bulk <verdict> <id>…` | Decides several agent items. It skips changes and approvals, which each need their own review. |
+| `kortix review submit --title <t> --artifact <id> --next <text>` | Submits artifacts for a person to approve (`review_outcome` on). Repeat `--artifact` to review several together. `--replaces <item>` submits a new version of an item that is not decided yet, `--reviewer <user>` names who decides. |
 | `kortix review submit --kind <k> --title <t>` | Submits an `output`, `decision` or `batch`. Options: `--summary`, `--risk` (`none`, `low`, `medium`, `high`), `--detail <json>`, `--agent`, `--session`. |
 
-An output names its files in `--detail`. `files` takes `{"path", "note"}` objects or plain paths:
+With `review_outcome` on, an agent submits what it made as [artifacts](/docs/guide#artifacts):
+
+```bash
+kortix review submit --title "Spring landing page" --artifact <artifact_id> \
+  --summary "New hero, three plans, and the signup form works on phones." \
+  --next "I publish it on the site."
+```
+
+The review shows each artifact at the version that was submitted, and an approval covers that version. The reviewer gets view access to it. It waits in the session that made it, on the agent's page and on the Review page: a verdict in one place counts in all of them. An artifact made for review stays out of the **All**, **Yours** and **Shared with you** lists. The **Review** tab on the Artifacts page keeps it in a folder of its session. **Keep in Artifacts** lists it with the others.
+
+Without artifacts, an output names its files in `--detail`. `files` takes `{"path", "note"}` objects or plain paths:
 
 ```bash
 kortix review submit --kind output --title "Launch video" \
@@ -757,8 +768,9 @@ The REST routes are under `/v1/workspaces/<workspace_id>/review`:
 
 | Route | Returns |
 | --- | --- |
-| `GET /review/items` | One page of items: **Needs you**, then **Waiting**, then **Done**, newest first within each. Filters: `segment`, `kind`, `session_id`. `limit` is 50 by default; above 200 it answers `400`. Pass `next_cursor` back as `cursor` for the next page; it is `null` on the last page. A walk is not a snapshot: an item whose status changes between two pages can come back on a later page or be missed. `kortix review ls` follows the cursor and lists each item once, with its newest status. |
+| `GET /review/items` | One page of items: **Needs you**, then **Waiting**, then **Done**, newest first within each. Filters: `segment`, `kind`, `session_id`, `agent`. `limit` is 50 by default; above 200 it answers `400`. Pass `next_cursor` back as `cursor` for the next page; it is `null` on the last page. A walk is not a snapshot: an item whose status changes between two pages can come back on a later page or be missed. `kortix review ls` follows the cursor and lists each item once, with its newest status. |
 | `GET /review/items/<item>` | One item by its id, including `cr:<id>` and a pending `call:<id>`. |
+| `GET /needs-you` (under `/v1/workspaces/<workspace_id>`) | Everything that waits on you in one list, with the total: outputs, changes, connector approvals, tool permissions, questions, access requests, goals. Each item names its agent, its session, its reviewer and its risk. Filters: `session`, `bot`. |
 | `GET /review/summary` | `{ needs_you_total, needs_you_by_session }`: the counts the sidebar shows. A connector call that you may not decide counts for the people who may. |
 
 ### Config comes from the base branch
@@ -831,6 +843,8 @@ A workspace that keeps its config in Git answers `409 config_volume_off`. One ch
 
 A workspace served from its config volume can keep its repository's default branch and itself the same, in both directions. It is off until an owner or admin turns it on in **Settings › Git**, or with `kortix sync on`. An agent session cannot turn it on.
 
+While GitHub sync is off, sessions work on the files in Kortix and nobody reads the default branch. A push through Kortix, a merge and a revert that change it answer `409 default_branch_not_read`. A push straight to GitHub stays in the repository, and the sync brings it in when you turn it on.
+
 <Callout type="warn">
 While GitHub sync is on, anyone who can push to the repository can change agents, their prompts and their permissions, even without access in Kortix. Protect the default branch in GitHub the way you want changes reviewed. Anyone who can edit a folder in `Project` changes the repository, so share those folders the way you give push access.
 
@@ -902,7 +916,7 @@ Access to a folder covers everything inside it. The highest level that reaches a
 
 ### Manage the repository
 
-**Settings** → **Git** (`/workspaces/<workspace_id>/settings/git`) shows the repository, its **Status**, the **Base branch** and the **Manifest file**. It also holds **Work on this locally**, **Use your own Git client** and **People with access**. **Settings** → **Code** browses the files. The base branch is the branch new sessions and change requests start from.
+**Settings** → **Git** (`/workspaces/<workspace_id>/settings/git`) has three tabs. **Repository** shows the repository, whether it is connected, the **Base branch**, the **Manifest file** and your GitHub connections. **Invite people** invites people to the workspace or to its code. **Work locally** lists every command from install to push, and the clone address for your own Git client. **Settings** → **Code** browses the files. The base branch is the branch new sessions and change requests start from.
 
 From the CLI, `kortix workspaces set --branch <branch>` and `--manifest <path>` change the same fields. Both need `project.settings.write`. `--icon <emoji>` or `--glyph <Name>:<color>` sets the workspace icon; `kortix workspaces glyphs --json` lists every glyph name and color it takes.
 
@@ -957,7 +971,7 @@ GitHub uses the instance's GitHub App identity-proof flow. GitLab and Bitbucket 
 
 #### Give people direct access
 
-A managed repository lives on GitHub under Kortix. To let someone work on it on github.com, add their GitHub username under **People with access**, with **Can edit** or **Can view**. GitHub emails them an invite.
+A managed repository lives on GitHub under Kortix. To let someone work on it on github.com, add their GitHub username under **Settings** → **Git** → **Invite people** → **Invite to the code**, with **Can edit** or **Can view**. GitHub emails them an invite.
 
 This needs `project.members.manage`, and works on managed repositories only. For a repository you own, manage access on GitHub.
 
@@ -1877,7 +1891,7 @@ return audits.filter(Boolean)
 - **Fan-out.** `parallel([() => …])` runs functions at the same time. `pipeline(items, stage1, stage2, …)` sends each item through the stages. `log(text)` shows a progress line, and `args` is the call's `args` value.
 - **Custom agents.** `model` (a `provider/model` ref) runs one agent on another model, named agents included. `instructions`, without `agent`, gives the agent its own system prompt: an inline agent for this one call. `tools` limits the agent to the listed tools. Every listed tool must be one the calling session has, so a child never gets more than its caller; a named agent keeps only the listed tools its own definition also allows. A resume reuses an agent only when its prompt and all of these options are unchanged. The `agent` tool takes the same options. See [Custom subagents](#custom-subagents).
 - **Failures.** `agent()` resolves to `null` when its session was stopped. It throws when the agent failed. Awaited directly, the error ends the run. Inside `parallel()` or `pipeline()`, the failed agent becomes `null` and the run continues.
-- **Approval.** Before the first agent starts, the person sees the title, the phases, and the agent count, with **Run it**, **Run it, and don't ask again in this session**, and **Cancel**. The count is the call's `max_agents`, and the run refuses every `agent()` past it. A child session, for example a background runner, does not ask.
+- **Approval.** Before the first agent starts, the person sees the title, the phases, and the agent count only when the call gives `max_agents` (without it the question says "no count given, unlimited"), with **Run it**, **Run it, and don't ask again in this session**, and **Cancel**. The count is the call's `max_agents`, and the run refuses every `agent()` past it; without `max_agents` there is no agent cap. A child session, for example a background runner, does not ask.
 - **Structured output.** With `schema` (a JSON Schema), the agent must answer with JSON that matches it, and `agent()` resolves to the parsed value. A wrong answer gets a correction in the same session, up to 5 attempts. When the last answer still does not match, `agent()` resolves to `{ schema_error, text }` (the reason and the last answer) and the run continues; a resume asks that agent again. With `strict: true`, `agent()` throws instead. Kortix checks the keywords `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `const`, `minItems`, `maxItems`, `minLength`, `maxLength`, `minimum`, and `maximum`. A schema that contradicts itself, for example a `required` key that `additionalProperties: false` rules out, stops the call before the agent starts.
 - **Background.** Every workflow runs in the background. The call starts one runner session and returns within seconds, so the calling turn ends and the person keeps talking. The runner gets the script in its first message (up to 200,000 characters of script, args and records), runs it, and keeps its own computer awake. A runner runs that one workflow only. Its result arrives in the calling session as a new message, which starts a new turn there.
 - **Stopping a run.** Stopping the calling turn, sending a new message, and stopping or restarting the calling session do not stop the run. Only the card's **Stop**, the control route, or `task_stop` on the runner session stop it. A runner whose workflow does not finish ends its turn with an error, so the notice says it failed and why.
@@ -1885,7 +1899,7 @@ return audits.filter(Boolean)
 - **Resume.** Each result names a `run_id`. When the session's latest run stopped, failed or was interrupted, the next `workflow` call resumes it by itself, with the new script, edited or not (`script: ""` runs its own script). `resume_run_id` resumes a named run the same way, and `fresh: true` starts a new run instead. Every `agent()` call that completed with the same prompt, agent, model and schema returns its saved result without a new session, in any order. Every other call runs. A resume keeps the `run_id` and starts a new runner session, whose first message carries the finished agents' saved results (the ones that do not fit in 200,000 characters run again); the call returns at once again. A run whose runner still works refuses the resume.
 - **Saved workflows.** A saved workflow is `.kortix/workflows/<name>.js` in the workspace repository. `name` runs one with `args`. A session with a workspace checkout reads its working tree, and the tool description lists the saved names. My Kortix has no checkout: it reads the file from the workspace's default branch. The tool does not save workflows. To save one, the person asks, and an agent with access to the repository writes `.kortix/workflows/<name>.js` and opens a change request.
 - **Stalls.** An agent with no new output for `stallMs` (default 15 minutes) stops, and a new session starts with the same prompt. A tool call that is still running counts as output. After 6 attempts, `agent()` throws `agent stalled on all 6 attempts`.
-- **Limits.** One run starts at most 50 agents (`KORTIX_WORKFLOW_MAX_AGENTS`) and runs at most 8 of them at the same time (`KORTIX_WORKFLOW_MAX_CONCURRENT`). The session's subagent limit also applies (`KORTIX_PI_CLOUD_SUBAGENTS_MAX`, 4 by default): the lower number wins. One `parallel()` or `pipeline()` call takes at most 4,096 items. A run ends after 2 hours. The card marks a run with more than 25 agents as large.
+- **Limits.** There is no fixed cap on agents per run or on how many run at the same time. An explicit `max_agents` is the person-approved cap; without it a run may start as many agents as the work needs, and an `agent()` beyond an approved cap is refused. A launch is never refused for a count: if the API or model provider is at capacity, it waits and retries by itself, and the card shows how many agents are working and how many wait. One `parallel()` or `pipeline()` call takes at most 4,096 items. A run ends after 2 hours. The card marks a run with more than 25 agents as large.
 
 #### Workflow controls
 
@@ -1943,8 +1957,8 @@ The worked example is in the `kortix-system` skill, `references/scheduling.md` �
 - **Reuse first.** Work that builds on an earlier hand-off goes to that same child: `send_message` to its name, or `agent` with its `task_id`. The child keeps its conversation, and its computer is already running. Start a new child only for independent or parallel work. The `agent` and `send_message` tool descriptions tell the model this rule.
 - **Continue a child.** `agent` with a `task_id` sends a finished child a follow-up in its same session. `agent` with the `name` of a finished child (idle, completed or stopped) does the same: no new session starts, and the result says `This continued your earlier subagent "<name>" in its same session` (tool metadata `continued: true`). A `name` whose child still works, or waits for its person, is refused. A failed child frees its name. A message to a finished child wakes it in its same session, and a background child or teammate then sends its next report by itself.
 - **Stop a child.** `task_stop` with the child's `task_id` or name stops its session.
-- **Depth.** A separate child may start its own separate children down to depth 2 (`KORTIX_PI_CLOUD_SUBAGENTS_MAX_DEPTH`). One session runs at most 4 separate children at the same time (`KORTIX_PI_CLOUD_SUBAGENTS_MAX`).
-- **Rate.** One session starts at most 40 child sessions in 10 minutes. The next create answers 429 `CHILD_SESSION_LIMIT` with `Retry-After`, and its message tells the model to stop and tell the person what keeps failing. A workflow runner is exempt: its run has its own cap.
+- **Depth.** A separate child may start its own separate children down to depth 2 (`KORTIX_PI_CLOUD_SUBAGENTS_MAX_DEPTH`).
+- **Concurrency.** There is no count cap on subagents: one session starts as many separate children as the work needs, at the same time, and the `agent`, `task` and `workflow` tools and teammates all behave the same. A launch is never refused for a count. When the API or a model provider is at capacity, the launch waits with `Retry-After`/backoff and starts by itself; the workflow card shows how many agents work and how many wait. Stopping the parent call or run stops its children, including queued ones.
 
 #### Custom subagents
 
@@ -3313,6 +3327,24 @@ curl https://gateway.kortix.com/v1/chat/completions \
 ```
 
 A model ID is `<provider>/<model>`. `GET /v1/models` lists the IDs that the workspace's providers serve. A gateway key reaches only the gateway's inference routes of its workspace: the REST API refuses it. `kortix gateway keys ls` lists the keys and `kortix gateway keys rm <keyId>` revokes one. `kortix gateway usage` and `kortix gateway logs` show the requests, errors and cost.
+
+Every gateway answer names the model you requested (`x-kortix-requested-model`) and the model that answered (`x-kortix-model`) in its response headers. When a fallback model or project routing answered instead, the response also has `x-kortix-fallback-from` (the model that could not serve; absent when project routing picked another model before any attempt), `x-kortix-fallback-reason` (a stable code such as `model_refused`, `model_not_found`, `rate_limited` or `upstream_unavailable`), and `x-kortix-fallback-detail` (one readable line). On `POST /v1/chat/completions` the JSON body and every SSE chunk also carry the same identity in a `kortix` object:
+
+```json
+{
+  "model": "deepseek-v4.1-flash",
+  "kortix": {
+    "requested_model": "codex/gpt-6.2-sol",
+    "served_model": "deepseek-v4.1-flash",
+    "fallback": {
+      "reason": "model_refused",
+      "detail": "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account."
+    }
+  }
+}
+```
+
+The `model` field is always the model that answered, and `kortix` is absent when the requested model answered. With a project fallback list and **Any error**, an unknown model ID also falls back; the `kortix.fallback.reason` then says `model_not_found`.
 
 ## Apps reference
 
@@ -8640,9 +8672,9 @@ Every URL the components link to or navigate to comes from one route table. Call
 | `artifacts` | `projectId` | `/workspaces/<id>/artifacts` |
 | `space` | `projectId`, `slug` | `/workspaces/<id>/spaces/<slug>` |
 | `members` | `projectId` | `/workspaces/<id>/members` |
-| `sandboxSettings` | `projectId` | `/workspaces/<id>/admin/sandbox` |
+| `sandboxSettings` | `projectId` | `/workspaces/<id>/settings/sandbox` |
 | `customize` | `projectId`, `path?` | `/workspaces/<id>/customize/<path>` (agents, skills, connectors, triggers, reminders, models, secrets, review, settings) |
-| `admin` | `projectId`, `path?` | `/workspaces/<id>/admin/<path>` (Workspace admin sections) |
+| `admin` | `projectId`, `path?` | `/workspaces/<id>/settings/<page>` (the settings page that hosts the section `path` names) |
 | `channel` | `projectId`, `slug` | `/workspaces/<id>/c/<slug>` |
 | `dm` | `projectId`, `agentName` | `/workspaces/<id>/dm/<agentName>` |
 | `memory` | `projectId` | `/workspaces/<id>/memory` |
@@ -9437,6 +9469,7 @@ Capture belongs to the account. `kortix.capture.account(accountId)` binds one ac
 | `attachments.upload(…)` · `.delete(…)` · `.createController(options?)` | Prompt attachments, and a controller that tracks uploads for a composer. |
 | `dictation.info()` · `dictation.transcribe(audio, { surface?, signal? })` | Speech-to-text for a composer. `info()` returns `{ available, credits_per_minute, max_seconds, max_bytes }`. `transcribe` takes a recorded clip (a `Blob`, or a `{ uri, name, type }` device file on React Native; WebM, Ogg, MP4/M4A, MP3, WAV or FLAC, up to 10 minutes and 25 MB) and returns `{ text, seconds, credits }`. It is charged 1 credit per minute from the workspace credits, billed per second, on every plan, speech or not. A clip with no speech returns `text: ''`. The audio and the text are not stored. A refusal throws `ApiError` with `code`: `insufficient_credits` or `budget_exceeded` (402), `rate_limit_exceeded` (429), `dictation_unavailable`, `dictation_busy` or `dictation_failed` (503). Needs permission to start sessions. |
 | `onboardingComplete(…)` | Marks workspace onboarding done. |
+| `suggestOnboardingJobs(workspaceId, input)` · `streamOnboardingDraft(workspaceId, input, …)` | Imports from `@kortix/sdk`, not on the handle. Read the company website and suggest three first jobs · stream part one of the first document. Only for a workspace that may still start the signup trial (`403` `onboarding_chat_unavailable`), with a fixed number of calls per workspace (`429` `onboarding_chat_limit`). |
 | `updateFeatureFlag(key, enabled)` | Sets one flag for the workspace (`PATCH /projects/{projectId}/features`). `key` is one of `FEATURE_FLAG_KEYS`. `enabled: null` clears the override. Needs `project.settings.write`. |
 | `claudeSubscription.get()` · `.startLogin(target?)` · `.completeLogin(input)` · `.setToken(token, target?)` | The caller's Claude Pro or Max accounts. The API never returns a token. |
 | `connector(slug)` · `session(sessionId)` | One connector handle · the session handle. |
@@ -9496,7 +9529,7 @@ Routes: `/projects/{projectId}/files`, `/commits`, `/branches`, `/version-diff`,
 | Method | What it does |
 | --- | --- |
 | `review.list(params?)` | One page of the review inbox (change requests, approvals, agent outputs): `{ review_items, next_cursor }`, 50 items by default, maximum 200. Order: Needs you, Waiting, Done. Filters: `segment`, `kind`, `sessionId`. An item decided between two pages can come back on a later page: key rows by `review_item_id`. |
-| `review.get(id)` · `.submit(input)` · `.act(id, …)` · `.bulkAct(input)` · `.recoverChangeRequest(…)` | One item, including `cr:<id>` and a pending `call:<id>` · submit · decide one · decide many · recover a change request. |
+| `review.get(id)` · `.submit(input)` · `.act(id, …)` · `.bulkAct(input)` · `.recoverChangeRequest(…)` · `.snooze(id, until)` · `.unsnooze(id)` | One item, including `cr:<id>` and a pending `call:<id>` · submit · decide one · decide many · recover a change request · put an item off for yourself until a time (`null`: no end) · bring it back. |
 | `review.summary()` | `{ needs_you_total, needs_you_by_session }`, counted on the server. Use it for a badge, not the list. |
 | `approvals.list(options?)` · `approvals.sessionsNeedingInput(options?)` | Connector calls that wait for a decision · sessions blocked on one, or on an open agent question, with a count per session. |
 | `approvals.resolve(executionId, 'approve' \| 'deny', { note? })` | Decides one call. `note` goes to the agent as an instruction. |

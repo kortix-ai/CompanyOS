@@ -540,6 +540,8 @@ export * from './core/session';
 export * from './core/session-log';
 /** A Bot chat's live reply beside its stored DM (`useBotMessages`). */
 export { botLiveReply, botThreadLiveReplies, type BotLiveReply, type BotThreadLiveReply } from './core/bots/live-reply';
+/** The chat messages an agent writes now, before they are stored (`useBotChatDrafts`). */
+export type { BotChatDraft, BotChatDrafts } from './core/bots/chat-drafts';
 export * from './core/warm-session-pool';
 export {
   createHttpSessionSyncController,
@@ -704,6 +706,7 @@ export {
   type ConnectorSetupStatus,
   type ConnectorStatusTone,
 } from './core/connectors/connector-status';
+export { resolveConnectApp, type ConnectAppState, type ConnectAppTarget } from './core/connectors/connect-app';
 export {
   connectionSharedWithEveryoneAfter,
   connectorAccountNeedsSignIn,

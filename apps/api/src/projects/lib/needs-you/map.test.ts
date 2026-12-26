@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { NEEDS_YOU_LIMITS, NeedsYouResponseSchema } from '@kortix/api-contract';
 import { askListable, inboxItem, openAskItem } from './items';
-import { type SourceItem, assembleNeedsYou, decodeNeedsYouCursor, isTimeZone, isoOf, itemDetail, itemTitle, plainText, sessionIdsOf, startOfDay } from './map';
+import { approvalTitle, type SourceItem, assembleNeedsYou, decodeNeedsYouCursor, isTimeZone, isoOf, itemDetail, itemTitle, plainText, sessionIdsOf, startOfDay } from './map';
 
 const QID = '11111111-1111-4111-8111-111111111111';
 const CALL = '22222222-2222-4222-8222-222222222222';
@@ -73,7 +73,7 @@ describe('items', () => {
       expires_at: null,
       question: { questions: [] },
     });
-    expect(out).toEqual({ id: `ask:question:${QID}`, kind: 'question', title: 'Which branch?', detail: null, session_id: 'worker', created_at: '2026-12-09T10:00:00.000Z', resolved_at: null, href: '/sessions/root', answer_session_id: 'root' });
+    expect(out).toEqual({ id: `ask:question:${QID}`, kind: 'question', title: 'Which branch?', detail: null, session_id: 'worker', surface_session_id: 'root', created_at: '2026-12-09T10:00:00.000Z', resolved_at: null, href: '/sessions/root', answer_session_id: 'root' });
   });
 
   test('a connector approval ask takes the Review id of the same call', () => {
@@ -156,6 +156,11 @@ describe('items', () => {
     expect(inboxItem({ ...base, review_item_id: NATIVE, kind: 'output' }, false)).toMatchObject({ id: `review:${NATIVE}`, kind: 'review', detail: 'S', resolved_at: null, href: `/review?id=${NATIVE}` });
     expect(inboxItem({ ...base, review_item_id: `cr:${CR}`, kind: 'change' }, true)).toMatchObject({ id: `cr:${CR}`, kind: 'change_request', detail: 'D', resolved_at: '2026-12-09T11:00:00.000Z' });
     expect(inboxItem({ ...base, review_item_id: `call:${CALL}`, kind: 'approval' }, false)).toMatchObject({ id: `call:${CALL}`, kind: 'approval' });
+    // What it is, its risk and who decides it.
+    expect(inboxItem({ ...base, review_item_id: NATIVE, kind: 'output', risk: 'high', reviewer_id: 'person' }, false)).toMatchObject({ review_kind: 'output', risk: 'high', reviewer_id: 'person' });
+    const change = inboxItem({ ...base, detail: { description: 'D', outcome_summary: 'Said' }, review_item_id: `cr:${CR}`, kind: 'change', risk: 'low' }, false);
+    expect(change).toMatchObject({ detail: 'Said', risk: 'low', reviewer_id: null });
+    expect('review_kind' in change).toBe(false);
   });
 });
 
@@ -243,6 +248,41 @@ describe('assembleNeedsYou', () => {
     expect(out.items.some((i) => 'answer_session_id' in i)).toBe(false);
   });
 
+  test('without the Bots UI no item links to a Bot', () => {
+    const chat = new Map([['dm', { agentName: 'support', botId: 'support', chatBot: 'support', chatSession: 'dm' }]]);
+    const ask = item('ask:question:q1', { session_id: 'dm', href: '/sessions/dm', answer_session_id: 'dm' });
+    const out = assembleNeedsYou({ open: [ask], resolved: [], attribution: chat, bot: null, botLinks: false });
+    expect(out.items[0]?.href).toBe('/sessions/dm');
+  });
+
+  test('?session keeps what the session, its spawned sessions and its surface show, in the lists and the totals', () => {
+    const out = assembleNeedsYou({
+      open: [
+        item('own', { kind: 'review', session_id: 'root' }),
+        item('child', { kind: 'approval', session_id: 'worker' }),
+        item('shown', { session_id: 'elsewhere', surface_session_id: 'root' }),
+        item('other', { kind: 'review', session_id: 's1' }),
+        item('none', { kind: 'review' }),
+      ],
+      resolved: [item('r1', { session_id: 'worker', resolved_at: '2026-12-09T01:00:00.000Z' }), item('r2', { session_id: 's1', resolved_at: '2026-12-09T01:00:00.000Z' })],
+      attribution,
+      bot: null,
+      session: { id: 'root', raisedBy: new Set(['root', 'worker']) },
+    });
+    expect(out.items.map((i) => i.id).sort()).toEqual(['child', 'own', 'shown']);
+    expect(out.total).toBe(3);
+    expect(out.review_total).toBe(3);
+    expect(out.resolved_today.map((i) => i.id)).toEqual(['r1']);
+    expect(out.items.find((i) => i.id === 'own')?.surface_session_id).toBe('root');
+  });
+
+  test('a call that both stores list keeps its ask and takes the risk of its Review copy', () => {
+    const call = { kind: 'approval' as const, session_id: 's1' };
+    const out = assembleNeedsYou({ open: [item('call:c', { ...call, title: 'ask' }), item('call:c', { ...call, title: 'review', risk: 'high' })], resolved: [], attribution, bot: null });
+    expect(out.items).toHaveLength(1);
+    expect(out.items[0]).toMatchObject({ title: 'ask', risk: 'high' });
+  });
+
   test('names each failed store once', () => {
     const out = assembleNeedsYou({ open: [], resolved: [], attribution, bot: null, failed: ['asks', 'asks', 'goals'] });
     expect(out.failed_sources).toEqual(['asks', 'goals']);
@@ -276,4 +316,11 @@ describe('assembleNeedsYou', () => {
   test('sessionIdsOf collects each session once', () => {
     expect(sessionIdsOf([item('a', { session_id: 's1' }), item('b')], [item('c', { session_id: 's1' }), item('d', { session_id: 's2' })])).toEqual(['s1', 's2']);
   });
+});
+
+test('a held connector call reads as words, never as a tool path', () => {
+  expect(approvalTitle('kortix_toolbox.web_search')).toBe('Approve: Web search (Kortix toolbox)');
+  expect(approvalTitle('gmail-x0dpb9.send_email')).toBe('Approve: Send email (Gmail)');
+  expect(approvalTitle('reload')).toBe('Approve: Reload');
+  expect(approvalTitle('')).toBe('Approve a connector call');
 });

@@ -52,6 +52,8 @@ const rootOf = (message: BotMessage) => message.thread_root_id || message.messag
 export function agentChatThreads(messages: readonly BotMessage[]): AgentChatThread[] {
   const byRoot = new Map<string, AgentChatThread>();
   for (const message of [...messages].sort((a, b) => a.seq - b.seq)) {
+    // What the agent says about its task suggestions belongs to the list of them, not to the chat.
+    if (message.origin?.kind === 'suggestions') continue;
     const rootId = rootOf(message);
     let thread = byRoot.get(rootId);
     if (!thread) byRoot.set(rootId, (thread = { rootId, root: null, replies: [] }));
@@ -85,6 +87,18 @@ export function workingThreadIds(
   return ids;
 }
 
+/**
+ * The `working` threads no model works on yet: no worker runs there, or its
+ * computer still boots (`BotChatWorker.starting`). Their line says "Starting…"
+ * and holds still (web `chatTimeline`, KRTX-6061).
+ */
+export function startingThreadIds(chat: Pick<BotChat, 'workers'> | undefined, working: ReadonlySet<string>): Set<string> {
+  const runs = new Set(
+    (chat?.workers ?? []).filter((worker) => worker.status === 'running' && !worker.starting).map((worker) => worker.thread_root_id)
+  );
+  return new Set([...working].filter((rootId) => !runs.has(rootId)));
+}
+
 /** A thread shows its newest this many replies while folded. */
 export const FOLDED_REPLIES = 3;
 /** A thread folds when it holds more replies than this. */
@@ -101,6 +115,8 @@ export type AgentChatRow =
       threadId: string;
       replyCount: number;
       working: boolean;
+      /** `working`, and no model works yet (`startingThreadIds`). */
+      starting: boolean;
       /** The thread's worker session ("View work"); null when the thread has none yet. */
       workSessionId: string | null;
     };
@@ -109,7 +125,7 @@ export type AgentChatRow =
  * The chat as rows, oldest first: per thread its root, a "Show N earlier
  * replies" row while it is folded (`expanded` does not hold it), the replies
  * shown, the oldest open ask of the thread's worker (`asks`, from
- * `threadAsks`), then a footer with the reply count, "Working…" and Reply. A
+ * `threadAsks`), then a footer with the reply count, "Starting…" or "Working…", and Reply. A
  * notice with no replies (a system line) gets no footer.
  */
 export function agentChatRows(
@@ -117,7 +133,8 @@ export function agentChatRows(
   expanded: ReadonlySet<string>,
   working: ReadonlySet<string>,
   workSessions: ReadonlyMap<string, string> = new Map(),
-  asks: ReadonlyMap<string, readonly SessionAsk[]> = new Map()
+  asks: ReadonlyMap<string, readonly SessionAsk[]> = new Map(),
+  starting: ReadonlySet<string> = new Set()
 ): AgentChatRow[] {
   const rows: AgentChatRow[] = [];
   for (const thread of threads) {
@@ -144,6 +161,7 @@ export function agentChatRows(
       threadId: rootId,
       replyCount: replies.length,
       working: working.has(rootId),
+      starting: starting.has(rootId),
       workSessionId: workSessions.get(rootId) ?? null,
     });
   }

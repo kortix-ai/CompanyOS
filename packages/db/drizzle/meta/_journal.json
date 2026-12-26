@@ -2332,6 +2332,27 @@
       "when": 1798049606860,
       "tag": "20261223181326_one_tree_switch_undoing",
       "breakpoints": true
+    },
+    {
+      "idx": 333,
+      "version": "7",
+      "when": 1798124782269,
+      "tag": "20261224150622_agent_list_layouts",
+      "breakpoints": true
+    },
+    {
+      "idx": 334,
+      "version": "7",
+      "when": 1798140642089,
+      "tag": "20261224193042_artifact_purpose",
+      "breakpoints": true
+    },
+    {
+      "idx": 335,
+      "version": "7",
+      "when": 1798190385540,
+      "tag": "20261225091945_review_snoozes",
+      "breakpoints": true
     }
   ]
 }

@@ -160,7 +160,7 @@ describe('autoclean CLI IO boundary', () => {
       expect(readFileSync(join(unknown, 'keep'), 'utf8')).toBe('untouched');
       expect(existsSync(join(home, 'worktrees/autoclean.lock'))).toBe(false);
     } finally { rmSync(base, { recursive: true, force: true }); }
-  });
+  }, 30_000); // a real CLI process: a busy runner takes over the default 5 s
 });
 
 

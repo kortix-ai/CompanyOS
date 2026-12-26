@@ -60,6 +60,9 @@ describe('agentChatNote', () => {
     expect(note.length).toBeLessThanOrEqual(AGENT_CHAT_NOTE_MAX);
     expect(note).toContain('You are Ledger.');
     expect(note).toContain('1-4 short sentences in their language');
+    // Findings are a list, and a finished session is not retold: a wall of text is what people do not read.
+    expect(note).toContain('Never a paragraph of findings.');
+    expect(note).toContain('at most 3 findings, not its report');
     expect(note).toContain('do it, then post the outcome');
     expect(note).toContain('`run_in_background: true`');
     expect(note).toContain('`/drives/agent/Files/`');
@@ -158,9 +161,22 @@ describe('agentChatNote', () => {
       expect(note).toContain('A page is always an artifact, never an `.html` file.');
       expect(note).toContain('`kortix agents tabs add <artifact|app|goal|page> "<title>" "<name>"`');
       expect(note).toContain('never sources, zips, notes, review or handoff files');
-      expect(note).toContain('one ```openui block after the first sentence (`kortix-genui` skill)');
+      expect(note).toContain('Figures, comparisons, options, plans, apps to connect: ```openui after the first sentence (`kortix-genui` skill)');
       // Room left under the cap kortixd cuts at, so a longer agent name keeps the last line.
       expect(note.length).toBeLessThan(AGENT_CHAT_NOTE_MAX - 80);
+    }
+  });
+
+  test('memory: the agent is told to save what lasts, and that its pages are shared; with memory_v2 it saves with `kortix memory`', () => {
+    const input = { projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true };
+    const folder = agentChatNote(input);
+    expect(folder).toContain('shared by all your users');
+    expect(folder).toContain('save what lasts, nothing private');
+    for (const threadRootId of [null, '00000000-0000-4000-8000-000000000001']) {
+      const store = agentChatNote({ ...input, name: 'n'.repeat(10_000), memoryV2: true, threadRootId });
+      expect(store).toContain('`kortix memory set <name> --store agent`');
+      expect(store).not.toContain('/drives/agent/Memory');
+      expect(store.length).toBeLessThan(AGENT_CHAT_NOTE_MAX - 80);
     }
   });
 
@@ -186,7 +202,7 @@ describe('agentChatNote', () => {
       expect(note).toContain('a brief whose first sentence is a short title');
       expect(note).toContain('one post per deliverable; never wait for the others.');
       // The full address with the real workspace id, so the link opens the session on web and mobile.
-      expect(note).toContain(`ending with its link \`[<short title>](${WEB_URL}/workspaces/${PROJECT_ID}/sessions/<session_id>)\`; never a bare id.`);
+      expect(note).toContain(`then an empty line and its link \`[<short title>](${WEB_URL}/workspaces/${PROJECT_ID}/sessions/<session_id>)\`; never a bare id.`);
       expect(note).toContain('Asked something while work runs: answer at once; `kortix board history` says what is going on.');
       expect(note).not.toContain('Never mention sessions');
     }
@@ -276,7 +292,7 @@ describe('agentChatPointerNote', () => {
 
 describe('agentBotAccess', () => {
   const person = { userId: 'u1', mayWriteAgents: false, sessionBound: false };
-  const facts = { mayRun: true, enabled: true, builtin: false, ownerUserId: null as string | null };
+  const facts = { mayRun: true, hidden: false, enabled: true, builtin: false, ownerUserId: null as string | null };
 
   test('use follows the agent gate and the enabled switch', () => {
     expect(agentBotAccess(facts, person).use).toBe(true);
@@ -289,6 +305,10 @@ describe('agentBotAccess', () => {
     expect(agentBotAccess({ ...facts, ownerUserId: 'u1' }, person)).toEqual({ use: true, configure: true, share: true });
     expect(agentBotAccess({ ...facts, ownerUserId: 'u2' }, person).configure).toBe(false);
     expect(agentBotAccess(facts, { ...person, mayWriteAgents: true }).configure).toBe(true);
+    // Their agent scope hides it: they change it no more than they see it. Its owner still does.
+    const hidden = { ...facts, mayRun: false, hidden: true };
+    expect(agentBotAccess(hidden, { ...person, mayWriteAgents: true })).toEqual({ use: false, configure: false, share: false });
+    expect(agentBotAccess({ ...hidden, ownerUserId: 'u1' }, person).configure).toBe(true);
   });
 
   test('a session-bound credential never configures', () => {

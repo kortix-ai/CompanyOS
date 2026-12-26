@@ -147,6 +147,42 @@ flow(
   },
 );
 
+// PROJ-50 — the onboarding chat before the signup trial. Kortix pays for its AI, so
+// a workspace that may not start the trial is refused before a model runs.
+flow(
+  'PROJ-50',
+  {
+    domain: 'projects',
+    routes: [
+      'POST /v1/workspaces/:workspaceId/onboarding/suggest',
+      'POST /v1/workspaces/:workspaceId/onboarding/draft',
+    ],
+  },
+  async (ctx) => {
+    const p = await ctx.fixtures.project();
+    const params = { projectId: p.id };
+    const calls = [
+      ['/v1/workspaces/:projectId/onboarding/suggest', { audience: 'company', website: 'example.com', work: 'Sales' }],
+      ['/v1/workspaces/:projectId/onboarding/draft', { job: 'Compare three CRMs' }],
+    ] as const;
+    await ctx.step('OWNER of a workspace without the signup trial → 403 onboarding_chat_unavailable, nothing generated', async () => {
+      for (const [path, body] of calls) {
+        const r = await ctx.client.as(ctx.P.OWNER).post(path, body, { params });
+        r.status(403).body().has('$.code', 'onboarding_chat_unavailable').has('$.jobs', undefined);
+      }
+    });
+    await ctx.step('a draft without a job → 400', async () => {
+      (await ctx.client.as(ctx.P.OWNER).post('/v1/workspaces/:projectId/onboarding/draft', { job: ' ' }, { params })).status(400);
+    });
+    await ctx.step('NONMEMBER → 403/404, ANON → 401', async () => {
+      for (const [path, body] of calls) {
+        (await ctx.client.as(ctx.P.NONMEMBER).post(path, body, { params })).status([403, 404]);
+        (await ctx.client.as(ctx.P.ANON).post(path, body, { params })).status(401);
+      }
+    });
+  },
+);
+
 // PROJ-12 — version-diff preview. Requires `from` + `into` query params (400
 // without). Same ref short-circuits to is_same_ref:true (200) with no git
 // round-trip; a real cross-ref diff may 400 if a ref can't be resolved.

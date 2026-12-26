@@ -1,10 +1,12 @@
+import { projectFeatureFlagEnabled } from '../../feature-flags/for-project';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import type { ParsedManifest } from '../trigger-types';
 import { configOneTreeFlag, configSourceFor, configVolumeFlag, type ConfigStoreProject } from '../config-source';
 import { readConfigHead } from '../config-volume';
 import type { ConfigManifestReadOptions } from '../config-source/types';
 import { ConfigVolumeNoManifestError, VOLUME_VERSION_ID, servableVolumeHead } from '../config-source/volume';
 import { configReferences, isConfigPath, isContentPath, type ConfigPathRules } from '../config-source/config-paths';
-import { ConfigServedFromVolumeError } from '../manifest-io';
+import { ConfigServedFromVolumeError, DefaultBranchNotReadError } from '../manifest-io';
 
 /**
  * The config volume head version id (`vc_…`) when the workspace is served
@@ -131,6 +133,24 @@ export function refusedServedConfigPaths(rule: VolumeServedWriteRule | null, pat
   return paths.filter((path) => (rule.rules ? isConfigPath(path, rule.rules) : !isContentPath(path)));
 }
 
+/**
+ * Whether what lands on the default branch reaches nobody: Kortix serves the
+ * workspace, no session gets the repository (view mode, flag `path_access`),
+ * and GitHub sync is off. Costs the flag decision while git serves.
+ */
+export async function defaultBranchUnread(project: ConfigStoreProject): Promise<boolean> {
+  if (!(await servedConfigVolumeHead(project))) return false;
+  const viewMode = 'metadata' in project ? resolveFeatureFlag(project.metadata, 'path_access') : await projectFeatureFlagEnabled(project.projectId, 'path_access');
+  if (!viewMode) return false;
+  const { repoSyncEnabled } = await import('../repo-sync/store');
+  return !(await repoSyncEnabled(project.projectId));
+}
+
+/** Throw `DefaultBranchNotReadError` for a change of `branch`, the default branch, that reaches nobody. */
+export async function assertDefaultBranchRead(project: ConfigStoreProject, branch: string): Promise<void> {
+  if (branch === project.defaultBranch && (await defaultBranchUnread(project))) throw new DefaultBranchNotReadError(branch);
+}
+
 /** Throw `ConfigServedFromVolumeError` when `rule` refuses any of `paths`. */
 export function assertNoServedConfigPaths(rule: VolumeServedWriteRule | null, paths: readonly string[]): void {
   const refused = refusedServedConfigPaths(rule, paths);
@@ -149,5 +169,7 @@ export async function assertConfigWriteAllowed(
   paths: readonly string[],
 ): Promise<void> {
   if (paths.length === 0) return;
-  assertNoServedConfigPaths(await volumeServedWriteRule(project, branch), paths);
+  const rule = await volumeServedWriteRule(project, branch);
+  assertNoServedConfigPaths(rule, paths);
+  if (rule) await assertDefaultBranchRead(project, branch);
 }

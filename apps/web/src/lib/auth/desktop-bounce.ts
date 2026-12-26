@@ -42,30 +42,25 @@ export function serializeForInlineScript(value: unknown): string {
   );
 }
 
-/** Session tokens: a deep link carries them in its fragment, never its query (CASA ADA 2.1.1). */
+/** Session tokens never ride a custom-scheme deep link, neither in query nor fragment (KRTX-6025). */
 const SESSION_TOKEN_PARAMS: readonly string[] = ['access_token', 'refresh_token'];
 
 /**
  * Build the `kortix://auth/callback` deep link from an inbound web callback.
- * A supplied transport marker is omitted; every value is re-encoded via
- * URLSearchParams before it reaches either native client. `fragmentKeys` go in
- * the fragment instead of the query.
+ * A supplied transport marker is omitted, and session tokens are dropped
+ * outright; every remaining value is re-encoded via URLSearchParams before it
+ * reaches either native client. Handoff credentials travel as a one-time code
+ * (`mobile-handoff.ts`), never as an access or refresh token.
  */
-export function buildNativeDeepLink(
-  searchParams: URLSearchParams,
-  transportFlag?: string,
-  fragmentKeys: readonly string[] = [],
-): string {
+export function buildNativeDeepLink(searchParams: URLSearchParams, transportFlag?: string): string {
   const forwardParams = new URLSearchParams();
-  const fragmentParams = new URLSearchParams();
-  const fragmentKeySet = new Set(fragmentKeys);
   for (const [k, v] of searchParams) {
     if (transportFlag && k === transportFlag) continue;
-    (fragmentKeySet.has(k) ? fragmentParams : forwardParams).set(k, v);
+    if (SESSION_TOKEN_PARAMS.includes(k)) continue;
+    forwardParams.set(k, v);
   }
   const qs = forwardParams.toString();
-  const hash = fragmentParams.toString();
-  return `kortix://auth/callback${qs ? `?${qs}` : ''}${hash ? `#${hash}` : ''}`;
+  return `kortix://auth/callback${qs ? `?${qs}` : ''}`;
 }
 
 /** Build the desktop callback deep link, dropping the desktop marker. */
@@ -73,26 +68,21 @@ export function buildDesktopDeepLink(searchParams: URLSearchParams): string {
   return buildNativeDeepLink(searchParams, 'desktop');
 }
 
-/**
- * Build the mobile callback deep link, retaining the registration marker.
- * Session tokens move to the fragment, also when an older web build sent them
- * in the query: the app reads them from either place.
- */
+/** Build the mobile callback deep link, retaining the registration marker. */
 export function buildMobileDeepLink(searchParams: URLSearchParams): string {
   // Unlike desktop, mobile needs this marker after the browser fallback so it
   // can admit a newly-created user only for a state-validated web handoff.
-  return buildNativeDeepLink(searchParams, undefined, SESSION_TOKEN_PARAMS);
+  return buildNativeDeepLink(searchParams);
 }
 
 /**
  * Render the native handoff document, optionally starting the app automatically.
  *
- * A URL fragment never reaches the server, so the hand-off's session tokens
- * (`mobile-handoff.ts`) are not in `searchParams`. The inline script adds the
- * page's own `location.hash` to the deep link in the browser, unless the
- * server already wrote a fragment. The mobile page only rewrites the link: it
- * never navigates, because iOS Safari rejects a scripted custom-scheme
- * navigation.
+ * The handoff carries only non-secret values and a one-time code in the query.
+ * The page's hash is never copied onto the deep link, so a legacy callback
+ * fragment can never place a session token into a custom-scheme URL. The
+ * mobile page only offers the link: it never navigates, because iOS Safari
+ * rejects a scripted custom-scheme navigation.
  */
 function buildNativeBounceHtml(deepLink: string, autoOpen: boolean): string {
   const hrefSafe = escapeHtmlAttribute(deepLink);
@@ -102,10 +92,9 @@ function buildNativeBounceHtml(deepLink: string, autoOpen: boolean): string {
     If nothing happens, <a id="kortix-open" href="${hrefSafe}">click here</a> to open the app.`
     : `Your sign-in is ready.<br/>
     <a id="kortix-open" href="${hrefSafe}">Open Kortix</a> to continue.`;
-  const withFragment = `var l=${scriptSafe};if(location.hash&&l.indexOf('#')<0)l+=location.hash;var a=document.getElementById('kortix-open');if(a)a.href=l;`;
   const automaticRedirect = autoOpen
-    ? `<script>${withFragment}window.location.replace(l);</script>`
-    : `<script>${withFragment}</script>`;
+    ? `<script>window.location.replace(${scriptSafe});</script>`
+    : '';
 
   return `<!doctype html><html><head><meta charset="utf-8"/>
 <title>Opening Kortix…</title>

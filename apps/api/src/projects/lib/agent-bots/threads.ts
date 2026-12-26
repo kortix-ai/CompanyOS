@@ -7,7 +7,8 @@
  *   a person posts          → the message is stored and one job is queued, in one transaction
  *   a top-level message     → a new thread: its own worker session, created by the job
  *   a plain message         → with `continue_thread`: the chat's last thread while it is unanswered; then the thread the
- *                             router picks (thread-router.ts), else the last thread when it can take it (threadToContinue)
+ *                             router picks (thread-router.ts), else the last thread when it can take it (threadToContinue):
+ *                             a pause between two messages never costs the session that has the context
  *   a reply in a thread     → the thread's worker: steers its running turn, or starts the next one
  *   the worker is gone      → a new worker for that thread, which reads the thread first
  *   the worker answers      → `kortix board post`: its own message, never a copy of its session's text (messages.ts)
@@ -43,11 +44,13 @@ import { enqueueJob, JobDeferred, registerJobHandler, runQueueNow, type Job } fr
 import { captureProductEvent } from '../../../shared/product-analytics';
 import { projectsView } from '../../../workspaces/rows';
 import { createSession, drainSessionLifecycleQueue, enqueueContinueSessionCommand } from '../../session-lifecycle';
+import type { PromptPartWire } from '../../session-lifecycle/prompt-payload';
 import { BOT_SESSION_SOURCE } from '../bots/keys';
 import type { ProjectRow } from '../serializers';
-import { onDevTunnel, staleDevTunnelReason } from '../../../platform/dev-tunnel-stamp';
+import { onDevTunnel, staleDevTunnel } from '../../../platform/dev-tunnel-stamp';
 import { sessionContinues, upsertAgentChat } from './chat';
 import { finishAgentChatRun, reopenAgentChatRun, type ReadyAgentChatTask } from './runs';
+import { attachPersonFiles, ownFolderFiles, promptFileName, promptWithFiles } from './message-files';
 import { fileKindOf, postedFilePath, postStoppedNotice, postThreadNotice, serializeChatMessage } from './messages';
 import { routeThread, threadRouterConfigured, type RouterDecision } from './thread-router';
 import { botKindOf } from './task-events';
@@ -103,8 +106,15 @@ const CREATE_RETRIES_MAX = 5;
 const CREATE_ROUND_COOLDOWN_MS = 2 * 60_000;
 /** Rounds of creates one worker generation gets: a thread that can never start stops asking. */
 const CREATE_ROUNDS_MAX = 20;
-/** A plain message joins the chat's last thread only while that thread's newest message is at most this old. */
+/** A plain message joins the chat's last thread, answered or not, while that thread's newest message is at most this old. */
 export const CONTINUE_THREAD_IDLE_MS = 15 * 60_000;
+/**
+ * Past {@link CONTINUE_THREAD_IDLE_MS} and up to this age the last thread is
+ * `quiet`: when no router read the message, it still takes it. The clock
+ * cannot tell a new subject from the same one, and a second session for the
+ * same subject loses the context the first one has.
+ */
+export const CONTINUE_THREAD_QUIET_MS = 24 * 60 * 60_000;
 /**
  * A worker with an open turn takes no plain message once the person's last
  * message in its thread is older than this: it is at work. A worker whose box
@@ -157,7 +167,8 @@ async function threadStarted(tx: Tx, chatId: string, threadRootId: string): Prom
  * the thread of the chat's newest message before `seq`, so quick messages and
  * small talk share one worker. Null (a new thread) when the chat has no
  * message yet, when that thread's newest message is a notice (a failed start
- * or a stopped turn) or older than {@link CONTINUE_THREAD_IDLE_MS}, or when
+ * or a stopped turn) or older than {@link CONTINUE_THREAD_IDLE_MS} (see
+ * `quiet`), or when
  * its worker runs and is at work: it posted after the person's last message
  * there, or it has an open turn and that message is older than
  * {@link CONTINUE_THREAD_BUSY_MS}. A worker whose box still boots has no open
@@ -168,8 +179,13 @@ async function threadStarted(tx: Tx, chatId: string, threadRootId: string): Prom
  * `unanswered`: that thread takes the message and the agent has not posted in
  * it since the person's last message there: a burst, or a worker that still
  * starts. Such a message joins it whatever the router says.
+ *
+ * `quiet`: that thread is older than {@link CONTINUE_THREAD_IDLE_MS} (so `root`
+ * is null) and at most {@link CONTINUE_THREAD_QUIET_MS} old, the person wrote
+ * in it, the agent answered and its worker does not run. It is the fallback
+ * for a message no router read ({@link plainMessageThread}).
  */
-async function threadToContinue(tx: Executor, chatId: string, seq: number): Promise<{ root: string | null; unanswered: boolean }> {
+async function threadToContinue(tx: Executor, chatId: string, seq: number): Promise<{ root: string | null; unanswered: boolean; quiet: string | null }> {
   // The chat's newest message is also the newest message of its thread. `turn_open`: the box took a prompt
   // (its claim or acceptance writes the ledger row) and that turn has not ended.
   const rows = await tx.execute<{
@@ -204,10 +220,15 @@ async function threadToContinue(tx: Executor, chatId: string, seq: number): Prom
                and a.seq > coalesce(person.seq, 0)) as answered
       from last, person`);
   const last = [...rows][0];
-  if (!last || last.source === 'notice' || Number(last.idle_ms) > CONTINUE_THREAD_IDLE_MS) return { root: null, unanswered: false };
+  if (!last || last.source === 'notice') return { root: null, unanswered: false, quiet: null };
+  const idleMs = Number(last.idle_ms);
+  if (idleMs > CONTINUE_THREAD_IDLE_MS) {
+    const quiet = idleMs <= CONTINUE_THREAD_QUIET_MS && last.person_ms !== null && Boolean(last.answered) && !last.running;
+    return { root: null, unanswered: false, quiet: quiet ? last.root : null };
+  }
   const lateForTurn = Boolean(last.turn_open) && Number(last.person_ms) > CONTINUE_THREAD_BUSY_MS;
   const atWork = Boolean(last.running) && (Boolean(last.answered) || last.person_ms === null || lateForTurn);
-  return atWork ? { root: null, unanswered: false } : { root: last.root, unanswered: !last.answered };
+  return atWork ? { root: null, unanswered: false, quiet: null } : { root: last.root, unanswered: !last.answered, quiet: null };
 }
 
 /** What the router said about a plain message, and the chat's newest `seq` it saw. */
@@ -259,13 +280,17 @@ async function isThreadRoot(tx: Tx, chatId: string, root: string): Promise<boole
 /**
  * The thread a plain message joins, under the chat row's lock: the last thread
  * while it is unanswered; else the router's pick, when it saw every message
- * stored before this one and its thread still stands; else the time rules.
- * Null: a new thread.
+ * stored before this one and its thread still stands; else the time rules,
+ * and with no router's word the last thread while it is quiet and can take the
+ * message. Null: a new thread.
  */
 async function plainMessageThread(tx: Tx, chatId: string, seq: number, routed: RoutedThread | null): Promise<string | null> {
   const last = await threadToContinue(tx, chatId, seq);
   // A decision that missed a message stored since is stale: two quick posts must still see each other.
-  if (last.unanswered || !routed || routed.seq !== seq - 1) return last.root;
+  if (last.unanswered) return last.root;
+  if (!routed || routed.seq !== seq - 1) {
+    return last.root ?? (last.quiet && (await threadTakesRoutedMessage(tx, chatId, last.quiet)) ? last.quiet : null);
+  }
   if (routed.decision.kind === 'new') return null;
   // Small talk: the thread the time rules give, else the newest thread while it can take a message.
   if (routed.decision.kind === 'light') {
@@ -490,13 +515,13 @@ function quoted(row: Pick<MessageRow, 'author' | 'text' | 'files' | 'threadRootI
   const where = !inThread && row.threadRootId ? ' (in a thread)' : '';
   const text = neutralizeChatTags(genuiToMarkdown(row.text));
   const body = text.length > CONTEXT_MESSAGE_CHARS ? `${text.slice(0, CONTEXT_MESSAGE_CHARS)}…` : text;
-  const files = Array.isArray(row.files) && row.files.length > 0 ? ` [files: ${row.files.map((file) => file.path).join(', ')}]` : '';
+  const files = Array.isArray(row.files) && row.files.length > 0 ? ` [files: ${row.files.map((file) => promptFileName(file.path)).join(', ')}]` : '';
   return `${who}${where}: ${body}${files}`;
 }
 
 /** The files a message carries, as a line the worker reads. Pure. */
 function filesLine(row: Pick<MessageRow, 'files'>): string | null {
-  return Array.isArray(row.files) && row.files.length > 0 ? `Attached: ${row.files.map((file) => file.path).join(', ')}` : null;
+  return Array.isArray(row.files) && row.files.length > 0 ? `Attached: ${row.files.map((file) => promptFileName(file.path)).join(', ')}` : null;
 }
 
 /**
@@ -537,12 +562,14 @@ async function recentThreadReplies(chatId: string, beforeSeq: number, exceptRoot
  * threads, and the threads still running. What the person wrote comes
  * first; the rest is one `session-context` block (`hiddenContext`), which the
  * model reads and the transcript never draws. `quotedSeq`: the highest seq quoted.
+ * `ownFiles`: the files from the person's own folder the prompt names
+ * (message-files.ts), the message's first.
  */
 async function newWorkerPrompt(
   chatId: string,
   message: MessageRow,
   agentName: string,
-): Promise<{ prompt: string; quotedSeq: number }> {
+): Promise<{ prompt: string; quotedSeq: number; ownFiles: string[] }> {
   const root = threadRootOf(message);
   const threadRows = await db
     .select()
@@ -617,7 +644,8 @@ async function newWorkerPrompt(
     `Read more of the chat with \`kortix board history\` (\`--search <words>\`; \`--thread ${root}\` for this thread only).`,
   );
   parts.push('', hiddenContext(note.join('\n')));
-  return { prompt: parts.join('\n'), quotedSeq: Math.max(message.seq, ...later.map((row) => row.seq)) };
+  const sent = [message, ...[...later].reverse(), ...[...thread].reverse()].filter((row) => row.author === 'person');
+  return { prompt: parts.join('\n'), quotedSeq: Math.max(message.seq, ...later.map((row) => row.seq)), ownFiles: ownFolderFiles(sent) };
 }
 
 /**
@@ -806,7 +834,7 @@ async function workerContinues(projectId: string, sessionId: string): Promise<'c
   const state = await sessionContinues(projectId, sessionId);
   if (state !== 'continues' || !onDevTunnel()) return state;
   const [box] = await db.select({ config: sessionSandboxes.config }).from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, sessionId)).limit(1);
-  if (!box || !staleDevTunnelReason(box.config)) return state;
+  if (!box || !staleDevTunnel(box.config)) return state;
   // Its turn end cannot reach this stack: end the run here, so the thread holds one place, not two.
   await finishAgentChatRun(sessionId, 'failed');
   return 'gone';
@@ -892,7 +920,7 @@ async function routeMessage(
   }
   // A thread's first worker waits its turn; a thread that had one before keeps its place.
   if (!worker && !(await threadHasPlace(chat.chatId, root, message.seq))) throw new JobDeferred(THREAD_PLACE_RETRY_MS);
-  const { prompt, quotedSeq } = await newWorkerPrompt(chat.chatId, message, agentName);
+  const { prompt, quotedSeq, ownFiles } = await newWorkerPrompt(chat.chatId, message, agentName);
   const result = await createThreadWorker({
     project,
     chat,
@@ -901,7 +929,7 @@ async function routeMessage(
     agentSlug,
     userId,
     title: await rootText(chat.chatId, root, message),
-    prompt,
+    prompt: promptWithFiles(prompt, await attachPersonFiles(project, userId, ownFiles)),
     quotedSeq,
     idempotencyKey: create.key,
   });
@@ -939,7 +967,7 @@ export async function createThreadWorker(input: {
   /** The person the worker runs as: the chat's person. */
   userId: string;
   title: string;
-  prompt: string;
+  prompt: { text: string; parts?: PromptPartWire[] };
   quotedSeq: number;
   idempotencyKey: string;
 }): ReturnType<typeof createSession> {
@@ -965,7 +993,7 @@ export async function createThreadWorker(input: {
     inSession: false,
     callerSessionId: null,
     idempotencyKey: input.idempotencyKey,
-    postCreate: [{ type: 'deliver_prompt', source: BOT_SESSION_SOURCE, text: input.prompt, userId: input.userId }],
+    postCreate: [{ type: 'deliver_prompt', source: BOT_SESSION_SOURCE, ...input.prompt, userId: input.userId }],
   });
 }
 
@@ -1000,7 +1028,7 @@ async function deliverToWorker(
     sessionId: worker.sessionId,
     actorUserId,
     bindTurnIdentity: true,
-    text: followUpPrompt(message),
+    ...promptWithFiles(followUpPrompt(message), await attachPersonFiles(project, actorUserId, ownFolderFiles([message]))),
     idempotencyKey,
     delivery: 'steer',
   });

@@ -25,6 +25,7 @@ import {
   ShieldIcon,
   SquaresFourIcon,
   UserIcon,
+  TerminalWindowIcon,
   UsersIcon,
   UsersThreeIcon,
   type Icon,
@@ -60,6 +61,8 @@ import { useWorkspaceSettingsRailStore, type WorkspaceSettingsRail } from '../..
 import { useUiPathname } from '../../providers/ui-provider';
 import {
   isWorkspaceSettingsPath,
+  GIT_LOCAL_SECTION,
+  GIT_PEOPLE_SECTION,
   OAUTH_SECTION,
   PERSONAL_SECTION_TAB,
   PERSONAL_SETTINGS_SECTIONS,
@@ -72,7 +75,7 @@ import {
   type SettingsSectionKey,
   WORKSPACES_SECTION,
 } from './simple-settings';
-import { foldV2AgentsGroup, isV2HiddenAdminSection, V2_HIDDEN_ADMIN_SECTIONS, v2AgentsLinkRow } from './v2-admin-sections';
+import { foldV2AgentsGroup, isV2HiddenAdminSection, V2_HIDDEN_ADMIN_SECTIONS } from './v2-admin-sections';
 
 // The host's admin layout reads these through this module's export.
 export {
@@ -333,9 +336,9 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     const sectionGroups: RailGroupRows[] = WORKSPACE_SETTINGS_GROUPS.map((group) => ({
       id: group.id,
       rows: group.sections
-        // Agents stays as a link to the Agents page; the other agent-level rows live on each Agent.
-        .filter((key) => !(v2On && isV2HiddenAdminSection(key)) || key === 'agents')
-        .map((key) => (v2On && key === 'agents' ? v2AgentsLinkRow(projectId, rowFor(key)) : rowFor(key)))
+        // The Agents are the sidebar's own list, and the agent-level rows live on each Agent.
+        .filter((key) => !(v2On && isV2HiddenAdminSection(key)))
+        .map(rowFor)
         .filter((row): row is RailRow => row !== null),
     }));
     const workspaceGroups = v2On ? foldV2AgentsGroup(sectionGroups) : sectionGroups;
@@ -392,6 +395,26 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
             account: true,
           }
         : null;
+    // Git › Invite people and Git › Work locally: for a caller who may open Git.
+    const git = personalOn ? rowFor('git') : null;
+    const gitParts: RailRow[] = git?.project
+      ? [
+          {
+            key: GIT_PEOPLE_SECTION,
+            label: tSettings('tabs.gitPeople'),
+            icon: UsersIcon,
+            project: true,
+            account: false,
+          },
+          {
+            key: GIT_LOCAL_SECTION,
+            label: tSettings('tabs.gitLocal'),
+            icon: TerminalWindowIcon,
+            project: true,
+            account: false,
+          },
+        ]
+      : [];
     // `kortix_v2_ux` lists no agent-level row, but a page below one (a
     // subagent's editor, `/admin/agents/<name>`) still opens in its pane: the
     // row, by the same permission rule, without a place in the rail.
@@ -435,6 +458,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
       'api-keys': 'tabs.keys',
       drives: 'tabs.folders',
       'personal-keys': 'tabs.keys',
+      git: 'tabs.repository',
     };
     const tabLabel = (row: RailRow): RailRow => {
       const word = TAB_WORDS[row.key];
@@ -447,6 +471,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
         ? buildRailPages(
             [
               ...listedGroups.flatMap((group) => group.rows),
+              ...gitParts,
               ...[signIn, oauth, workspaces].filter((row): row is RailRow => row !== null),
             ],
             pageLabel,
@@ -524,6 +549,8 @@ export function buildRailPages(
 ): RailPageGroup[] {
   const byKey = new Map(rows.map((row) => [row.key, row]));
   const groups: RailPageGroup[] = [];
+  // Skills alone is no Agents group: it joins Workspace.
+  const onlySkills = !SETTINGS_PAGES.some((page) => page.group === 'agents' && page.key !== 'skills' && page.tabs.some((key) => byKey.has(key)));
   for (const page of SETTINGS_PAGES) {
     const tabs = (page.tabs as readonly SettingsSectionKey[])
       .map((key) => byKey.get(key))
@@ -538,8 +565,7 @@ export function buildRailPages(
       ...(link ? { href: link } : {}),
       tabs,
     };
-    // The Agents link (`v2AgentsLinkRow`) leads the Workspace group: one row makes no group of its own.
-    const groupId = link && page.key === 'agents' ? 'workspace' : page.group;
+    const groupId = onlySkills && page.group === 'agents' ? 'workspace' : page.group;
     const group = groups.find((g) => g.id === groupId);
     if (group) group.pages.push(entry);
     else groups.push({ id: groupId, pages: [entry] });

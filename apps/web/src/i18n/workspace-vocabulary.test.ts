@@ -33,6 +33,7 @@ const CODE_PATTERNS: readonly RegExp[] = [
 
 /** English values that keep "project" in a sense other than the Kortix container. */
 const ALLOWED: Readonly<Record<string, string>> = {
+  'signupChat.company.personalHint': "the person's own projects, not a Kortix container",
   'showcase.subtitle': 'a piece of work: "from simple requests to mega-complex projects"',
   'tools.getProjectStructure': 'the software project an agent inspects',
   'tools.buildProject': 'the software project an agent builds',

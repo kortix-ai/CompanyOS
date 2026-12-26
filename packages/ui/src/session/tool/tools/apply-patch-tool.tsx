@@ -174,6 +174,7 @@ export function ApplyPatchTool({ call, defaultOpen, forceOpen, locked }: ToolPro
                 <button
                   type="button"
                   className="hover:bg-muted flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-2 text-left transition-colors duration-150"
+                  aria-expanded={hasDiff ? isOpen : undefined}
                   onClick={() => (hasDiff ? setExpanded(isOpen ? null : i) : undefined)}
                 >
                   {hasDiff ? (

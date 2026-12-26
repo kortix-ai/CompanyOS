@@ -220,6 +220,8 @@ export {
   drivePathLeases,
   driveConflicts,
   agentFileDefaults,
+  agentListLayouts,
+  reviewSnoozes,
   driveIndexEntries,
   // Notification inbox, preferences, watchers, Web Push (KRTX-1742)
   notifications,

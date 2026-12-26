@@ -183,7 +183,7 @@ export function DriveHeader({
       // the sidebar is collapsed, since an expanded sidebar covers the lights.
       data-sidebar-collapsed={sidebarCollapsed || undefined}
     >
-      {offsetForSidebarToggle ? <SidebarToggle /> : null}
+      {offsetForSidebarToggle ? <SidebarToggle className="ml-1.5" /> : null}
 
       <DrivePathBar rootLabel={tI18nComplete.raw('textabc7e9892806')} />
 

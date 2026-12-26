@@ -92,8 +92,15 @@ export function bindProjectOperationsReview(projectId: string) {
       create: (input: P.BotCreateInput) => P.createBot(projectId, input),
       get: (botId: string) => P.getBot(projectId, botId),
       update: (botId: string, input: P.BotUpdateInput) => P.updateBot(projectId, botId, input),
+      /** Delete the Bot and the triggers that start it → `{ bot_id, removed_triggers }`. Its chats and files stay. */
+      delete: (botId: string) => P.deleteBot(projectId, botId),
       /** Replace the Agent page's tabs after Chat (the whole ordered list, at most 20) → `{ bot_id, tabs, can_edit }`. */
       setTabs: (botId: string, tabs: P.BotTab[]) => P.setBotTabs(projectId, botId, tabs),
+      /** The caller's own sections and pins of the Agents list; the last write wins. */
+      layout: {
+        get: () => P.getBotLayout(projectId),
+        set: (layout: P.BotLayout, options?: { keepalive?: boolean }) => P.setBotLayout(projectId, layout, options),
+      },
       /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. */
       archive: (botId: string) => P.archiveBot(projectId, botId),
       /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. */
@@ -233,6 +240,9 @@ export function bindProjectOperationsReview(projectId: string) {
         P.submitReviewItem(projectId, input),
       act: (...a: DropFirst<Parameters<typeof P.actReviewItem>>) =>
         P.actReviewItem(projectId, ...a),
+      /** Put an output or a decision off for later, for the caller only. `until` null: no end. */
+      snooze: (...a: DropFirst<Parameters<typeof P.snoozeReviewItem>>) => P.snoozeReviewItem(projectId, ...a),
+      unsnooze: (reviewItemId: string) => P.unsnoozeReviewItem(projectId, reviewItemId),
       bulkAct: (input: Parameters<typeof P.bulkActReviewItems>[1]) =>
         P.bulkActReviewItems(projectId, input),
       /** The workspace review policy: reminders and dismissal after N days. */

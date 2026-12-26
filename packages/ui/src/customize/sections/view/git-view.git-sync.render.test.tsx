@@ -20,7 +20,7 @@ import { UiProvider, type UiI18nHost } from '../../../providers/ui-provider';
 
 let canPush = true;
 const Passthrough = ({ children }: { children?: ReactNode }) => createElement('div', null, children);
-mock.module('../../../primitives/hint', () => ({ default: Passthrough }));
+mock.module('../../../primitives/hint', () => ({ default: Passthrough, Hint: Passthrough }));
 mock.module('../../../internal/lib/use-deployment-cli-install-command', () => ({
   useDeploymentCliInstallCommand: () => 'install kortix',
 }));
@@ -186,5 +186,7 @@ describe('GitView — GitHub sync of a config volume', () => {
     expect(gitSyncStatus('later' as GitSyncState['status']).key).toBe('syncing');
     expect(gitSyncProblem('later')).toBe('other');
     expect(gitSyncLeftOutReason('later')).toBe('name');
+    expect(gitSyncLeftOutReason('path_blocked')).toBe('blocked');
+    expect(gitSyncLeftOutReason('storage_refused')).toBe('notTaken');
   });
 });

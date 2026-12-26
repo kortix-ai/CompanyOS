@@ -67,7 +67,7 @@ import {
   XCircleIcon,
   XIcon,
 } from '@phosphor-icons/react';
-import { DetailSidebarToggle } from '@kortix/ui/file-viewer';
+import { DetailSidebarToggle, useInPanelTab } from '@kortix/ui/file-viewer';
 import { useKortixComputerStore } from '@kortix/ui/internal/stores/kortix-computer-store';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -219,6 +219,8 @@ export function ArtifactViewer(props: ArtifactViewerProps) {
 
 function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besideChat = false, expandable = false }: ArtifactViewerProps) {
   const embedded = !!onClose;
+  // In a tabbed panel, the tab strip closes the artifact and fills the window.
+  const inTab = useInPanelTab();
   // The session panel's full screen: the chat column folds away and the artifact fills the window.
   const panelExpanded = useKortixComputerStore((s) => s.isExpanded);
   const togglePanelExpanded = useKortixComputerStore((s) => s.toggleExpanded);
@@ -558,7 +560,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
     return (
       <div className={embedded ? 'flex h-full min-h-0 flex-col' : 'mx-auto w-full max-w-3xl p-8'}>
         {/* Embedded in the session panel: its own Close, as the loaded header has. */}
-        {embedded ? (
+        {embedded && !inTab ? (
           <div className={cn(SESSION_BAR_CLASS, 'justify-end px-1')}>
             <Hint label={t('close')} side="bottom">
               <Button size="icon" variant="ghost" aria-label={t('close')} onClick={onClose}>
@@ -731,7 +733,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
             <ArrowClockwiseIcon /> {t('refresh')}
           </DropdownMenuItem>
         ) : null}
-        {canExpand ? (
+        {canExpand || inTab ? (
           // The header's expand fills the window; the Artifacts page stays one step away here.
           // `data-no-panel`: the session's link interceptor would reopen it in this panel.
           <DropdownMenuItem asChild>
@@ -1062,7 +1064,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
             </ButtonGroup>
           </div>
         ) : null}
-        {embedded ? (
+        {embedded && !inTab ? (
           // Two separate ghost controls, not a group: full screen (or the full page) and close.
           <div className="flex shrink-0 items-center gap-0.5">
             {canExpand ? (

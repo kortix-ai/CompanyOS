@@ -54,7 +54,7 @@ export function WorkSessionTranscript({ sessionId }: { sessionId: string }) {
   if (log.isLoading) return <Loading className="m-auto" />;
   if (rows.length === 0) return <p className="text-muted-foreground p-4 text-sm">{t('workNoMessages')}</p>;
   return (
-    <div className="flex h-full flex-col gap-3 overflow-y-auto p-4">
+    <div data-agent-links="chat" className="flex h-full flex-col gap-3 overflow-y-auto p-4">
       {rows.map((row) => (
         <RowView key={row.key} row={row} enter={NO_KEYS} workHref="" sessionId={sessionId} typing={false} unread={NO_UNREAD} unsent={null} />
       ))}

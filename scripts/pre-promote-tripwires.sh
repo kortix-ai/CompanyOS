@@ -60,6 +60,9 @@ check "route coverage" bun tests/bin/ke2e.ts coverage
 check "cli commands doc" bun apps/web/scripts/generate-cli-commands-doc.mjs --check
 check "web i18n audit" bash -c 'cd apps/web && node --test scripts/audit-i18n.test.mjs'
 check "web i18n catalogs" bash -c 'cd apps/web && node scripts/i18n-catalogs.mjs check'
+# The release pull request compares key order with prod. v0.18.29: every push to
+# dev passed against the push before it, and the sum still reordered an object.
+check "web i18n key order (prod..HEAD)" bash -c 'git fetch -q origin prod && node apps/web/scripts/i18n-catalogs.mjs check --base=origin/prod'
 # The Frontend build's "Lint translations" step (ci.yml). v0.18.8: a `one`
 # plural case in ja and zh failed the release gate; no other tripwire reads it.
 check "web translations lint" pnpm --dir apps/web run lint:i18n

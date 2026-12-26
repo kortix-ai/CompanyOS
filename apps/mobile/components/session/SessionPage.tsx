@@ -543,7 +543,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // The prompt inbox. The SDK already merges stamped polls, actions and
   // stream observations; a second list reader could overwrite a fresh frame
   // with a stale snapshot.
-  const { prompts: inboxRows, sent, refetch: refreshQueue, remove: removeQueued, retry: retryQueued } = useSessionPrompts(
+  const { prompts: inboxRows, sent, paired, refetch: refreshQueue, remove: removeQueued, retry: retryQueued } = useSessionPrompts(
     projectId, projectSessionId, { enabled: !isSubThread },
   );
   const inbox = useMemo(() => ({ prompts: inboxRows, sent }), [inboxRows, sent]);
@@ -1305,15 +1305,17 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // A reply under a later prompt (a follow-up that joined the run) means the
   // session already works: only the last replied turn or a newer one can start.
   const lastRepliedIndex = turns.findLastIndex((turn) => turn.assistant.length > 0);
+  // The server may place the send under a new id; its row, then `paired`, names both.
+  const placedSend = [...inboxRows, ...sent, ...paired].find((prompt) => prompt.wire_message_id && prompt.wire_message_id === startingSend?.messageId);
   const startupTurn = startingSend?.sessionId === sessionId
-    ? turns.find((turn, index) =>
-        index >= lastRepliedIndex && (startingSend.messageId ? turn.id === startingSend.messageId : index === 0))
+    ? turns.find((turn, index) => index >= lastRepliedIndex &&
+        (startingSend.messageId ? turn.id === startingSend.messageId || turn.id === placedSend?.message_id : index === 0))
     : undefined;
   const startupPrompt = startupTurn && inboxRows.find((prompt) =>
     prompt.message_id === startupTurn.id || prompt.wire_message_id === startupTurn.id ||
     (!startingSend?.messageId && prompt.client_message_id === `pending:${projectSessionId}`),
   );
-  const startingTurnId = startupTurn && working?.state === 'working' && !stoppedHere && !runtime?.isError &&
+  const startingTurnId = startupTurn && isBusy && !stoppedHere && !runtime?.isError &&
     pendingPermissions.length === 0 && pendingQuestions.length === 0 &&
     !startupTurn.error && !startupTurn.assistant.some((reply) => reply.completed_at !== null) && !failedSends[startupTurn.id] &&
     (!startupPrompt || (!startupPrompt.no_reply && !startupPrompt.synthetic &&

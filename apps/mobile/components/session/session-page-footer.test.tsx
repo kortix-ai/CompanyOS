@@ -69,6 +69,7 @@ const BUSY = { type: 'busy' };
 const IDLE = { type: 'idle' };
 let prompts = EMPTY_PROMPTS;
 let sent: SessionSentPrompt[] = [];
+let paired: Array<{ client_message_id: string; message_id: string; wire_message_id: string | null }> = [];
 let optimistic = false;
 const calls: string[] = [];
 type LogOptions = { prompts?: { prompts: SessionPrompt[]; sent: SessionSentPrompt[] } };
@@ -226,7 +227,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     useAnswerSessionAsk: () => noop,
     useSessionMessages: () => [],
     useSessionPrompts: () => ({
-      prompts, sent, refetch: noop,
+      prompts, sent, paired, refetch: noop,
       retry: async (id: string) => { calls.push(`retry ${id}`); },
       remove: async (id: string) => { calls.push(`remove ${id}`); return { prompt_id: id, client_message_id: `client_${id}`, message_id: `msg_${id}`, parts: [], overrides: null }; },
     }),
@@ -302,6 +303,7 @@ afterEach(async () => {
   scrolls.length = 0;
   prompts = EMPTY_PROMPTS;
   sent = [];
+  paired = [];
   optimistic = false;
   calls.length = 0;
   posted.length = 0;
@@ -580,6 +582,32 @@ for (const first of ['idle send', 'accepted first send'] as const) {
     expect(startingTurns()).toEqual([]);
   });
 }
+
+test('Starting follows a prompt the server places under a new id, also after its row is gone', async () => {
+  await renderQueue([]);
+  await act(async () => { await composer?.onSend('next prompt', {}); });
+  busy = true;
+  runtime = { isBusy: true, working: { state: 'working', pendingDelivery: true, serverOpenTurnToken: null } };
+  const placed = { ...paintedSend, info: { ...paintedSend.info, id: 'msg_placed' } };
+  prompts = [queued('placed', { wire_message_id: 'msg_test', state: 'delivering', reason: 'forwarded' })];
+  await renderQueue([placed]);
+  expect(startingTurns()).toEqual(['msg_placed']);
+  prompts = EMPTY_PROMPTS;
+  sent = [{ message_id: 'msg_placed', wire_message_id: 'msg_test', prompt_id: null, text: 'next prompt', attachments: [], author_user_id: null, created_at: '' }];
+  await renderQueue([placed]);
+  expect(startingTurns()).toEqual(['msg_placed']);
+  sent = [];
+  paired = [{ client_message_id: 'client_test', message_id: 'msg_placed', wire_message_id: 'msg_test' }];
+  await renderQueue([placed]);
+  expect(startingTurns()).toEqual(['msg_placed']);
+});
+
+test('an accepted first send shows Starting while the runtime is still being bound', async () => {
+  seededPrompt = { id: 'msg_test', text: 'next prompt' };
+  busy = true;
+  await renderQueue([paintedSend]);
+  expect(startingTurns()).toEqual(['msg_test']);
+});
 
 test('a failed native send stops claiming Starting while its follow-up waits', async () => {
   const post = Promise.withResolvers<void>();

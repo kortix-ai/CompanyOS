@@ -87,7 +87,7 @@ function runMessages(shape: Shape, failure: boolean): Parameters<typeof sessionL
   }));
   return [
     {
-      info: { id: USER_ID, sessionID: SESSION_ID, role: 'user', time: { created: time.created } },
+      info: { id: USER_ID, sessionID: SESSION_ID, role: 'user', time: { created: time.created }, agent: 'kortix', model: { providerID: 'kortix', modelID: 'claude-opus-5-5' } },
       parts: [{ id: 'prt_DebugImageGenAsk', sessionID: SESSION_ID, messageID: USER_ID, type: 'text', text: 'Make the frames for three short videos.' }],
     },
     {
@@ -170,7 +170,7 @@ export default function ImageGenRunPage() {
   }, [shape, failure, queryClient, serverUrl]);
 
   const turns = useMemo(
-    () => (ready ? sessionLogOfV1Rows(SESSION_ID, SESSION_ID, runMessages(shape, failure)).threads.flatMap(sessionLogTurns) : []),
+    () => (ready ? sessionLogOfV1Rows(SESSION_ID, SESSION_ID, runMessages(shape, failure)).threads.flatMap((thread) => sessionLogTurns(thread)) : []),
     [ready, shape, failure],
   );
 

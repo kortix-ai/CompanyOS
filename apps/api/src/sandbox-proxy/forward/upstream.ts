@@ -288,6 +288,25 @@ export async function respondFromUpstream(
   const edgeRefused =
     (upstream.status === 502 || upstream.status === 503) && upstream.headers.has('x-pt-edge-verdict');
   if (upstream.ok || (turnIdentity && upstream.status >= 500 && !edgeRefused)) {
+    // Server-originated prompts need not supply an id. pi returns the id it
+    // minted at admission, including prompts queued behind a running turn.
+    // Bind that exact receipt before acceptance instead of waiting for a
+    // turn_begin event that can arrive while another turn is still open.
+    const request = classifyRuntimeRequest(method, remainingPath);
+    if (turnIdentity && !turnIdentity.messageId && upstream.status === 202 &&
+        request.kind === 'turn-start' && request.verb === 'prompt' &&
+        upstream.headers.get('content-type')?.includes('application/json')) {
+      try {
+        const receipt: unknown = await upstream.clone().json();
+        if (receipt && typeof receipt === 'object' && 'message_id' in receipt &&
+            typeof receipt.message_id === 'string' && receipt.message_id.trim()) {
+          turnIdentity.messageId = receipt.message_id;
+        }
+      } catch {
+        // Acceptance remains valid without a receipt; daemon evidence and the
+        // reaper retain the existing recovery path for an unreadable body.
+      }
+    }
     await turn.accept();
   } else {
     await turn.abandon();

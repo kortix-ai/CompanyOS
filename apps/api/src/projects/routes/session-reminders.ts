@@ -67,7 +67,7 @@ export async function authorizeReminderSession(c: Context<AppEnv>, sessionIdOver
   const agentCaller = isProjectSessionPrincipal(c);
   if (isBorrowedSessionPrincipal(c) && callerKortixSessionId(c) !== sessionId) {
     return {
-      response: c.json({ error: 'An agent session can manage loops on its own session only' }, 403),
+      response: c.json({ error: 'An agent session can manage triggers on its own session only' }, 403),
     };
   }
   await assertProjectCapability(
@@ -96,7 +96,7 @@ function reminderWriterRefusal(c: Context<AppEnv>, access: ReminderAccess) {
   if ((access.agentCaller && binding !== null) || isHumanCaller({ credentialKind: access.loaded.actor.credential.kind, boundSessionId: binding })) return null;
   return c.json({
     code: 'reminder_machine_unsupported',
-    error: 'Standalone machine credentials cannot create or run session loops. Use a person or a session-bound agent credential.',
+    error: 'Standalone machine credentials cannot create or run session triggers. Use a person or a session-bound agent credential.',
   }, 403);
 }
 
@@ -135,7 +135,7 @@ export async function createSessionTrigger(
   // Fast refusal; the locked insert below is the authoritative cap.
   if ((await countActiveSessionReminders(projectId, sessionId)) >= REMINDER_MAX_ACTIVE_PER_SESSION) {
     return c.json(
-      { error: `This session already has ${REMINDER_MAX_ACTIVE_PER_SESSION} active loops. Stop one first.` },
+      { error: `This session already has ${REMINDER_MAX_ACTIVE_PER_SESSION} active triggers. Pause or remove one first.` },
       409,
     );
   }
@@ -220,7 +220,7 @@ export async function pauseExemptResponse(
 /** Pause or resume one session-target trigger. */
 export async function setReminderEnabledResponse(c: Context<AppEnv>, access: ReminderAccess, reminderId: string, enabled: boolean) {
   const row = await getSessionReminder(access.projectId, access.sessionId, reminderId);
-  if (!row) return c.json({ error: 'Loop not found' }, 404);
+  if (!row) return c.json({ error: 'Trigger not found' }, 404);
   const guarded = await goalHeartbeatGuard(c, access, row.slug);
   if (guarded) return guarded;
   if (
@@ -229,7 +229,7 @@ export async function setReminderEnabledResponse(c: Context<AppEnv>, access: Rem
     (await countActiveSessionReminders(access.projectId, access.sessionId)) >= REMINDER_MAX_ACTIVE_PER_SESSION
   ) {
     return c.json(
-      { error: `This session already has ${REMINDER_MAX_ACTIVE_PER_SESSION} active loops. Stop one first.` },
+      { error: `This session already has ${REMINDER_MAX_ACTIVE_PER_SESSION} active triggers. Pause or remove one first.` },
       409,
     );
   }
@@ -240,7 +240,7 @@ export async function setReminderEnabledResponse(c: Context<AppEnv>, access: Rem
 /** `pause_exempt` on one session-target trigger: the loop's gate, then `pauseExemptResponse`. */
 export async function setReminderPauseExemptResponse(c: Context<AppEnv>, access: ReminderAccess, reminderId: string, exempt: boolean) {
   const row = await getSessionReminder(access.projectId, access.sessionId, reminderId);
-  if (!row) return c.json({ error: 'Loop not found' }, 404);
+  if (!row) return c.json({ error: 'Trigger not found' }, 404);
   const guarded = await goalHeartbeatGuard(c, access, row.slug);
   if (guarded) return guarded;
   return pauseExemptResponse(c, access.loaded, row, exempt, 'session', serializeSessionReminder);
@@ -266,7 +266,7 @@ export function runtimePatchBody(body: Record<string, unknown>): { enabled: bool
 export async function runReminderResponse(c: Context<AppEnv>, access: ReminderAccess, reminderId: string) {
   const { projectId, loaded, visible, agentCaller } = access;
   const row = await getSessionReminder(projectId, access.sessionId, reminderId);
-  if (!row) return c.json({ error: 'Loop not found' }, 404);
+  if (!row) return c.json({ error: 'Trigger not found' }, 404);
   const guarded = await goalHeartbeatGuard(c, access, row.slug);
   if (guarded) return guarded;
   const refusal = reminderWriterRefusal(c, access);
@@ -290,7 +290,7 @@ export async function runReminderResponse(c: Context<AppEnv>, access: ReminderAc
   // the reminder (fireReminderSuccessor). `queued`: the prompt waits for
   // delivery, which sets the final status — `failed` again, or cleared.
   if (!result || (result.status !== 'queued' && result.status !== 'fired')) {
-    return c.json({ error: result?.error ?? result?.reason ?? fired.result?.reason ?? 'The loop could not run' }, 409);
+    return c.json({ error: result?.error ?? result?.reason ?? fired.result?.reason ?? 'The trigger could not run' }, 409);
   }
   const updated = await getSessionReminder(projectId, result.sessionId ?? access.sessionId, row.slug);
   return c.json(serializeSessionReminder(updated ?? row), 202);
@@ -298,7 +298,7 @@ export async function runReminderResponse(c: Context<AppEnv>, access: ReminderAc
 
 export async function deleteReminderResponse(c: Context<AppEnv>, access: ReminderAccess, reminderId: string) {
   const row = await getSessionReminder(access.projectId, access.sessionId, reminderId);
-  if (!row) return c.json({ error: 'Loop not found' }, 404);
+  if (!row) return c.json({ error: 'Trigger not found' }, 404);
   const guarded = await goalHeartbeatGuard(c, access, row.slug);
   if (guarded) return guarded;
   await deleteSessionReminder(access.projectId, row.slug);
@@ -458,7 +458,7 @@ export function registerSessionRemindersRoutes(): void {
       const access = await authorizeReminderSession(c);
       if (access.response) return access.response;
       const row = await getSessionReminder(access.projectId, access.sessionId, c.req.param('reminderId'));
-      if (!row) return c.json({ error: 'Loop not found' }, 404);
+      if (!row) return c.json({ error: 'Trigger not found' }, 404);
       return c.json(await reminderWithScheduling(c, access, row), 200);
     },
   );

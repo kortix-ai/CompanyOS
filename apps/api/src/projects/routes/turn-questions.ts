@@ -26,7 +26,7 @@ import {
   renderAnswerPrompt,
   resolvePendingQuestion,
 } from '../lib/pending-questions';
-import { askExpiresAt, liveWaitMsFor, surfaceSessionIdOf } from '../lib/session-asks';
+import { askExpiresAt, askReviewUrl, liveWaitMsFor, surfaceSessionIdOf } from '../lib/session-asks';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { assertProjectCapability, loadProjectForUser, loadVisibleSession, sessionIsTombstoned } from '../lib/access';
 import {
@@ -368,10 +368,12 @@ export function registerTurnQuestionsRoutes(): void {
       }
 
       // `live_wait_ms` (AskRelayResponse): how long the runtime holds the call before it parks.
+      // `review_url`: the stored question's Review link, which the agent reads when it parks.
+      const ask = { live_wait_ms: liveWaitMs, ...(pendingId ? { review_url: askReviewUrl(projectId, `question:${pendingId}`) } : {}) };
       if (!result.ok) {
-        return c.json({ ok: true, persisted: true, answers: [], channel_error: result.error, live_wait_ms: liveWaitMs });
+        return c.json({ ok: true, persisted: true, answers: [], channel_error: result.error, ...ask });
       }
-      return c.json({ ok: true, persisted: true, answers: result.answers, live_wait_ms: liveWaitMs });
+      return c.json({ ok: true, persisted: true, answers: result.answers, ...ask });
     },
   );
 

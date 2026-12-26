@@ -510,7 +510,7 @@ test('handover sends the note; new in a session surfaces the API refusal with th
     const created = await cli(fake, root, 'owner', ['new', 'EU billing live']);
     expect(created.code).toBe(1);
     expect(created.out).toContain("A goal's own session cannot start another goal.");
-    expect(created.out).toContain('from the Goals page');
+    expect(created.out).toContain('say "make this a goal" in a chat');
     expect(fake.requests.at(-1)).toMatchObject({ method: 'POST', path: '/v1/workspaces/p1/goals', body: { brief: 'EU billing live' } });
     // A chat session that never held a role on this goal creates a goal for its person (KRTX-4746).
     const chat = await cli(fake, root, 'chat-1', ['new', 'Get her answer', '--criterion', 'She confirmed the amount']);

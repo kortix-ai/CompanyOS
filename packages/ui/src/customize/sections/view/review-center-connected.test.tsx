@@ -7,6 +7,7 @@ import { expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import type { SessionAsk } from '@kortix/sdk';
 
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
 const win = new Window({ width: 1440, height: 900, url: 'http://localhost/review' });
@@ -33,6 +34,7 @@ const { ReviewCenterConnected } = await import('./review-center-connected');
 
 let items = true;
 let cards = false;
+let asks: SessionAsk[] = [];
 let answerRequests: (response: Response) => void = () => {};
 configureKortix({
   backendUrl: 'http://api.example.test/v1',
@@ -60,7 +62,7 @@ configureKortix({
         total: 1, review_total: 1, resolved_today: [], by_bot: {},
       });
     }
-    if (path.endsWith('/asks')) return Response.json({ asks: [], total: 0 });
+    if (path.endsWith('/asks')) return Response.json({ asks, total: asks.length });
     if (path.endsWith('/sessions')) return Response.json([]);
     return Response.json({});
   },
@@ -138,6 +140,39 @@ test('Cards with only an access request open shows that request, not a blank pag
     await settle();
     await settle();
     expect(host.querySelector('[data-testid="review-ask-pane"]')?.textContent).toContain('Avery Example');
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    host.remove();
+  }
+});
+
+test.each([['Newer', 'Older'], ['Older', 'Newer']])("the %s ask's Review link opens that ask, never the other one that waits", async (linked, other) => {
+  const ask = (name: string, asked_at: string): SessionAsk => ({
+    id: `question:${name}`, kind: 'question', session_id: 's1', surface_session_id: 's1', session_title: 'Test session',
+    request_id: name, title: `${name} question`, asked_at, expires_at: null,
+    question: { questions: [{ question: `${name} question`, header: name, options: [{ label: 'Yes', description: '' }] }] },
+  });
+  asks = [ask('Newer', '2026-12-02T00:00:00Z'), ask('Older', '2026-12-01T00:00:00Z')];
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  try {
+    await act(async () => root.render(
+      <QueryClientProvider client={client}><IntlTestProvider>
+        <TestUiHost pathname="/review" searchParams={`id=question%3A${linked}`}>
+          <ProjectFilesProvider value={{ projectId: 'p1', ref: 'main', defaultBranch: 'main' }}>
+            <ReviewCenterConnected projectName="Synthetic" />
+          </ProjectFilesProvider>
+        </TestUiHost>
+      </IntlTestProvider></QueryClientProvider>,
+    ));
+    await settle();
+    await settle();
+    const card = host.querySelector('[data-testid="review-ask-pane"]')?.textContent;
+    expect(card).toContain(`${linked} question`);
+    expect(card).not.toContain(`${other} question`);
   } finally {
     await act(async () => root.unmount());
     client.clear();

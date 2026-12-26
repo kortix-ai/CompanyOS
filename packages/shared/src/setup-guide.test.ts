@@ -126,8 +126,8 @@ describe('templates in the setup guide', () => {
 
   test('the guide connects every app and proves the dev environment', () => {
     const guide = setupGuide();
-    // Every app found, not only the ones a loop calls.
-    expect(guide).toContain('whether a loop calls it or not');
+    // Every app found, not only the ones a trigger uses.
+    expect(guide).toContain('whether a trigger uses it or not');
     expect(guide).toContain('"Anything missing?"');
     // The dev environment runs for real on the workspace image, judged from the tool output.
     expect(guide).toContain('kortix sessions new --agent <agent> --json --prompt');

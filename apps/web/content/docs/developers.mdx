@@ -180,7 +180,7 @@ kortix templates add software-factory     # into the repository you stand in
 
 `add` reads the GitHub repository from `origin` and the default branch from `origin/HEAD`; `--repo <owner/repo>` and `--branch <name>` set them. It refuses to overwrite a template file you changed unless you pass `--force`. `--json` prints the secrets and GitHub webhooks the template needs.
 
-The agents of the Software Factory, the AEO Loop and the Automated Changelog use a GitHub token with `gh`: the Software Factory its own account's `FACTORY_GITHUB_TOKEN`, the other two your `GH_TOKEN`. They clone the repository, push `kortix/<slug>` branches and open pull requests. They never push to the default branch. An app with a Kortix connector, such as Linear for the Software Factory's tickets, is one sign-in on the setup page instead of a token. The Sales, Recruiting and Support Factorys need no dev sandbox: their agents work in the systems of record you connect, and they write drafts that a person approves on the **Review** page. A GitHub repository webhook fires a trigger as GitHub sends it: its URL is the trigger's `webhook_url`, its secret is the trigger's webhook secret.
+The agents of the Software Factory and the Marketing Factory use a GitHub token with `gh`: the Software Factory its own account's `FACTORY_GITHUB_TOKEN`, the Marketing Factory your `GH_TOKEN`. They clone the repository, push `kortix/<slug>` branches and open pull requests. They never push to the default branch. An app with a Kortix connector, such as Linear for the Software Factory's tickets, is one sign-in on the setup page instead of a token. The Sales, Recruiting and Support Factorys need no dev sandbox: their agents work in the systems of record you connect, and they write drafts that a person approves on the **Review** page. A GitHub repository webhook fires a trigger as GitHub sends it: its URL is the trigger's `webhook_url`, its secret is the trigger's webhook secret.
 
 If the composer says **No agents available to you**, the workspace has no agent you may run. With no `kortix.yaml` on the branch, set it up as above. With a `kortix.yaml`, a person who manages the workspace grants you an agent: see [Teams](/docs/guide#teams).
 
@@ -1809,7 +1809,7 @@ My Kortix and every other agent reach the platform with the in-sandbox `kortix` 
 | --- | --- | --- |
 | `kortix_agents` | `list`, `models`, `get`, `create`, `update`, `set_access` | `kortix agents ls`, `models ls`, `agents config`, `agents scope` |
 | `kortix_sessions` | `list`, `read`, `message`, `stop` | `kortix sessions ls`, `sessions log`, `sessions chat --queue`, `sessions stop` |
-| `kortix_schedules` | `follow_up`, `wake_on`, `events`, `list`, `create`, `automate`, `test`, `runs`, `pause`, `resume`, `remove` (alias `delete`), `run_now` | `kortix loop`, `triggers add --on …`, `triggers events --connector`, `triggers ls` and `loops ls`, `triggers add --runtime`, `triggers add <slug> --apply`, `triggers fire --dry-run`, `triggers runs`, `triggers pause/resume/rm/run` |
+| `kortix_schedules` | `follow_up`, `wake_on`, `events`, `list`, `create`, `automate`, `test`, `runs`, `pause`, `resume`, `remove` (alias `delete`), `run_now` | `kortix triggers add`, `triggers add --on …`, `triggers events --connector`, `triggers ls`, `triggers add --runtime`, `triggers add <slug> --apply`, `triggers fire --dry-run`, `triggers runs`, `triggers pause/resume/rm/run` |
 | `kortix_connectors` | `list`, `find`, `add`, `connect`, `secret` | `kortix connectors ls`, `connectors catalog`, `connectors catalog install`, `connectors connect`, `secrets ls` and `secrets request` (an already saved key returns who it reaches, not a new link) |
 | `kortix_people` | `list`, `pending`, `invite`, `set_role`, `remove` | `kortix access ls`, `access pending`, `access invite`, `access grant`, `access revoke` |
 | `kortix_access` | `me`, `who_can_grant` | `kortix whoami`, `kortix access ls` |
@@ -1845,7 +1845,7 @@ Every session has the same multi-agent tools. A session hands work to named agen
 | Hand work to another agent, in the background | `agent` (alias `task`), `task_stop` | [Work in the background](#work-in-the-background), [Named agents and forks](#named-agents-and-forks) |
 | Shape a child for one job | `agent` with `model`, `tools` or an inline `agent` spec | [Custom subagents](#custom-subagents) |
 | Run many agents from one script | `workflow` | [Workflows](#workflows) |
-| Wake a session when a result arrives | loops and triggers | [Follow-through](#follow-through-wake-on-the-result) |
+| Wake a session when a result arrives | triggers | [Follow-through](#follow-through-wake-on-the-result) |
 | Talk to another session | `send_message`, `list_agents` | [Messages between sessions](#messages-between-sessions) |
 | Share one task list across teammates | `task_create`, `task_list`, `task_get`, `task_update` | [Agent teams](#agent-teams) |
 | See every session by state | the agent board | [Agent board](#agent-board) |
@@ -1923,30 +1923,30 @@ A result that arrives later must wake the session that waits for it. Every agent
 
 | The session waits on | It wakes with | My Kortix (`kortix_schedules`) |
 | --- | --- | --- |
-| A reply to an email or a message | A loop, plus a connector event when the app is connected and the workspace has `event_triggers` on (connector events are experimental and off by default; turn them on in **Workspace admin** → **Feature flags**): `kortix triggers add "<text>" --on event --connector <slug> --event <TYPE>` | `follow_up`; `wake_on` with `on: { connector_event }` (`events` lists the types) |
+| A reply to an email or a message | A scheduled trigger, plus a connector event when the app is connected and the workspace has `event_triggers` on (connector events are experimental and off by default; turn them on in **Workspace admin** → **Feature flags**): `kortix triggers add "<text>" --on event --connector <slug> --event <TYPE>` | `follow_up`; `wake_on` with `on: { connector_event }` (`events` lists the types) |
 | A change request, only when a later step of the same task cannot start before the merge (a change request the agent opened is not a wait) | `kortix triggers add "<text>" --on cr-merged --cr <id>` | `wake_on` with `cr_merged` |
-| A deploy, a CI run, a job | `--on webhook --secret-env <NAME>` (prints the URL to give the system), else a loop every 10 to 30 minutes | `wake_on` with `webhook` (returns the URL) |
-| A person's answer, a slow vendor | A loop | `follow_up` |
-| A page, a status or a price with no events | A watcher App and `--on app --app <slug> --expect-event-within 1h`: no model runs until it changes. A loop only for a wait that ends within a day | `wake_on` with `app_event` and `expect_event_within` |
+| A deploy, a CI run, a job | `--on webhook --secret-env <NAME>` (prints the URL to give the system), else a scheduled trigger every 10 to 30 minutes | `wake_on` with `webhook` (returns the URL) |
+| A person's answer, a slow vendor | A scheduled trigger | `follow_up` |
+| A page, a status or a price with no events | A watcher App and `--on app --app <slug> --expect-event-within 1h`: no model runs until it changes. A scheduled trigger only for a wait that ends within a day | `wake_on` with `app_event` and `expect_event_within` |
 | A hand-off, a teammate, a workflow | Nothing: each reports back by itself | nothing |
 
-- **The fallback loop.** When the event may never come, the agent also sets a loop. The cadence fits the wait: a reply is checked first 2 to 4 hours later in the recipient's working hours, then 2 to 4 times a day; a deploy every 10 to 30 minutes; a slow vendor daily.
-- **The loop text carries the context:** what was sent, to whom, what to check, what to do on each outcome, and an end date (14 days by default). A loop has no expiry or backoff flag: the end date lives in the text, and the agent replaces a loop with a slower one after repeated empty checks.
+- **Scheduled fallback.** When the event may never come, the agent also sets a scheduled trigger. The cadence fits the wait: a reply is checked first 2 to 4 hours later in the recipient's working hours, then 2 to 4 times a day; a deploy every 10 to 30 minutes; a slow vendor daily.
+- **The trigger prompt carries the context:** what was sent, to whom, what to check, what to do on each outcome, and an end date (14 days by default). A trigger has no expiry or backoff flag: the end date lives in the text, and the agent replaces a trigger with a slower one after repeated empty checks.
 - **One line to the person:** "I'll check for replies every 3 hours until 14 Nov, or until all 12 answer."
-- **Each fire** checks, acts and reports what changed. When the condition holds or the end date passes, the agent removes every loop and trigger it set (`kortix loops rm`, `kortix triggers rm`).
-- **The session that can check owns the wake-up.** A background child that sent the emails sets its own loop. Each later turn of that child, a loop fire included, delivers one notice to its parent, so My Kortix hears every check.
-- **Session event triggers** are runtime triggers whose target is the session (`--session`, the default inside one). Sources: `webhook`, `event` (a connector), and any workspace event through `log` (`--on log --event "<type or glob>"`). `--on app --app <slug>` and `--on cr-merged --cr <number>` are shortcuts for the Event source on `app.<slug>.*` and `change_request.merged`. A fire arrives as `[REMINDER trigger.<id> — … trigger (<source>) …]`; a loop fire as `[REMINDER reminder.<id> — …]`. Neither is a user message.
+- **Each fire** checks, acts and reports what changed. When the condition holds or the end date passes, the agent removes every trigger it set (`kortix triggers rm`).
+- **The session that can check owns the wake-up.** A background child that sent the emails sets its own scheduled trigger. Each later turn of that child, a scheduled fire included, delivers one notice to its parent, so My Kortix hears every check.
+- **Session event triggers** are runtime triggers whose target is the session (`--session`, the default inside one). Sources: `webhook`, `event` (a connector), and any workspace event through `log` (`--on log --event "<type or glob>"`). `--on app --app <slug>` and `--on cr-merged --cr <number>` are shortcuts for the Event source on `app.<slug>.*` and `change_request.merged`. A fire arrives as `[REMINDER trigger.<id> — … trigger (<source>) …]`; a scheduled fire as `[REMINDER <id> — …]`. Neither is a user message.
 - **App events are the 24/7 watcher.** An App runs apart from every session: an `every` trigger calls it (no session, no model), it posts an App event only when the source changed, and a session trigger (`--on app`) or a `kortix.yaml` trigger wakes the agent. An event `id` built from the content makes an unchanged source fire nothing: Kortix accepts each `id` once per trigger for 30 days. See [Triggers and App events](#triggers-and-app-events).
-- **Loops off.** `403 feature_disabled` means the workspace turned Loops off (flag `reminders`). The agent says so and uses a one-off `at` trigger meanwhile.
+- **Scheduled session triggers off.** `403 feature_disabled` with `feature: reminders` means the workspace turned off scheduled session triggers. The agent says so and uses a one-off `at` trigger meanwhile. `403 agent_scope_insufficient` on `kortix triggers add` means the agent's `kortix_permissions` list has no `workspace.trigger.create`: `kortix remind "<text>"` with the same schedule flags (no `--runtime`), and `kortix reminders ls|pause|resume|run|rm`, need only `workspace.session.start`.
 
 **Long jobs: plan, delegate, set wake-ups, keep state, close out.** A job of many parts or many days outlives one turn and one context window: when the context fills, the agent continues in a fresh one and reads back from the session's full record what it needs. The same three sources teach one pattern for it:
 
 1. **Plan** the parallel parts and the waiting parts.
 2. **Delegate** with background `agent` calls (named, reused for follow-ups), a `workflow` for many agents, or a team for a shared task list. They report back by themselves.
-3. **Set wake-ups** for every outside wait: an event, plus a fallback loop with an end date.
-4. **Keep state outside the context:** the loop text (pending, next step, stop rule), a status file `out/status.md` in the session (done, pending, next check, open questions), or a Goal (the `kortix-goals` skill) for a multi-day outcome with independent verification. Goals is experimental and off by default. Turn it on in **Workspace admin** → **Feature flags**. Every woken turn reads the state first, advances it, updates it, and re-arms or removes its wake-ups.
-5. **Set Kortix up when the work repeats:** a workspace trigger, a watcher App, or a dedicated agent or skill. The agent asks first for anything that runs unattended long-term, spends credits on every run, or widens access. It sets its own session's loops without asking and announces them.
-6. **Close out:** remove every loop and session trigger it set, stop the agents it no longer needs (`task_stop`), and send a short final report.
+3. **Set wake-ups** for every outside wait: an event, plus a scheduled fallback with an end date.
+4. **Keep state outside the context:** the trigger prompt (pending, next step, stop rule), a status file `out/status.md` in the session (done, pending, next check, open questions), or a Goal (the `kortix-goals` skill) for a multi-day outcome with independent verification. Goals is experimental and off by default. Turn it on in **Workspace admin** → **Feature flags**. Every woken turn reads the state first, advances it, updates it, and re-arms or removes its wake-ups.
+5. **Set Kortix up when the work repeats:** a workspace trigger, a watcher App, or a dedicated agent or skill. The agent asks first for anything that runs unattended long-term, spends credits on every run, or widens access. It sets its own session's triggers without asking and announces them.
+6. **Close out:** remove every session trigger it set, stop the agents it no longer needs (`task_stop`), and send a short final report.
 
 The worked example is in the `kortix-system` skill, `references/scheduling.md` → Long jobs.
 
@@ -2480,7 +2480,7 @@ Commands an agent uses:
 | `kortix secrets sync` | Pull this session's secrets and grants now. |
 | `kortix cr open --title "<text>"` | Open a change request from the session branch. Inside a session it fills `--head` itself. It prints the outcome line: act on it (`kortix cr show <n>` prints it again). |
 | `kortix review submit --kind <kind> --title "<text>"` | Submit an output, a decision or a batch for review. |
-| `kortix loop "<prompt>" --in 24h` | Prompt this session again later (a loop). Loops are a workspace flag, on by default; `kortix workspaces features disable reminders` turns them off. `kortix remind` is an alias. |
+| `kortix triggers add "<prompt>" --in 24h` | Set a scheduled trigger that wakes this session. Use `--runtime --every <duration>` to repeat without editing `kortix.yaml`. The `reminders` flag controls scheduled session triggers. |
 | `kortix triggers add "<prompt>" --on cr-merged --cr <id>` | Wake this session when a change request merges. Other sources: `--on webhook --secret-env NAME`, `--on event`, `--on app`, or a schedule flag (`--every`, `--cron`, `--at`, `--in`). `--agent <name>` starts a new session of that agent instead. |
 | `kortix sessions update --label <label>` | Label the session the agent runs in. |
 
@@ -2580,9 +2580,8 @@ Every command prints its subcommands and flags with `kortix <command> --help`, o
 | `sync <subcommand>` | GitHub sync of a workspace on a config volume: `status`, `on`, `off`, `run` and `confirm-deletes`. | [GitHub sync](#github-sync) |
 | `cr <subcommand>` | Change requests: list, show, diff, open, merge, request changes, close and reopen. | [Git](/docs/developers#git) |
 | `review <subcommand>` | The review inbox: change requests, held connector calls and submitted outputs. | [Git](/docs/developers#git) |
-| `triggers <subcommand>` | Every trigger, `kortix.yaml` and runtime: `ls` lists both, `add` writes `kortix.yaml` (with `--on`, `--session` or `--runtime` it creates a runtime trigger), `fire`, `enable`, `disable`, `run`, `pause`, `resume` and `rm` take a slug or a runtime id. | [Triggers](/docs/guide#triggers) |
+| `triggers <subcommand>` | Every trigger, `kortix.yaml` and runtime: `ls` lists both, `add` writes `kortix.yaml` (with `--on`, `--session` or `--runtime` it creates a runtime trigger), `fire`, `enable`, `disable`, `run`, `pause`, `resume` and `rm` take a slug or a runtime id. `kortix loop`, `loops`, `remind` and `reminders` still work. | [Triggers](/docs/guide#triggers) |
 | `events <subcommand>` | The workspace event log, every occurrence in order: `ls`, `show`, `types`, `emit` a custom event, `tail` new events, `claim` and `release` work, and `watch` (emit an event when a command ends or a check passes). | [Triggers](/docs/guide#triggers) |
-| `loops <subcommand>` | A schedule into one session (a loop: a trigger that wakes the session that created it). `kortix loop "…" --in 24h` adds one. Alias: `reminders`. | [Triggers](/docs/guide#triggers) |
 | `chrome <subcommand>` | Inside a session: drive the person's own Chrome through the Kortix extension (`use`, `release`, `ls`, `status`). | [Kortix in Chrome](/docs/connect/chrome) |
 | `computer <subcommand>` | Connect your own computer, so your private sessions open its files at their own paths: `status`, `connect`, `access ask\|always\|off`, `disconnect`. The Kortix desktop app does the same in one click. | [Connect your own computer](/docs/guide#connect-your-own-computer) |
 | `artifacts <subcommand>` | Publish, save, share and list docs and pages from Drive, and read their versions. | [Artifact commands](#artifact-commands) |
@@ -6665,7 +6664,7 @@ const { applied_live, push_failed } = await s.changeModel('glm-5.3-flash');
 
 A refused `restore()` throws an `ApiError` with `code` `session_not_deleted`, `session_sandbox_removal_pending` (retry in a minute) or `session_purged`. A refused `recover()` throws `session_not_lost`, `session_transcript_missing`, `session_sandbox_removal_pending` or `session_log_restore_off`.
 
-Sharing, public links and loops are in [SDK reference](/docs/developers#sdk-reference).
+Sharing, public links and triggers are in [SDK reference](/docs/developers#sdk-reference).
 
 ### Files and previews
 
@@ -9569,11 +9568,11 @@ Routes: `/projects/{projectId}/files`, `/commits`, `/branches`, `/version-diff`,
 | `policies.list()` · `policies.set(policies)` | Workspace policies. |
 | `agentIdentities()` · `setAgentScope(agentName, scope)` | The workspace's agents as principals · bind secrets, connectors and policy sets to one agent. `scope.policy_sets` is `{ <slug>: <name> \| null }`, merged per connector; `null` or `'base'` removes the entry. |
 
-#### Triggers and loops
+#### Triggers
 
 | Method | What it does |
 | --- | --- |
-| `triggers.all()` | Every trigger the caller can see: `kortix.yaml` triggers (`origin: 'declared'`) and runtime ones (`origin: 'runtime'`: loops and `triggers.createRuntime` rows), `GET /v1/workspaces/<id>/triggers/all`. Each has a `source` (`schedule`, `webhook`, `event`, `app`, `change_request`) and a `target` (`agent`, `session` or `app`). Root export: `listUnifiedTriggers(projectId)`. React: `useUnifiedTriggers(projectId)`. |
+| `triggers.all()` | Every trigger the caller can see: `kortix.yaml` triggers (`origin: 'declared'`) and runtime ones (`origin: 'runtime'`: session `reminders` and `triggers.createRuntime` rows), `GET /v1/workspaces/<id>/triggers/all`. Each has a `source` (`schedule`, `webhook`, `event`, `app`, `change_request`) and a `target` (`agent`, `session` or `app`). Root export: `listUnifiedTriggers(projectId)`. React: `useUnifiedTriggers(projectId)`. |
 | `triggers.createRuntime({ prompt, name?, source, target })` | A runtime trigger, stored in the database (`POST …/triggers/runtime`, id `trigger.<hex>`). `target: { session_id }` wakes that session on each fire; `target: { agent }` starts a new session of that agent. `source: { type: 'change_request', cr_id?, base? }` fires when a change request merges. |
 | `triggers.updateRuntime(id, { enabled })` · `.runRuntime(id)` · `.removeRuntime(id)` | Pause or resume, fire once now, or delete a runtime trigger. A `kortix.yaml` one changes through `triggers.update` and the other slug methods. |
 | `triggers.list()` | Every trigger, with parse errors and `triggers_paused`. |
@@ -9583,7 +9582,7 @@ Routes: `/projects/{projectId}/files`, `/commits`, `/branches`, `/version-diff`,
 | `triggers.runs(slug, { cursor?, limit? }?)` · `triggers.projectRuns({ status?, cursor?, limit? }?)` | One trigger's runs · every run of the workspace, newest first: `{ runs, next_cursor }`. `limit` is 1 to 100, default 25. A page can hold fewer than `limit` runs while `next_cursor` is set. |
 | `triggers.replay(slug, runId, { confirmUnverified? }?)` | Fires again with the run's stored payload and the current spec. `409 run_in_progress` while the run is queued or running. `409 payload_unverified` for an unverified webhook payload without `confirmUnverified: true`. `422 payload_truncated` for a payload over 64 KiB. |
 | `triggers.setActivation(paused)` | Pauses or resumes every trigger of the workspace. |
-| `reminders.list()` · `reminders.updateMany(…)` · `reminders.removeMany(…)` | Loops (SDK name: reminders) on every session the caller can open. One session's loops are `s.reminders`. |
+| `reminders.list()` · `reminders.updateMany(…)` · `reminders.removeMany(…)` | Triggers (SDK name: reminders) on every session the caller can open. One session's triggers are `s.reminders`. |
 
 All trigger fields are in [Run triggers](/docs/developers#run-triggers) and [Triggers](/docs/guide#triggers).
 
@@ -9758,7 +9757,7 @@ See [Computers](/docs/guide#computers).
 | Agents | `peerMessages.send(body)` · `.list({ direction? }?)` · `.approve(messageId)` · `.deny(messageId)` | Messages between sessions: send, list received (`in`) or sent (`out`), deliver or drop a held message. |
 | Agents | `tasks.list()` · `.create(body)` · `.update(seq, body)` · `.remove(seq)` | The shared task list of the team this session leads. Agent teams are experimental and off by default. Turn them on in **Workspace admin** → **Feature flags**. |
 | Agents | `workflows.list()` · `workflows.control(runId, body)` | The workflow runs on this session's sandbox, newest first · pause, resume or stop a run, or restart one of its agents. `list` starts a sleeping session. |
-| Loops | `reminders.list()` · `.create(input)` · `.update(reminderId, input)` · `.remove(reminderId)` · `.run(reminderId)` | The session's reminders. `run` fires one now; the schedule does not move. |
+| Triggers | `reminders.list()` · `.create(input)` · `.update(reminderId, input)` · `.remove(reminderId)` · `.run(reminderId)` | The session's reminders. `run` fires one now; the schedule does not move. |
 
 `s.pending()` and `s.runtime` are deprecated. See [Deprecated names](#deprecated-names).
 
@@ -9779,7 +9778,7 @@ Every hook is in `@kortix/sdk/react`. Most are React Query hooks: unless a row s
 | `useSessionLog(session)` · `useSessionLogThread(session, threadId?, { throttleMs? }?)` | The session log, or `null` · one thread of it. |
 | `useChatTurns(messages)` | `TurnView[]`: each message classified with `classifyTurn`. |
 | `useSessionChildren(projectId, parentSessionId, { q, limit, enabled })` | The sessions one parent started, paged. |
-| `useSessionReminders(projectId, sessionId)` | The session's loops, with `update` and `remove`. |
+| `useSessionReminders(projectId, sessionId)` | The session's triggers, with `update` and `remove`. |
 | `useSessionMessageAuthors` · `useSessionModelUsage` · `useSessionUsage` · `useSessionProviderSecretPools` | The reads behind `s.messageAuthors()`, `s.modelUsage()`, `s.usage()` and `s.providerSecretPool.list()`. |
 | `useSessionWorkflows` · `usePeerMessages` · `useReachableAgents` · `useTeammates` · `useTeamTasks` | The workflow runs, peer messages, reachable agents, teammates and team tasks of one session. |
 | `useRunningSessions` | The workspace's sessions at work now (`working=only`). Polls every 5 s while `open`, 15 s while any runs, 20 s otherwise. |
@@ -9803,7 +9802,7 @@ Every hook is in `@kortix/sdk/react`. Most are React Query hooks: unless a row s
 | `useAccountSecretResources(accountId, projectId?)` | Account secret resources. |
 | `useWorkspaceTriggers(projectId)` | Triggers, with `create`, `update`, `remove`, `fire`, `dryRun` and `replay`. `fire.mutate(slug)` or `fire.mutate({ slug, payload? })` returns `FireWorkspaceTriggerResponse`. `dryRun.mutate(slug \| { slug, payload? })` returns `WorkspaceTriggerDryRunResult` and writes nothing. `replay.mutate({ slug, runId, confirmUnverified? })`. A fire and a replay refresh the triggers and every run list. |
 | `useTriggerRuns(projectId, slug, { enabled?, refetchInterval?, limit? }?)` · `useWorkspaceTriggerRuns(projectId, { status? }?, { enabled?, refetchInterval? }?)` | Runs as an infinite query paged by `next_cursor`. Read `data.pages[].runs`; call `fetchNextPage()` while `hasNextPage`. No polling unless you pass `refetchInterval` (ms). `limit` is 1 to 100 (server default 25), and a set limit is its own cache entry. |
-| `useWorkspaceReminders(projectId)` | The workspace's loops, with `update`, `remove`, `updateMany` and `removeMany`. |
+| `useWorkspaceReminders(projectId)` | The workspace's triggers, with `update`, `remove`, `updateMany` and `removeMany`. |
 | `useChangeRequests(projectId, status?)` | Change requests, with `open`, `merge`, `close` and `requestChanges`. A merge also refreshes Files. |
 | `useConfigSuggestions(workspaceId, options?)` | One page of suggestions, keyed under the change requests. Every `useChangeRequests` mutation refreshes it. |
 | `useReviewItemPages(projectId, query)` · `useReviewSummary(projectId)` · `useSessionsNeedingInput(projectId)` | The review inbox as an infinite query (rows: `reviewItemsOf(query.data)`) · the summary, polled every 60 s · blocked sessions, polled every 30 s. |

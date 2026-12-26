@@ -246,7 +246,7 @@ describe('kortix triggers: runtime triggers', () => {
   test('help describes source + target and the runtime verbs', async () => {
     const r = await runCli(['triggers', '--help']);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain('A loop is a trigger that wakes the session that created it.');
+    expect(r.stdout).toContain('A runtime trigger can wake an existing session without editing kortix.yaml.');
     expect(r.stdout).toContain('--on cr-merged');
   }, 60_000);
 });

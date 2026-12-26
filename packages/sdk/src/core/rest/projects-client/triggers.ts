@@ -552,7 +552,7 @@ export const deleteProjectTrigger = deleteWorkspaceTrigger;
 
 /**
  * The account's Pause all triggers: `paused` stops every automatic fire in
- * every project of the account — schedules, loops (reminders), webhooks, app events and
+ * every project of the account — schedules, session reminders, webhooks, app events and
  * monitors. A manual fire still runs.
  */
 export interface AccountAutomationsStatus {

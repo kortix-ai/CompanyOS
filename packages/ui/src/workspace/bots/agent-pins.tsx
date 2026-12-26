@@ -17,6 +17,7 @@ import { Skeleton } from '../../primitives/skeleton';
 import { errorToast, undoToast } from '../../primitives/toast';
 import { itemTab, type PanelSection, type PanelTab } from './bot-panel-tabs';
 import { SECTION_ICON } from './agent-panel-icons';
+import { useUiHostConfig } from '../../providers/ui-provider';
 import { PanelEmpty } from './bot-panel-empty';
 
 /** What can be kept in the Agent's header: an artifact, an App, a goal (by id) or a section of its panel (`page`). */
@@ -86,14 +87,16 @@ export function useAgentPins(projectId: string, botId: string, /** The viewer ma
   // Goals can be turned off after one was pinned: its pin waits, stored, until they are on again.
   const goalsFlag = useFeatureFlag(projectId, 'goals');
   const goalsOff = !goalsFlag.isLoading && !goalsFlag.enabled;
+  const { standaloneGoalsEnabled } = useUiHostConfig();
   const pins = useMemo(
     () =>
       stored.flatMap((tab): AgentPin[] =>
-        (tab.kind === 'page' && !PIN_PAGES.has(tab.ref)) || (goalsOff && (tab.kind === 'goal' || (tab.kind === 'page' && tab.ref === 'goals')))
+        (tab.kind === 'page' && !PIN_PAGES.has(tab.ref)) || (goalsOff && tab.kind === 'goal') ||
+        ((goalsOff || !standaloneGoalsEnabled) && tab.kind === 'page' && tab.ref === 'goals')
           ? []
           : [{ tabId: tab.id, kind: tab.kind, id: tab.kind === 'app' ? (appOf(apps, tab.ref)?.app_id ?? tab.ref) : tab.ref, label: tab.title }],
       ),
-    [stored, apps, goalsOff],
+    [stored, apps, goalsOff, standaloneGoalsEnabled],
   );
   const { mutate } = setTabs;
   const write = useCallback((next: StoredBotTab[]) => mutate({ botId, tabs: next }, { onError: () => errorToast(t('saveFailed')) }), [mutate, botId, t]);

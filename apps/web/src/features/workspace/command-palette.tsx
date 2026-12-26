@@ -1,5 +1,6 @@
 'use client';
 
+import { useUiHostConfig } from '@kortix/ui';
 import { useChromeOffered } from '@kortix/ui/internal/chrome/use-chrome-offered';
 import { SessionSharedIcon } from '@kortix/ui/workspace/projects/session-shared-icon';
 import {
@@ -879,6 +880,7 @@ function FeatureFlagsPage({
   // Fail-closed while the probe is in flight — the same rule `ExperimentalTab`
   // applies, so a slow probe never offers a toggle the server would reject.
   const canEdit = !writeCap.isLoading && writeCap.allowed === true;
+  const { standaloneGoalsEnabled } = useUiHostConfig();
 
   const [pendingValues, setPendingValues] = useState<Record<string, boolean>>({});
 
@@ -911,7 +913,7 @@ function FeatureFlagsPage({
   });
 
   const features = useMemo(() => {
-    const available = (projectQuery.data?.experimental_features ?? []).filter((f) => f.available);
+    const available = (projectQuery.data?.experimental_features ?? []).filter((f) => f.available && (f.key !== 'goals' || standaloneGoalsEnabled || canEdit));
     const withPending = available.map((f) => ({
       ...f,
       enabled: pendingValues[f.key] ?? f.enabled,
@@ -927,7 +929,7 @@ function FeatureFlagsPage({
         f.key.toLowerCase().includes(q) ||
         (f.description ?? '').toLowerCase().includes(q),
     );
-  }, [projectQuery.data?.experimental_features, pendingValues, query]);
+  }, [projectQuery.data?.experimental_features, pendingValues, query, standaloneGoalsEnabled, canEdit]);
 
   if (projectQuery.isLoading) {
     return (
@@ -1201,6 +1203,7 @@ export function CommandPalette({
   // different concept from the
   // per-project feature flags this gates on.
   const { flags: projectFlags } = useFeatureFlags(open ? projectId : null);
+  const { standaloneGoalsEnabled } = useUiHostConfig();
 
   // Legacy memory search: chat layers or the Wiki on a config volume.
   // Hits of an older query stay in the hook while the next loads.
@@ -1467,6 +1470,7 @@ export function CommandPalette({
       if (item.requiresRuntime && !runtimeSupports(runtimeCapabilities, item.requiresRuntime)) continue;
       if (item.requiresProject && !projectId) continue;
       if (item.requiresFlag && !projectFlags[item.requiresFlag]) continue;
+      if (item.id === 'proj-goals' && !standaloneGoalsEnabled) continue;
       if (item.hiddenWhenFlag && projectFlags[item.hiddenWhenFlag]) continue;
       // Channels replace New session: a thread starts from a channel's composer.
       if (item.id === 'new-session' && projectFlags.chat) continue;
@@ -1509,6 +1513,7 @@ export function CommandPalette({
     activeAccountId,
     sidebarCtx,
     projectFlags,
+    standaloneGoalsEnabled,
     tI18nComplete,
     customizeTabs,
     accountSections,

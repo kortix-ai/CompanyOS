@@ -208,7 +208,7 @@ Roles and groups are described in [People and access](/docs/guide#teams).
 | --- | --- |
 | **New session** | Starts a session. |
 | **Inbox** | Your notifications from every workspace. The number is how many you have not read. |
-| **Customize** | Your agents and what they use: **Agents**, **Skills**, **Connectors**, **Triggers**, **Loops**, **Models**, **Secrets**, **Repo**, **Review** and **Settings**. **Settings** opens **Workspace admin**, which holds the workspace's settings, including **Feature flags**. |
+| **Customize** | Your agents and what they use: **Agents**, **Skills**, **Connectors**, **Triggers**, **Models**, **Secrets**, **Repo**, **Review** and **Settings**. **Settings** opens **Workspace admin**, which holds the workspace's settings, including **Feature flags**. |
 | **Drive** | **My files**: your own files and what agents remember about you. |
 | **Apps** | The workspace's Apps. |
 | **Artifacts** | The docs and web pages shared in the workspace. |
@@ -224,7 +224,7 @@ Kortix tells you when something needs you or is done:
 
 - A session you started, prompted or follow finishes, fails, asks you a question or asks for a permission.
 - Someone shares a session with you.
-- A trigger or loop you follow starts failing, is paused, or works again.
+- A trigger you follow starts failing, is paused, or works again.
 - Someone comments on an Artifact you follow.
 - Your capture computer stops recording, or records again.
 
@@ -282,7 +282,7 @@ To steer the work, tell My Kortix what you want:
 | "Tell the session working on the pricing page that the copy is approved." | That session gets the message. Type `@` to pick a session by name. |
 | "Tell me when it's done." | You get one notice when that session finishes. |
 
-When work waits on someone else, such as replies to emails an agent sent, the agent sets its own check-ins and My Kortix tells you what each check found. See [Loops](#reminders).
+When work waits on someone else, such as replies to emails an agent sent, the agent sets its own check-ins and My Kortix tells you what each check found. See [Session triggers](#reminders).
 
 **Messages from other sessions.** A message from another session shows as one line, for example **Message from @reviewer**. It never approves anything for you. To decide on each message yourself, set the session to **Hold messages**: each message then waits 5 minutes for your **Approve** or **Deny**. **Refuse messages** turns them all away.
 
@@ -741,7 +741,7 @@ Connectors also work the other way round: your AI tool can start Kortix sessions
 
 <video src="/media/guide/automations.mp4" aria-label="Triggers in Kortix: creating a daily scheduled trigger" controls muted playsInline preload="metadata" style={{ width: '100%', borderRadius: '8px', border: '1px solid var(--border)' }} />
 
-A trigger starts agent work with nobody at the keyboard. It reads **When** an event happens, **then** do something. Everything that can start a trigger is an event, and each one comes from somewhere:
+A trigger runs work on a schedule or when an event happens. Use a Scheduled trigger for a time or cadence, or an Event trigger for something that happens in Kortix or another app:
 
 | When | Comes from | Good for |
 | --- | --- | --- |
@@ -752,17 +752,18 @@ A trigger starts agent work with nobody at the keyboard. It reads **When** an ev
 
 Connector events are experimental and off by default. Turn them on in **Workspace admin** → **Feature flags** → **Composio event triggers**.
 
-| Target | A fire | Called |
-| --- | --- | --- |
-| **Agent** | Starts a new session of that agent, on its own cloud computer. | A trigger |
-| **Session** | Wakes one session that already exists, with its full history. | A loop |
+| Target | What happens when it fires |
+| --- | --- |
+| **Agent** | Starts a new session of that agent, on its own cloud computer. |
+| **Session** | Wakes an existing session, with its full history. |
+| **App** | Calls an App route without starting a session. |
 
 Any source works with either target. To react to something outside Kortix, use a webhook when the other system can send one. Otherwise, use a schedule that checks it.
 
 A trigger lives in one of two places:
 
 - **In `kortix.yaml`**, under `triggers:`. It changes through a commit, so it is reviewed like code. The **Triggers** page and the API mark it **kortix.yaml**.
-- **Created at runtime**, in the database. An agent or a person creates it with one command or API call, with no commit, and it is gone when you remove it. Every loop is one. The **Triggers** page marks it **Created at runtime**.
+- **Created at runtime**, in the database. An agent or a person creates it with one command or API call, with no commit, and it is gone when you remove it. A session check-in is one example. The **Triggers** page marks it **Created at runtime**.
 
 <a id="the-kinds-of-trigger" />
 
@@ -816,25 +817,25 @@ To create a trigger at runtime, use the CLI: `kortix triggers add "<prompt>"` wi
 
 <a id="reminders" />
 
-### Loops
+### Session triggers
 
-A loop is a trigger that wakes the session that created it instead of starting a new one. It sends a message into that session later, once or on repeat: "in 24 hours, check whether the vendor replied." The session wakes with its full history and continues.
+A session trigger wakes an existing session instead of starting a new one. It sends a message into that session later, once or on repeat: "in 24 hours, check whether the vendor replied." The session wakes with its full history and continues.
 
-A session can also be woken by a webhook, an event or a merged change request: `kortix triggers add "…" --on cr-merged --cr <id>`. From a terminal, `kortix loop "…" --in 24h` sets a loop. Loops are on by default. They are listed on the **Triggers** page under **Created at runtime**, and each session shows the triggers that wake it.
+A session can also be woken by a webhook, an event or a merged change request: `kortix triggers add "…" --on cr-merged --cr <id>`. From a terminal, `kortix triggers add "…" --in 24h` sets a scheduled trigger. Scheduled session triggers are on by default. They are listed on the **Triggers** page under **Created at runtime**, and each session shows the triggers that wake it.
 
 #### Agents follow up on their own
 
 You do not have to say "check back later". When an agent does something whose answer comes later, such as emailing a vendor, submitting a form, opening a change request or starting a deploy, it sets its own check-in before it stops:
 
-1. **It picks the signal.** When the answer can announce itself (a change request merges, a connected inbox gets a new email, a system calls a link, an App reports a change), the session wakes the moment it happens. Otherwise, and as a backup when the answer may never come, it sets a loop.
-2. **It paces the loop to the wait.** For replies from people: a first check a few hours later, in their working hours, then a few times a day. For a deploy: every 10 to 30 minutes. For a slow vendor: once a day. Every loop has an end date, 14 days unless you name another.
+1. **It picks the signal.** When the answer can announce itself (a change request merges, a connected inbox gets a new email, a system calls a link, an App reports a change), the session wakes the moment it happens. Otherwise, and as a backup when the answer may never come, it sets a scheduled trigger.
+2. **It paces the check-in to the wait.** For replies from people: a first check a few hours later, in their working hours, then a few times a day. For a deploy: every 10 to 30 minutes. For a slow vendor: once a day. Every check-in has an end date, 14 days unless you name another.
 3. **It tells you in one line**, for example: "I'll check for replies every 3 hours until 14 Nov, or until all 12 answer."
 4. **Each check** looks for the answer and acts on it. You hear only what changed. After several checks with nothing new, the agent checks less often.
-5. **It cleans up.** When the work is done or the end date passes, the agent removes its loops.
+5. **It cleans up.** When the work is done or the end date passes, the agent removes its session triggers.
 
-**See or stop a loop.** A session with an active loop shows a clock at the top. Select it to see each loop and when it runs next, and to pause or remove it. The **Triggers** page lists the loops of every session. You can also tell the agent "stop checking".
+**See or stop a session trigger.** A session with an active trigger shows a clock at the top. Select it to see what wakes the session, and to pause or remove the trigger. Find them on the **Triggers** page, or tell the agent "stop checking".
 
-**Long jobs.** For a job with many parts or many days, such as "find printers, get 12 quotes and order from the best one", the agent plans the parts, hands the parallel ones to other agents, sets a check-in for each wait, and keeps a short status note so that every check-in starts where the last one stopped. When the work will repeat, such as a quote round every quarter, it offers to set up a trigger or a dedicated agent, and asks you first. When the job is done, it removes its loops, stops the agents it started, and sends you a short final report.
+**Long jobs.** For a job with many parts or many days, such as "find printers, get 12 quotes and order from the best one", the agent plans the parts, hands the parallel ones to other agents, sets a check-in for each wait, and keeps a short status note so that every check-in starts where the last one stopped. When the work will repeat, such as a quote round every quarter, it offers to set up a trigger or a dedicated agent, and asks you first. When the job is done, it removes its session triggers, stops the agents it started, and sends you a short final report.
 
 To watch something around the clock, such as a status page or a price, an agent can build a small App that checks it on a schedule and reports an App event only when it changes. The App runs on its own, apart from any session, and wakes the session the moment the change happens. See [Apps](#apps).
 
@@ -844,7 +845,7 @@ To watch something around the clock, such as a status page or a price, an agent 
 - **Auto-pause.** A trigger that hits its hourly limit 2 hours in a row pauses itself. It shows **Paused** until you select **Resume**.
 - **No model or no credits.** A trigger runs without a person, so it can use only model keys and accounts shared with the whole workspace. When the workspace has none, or the wallet cannot pay for a run, the trigger pauses when you save it or at its first refused run. The list shows **No model** or **No credits**, and the trigger page says why. It resumes by itself a few minutes after you add a shared model key in **Models** or top up the wallet. A trigger you save turned off is not checked.
 - **Failures.** A failed run shows **Last run didn’t finish**. When a trigger's runs start to fail, a workspace owner's phone gets one notification.
-- **Pause everything.** **Workspace settings** → **Settings** → **Triggers** → **Pause all triggers** stops every schedule, webhook, event and loop in the workspace.
+- **Pause everything.** **Workspace settings** → **Settings** → **Triggers** → **Pause all triggers** stops all scheduled and event triggers in the workspace.
 
 ## Computers
 
@@ -1100,14 +1101,14 @@ On `POST /v1/chat/completions`, a fallback answer also carries a `kortix` object
 
 An outcome in Kortix is a **goal**: what you want, plus a definition of done. The agent assigned to it works on it, wake after wake, until a separate verifier session confirms that it is done.
 
-Goals are experimental and off by default. Turn them on in **Workspace admin** → **Feature flags** → **Goals**. Goals also need loops, which are on by default.
+Standalone Goals are experimental. A workspace admin can enable the Goals engine when needed; chat goal mode is separate. Scheduled session triggers are on by default and provide the heartbeat. The standalone Goals list and creation UI are hidden by default. Open an existing goal from its session or a goal notification to use its controls.
 
 Three things work together:
 
 | Part | Decides |
 | --- | --- |
 | Agent | Who works on the goal. The agent's grants decide what the goal may touch. |
-| Loop or trigger | When work starts: the heartbeat, your answer, a merged change request. |
+| Triggers | When work starts: the heartbeat, your answer, a merged change request. |
 | Goal | What done means. Kortix keeps the goal's state; the brief and the proof sit in a folder in Drive. |
 
 ### How it works
@@ -1200,16 +1201,16 @@ When a goal cannot go on by itself, its page says **Blocked**, why, and the next
 
 <Steps>
 <Step title="Turn on Goals">
-Turn on **Goals** in **Workspace admin** → **Feature flags**.
+Turn on **Goals** in **Workspace admin** → **Feature flags**. A chat can work on a goal without it; a goal's own page needs it.
 </Step>
 <Step title="State the outcome">
-On the **Goals** page, **New goal** starts one from the outcome, or from a template. In a session that is already under way, say "make this a goal".
+In a chat, say "make this a goal" and what you want. The chat then works on it until it is done.
 </Step>
 <Step title="Read the plan">
 The agent writes the done criteria, starts the work, and asks you for what only you can give.
 </Step>
 <Step title="Follow it">
-Open **Goals** in the workspace sidebar. It lists every goal you can see: your own, the ones for you, the ones shared with you, and every goal for a workspace admin. **Assigned to me** shows the goals that are for you. A goal's page shows its brief, criteria, activity, the next and last wake, the wakes used today, and the sessions, with the controls you may use.
+Follow a goal in its chat, or open its page from its session or a goal notification. A goal's page shows its brief, criteria, activity, the next and last wake, the wakes used today, and the sessions, with the controls you may use.
 </Step>
 </Steps>
 
@@ -1418,7 +1419,7 @@ The caller hears nothing until a client connects, and their audio before that is
 
 - **US texting.** US carriers deliver texts from a local number only once the number is on a registered 10DLC campaign. Until then, the number receives texts and makes calls, and an outbound text is refused with the carrier's reason.
 - **STOP and HELP.** The carrier answers STOP, HELP and START itself and blocks texts to a person who sent STOP. Those words never reach the agent.
-- **Loops.** When one person sends more than 30 texts in an hour (10 when the other side is a Kortix number), the agent reads the rest after the hour. The texts are kept, and the number's card says so.
+- **Rate limit.** When one person sends more than 30 texts in an hour (10 when the other side is a Kortix number), the agent reads the rest after the hour. The texts are kept, and the number's card says so.
 - **Calls.** A call lasts at most 2 hours. International calls and texts are off: numbers reach US and Canadian numbers. A number never texts, calls, transfers or forwards to a pay-per-call number (+1 900, +1 976).
 - **Send limits.** A number sends at most 60 texts and places at most 20 calls an hour. Past that, the agent is told to try again later, and the number's card says so.
 - **When a call ends.** An agent that placed a call goes on with its task after the hang-up: "call them, then report back" finishes.

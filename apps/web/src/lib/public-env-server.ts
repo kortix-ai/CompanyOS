@@ -34,6 +34,7 @@ function readServerPublicEnv(): PublicRuntimeEnv {
     DISABLE_LANDING_PAGE: read('DISABLE_LANDING_PAGE') === 'true',
     SERVICES_PAGES_ENABLED:
       read('SERVICES_PAGES_ENABLED') === 'true' || process.env.NODE_ENV === 'development',
+    STANDALONE_GOALS_ENABLED: read('STANDALONE_GOALS_ENABLED') === 'true',
     LOOPMAXXING_ENABLED:
       read('LOOPMAXXING_ENABLED') === 'true' || process.env.NODE_ENV === 'development',
     LOOPMAXXING_ANNOUNCED:

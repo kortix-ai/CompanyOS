@@ -53,7 +53,7 @@ import {
   NavigationArrowIcon,
   PlusIcon,
 } from '@phosphor-icons/react';
-import { UiLink as Link, useUiPathname, useUiRouter } from '../../providers/ui-provider';
+import { UiLink as Link, useUiHostConfig, useUiPathname, useUiRouter } from '../../providers/ui-provider';
 import { NeedsYouSection } from '../bots/bot-rail-panel';
 import { botIdFromPath } from '../bots/bot-sidebar-list';
 import { useCapabilityAccess } from '../../internal/layout/project-settings-nav';
@@ -793,7 +793,8 @@ function RailedProjectSidebar({
   const kortixBot = kortixBotFlag.enabled === true;
   // Beside the icon rail (`sidebar_rail`), the sidebar holds the Review list on the Review page, never the sessions.
   const onReview = !agentRail && !!reviewPath && pathname === reviewPath;
-  const showingPage: RailPanelPage | 'review' | null =
+  const { standaloneGoalsEnabled } = useUiHostConfig();
+  const activePage: RailPanelPage | 'review' | null =
     !showingSettings && !showingSpaces
       ? onReview && (!peeking || peekSection === 'review')
         ? 'review'
@@ -801,6 +802,7 @@ function RailedProjectSidebar({
         ? isRailPanelPage(peekSection) ? peekSection : null
         : railPanelPageOf(projectId, pathname)
       : null;
+  const showingPage = activePage === 'goals' && !standaloneGoalsEnabled ? null : activePage;
   const pageLabel =
     showingPage === 'review' ? t('review') : showingPage === 'bots'
       ? t('iconRail.bot')

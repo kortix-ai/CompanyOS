@@ -15,7 +15,7 @@
  * item sends that person a `mention` notification. A person's comment on an
  * item an agent session created is delivered into that session.
  *
- * Scheduled triggers and Loops are not calendar items: read their fires from
+ * Triggers are not calendar items: read their fires from
  * {@link listUnifiedTriggers}.
  */
 

@@ -1,0 +1,49 @@
+{
+  "Version": "2008-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::111122223333:role/ReservedAI-Write"
+      },
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject"
+      ],
+      "Resource": "arn:aws:s3:::reserved-ai-cur-1258ae51-cd77-4578-8dbe-bb077cb927c3.9350648982/*"
+    },
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::111122223333:role/ReservedAI-Write"
+      },
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::reserved-ai-cur-1258ae51-cd77-4578-8dbe-bb077cb927c3.9350648982"
+    },
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Service": [
+          "billingreports.amazonaws.com",
+          "bcm-data-exports.amazonaws.com"
+        ]
+      },
+      "Action": [
+        "s3:GetBucketAcl",
+        "s3:GetBucketPolicy"
+      ],
+      "Resource": "arn:aws:s3:::reserved-ai-cur-1258ae51-cd77-4578-8dbe-bb077cb927c3.9350648982"
+    },
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Service": [
+          "billingreports.amazonaws.com",
+          "bcm-data-exports.amazonaws.com"
+        ]
+      },
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::reserved-ai-cur-1258ae51-cd77-4578-8dbe-bb077cb927c3.9350648982/*"
+    }
+  ]
+}

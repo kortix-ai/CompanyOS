@@ -55,9 +55,8 @@ import { viewerAuthor } from '../turn/message-author';
  * mid-handover. Sharing the render makes the contract structural instead of
  * aspirational: there is nothing left to keep in sync.
  *
- * No waiting row: no model is thinking while the computer boots or the prompt
- * is on its way, and a row drawn here sat 13px below the turn's own, so it
- * jumped at the handover (KRTX-6060). The composer's Stop says a send is live.
+ * A local send can acknowledge its startup in the same slot as the first
+ * activity. A preview by itself is not evidence that the agent is thinking.
  */
 export function OptimisticTurn({
   /** The prompt text, already carrying any upload refs
@@ -87,6 +86,7 @@ export function OptimisticTurn({
    */
   uploadStatus,
   deliveryStatus,
+  starting,
   className,
 }: {
   text: string;
@@ -96,10 +96,11 @@ export function OptimisticTurn({
   attachments?: ReadonlyArray<SentAttachment>;
   uploadStatus?: AttachmentUploadStatus;
   deliveryStatus?: ReactNode;
+  starting?: boolean;
   className?: string;
 }) {
   return (
-    <div data-turn-id="optimistic" className={cn('group/turn mt-12 first:mt-0', className)}>
+    <div data-turn-id="optimistic" className={cn('group/turn mt-12 first:mt-0', starting && 'text-factor-[2] space-y-2.5', className)}>
       <div className="flex justify-end">
         <OptimisticUserBubble
           text={text}
@@ -111,7 +112,17 @@ export function OptimisticTurn({
           deliveryStatus={deliveryStatus}
         />
       </div>
+      {starting ? <TurnStartingRow /> : null}
     </div>
+  );
+}
+
+export function TurnStartingRow() {
+  const t = useTranslations('sessionUi.turn');
+  return (
+    <p role="status" data-turn-starting className="text-muted-foreground py-0.5 text-sm font-medium leading-normal">
+      {t('starting')}
+    </p>
   );
 }
 

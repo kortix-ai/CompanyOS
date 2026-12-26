@@ -85,12 +85,13 @@ function serve(release: Release): string {
   return dir;
 }
 
-function run(script: string, releaseDir: string): { status: number | null; out: string } {
+function run(script: string, releaseDir: string, scanner?: string): { status: number | null; out: string } {
   const cwd = mkdtempSync(join(tmpdir(), 'gitleaks-run-'));
   // An install into /usr/local/bin lands here instead: on a developer machine the
   // fixture must never replace the real gitleaks (or fail on someone else's).
   const bin = join(cwd, 'bin');
   mkdirSync(bin);
+  if (scanner) writeFileSync(join(bin, 'gitleaks'), `#!/bin/sh\n${scanner}\n`, { mode: 0o755 });
   const result = spawnSync('bash', ['-c', script], {
     cwd,
     env: {
@@ -108,6 +109,20 @@ function run(script: string, releaseDir: string): { status: number | null; out: 
   });
   return { status: result.status, out: `${result.stdout}${result.stderr}` };
 }
+
+describe('full-history scan reports findings but fails on scanner errors', () => {
+  const script = runBlock(readWorkflow('security-scan.yml'), 'Scan full history');
+
+  test.each([
+    ['findings', 'echo "1:00PM WRN leaks found: 1" >&2', 0],
+    ['a native failure', 'exit 1', 1],
+    ['a Git history error logged by an otherwise successful scan',
+      'echo "1:00PM ERR [git] synthetic history error" >&2; echo "1:00PM INF no leaks found" >&2', 1],
+  ])('%s', (_case, scanner, expected) => {
+    const { status, out } = run(script, '', scanner);
+    expect(status, out).toBe(expected);
+  });
+});
 
 // Both workflows install the scanner before it decides whether a committed
 // secret blocks anything.

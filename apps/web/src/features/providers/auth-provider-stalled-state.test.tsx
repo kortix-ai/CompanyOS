@@ -4,7 +4,7 @@
  * arrives after it changes nothing on its own (KRTX-6110).
  */
 import { afterEach, beforeEach, expect, jest, mock, test } from 'bun:test';
-import { act, createElement } from 'react';
+import { act, createElement, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Window } from 'happy-dom';
 
@@ -58,7 +58,10 @@ const NOT_RESPONDING = 'Authentication is not responding. Check your connection 
 let root: Root;
 let auth: ReturnType<typeof useAuth>;
 function Probe() {
-  auth = useAuth();
+  const value = useAuth();
+  useLayoutEffect(() => {
+    auth = value;
+  }, [value]);
   return null;
 }
 const flush = () => act(async () => {

@@ -180,6 +180,8 @@ export async function ensureSessionImage(
     budgetMs?: number;
     /** Injected in tests. */
     lastBooted?: typeof lastBootedImage;
+    /** Injected in tests; historical session records do not prove provider readiness. */
+    fallbackState?: SandboxProviderAdapter['getSnapshotState'];
     /** Injected in tests. */
     resolve?: typeof ensureSandboxImage;
   } = {},
@@ -221,7 +223,9 @@ export async function ensureSessionImage(
     waitingOn: current.state,
     elapsedMs: Date.now() - started,
   };
-  if (!fallback) {
+  const fallbackState = opts.fallbackState ?? ((name: string) => getSandboxProvider(provider).getSnapshotState(name));
+  const active = fallback && await fallbackState(fallback.snapshotName).then((state) => state === 'active').catch(() => false);
+  if (!active) {
     // Only past the budget: a project's first image build is not a slow step.
     if (!BUILD_WAIT_STATES.has(current.state)) {
       logger.warn('[snapshots] image resolution over budget; no earlier boot to fall back to', context);

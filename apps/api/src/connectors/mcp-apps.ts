@@ -143,6 +143,7 @@ export const MCP_APPS: readonly McpApp[] = [
   { slug: 'intercom', name: 'Intercom', description: 'Conversations, contacts and tickets.', domain: 'intercom.com', categories: ['customer-support'], url: 'https://mcp.intercom.com/mcp', icon: true, auth: DCR },
   { slug: 'posthog', name: 'PostHog', description: 'Product analytics, flags and experiments.', domain: 'posthog.com', categories: ['product-analytics'], url: 'https://mcp.posthog.com/mcp', icon: true, auth: DCR },
   { slug: 'sentry', name: 'Sentry', description: 'Errors, issues and releases.', domain: 'sentry.io', categories: ['developer-tools', 'monitoring'], url: 'https://mcp.sentry.dev/mcp', icon: true, auth: DCR },
+  { slug: 'logbrew', name: 'LogBrew', description: 'Errors, logs, traces and product analytics.', domain: 'logbrew.co', categories: ['developer-tools', 'monitoring'], url: 'https://logbrew.co/mcp', icon: true, auth: DCR },
   { slug: 'supabase', name: 'Supabase', description: 'Projects, databases and edge functions.', domain: 'supabase.com', categories: ['developer-tools', 'database'], url: 'https://mcp.supabase.com/mcp', icon: true, auth: DCR },
   { slug: 'neon', name: 'Neon', description: 'Serverless Postgres projects and branches.', domain: 'neon.tech', categories: ['developer-tools', 'database'], url: 'https://mcp.neon.tech/mcp', icon: false, auth: DCR },
   { slug: 'vercel', name: 'Vercel', description: 'Projects, deployments and logs.', domain: 'vercel.com', categories: ['developer-tools', 'hosting'], url: 'https://mcp.vercel.com', icon: true, auth: DCR },

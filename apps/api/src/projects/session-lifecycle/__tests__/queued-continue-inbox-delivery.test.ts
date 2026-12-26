@@ -650,6 +650,7 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
       if (scenario.write === 'parked') expect(parkedCalls[0]).toEqual({ commandId: 'cmd-1', reason: scenario.reason });
       if (scenario.write === 'requeued') expect(unlandedRequeues[0]).toEqual({ commandId: 'cmd-1', reason: scenario.reason });
       if (scenario.write === 'failed') expect(failedCalls[0]).toMatchObject({ message: scenario.reason, options: { retryable: scenario.retryable } });
+      if (scenario.delivery === 'no-session') expect(failedCalls[0]).toMatchObject({ options: { deliveryOutcome: 'no-session' } });
       succeededCalls = [];
       parkedCalls = [];
       unlandedRequeues = [];

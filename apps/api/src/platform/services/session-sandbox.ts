@@ -1,4 +1,5 @@
 import { type EnvironmentNetwork, parseResidentialProxy } from '@kortix/shared/sandbox';
+import { PlatinumHttpError } from '../../shared/platinum';
 /**
  * session-sandbox.ts
  *
@@ -157,6 +158,9 @@ export interface ProvisionSessionSandboxResult {
  * says missing. Detect that one specific race so we can rebuild and retry once.
  */
 function isSnapshotMissingOnProvider(error: unknown): boolean {
+  if (error instanceof PlatinumHttpError && error.status === 404 && error.code === 'template_not_found') {
+    return true;
+  }
   const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
   if (!message.includes('snapshot')) return false;
   return message.includes('not found') || message.includes('does not exist');

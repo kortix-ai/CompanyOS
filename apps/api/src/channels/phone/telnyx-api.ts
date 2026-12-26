@@ -486,9 +486,19 @@ export async function listTelnyxDetailRecords(recordType: TelnyxBilledRecordType
   const out: TelnyxDetailRecord[] = [];
   for (const range of ['yesterday', 'today']) {
     for (let page = 1; page <= 200; page++) {
-      const r = await telnyxRequest<{ data: Array<Record<string, any>>; meta?: { total_pages?: number } }>(account.apiKey, '/detail_records', {
-        query: { 'filter[record_type]': recordType, 'filter[date_range]': range, 'page[number]': page, 'page[size]': 50 },
-      });
+      // Retry only this read-only page. Never replay a phone command or a charge.
+      const readPage = async (attempt = 0): Promise<{ data: Array<Record<string, unknown>>; meta?: { total_pages?: number } }> => {
+        try {
+          return await telnyxRequest(account.apiKey, '/detail_records', {
+            query: { 'filter[record_type]': recordType, 'filter[date_range]': range, 'page[number]': page, 'page[size]': 50 },
+          });
+        } catch (err) {
+          if (!(err instanceof TelnyxApiError) || attempt >= 2 || !(err.status === null || (err.status >= 500 && err.status <= 599))) throw err;
+          await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+          return readPage(attempt + 1);
+        }
+      };
+      const r = await readPage();
       for (const row of r.data ?? []) out.push(detailRecord(recordType, row));
       if (!r.meta?.total_pages || page >= r.meta.total_pages) break;
     }

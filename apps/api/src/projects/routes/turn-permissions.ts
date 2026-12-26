@@ -11,7 +11,7 @@ import { projectsApp } from '../lib/app';
 import { askNotificationContext } from '../lib/notification-recipients';
 import { sandboxTokenMayActOnSession } from '../lib/sandbox-token-session';
 import { recordPendingPermission, takeApprovedCall } from '../lib/pending-permissions';
-import { askExpiresAt, liveWaitMsFor, surfaceSessionIdOf } from '../lib/session-asks';
+import { askExpiresAt, askReviewUrl, liveWaitMsFor, surfaceSessionIdOf } from '../lib/session-asks';
 import { logger } from '../../lib/logger';
 import { workspaceIdParam } from '../../shared/route-params';
 
@@ -56,6 +56,7 @@ export function registerTurnPermissionsRoutes(): void {
             live_wait_ms: z.number().optional(),
             approved: z.boolean().optional(),
             grant: z.string().optional(),
+            review_url: z.string().optional(),
           }),
           'OK',
         ),
@@ -154,7 +155,7 @@ export function registerTurnPermissionsRoutes(): void {
       }
 
       const patterns = Array.isArray(body.patterns) ? body.patterns.filter((p): p is string => typeof p === 'string').slice(0, 16).map((p) => p.slice(0, 2_000)) : [];
-      await recordPendingPermission({
+      const recorded = await recordPendingPermission({
         accountId,
         projectId,
         sessionId,
@@ -171,6 +172,7 @@ export function registerTurnPermissionsRoutes(): void {
       }).catch((err) => {
         // The ask still reaches the person live; only its durable copy is lost.
         logger.warn('[turn-permission] could not store the permission ask', { sessionId, error: err instanceof Error ? err.message : String(err) });
+        return null;
       });
 
       // One notification per request id across replicas; it is not awaited
@@ -184,7 +186,8 @@ export function registerTurnPermissionsRoutes(): void {
         context: () =>
           askNotificationContext({ sessionId, projectId, accountId, metadata: session.metadata, origin: session.origin }),
       });
-      return c.json({ ok: true, notified, live_wait_ms: liveWaitMsFor(session) }, 200);
+      // `review_url`: the stored ask's Review link, which the agent reads when the call parks.
+      return c.json({ ok: true, notified, live_wait_ms: liveWaitMsFor(session), ...(recorded ? { review_url: askReviewUrl(projectId, `permission:${recorded.id}`) } : {}) }, 200);
     },
   );
 }

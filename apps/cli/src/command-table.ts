@@ -266,11 +266,6 @@ export const TIERS: readonly CommandTier[] = [
             blurb: 'The workspace event log: every occurrence in order. ls, show, emit a custom event, tail, types, and watch (emit an event when a command ends or a check passes)',
           },
           {
-            name: 'loops',
-            args: '<subcommand>',
-            blurb: 'A schedule into one session — a loop, a trigger that wakes its session (kortix loop "…" --in 24h; alias: reminders)',
-          },
-          {
             name: 'chrome',
             args: '<subcommand>',
             blurb: "Drive the user's own Chrome from a session (use, release, ls, status)",

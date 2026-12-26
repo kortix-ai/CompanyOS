@@ -178,8 +178,8 @@ export function followThroughNote(wait: OpenWait, chat = false): string {
     wait.kind === 'offer'
       ? `Your reply offers a later check instead of setting it: "${wait.offer}"`
       : wait.kind === 'promise'
-        ? `Your reply promises a later check, and no loop or wake-up is set to run it: "${wait.promise}"`
-        : `This turn acted on the outside world (${wait.actions.join(', ')}) and no loop or wake-up is set for what comes back.`
+        ? `Your reply promises a later check, and no trigger or wake-up is set to run it: "${wait.promise}"`
+        : `This turn acted on the outside world (${wait.actions.join(', ')}) and no trigger or wake-up is set for what comes back.`
   return [
     `[follow-through] ${why}`,
     'Never ask the person whether to follow up. Own the wait: set it now with `kortix_schedules` (`wake_on` when an event can wake you, else `follow_up`), with a `text` for the turn that wakes up: what is pending, what to check, what to do for each outcome, when to stop.',

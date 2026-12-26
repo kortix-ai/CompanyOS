@@ -42,7 +42,7 @@ GOAL.md change nothing. The kortix-goals skill describes the whole loop.
 
 Lifecycle: draft → active ⇄ waiting_on_user; active → verifying →
 done (every criterion passed) or active (any failed). A person pauses, resumes,
-stops and restarts a goal from the Goals page; a session cannot. One exception:
+stops and restarts a goal from the goal's page; a session cannot. One exception:
 the chat that owns a goal (goal mode) stops it when its person says so.
 
 Owner session:
@@ -51,7 +51,7 @@ Owner session:
                       "## Done criteria" in GOAL.md (1-8), then activates.
                       waiting_on_user → active: the answer reached you
                       another way (a channel reply); an answer from the
-                      Goals page does this by itself.
+                      goal's page does this by itself.
   transition waiting_on_user --reason "<question>" [--chase-at <iso>]
                       Ask the goal's creator. No turn runs until they answer,
                       or until --chase-at (60 min to 14 days ahead).
@@ -99,7 +99,7 @@ Anyone:
                       Group the goal under a space or an agent. A person only.
 
 Not here: pause, resume, restart, raising caps, and stopping a goal that has
-its own owner session. A person does those from the Goals page.
+its own owner session. A person does those from the goal's page.
 
 Options:
   --goal <goal_id>    The goal (default: this session's goal_id, else the goal
@@ -405,7 +405,7 @@ async function commit(ctx: Ctx, start: Goal, move: Move): Promise<Goal> {
 
 const inState = (g: Goal, states: WorkspaceGoalRecordState[], what: string): string[] =>
   states.includes(g.state) ? [] : [`The goal is ${g.state}; ${what} runs on a goal that is ${states.join(' or ')}.`];
-const notPaused = (g: Goal): string[] => (g.paused_at ? ['A person paused this goal from the Goals page. Do no work on it: end the turn.'] : []);
+const notPaused = (g: Goal): string[] => (g.paused_at ? ['A person paused this goal from its page. Do no work on it: end the turn.'] : []);
 
 function failure(err: unknown, json: boolean): number {
   if (err instanceof Refusal) return refuse(json, err.from, err.to, err.violations);
@@ -438,7 +438,7 @@ async function transitionGoal(ctx: Ctx, to: string, flags: Flags): Promise<numbe
   if (to === 'stopped') {
     return refuse(flags.json, '', 'stopped', [
       'The person told this chat to stop the goal it owns (goal mode): kortix goals stop --reason "<what they said>".',
-      'A goal with its own owner session: only a person stops it, from the Goals page.',
+      'A goal with its own owner session: only a person stops it, from its page.',
     ]);
   }
   if (to === 'verifying') return refuse(flags.json, '', to, ['Run kortix goals verify: the API checks the evidence and starts the verifier.']);
@@ -463,7 +463,7 @@ async function stopOwnGoal(ctx: Ctx, flags: Flags): Promise<number> {
 
 async function activate(ctx: Ctx, start: Goal, flags: Flags): Promise<number> {
   // waiting_on_user → active: the answer reached this session another way (a channel reply, email).
-  // An answer from the Goals page moves it back by itself.
+  // An answer from the goal's page moves it back by itself.
   let g = start;
   if (g.state === 'draft') {
     const path = join(localFolder(g), 'GOAL.md');
@@ -783,7 +783,7 @@ async function newGoal(ctx: Ctx, brief: string, flags: Flags): Promise<number> {
       else {
         process.stderr.write(`${status.err(body.message)}\n`);
         process.stderr.write(
-          '  Note the follow-up in log.md, or ask the person to create it from the Goals page.\n',
+          '  Note the follow-up in log.md, or ask the person to say "make this a goal" in a chat.\n',
         );
       }
       return 1;
@@ -849,7 +849,7 @@ async function listGoals(ctx: Ctx, flags: Flags): Promise<number> {
     return 0;
   }
   if (!goals.length) {
-    process.stdout.write(`  ${C.dim}No goals you can read. A person creates one from the Goals page.${C.reset}\n`);
+    process.stdout.write(`  ${C.dim}No goals you can read. Say "make this a goal" in a chat to start one.${C.reset}\n`);
     return 0;
   }
   const w = Math.max(...goals.map((g) => g.slug.length), 4);

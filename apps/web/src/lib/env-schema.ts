@@ -60,6 +60,10 @@ export interface RuntimeEnv {
    *  KORTIX_PUBLIC_SERVICES_PAGES_ENABLED / NEXT_PUBLIC_SERVICES_PAGES_ENABLED
    *  is "true" (dev sets it) or the app runs under `next dev`. */
   SERVICES_PAGES_ENABLED: boolean;
+  /** Standalone Goals discovery and creation. Existing goal links still work when
+   *  off. Off unless KORTIX_PUBLIC_STANDALONE_GOALS_ENABLED /
+   *  NEXT_PUBLIC_STANDALONE_GOALS_ENABLED is "true". */
+  STANDALONE_GOALS_ENABLED: boolean;
   /** Loopmaxxing, the developer landing: the /loopmaxxing page and the
    *  loopmaxxing.sh host. Off unless KORTIX_PUBLIC_LOOPMAXXING_ENABLED /
    *  NEXT_PUBLIC_LOOPMAXXING_ENABLED is "true" or the app runs under
@@ -110,6 +114,7 @@ const DEFAULTS = {
   CONNECTORS_ENABLED: true,
   DISABLE_LANDING_PAGE: false,
   SERVICES_PAGES_ENABLED: false,
+  STANDALONE_GOALS_ENABLED: false,
   LOOPMAXXING_ENABLED: false,
   LOOPMAXXING_ANNOUNCED: false,
   RESTRICT_ACCOUNT_CREATION: false,

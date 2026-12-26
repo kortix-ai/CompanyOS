@@ -931,20 +931,6 @@ export function sendStateOnError(error: unknown): SendState {
  *  decides whether a server read may answer for the send at all. */
 export type { SendReceipt };
 
-/** The submission's tab-local name: the host's own key when it gave one, else
- *  the optimistic part id this send is correlated by. Never sent anywhere —
- *  it exists so a `working` state can say WHICH send it is standing on. */
-export function sendReceiptId(
-  sessionId: string,
-  parts: PromptPart[],
-  clientMessageId?: string,
-): string {
-  const identified = parts.find(
-    (part): part is PromptPart & { id: string } => 'id' in part && typeof part.id === 'string',
-  );
-  return clientMessageId ?? identified?.id ?? sessionId;
-}
-
 export async function rewindRuntimeSession(sessionId: string, messageId: string): Promise<void> {
   if (!messageId) throw new Error('Session rewind requires a message id');
   unwrap(
@@ -1642,9 +1628,8 @@ export function useSession(projectId: string, sessionId: string, options: UseSes
   // composer mounts its own `useSessionWorking` for the same session and they
   // share one `/turn` cache entry. Two private receipts meant the observer
   // without one wrote an uninformed read into that entry and defeated the
-  // other's. Nothing clears it on a server answer and nothing needs to — an
-  // observation the server could make AFTER accepting the send outranks it —
-  // so only the paths that know nothing is coming drop it.
+  // other's. Two things drop it: a turn frame that shows the runtime took this
+  // send (`frameKnowsSend`), and the paths that know nothing is coming.
   const { noteSendReceipt, acceptSendReceipt, clearSendReceipt } = useSessionWorkingStore.getState();
 
   // Always call the hook (rules-of-hooks) so it stays in the same position
@@ -1921,17 +1906,13 @@ export function useSession(projectId: string, sessionId: string, options: UseSes
     // of being deleted by a rehydrate that only carries older turns.
     if (ocSessionId) markDispatchedForPartIds(ocSessionId, parts);
 
-    const receipt: SendReceipt = {
-      messageId: sendReceiptId(ocSessionId, parts, override?.clientMessageId),
-      atMs: Date.now(),
-    };
+    const prompt = sessionPromptFromParts(ocSessionId, parts, opts, override?.clientMessageId, Date.now(), override?.messageId);
+    const receipt: SendReceipt = { messageId: prompt.messageId, atMs: Date.now() };
     noteSendReceipt(sessionId, receipt);
     try {
       // Every turn start goes through the session's durable prompt inbox, the
       // path the web composer and the CLI use: the server decides when it runs.
-      const result = await sendMutation.mutateAsync(
-        sessionPromptFromParts(ocSessionId, parts, opts, override?.clientMessageId, Date.now(), override?.messageId),
-      );
+      const result = await sendMutation.mutateAsync(prompt);
       if (result.state === 'failed') {
         throw new Error('This prompt was refused: its earlier delivery already failed.');
       }

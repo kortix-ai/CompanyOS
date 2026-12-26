@@ -33,7 +33,7 @@ const STOPPED: SessionStartResult = {
   reason: 'sandbox_stopped',
 } as unknown as SessionStartResult;
 
-let prompts: Array<{ parts: Array<{ type: string; text?: string }>; messageId?: string }>;
+let prompts: Array<{ parts: Array<{ type: string; text?: string }>; message_id?: string }>;
 let renderer: ReactTestRenderer | null = null;
 let queryClient: QueryClient;
 
@@ -47,7 +47,7 @@ beforeEach(() => {
     if (String(url).endsWith(`/sessions/${SESSION_ID}/prompts`) && init.method === 'POST') {
       const body = JSON.parse(String(init.body));
       prompts.push(body);
-      return Response.json({ prompt_id: `p${prompts.length}`, state: 'queued', message_id: body.messageId ?? 'msg_x' });
+      return Response.json({ prompt_id: `p${prompts.length}`, state: 'queued', message_id: body.message_id });
     }
     return Response.json({});
   }) as unknown as typeof fetch;
@@ -90,5 +90,22 @@ describe('a session whose box is stopped takes a prompt', () => {
       await session.current!.sendParts([{ type: 'text', text: 'and this one' }]);
     });
     expect(prompts.map((prompt) => prompt.parts.map((part) => part.text).join(''))).toEqual(['and this one']);
+  });
+
+  // KRTX-6116: the server names a finished turn by its prompt's wire id. A receipt under any other
+  // name cannot be told that its turn ended.
+  test.each([
+    ['with no host key', undefined],
+    ['with a host key', 'queue-7'],
+  ])('the receipt of a send %s carries the wire id the prompt was sent under', async (_name, clientMessageId) => {
+    const session = mountSession();
+    await act(async () => {
+      await session.current?.sendParts([{ type: 'text', text: 'hi', id: 'prt_1' }], { clientMessageId });
+    });
+    expect(prompts[0]?.message_id).toStartWith('msg_');
+    expect(useSessionWorkingStore.getState().receipts[SESSION_ID]).toMatchObject({
+      messageId: prompts[0]?.message_id,
+      acceptedAtMs: expect.any(Number),
+    });
   });
 });

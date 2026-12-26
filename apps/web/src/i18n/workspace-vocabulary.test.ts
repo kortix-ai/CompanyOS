@@ -178,3 +178,31 @@ describe('every locale follows the English workspace noun', () => {
     });
   }
 });
+
+// Scheduling has one public name, Trigger (2026-12). "Loop" was a second name
+// for the same feature. English and each locale's own word for it stay out of
+// every string that names scheduled or event-driven work.
+const LOOP_WORDS: Readonly<Record<string, RegExp>> = {
+  en: /\bloops?\b/i,
+  de: /\bloops?\b|schleife/i,
+  es: /\bloops?\b|bucle/i,
+  fr: /\bloops?\b|boucle/i,
+  it: /\bloops?\b/i,
+  ja: /(?<!グ)ループ/,
+  pt: /\bloops?\b|laço/i,
+  sr: /\bloops?\b|petlj|петљ|триггер/i,
+  zh: /循环/,
+};
+const SCHEDULING_KEYS =
+  /^(reminders|automationsPause|triggers|triggerComposer|settings\.featureFlags|notifications|desktopTabs\.sections|goals\.issue|spaces\.view\.triggers|sidebar\.(triggers|reminders)|thread\.triggers)(\.|$)/;
+
+describe('scheduling copy says "trigger", not "loop"', () => {
+  for (const [locale, word] of Object.entries(LOOP_WORDS)) {
+    test(`${locale}: no scheduling string uses the old name`, () => {
+      const catalog = JSON.parse(readFileSync(join(import.meta.dir, `../../translations/${locale}.json`), 'utf8'));
+      const values = [...flatten(catalog, '', new Map())].filter(([key]) => SCHEDULING_KEYS.test(key));
+      expect(values.length).toBeGreaterThan(100);
+      expect(values.filter(([, value]) => word.test(value)).map(([key, value]) => `${key} = ${value}`)).toEqual([]);
+    });
+  }
+});

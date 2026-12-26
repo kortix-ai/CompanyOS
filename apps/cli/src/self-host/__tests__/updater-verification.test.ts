@@ -336,4 +336,15 @@ describe('self-host updater release image verification', () => {
     expect(run.verifiedImages).toContain(`${API} ${DIGESTS[API]}`);
     expect(run.dockerCalls).toContain(' up -d --no-deps kortix-api');
   });
+
+  test('roll skips registry verification for local builds (KORTIX_IMAGE_PULL=never)', () => {
+    const run = runUpdater(['roll', 'kortix-api'], {
+      imagePull: 'never',
+      cosignMode: 'unsigned',
+    });
+
+    expect(run.result.status).toBe(0);
+    expect(run.cosignCalls).toBe('');
+    expect(run.dockerCalls).toContain(' up -d --no-deps kortix-api');
+  });
 });

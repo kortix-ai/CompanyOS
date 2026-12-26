@@ -944,6 +944,18 @@ describe('the owner changes access through Kortix (POST /tunnel/connections/:id/
     answer = async () => ({ ...NOW_ACCESS, mode: 'always' });
     expect((await post(ALICE, { mode: 'always' })).status).toBe(200);
     expect((await seen(ALICE))?.access).toMatchObject({ mode: 'always', links });
+    // The session unlinks while the machine holds the change: its newer report wins.
+    const desktopPermissions = { accessibility: true, screenRecording: true };
+    answer = async () => {
+      await db
+        .update(tunnelConnections)
+        .set({ machineInfo: { controlsAccess: true, access: { ...NOW_ACCESS, desktopPermissions, links: [] } } })
+        .where(eq(tunnelConnections.tunnelId, laptop));
+      return { ...NOW_ACCESS, mode: 'off' };
+    };
+    const changed = await post(ALICE, { mode: 'off' });
+    expect(changed.status).toBe(200);
+    expect((await seen(ALICE))?.access).toMatchObject({ mode: 'off', desktopPermissions, links: [] });
     answer = async () => NOW_ACCESS;
     await db.update(tunnelConnections).set({ status: 'offline' }).where(eq(tunnelConnections.tunnelId, laptop));
     expect((await seen(ALICE))?.access).not.toHaveProperty('links');

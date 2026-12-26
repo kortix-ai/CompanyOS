@@ -208,16 +208,19 @@ export async function changeComputerAccess(
 
   const reported = parseAccessState(result);
   if (!reported) return { ok: false, status: 502, kind: 'error', message: 'The computer answered with an unreadable access state.' };
-  // The answer carries no macOS permissions and no links: keep the last report of them.
-  const last = computerAccessView(row.machineInfo);
-  const access = { ...reported, desktopPermissions: last?.desktopPermissions ?? null, ...(last?.links ? { links: last.links } : {}) };
   // The agent reports the change too; storing its answer now means the next read already shows it.
-  await db
+  // The answer carries no macOS permissions and no links. It merges into the row as it is now:
+  // the owner may have taken 20 s to confirm, and the agent can have reported newer ones since.
+  const info = sql`coalesce(${tunnelConnections.machineInfo}, '{}'::jsonb)`;
+  const [stored] = await db
     .update(tunnelConnections)
     .set({
-      machineInfo: sql`coalesce(${tunnelConnections.machineInfo}, '{}'::jsonb) || ${JSON.stringify({ access })}::jsonb`,
+      machineInfo: sql`jsonb_set(${info}, '{access}', coalesce(${info}->'access', '{}'::jsonb) || ${JSON.stringify(reported)}::jsonb)`,
       updatedAt: new Date(),
     })
-    .where(eq(tunnelConnections.tunnelId, tunnelId));
-  return { ok: true, access: { ...access, controllable: true } };
+    .where(eq(tunnelConnections.tunnelId, tunnelId))
+    .returning({ machineInfo: tunnelConnections.machineInfo });
+  const access = computerAccessView(stored?.machineInfo);
+  if (!access) return { ok: false, status: 404, kind: 'not_found', message: 'Tunnel connection not found' };
+  return { ok: true, access };
 }

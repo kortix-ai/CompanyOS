@@ -547,6 +547,7 @@ describe('SessionChat transcript rows', () => {
       const markup = renderChat();
       expect(markup).toContain('synthetic prompt');
       expect(markup.match(/>Thinking/g)?.length ?? 0).toBe(rows);
+      if (rows) expect(markup).not.toContain('data-testid="session-working-row"');
       expect(markup).not.toContain('data-testid="session-busy-indicator"');
     } finally {
       busy = false;
@@ -1968,6 +1969,26 @@ test('the first commit keeps the person\'s turn that hosts the newest agent repo
   expect(first.text).toContain('synthetic prompt for the agents');
   expect(first.text).toContain(`synthetic report answer ${REPORTS - 1}`);
   expect(after.text).toContain(`synthetic report answer ${REPORTS - 1}`);
+});
+
+test('a quiet agent report says Working under its own words, inside the prompt it reports to', async () => {
+  const report = 'A background subagent you started has finished. This message is from the platform, not from the user.\ntask_id: 00000001-0b7c-4000-8000-2f1e00000000\nstatus: completed\n\n<task_result>\nSynthetic result.\n</task_result>';
+  const messages = [
+    ...exchange('prompt', 1, 'synthetic prompt for the agents', 'synthetic kickoff'),
+    ...exchange('report-1', 10, report, 'synthetic report answer', true),
+  ];
+  busy = true;
+  workingTurnId = 'report-1';
+  try {
+    const { after } = await mountLikeANavigation(messages);
+    expect(after.html.split('data-testid="session-working-row"')).toHaveLength(2);
+    expect(after.html.indexOf('synthetic report answer')).toBeLessThan(after.html.indexOf('data-testid="session-working-row"'));
+  } finally {
+    busy = false;
+    workingTurnId = 'user-fixture';
+  }
+  const { after } = await mountLikeANavigation(messages);
+  expect(after.html).not.toContain('data-testid="session-working-row"');
 });
 
 // A running session can stream a whole reply before its prompt POST answers.

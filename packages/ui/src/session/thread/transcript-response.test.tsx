@@ -102,7 +102,7 @@ function sessionTurn(parts: V1Row['parts'], completed?: number) {
       <SessionTurn
         turn={sessionLogTurns(sessionLogOfV1Rows('project', 'session', rows).threads[0])[0]}
         turnOutcome={{}} isLast ownsPlan={false} sessionId="session" sessionStatus={undefined} permissions={[]} questions={[]}
-        sessionWorking={working} isWorkingTurn={working} showWorkingFallback={working} suppressBusyIndicator={false} awaitingUser={false}
+        sessionWorking={working} isWorkingTurn={working} workingRowTurnId={working ? 'u1' : undefined} suppressBusyIndicator={false} awaitingUser={false}
         pending={false} isFirstTurn={false} rewindDisabled={false} onPermissionReply={async () => {}} onRewind={() => {}}
       />
     </QueryClientProvider>
@@ -130,4 +130,16 @@ test('the first words keep their markdown instance when more words, a tool and t
     expect(markdowns()[0] === first).toBe(true);
     expect(markdowns().map((node) => node.props.content)).toEqual([...words]);
   }
+});
+
+test('a thought with no words leaves no gap above the answer', async () => {
+  await act(async () => {
+    mounted = create(sessionTurn([{ id: 'r1', sessionID: 'session', messageID: 'a1', type: 'reasoning', text: '', time: { start: 2, end: 3 } }, FIRST], 4));
+  });
+  const [answer] = mounted!.root.findAll((node) => node.type === (ThrottledMarkdown as unknown as { type: unknown }).type);
+  let column = answer.parent;
+  while (column && !(column.type === 'div' && /gap-3/.test(String(column.props.className)))) column = column.parent;
+  const cells = column!.findAll((node) => node.type === 'div' && /(^| )min-w-0/.test(String(node.props.className)) && !node.findAll((child) => child !== node && typeof child.type === 'string').length);
+  // The empty cell is hidden, so the column's gap skips it.
+  expect(cells.map((cell) => /(^| )empty:hidden( |$)/.test(String(cell.props.className)))).toEqual([true]);
 });

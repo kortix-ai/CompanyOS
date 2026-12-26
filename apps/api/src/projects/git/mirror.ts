@@ -13,6 +13,7 @@ import { mkdir, mkdtemp, readdir, rm, stat, utimes } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { validateRef } from '../git-ref';
+import { isRepositoryDisconnectedError } from '../../shared/repository-health';
 import { invalidateBranchList } from './branch-list-cache';
 import { resolveRefSha } from './read-cache';
 import {
@@ -230,6 +231,7 @@ export async function ensureMirrorAccess(project: GitBackedProject): Promise<Res
     const resolved = await resolveProjectGitAccessById(project.projectId);
     if (resolved) return resolved;
   } catch (err) {
+    if (isRepositoryDisconnectedError(err)) throw err;
     console.warn(
       `[git-mirror] lazy auth resolve failed for ${project.projectId}:`,
       err instanceof Error ? err.message : err,

@@ -28,8 +28,10 @@ describe('deadLetterCause', () => {
   });
 
   test('a typed missing-session outcome is expected, not a platform fault', () => {
-    expect(deadLetterCause('that session no longer exists', 'no-session')).toBe('customer_state');
+    expect(deadLetterCause('that session no longer exists', 'target-gone')).toBe('customer_state');
     expect(deadLetterCause('that session no longer exists')).toBe('platform');
+    expect(deadLetterCause('that session no longer exists', 'no-session')).toBe('platform');
+    expect(deadLetterCause('stale machine', 'stale-runtime')).toBe('platform');
     expect(deadLetterCause("the session’s machine could not be reached", 'unreachable')).toBe('platform');
   });
 

@@ -99,7 +99,7 @@ describe('markCommandFailed dead-letter logging (KRTX-4017)', () => {
 
   test('a missing-session delivery warns without hiding an unreachable runtime', async () => {
     await markCommandFailed(lease, 'that session no longer exists', {
-      retryable: false, attempts: 1, deliveryOutcome: 'no-session',
+      retryable: false, attempts: 1, deliveryOutcome: 'target-gone',
     });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(error).not.toHaveBeenCalled();
@@ -107,6 +107,10 @@ describe('markCommandFailed dead-letter logging (KRTX-4017)', () => {
       retryable: false, attempts: 1, deliveryOutcome: 'unreachable',
     });
     expect(error).toHaveBeenCalledTimes(1);
+    await markCommandFailed(lease, 'that session no longer exists', {
+      retryable: false, attempts: 1, deliveryOutcome: 'no-session',
+    });
+    expect(error).toHaveBeenCalledTimes(2);
   });
 
   test('a platform dead-letter is never sampled: one error per occurrence', async () => {

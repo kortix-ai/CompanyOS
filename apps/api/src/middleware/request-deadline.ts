@@ -93,6 +93,10 @@ const EXEMPT_FRAGMENTS = [
 // catching unrelated routes: method + exact path (or path prefix) pairs.
 const EXEMPT_METHOD_PATHS: Array<{ method: string; path: string }> = [
   { method: 'POST', path: '/v1/projects' }, // create + seed + provision
+  // The machine relay owns this wait: 30 s RPC + 20 s owner consent in
+  // ask mode (rpc-core.ts). The generic 25 s guard races a healthy relay
+  // and returns 503 while the computer is still opening the link.
+  { method: 'POST', path: '/v1/computer/link' },
 ];
 
 const EXEMPT_METHOD_PATH_PATTERNS: Array<{ method: string; path: RegExp }> = [

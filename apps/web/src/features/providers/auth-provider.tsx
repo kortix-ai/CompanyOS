@@ -111,17 +111,22 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     /**
      * Make the client state safe to hand to `nextUserId`, then record that it
      * belongs to them. Resolves only once any wipe has finished, so callers can
-     * publish the new user immediately after awaiting it. False: a sign-out
-     * landed meanwhile, so the session must not be published.
+     * publish the new user immediately after awaiting it. False: a sign-out or
+     * a retry landed meanwhile, so the session must not be published.
      */
-    const adoptUser = async (nextUserId: string): Promise<boolean> => {
+    const adoptUser = async (nextUserId: string, downloadMs = AUTH_BOOTSTRAP_TIMEOUT_MS): Promise<boolean> => {
       const signOutsBefore = signOuts;
-      // A failed download rejects: nobody publishes a user over state this
-      // document could not reset.
-      const { adoptDeviceCaches, resetClientState } = await import('@/lib/auth/signed-in-state').catch(() => {
-        throw new SessionUnavailableError(null);
-      });
-      if (signOuts !== signOutsBefore) return false;
+      const superseded = () => !active || signOuts !== signOutsBefore;
+      // A failed or stalled download rejects: nobody publishes a user over
+      // state this document could not reset. One that lands later only fills
+      // the module cache for the retry.
+      const { adoptDeviceCaches, resetClientState } = await withAuthBootstrapTimeout(
+        import('@/lib/auth/signed-in-state').catch(() => {
+          throw new SessionUnavailableError(null);
+        }),
+        downloadMs,
+      );
+      if (superseded()) return false;
 
       // Read after the download: another adoption may have finished meanwhile.
       const mustReset = shouldResetClientState({
@@ -142,7 +147,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           // the whole app parked on the loading frame forever.
           console.error('[AuthProvider] Failed to clear state for the incoming user:', error);
         }
-        if (signOuts !== signOutsBefore) return false;
+        if (superseded()) return false;
       }
 
       lastUserIdRef.current = nextUserId;
@@ -155,6 +160,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     const getInitialSession = async () => {
       const early = bootstrapAttempt === 0 ? takeInitialSessionRead() : null;
+      // One deadline for the session read and the state's download.
+      const deadline = Date.now() + AUTH_BOOTSTRAP_TIMEOUT_MS;
       try {
         // The route validates the session with GoTrue (`getUser`) and expires
         // the cookie on a definitive rejection (a session from before a DB
@@ -175,7 +182,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         // whoever the markers name, and handing it to a different account —
         // even for the length of one render — is the bug this guard exists for.
         if (currentSession?.user?.id) {
-          const adopted = await adoptUser(currentSession.user.id);
+          const adopted = await adoptUser(currentSession.user.id, deadline - Date.now());
           if (!adopted || !active) return;
         }
 
@@ -220,6 +227,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
         if (!adopted || !active) return;
       }
+      // This session replaces whatever the last read failed on.
+      setBootstrapError(null);
 
       // Silent token refresh updates the cached bearer token without cascading
       // a full-tree AuthContext re-render when the user's identity and metadata

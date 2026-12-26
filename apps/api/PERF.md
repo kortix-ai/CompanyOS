@@ -261,6 +261,17 @@ The terms fixed before this run asked for a win in both rows with the distant da
 
 In three of the four rounds p99 fell 22%. In the fourth 2% of the calls asked a login again, as after a hold ends, so its p99 is one of those calls. With real models the saving is the same 0.3 s of a longer call.
 
+**The frames a session's computer sends** (`projects/routes/turn-stream.ts`). Every frame (the runtime's pin, a turn's begin and end, the boot claim) read the box, the box again and then its session, one after another. It is now one read: 2 statements fewer on every kind, `runtime_session` 7 to 5 in the test. Base `b831237c5a`, one sequence of three frames, 5 a second, 40 sessions, 4 alternating rounds of 240 s, ranges in ms:
+
+| Frame | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| `runtime_session` | 4.2 ms away | 57-59 to 41 | 118-124 to 101-105 | 11% |
+| `turn_begin` | 4.2 ms away | 132-136 to 114-118 | 175-181 to 157-166 | 5.0% |
+| `end` | 4.2 ms away | 151-155 to 134-137 | 194-200 to 174-177 | 8% |
+| all three | same machine | 9-19 to 8-20 | 26-37 to 22-40 | none |
+
+`turn_begin` is at the 5% line: 8.83 ms gained, 8.75 needed. An earlier run at 10 sequences a second overloaded the old code and is void. From the sixth distant round on, the test server's own idle sweep had parked one of the 40 boxes, so its frames were refused at sign-in on both versions (at most 90 of 3,600 a round). The test database did not wait for its disk on commit; both versions write the same rows.
+
 **Looked at, not changed: calls of connected apps** (98,402 a day in prod, p50 967 ms). About 85% of a call is the provider. Kortix adds about 190 ms: 20 statements, already combined in earlier work. Most calls make two requests to the provider: the first checks that the connected account is still the expected one. That check is never remembered, on purpose.
 
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.

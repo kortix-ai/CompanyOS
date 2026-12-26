@@ -1013,7 +1013,6 @@ export async function loadProjectSessionInventory(input: {
       }
       items.push(item);
       scannedRows.push(item.row);
-      nextCursor = cursorForRow({ updatedAt: rowSortAt(item.row), updatedAtIso: rowSortIso(item.row), sessionId: item.row.sessionId }, cursorScope);
     }
 
     // Did the page fill before we reached the end of this chunk? Then the rows
@@ -1022,7 +1021,11 @@ export async function loadProjectSessionInventory(input: {
     // last row advances the cursor past it — and only then can a short chunk
     // mean the list is over. Marking `exhausted` on a chunk we stopped inside
     // would drop its tail permanently.
-    if (pageFull) break;
+    if (pageFull) {
+      const last = items[items.length - 1]!.row;
+      nextCursor = cursorForRow({ updatedAt: rowSortAt(last), updatedAtIso: rowSortIso(last), sessionId: last.sessionId }, cursorScope);
+      break;
+    }
     const lastChunkRow = chunk[chunk.length - 1]!;
     nextCursor = cursorForRow({ updatedAt: rowSortAt(lastChunkRow), updatedAtIso: rowSortIso(lastChunkRow), sessionId: lastChunkRow.sessionId }, cursorScope);
     cursor = { updatedAt: rowSortAt(lastChunkRow), updatedAtIso: rowSortIso(lastChunkRow), sessionId: lastChunkRow.sessionId };

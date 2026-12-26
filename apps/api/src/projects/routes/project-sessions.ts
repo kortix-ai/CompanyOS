@@ -57,7 +57,7 @@ import { callerKortixSessionId } from '../../middleware/caller-session';
 import { loadLifecycleSession, readOnlySessionResponse } from './lib/route-bindings';
 import { projectReadView } from '../lib/project-read-view';
 import { getImpersonationContext, IMPERSONATION_INVALID_CODE, sessionCreateSharesBeyondCreator } from '../../shared/impersonation';
-import { peekSessionListPollEtag, storeSessionListPollEtag } from '../lib/session-list-poll-memo';
+import { joinSessionListRead, peekSessionListPollEtag, storeSessionListPollEtag } from '../lib/session-list-poll-memo';
 import type { ProjectSessionListScope } from '../lib/session-inventory';
 import { loadProjectSessionInventory, sessionRowMatchesSearch } from '../lib/session-list';
 import { SESSION_PAGE_MAX_LIMIT } from '../lib/session-inventory';
@@ -673,108 +673,112 @@ export function registerProjectSessionsRoutes(): void {
     if (group !== null && group !== 'none' && !isUuid(group)) {
       return c.json({ error: 'group must be a group id or none' }, 400);
     }
-    const inventory = await loadProjectSessionInventory({
-      actor: loaded.actor,
-      canListSessions,
-      projectId,
-      accountId: loaded.row.accountId,
-      userId: loaded.userId,
-      scope,
-      orderByActivity: loaded.row.metadata?.session_list_order === 'activity',
-      limit: query.limit,
-      cursor: query.cursor ?? null,
-      filter: {
-        parent: query.parent ?? null,
-        startedBy: query.started_by ?? null,
-        q: query.q ?? null,
-        labels: query.label === undefined ? null : [query.label].flat(),
-        personId,
-        view: query.pinned ? 'pinned' : query.archived ? 'archived' : null,
-        deleted: query.deleted === 'only',
-        spaceId,
-        group,
-        createdBy: query.created_by ?? null,
-        agent: query.agent ?? null,
-        updatedAfter: query.updated_after ? new Date(query.updated_after) : null,
-        teamLead: query.team_lead ?? null,
-        working: query.working === 'only',
-      },
-      boundCredentialSessionId: callerKortixSessionId(c),
-      agentPrincipal: loaded.actor ? isAgentPrincipalActor(loaded.actor) : false,
-      probeManageCapability: () =>
-        projectCapabilityAllowed(
-          c,
-          loaded.userId,
-          loaded.row.accountId,
-          projectId,
-          'project.members.manage',
-        ),
-    });
-    if (!inventory.authorized) {
-      return c.json({ error: 'Project manager access is required to list every session' }, 403);
-    }
+    // Each request passes the project and session gates above. Only identical
+    // actors and views may share the in-flight computation, never a Response.
+    const readKey = `|${projectId}|${JSON.stringify([pollMemoKey, c.req.url, loaded.actor, loaded.userId, loaded.row.accountId, personId, canListSessions, loaded.row.metadata?.session_list_order, spaceId, group])}`;
+    const page = await joinSessionListRead(readKey, async () => {
+      const inventory = await loadProjectSessionInventory({
+        actor: loaded.actor,
+        canListSessions,
+        projectId,
+        accountId: loaded.row.accountId,
+        userId: loaded.userId,
+        scope,
+        orderByActivity: loaded.row.metadata?.session_list_order === 'activity',
+        limit: query.limit,
+        cursor: query.cursor ?? null,
+        filter: {
+          parent: query.parent ?? null,
+          startedBy: query.started_by ?? null,
+          q: query.q ?? null,
+          labels: query.label === undefined ? null : [query.label].flat(),
+          personId,
+          view: query.pinned ? 'pinned' : query.archived ? 'archived' : null,
+          deleted: query.deleted === 'only',
+          spaceId,
+          group,
+          createdBy: query.created_by ?? null,
+          agent: query.agent ?? null,
+          updatedAfter: query.updated_after ? new Date(query.updated_after) : null,
+          teamLead: query.team_lead ?? null,
+          working: query.working === 'only',
+        },
+        boundCredentialSessionId: callerKortixSessionId(c),
+        agentPrincipal: loaded.actor ? isAgentPrincipalActor(loaded.actor) : false,
+        probeManageCapability: () =>
+          projectCapabilityAllowed(
+            c,
+            loaded.userId,
+            loaded.row.accountId,
+            projectId,
+            'project.members.manage',
+          ),
+      });
+      if (!inventory.authorized) return null;
 
-    const conversationModels = await readSessionConversationModels(
-      inventory.items.filter((item) => item.canAccess).map((item) => item.row.sessionId),
-    );
-    const accessibleIds = inventory.items.filter((item) => item.canAccess).map((item) => item.row.sessionId);
-    // A space list draws "N replies" under each thread; no other list pays for the count.
-    // A space list also says which thread has a hidden worker running (`active_child_agent`).
-    const [working, replyCounts, activeChildren] = await Promise.all([
-      readSessionsWorking(accessibleIds),
-      spaceId ? readSessionReplyCounts(accessibleIds) : Promise.resolve(null),
-      spaceId ? readActiveChildAgents(accessibleIds) : Promise.resolve(null),
-    ]);
-    const boards = await readSessionBoards(inventory.items.filter((item) => item.canAccess).map((item) => item.row), working);
-    // `working=only`: the SQL read every session with a live turn on its box; a
-    // turn the runtime already reported ended is not working, and a row the
-    // caller cannot open carries no work state.
-    const listed = query.working === 'only'
-      ? inventory.items.filter((item) => item.canAccess && working.get(item.row.sessionId)?.state === 'working')
-      : inventory.items;
-    const body = listed.map((item) => {
-      const row = item.row;
-      const owner = row.createdBy ? inventory.ownerIdentities.get(row.createdBy) : null;
-      const serialized = { ...serializeSession(row, {
-        initiatorName: row.initiatorId ? (inventory.initiatorNames.get(row.initiatorId) ?? null) : null,
-        grants: inventory.grantsBySession.get(row.sessionId) ?? [],
-        viewerId: loaded.userId,
-        canManageProject: inventory.canManageProject,
-        // Only a RESOLVED service account counts as machine-owned. 'unknown'
-        // (a stale principal) keeps the session owner-only — fail closed.
-        ownerIsMachine: !row.createdBy || owner?.type === 'service_account',
-        ownerEmail: owner?.email ?? null,
-        ownerName: owner?.name ?? null,
-        ownerAvatarUrl: owner?.avatarUrl ?? null,
-        ownerType: owner?.type ?? (row.createdBy ? 'unknown' : null),
-        canAccess: item.canAccess,
-        runtimeStatus: item.runtimeStatus,
-        deletedAt: item.deletedAt,
-        deletedBy: item.deletedBy,
-        userState: personId ? (inventory.userStates.get(row.sessionId) ?? NO_USER_STATE) : undefined,
-        // The inventory listing drops the write-only heavy metadata keys. The
-        // single-session read below still returns metadata whole.
-        trimListMetadata: true,
-        conversationModel: conversationModels.get(row.sessionId),
-        replyCount: replyCounts?.get(row.sessionId) ?? null,
-        ...(activeChildren ? { activeChildAgent: activeChildren.get(row.sessionId) ?? null } : {}),
-      }), working: working.get(row.sessionId), ...(boards.get(row.sessionId) ?? HIDDEN_SESSION_BOARD) };
-      if (query.parent !== 'root') return serialized;
-      return {
-        ...serialized,
-        child_count: inventory.childCounts.get(row.sessionId) ?? 0,
-        ...(query.q ? { search_match: sessionRowMatchesSearch(row, query.q, [owner?.email, owner?.name].filter((v): v is string => Boolean(v))) ? 'self' : 'child' } : {}),
-      };
-    });
+      const accessible = inventory.items.filter((item) => item.canAccess).map((item) => item.row);
+      const accessibleIds = accessible.map((row) => row.sessionId);
+      const workingRead = readSessionsWorking(accessibleIds);
+      const [conversationModels, working, replyCounts, activeChildren, boards] = await Promise.all([
+        readSessionConversationModels(accessibleIds),
+        workingRead,
+        spaceId ? readSessionReplyCounts(accessibleIds) : Promise.resolve(null),
+        spaceId ? readActiveChildAgents(accessibleIds) : Promise.resolve(null),
+        readSessionBoards(accessible, workingRead),
+      ]);
+      // `working=only`: the SQL read every session with a live turn on its box; a
+      // turn the runtime already reported ended is not working, and a row the
+      // caller cannot open carries no work state.
+      const listed = query.working === 'only'
+        ? inventory.items.filter((item) => item.canAccess && working.get(item.row.sessionId)?.state === 'working')
+        : inventory.items;
+      const body = listed.map((item) => {
+        const row = item.row;
+        const owner = row.createdBy ? inventory.ownerIdentities.get(row.createdBy) : null;
+        const serialized = { ...serializeSession(row, {
+          initiatorName: row.initiatorId ? (inventory.initiatorNames.get(row.initiatorId) ?? null) : null,
+          grants: inventory.grantsBySession.get(row.sessionId) ?? [],
+          viewerId: loaded.userId,
+          canManageProject: inventory.canManageProject,
+          // Only a RESOLVED service account counts as machine-owned. 'unknown'
+          // (a stale principal) keeps the session owner-only — fail closed.
+          ownerIsMachine: !row.createdBy || owner?.type === 'service_account',
+          ownerEmail: owner?.email ?? null,
+          ownerName: owner?.name ?? null,
+          ownerAvatarUrl: owner?.avatarUrl ?? null,
+          ownerType: owner?.type ?? (row.createdBy ? 'unknown' : null),
+          canAccess: item.canAccess,
+          runtimeStatus: item.runtimeStatus,
+          deletedAt: item.deletedAt,
+          deletedBy: item.deletedBy,
+          userState: personId ? (inventory.userStates.get(row.sessionId) ?? NO_USER_STATE) : undefined,
+          // The inventory listing drops the write-only heavy metadata keys. The
+          // single-session read below still returns metadata whole.
+          trimListMetadata: true,
+          conversationModel: conversationModels.get(row.sessionId),
+          replyCount: replyCounts?.get(row.sessionId) ?? null,
+          ...(activeChildren ? { activeChildAgent: activeChildren.get(row.sessionId) ?? null } : {}),
+        }), working: working.get(row.sessionId), ...(boards.get(row.sessionId) ?? HIDDEN_SESSION_BOARD) };
+        if (query.parent !== 'root') return serialized;
+        return {
+          ...serialized,
+          child_count: inventory.childCounts.get(row.sessionId) ?? 0,
+          ...(query.q ? { search_match: sessionRowMatchesSearch(row, query.q, [owner?.email, owner?.name].filter((v): v is string => Boolean(v))) ? 'self' : 'child' } : {}),
+        };
+      });
 
-    // The sidebar re-fetches this list several times per session open (six in the
-    // measured SampleCo corpus, 2026-08-26) and the answer is usually byte-identical
-    // between them. A weak ETag lets those repeats end as a 304 with no body.
-    const serialized = JSON.stringify(body);
-    // The cursor is part of the response identity: two pages of the same length
-    // whose rows happen to hash alike must not 304 each other into the wrong
-    // continuation. Hash it with the body.
-    const etag = `W/"${Bun.hash(`${inventory.nextCursor ?? ''}:${serialized}`).toString(36)}-${body.length}"`;
+      // The sidebar re-fetches this list several times per session open (six in the
+      // measured SampleCo corpus, 2026-08-26) and the answer is usually byte-identical
+      // between them. A weak ETag lets those repeats end as a 304 with no body.
+      const serialized = JSON.stringify(body);
+      // The cursor is part of the response identity: two pages of the same length
+      // whose rows happen to hash alike must not 304 each other into the wrong
+      // continuation. Hash it with the body.
+      const etag = `W/"${Bun.hash(`${inventory.nextCursor ?? ''}:${serialized}`).toString(36)}-${body.length}"`;
+      return { serialized, etag, nextCursor: inventory.nextCursor };
+    });
+    if (!page) return c.json({ error: 'Project manager access is required to list every session' }, 403);
+    const { serialized, etag, nextCursor } = page;
     const headers: Record<string, string> = {
       // `no-cache` — not `no-store` — is what makes a client revalidate rather
       // than serve a stale inventory: the response is private and always
@@ -787,10 +791,10 @@ export function registerProjectSessionsRoutes(): void {
       // all of them.
       'Access-Control-Expose-Headers': 'X-Next-Cursor',
     };
-    if (inventory.nextCursor) headers['X-Next-Cursor'] = inventory.nextCursor;
+    if (nextCursor) headers['X-Next-Cursor'] = nextCursor;
     storeSessionListPollEtag(pollMemoKey, {
       etag,
-      nextCursor: inventory.nextCursor,
+      nextCursor,
       accountId: loaded.row.accountId,
     });
     if (c.req.header('if-none-match') === etag) return claim(c.body(null, 304, headers));

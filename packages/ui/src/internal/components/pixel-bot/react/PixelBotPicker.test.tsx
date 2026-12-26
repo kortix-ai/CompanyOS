@@ -20,3 +20,8 @@ describe('the agent avatar picker never says bot', () => {
     expect(visible.filter((text) => /\bbots?\b/i.test(text))).toEqual([]);
   });
 });
+
+test('the Characters tab loads neither the full icon registry nor the fill paths', () => {
+  expect(require.cache[require.resolve('../../../../primitives/glyph-registry')]).toBeUndefined();
+  expect(require.cache[require.resolve('../../../../primitives/glyph-paths.generated')]).toBeUndefined();
+});

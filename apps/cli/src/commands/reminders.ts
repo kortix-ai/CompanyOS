@@ -53,7 +53,8 @@ function writeReminder(r: SessionReminder, heading: string): void {
   process.stdout.write(`  ${C.dim}next    ${C.reset}${formatUtcInstant(r.next_fire_at)}\n`);
   if (r.last_fired_at) process.stdout.write(`  ${C.dim}last    ${C.reset}${formatUtcInstant(r.last_fired_at)}\n`);
   if (r.state !== 'done') {
-    process.stdout.write(`  ${C.dim}remove  ${C.reset}kortix reminders rm ${r.id}\n`);
+    const target = r.session_id && r.session_id !== process.env.KORTIX_SESSION_ID ? ` --session ${r.session_id}` : '';
+    process.stdout.write(`  ${C.dim}remove  ${C.reset}kortix reminders rm ${r.id}${target}\n`);
   }
   process.stdout.write('\n');
 }

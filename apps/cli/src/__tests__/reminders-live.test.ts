@@ -132,7 +132,13 @@ describe('kortix reminders — inside a session', () => {
     ]);
     expect(r.stdout).toContain('Trigger set reminder.0123456789ab');
     expect(r.stdout).toContain('every 1h');
-    expect(r.stdout).toContain('kortix reminders rm reminder.0123456789ab');
+    expect(r.stdout).toMatch(/kortix reminders rm reminder\.0123456789ab\n/);
+  }, 60_000);
+
+  test('a trigger on another session prints a remove command that names it', async () => {
+    const r = await runCli(['remind', 'Check it', '--in', '1h', '--session', SESSION], { KORTIX_SESSION_ID: '33333333-3333-4333-8333-333333333333' });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain(`kortix reminders rm reminder.0123456789ab --session ${SESSION}`);
   }, 60_000);
 
   test('a loop set while triggers are paused prints one warning; --json keeps stdout one document with `scheduling`', async () => {

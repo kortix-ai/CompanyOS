@@ -822,6 +822,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const [startingSend, setStartingSend] = useState<{ sessionId: string; messageId: string | null; worked?: true } | null>(
     () => (seededPromptOf(sessionId) ? { sessionId, messageId: null } : null),
   );
+  // A failed row stays listed until someone removes it, but nothing waits behind it.
+  const hasWaitingPrompts = inboxRows.some((row) => row.state !== 'failed');
   const handleSend = useCallback(
     async (
       text: string,
@@ -870,7 +872,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         info: { id: messageId, role: 'user', sessionID: sessionId, time: { created: sentAtMs } },
         parts: optimisticUserParts(finalText, attachments?.files ?? [], sentAtMs),
       });
-      if (!isSubThread && !isBusy && inboxRows.length === 0) setStartingSend({ sessionId, messageId });
+      if (!isSubThread && !isBusy && !hasWaitingPrompts) setStartingSend({ sessionId, messageId });
       setLocalSessionStatus(sessionId, { type: 'busy' });
       // The receipt holds the session's thread on "working" from this instant
       // until the server's turn answers for the send (`useSession().isBusy`).
@@ -964,7 +966,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         markFailed();
       }
     },
-    [sessionId, projectId, projectSessionId, isSubThread, isBusy, inboxRows.length, toast, promptOverrides],
+    [sessionId, projectId, projectSessionId, isSubThread, isBusy, hasWaitingPrompts, toast, promptOverrides],
   );
 
   // "Try again" on a failed send: the failed copy leaves the thread and the

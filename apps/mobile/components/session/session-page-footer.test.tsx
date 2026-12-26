@@ -542,6 +542,15 @@ test('a native warm send acknowledges its own bubble but not a held, answered, o
   }
 });
 
+test('an old failed prompt in the inbox does not hold back Starting for an idle send', async () => {
+  prompts = [queued('old', { state: 'failed' })];
+  await renderQueue([]);
+  await act(async () => { await composer?.onSend('next prompt', {}); });
+  runtime = { isBusy: true, working: { state: 'working', pendingDelivery: true, serverOpenTurnToken: null } };
+  await renderQueue([paintedSend]);
+  expect(startingLabels()).toEqual(['bots.chat.starting']);
+});
+
 const followUpSend = { info: { id: 'msg_next', role: 'user', sessionID: 'ses_test', time: { created: 1_200 } }, parts: [{ id: 'p_next', type: 'text', text: 'follow-up' }] };
 const replyTo = (parentID: string) => ({
   info: { id: `${parentID}_reply`, role: 'assistant', parentID, sessionID: 'ses_test', time: { created: 1_300 } },

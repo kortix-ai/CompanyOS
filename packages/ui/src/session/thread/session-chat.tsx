@@ -864,8 +864,9 @@ function renderTranscriptTurnEntry(
 /**
  * The settled rows the first commit of a chat renders. A session opens at its
  * end, so the newest rows fill the screen; the rest render in the deferred pass
- * right after that paint (`allTurnsRendered` in `SessionChat`). Every row in this
- * commit is laid out before the paint, so it holds only a screenful (KRTX-5854).
+ * right after that paint (`allTurnsRendered` in `SessionChat`). Every row is laid
+ * out before the paint, so it starts with few; short rows that leave the view
+ * part-empty add more before that paint (`firstPaintRows`, KRTX-5854).
  */
 export const FIRST_PAINT_SETTLED_TURNS = 2;
 
@@ -2259,6 +2260,7 @@ export function SessionChat({
   // pass right after that paint, which a newer navigation interrupts. What needs
   // every turn in the DOM waits for it (KRTX-5779).
   const allTurnsRendered = useDeferredValue(true, false);
+  const [firstPaintRows, setFirstPaintRows] = useState(FIRST_PAINT_SETTLED_TURNS);
   const olderSentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = olderSentinelRef.current;
@@ -4984,7 +4986,13 @@ export function SessionChat({
   const firstSettledTurn =
     allTurnsRendered || initialScrollTop
       ? 0
-      : firstPaintStart(turns, trailingStart, FIRST_PAINT_SETTLED_TURNS, agentRunLayout);
+      : firstPaintStart(turns, trailingStart, firstPaintRows, agentRunLayout);
+  // A view the first rows do not fill shows them from its top, and the deferred pass would then
+  // move the newest reply down. Runs before the paint: double the rows until the view scrolls.
+  useLayoutEffect(() => {
+    const view = scrollRef.current;
+    if (firstSettledTurn > 0 && view && view.scrollHeight <= view.clientHeight) setFirstPaintRows((rows) => rows * 2);
+  }, [firstSettledTurn, firstPaintRows, scrollRef]);
   const trailingTurnContext: TurnRowRenderContext | null = turns.length > 0
     ? {
         lastCompactionTurnIndex,

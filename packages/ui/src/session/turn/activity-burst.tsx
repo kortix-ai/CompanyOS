@@ -62,8 +62,8 @@ export function burstDrawsRow(blocks: SessionLogBlock[]): boolean {
 export function burstShowsProgress(blocks: SessionLogBlock[], working: boolean): boolean {
   const steps = sessionLogBurstSteps(blocks);
   if (steps.length === 1 && steps[0]?.kind === 'thought') return steps[0].running;
-  if (steps.length > 0) return blocks.some((block) => block.type === 'tool_call');
-  // A thought before its first word draws a row too, though it is no step yet.
+  if (steps.length > 0 && blocks.some((block) => block.type === 'tool_call')) return true;
+  // A thought after a compaction, or one before its first word (no step yet, but it draws a row).
   const newest = blocks.at(-1);
   return newest?.type === 'reasoning' && sessionLogBurstRunning([newest], { working });
 }

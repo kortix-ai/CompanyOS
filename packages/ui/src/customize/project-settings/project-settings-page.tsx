@@ -17,7 +17,7 @@ import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import { SettingsSectionHeader } from '../../primitives/settings-section-header';
 import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { SETTINGS_SIDEBAR_WIDTH_PX } from '../../internal/components/nav-rail';
-import { useReviewSessionSummary } from '../../internal/hooks/use-review-session-summary';
+import { useReviewNeedsYouCount } from '../../internal/hooks/use-review-session-summary';
 
 import { ConfigVersionsView } from '../sections/view/config-versions-view';
 import { useGitSectionDescription } from '../sections/view/git-section-copy';
@@ -150,9 +150,8 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
       ? DEFAULT_PROJECT_SETTINGS_SECTION
       : (sections[0]?.key ?? DEFAULT_PROJECT_SETTINGS_SECTION));
 
-  // "Needs you" count for the Review row — the SAME shared inbox summary the
-  // sidebar Review pill and the per-session dots read, so they cannot drift.
-  const reviewNeedsYou = useReviewSessionSummary(projectId).totalNeedsYou;
+  // The Review row's count: the one number every Review surface shows.
+  const reviewNeedsYou = useReviewNeedsYouCount(projectId);
 
   // The one-shot Invite intent, set by the command palette before it routes
   // here. Reactive, so consuming it re-renders every `useSettingsNav()` reader.

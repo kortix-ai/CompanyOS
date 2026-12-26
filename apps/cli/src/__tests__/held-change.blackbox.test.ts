@@ -1,6 +1,7 @@
+import { cliCommand } from './support/cli-command.ts';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 
 // Black box: the real `kortix` process against an API that holds an agent's
@@ -9,7 +10,6 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 // so the CLI must never print a success line: it prints the change request and
 // says nothing was saved yet, and exits 3 (nothing changed).
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 
 const PROJECT_ID = '5a1e0c0a-0000-4000-8000-0000000000a1';
 const SESSION_ID = '5a1e0c0b-0000-4000-8000-0000000000b1';
@@ -118,7 +118,7 @@ function seedWorkspace(apiBase: string): void {
 
 async function runCli(args: string[]) {
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...cliCommand, ...args],
     cwd: tmp,
     env: {
       ...process.env,

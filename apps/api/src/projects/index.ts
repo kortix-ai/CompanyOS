@@ -65,6 +65,7 @@ import { registerProjectFilesRoutes } from './routes/project-files';
 import { registerConfigVersionRoutes } from './routes/config-versions';
 import { registerConfigExportRoutes } from './routes/config-export';
 import { registerGitSyncRoutes } from './routes/git-sync';
+import { registerOnboardingChatRoutes } from './routes/onboarding-chat';
 import { registerProjectSettingsRoutes } from './routes/project-settings';
 import { registerProjectAccessRoutes } from './routes/project-access';
 import { registerAccessRequestsRoutes } from './routes/access-requests';
@@ -200,6 +201,7 @@ export function registerAllProjectRoutes(): void {
   registerConfigExportRoutes();
   registerGitSyncRoutes();
   registerProjectSettingsRoutes();
+  registerOnboardingChatRoutes();
   registerProjectAccessRoutes();
   registerAccessRequestsRoutes();
   registerProjectInvitesRoutes();

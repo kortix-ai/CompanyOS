@@ -97,6 +97,7 @@ export function ToolListRow({
       )}
       role={rowAction ? 'button' : undefined}
       tabIndex={rowAction ? 0 : undefined}
+      aria-expanded={rowAction && chevron ? chevron === 'expanded' : undefined}
       onClick={rowAction}
       onKeyDown={
         rowAction

@@ -322,7 +322,7 @@ describe('the right panel of tabs beside the chat', () => {
     };
 
     await press('Orders board');
-    expect(strip(page)).toEqual(['Artifacts', 'Apps', 'Tasks', 'Review', 'Orders board']);
+    expect(strip(page)).toEqual(['Artifacts', 'Apps', 'Tasks', 'Orders board']);
     // The same chat, still mounted and not hidden.
     expect(page.chat().lastElementChild).toBe(chatBody);
     expect(chatBody?.classList.contains('hidden')).toBe(false);
@@ -341,9 +341,9 @@ describe('the right panel of tabs beside the chat', () => {
     await act(async () => useChatSidePanelStore.setState({ target: { kind: 'artifact', url: 'https://app.example.test/none' } }));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     expect(useChatSidePanelStore.getState().target).toBeNull();
-    expect(strip(page)).toEqual(['Artifacts', 'Apps', 'Tasks', 'Review', 'Artifact']);
+    expect(strip(page)).toEqual(['Artifacts', 'Apps', 'Tasks', 'Artifact']);
     await page.click('Close Artifact');
-    expect(strip(page)).toEqual(['Artifacts', 'Apps', 'Tasks', 'Review']);
+    expect(strip(page)).toEqual(['Artifacts', 'Apps', 'Tasks']);
     expect(page.panel()).not.toBeNull();
   });
 
@@ -362,7 +362,7 @@ describe('the right panel of tabs beside the chat', () => {
     await act(async () => { field(page).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     // The page gives its place to what was picked.
-    expect(strip(page)).toEqual(['Artifacts', 'Apps', 'Tasks', 'Review', 'Another agent\'s plan']);
+    expect(strip(page)).toEqual(['Artifacts', 'Apps', 'Tasks', 'Another agent\'s plan']);
   });
 
   test('Artifacts shows this agent\'s, then everyone\'s; the search says when nothing matches', async () => {
@@ -390,7 +390,7 @@ describe('the right panel of tabs beside the chat', () => {
     const page = await mount();
     await page.click('Tasks');
     expect(page.el.querySelectorAll('[data-bot-panel]')).toHaveLength(1);
-    expect([...page.panel()!.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['Artifacts', 'Apps', 'Tasks', 'Review', 'All', 'Suggestions', 'Done']);
+    expect([...page.panel()!.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['Artifacts', 'Apps', 'Tasks', 'All', 'Suggestions', 'Done']);
     expect(page.panel()?.textContent).toContain('Check invoices');
     expect(page.panel()?.textContent).toContain('Sort receipts');
     expect(page.button('Tasks').getAttribute('aria-pressed')).toBe('true');

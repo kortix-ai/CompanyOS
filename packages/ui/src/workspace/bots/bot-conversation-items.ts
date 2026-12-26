@@ -3,8 +3,9 @@ import { extractGatewayErrorDetails, parseNoticeBatch, parseSubagentNotice, tool
 import type { KortixSendError } from '@kortix/sdk/react';
 import { fileTagBlocks, isBotHandoff, parseApprovalNotice, parseBotSender, parsePeerMessagePrompt, parseReminderPrompt, parseSessionAttachmentRef, removeSpans, reportFiles, stripReferenceBlocks, type ApprovalNotice } from '@kortix/shared';
 
-import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
+import { stripKortixSystemTags, withoutReviewMark } from '../../internal/lib/utils/kortix-system-tags';
 import { separateGenuiClosers, splitGenui } from '../../markdown/code/genui-fence';
+import { shownResults } from './bot-media';
 import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '../../session/thread/reply-context';
 
 /**
@@ -105,6 +106,8 @@ export type ConversationItem =
       answered?: true;
       /** The thread has no worker `START_GRACE_MS` after its last ask: the line says its start takes longer than usual. */
       slowStart?: true;
+      /** No model works on the thread yet: it has no worker, or its worker's computer boots. */
+      starting?: true;
       /** The plan of the session the Agent started (`BotRun.steps`), drawn under the line. Absent: it wrote none. */
       steps?: readonly BotRunStep[];
       /** The session the Agent started, when the line is about one (`about`): a click on the line can open it. */
@@ -254,7 +257,7 @@ export function personMessage(message: SessionLogMessage): { sender: BotSender |
   if (raw === null) return null;
   const visible = stripKortixSystemTags(raw);
   const { sender, body } = parseBotSender(removeSpans(visible, fileTagBlocks(visible)).trim());
-  const text = body.trim();
+  const text = withoutReviewMark(body.trim());
   const files = carriesFiles(message, visible);
   if (isBotHandoff(text) || text.startsWith(INBOX_ANSWER_PREFIX)) return null;
   if (!text && !files) return null;
@@ -848,10 +851,16 @@ const UNJOINED_KINDS: ReadonlySet<ConversationItem['kind']> = new Set(['task', '
 
 /**
  * The parts an item stacks in a run, in order: a post's bubbles, each card
- * under it (artifacts, then files), and the blocks between them. `false`: a
+ * under it (artifacts, then files), and the blocks between them; what the
+ * Agent showed: one card each, under one for the calls with nothing to open. `false`: a
  * block, drawn on the page, which no bubble joins.
  */
 function stackedParts(item: ConversationItem): boolean[] {
+  if (item.kind === 'result') {
+    const shown = shownResults(item.calls, item.at).length;
+    const inline = shown === 0 || item.calls.some((call) => shownResults([call], item.at).length === 0);
+    return Array.from({ length: shown + (inline ? 1 : 0) }, () => true);
+  }
   if (item.kind !== 'bot') return UNJOINED_KINDS.has(item.kind) ? [] : [true];
   const cards = (item.artifacts?.length ?? 0) + new Set(item.files?.map((file) => file.path)).size;
   return [...postParts(item.text).map((part) => part.kind === 'words'), ...Array.from({ length: cards }, () => true)];

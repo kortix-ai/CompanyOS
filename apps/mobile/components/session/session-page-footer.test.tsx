@@ -74,6 +74,9 @@ const calls: string[] = [];
 type LogOptions = { prompts?: { prompts: SessionPrompt[]; sent: SessionSentPrompt[] } };
 let logOptions: LogOptions | undefined;
 let busy = false;
+/** The bound session's `useSession()` answer. Null: the stream's status decides. */
+type Working = { state: 'working'; pendingDelivery?: true; serverOpenTurnToken: string | null };
+let runtime: { isBusy: boolean; working: Working } | null = null;
 /** Overrides the busy/idle status the session store reports. */
 let statusOverride: Record<string, unknown> | null = null;
 let thread: unknown = null;
@@ -147,7 +150,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/lib/utils/theme': { THEME: { light: {}, dark: {}, accent: { light: {} } }, MOTION: { duration: { normal: 150, fast: 100 } }, withAlpha: (color: string) => color },
   'expo-router': { useRouter: () => ({}) },
   'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
-  '@/components/session/SessionRuntime': { useSessionRuntime: () => null },
+  '@/components/session/SessionRuntime': { useSessionRuntime: () => runtime },
   '@/contexts/SandboxContext': { useSandboxContext: () => ({ sandboxUrl: null }) },
   '@/contexts/AuthContext': { useAuthContext: () => ({}) },
   '@/components/kortix/toast-provider': { useToast: () => ({ error: (message: string) => { errors.push(message); }, info: noop }) },
@@ -180,6 +183,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/kortix/pressable-surface': { PressableSurface: host('pressable') },
   '@/components/kortix/composer-card': { ComposerCard: host('composer-card') },
   '@/components/session/SessionTurn': { SessionTurn: host('session-turn') },
+  '@/components/session/session-busy-indicator': { SessionBusyIndicator: host('busy-row') },
   // A wrapper around the list: the generated empty stub renders nothing, so the transcript needs a pass-through.
   '@/components/session/SessionChangeRequestsProvider': { SessionChangeRequestsProvider: Pass },
   '@/components/session/composer-bottom-fade': { composerSafeAreaPadding: (inset: number) => Math.max(0, inset - 12) },
@@ -382,6 +386,29 @@ for (const isBusy of [false, true]) {
     expect(below).toBe(endPadding);
   });
 }
+
+test('a prompt that is only on its way draws no busy row; the running turn does (KRTX-6061)', async () => {
+  const busyRows = async (working: Working) => {
+    runtime = { isBusy: true, working };
+    busy = true;
+    thread = threadOf(rowsOf(1, true));
+    await act(async () => {
+      tree = create(<SessionPage sessionId="ses_test" onBack={noop} onOpenDrawer={noop} />);
+    });
+    const rows = allOf('busy-row').length + allOf('session-turn').filter((turn) => turn.props.turn.live && !turn.props.suppressBusyIndicator).length;
+    tree!.unmount();
+    return rows;
+  };
+  try {
+    expect(await busyRows({ state: 'working', pendingDelivery: true, serverOpenTurnToken: null })).toBe(0);
+    expect(await busyRows({ state: 'working', serverOpenTurnToken: 'turn' })).toBe(1);
+    // The reply is open on a turn the server holds: it works, although its acceptance never arrived.
+    expect(await busyRows({ state: 'working', pendingDelivery: true, serverOpenTurnToken: 'turn' })).toBe(1);
+  } finally {
+    runtime = null;
+    tree = undefined;
+  }
+});
 
 test('a status change reaches the working turn without a new renderItem', async () => {
   await mount(3, true);

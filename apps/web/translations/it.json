@@ -26,6 +26,8 @@
     "reconnect": "Ricollega GitHub",
     "openSettings": "Apri le impostazioni Git",
     "reconnectError": "Impossibile aprire la pagina di installazione di GitHub. Riprova.",
+    "accessRefused": "Kortix non può accedere a {repository}. L’accesso salvato potrebbe essere scaduto o revocato, oppure il repository è stato spostato o eliminato.",
+    "accessRefusedManaged": "Kortix ospita il repository di questo workspace e non è riuscito ad aprirlo. Riprova tra qualche minuto. Se il problema continua, contatta il supporto.",
     "reasons": {
       "app_uninstalled": "La GitHub App di Kortix è stata disinstallata da {owner}, quindi Kortix non può raggiungere {repository}. Un proprietario GitHub di {owner} deve reinstallarla.",
       "app_suspended": "La GitHub App di Kortix è sospesa su {owner}, quindi Kortix non può raggiungere {repository}. Un proprietario GitHub di {owner} deve riattivarla nelle impostazioni di GitHub.",
@@ -592,14 +594,7 @@
       "redirecting": "Reindirizzamento alla pagina delle connettori..."
     },
     "rail": {
-      "settings": "Preferenze",
-      "backToApp": "Torna all'app",
-      "hideSidebar": "Nascondi barra laterale",
-      "showSidebar": "Mostra barra laterale",
-      "close": "Chiudi",
       "docs": "Documentazione",
-      "search": "Cerca nelle preferenze",
-      "searchNoResults": "Nessun risultato",
       "groups": {
         "workspace": "Workspace",
         "personal": "Personale",
@@ -721,15 +716,6 @@
       "nameDescription": "Il tuo nome visualizzato su Kortix.",
       "namePlaceholder": "Il tuo nome",
       "save": "Salva",
-      "organizations": {
-        "title": "Workspace",
-        "description": "Membri, fatturazione, ruoli e controllo risiedono nelle impostazioni di ciascun workspace.",
-        "fallbackAccountName": "Workspace",
-        "owner": "Proprietario",
-        "admin": "Ammin",
-        "member": "Membro",
-        "manage": "Gestisci"
-      },
       "dangerZone": "Zona pericolosa",
       "deleteAccount": "Elimina account",
       "deletionUnavailable": "L'eliminazione dell'account non è disponibile in questa distribuzione. Contatta l'assistenza per chiudere il tuo account.",
@@ -992,17 +978,14 @@
       "localTitle": "Lavora in locale",
       "localDescription": "Copia questo workspace sul computer e modificalo nel tuo editor.",
       "installTitle": "Installa la riga di comando Kortix",
-      "installHint": "Configurazione unica su macOS o Linux. Salta il passaggio se è già installata.",
+      "installHint": "Incollalo nel Terminale su macOS o Linux.",
       "installCommand": "Comando di installazione",
       "cloneTitle": "Copia lo workspace sul computer",
-      "cloneHint": "Scarica il codice in una nuova cartella e la collega a questo workspace.",
       "cloneCommand": "Comando di clonazione",
       "setupTitle": "Completa la configurazione nella nuova cartella",
-      "setupHint": "Scrive la configurazione locale e recupera i segreti di questo workspace per eseguire il codice.",
       "setupCommand": "Comando di configurazione",
       "secretsCommand": "Comando dei segreti",
       "ownClientTitle": "Usa il tuo client Git",
-      "ownClientDescription": "Clona con il normale <code>git</code> invece della riga di comando Kortix.",
       "ownClientHelp": "Clona con qualsiasi client Git, usando una chiave API Kortix come password.",
       "cloneAddressDescription": "Clona da questo indirizzo con qualsiasi client Git. Kortix firma la richiesta, quindi non devi creare o conservare token di accesso.",
       "cloneAddress": "Indirizzo di clonazione",
@@ -1022,7 +1005,25 @@
       "invite": "Invita",
       "title": "Repository Git",
       "loadFailed": "Impossibile caricare il repository di questo workspace",
-      "retry": "Riprova"
+      "retry": "Riprova",
+      "steps": {
+        "login": "Accedi",
+        "loginHint": "Apre il browser. Approva da lì.",
+        "cloneHint": "Mette il codice in una nuova cartella, <code>{folder}</code>.",
+        "setup": "Apri la cartella e configurala",
+        "setupHint": "Configura il tuo agente di codice e crea un file <code>.env</code> con il nome di ogni segreto. I valori restano in Kortix.",
+        "push": "Invia il tuo lavoro",
+        "pushHint": "Dopo il commit. Prima scarica l’ultima versione, poi invia le modifiche."
+      },
+      "people": {
+        "workspaceTitle": "Invita nell’area di lavoro",
+        "workspaceHint": "Per la maggior parte delle persone. Chattano con gli agenti e vedono il lavoro. Senza GitHub.",
+        "workspaceLabel": "Invita via email",
+        "workspaceAction": "Invita persone",
+        "codeTitle": "Invita al codice",
+        "codeHint": "Per gli sviluppatori. Serve un account GitHub.",
+        "codeNext": "GitHub invia un invito via email. L’accesso si attiva quando viene accettato."
+      }
     },
     "workspace": {
       "updateFailed": "Impossibile aggiornare lo workspace",
@@ -1652,18 +1653,23 @@
       "disconnectFailed": "Impossibile disconnettere GitHub"
     },
     "mcp": {
-      "serverTitle": "Server",
-      "serverDescription": "Un URL per ogni workspace che puoi aprire.",
       "urlLabel": "URL del server",
-      "clientsTitle": "Client",
-      "clientsDescription": "Aggiungi Kortix al client che usi."
+      "pasteTitle": "Incolla l’indirizzo nella tua app",
+      "toolsTitle": "Strumenti di sviluppo",
+      "paste": {
+        "claude": "Impostazioni → Connettori → Aggiungi connettore personalizzato",
+        "chatgpt": "Attiva la modalità sviluppatore, poi aggiungi un connettore personalizzato",
+        "other": "Incollalo dove l’app chiede l’URL del server"
+      }
     },
     "computer": {
       "oneClickDescription": "L'app desktop connette questo computer con un clic.",
       "desktopLabel": "App desktop",
       "download": "Scarica",
       "cliLabel": "Riga di comando",
-      "otherComputerHint": "Installa lì l'app desktop e accedi."
+      "otherComputerHint": "Installa lì l'app desktop e accedi.",
+      "desktopHint": "Installala, accedi e questo computer è connesso.",
+      "cliHint": "Incolla il comando nel Terminale e approva il codice mostrato."
     }
   },
   "triggers": {
@@ -1742,22 +1748,6 @@
     "referralShareTitle": "Invita Amici",
     "referralShareSubtitle": "Ottieni 400 crediti",
     "new": "Nuovo",
-    "mcpPromo": {
-      "title": "Usa Kortix in ChatGPT e Claude",
-      "description": "Aggiungi Kortix alla chat AI che usi già. Avvia agenti, segui il loro lavoro e usa i tuoi connettori da lì.",
-      "cta": "Collega"
-    },
-    "desktopPromo": {
-      "title": "Scarica l’app desktop",
-      "description": "Affida un compito a Kortix da qualsiasi app con Quick Entry e collega questo computer con un clic.",
-      "cta": "Scarica"
-    },
-    "phonePromo": {
-      "title": "Kortix sul tuo telefono",
-      "description": "Ogni sessione in tasca. Una notifica ti avvisa quando una finisce o aspetta la tua risposta.",
-      "cta": "Scarica l’app"
-    },
-    "promos": "Modi di usare Kortix",
     "upgrade": "Aggiorna",
     "chats": "Chat",
     "library": "File",
@@ -2406,7 +2396,9 @@
       "stepBodyUpgrade": "Gli agenti di {workspace} hanno bisogno di un modello per rispondere. Collega il tuo piano ChatGPT o Claude, aggiungi una chiave del provider, oppure passa al piano Credits per i modelli Kortix.",
       "stepBodyMember": "Gli agenti di {workspace} hanno bisogno di un modello per rispondere. Collega il tuo piano ChatGPT o Claude o la tua chiave del provider, oppure chiedi a chi gestisce questo workspace di collegare un modello per tutti.",
       "stepThisWorkspace": "questo workspace",
-      "stepBack": "Torna ai workspace"
+      "stepBack": "Torna ai workspace",
+      "trialHere": "Prova i modelli Kortix gratis per {days} giorni. È richiesta una carta.",
+      "trialElsewhere": "Prova i modelli Kortix gratis per {days} giorni in {workspace}. È richiesta una carta."
     },
     "providerRecovery": {
       "savedPrompt": "Prompt salvato",
@@ -3563,7 +3555,8 @@
     "routeErrors": {
       "crossSite": "Richiesta da un altro sito rifiutata",
       "invalidRequest": "Richiesta non valida",
-      "missingSession": "Nessuna sessione dopo la verifica"
+      "missingSession": "Nessuna sessione dopo la verifica",
+      "mobileHandoffFailed": "Impossibile completare il passaggio all’app mobile"
     }
   },
   "onboarding": {
@@ -3782,6 +3775,8 @@
       "jsonItems": "{count, plural, one {JSON · # elemento} other {JSON · # elementi}}",
       "failedSentence": "Il workflow si è fermato prima di finire.",
       "runningCount": "{count} in corso",
+      "workingCount": "{count} in corso",
+      "waitingCount": "{count} in attesa",
       "spent": "{credits} crediti spesi",
       "spentHint": "Quanto Kortix ha addebitato finora per questa esecuzione: chiamate al modello e tempo di calcolo dell’esecuzione e dei suoi agenti.",
       "waitingForYou": "In attesa di te · non avviato",
@@ -11261,7 +11256,6 @@
       "text06f5a933a39f": "come questa azienda usa un browser",
       "text0704475d6978": "Membro rimosso",
       "text070855f4fe8d": "Consenti agli agenti di usare il tuo Mac, PC Windows o computer Linux. Ogni membro collega il proprio computer.",
-      "text070fdf5c95ab": "Alterna righe riempitive ogni ~3,2 s quando non c'è statusText.",
       "text0711a8d636e4": "Rischio",
       "text0713dbee5126": "Prova a modificare i filtri o a cancellare la ricerca.",
       "text071c0f5e8495": "il tuo modello predefinito",
@@ -12663,7 +12657,6 @@
       "text31c48dd4f15a": "Metti al lavoro una squadra di agenti AI sui tuoi sistemi — connessi, protetti e verificati.",
       "text31cba4f6e839": "/guides/bank-feed",
       "text31d11513a187": "Ignora domanda",
-      "text31d18c0defdc": "ambient",
       "text31d70af6b303": "Regole che leggono gli argomenti, non solo il nome dello strumento",
       "text31e392d1c037": "Applica",
       "text31e3ed0f6798": "Un agente lo supporta e apre una richiesta di modifica.",
@@ -12858,7 +12851,6 @@
       "text37d715d202ea": "Nessuna modifica rilevata",
       "text37d870749610": "Un trigger cron apre la sessione il primo giorno e segue la checklist: account richiesti, lista di letture preparata, piano della prima settimana abbozzato, messaggio al buddy inviato. Data fissa, lista fissa, nessun giudizio.",
       "text37e3f6c2697b": "Griglia — prossimità 2D",
-      "text37fa6abce246": "Ricorre alla rotazione ambientale.",
       "text380c0b05bcfc": "Regole per pattern",
       "text380efe8cc760": "Cancella un filtro o seleziona un intervallo più ampio.",
       "text381195b0a9b3": "Oltre 3.000 app con un clic, oltre a MCP, OpenAPI, Postman, GraphQL e HTTP grezzo",
@@ -13963,7 +13955,6 @@
       "text5766126e8727": "inset(0 0 0 0)",
       "text5775c8f9216d": "Pannello Entra Users and groups con Add user/group aperto e un utente selezionato per l'assegnazione",
       "text5776b0d8f73f": "La piattaforma",
-      "text5782690044e2": "Etichetta predefinita, rotazione ambientale, stato bloccato, nuovo tentativo, tempo trascorso.",
       "text5784993eec98": "$ kortix channels manifest > slack-app.json",
       "text5796178ec4f5": "Cosa fa questa modifica?",
       "text57a524b52549": "Interrotto, ma non è stato possibile mettere in pausa la coda",
@@ -17615,7 +17606,6 @@
       "textc23cc1f72afe": "Email connessa",
       "textc23e4af50ca4": "titoloCodePoint4",
       "textc24d4a79738f": "Impossibile copiare negli appunti.",
-      "textc24df1950343": "Gli stati concreti hanno la precedenza; l'ambiente resta disattivato.",
       "textc25337055464": "Ruoli",
       "textc253f451bdd5": "Rispondi",
       "textc25bdcabc47d": "Impossibile aggiornare il repository",
@@ -18101,7 +18091,6 @@
       "textd04fc7d7e197": "Ricerca web",
       "textd0599d5b807f": "Il resoconto della campagna",
       "textd05e07b7c14e": "Saldo",
-      "textd05e451f4d44": "ambient + statusText con spazi",
       "textd060b29cf17b": "L’API risponde",
       "textd06d32440b8d": "Valore claim",
       "textd06f4fee6209": "Contenuti e design",
@@ -22090,7 +22079,7 @@
       "denyDescription": "Gli agenti non eseguono queste azioni.",
       "denyConfirm": "Nega {count}",
       "dismissTitle": "Ignorare {count, plural, one {# elemento} other {# elementi}}?",
-      "dismissDescription": "Passano in Completati.",
+      "dismissDescription": "{count, plural, one {Passa} other {Passano}} in Completati.",
       "dismissConfirm": "Ignora {count}",
       "riskNone": "Nessun rischio",
       "riskLow": "Rischio basso",
@@ -22105,7 +22094,8 @@
       "reasonPreviewUnavailable": "contenuto non disponibile",
       "reasonForbidden": "non consentito",
       "reasonNotFound": "non trovato",
-      "reasonNotBulkActionable": "da decidere singolarmente"
+      "reasonNotBulkActionable": "da decidere singolarmente",
+      "merge": "Unisci"
     },
     "reviewRisk": {
       "filter": "Rischio",
@@ -22430,6 +22420,21 @@
       "copyFailed": "Impossibile copiare"
     },
     "reviewWork": {
+      "did": {
+        "submitted": "ha inviato",
+        "comment": "ha commentato",
+        "ask": "ha fatto una domanda",
+        "changes": "ha richiesto modifiche",
+        "approve": "ha approvato",
+        "reject": "ha rifiutato",
+        "takeover": "ha preso in carico",
+        "reassign": "ha riassegnato",
+        "assign_agent": "ha passato",
+        "escalate": "ha richiesto una revisione umana"
+      },
+      "viewVersion": "Vedi la versione {number}",
+      "chatWith": "Chat con {agent}",
+      "chatPlaceholder": "Rispondi o assegna la prossima attività…",
       "closeActivity": "Chiudi attività",
       "reassign": "Riassegna",
       "reassignFailed": "Impossibile riassegnare questa revisione. Riprova.",
@@ -22473,21 +22478,11 @@
         "reject": "Rifiuta versione",
         "comment": "Pubblica commento"
       },
-      "event": {
-        "reassign": "ha riassegnato",
-        "submitted": "ha inviato",
-        "ask": "ha chiesto informazioni su",
-        "comment": "ha commentato",
-        "changes": "ha richiesto modifiche a",
-        "approve": "ha approvato",
-        "reject": "ha rifiutato",
-        "takeover": "ha preso in carico la revisione di",
-        "escalate": "ha richiesto una revisione umana di"
-      },
       "delivery": {
         "pending": "In attesa dell’agente.",
         "sent": "Inviato all’agente.",
-        "failed": "Salvato, ma l’agente non l’ha ricevuto."
+        "failed": "Salvato, ma l’agente non l’ha ricevuto.",
+        "resend": "Invia di nuovo"
       },
       "receipt": {
         "reassign": "Revisione riassegnata.",
@@ -22498,8 +22493,43 @@
         "reject": "Versione rifiutata.",
         "comment": "Commento salvato.",
         "takeover": "Stai rivedendo questa versione.",
-        "escalate": "Una persona deve rivedere questa versione."
-      }
+        "escalate": "Una persona deve rivedere questa versione.",
+        "assign_agent": "Passato a un agente per il controllo."
+      },
+      "versionGone": "Impossibile aprire questa versione. È privata o non è più salvata.",
+      "title": "Revisione",
+      "notFound": "Questo elemento non è più disponibile.",
+      "approveAsk": "Approvare questo lavoro?",
+      "openNamed": "Apri {name}",
+      "notSaved": "Impossibile confermare la risposta. Riprova.",
+      "approveWork": "Approva",
+      "autoAdvance": "Apri il successivo dopo una risposta",
+      "needsYou": "Richiede te",
+      "previous": "Precedente",
+      "nextItem": "Successivo",
+      "notePlaceholder": "Fai una domanda o indica cosa cambiare",
+      "youAsked": "Hai chiesto",
+      "snooze": {
+        "snooze": "Posticipa",
+        "title": "Posticipa a",
+        "until": "Posticipato a {time}",
+        "snoozed": "Posticipato",
+        "undo": "Annulla",
+        "back": "Riprendi ora",
+        "hour": "Tra un’ora",
+        "tomorrow": "Domani mattina",
+        "monday": "Lunedì prossimo",
+        "choose": "Scegli data e ora",
+        "time": "Ora",
+        "indefinitely": "Finché non lo riprendo"
+      },
+      "changesPlaceholder": "Indica cosa cambiare",
+      "waitingForYou": "In attesa della tua decisione.",
+      "agentLooking": "{agent} sta controllando questa versione",
+      "agents": "Agenti",
+      "people": "Persone",
+      "openQuestionFile": "Apri file {current} di {total}",
+      "questionFile": "File {current}"
     },
     "reviewPage": {
       "review": "Rivedi",
@@ -22614,14 +22644,100 @@
           "code": "Codice",
           "config": "Configurazione",
           "other": "Altri file"
-        }
+        },
+        "agent": "Agente",
+        "session": "Sessione",
+        "allAgents": "Tutti gli agenti",
+        "allSessions": "Tutte le sessioni",
+        "group": "Raggruppa per",
+        "noGroup": "Nessun gruppo",
+        "person": "Persona",
+        "fileType": "Tipo di file",
+        "quick": "Correzioni rapide",
+        "someone": "Qualcuno",
+        "status": "Stato"
       },
       "peek": {
         "show": "Mostra elenco",
         "hide": "Nascondi elenco",
         "title": "Elenco review",
-        "search": "Cerca modifiche"
-      }
+        "search": "Cerca modifiche",
+        "closeSearch": "Chiudi ricerca"
+      },
+      "noAgent": "Nessun agente",
+      "noSession": "Nessuna sessione",
+      "untitledSession": "Sessione senza titolo",
+      "incomplete": {
+        "title": "Questo elenco è incompleto",
+        "description": "Alcuni elementi non sono stati caricati.",
+        "retry": "Riprova"
+      },
+      "menu": {
+        "title": "Altre azioni",
+        "select": "Seleziona elementi",
+        "mergeLowRisk": "Unisci le modifiche a basso rischio",
+        "nothingLowRisk": "Nessuna modifica a basso rischio è pronta",
+        "mergeAgent": "Unisci le modifiche a basso rischio di {agent}",
+        "fromAgent": "Tutte di {agent}.",
+        "allAgents": "Tutti gli agenti"
+      },
+      "old": {
+        "title": "Scarta le modifiche vecchie",
+        "olderThan": "Più vecchie di",
+        "days": "{count} giorni",
+        "description": "Il lavoro resta salvato. Puoi riaprire una modifica da Fine.",
+        "filtered": "Sono elencate solo le modifiche che corrispondono ai filtri.",
+        "count": "{count, plural, one {# modifica} other {# modifiche}}",
+        "none": "Nessuna modifica è così vecchia.",
+        "confirm": "{count, plural, one {Scarta # modifica} other {Scarta # modifiche}}",
+        "cancel": "Annulla",
+        "failed": "Le modifiche vecchie non sono state caricate. Riprova.",
+        "auto": "Ignora automaticamente le modifiche dopo {count} giorni",
+        "autoHint": "Prima le persone ricevono un promemoria. Riapri recupera una modifica.",
+        "autoFailed": "Impossibile salvare questa impostazione."
+      },
+      "partial": "Riguarda i {count} elementi caricati finora. Ripeti per il resto.",
+      "run": {
+        "dismissing": "{done} di {total} scartate",
+        "dismissed": "{done} scartate",
+        "dismissedSome": "{done} scartate · {skipped} non scartate",
+        "stopped": "Interrotto. {done} scartate, {left} non iniziate.",
+        "notDismissed": "Impossibile scartarla. Riprova."
+      },
+      "toast": {
+        "updated": "Aggiornato",
+        "approved": "Approvato",
+        "denied": "Negato",
+        "sentBack": "Rimandato all’agente",
+        "answered": "Risposto"
+      },
+      "plain": {
+        "conflicts": "Qualcuno ha modificato gli stessi file. Risolvere prima?",
+        "conflictsWhy": "L’agente può risolverlo. Poi tornerà qui.",
+        "nothing": "Il tuo workspace contiene già questo. Chiuderla?",
+        "nothingWhy": "Chiuderla non cambia nulla.",
+        "merged": "Unito al tuo workspace."
+      },
+      "details": "Dettagli",
+      "about": "Informazioni",
+      "conflictFiles": "File modificati due volte",
+      "position": "{at} di {total}",
+      "back": "Torna agli agenti"
+    },
+    "filterMenu": {
+      "since": "Da",
+      "today": "Oggi",
+      "week": "Ultima settimana",
+      "month": "Ultimo mese",
+      "older": "Meno recenti",
+      "custom": "Personalizzato…",
+      "none": "Nessuna",
+      "apply": "Applica",
+      "noResults": "Nessun risultato",
+      "find": "Cerca {name}",
+      "from": "Da",
+      "to": "A",
+      "clear": "Cancella filtri"
     }
   },
   "commandPalette": {
@@ -23938,12 +24054,7 @@
     "connectTitle": "Aggiungi Kortix a Chrome",
     "connectDescription": "Lascia che le tue sessioni usino Chrome, con i tuoi accessi. Vedi cosa fanno e puoi fermarle in qualsiasi momento.",
     "promoLabel": "Kortix in Chrome",
-    "dismissPromo": "Chiudi",
     "steps": {
-      "open": {
-        "title": "Apri in Chrome",
-        "description": "Usa Chrome, Edge, Brave o Arc. Copia il link e aprilo lì."
-      },
       "install": {
         "title": "Aggiungi l'estensione",
         "description": "Dal Chrome Web Store.",
@@ -23959,12 +24070,22 @@
         "description": "Il tuo browser compare qui."
       }
     },
+    "next": {
+      "install": {
+        "title": "Aggiungi Kortix a Chrome",
+        "description": "Gli agenti lavorano nel tuo browser, con i tuoi accessi.",
+        "otherBrowsers": "Vanno bene anche Edge, Brave e Arc."
+      },
+      "connect": {
+        "title": "Accedi a Kortix",
+        "description": "Questo collega il browser al tuo account."
+      }
+    },
     "addToChrome": "Aggiungi a Chrome",
-    "finishInChrome": "Chrome ha aperto una scheda Kortix. Fai clic su Collega lì.",
+    "finishInChrome": "Aggiungi Kortix nello store. Poi fai clic su Collega nella scheda Kortix che si apre.",
     "connect": "Collega",
     "connecting": "Connessione…",
     "done": "Fatto",
-    "unsupported": "Apri Kortix in Chrome, Edge, Brave o Arc per collegarlo.",
     "connectFailed": "Impossibile collegare il browser. Riprova.",
     "online": "Online",
     "offline": "Offline",
@@ -23995,12 +24116,6 @@
       "own": "Solo le schede che apre",
       "all": "Tutte le schede",
       "description": "Quali schede può vedere una sessione."
-    },
-    "how": {
-      "title": "Come funziona",
-      "group": "Ogni sessione lavora in un proprio gruppo di schede, con un bagliore sulla pagina.",
-      "control": "Prendi il controllo o Ferma dalla barra sulla pagina, in qualsiasi momento.",
-      "own": "Solo le tue sessioni possono usare il tuo browser."
     },
     "copyLink": "Copia link",
     "linkCopied": "Link copiato",
@@ -24080,14 +24195,6 @@
     "onlyYouDescription": "Solo tu, in ogni workspace, nelle tue sessioni private.",
     "everyoneDescription": "Tutti nel workspace possono usarlo, incluse le automazioni.",
     "promoLine": "Lascia che Kortix lavori con i tuoi file locali e controlli il tuo computer.",
-    "promo": {
-      "title": "Collega il tuo computer di lavoro",
-      "titleThis": "Collega questo computer",
-      "description": "Gli agenti lavorano con i tuoi file locali, eseguono programmi e usano le app sul tuo schermo. Decidi tu cosa possono fare.",
-      "cta": "Collega",
-      "ctaOneClick": "Collega con un clic"
-    },
-    "dismissPromo": "Ignora",
     "useCliInstead": "Usa invece la CLI",
     "cliHint": "Il comando mostra un codice e apre una pagina in cui approvi questo dispositivo. Poi resta attivo in background.",
     "localComputerTitle": "Il tuo computer",
@@ -24213,7 +24320,11 @@
   },
   "workingSession": {
     "cta": "Prenota un incontro",
-    "solutions": "Soluzioni"
+    "solutions": "Soluzioni",
+    "email": "Email di lavoro",
+    "continue": "Continua",
+    "errorEmail": "Inserisci un indirizzo email valido.",
+    "errorWorkEmail": "Usa l’email della tua azienda, non una personale come Gmail."
   },
   "workingSessionPage": {
     "title": "Prenota una chiamata con il nostro team.",
@@ -24659,6 +24770,8 @@
   },
   "genui": {
     "showData": "Mostra dati",
+    "showAll": "Mostra tutti ({count})",
+    "showLess": "Mostra meno",
     "openImage": "Apri immagine",
     "viewAllImages": "Vedi tutte ({count})",
     "pieFocus": "{label} è il {percent}% del totale",
@@ -26614,6 +26727,7 @@
       "rows": {
         "general": "Generale",
         "instructions": "Istruzioni",
+        "memory": "Memoria",
         "model": "Modello",
         "people": "Persone",
         "channels": "Canali",
@@ -26671,6 +26785,10 @@
       "instructionsUnavailable": "Impossibile leggere il file delle istruzioni. Riprova più tardi.",
       "usesTitle": "Cosa può usare",
       "changeAvatar": "Cambia avatar"
+    },
+    "memory": {
+      "shared": "Condivisa con chiunque lo usi.",
+      "personal": "Ogni persona ha la propria."
     },
     "people": {
       "manage": "Gestisci accesso",
@@ -26879,7 +26997,8 @@
       "all": "Tutti",
       "mine": "Tuoi",
       "shared": "Condivisi con te",
-      "pinned": "Fissati"
+      "pinned": "Fissati",
+      "review": "Revisione"
     },
     "search": "Cerca artefatti",
     "loadError": "Impossibile caricare gli artefatti.",
@@ -27854,7 +27973,27 @@
         "convert": "Converti",
         "save": "Salva in Kortix"
       }
-    }
+    },
+    "reviewState": {
+      "needsYou": "Tocca a te",
+      "snoozed": "Posticipato",
+      "withReviewer": "Da un revisore",
+      "waitingForChanges": "In attesa di modifiche",
+      "approved": "Approvato",
+      "rejected": "Rifiutato",
+      "done": "Fatto",
+      "dismissed": "Ignorato"
+    },
+    "reviewNeedYou": "{count, plural, one {# aspetta te} other {# aspettano te}}",
+    "reviewOutputs": "{count, plural, one {# risultato} other {# risultati}}",
+    "reviewVersion": "Versione {number}",
+    "reviewFolderName": "{agent}, {date}",
+    "reviewNoSession": "Senza sessione",
+    "reviewEmpty": "Qui compaiono i risultati che un agente invia in revisione.",
+    "reviewLoadFailed": "Impossibile caricare i risultati da revisionare.",
+    "keepInArtifacts": "Conserva in Artefatti",
+    "keptInArtifacts": "Conservato in Artefatti",
+    "keepFailed": "Impossibile conservare l’artefatto"
   },
   "emailConnect": {
     "homeTitle": "Dove si trova la casella",
@@ -28156,8 +28295,9 @@
         "explainChannel": "Memoria di Kortix: ciò che gli agenti sanno di {place}. La leggono prima di ogni risposta.",
         "explainDm": "Memoria di Kortix: ciò che gli agenti sanno di te e di {place}. La leggono prima di ogni risposta."
       },
+      "back": "Memoria",
       "allPages": "Tutte le pagine",
-      "noMatches": "Nessuna pagina corrisponde a “{query}”.",
+      "noMatches": "Nessun risultato per “{query}”.",
       "loadError": "Impossibile caricare questa memoria.",
       "pageLoadError": "Impossibile caricare questa pagina.",
       "retry": "Riprova",
@@ -28171,6 +28311,10 @@
       "delete": "Elimina",
       "deleteTitle": "Eliminare “{title}”?",
       "deleteDescription": "L’operazione non si può annullare.",
+      "noteDeleted": "Nota eliminata",
+      "noteDeleteFailed": "Impossibile eliminare la nota. Riprova.",
+      "undo": "Annulla",
+      "actions": "Altre azioni",
       "deleted": "Pagina eliminata",
       "deleteFailed": "Impossibile eliminare la pagina. Riprova.",
       "relatedPages": "Pagine correlate",
@@ -28213,6 +28357,8 @@
       },
       "remember": {
         "label": "Qualcosa che {place} deve ricordare",
+        "title": "Aggiungi una nota",
+        "saving": "Salvataggio nella memoria…",
         "placeholder": "Di’ a {place} qualcosa da ricordare…",
         "hint": "Salvato come nota con il tuo nome",
         "send": "Salva nella memoria",
@@ -28220,13 +28366,14 @@
           "secret": "Sembra un segreto. Conserva i segreti in Segreti.",
           "readOnly": "Questa memoria è di sola lettura.",
           "failed": "Impossibile salvare. Riprova."
-        },
-        "open": "Ricorda questo…"
+        }
       },
       "empty": {
         "title": "Ancora nessuna memoria in {place}",
         "titleDm": "Ancora nessuna memoria con {place}",
+        "titleAgent": "{place} non ha ancora memoria",
         "description": "Gli agenti salvano qui ciò che imparano e lo leggono prima di ogni risposta.",
+        "descriptionAgent": "Ciò che impara lavorando compare qui.",
         "titleCompany": "Ancora nessuna memoria del workspace",
         "openCompany": "Apri la memoria del workspace · {count, plural, one {# pagina} other {# pagine}}"
       },
@@ -28934,6 +29081,17 @@
       "no": "No"
     }
   },
+  "mediaViewer": {
+    "title": "Anteprima",
+    "close": "Chiudi anteprima",
+    "previous": "Precedente",
+    "next": "Successivo",
+    "position": "{index} di {total}",
+    "loading": "Caricamento",
+    "imageUnavailable": "Questa immagine non può essere mostrata qui.",
+    "videoUnavailable": "Questo video non può essere riprodotto qui.",
+    "download": "Scarica"
+  },
   "imageGen": {
     "generating": "Generazione immagine",
     "editing": "Modifica immagine",
@@ -28954,11 +29112,13 @@
     "subtitle": "Usa Kortix nel tuo browser, sul tuo computer, sul tuo telefono e dai tuoi strumenti.",
     "allDownloads": "Tutti i download",
     "mock": {
-      "group": "Kortix · Rendi il mio ordine",
-      "button": "Avvia reso",
-      "working": "Kortix sta lavorando",
-      "takeOver": "Prendi il controllo",
-      "stop": "Ferma"
+      "working": "Al lavoro in Chrome",
+      "ask": "Scarica la mia ultima fattura",
+      "invoices": "Fatture",
+      "download": "Scarica",
+      "saved": "Salvata",
+      "file": "Fattura {month}.pdf",
+      "composer": "Chiedi a Kortix…"
     },
     "chrome": {
       "name": "Kortix in Chrome",
@@ -29566,7 +29726,6 @@
     "files": "{count, plural, one {# file} other {# file}}"
   },
   "markdownSessionLinks": {
-    "working": "Al lavoro",
     "untitled": "Nuova sessione"
   },
   "subscriptionUsage": {
@@ -29603,40 +29762,43 @@
     "notReported": "Non segnalato"
   },
   "gatewayRouting": {
-    "exceptions": "Eccezioni",
     "modeLabel": "Quando un modello fallisce",
     "modeCustom": "Usa le mie riserve",
     "modeInherit": "Lascia scegliere Kortix",
     "modeDisabled": "Mostra l’errore",
-    "stopNote": "L’errore viene mostrato subito.",
-    "addBackups": "Aggiungi riserve",
-    "add": "Aggiungi",
-    "noBackups": "Nessuna riserva · viene mostrato l’errore",
-    "sendImages": "Invia le immagini a <model></model>",
+    "noBackups": "Nessuna riserva",
+    "addBackup": "Aggiungi una riserva",
+    "tryEarlier": "Prova prima",
+    "tryLater": "Prova dopo",
+    "remove": "Rimuovi",
+    "useOwn": "Usa le proprie riserve",
+    "openAgent": "Apri agente",
+    "special": "Richieste speciali",
+    "imageRequests": "Richieste con immagini",
+    "undo": "Annulla",
+    "saved": "Routing salvato",
+    "agentSaved": "{agent}: riserve salvate",
+    "agentFollows": "{agent} segue il workspace",
     "autoModel": "Auto ({model})",
     "sameModels": "Gli stessi modelli",
-    "chooseModel": "Scegli modello",
     "addException": "Aggiungi eccezione",
-    "removeException": "Rimuovi eccezione",
-    "noExceptions": "Nessuna eccezione.",
     "modelDefaults": "Impostazioni del modello",
     "searchModels": "Cerca modelli",
     "noModels": "Nessun modello trovato",
-    "notConnected": "Provider non connesso",
-    "removeModel": "Rimuovi {model}",
-    "unsaved": "Modifiche non salvate",
-    "discard": "Annulla",
-    "save": "Salva",
-    "ifThisFails": "Se questo fallisce",
-    "tryInOrder": "Prova in ordine",
-    "onlyOnHeader": "Solo con",
-    "projectDefault": "Predefinito del workspace · ogni richiesta",
-    "kortixPicks": "Kortix sceglie",
-    "useMyOwn": "Usa i miei",
+    "notConnected": "Non connesso",
     "agentTitle": "Se il modello non risponde",
-    "agentInherits": "Segue il routing del workspace.",
-    "agentOwn": "Impostato per questo agente.",
-    "agentReset": "Usa il routing del workspace"
+    "agentReset": "Usa il routing del workspace",
+    "workspace": "Workspace",
+    "agents": "Agenti",
+    "filterAll": "Tutti",
+    "agentsEmpty": "Tutti gli agenti seguono il workspace.",
+    "agentsFailed": "Impossibile caricare gli agenti.",
+    "sourceOwn": "Riserve proprie",
+    "sourceNone": "Nessuna riserva",
+    "sourceWorkspace": "Segue il workspace",
+    "sourceException": "Eccezione per {model}",
+    "pickedByKortix": "Scelto da Kortix",
+    "errorShown": "Viene mostrato l’errore"
   },
   "sessionModelSwitch": {
     "agentSession": "Sessione agente · {id}",
@@ -29838,7 +30000,10 @@
         "keys": "Chiavi",
         "folders": "Cartelle condivise",
         "rules": "Regole",
-        "workspace": "Workspace"
+        "workspace": "Workspace",
+        "repository": "Repository",
+        "gitPeople": "Invita persone",
+        "gitLocal": "Lavora in locale"
       }
     },
     "cli": {
@@ -29933,14 +30098,6 @@
       "billingFree": "Ha ricevuto i propri crediti gratuiti.",
       "dismiss": "Ignora"
     },
-    "accessRequests": {
-      "title": "{count, plural, one {# persona chiede di unirsi} other {# persone chiedono di unirsi}}",
-      "approve": "Approva",
-      "decline": "Rifiuta",
-      "approvedToast": "Approvato. Ora è un Membro.",
-      "declinedToast": "Richiesta rifiutata",
-      "decideFailed": "Impossibile aggiornare la richiesta."
-    },
     "deleting": {
       "title": "{name} è in fase di eliminazione.",
       "body": "I suoi membri hanno perso l'accesso. Verrà cancellato il {date}. Ripristinalo per continuare a lavorarci.",
@@ -29973,6 +30130,13 @@
     "connected": "Connesso",
     "connect": "Connetti",
     "cardFailed": "Impossibile connettere {app}. Riprova.",
+    "add": "Aggiungi",
+    "addApp": "Aggiungi {app}",
+    "setUp": "Configura",
+    "setUpApp": "Configura {app}",
+    "fix": "Correggi",
+    "fixApp": "Correggi {app}",
+    "needsFix": "C'è un problema con questo connettore.",
     "blockedTitle": "Apri {app} per accedere",
     "blockedDescription": "Il browser ha bloccato la finestra di accesso. Aprila con il pulsante qui sotto. Questa pagina si aggiorna da sola.",
     "doneTitle": "{app} connesso",
@@ -30885,7 +31049,17 @@
       },
       "showAll": "Mostra tutti i modelli",
       "customTitle": "Un agente tutto tuo",
-      "customizeAvatar": "Personalizza l’avatar dell’agente"
+      "customizeAvatar": "Personalizza l’avatar dell’agente",
+      "nameYourAgent": "Dai un nome al tuo agente",
+      "modelLabel": "Modello",
+      "modelDefault": "Predefinito dello spazio",
+      "accessLabel": "Accesso",
+      "addPeople": "Aggiungi persone o gruppi",
+      "searchPeople": "Cerca persone e gruppi",
+      "loadingPeople": "Caricamento delle persone",
+      "noPeople": "Nessuna persona o gruppo trovato",
+      "owner": "Proprietario",
+      "addPeopleFailed": "L’agente è stato creato, ma non è stato possibile aggiungere queste persone: {names}"
     },
     "chat": {
       "privateHint": "Chat privata. Solo tu la vedi.",
@@ -31100,8 +31274,8 @@
       "addTab": "Aggiungi una scheda",
       "closeTab": "Chiudi {name}",
       "showMore": "Mostra altro",
-      "noReview": "Ancora nessuna richiesta di modifica.",
-      "reviewFailed": "Le richieste di modifica non sono state caricate",
+      "noReview": "Ancora niente da revisionare.",
+      "reviewFailed": "Le revisioni non sono state caricate",
       "noArtifacts": "Ancora niente di pubblicato.",
       "artifactsFailed": "Gli artefatti non sono stati caricati",
       "noTerminal": "Il terminale si apre dopo che l’agente ha lavorato a qualcosa.",
@@ -31133,7 +31307,6 @@
       },
       "reviewFilter": {
         "agent": "Agente",
-        "open": "Aperte per prime",
         "created": "Data di creazione",
         "updated": "Ultimo aggiornamento",
         "files": "File modificati",
@@ -31141,9 +31314,13 @@
         "desc": "Decrescente"
       },
       "reviewStatus": {
-        "open": "Aperte",
-        "merged": "Unite",
-        "closed": "Chiuse"
+        "needs_you": "Richiede il tuo intervento",
+        "waiting": "In attesa",
+        "done": "Fine",
+        "approved": "Approvate o unite",
+        "merged": "Unita",
+        "rejected": "Rifiutate",
+        "dismissed": "Scartate"
       },
       "noMatch": "Nessun risultato.",
       "clearSearch": "Cancella ricerca e filtro",
@@ -31152,7 +31329,7 @@
       "unpin": "Rimuovi {name} dalla barra",
       "searchApps": "Cerca app",
       "searchGoals": "Cerca obiettivi",
-      "searchReview": "Cerca modifiche",
+      "searchReview": "Cerca revisioni",
       "noApps": "Ancora nessuna app.",
       "appsFailed": "Le app non sono state caricate",
       "appGone": "Questa app non è più disponibile.",
@@ -31174,7 +31351,16 @@
       "thisSession": "Questa sessione",
       "sessionWorking": "In corso",
       "driveRoot": "Tutti i file",
-      "driveFileMissing": "Questo file non è più nel Drive."
+      "driveFileMissing": "Questo file non è più nel Drive.",
+      "reviewKind": {
+        "output": "Risultato",
+        "change": "Modifica",
+        "approval": "Approvazione",
+        "question": "Domanda",
+        "access": "Accesso",
+        "goal": "Obiettivo",
+        "task": "Attività"
+      }
     },
     "tabs": {
       "work": "Attività",
@@ -31335,8 +31521,7 @@
         "idle": "Inattivo",
         "archived": "Archiviati"
       },
-      "search": "Cerca agenti",
-      "allAgents": "Tutti gli agenti e i subagenti"
+      "search": "Cerca agenti"
     },
     "header": {
       "settings": "Impostazioni",
@@ -31759,7 +31944,9 @@
       "workflow": "I file di GitHub Actions si modificano solo in GitHub.",
       "configPath": "La configurazione ha già un file in questo percorso.",
       "link": "Link e sottomoduli non vengono copiati.",
-      "name": "Il suo nome o la sua cartella non funziona su entrambi i lati."
+      "name": "Il suo nome o la sua cartella non funziona su entrambi i lati.",
+      "blocked": "Un file o una cartella con lo stesso nome occupa il posto.",
+      "notTaken": "L'area File non accetta questo file."
     },
     "more": "{count, plural, one {# altro file} other {# altri file}}",
     "oneTree": {
@@ -31859,6 +32046,127 @@
     "setupFailedTitle": "Il tuo workspace non è ancora pronto",
     "setupFailedDescription": "La tua prova è attiva e non hai perso nulla. Riprova per completare la configurazione.",
     "invitesFailed": "Alcuni inviti non sono stati inviati: {emails}. Invitali di nuovo nelle impostazioni."
+  },
+  "signupChat": {
+    "label": "Configurazione con Kortix",
+    "change": "Modifica",
+    "send": "Invia",
+    "skip": "Salta",
+    "placeholder": {
+      "work": "Descrivi il compito con parole tue",
+      "job": "Oppure scrivi il compito con parole tue"
+    },
+    "work": {
+      "ask": "Dammi un compito e comincio subito. Che tipo di lavoro è?"
+    },
+    "company": {
+      "fromEmail": "Bene. La tua email dice che lavori in {domain}, quindi lo leggo per primo.",
+      "fromEmailWithJob": "Posso cominciare. La tua email dice che lavori in {domain}, quindi lo leggo per primo.",
+      "notMine": "Non è la mia azienda",
+      "ask": "Bene. Prima una domanda, così comincio dal compito giusto.",
+      "askWithJob": "Posso cominciare. Prima una domanda.",
+      "askName": "Grazie per avermelo detto. Per chi lavori?",
+      "who": "Kortix è per la tua azienda o per te?",
+      "mine": "La mia azienda",
+      "mineHint": "Prima leggo il suo sito web",
+      "personal": "Solo per me",
+      "personalHint": "Progetti personali e il mio lavoro",
+      "which": "Quale azienda? Scrivi il suo sito web o il suo nome.",
+      "later": "Te lo dico più tardi",
+      "understood": "Ecco cosa ho capito di {company}.",
+      "sells": "Cosa vendete",
+      "buyers": "Chi compra",
+      "stands_out": "Cosa vi distingue"
+    },
+    "activity": {
+      "workspace": "Preparo il tuo spazio di lavoro",
+      "reading": "Leggo {site}",
+      "read": "Ho letto {site}",
+      "unread": "Non ho trovato nulla di leggibile su {site}",
+      "jobs": "Cerco compiti adatti"
+    },
+    "job": {
+      "ask": "Quale compito faccio per primo?",
+      "askPersonal": "Allora questo è per te. Quale compito faccio per primo?",
+      "fallback": {
+        "company": {
+          "first": "Analizzare i nostri tre principali concorrenti",
+          "second": "Scrivere una panoramica di una pagina del nostro mercato",
+          "third": "Trovare dieci aziende con cui potremmo lavorare"
+        },
+        "personal": {
+          "first": "Confrontare tre opzioni per qualcosa che voglio comprare",
+          "second": "Pianificare un viaggio di quattro giorni",
+          "third": "Creare un piano di studio per una nuova competenza"
+        }
+      }
+    },
+    "draft": {
+      "label": "Bozza",
+      "started": "Ho cominciato. La prima parte richiede qualche secondo.",
+      "failed": "Non sono riuscito a scrivere la prima parte qui. La farò nel tuo spazio di lavoro.",
+      "untitled": "La tua bozza",
+      "researching": "Ricerca sul web",
+      "writing": "Scrivo la parte 1 di {total}",
+      "written": "Parte 1 di {total} pronta",
+      "left": "Ancora da scrivere",
+      "finish": "Completa questo documento",
+      "finishNote": "Aggiungi una carta per avviare la prova gratuita di {days} giorni. Oggi paghi 0 $.",
+      "close": "Chiudi la bozza",
+      "preparedFor": "Preparato per {name}"
+    },
+    "tools": {
+      "ask": "Mentre scrivo: quali strumenti usa il tuo team? Accedi più tardi, solo quando un compito lo richiede.",
+      "askPersonal": "Mentre scrivo: quali strumenti usi? Accedi più tardi, solo quando un compito lo richiede.",
+      "continue": "{count, plural, one {Continua con # strumento} other {Continua con # strumenti}}"
+    },
+    "heard": {
+      "ask": "Annotato. Una domanda per noi: come hai conosciuto Kortix?"
+    },
+    "pay": {
+      "almost": "Finisco la prima parte",
+      "ready": "La prima parte è pronta: “{first}”. {count, plural, one {Manca una parte} other {Mancano # parti}} e l’ultima è “{last}”.",
+      "finish": "Per finire mi serve uno spazio di lavoro attivo. Avvia la prova gratuita e scrivo il resto mentre guardi.",
+      "noDraft": "Ho il tuo compito: “{job}”.",
+      "finishNoDraft": "Per farlo mi serve uno spazio di lavoro attivo. Avvia la prova gratuita e comincio mentre guardi.",
+      "questions": "Domande sulla prova",
+      "faq": {
+        "card": {
+          "question": "Perché serve una carta?",
+          "answer": "Così i tuoi agenti continuano a lavorare senza interruzioni dopo il giorno {days}. La carta la conserva Stripe, non Kortix. Oggi non ti viene addebitato nulla."
+        },
+        "after": {
+          "question": "Cosa succede il {date}?",
+          "answer": "Inizia il piano da {price}, che si rinnova ogni mese. I membri del tuo team sono gratuiti. Se annulli prima del {date}, non paghi nulla."
+        },
+        "credits": {
+          "question": "Cosa sono i crediti?",
+          "answer": "I crediti pagano i modelli che uso e i computer su cui lavoro. 100 crediti sono 1 $. La tua prova ne ha {credits}."
+        },
+        "later": {
+          "question": "Non ora",
+          "answer": "Nessun problema. Il tuo compito resta qui, e anche il tuo spazio di lavoro. Avvia la prova quando vuoi che finisca."
+        }
+      }
+    },
+    "trial": {
+      "today": "Oggi",
+      "todayTerms": "0 $. Ricevi {credits} crediti e i modelli gestiti.",
+      "laterTerms": "{price} al mese finché non annulli.",
+      "orCard": "oppure paga con carta",
+      "loading": "Carico il modulo della carta",
+      "declined": "La carta non è stata accettata. Controllala e riprova.",
+      "starting": "Avvio la tua prova",
+      "note": "Nessun addebito oggi. Annulla prima del {date} e non paghi nulla."
+    },
+    "kickoff": {
+      "job": "Fai questo compito: {job}",
+      "company": "È per {company}.",
+      "finish": "La bozza allegata contiene la prima parte. Tienila e scrivi le altre: {parts}.",
+      "tools": "Quando il documento è finito, aiutami a collegare questi strumenti: {tools}.",
+      "askTools": "Quando il documento è finito, chiedimi quali strumenti collegare.",
+      "invite": "Poi aiutami a invitare il mio team."
+    }
   },
   "signupQuestions": {
     "heardFrom": {
@@ -32268,6 +32576,16 @@
       "reason": "Motivo (facoltativo)",
       "sent": "Richiesto — decide una persona che può concederlo",
       "failed": "La richiesta non è andata a buon fine."
+    },
+    "inReview": "{count, plural, one {# richiesta attende una decisione} other {# richieste attendono una decisione}}",
+    "openReview": "Apri Revisione",
+    "join": {
+      "title": "{count, plural, one {# persona chiede di unirsi} other {# persone chiedono di unirsi}}",
+      "decline": "Rifiuta",
+      "approvedToast": "Approvato. Ora è un Membro.",
+      "declinedToast": "Richiesta rifiutata",
+      "loadFailed": "Le richieste di accesso non sono state caricate",
+      "retry": "Riprova"
     }
   },
   "sessionSimple": {
@@ -32299,5 +32617,50 @@
     "soc2TypeII": "SOC 2 Tipo II verificato",
     "gdpr": "GDPR applicato nelle operazioni",
     "gdprMark": "GDPR"
+  },
+  "promo": {
+    "label": "Modi di usare Kortix",
+    "close": "Nascondi",
+    "desktop": {
+      "title": "Scarica l’app desktop",
+      "description": "Premi {shortcut} in qualsiasi app per affidare un compito a Kortix.",
+      "cta": "Scarica app"
+    },
+    "phone": {
+      "title": "Scarica l’app mobile",
+      "description": "Vedi quando una sessione finisce o ha bisogno di te, e rispondi dal telefono.",
+      "cta": "Scarica app mobile"
+    },
+    "mcp": {
+      "title": "Collega Claude e ChatGPT",
+      "description": "Avvia agenti Kortix e leggi i risultati in una delle due app.",
+      "cta": "Collega un’app"
+    },
+    "chrome": {
+      "title": "Installa l’estensione Chrome",
+      "description": "Kortix lavora nel tuo browser, sui siti in cui hai già effettuato l’accesso.",
+      "cta": "Installa estensione"
+    },
+    "computer": {
+      "title": "Collega questo computer",
+      "description": "Gli agenti Kortix usano i suoi file e le sue app. Decidi tu cosa possono fare.",
+      "cta": "Collega computer",
+      "ctaOneClick": "Collega con un clic"
+    },
+    "tip": {
+      "desktop": {
+        "title": "Scarica l’app desktop di Kortix",
+        "description": "Premi {shortcut} in qualsiasi app per chiedere a Kortix e allegare il tuo schermo."
+      },
+      "phone": {
+        "title": "Scarica l’app mobile di Kortix",
+        "description": "Scansiona il codice con il telefono. L’app ti avvisa quando una sessione finisce."
+      },
+      "backup": {
+        "title": "Scegli il modello di riserva",
+        "description": "Questa risposta viene da un modello di riserva. Puoi scegliere quale usa Kortix.",
+        "cta": "Scegli modello di riserva"
+      }
+    }
   }
 }

@@ -1,34 +1,35 @@
-const MOBILE_CALLBACK_FLAG = 'mobile_callback';
+import {
+  MOBILE_CALLBACK_FLAG,
+  MOBILE_HANDOFF_CODE_PARAM,
+  parseMobileHandoffState,
+} from '@kortix/shared/mobile-handoff';
+
+export { parseMobileHandoffState };
+
 const KORTIX_CALLBACK_HOSTS = new Set(['kortix.com', 'www.kortix.com', 'staging.kortix.com']);
 
 type MobileSessionHandoffInput = {
   origin: string;
-  state: string | null | undefined;
-  accessToken: string | null | undefined;
-  refreshToken: string | null | undefined;
+  state: string;
+  code: string;
 };
 
 /**
- * Build the final native-session handoff after web authentication.
+ * Build the native-session handoff URL after web authentication (KRTX-6025).
  *
- * Production mobile flows use the verified HTTPS app-link route first, so the
- * OS can open the installed app without relying on an async custom-scheme
- * navigation. Local development keeps the existing custom-scheme callback.
- *
- * The session tokens go in the URL fragment, never the query (CASA ADA 2.1.1):
- * a browser sends no fragment to a server, so when the OS does not hand the
- * link to the app, the tokens reach neither Vercel nor its logs. The browser
- * fallback page forwards the fragment to the app (`desktop-bounce.ts`). Every
- * app version above the production minimum (1.5.5) reads the tokens from the
- * fragment (`apps/mobile/app/_layout.tsx`, `lib/auth/callback-tokens.ts`).
+ * The URL carries a short-lived, one-time, PKCE-bound handoff code — never a
+ * Supabase access or refresh token. The mobile app keeps the code_verifier for
+ * the PKCE challenge inside `state` and exchanges the code at the API for its
+ * session. Production uses the verified HTTPS App Link first; local
+ * development keeps the custom-scheme callback, carrying the same code and
+ * state and no session token.
  */
 export function buildMobileSessionHandoffUrl({
   origin,
   state,
-  accessToken,
-  refreshToken,
+  code,
 }: MobileSessionHandoffInput): string | null {
-  if (!state || !accessToken || !refreshToken) return null;
+  if (!state || !code || !parseMobileHandoffState(state)) return null;
 
   let url: URL;
   try {
@@ -43,6 +44,6 @@ export function buildMobileSessionHandoffUrl({
 
   url.searchParams.set(MOBILE_CALLBACK_FLAG, '1');
   url.searchParams.set('state', state);
-  url.hash = new URLSearchParams({ access_token: accessToken, refresh_token: refreshToken }).toString();
+  url.searchParams.set(MOBILE_HANDOFF_CODE_PARAM, code);
   return url.toString();
 }

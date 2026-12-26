@@ -45,6 +45,7 @@ import { CODEMODE_TOOL, type CodemodeMode } from './codemode'
 import { SUBAGENT_SPEC_REQUIRED, TASK_STOP_TOOL, type KortixHost, type SpawnSessionInput, type SpawnSessionResult } from './extensions/subagents'
 import { agentChatSection } from './agent-chat'
 import { CHAT_DRAFT_EVENT, ChatDrafts } from './chat-draft'
+import { isChatReply } from './chat-reply'
 import { FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, dispatchAgentsSection, fetchFrontAgents, frontAgentsSection, frontThreadFilesFrom, withDispatchNote, type FrontAgent, type FrontThreadFiles } from './front'
 import { WATCHER_PROMPT } from './watcher'
 import { frontSpaceAgentsFrom, frontSpaceRoster, frontSpaceRosterSection } from './front-space'
@@ -71,7 +72,7 @@ import { listCheckout } from './extensions/workflow-store'
 import { promptOrigin, TRIGGER_EVENT_TAG, ULTRACODE_SYSTEM_LINE, ultracodeRequested, type PromptOrigin } from './prompt-origin'
 import { modelPromptText, PROMPT_AUTHOR_SECTION, type PromptAuthor } from './prompt-author'
 import { unsavedChanges } from './extensions/unsaved-changes'
-import { enabledFeatureFlags } from '@/lib/config/feature-flags'
+import { CONFIG_VOLUME_FLAG, enabledFeatureFlags, PATH_ACCESS_FLAG } from '@/lib/config/feature-flags'
 import type { WorkspaceTree } from '@/services/workspace-tree'
 import { PROGRAM_AGENTS_FLAG, PROGRAM_PROVIDER_ID, programProvider, programSelectedModel, programStep, type ProgramRun } from './program'
 import type { WorkflowRunMetadata } from '@kortix/api-contract/kortix-tool-card'
@@ -231,8 +232,20 @@ export const TEMPORARY_COMPUTER = [
   '- Keep every file that must last in /workspace.',
 ].join('\n')
 
-/** The project flag that serves a workspace's config from its config volume (apps/api feature-flags/registry.ts). */
-export const CONFIG_VOLUME_FLAG = 'config_volume'
+/**
+ * The section the session agent's prompt gets while the project flag `review_outcome` is on. The full
+ * guide is kortix-system `references/review.md`; an agent that never opens that skill showed its result
+ * in the chat and called it "for review", and nothing reached the person's Review list. A subagent
+ * reports to its parent, which submits.
+ */
+const REVIEW_OUTCOME_FLAG = 'review_outcome'
+const SUBMIT_FOR_REVIEW = [
+  '## Hand a result to a person in Review',
+  '- When the person asks to review, check or approve a result, or you need their yes on it before your next step, submit it: publish it as an artifact, then run `kortix review submit --title "<thing>" --artifact <artifact_id> --summary "<what they look at>" --next "<what you do after approval>" --json`.',
+  '- Showing it in the chat does not ask for a review: only a submitted result reaches their Review list. Submitting also gives the reviewer access to it.',
+  '- Then say in one sentence what is ready, and pause the work that depends on it. The decision arrives here as a message.',
+  '- For a new version after requested changes, notes or a named reviewer, read `references/review.md` in the kortix-system skill.',
+].join('\n')
 
 /**
  * The section every agent's prompt gets, root and subagent, while the project flag `config_volume` is in
@@ -250,6 +263,15 @@ export const CONFIG_ON_VOLUME = [
   '- A clone of the repository can hold an older copy of these files. Read the current config with `kortix config pull`, never from a clone.',
   '- Every other file of the repository (scripts, docs, app source) still changes through Git as before.',
 ].join('\n')
+
+/** {@link CONFIG_ON_VOLUME} with Drive-style access (`path_access`): no session pushes to the repository any more. */
+export const CONFIG_ON_VOLUME_NO_GIT = CONFIG_ON_VOLUME.replace(/\n- Every other file .*$/, () =>
+  [
+    '',
+    '- Every other file of the repository (scripts, docs, app source) is in the `/Project` folder of Files, mounted at `/drives/project` when this session may open it. Change it there.',
+    '- A clone in this computer can no longer push: Git is for workspace admins only. Nothing in the clone is lost. To keep work you did in it, copy the changed files to the two places above.',
+  ].join('\n'),
+)
 
 /** Added to {@link TEMPORARY_COMPUTER} when this box's boot restored the conversation onto a new computer. */
 export const NEW_COMPUTER_NOTE =
@@ -501,7 +523,7 @@ export interface PiRuntimeOptions {
   env?: NodeJS.ProcessEnv
   /** The config release the runtime reads skills, project tools, the root AGENTS.md and the session notice from (config-release.ts). */
   releases?: Pick<PiConfigReleases, 'projectRoot' | 'notice'>
-  /** The workspace's files in `/workspace` (services/workspace-tree); null with `config_one_tree` off. */
+  /** The workspace's files in `/workspace` (services/workspace-tree); without `config_one_tree` it says nothing. */
   tree?: Pick<WorkspaceTree, 'note' | 'refresh' | 'unsaved'> | null
 }
 
@@ -2020,9 +2042,17 @@ export class PiRuntime {
     if (this.subagentContext.chatNote && this.subagentContext.depth === 0) this.chatDrafts.handle(event)
   }
 
-  /** The root agent's rule for a call: its tool access, then the permission policy. */
+  /** The root agent's rule for a call: its tool access, then the permission policy. Its own chat reply never asks. */
   private rootRule(tool: string, args: unknown): PermissionRule {
-    return this.rootToolAllowed(tool) ? this.permissions.rule(tool, args) : 'deny'
+    if (!this.rootToolAllowed(tool)) return 'deny'
+    const rule = this.permissions.rule(tool, args)
+    return rule === 'ask' && this.repliesInChat(tool, args) ? 'allow' : rule
+  }
+
+  /** A bash call of a chat session that only posts to, or reads, that chat (`chat-reply.ts`). */
+  private repliesInChat(tool: string, args: unknown): boolean {
+    const line = (args as { command?: unknown } | null | undefined)?.command
+    return tool === 'bash' && !!this.subagentContext.chatNote && this.subagentContext.depth === 0 && typeof line === 'string' && isChatReply(line)
   }
 
   /** Permission policy first, then extension `tool_call` handlers (`next`). Root and child agents share it. */
@@ -2509,17 +2539,10 @@ export class PiRuntime {
         const cloud = this.cloudTarget()
         const depth = cloud?.depth ?? this.subagentContext.depth
         const maxDepth = cloud?.maxDepth ?? this.cfg.piCloudSubagentsMaxDepth
-        const limits = {
-          maxParallel: Math.min(this.cfg.workflowMaxConcurrent, cloud?.maxLive ?? this.cfg.piCloudSubagentsMax),
-          maxAgents: this.cfg.workflowMaxAgents,
-          depth,
-          maxDepth,
-          controlPlane: cloud !== null,
-        }
+        const limits = { depth, maxDepth, controlPlane: cloud !== null }
         if (cloud && cloud.depth >= cloud.maxDepth) {
           return {
             ...limits,
-            maxParallel: 0,
             refusal: `Separate subagent sessions nest at most ${cloud.maxDepth} levels and this session is level ${cloud.depth}, so it cannot run a workflow. Do the work here, or use the agent tool with session: "same".`,
           }
         }
@@ -2548,7 +2571,7 @@ export class PiRuntime {
     }
   }
 
-  /** The separate-session target, built once per box: its live-child counter is the per-parent cap. Null without a control plane. */
+  /** The separate-session target, built once per box. Null without a control plane. */
   private cloudTarget(): CloudSubagentApi | null {
     this.cloudSubagents ??= cloudSubagentApiFrom({
       apiUrl: this.cfg.apiUrl,
@@ -2556,7 +2579,6 @@ export class PiRuntime {
       sandboxToken: this.cfg.sandboxToken,
       sessionId: this.env.KORTIX_SESSION_ID,
       context: this.subagentContext,
-      maxLive: this.cfg.piCloudSubagentsMax,
       maxDepth: this.cfg.piCloudSubagentsMaxDepth,
     })
     return this.cloudSubagents
@@ -3174,7 +3196,9 @@ export class PiRuntime {
     if (network) parts.push(network)
     if (this.cfg.workspaceVolume) parts.push(this.newComputer ? `${TEMPORARY_COMPUTER}\n${NEW_COMPUTER_NOTE}` : TEMPORARY_COMPUTER)
     // The session tree's note says how every file is saved, config included.
-    if (enabledFeatureFlags(this.env).has(CONFIG_VOLUME_FLAG) && !this.tree?.note()) parts.push(CONFIG_ON_VOLUME)
+    const flags = enabledFeatureFlags(this.env)
+    if (flags.has(CONFIG_VOLUME_FLAG) && !this.tree?.note()) parts.push(flags.has(PATH_ACCESS_FLAG) ? CONFIG_ON_VOLUME_NO_GIT : CONFIG_ON_VOLUME)
+    if (!child && flags.has(REVIEW_OUTCOME_FLAG)) parts.push(SUBMIT_FOR_REVIEW)
     const ids = sessionIdsSection({
       sessionId: this.env.KORTIX_SESSION_ID,
       projectId: this.env.KORTIX_PROJECT_ID,

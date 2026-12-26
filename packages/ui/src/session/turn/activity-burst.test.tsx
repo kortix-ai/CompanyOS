@@ -1,5 +1,6 @@
 import '../tool/tools/register';
 import { ChainOfThoughtStep } from '../../primitives/chain-of-thought';
+import { ToolListRow } from '../tool/shared/file-list';
 import { ToolPartRenderer } from '../tool/tool-renderers';
 import type { Part, ToolPart } from '../../internal/session-types';
 import {
@@ -724,12 +725,15 @@ describe('ActivityBurst', () => {
   test('the live line names the work so far, then the current step, and keeps the turn\'s clock (KRTX-5238)', () => {
     // It read only "Thinking" over a long run of commands, with a clock that restarted on mount.
     const done = (id: string, command: string) => tool(id, 'bash', { status: 'completed', input: { command }, output: 'ok', title: command, metadata: {}, time: { start: 1, end: 2 } });
-    const markup = (live: { sessionId: string; label: string; startedAt?: number | null } | null) =>
+    const markup = (
+      live: { sessionId: string; label: string; startedAt?: number | null } | null,
+      parts: Part[] = [done('a', 'echo one'), done('b', 'echo two')],
+    ) =>
       renderToStaticMarkup(
         <QueryClientProvider client={new QueryClient()}>
           <IntlTestProvider locale="en" onError={() => {}}>
             <LiveStepsContext.Provider value={live}>
-              <ActivityBurst blocks={blocksOf([done('a', 'echo one'), done('b', 'echo two')], { live: true })} sessionId="session-1" working isTrailing disableNavigation />
+              <ActivityBurst blocks={blocksOf(parts, { live: true })} sessionId="session-1" working isTrailing disableNavigation />
             </LiveStepsContext.Provider>
           </IntlTestProvider>
         </QueryClientProvider>,
@@ -737,8 +741,72 @@ describe('ActivityBurst', () => {
     const html = markup({ sessionId: 'session-1', label: 'Thinking', startedAt: Date.now() - 125_000 });
     expect(html).toMatch(/Ran 2 commands · Thinking/);
     expect(html).toContain('2m 5s');
+    // Between two steps the line names only the work (KRTX-6060).
+    expect(markup({ sessionId: 'session-1', label: '' })).toMatch(/>Ran 2 commands</);
+    // A thought after one call reads the same before its first word and after it.
+    const call = done('a', 'echo one');
+    for (const text of ['', 'Weighing two schemas']) {
+      const thought = { id: 'r', type: 'reasoning', text, time: { start: 3 } } as unknown as Part;
+      expect(markup({ sessionId: 'session-1', label: 'Thinking' }, [call, thought])).toMatch(/>Ran a command · Thinking</);
+    }
+    // A run with no call has no work to count: its one row says what it is.
+    const compaction = { id: 'c', type: 'compaction', auto: true } as unknown as Part;
+    expect(markup({ sessionId: 'session-1', label: '' }, [compaction])).not.toContain('Completed 1 step');
     // No live line: the summary alone, no clock.
     expect(markup(null)).not.toContain('· Thinking');
+  });
+
+  test('one element says "Thinking" from the first frame of a thought, then "Thought": it never moves or blinks (KRTX-6060)', async () => {
+    const { Window } = await import('happy-dom');
+    const page = new Window();
+    const names = ['window', 'document', 'IS_REACT_ACT_ENVIRONMENT'] as const;
+    const before = names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+    Object.assign(globalThis, { window: page, document: page.document, IS_REACT_ACT_ENVIRONMENT: true });
+    const { act } = await import('react');
+    const { createRoot } = await import('react-dom/client');
+    const host = page.document.createElement('div');
+    page.document.body.append(host);
+    const root = createRoot(host as unknown as Element);
+    const client = new QueryClient();
+    const thought = (text: string, end?: number) =>
+      ({ id: 'r', type: 'reasoning', text, time: { start: 1, ...(end ? { end } : {}) } }) as unknown as Part;
+    const draw = (blocks: SessionLogBlock[], live: { sessionId: string; label: string } | null, isTrailing = true) =>
+      act(async () =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <IntlTestProvider locale="en" onError={() => {}}>
+              <LiveStepsContext.Provider value={live}>
+                <ActivityBurst blocks={blocks} sessionId="session-1" working isTrailing={isTrailing} disableNavigation />
+              </LiveStepsContext.Provider>
+            </IntlTestProvider>
+          </QueryClientProvider>,
+        ),
+      );
+    const row = () => host.querySelector('.group\\/step [role="button"]');
+    try {
+      // The block opens before its first word.
+      await draw(blocksOf([thought('')], { live: true }), null);
+      const first = row();
+      expect(first?.textContent).toStartWith('Thinking');
+      expect(host.textContent?.match(/Thinking/g)).toHaveLength(1);
+      // Its words arrive: the same element, still the only one, closed.
+      await draw(blocksOf([thought('Weighing two schemas')], { live: true }), { sessionId: 'session-1', label: 'Thinking' });
+      expect(row()).toBe(first);
+      expect(host.textContent?.match(/Thinking/g)).toHaveLength(1);
+      // It ends, and the answer follows it.
+      await draw(blocksOf([thought('Weighing two schemas', 2)], { live: true }), null, false);
+      expect(row()).toBe(first);
+      expect(host.textContent).toStartWith('Thought');
+      expect(host.textContent).not.toContain('Thinking');
+      expect(host.querySelector('.animate-in')).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      for (const [name, descriptor] of before) {
+        if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+        else Reflect.deleteProperty(globalThis, name);
+      }
+      page.close();
+    }
   });
 
   test('a lone thought is bare too — the thought row labels itself', () => {
@@ -1209,7 +1277,7 @@ describe('chain rail', () => {
   test('the rail asks both questions', () => {
     const markup = railStep(false);
     expect(markup).toContain('group-data-[state=open]/step:block');
-    expect(markup).toContain('group-has-[[data-state=open]]/step:block');
+    expect(markup).toContain('group-has-[[data-state=open]:not([hidden]_*)]/step:block');
   });
 });
 
@@ -1447,5 +1515,42 @@ describe('answered question step', () => {
       ),
     ).toBe(false);
     expect(isAnsweredQuestionCall(toolCallBlock(answered('q')))).toBe(true);
+  });
+});
+
+// The transcript holds the row the reader presses still, and finds it by `aria-expanded`
+// (`TOGGLE_SELECTOR`, use-auto-scroll.ts). A row without it jumps when it opens (KRTX-6049).
+describe('every row that opens in place says so', () => {
+  test('an apply_patch file row with a diff', () => {
+    const file = (relativePath: string) => ({ relativePath, type: 'update', before: 'a', after: 'b' });
+    const markup = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <IntlTestProvider locale="en" onError={() => {}}>
+          <ToolPartRenderer
+            call={toolCallBlock(
+              tool('1', 'apply_patch', {
+                status: 'completed',
+                output: 'ok',
+                input: {},
+                metadata: { files: [file('src/one.ts'), file('src/two.ts')] },
+                time: { start: 1, end: 2 },
+              }),
+            )}
+            sessionId="session-1"
+            defaultOpen
+            disableNavigation
+          />
+        </IntlTestProvider>
+      </QueryClientProvider>,
+    );
+    expect(markup.match(/<button[^>]*aria-expanded="false"/g)).toHaveLength(2);
+  });
+
+  test('a search result row, and only a row that opens', () => {
+    const row = (props: Partial<React.ComponentProps<typeof ToolListRow>>) =>
+      renderToStaticMarkup(<ToolListRow icon={null} name="queue.ts" onClick={() => {}} {...props} />);
+    expect(row({ chevron: 'collapsed' })).toContain('aria-expanded="false"');
+    expect(row({ chevron: 'expanded' })).toContain('aria-expanded="true"');
+    expect(row({})).not.toContain('aria-expanded');
   });
 });

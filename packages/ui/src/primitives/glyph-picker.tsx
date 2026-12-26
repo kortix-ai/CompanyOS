@@ -3,7 +3,8 @@
 import { CheckIcon } from '@phosphor-icons/react';
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
-import { GLYPH_SEARCH, glyphComponent } from './glyph-registry';
+import { GLYPH_SEARCH } from './glyph-search';
+import { glyphFace } from './glyph-face';
 import { brandIconSources } from './kortix-glyphs';
 import { useUiBrand } from '../providers/ui-provider';
 import { glyphForeground, glyphHoverWash, glyphStyle } from './glyph-tint';
@@ -168,7 +169,7 @@ export function GlyphPicker({
               </h3>
               <div className="grid grid-cols-10">
                 {group.names.map((name) => {
-                  const Glyph = glyphComponent(name);
+                  const Glyph = glyphFace(name);
                   if (!Glyph) return null;
                   return (
                     <button

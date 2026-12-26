@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { chatTargetTab, itemTab, knownTabs, NEW_TAB, START_TABS, withoutTab, withTab } from './bot-panel-tabs';
+import { chatTargetTab, itemTab, knownTabs, NEW_TAB, START_TABS, withoutKeptReview, withoutTab, withTab } from './bot-panel-tabs';
 
 const keys = (state: { tabs: readonly { key: string }[] }) => state.tabs.map((tab) => tab.key);
 const start = { tabs: [{ key: 'artifacts' }, { key: 'apps' }, { key: 'tasks' }], active: 'artifacts' };
@@ -44,4 +44,10 @@ test('what the chat opens becomes the tab the panel would open for it', () => {
   expect(chatTargetTab({ kind: 'artifact', url: 'https://example.test/p' }, id, 'Artifact').item).toMatchObject({ url: 'https://example.test/p' });
   expect(chatTargetTab({ kind: 'file', path: '/Agents/ledger/notes.md' }, id, '').item?.title).toBe('notes.md');
   expect(chatTargetTab({ kind: 'session', sessionId: 's1', title: 'Audit' }, id, '').key).toBe('session:s1');
+});
+
+test('Review opens from the header: no panel starts with it, and one kept before that loses it once', () => {
+  expect(START_TABS.tabs.map((tab) => tab.key)).toEqual(['artifacts', 'apps', 'tasks']);
+  const kept = { agents: { 'p:b': { tabs: [{ key: 'artifacts' }, { key: 'review' }, { key: 'skills' }], active: 'review' } } };
+  expect(withoutKeptReview(kept)).toEqual({ agents: { 'p:b': { tabs: [{ key: 'artifacts' }, { key: 'skills' }], active: 'skills' } } });
 });

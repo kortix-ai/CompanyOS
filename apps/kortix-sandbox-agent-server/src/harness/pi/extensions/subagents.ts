@@ -162,12 +162,8 @@ export interface KortixHost {
   projectApi(): { apiUrl: string; projectId: string; token: string } | null
 }
 
-/** What bounds a workflow run on this box. */
+/** What bounds a workflow run on this box. There is no fixed count cap: the depth cap is the only refusal. */
 export interface WorkflowLimits {
-  /** Children one run keeps working at once: the workflow cap, never above the box's separate-session cap. */
-  maxParallel: number
-  /** `agent()` calls one run may make (`KORTIX_WORKFLOW_MAX_AGENTS`). */
-  maxAgents: number
   /** Why this session cannot run a workflow (it is at the subagent depth cap). */
   refusal?: string
   /** This session's subagent depth (0 for a session a person started) and the cap. */
@@ -241,6 +237,12 @@ export interface SpawnSessionInput {
   onQuiet?: (since: number) => void
   /** The most this call waits for a separate child's turn; 30 min when absent. */
   waitMs?: number
+  /**
+   * Checked before the create (and before each capacity wait retry): false ends
+   * the call as aborted, like an aborted signal. A workflow pauses its queued
+   * launches with this, so a hold starts no new agent.
+   */
+  beforeCreate?: () => Promise<boolean>
   signal?: AbortSignal
   /** Called once the child exists, before its model runs. */
   onSession?: (session: { sessionId: string; model: { providerID: string; modelID: string } }) => void
@@ -477,7 +479,7 @@ function describe(types: Map<string, SubagentType>, anyProjectAgent = false, top
     '- A follow-up with task_id (or the name of a finished subagent) needs no subagent_type: the subagent keeps its own agent and instructions.',
     '',
     'Session (where the subagent runs):',
-    '- session: "separate" (default): the subagent gets its own new Kortix session with its own computer. It is linked to this session as its parent, the user sees it in the sidebar, and it keeps running after your turn ends. Use it for real tasks, long or parallel work, and any whole job you hand to another agent.',
+    '- session: "separate" (default): the subagent gets its own new Kortix session with its own computer. It is linked to this session as its parent, the user sees it in the sidebar, and it keeps running after your turn ends. Use it for real tasks, long or parallel work, and any whole job you hand to another agent. There is no fixed cap on how many separate sessions can run at once: launch as many as the work needs. A launch is never refused for a count; when capacity is briefly full it waits and starts by itself.',
     '- session: "same": the subagent runs inside this session, on this computer. It starts instantly and costs no extra computer. Use it for quick lookups and small sub-steps.',
     '- If a separate session is not possible here, the subagent runs in this session and the result says so.',
     '',

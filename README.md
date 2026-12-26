@@ -13,6 +13,19 @@ The leading open-source alternative to Claude Cowork and ChatGPT Work.
 
 Open Source &nbsp;·&nbsp; Extensible &nbsp;·&nbsp; Multiplayer &nbsp;·&nbsp; Sovereign
 
+[![TRY KORTIX CLOUD →](https://img.shields.io/badge/TRY%20KORTIX%20CLOUD%20%E2%86%92-%230099FF?style=for-the-badge)](https://kortix.com/auth?utm_source=github&utm_medium=readme&utm_campaign=readme_cta)
+
+<img src="apps/web/public/media/showcase/kortix-readme.gif" alt="The Kortix CompanyOS home page: the sovereign CompanyOS, and an agent building a revenue dashboard for a sample company in its own session" width="880" />
+
+</div>
+
+[![GitHub stars](https://img.shields.io/github/stars/kortix-ai/CompanyOS?style=flat&color=111111&label=Stars)](https://github.com/kortix-ai/CompanyOS/stargazers)
+[![Release](https://img.shields.io/github/v/release/kortix-ai/CompanyOS?style=flat&color=111111&label=Release)](https://github.com/kortix-ai/CompanyOS/releases/latest)
+[![Guide](https://img.shields.io/badge/Guide-kortix.com%2Fdocs-111111.svg)](https://kortix.com/docs/guide)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-111111.svg)](#contributing)
+
+[Website](https://kortix.com) · [Guide](https://kortix.com/docs/guide) · [AI Transformation](https://kortix.com/services) · [Manifesto](MANIFESTO.md)
+
 Connect every data source, orchestrate agents, and keep their skills, memory and connectors in one
 place, shared across your whole team.
 
@@ -23,19 +36,6 @@ parallel, each on its own cloud computer with state that persists.
 Agents connect to 3,000+ apps, build and host the apps your company needs, and land every change
 through a review your team approves. Open source, any model (BYOK), managed in our cloud or
 self-hosted on your infra.
-
-[![GitHub stars](https://img.shields.io/github/stars/kortix-ai/CompanyOS?style=flat&color=111111&label=Stars)](https://github.com/kortix-ai/CompanyOS/stargazers)
-[![Release](https://img.shields.io/github/v/release/kortix-ai/CompanyOS?style=flat&color=111111&label=Release)](https://github.com/kortix-ai/CompanyOS/releases/latest)
-[![Guide](https://img.shields.io/badge/Guide-kortix.com%2Fdocs-111111.svg)](https://kortix.com/docs/guide)
-[![PRs welcome](https://img.shields.io/badge/PRs-welcome-111111.svg)](#contributing)
-
-[Website](https://kortix.com) · [Guide](https://kortix.com/docs/guide) · [Cloud](https://kortix.com/auth) · [AI Transformation](https://kortix.com/services) · [Manifesto](MANIFESTO.md)
-
-<br />
-
-<img src="apps/web/public/media/showcase/kortix-readme.gif" alt="The Kortix CompanyOS home page: the sovereign CompanyOS, and an agent building a revenue dashboard for a sample company in its own session" width="880" />
-
-</div>
 
 ---
 

@@ -44,7 +44,6 @@ services:
   kortix-migrate:
     image: ${API_IMAGE}
     pull_policy: never
-    user: "0:0"
     command: ["bun", "/app/packages/db/scripts/migrate.ts", "bootstrap"]
     environment:
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@supabase-db:5432/postgres
@@ -58,7 +57,6 @@ services:
   kortix-api:
     image: ${API_IMAGE}
     pull_policy: never
-    user: "0:0"
     ports:
       - "127.0.0.1:${API_PORT}:8008"
     extra_hosts:

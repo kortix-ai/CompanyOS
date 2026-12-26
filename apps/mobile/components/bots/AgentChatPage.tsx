@@ -65,6 +65,7 @@ import { TextShimmer } from '@/components/kortix/text-shimmer';
 import { useToast } from '@/components/kortix/toast-provider';
 import { BotThreadMark, useMarkBotReadWhileVisible } from '@/components/bots/bot-chat';
 import { FLOATING_MENU_CLEARANCE, FloatingMenuButton } from '@/components/session/FloatingMenuButton';
+import { ConnectorHandoffProvider, ConnectorHandoffSession } from '@/components/session/ConnectorHandoffProvider';
 import { SessionThreadTitle } from '@/components/session/SessionThreadTitle';
 import { QuestionPrompt } from '@/components/session/QuestionPrompt';
 import { PermissionPromptCard } from '@/components/session/PermissionPromptCard';
@@ -82,6 +83,7 @@ import {
   earlierChatSessionIds,
   noticePlainText,
   sendErrorKey,
+  startingThreadIds,
   threadAsks,
   threadExcerpt,
   threadNeedingInput,
@@ -199,8 +201,8 @@ export function AgentChatPage({
   const workSessions = React.useMemo(() => threadWorkSessions(chatData, threads), [chatData, threads]);
   const asksByRoot = React.useMemo(() => threadAsks(asksQuery.data?.asks, workSessions), [asksQuery.data, workSessions]);
   const rows = React.useMemo(
-    () => agentChatRows(threads, expanded, workingIds, workSessions, asksByRoot),
-    [threads, expanded, workingIds, workSessions, asksByRoot]
+    () => agentChatRows(threads, expanded, workingIds, workSessions, asksByRoot, startingThreadIds(chatData, workingIds)),
+    [threads, expanded, workingIds, workSessions, asksByRoot, chatData]
   );
   // The chat's session from before threads (newest first): the list's top row opens the newest.
   const earlierSessionId = (threaded && chatData ? earlierChatSessionIds(chatData) : [])[0] ?? null;
@@ -343,7 +345,7 @@ export function AgentChatPage({
     <SessionThreadTitle title={bot.name} leading={<BotThreadMark bot={bot} />} />
   ) : undefined;
 
-  return (
+  const page = (
     <View className="flex-1 bg-background">
       <KeyboardAvoidingView className="flex-1" behavior="padding">
         <View className="flex-1">
@@ -424,6 +426,8 @@ export function AgentChatPage({
       <FloatingMenuButton onPress={onOpenDrawer} fade title={title} />
     </View>
   );
+  // A connect card in a reply opens its sign-in sheet over this chat.
+  return <ConnectorHandoffProvider projectId={projectId}>{page}</ConnectorHandoffProvider>;
 }
 
 const rowKey = (row: AgentChatRow) => row.key;
@@ -545,7 +549,12 @@ const ChatRow = React.memo(function ChatRow({
     const workSessionId = row.workSessionId;
     return (
       <View className="mt-1 gap-1 px-1">
-        {row.working ? (
+        {row.starting ? (
+          // Nothing works yet: the same line, still.
+          <Text variant="muted" numberOfLines={1} className="px-3 pt-2">
+            {t('bots.chat.starting')}
+          </Text>
+        ) : row.working ? (
           <TextShimmer variant="muted" tone="muted" numberOfLines={1} containerStyle={{ paddingTop: 8, paddingHorizontal: 12 }}>
             {t('bots.chat.working')}
           </TextShimmer>
@@ -599,7 +608,11 @@ const ChatRow = React.memo(function ChatRow({
   }
   return (
     <View className={`${gap} gap-1.5 px-4`}>
-      {message.text ? <TextPartBlock text={message.text} isDark={isDark} revealKey={message.message_id} /> : null}
+      {message.text ? (
+        <ConnectorHandoffSession sessionId={message.session_id}>
+          <TextPartBlock text={message.text} isDark={isDark} revealKey={message.message_id} />
+        </ConnectorHandoffSession>
+      ) : null}
       {files}
     </View>
   );

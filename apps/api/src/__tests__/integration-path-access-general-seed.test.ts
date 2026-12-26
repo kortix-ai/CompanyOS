@@ -239,14 +239,15 @@ type Difference = { surface: string; live: unknown; stored: unknown };
  * `/Config/workflows` exists (OWNER's save made it before the principal
  * asked). The Files root lists `/Config` at manage for the person in both
  * (the root's owner term, AD81); only the session (`surfaces: 'tree'`),
- * whose live rule takes no owner term, lists it at write live.
+ * whose live rule takes no owner term, lists it at write live. `/Project`,
+ * which the switch made, is the same in both.
  */
 const ownerOrAdminManages = (workflows: boolean, surfaces: 'tree' | 'tree and access' = 'tree and access'): Difference[] => {
   const config = (level: string, agents: string) =>
     // `/Config/connectors`: the switch moved the root's connector into `connectors/<slug>/connector.yaml` (AD91).
     ['/Config/agents', '/Config/connectors', '/Config/kortix.yaml', '/Config/skills', ...(workflows ? ['/Config/workflows'] : [])].map((p) => `${p}:${p === '/Config/agents' ? agents : level}`);
   const tree: Difference[] = [
-    ...(surfaces === 'tree' ? [{ surface: 'tree /', live: [200, ['/Config:write']], stored: [200, ['/Config:manage']] }] : []),
+    ...(surfaces === 'tree' ? [{ surface: 'tree /', live: [200, ['/Config:write', '/Project:manage']], stored: [200, ['/Config:manage', '/Project:manage']] }] : []),
     { surface: 'tree /Config/skills', live: [200, ['/Config/skills/triage:write']], stored: [200, ['/Config/skills/triage:manage']] },
     { surface: 'tree /Config', live: [200, config('write', 'manage')], stored: [200, config('manage', 'manage')] },
   ];

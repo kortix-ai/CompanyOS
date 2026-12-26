@@ -1,9 +1,10 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ProjectTrigger } from '../api/types.ts';
 import { eventNextStep } from '../commands/triggers-events.ts';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 /**
  * `kortix triggers` as a real process, for the third trigger type and the
@@ -13,8 +14,6 @@ import { join, resolve } from 'node:path';
  * cases assert the rendering of a served listing.
  */
 
-const CLI_ROOT = resolve(import.meta.dir, '..', '..');
-const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
 const ORIGINAL_ENV = { ...process.env };
 const PROJECT = 'triggers_project';
 
@@ -167,7 +166,7 @@ const EVENT_APPS = {
 
 const eventTypesQueries: string[] = [];
 
-function startServer(triggers: unknown[]): string {
+function startServer(triggers: unknown[] | Response): string {
   server = Bun.serve({
     port: 0,
     fetch: (req) => {
@@ -177,6 +176,7 @@ function startServer(triggers: unknown[]): string {
       if (pathname.endsWith('/triggers/event-types')) {
         return Response.json(EVENT_TYPES);
       }
+      if (pathname.endsWith('/triggers') && triggers instanceof Response) return triggers.clone();
       if (pathname.endsWith('/triggers')) {
         return Response.json({ triggers, errors: [], triggers_paused: false });
       }
@@ -219,7 +219,7 @@ async function runCli(args: string[], configFile: string = config) {
     delete env[key];
   }
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...cliCommand, ...args],
     cwd: tmp,
     env,
     stdout: 'pipe',
@@ -585,6 +585,14 @@ describe('kortix triggers — events', () => {
     const r = await runCli(['triggers', 'add', 'x', '--type', 'event', '--prompt', 'p', '--connector', 'github', '--event', 'E'], join(tmp, 'absent.json'));
     expect(r.code).toBe(0);
     expect(r.stdout).toContain('not checked against the event catalog');
+  });
+
+  test('ls that a rule holds for approval says so and exits 3', async () => {
+    const held = { ok: false, status: 'pending_approval', operation: 'triggers.list', execution_id: 'exec-held' };
+    const r = await runCli(['triggers', 'ls', '--project', PROJECT], writeConfig(startServer(Response.json(held, { status: 202 }))));
+    expect(r.code).toBe(3);
+    expect(r.stderr).toContain("Held for a person's approval (triggers.list).");
+    expect(r.stderr).not.toContain('undefined');
   });
 
   test('ls and info render the connector, event, status, and error', async () => {

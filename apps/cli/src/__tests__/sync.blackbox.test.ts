@@ -1,13 +1,13 @@
+import { cliCommand } from './support/cli-command.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import type { GitSyncState } from '@kortix/sdk';
 
 // Black box: the real `kortix` process against a fake API of the GitHub sync
 // routes. Synthetic ids only.
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const PROJECT_ID = '5a1e0c0a-0000-4000-8000-00000000c0f1';
 const TOKEN = 'kortix_pat_synthetic_sync_cli';
 const SYNC = `/v1/workspaces/${PROJECT_ID}/git/sync`;
@@ -74,7 +74,7 @@ beforeEach(() => {
 
 async function kortix(...args: string[]) {
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, 'sync', ...args],
+    cmd: [...cliCommand, 'sync', ...args],
     cwd: tmp,
     env: {
       ...(process.env as Record<string, string>),

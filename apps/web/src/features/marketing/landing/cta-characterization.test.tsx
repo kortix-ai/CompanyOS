@@ -70,6 +70,8 @@ test('signed-out default is a /signup anchor: the explanation before the account
 test('booking links retain German, and the calendar page skips the repeat CTA', () => {
   pathname = '/de';
   expect(mount().querySelector('a[href="/de/working-session"]')).not.toBeNull();
-  pathname = '/de/working-session';
-  expect(renderToStaticMarkup(<CtaSection />)).toBe('');
+  for (const path of ['/de/working-session', '/en/working-session', '/working-session', '/working-session/']) {
+    pathname = path;
+    expect(renderToStaticMarkup(<CtaSection />)).toBe('');
+  }
 });

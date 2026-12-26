@@ -1,6 +1,6 @@
 'use client';
 
-import { GitDiffIcon } from '@phosphor-icons/react';
+import { GitDiffIcon, InfoIcon } from '@phosphor-icons/react';
 import { useState, type ReactNode } from 'react';
 import { ArtifactPreviewBody, useShownArtifact } from '../../artifacts/artifact-session';
 import { parseArtifactUrl } from '../../artifacts/frame-policy';
@@ -22,14 +22,20 @@ export function reviewArtifactUrl(url: string | undefined, projectId: string) {
   return parseArtifactUrl(parsed.href)?.projectId === projectId.toLowerCase() ? parsed.href : null;
 }
 
-type Props = { url: string | null; children: ReactNode; risk: ReactNode };
+type Props = {
+  url: string | null;
+  children: ReactNode;
+  risk: ReactNode;
+  /** The first tab's name when the item is not a change. */
+  firstTab?: string;
+};
 
-export function ReviewArtifact({ url, children, risk }: Props) {
+export function ReviewArtifact({ url, children, risk, firstTab }: Props) {
   if (!url) return <>{children}</>;
-  return <ArtifactTabs url={url} risk={risk}>{children}</ArtifactTabs>;
+  return <ArtifactTabs url={url} risk={risk} firstTab={firstTab}>{children}</ArtifactTabs>;
 }
 
-function ArtifactTabs({ url, children, risk }: Props & { url: string }) {
+function ArtifactTabs({ url, children, risk, firstTab }: Props & { url: string }) {
   const [view, setView] = useState('artifact');
   const { artifact, failed } = useShownArtifact(url);
   const copy = useLocalizedUiCatalog(COPY);
@@ -41,8 +47,8 @@ function ArtifactTabs({ url, children, risk }: Props & { url: string }) {
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
         <TabsList variant="secondary" size="sm" className="min-w-0 max-w-full">
           <TabsTrigger value="changes" className="flex-none gap-1.5">
-            <GitDiffIcon className="size-4" />
-            {copy.changes}
+            {firstTab ? <InfoIcon className="size-4" /> : <GitDiffIcon className="size-4" />}
+            {firstTab ?? copy.changes}
           </TabsTrigger>
           <TabsTrigger value="artifact" title={name} className="min-w-0 flex-initial gap-1.5">
             <Glyph className="size-4 shrink-0" />
@@ -53,7 +59,7 @@ function ArtifactTabs({ url, children, risk }: Props & { url: string }) {
       </div>
       <TabsContent forceMount value="artifact" className="relative min-h-0 flex-1 overflow-hidden">
         {artifact ? (
-          <ArtifactPreviewBody artifact={artifact} />
+          <ArtifactPreviewBody artifact={artifact} keepFocus />
         ) : failed ? (
           <p role="status" className="text-muted-foreground p-6 text-sm">{copy.unavailable}</p>
         ) : (

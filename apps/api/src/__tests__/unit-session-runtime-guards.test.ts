@@ -347,6 +347,7 @@ mock.module('../projects/git', () => ({
           candidatePaths: candidates,
           commit: null,
         },
+  expireProjectMirror: () => {},
   invalidateProjectMirror: () => {},
   listBranches: async () => [],
   listCommits: async () => ({ entries: [], nextCursor: null }),
@@ -817,6 +818,7 @@ mock.module('../shared/db', () => ({
             };
           },
           where: (predicate?: unknown) => ({
+          unionAll() { return this; },
           then: (resolve: (value: unknown[]) => unknown, reject?: (reason: unknown) => unknown) => {
             Promise.resolve(table === projectSecrets ? secretRows : table === sessionSandboxes ? sessionSandboxRows : []).then(resolve, reject);
           },

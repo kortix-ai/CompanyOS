@@ -5,6 +5,7 @@
 // (and from ./types). Keep all shared mutable state in THIS module so there is
 // a single mirror cache across the whole feature.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -54,7 +55,7 @@ const DEFAULT_OBJECT_FETCH_MAX_BYTES = 64 * 1024 * 1024;
 /** How many missing objects one git command may fault in before it fails. */
 const MAX_FAULTS_PER_COMMAND = 32;
 
-const refreshLocks = new Map<string, { promise: Promise<string>; forced: boolean; epoch: number }>();
+const refreshLocks = new Map<string, { promise: Promise<string>; forced: boolean; epoch: number; expiry: number }>();
 /** When the last whole-mirror fetch landed. Unforced reads fetch again once it is an interval old. */
 const lastRefreshAt = new Map<string, number>();
 /**
@@ -80,6 +81,9 @@ const invalidations = new Map<string, number>();
 // replica-local: `invalidateProjectMirror` sets it, and the base-move
 // broadcast runs that in every process.
 const invalidatedAt = new Map<string, number>();
+/** Per project: how often a caller asked for its next read to fetch ({@link expireProjectMirror}). */
+// replica-local: it only orders this process's own fetches.
+const expiries = new Map<string, number>();
 /** Bumped by every session-branch push: a whole-mirror fetch in flight across one does not mark the mirror fresh. */
 // replica-local: a push reaches only the process that proxied it.
 const sessionPushes = new Map<string, number>();
@@ -1200,7 +1204,10 @@ async function doRefreshMirror(
   branchOnly = false,
 ) {
   const epoch = invalidations.get(project.projectId) ?? 0;
-  const unmoved = () => (invalidations.get(project.projectId) ?? 0) === epoch;
+  const expiry = expiries.get(project.projectId) ?? 0;
+  // A fetch that began before a base move, or before a caller asked for a fresh read, proves nothing.
+  const unmoved = () =>
+    (invalidations.get(project.projectId) ?? 0) === epoch && (expiries.get(project.projectId) ?? 0) === expiry;
   const pushes = sessionPushes.get(project.projectId) ?? 0;
   const noSessionPush = () => (sessionPushes.get(project.projectId) ?? 0) === pushes;
   const repoPath = repoCachePath(project);
@@ -1352,7 +1359,19 @@ export function allowStaleMirrorReads(): void {
   if (ctx) ctx[STALE_MIRROR_READS] = true;
 }
 
+const staleReadScope = new AsyncLocalStorage<true>();
+
+/**
+ * {@link allowStaleMirrorReads} for the reads of `run` alone. For a request
+ * that shows a name from the config and also decides access from it: the
+ * decision keeps reading the fresh mirror.
+ */
+export function withStaleMirrorReads<T>(run: () => T): T {
+  return staleReadScope.run(true, run);
+}
+
 function staleMirrorReadsAllowed(): boolean {
+  if (staleReadScope.getStore()) return true;
   const ctx = getRequestContext() as ({ [STALE_MIRROR_READS]?: boolean } & object) | undefined;
   return ctx?.[STALE_MIRROR_READS] === true;
 }
@@ -1506,7 +1525,9 @@ async function provenWithoutFetch(project: GitBackedProject, ref: string): Promi
   if (!looksLikeBareMirror(repoPath) || existsSync(join(repoPath, 'shallow'))) return null;
   if (tipProven(project.projectId, ref)) return repoPath;
   const epoch = invalidations.get(project.projectId) ?? 0;
-  const unmoved = () => epoch === (invalidations.get(project.projectId) ?? 0);
+  const expiry = expiries.get(project.projectId) ?? 0;
+  const unmoved = () =>
+    epoch === (invalidations.get(project.projectId) ?? 0) && expiry === (expiries.get(project.projectId) ?? 0);
   return (await adoptSharedTipProof(project, repoPath, ref, unmoved)) ? repoPath : null;
 }
 
@@ -1515,6 +1536,8 @@ async function lockedRefreshMirror(
   force: MirrorRefresh,
   opts?: { freshRef?: string; branchOnly?: boolean },
   epochRetries = 0,
+  // Fixed when the caller arrives: later expiries belong to later callers.
+  wanted = expiries.get(project.projectId) ?? 0,
 ): Promise<string> {
   // A ref-scoped refresh may skip the fetch, so it must not satisfy a caller
   // that forced a full one: it registers as unforced, and such a caller waits
@@ -1529,6 +1552,12 @@ async function lockedRefreshMirror(
   if (current && force === 'tip-proof' && opts?.freshRef) {
     const proven = await provenWithoutFetch(project, opts.freshRef);
     if (proven) return proven;
+  }
+  // The fetch in flight began before this caller, or one ahead of it, asked for
+  // a fresh read. Let it settle, then share or run a newer one.
+  if (current && current.expiry < wanted) {
+    await timeStage('git_wait', () => timeStage('git', () => current.promise)).catch(() => {});
+    return lockedRefreshMirror(project, force, opts, epochRetries, wanted);
   }
   if (current) {
     if (!force || current.forced) {
@@ -1547,6 +1576,7 @@ async function lockedRefreshMirror(
     return refreshMirror(project, force, opts, epochRetries);
   }
   const epoch = invalidations.get(project.projectId) ?? 0;
+  const expiry = expiries.get(project.projectId) ?? 0;
   const next = timeStage('git_refresh', () => doRefreshMirror(project, force, opts?.freshRef, opts?.branchOnly))
     .then(async (repoPath) => {
       // Bump the mirror dir's mtime on EVERY access (warm hits included) — the
@@ -1561,7 +1591,7 @@ async function lockedRefreshMirror(
         refreshLocks.delete(project.projectId);
       }
     });
-  refreshLocks.set(project.projectId, { promise: next, forced: lockForced, epoch });
+  refreshLocks.set(project.projectId, { promise: next, forced: lockForced, epoch, expiry });
   return next;
 }
 
@@ -1656,10 +1686,22 @@ export async function reapGitCacheOverBudget(
  * upstream change.
  */
 export function invalidateProjectMirror(projectId: string): void {
+  expireProjectMirror(projectId);
+  invalidations.set(projectId, (invalidations.get(projectId) ?? 0) + 1);
+}
+
+/**
+ * The next read of this project fetches, and a fetch already running proves
+ * nothing. No base moved, so no read in flight starts over. For a caller that
+ * needs its own reads fresh: a session reload. A merge makes every running
+ * session reload; when each one counted as a base move, about 50 of them in
+ * 20 s failed the next merge with `busy`, every time (2026-12-25).
+ */
+export function expireProjectMirror(projectId: string): void {
   lastRefreshAt.delete(projectId);
   baseRefsProvenAt.delete(projectId);
   tipProvenAt.delete(projectId);
-  invalidations.set(projectId, (invalidations.get(projectId) ?? 0) + 1);
+  expiries.set(projectId, (expiries.get(projectId) ?? 0) + 1);
   invalidatedAt.set(projectId, Date.now());
   missingBranches.delete(projectId);
   invalidateBranchList(projectId);

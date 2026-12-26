@@ -207,6 +207,15 @@ export function threadIsWorking(session: ProjectSession): boolean {
   return session.status === 'queued' || session.status === 'branching' || session.status === 'provisioning';
 }
 
+/**
+ * A working thread no model runs on yet: its computer comes up (a stopped
+ * thread that works again wakes it) or its prompt is on the way.
+ */
+export function threadIsStarting(session: ProjectSession): boolean {
+  if (!threadIsWorking(session)) return false;
+  return session.working?.state !== 'working' || session.working.pending_delivery || session.status === 'stopped';
+}
+
 /** The thread's top message: its first prompt as the person wrote it, else its title. */
 export function threadMessageText(session: ProjectSession): string {
   // A thread Kortix started (Chat): its own message is the top of the thread.

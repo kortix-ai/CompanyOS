@@ -1,3 +1,4 @@
+import { cliCommand } from '../__tests__/support/cli-command.ts';
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -297,7 +298,7 @@ function box(): { root: string; folder: string; boxFolder: string } {
 }
 
 async function cli(fake: Fake, root: string, sessionId: string | null, args: string[], env: Record<string, string> = {}) {
-  const proc = Bun.spawn(['bun', join(import.meta.dir, '..', 'index.ts'), 'goals', ...args], {
+  const proc = Bun.spawn([...cliCommand, 'goals', ...args], {
     env: {
       ...process.env,
       HOME: root,
@@ -558,7 +559,7 @@ test('ls falls back to the mounted folders, marked as an unverified local copy, 
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'GOAL.md'), brief('EU billing live', ['Invoice shows EUR']).replace('---\n# EU', 'state: done\n---\n# EU'));
   const run = (args: string[]) =>
-    Bun.spawnSync(['bun', join(import.meta.dir, '..', 'index.ts'), 'goals', ...args], {
+    Bun.spawnSync([...cliCommand, 'goals', ...args], {
       env: { ...process.env, HOME: root, KORTIX_DISABLE_SANDBOX_ENV_FILE: '1', KORTIX_API_URL: 'http://127.0.0.1:9/v1', KORTIX_TOKEN: 'person', KORTIX_PROJECT_ID: 'p1', KORTIX_FEATURE_FLAGS: 'goals', KORTIX_DRIVES_ROOT: root },
     });
   const ls = run(['ls', '--json']);
@@ -572,7 +573,7 @@ test('ls falls back to the mounted folders, marked as an unverified local copy, 
 
 test('the goals flag gates the real CLI in a box: off hides and refuses kortix goals', () => {
   const run = (args: string[], flags: string) =>
-    Bun.spawnSync(['bun', join(import.meta.dir, '..', 'index.ts'), ...args], {
+    Bun.spawnSync([...cliCommand, ...args], {
       env: { ...process.env, KORTIX_FEATURE_FLAGS: flags, KORTIX_DRIVES_ROOT: join(tmpdir(), 'no-drives-here') },
     });
   const out = (r: ReturnType<typeof run>) => r.stdout.toString() + r.stderr.toString();

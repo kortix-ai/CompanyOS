@@ -26,6 +26,7 @@ import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { auth, errors, json } from '../../openapi';
 import { requireFeatureFlag } from '../../feature-flags/http-gate';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { config } from '../../config';
 import { movedArtifact } from '../../artifacts/moved';
 import { PROJECT_ACTIONS } from '../../iam';
@@ -125,6 +126,7 @@ const PatchBody = z.object({
   kind: KindInput,
   shared_with_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'People who may view a private artifact. Replaces the list.' }),
   edit_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'The people in shared_with_user_ids who may also edit it (a private artifact). Replaces the list; others are dropped. Adding one needs your write access to its path in Files (403 edit_grant_needs_files_write), and never names you or its creator (400 self_edit_grant). Each editor you send records you as their granter when you write its path in Files (so sending an editor whose grant lapsed grants it again): their edit holds only while you write its path in Files.' }),
+  purpose: z.null().optional().openapi({ description: 'Null keeps an artifact made for a review in the Artifacts lists too. Only the server sets `review`.' }),
   ...BindingFields,
 });
 
@@ -137,6 +139,7 @@ const ArtifactSchema = z.object({
   description: z.string().nullable(),
   type: TypeEnum,
   kind: KindEnum.openapi({ description: 'What it is: a file\'s by its extension; else the kind the publisher named, else derived (doc, pdf for a .pdf entry, else page). Never null.' }),
+  purpose: z.enum(['review']).nullable().openapi({ description: '`review`: a session made it and submitted it to Review. With `review_outcome` on, the list leaves it out unless `session_id` is given, it is in a folder, or you pinned it.' }),
   path: z.string().openapi({ description: 'The shared path in Files: a folder, or a single file.' }),
   entry: z.string(),
   visibility: VisibilityEnum,
@@ -204,6 +207,7 @@ async function serialize(rows: ArtifactRow[], viewer: Viewer) {
       description: row.description,
       type: row.type as z.infer<typeof TypeEnum>,
       kind: resolveArtifactKind(row),
+      purpose: row.purpose === 'review' ? ('review' as const) : null,
       path: sharedPath(row),
       entry: row.entry,
       visibility: row.visibility as z.infer<typeof VisibilityEnum>,
@@ -325,7 +329,8 @@ export function registerArtifactRoutes(): void {
       '`scope`: all (default), mine (you shared), shared (others shared), pinned (you pinned). Newest change first. ' +
       "Another person's public artifact lists only when it is in a folder or you pinned it: a public link alone opens it but does not list it. " +
       '`space`: only artifacts bound to that space; with `agent` (repeatable, the agents of that space) also those with no space owned by one of them. ' +
-      '`agent` alone: owned by one of them. `unbound=1`: no space and no agent (project-wide). `session_id`: only what that session published.',
+      '`agent` alone: owned by one of them. `unbound=1`: no space and no agent (project-wide). `session_id`: only what that session published, with the artifacts it made for a review. ' +
+      'Without `session_id`, and with `review_outcome` on, an artifact made for a review (`purpose` `review`) is left out unless it is in a folder or you pinned it.',
     ...auth,
     request: {
       params: ProjectParams,
@@ -352,6 +357,7 @@ export function registerArtifactRoutes(): void {
     const rows = await listArtifacts(projectId, access.viewer, {
       folder_id: q.folder_id, scope: q.scope ?? 'all', type: q.type, q: q.q, limit: q.limit ?? 100,
       space: q.space, agents, unbound: q.unbound !== undefined, session_id: q.session_id,
+      hideReview: !q.session_id && resolveFeatureFlag(access.loaded.row.metadata, 'review_outcome'),
     });
     return c.json({ artifacts: await serialize(rows, access.viewer) }, 200);
   });

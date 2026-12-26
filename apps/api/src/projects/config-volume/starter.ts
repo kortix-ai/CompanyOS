@@ -3,9 +3,9 @@
  * (Config Volume Plan P7.4): the starter's config files, saved by Kortix.
  *
  * `provision-core.ts` creates such a workspace on a server with no managed git
- * backend while config volumes serve new workspaces. The starter's files that
- * are no config path (`README.md`, `.gitignore`, `memory/`) stay out, as a git
- * import leaves them out: the volume holds config only.
+ * backend while config volumes serve new workspaces. The volume holds config
+ * only: the starter's other files (`README.md`, `.gitignore`, `memory/`) go to
+ * `/Project` in Files, where the switch of an existing workspace puts them.
  *
  * A workspace created with Drive-style access (`path_access`, folded into the
  * config volume, A8.5) gets its starter already split: every agent in its own
@@ -19,6 +19,7 @@
  */
 import { RESOURCE_COLLECTIONS, RESOURCE_FILE_FOLDERS, parseManifestText } from '@kortix/manifest-schema';
 import type { StarterTemplateId } from '@kortix/starter';
+import { markProjectFolderMade } from '../../drives/project-folder';
 import { ensureProjectDrive } from '../../drives/service';
 import { configReferences, isConfigPath, isContentPath } from '../config-source/config-paths';
 import { agentFilesFolder } from '../agent-files';
@@ -53,16 +54,17 @@ export function starterVersionMessage(template: StarterTemplateId): string {
  * `splitAgents`: the workspace starts with Drive-style access, so each agent
  * goes into its own file before the save ({@link splitStarterAgents}).
  * `oneTree`: every starter file but `memory/` is in the version, and memory is
- * in `/Memory`.
+ * in `/Memory`. Without it the files that are no config are in `/Project`.
  */
 export async function saveStarterConfigVersion(input: {
+  accountId: string;
   projectId: string;
   projectName: string;
   repoFullName: string;
   template: StarterTemplateId;
   manifestPath: string;
   splitAgents?: boolean;
-  oneTree?: { accountId: string };
+  oneTree?: boolean;
 }): Promise<{ versionId: string; defaultAgent: string | null }> {
   const built = await buildProjectSeedFiles({ projectName: input.projectName, repoFullName: input.repoFullName, template: input.template });
   const seed = input.splitAgents ? { ...built, files: splitStarterAgents(built.files, input.manifestPath) } : built;
@@ -77,19 +79,21 @@ export async function saveStarterConfigVersion(input: {
   // A save with no base never answers head_moved; this narrows the type.
   if (saved.status !== 'applied') throw new Error(`The starter save of project ${input.projectId} answered ${saved.status}`);
   await recordVersionPaths(input.projectId, saved.version.id, files.map((f) => f.path), CONFIG_STARTER_AUTHOR, message, new Date(saved.version.created_at));
-  if (input.oneTree) await saveStarterMemory(input.oneTree.accountId, input.projectId, seed.files.filter((f) => isContentPath(f.path, rules)));
+  await saveStarterFiles(input, seed.files.filter((f) => (input.oneTree ? isContentPath(f.path, rules) : !isConfigPath(f.path, rules))));
   return { versionId: saved.version.id, defaultAgent: defaultAgentFromSeedFiles(files, input.manifestPath) };
 }
 
-/** The starter's `memory/` files, in `/Memory`. */
-async function saveStarterMemory(accountId: string, projectId: string, files: ReadonlyArray<{ path: string; content: string }>): Promise<void> {
+/** The starter's files the config volume does not hold, in `/Project`; with one tree its `memory/`, in `/Memory`. */
+async function saveStarterFiles({ accountId, projectId, oneTree = false }: { accountId: string; projectId: string; oneTree?: boolean }, files: ReadonlyArray<{ path: string; content: string }>): Promise<void> {
   if (!files.length) return;
+  // No repository: no commit names what the folder was copied from.
+  if (!oneTree) await markProjectFolderMade(projectId, '');
   const drive = await ensureProjectDrive(accountId, projectId);
-  const writes = files.map((f) => ({ drivePath: folderPathOf(f.path, { oneTree: true }), mode: 0o644, replaces: null, bytes: async () => new Uint8Array(Buffer.from(f.content)) }));
+  const writes = files.map((f) => ({ drivePath: folderPathOf(f.path, { oneTree }), mode: 0o644, replaces: null, bytes: async () => new Uint8Array(Buffer.from(f.content)) }));
   const written = await writeFolderFiles(drive, writes, async () => undefined, Infinity);
   for (const { drivePath } of writes) {
     const result = written.get(drivePath)?.result;
-    if (result !== 'done') throw new Error(`The starter memory of project ${projectId} was not written (${result ?? 'no answer'})`);
+    if (result !== 'done') throw new Error(`A starter file of project ${projectId} was not written (${result ?? 'no answer'})`);
   }
 }
 

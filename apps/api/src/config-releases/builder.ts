@@ -15,6 +15,7 @@
  * `./builder` import path keeps working.
  */
 
+import { failureText } from '../shared/error-cause';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { toolAllowed, type CompiledAgentSet } from '@kortix/api-contract/runtime-relay';
@@ -395,7 +396,7 @@ export async function storeConfigArchive(
   try {
     outcome = await store.putIfAbsent(key, archive);
   } catch (error) {
-    console.warn(`[config-releases] store put ${key} failed; the archive route streams from the mirror: ${(error as Error).message}`);
+    console.warn(`[config-releases] store put ${key} failed; the archive route streams from the mirror: ${failureText(error)}`);
     return 'failed';
   }
   // 0 = the bucket's own lifecycle rule owns retention (AWS: the API task role
@@ -410,7 +411,7 @@ export async function storeConfigArchive(
         console.log(`[config-releases] pruned ${deleted.length} archive(s) of project ${projectId}, keeping ${keep}`);
       }
     } catch (error) {
-      console.warn(`[config-releases] prune of project ${projectId} failed: ${(error as Error).message}`);
+      console.warn(`[config-releases] prune of project ${projectId} failed: ${failureText(error)}`);
     }
   }
   return outcome;

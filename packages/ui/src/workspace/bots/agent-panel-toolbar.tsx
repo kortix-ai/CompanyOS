@@ -7,8 +7,10 @@ import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '../../primitives/dropdown-menu';
+import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
 import { ErrorState } from '../../primitives/error-state';
 import Hint from '../../primitives/hint';
+import { InlineMeta } from '../../primitives/inline-meta';
 import { InputGroupSearch, InputGroupSearchClear, InputGroupSearchIcon, InputGroupSearchInput } from '../../primitives/input-group';
 import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { useAgentPanel, usePanelView, type PanelScope } from './agent-panel-context';
@@ -116,6 +118,27 @@ export function PanelToolbar({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** One group of a section's rows under its name and count: a click folds it. */
+export function PanelGroup({ label, count, open, onOpenChange, children }: { label: string; count: number; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
+  return (
+    <Disclosure open={open} onOpenChange={onOpenChange}>
+      <div role="heading" aria-level={3}>
+        <DisclosureTrigger>
+          <div className="hover:bg-hover focus-visible:ring-ring flex h-8 cursor-pointer items-center rounded-lg px-3 transition-colors duration-fast outline-none focus-visible:ring-2 focus-visible:ring-inset">
+            <InlineMeta>
+              <span>{label}</span>
+              <span className="tabular-nums">{count}</span>
+            </InlineMeta>
+          </div>
+        </DisclosureTrigger>
+      </div>
+      <DisclosureContent>
+        <ul>{children}</ul>
+      </DisclosureContent>
+    </Disclosure>
   );
 }
 

@@ -198,6 +198,19 @@ describe('WorkflowTool — header', () => {
     expect(text).toContain('Write 0 of 1 done · 1 failed');
   });
 
+  test('a live run shows how many agents work and how many wait', () => {
+    const live = run({
+      agents: [
+        { id: 'a1', label: 'One', status: 'running', sessionId: 'ses_a1' },
+        { id: 'a2', label: 'Two', status: 'running', sessionId: 'ses_a2' },
+        { id: 'a3', label: 'Three', status: 'starting' },
+        { id: 'a4', label: 'Four', status: 'starting' },
+      ],
+    });
+    const text = textOf(render(<WorkflowTool call={call({ status: 'running', metadata: live })} />, { running: true }));
+    expect(text).toContain('2 working · 2 waiting');
+  });
+
   test('a saved workflow without a title is named by its saved name', () => {
     const text = textOf(render(<WorkflowTool call={call({ status: 'running', metadata: run({ title: '', name: 'audit-routes' }) })} />, { running: true }));
     expect(text).toContain('audit-routes');

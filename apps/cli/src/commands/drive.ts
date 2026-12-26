@@ -10,6 +10,7 @@ import {
   type FolderGrant,
   getFolderAccess,
   getProjectDrive,
+  listDriveFileVersions,
   listDriveFolder,
   makeDriveFolder,
   moveDriveFile,
@@ -47,10 +48,21 @@ person who started the session, and works only in their own private session.
 
 Subcommands:
   ls [<path>]                       List a folder (default: the top of Files).
-  cat <path>                        Print a file's bytes.
-  put <local> <path>                Upload a local file to <path>. Any size: a file
+  cat <path> [--at <id>] [--show-etag]
+                                    Print a file's bytes: now, or as a version of
+                                    \`history\` had them. --show-etag names the
+                                    version read, on stderr, for \`put --etag\`.
+  history <path> [--before <id>] [--limit <n>]
+                                    List the versions of a file in a live folder,
+                                    newest first, for about 7 days: every write
+                                    counts, a shell command's in a session too. To
+                                    bring one back: \`kortix drive cat <path> --at
+                                    <id> > old.md\`, then put what you need.
+  put <local> <path> [--etag <v>]   Upload a local file to <path>. Any size: a file
                                     over 64 MiB goes up in 1 MiB blocks, read from
-                                    disk as they are sent.
+                                    disk as they are sent. With --etag, a file
+                                    someone changed since you read it is left as
+                                    it is, and the command fails.
                                     \`~\` is your own folder: \`kortix drive put
                                     report.md "~/From sessions/<title>/report.md"\`.
   mkdir <path>                      Create a folder.
@@ -136,6 +148,11 @@ export async function runDrive(argv: string[]): Promise<number> {
   let write = false;
   let recursive = false;
   let json = false;
+  let at: string | undefined;
+  let before: string | undefined;
+  let limit: string | undefined;
+  let etag: string | undefined;
+  let showEtag = false;
   try {
     projectFlag = takeFlagValue(rest, ['--project', '--workspace']);
     hostFlag = takeFlagValue(rest, ['--host']);
@@ -148,6 +165,11 @@ export async function runDrive(argv: string[]): Promise<number> {
     write = takeFlagBool(rest, ['--write']);
     recursive = takeFlagBool(rest, ['-r', '--recursive']);
     json = takeFlagBool(rest, ['--json']);
+    at = takeFlagValue(rest, ['--at']);
+    before = takeFlagValue(rest, ['--before']);
+    limit = takeFlagValue(rest, ['--limit']);
+    etag = takeFlagValue(rest, ['--etag']);
+    showEtag = takeFlagBool(rest, ['--show-etag']);
   } catch (err) {
     return fail((err as Error).message);
   }
@@ -181,15 +203,19 @@ export async function runDrive(argv: string[]): Promise<number> {
           return driveLs(drive, abs(a ?? '/'), json);
         case 'cat': {
           if (!a) return missing('a file path');
-          const { blob } = await readDriveFile(id, abs(a));
+          const { blob, version } = await readDriveFile(id, abs(a), undefined, at ? { at } : undefined);
+          if (showEtag) process.stderr.write(`etag: ${version ?? 'none'}\n`);
           process.stdout.write(new Uint8Array(await blob.arrayBuffer()));
           return 0;
         }
+        case 'history':
+          if (!a) return missing('a file path');
+          return driveHistory(id, abs(a), { ...(before ? { before } : {}), ...(limit ? { limit: Number(limit) } : {}) }, json);
         case 'put': {
           if (!a || !b) return missing('a local file and a path in Files');
           // A file-backed Blob: the SDK reads it one block at a time, never whole.
           const file = await openAsBlob(a);
-          const result = await uploadDriveFile(id, abs(b), file, { onProgress: json ? undefined : uploadProgress(a) });
+          const result = await uploadDriveFile(id, abs(b), file, { ifMatch: etag, onProgress: json ? undefined : uploadProgress(a) });
           return done(result, `Uploaded ${a} to ${abs(b)} (${megabytes(file.size)})`);
         }
         case 'mkdir':
@@ -281,6 +307,21 @@ async function driveLs(drive: Drive, path: string, json: boolean): Promise<numbe
     const name = terminalName(e.type === 'dir' ? `${e.name}/` : e.name);
     process.stdout.write(`  ${pad(name, 40)} ${C.faded}${terminalName(String(e.access))}${e.shared ? ' · shared' : ''}${C.reset}\n`);
   }
+  return 0;
+}
+
+async function driveHistory(driveId: string, path: string, opts: { before?: string; limit?: number }, json: boolean): Promise<number> {
+  const history = await listDriveFileVersions(driveId, path, opts);
+  if (json) {
+    emitJson(history);
+    return 0;
+  }
+  for (const v of history.versions) {
+    const what = v.deleted ? 'deleted' : `${pad(new Date(v.mtime).toISOString(), 26)} ${v.size} bytes`;
+    process.stdout.write(`  ${v.id}  ${what}\n`);
+  }
+  const last = history.versions.at(-1);
+  if (!history.complete && last) process.stdout.write(`  ${C.dim}Older versions: kortix drive history ${terminalName(path)} --before ${last.id}${C.reset}\n`);
   return 0;
 }
 

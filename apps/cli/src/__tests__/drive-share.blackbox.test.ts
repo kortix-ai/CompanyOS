@@ -1,6 +1,7 @@
+import { cliCommand } from './support/cli-command.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 // Black box: the real `kortix` process against a fake Files API (Drive-style
@@ -14,7 +15,6 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 // `--everyone` and `--role <key|id>` set a config path's general access and
 // `drive access` lists its rows. Synthetic ids and emails only.
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const PROJECT_ID = '5a1e0c0a-0000-4000-8000-0000000d0a01';
 const DRIVE_ID = '5a1e0c0a-0000-4000-8000-0000000d0a02';
 const USER_ID = '5a1e0c0a-0000-4000-8000-0000000d0a03';
@@ -179,7 +179,7 @@ const LIST_ONLY = {
 
 async function runCli(args: string[], extraEnv: Record<string, string> = {}) {
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...cliCommand, ...args],
     cwd: tmp,
     env: {
       ...process.env,

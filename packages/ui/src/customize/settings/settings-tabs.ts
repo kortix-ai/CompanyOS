@@ -233,9 +233,8 @@ export const GRADUATED: Record<string, (projectId: string) => string> = {
   // that moved Organization/Billing/Groups/Roles/Identity/Audit/API keys to
   // `ACCOUNT_GRADUATED` below. `members` lives there now, not here.
   secrets: (p) => capabilityTabHref(p, 'secrets'),
-  // Access requests (Needs you links `/settings/access?request=<id>`) are
-  // decided at the top of Workspace settings › Members, which the old
-  // Access section folded into.
+  // The old Access section folded into Workspace settings › Members, which
+  // links to Review: requests are decided there.
   access: (p) => adminPath(p, 'members'),
   // Channels graduated a second time and then came back down: it is a scope of
   // the Connectors page now, not a tab of its own. `channelsHref` is that one

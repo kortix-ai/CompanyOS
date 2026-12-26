@@ -1,3 +1,4 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,7 +12,6 @@ import { dirname, join } from 'node:path';
  * file. No API call; `--json` is unchanged.
  */
 
-const cli = join(import.meta.dir, '../index.ts');
 let cwd: string;
 
 const FILES: Record<string, string> = {
@@ -30,7 +30,7 @@ function write(files: Record<string, string>) {
 
 async function validate(...args: string[]) {
   const proc = Bun.spawn({
-    cmd: [process.execPath, cli, 'validate', ...args],
+    cmd: [...cliCommand, 'validate', ...args],
     cwd,
     env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0', KORTIX_NO_UPDATE_CHECK: '1', KORTIX_DISABLE_SANDBOX_ENV_FILE: '1', KORTIX_API_URL: 'http://127.0.0.1:9' },
     stdout: 'pipe',

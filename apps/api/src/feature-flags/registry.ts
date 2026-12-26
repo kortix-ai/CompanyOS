@@ -134,12 +134,12 @@ export type { FeatureFlagKey, FeatureFlagStability } from '@kortix/api-contract'
  *                   hides client surface. Requires `enforcementNote` naming
  *                   the decision. Use sparingly.
  */
-export type FeatureFlagEnforcement = 'routes' | 'behavioral' | 'ui-only';
+type FeatureFlagEnforcement = 'routes' | 'behavioral' | 'ui-only';
 
 /** The flags another flag can be withdrawn into: `chat` into `channels`, `kortix_bot` into `kortix_v2_ux`. */
-export type WithdrawnInto = Extract<FeatureFlagKey, 'channels' | 'kortix_v2_ux'>;
+type WithdrawnInto = Extract<FeatureFlagKey, 'channels' | 'kortix_v2_ux'>;
 
-export interface FeatureFlagDef {
+interface FeatureFlagDef {
   key: FeatureFlagKey;
   /** Short human label (Title Case). */
   name: string;
@@ -850,9 +850,10 @@ const FLAGS: readonly FeatureFlagDef[] = [
       '`served_from_config_volume`: the commit writer, change-request merges), and the git proxy refuses a push that ' +
       'changes a config path on any branch (`served_from_config_volume`, naming `kortix config push`). Config writes ' +
       'land on the volume, and the git export writes each version to the repository as one commit ' +
-      '(projects/config-git-export). Turning the flag on makes the export due at once; turning it off first waits, ' +
-      'at most 45 s and while the flag is still on, for the export to hold every version, and then reads return to ' +
-      'git. ' + GENERIC_SURFACES_NOTE + ' KORTIX_CONFIG_VOLUMES=on makes it the default ' +
+      '(projects/config-git-export). Turning the flag on first copies the repository: its config to the volume, every ' +
+      'other file to `/Project`; turning it off first sends git every change of both (409 `config_off_not_in_git` ' +
+      'when git cannot take one), and then reads return to git (projects/config-switch). With `path_access` on and ' +
+      'GitHub sync off nobody reads the default branch, so a change of it is refused (409 `default_branch_not_read`). ' + GENERIC_SURFACES_NOTE + ' KORTIX_CONFIG_VOLUMES=on makes it the default ' +
       'for every project without its own choice, KORTIX_CONFIG_VOLUMES=off is the kill switch (the flag resolves off ' +
       'for every project, whatever is stored), unset leaves it to each project (default off). With the switch off, ' +
       'a read at a config volume version id still reaches Platinum, because git cannot serve that version.',
@@ -956,7 +957,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'file, a prompt edit writes the prompt inline, and a removed agent takes its file with it ' +
       '(projects/agent-files.ts). Off moves nothing back. Folded into `config_volume` (A8.5): a write that turns ' +
       '`config_volume` on stores it on with the same switch, a workspace created on the config volume starts with it ' +
-      '(AD55), and `scripts/path-access-seed.ts --switch` switches a workspace that was on the config volume before. ' +
+      '(AD55), and `scripts/path-access-seed.ts --switch` switches a workspace that was on the config volume before, and brings its files when they are missing. ' +
       'A stored `false` (an operator rollback) keeps one workspace off. ' + GENERIC_SURFACES_NOTE +
       ' KORTIX_PATH_ACCESS=off is the kill switch (the flag resolves off for every project, whatever is stored, and ' +
       'nothing switches); there is no `on`.',
@@ -1131,9 +1132,10 @@ const FLAGS: readonly FeatureFlagDef[] = [
     platformDefault: () => false,
     enforcement: 'routes',
     enforcementNote:
-      'ROUTES: POST /v1/workspaces/:id/review-items with `work`, and a verdict on a review item that holds `work`, answer 403 `feature_disabled` when off (projects/routes/review-items.ts). ' +
+      'ROUTES: POST /v1/workspaces/:id/review/items with `work` answers 403 `feature_disabled` when off (projects/routes/review-items.ts), except a new version of an output that is already in Review. A verdict on such an output works on or off. ' +
       'PATCH of an agent with `review_policy` answers 403 `feature_disabled`, and a Bot read omits `review_policy` (projects/lib/agent-bots/service.ts). ' +
-      'BEHAVIORAL: off, an agent review policy never holds a merge (routes/change-request-actions.ts, change-request-automerge.ts), and a question option drops its `preview` (routes/turn-questions.ts). ' +
+      'BEHAVIORAL: on, GET /v1/workspaces/:id/artifacts leaves out the artifacts made for a review (`purpose` `review`), unless `session_id` is given; off, it lists them (routes/artifacts.ts). Off, an agent review policy never holds a merge (routes/change-request-actions.ts, change-request-automerge.ts), and a question option drops its `preview` (routes/turn-questions.ts). ' +
+      'On, a session cannot open a second review of files it still has in review (409), the reviewer gets a `permission` notification when a version waits for them (projects/review-work-notify.ts), and the leader job review-agent-checks runs an agent check again that a restart cut off. ' +
       'UI: off, the agent page hides Review settings and its suggestion, and the Review list stays in the page (no sidebar list). Stored policies and submitted outputs are kept.',
   },
 ];
@@ -1295,7 +1297,7 @@ export function buildFeatureFlagCatalog(metadata: unknown): FeatureFlagView[] {
  * Platinum, because git cannot serve that version (`configSourceFor`).
  */
 /** KORTIX_MANAGED_PI: `off` is the kill switch for the `managed_pi` flag; anything else leaves it to each project. */
-export function managedPiSwitch(): 'on' | 'off' | null {
+function managedPiSwitch(): 'on' | 'off' | null {
   const value = (config.KORTIX_MANAGED_PI ?? '').trim().toLowerCase();
   if (/^(1|on|true|yes)$/.test(value)) return 'on';
   if (/^(0|off|false|no)$/.test(value)) return 'off';

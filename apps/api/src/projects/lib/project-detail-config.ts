@@ -4,6 +4,7 @@
  *  visibility + per-capability gating. The route applies the returned
  *  `headers` (`X-Kortix-Config-Source`, `X-Kortix-Repo-Status`) and answers.
  */
+import { transientGitMirrorCause } from '../git/mirror';
 import type { Context } from 'hono';
 import { PROJECT_ACTIONS } from '../../iam';
 import { loadProjectConfig } from '../git';
@@ -38,10 +39,14 @@ export async function loadProjectDetailConfig(
   const saved = await savedProjectConfig(loaded.row);
   let files: ProjectFileEntry[] = [];
   let rawConfig: Awaited<ReturnType<typeof loadProjectConfig>>;
-  const listLive = async (reader: ConfigRefReader) => {
+  const listLive = async (reader: ConfigRefReader, rosterFrom: 'saved' | 'live') => {
     try {
       return await reader.listFiles();
     } catch (error) {
+      // Git is busy (a merge just moved the base): the retryable 503. An empty
+      // listing would answer the default agent roster, and the caller's real
+      // agents would vanish from the screen until the next read.
+      if (rosterFrom === 'live' && transientGitMirrorCause(error)?.kind === 'busy') throw error;
       console.warn('[projects] repo detail listing unavailable', {
         projectId,
         error: errorMessage(error),
@@ -70,12 +75,12 @@ export async function loadProjectDetailConfig(
     if (saved.filesComplete) files = saved.files;
     else {
       const reader = await liveReader();
-      if (reader) files = await listLive(reader);
+      if (reader) files = await listLive(reader, 'saved');
     }
   } else {
     headers['X-Kortix-Config-Source'] = 'live';
     const reader = await liveReader();
-    if (reader) files = await listLive(reader);
+    if (reader) files = await listLive(reader, 'live');
     rawConfig = reader ? await loadProjectConfig(loaded.row, files, ref, reader) : disconnectedProjectConfig();
   }
   // Per-resource scoping: hide the agents/skills IAM closes to this caller

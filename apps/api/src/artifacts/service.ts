@@ -451,7 +451,7 @@ async function refuseProjectFolderShare(projectId: string, path: string, viewer:
 }
 
 /** Whether `path` is in a folder whose access follows the repository's: `/Project` while Kortix owns it; with one tree `/Memory` and the config volume. */
-async function followsRepository(projectId: string, path: string, viewer: Viewer): Promise<boolean> {
+export async function followsRepository(projectId: string, path: string, viewer: Viewer): Promise<boolean> {
   return inWorkspaceMemory(path, viewer) || (!!viewer.movedLevel && onConfigVolume({ root: path })) || projectFolderOwnsPath(projectId, path);
 }
 
@@ -663,7 +663,7 @@ export async function share(
   return row;
 }
 
-async function driveOf(row: ArtifactRow): Promise<DriveRow> {
+export async function driveOf(row: ArtifactRow): Promise<DriveRow> {
   const drive = await getDrive(row.driveId);
   if (!drive) throw new ArtifactError(404, 'Files not found', 'not_found');
   return drive;
@@ -716,26 +716,38 @@ export async function lapsedEditUserIds(row: ArtifactRow, viewer: Viewer): Promi
  * project's `path_access`. Out of the project (no project.read): no standing at all.
  */
 async function granterStanding(row: ArtifactRow, granterId: string, viewer: Pick<Viewer, 'peopleGrants'>): Promise<GranterStanding> {
-  const actor = actorForUser(granterId, row.accountId, { mfaAal: 'aal2' });
-  const project = { type: 'project' as const, id: row.projectId };
+  const granter = await personViewer(row, granterId, viewer);
+  return granter ? { member: true, filesWrite: await filesWrite(row, granter) } : { member: false, filesWrite: false };
+}
+
+/**
+ * A person who is not the caller, as Files and Artifacts see them now: their role as it stands (not
+ * at a request's MFA level) and their channels. `manageAny` stays false. Null: not in the project.
+ */
+export async function personViewer(
+  project: Pick<ArtifactRow, 'accountId' | 'projectId'>,
+  userId: string,
+  flags: Pick<Viewer, 'peopleGrants'>,
+): Promise<Viewer | null> {
+  const actor = actorForUser(userId, project.accountId, { mfaAal: 'aal2' });
+  const target = { type: 'project' as const, id: project.projectId };
   const [member, admin, folders] = await Promise.all([
-    authorize(actor, PROJECT_ACTIONS.PROJECT_READ, project),
-    authorize(actor, PROJECT_ACTIONS.PROJECT_WRITE, project),
-    privateChannelFoldersFor(row.projectId, granterId, null),
+    authorize(actor, PROJECT_ACTIONS.PROJECT_READ, target),
+    authorize(actor, PROJECT_ACTIONS.PROJECT_WRITE, target),
+    privateChannelFoldersFor(project.projectId, userId, null),
   ]);
-  if (!member.allowed) return { member: false, filesWrite: false };
-  const granter: Viewer = {
-    userId: granterId,
-    peopleGrants: viewer.peopleGrants,
+  if (!member.allowed) return null;
+  return {
+    userId,
+    peopleGrants: flags.peopleGrants,
     projectWrite: admin.allowed,
     manageAny: false,
     privateFolders: folders.visible,
     allPrivateFolders: folders.all,
     channelFolder: null,
     boundSessionId: null,
-    projectRights: async (action) => (await authorize(actor, action, project)).allowed,
+    projectRights: async (action) => (await authorize(actor, action, target)).allowed,
   };
-  return { member: true, filesWrite: await filesWrite(row, granter) };
 }
 
 /** One async answer, asked at most once. */
@@ -981,12 +993,14 @@ export type ListScope = 'all' | 'mine' | 'shared' | 'pinned';
  * view (`mayView`), except another person's public link. A public link opens the
  * artifact for anyone who has it, but lists it for others only once someone files it in
  * a Library folder, or the viewer pinned it. Its creator and the people it is shared
- * with always list it; a `project` artifact lists for every member.
+ * with always list it; a `project` artifact lists for every member. `hideReview` leaves
+ * out what an agent made for a review, unless someone filed it in a folder or the viewer
+ * pinned it.
  */
 export async function listArtifacts(
   projectId: string,
   viewer: Viewer,
-  opts: { scope: ListScope; type?: string; q?: string; limit: number; space?: string; agents?: string[]; unbound?: boolean; folder_id?: string; session_id?: string },
+  opts: { scope: ListScope; type?: string; q?: string; limit: number; space?: string; agents?: string[]; unbound?: boolean; folder_id?: string; session_id?: string; hideReview?: boolean },
 ) {
   const userId = viewer.userId;
   const listed = sql`(${artifacts.visibility} = 'project' or ${artifacts.createdByUserId} = ${userId} or ${userId}::uuid = any(${artifacts.sharedWithUserIds})
@@ -1010,19 +1024,54 @@ export async function listArtifacts(
   if (opts.folder_id) filters.push(opts.folder_id === 'root' ? isNull(artifacts.galleryFolderId) : eq(artifacts.galleryFolderId, opts.folder_id));
   if (opts.unbound) filters.push(isNull(artifacts.space), isNull(artifacts.agent));
   if (opts.session_id) filters.push(eq(artifacts.createdBySessionId, opts.session_id));
+  if (opts.hideReview) {
+    filters.push(sql`(${artifacts.purpose} is distinct from 'review' or ${artifacts.galleryFolderId} is not null or ${userId}::uuid = any(${artifacts.pinnedByUserIds}))`);
+  }
   if (opts.scope === 'mine') filters.push(eq(artifacts.createdByUserId, userId));
   if (opts.scope === 'shared') filters.push(sql`${artifacts.createdByUserId} <> ${userId}`);
   if (opts.scope === 'pinned') filters.push(sql`${userId}::uuid = any(${artifacts.pinnedByUserIds})`);
   if (opts.type) filters.push(eq(artifacts.type, opts.type));
   if (opts.q?.trim()) filters.push(sql`(${artifacts.title} ilike ${`%${opts.q.trim()}%`} or ${artifacts.description} ilike ${`%${opts.q.trim()}%`})`);
-  const found = await db.select().from(artifacts).where(and(...filters)).orderBy(desc(artifacts.updatedAt)).limit(opts.limit);
   const { movedLevel } = viewer;
-  const rows = movedLevel ? found.map((row) => movedArtifact(row, movedLevel)) : found;
   // `listed` lists nothing `canView` refuses; `mayView` adds the project folder's rule, and reads nothing for a row outside it
   // (with `path_access` on, the publisher's level: the grants and each publisher read once for the list).
   const publishers = publisherReads();
-  const shown = await Promise.all(rows.map((row) => mayView(row, viewer, publishers)));
-  return rows.filter((_, i) => shown[i]);
+  return firstShown(
+    opts.limit,
+    async (size, offset) => {
+      const found = await db.select().from(artifacts).where(and(...filters))
+        .orderBy(desc(artifacts.updatedAt), desc(artifacts.artifactId)).limit(size).offset(offset);
+      return movedLevel ? found.map((row) => movedArtifact(row, movedLevel)) : found;
+    },
+    (row) => mayView(row, viewer, publishers),
+  );
+}
+
+const LIST_BATCH_MIN = 50;
+const LIST_BATCHES_MAX = 20;
+
+/**
+ * The first `limit` rows the viewer may see. The view rule runs after the
+ * query, so a batch can lose rows: read on until the list is full or no row is
+ * left. `LIST_BATCHES_MAX` bounds one request; past it the list stays short.
+ */
+export async function firstShown<T extends { artifactId: string }>(
+  limit: number,
+  read: (size: number, offset: number) => Promise<T[]>,
+  mayShow: (row: T) => Promise<boolean>,
+): Promise<T[]> {
+  const size = Math.max(limit, LIST_BATCH_MIN);
+  // By id: a row saved between two reads moves and can come back in the next batch.
+  const shown = new Map<string, T>();
+  for (let batch = 0; batch < LIST_BATCHES_MAX; batch++) {
+    const rows = await read(size, batch * size);
+    const visible = await Promise.all(rows.map(mayShow));
+    rows.forEach((row, i) => {
+      if (visible[i] && !shown.has(row.artifactId)) shown.set(row.artifactId, row);
+    });
+    if (shown.size >= limit || rows.length < size) break;
+  }
+  return [...shown.values()].slice(0, limit);
 }
 
 /** Who sees an artifact: its sharing, and for one in a private channel, only that channel's members. */
@@ -1131,7 +1180,7 @@ export function canManage(row: ArtifactRow, viewer: Viewer): boolean {
  */
 export async function updateArtifactMeta(
   row: ArtifactRow,
-  patch: { title?: string; description?: string | null; visibility?: ArtifactVisibility; kind?: ArtifactKind; shared_with_user_ids?: string[]; edit_user_ids?: string[] } & Binding,
+  patch: { title?: string; description?: string | null; visibility?: ArtifactVisibility; kind?: ArtifactKind; shared_with_user_ids?: string[]; edit_user_ids?: string[]; purpose?: null } & Binding,
   viewer: Viewer,
 ): Promise<ArtifactRow> {
   refuseKindMismatch(patch.kind, row.type, row.entry);
@@ -1178,6 +1227,7 @@ export async function updateArtifactMeta(
       : editors ? { editUserIds: editors, editGrantedBy: grantersAfter(row.editGrantedBy, editors, [...added, ...regranted], viewer.userId) } : {}),
   };
   const binding = {
+    ...(patch.purpose === null ? { purpose: null } : {}),
     ...(patch.folder_id !== undefined ? { galleryFolderId: patch.folder_id } : {}),
     ...(patch.space !== undefined ? { space: patch.space } : {}),
     ...(patch.agent !== undefined ? { agent: patch.agent } : {}),

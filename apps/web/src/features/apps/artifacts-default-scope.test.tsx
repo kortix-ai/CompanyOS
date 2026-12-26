@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, test } from 'bun:test';
-import type { Artifact, ArtifactFolder } from '@kortix/sdk';
+import type { ApiReviewFile, ApiReviewItem, Artifact, ArtifactFolder } from '@kortix/sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Window } from 'happy-dom';
 import React, { act } from 'react';
@@ -47,10 +47,11 @@ mock.module('@kortix/ui/providers/ui-provider', () => ({
   useUiViewerId: () => 'me',
 }));
 mock.module('@kortix/ui/internal/layout/sidebar-toggle', () => ({ SidebarToggle: () => null }));
+let denied = '';
 const projectCan = await import('@kortix/ui/internal/lib/use-project-can');
 mock.module('@kortix/ui/internal/lib/use-project-can', () => ({
   ...projectCan,
-  useProjectCan: () => ({ allowed: true }),
+  useProjectCan: (_project: string, action: string) => ({ allowed: action !== denied }),
 }));
 
 // After the DOM: Base UI reads at import whether there is one.
@@ -72,6 +73,15 @@ const mine = artifact('a1', 'My plan', 'me', null);
 const theirs = artifact('a2', 'Their plan', 'colleague', null);
 const theirsFiled = artifact('a3', 'Their filed report', 'colleague', folder.folder_id);
 
+const output = (id: string, title: string, session: string | null, files: ApiReviewFile[], over: Partial<ApiReviewItem> = {}): ApiReviewItem => ({
+  review_item_id: id, account_id: 'acc', project_id: projectId, origin_session_id: session,
+  origin_session_title: session ? `Session ${session}` : null, kind: 'output', status: 'approved', risk: 'low', source: 'agent',
+  title, summary: '', detail: {}, agent: 'designer', created_by: '', acted_by: null, acted_at: null, feedback: null,
+  metadata: { work: { revision: 2, next: '', files, reviewer_id: 'me', events: [] } },
+  created_at: '2026-10-07T00:00:00.000Z', updated_at: '2026-10-07T00:00:00.000Z', ...over,
+});
+const artifactFile = (id: string): ApiReviewFile => ({ path: `${id}/index.md`, ref: 'version-2', artifact_id: id });
+
 let root: Root | undefined;
 let client: QueryClient | undefined;
 function close() {
@@ -82,7 +92,7 @@ function close() {
 }
 afterEach(close);
 
-async function open(artifacts: Artifact[], query = '') {
+async function open(artifacts: Artifact[], query = '', outputs: ApiReviewItem[] = [], submitted: Artifact[] = []) {
   close();
   win.history.replaceState(null, '', `${pathname}${query}`);
   const experimental = { artifacts: true };
@@ -96,6 +106,15 @@ async function open(artifacts: Artifact[], query = '') {
     artifacts,
   );
   queryClient.setQueryData([...qk.project.artifacts(projectId), 'folders'], [folder]);
+  queryClient.setQueryData(qk.project.reviewItemPages(projectId, { kind: 'output', limit: 200 }), {
+    pages: [{ review_items: outputs, next_cursor: null }],
+    pageParams: [undefined],
+  });
+  for (const a of submitted) {
+    queryClient.setQueryData(qk.project.artifact(projectId, a.artifact_id, 'version-2'), {
+      ...a, version: { id: 'version-2', view_url: a.view_url }, files: [],
+    });
+  }
   const host = document.createElement('div');
   document.body.append(host);
   const mounted = createRoot(host);
@@ -115,10 +134,12 @@ async function open(artifacts: Artifact[], query = '') {
   // A menu's items portal to the body.
   const button = (label: string) =>
     [...document.body.querySelectorAll<HTMLElement>('button, [role="tab"], [role="menuitem"]')].find(
-      (el) => el.textContent?.trim() === label,
+      (el) => el.textContent?.trim() === label || el.getAttribute('aria-label') === label,
     );
   return {
     text: () => host.textContent ?? '',
+    tabs: () => [...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent),
+    href: (title: string) => host.querySelector(`a[title="${title}"]`)?.getAttribute('href'),
     selected: () => host.querySelector('[role="tab"][aria-selected="true"]')?.textContent,
     click: async (label: string) => {
       const target = button(label);
@@ -177,4 +198,64 @@ test('Yours with nothing in it says so, and Show all lists the rest', async () =
   await page.click('Show all');
   expect(page.selected()).toBe('All');
   expect(page.text()).toContain('Their plan');
+});
+
+test('no Review tab in a workspace where nothing was handed in for review', async () => {
+  const page = await open([mine]);
+  expect(page.tabs()).toEqual(['All', 'Yours', 'Shared with you']);
+});
+
+test('Review holds one folder per session, with every output of that session inside', async () => {
+  const made = { ...artifact('a4', 'Launch deck', 'colleague', null), purpose: 'review' as const, can_manage: true };
+  const outputs = [
+    output('r1', 'Launch deck', 's1', [artifactFile('a4')], { status: 'needs_you' }),
+    output('r2', 'Launch brief', 's1', [artifactFile('a4')]),
+    output('r3', 'Price list', 's2', [artifactFile('a4')], { updated_at: '2026-10-09T00:00:00.000Z' }),
+  ];
+  const page = await open([mine], '', outputs, [made]);
+  expect(page.tabs()).toEqual(['All', 'Yours', 'Shared with you', 'Review']);
+
+  await page.click('Review');
+  expect(win.location.search).toBe('?scope=review');
+  expect(page.text()).not.toContain('My plan');
+  expect(page.text()).toContain('1 needs you');
+  expect(page.text()).toContain('2 outputs');
+  // The folder that waits on the person leads, though the other is newer.
+  expect(page.text().indexOf('Session s1')).toBeLessThan(page.text().indexOf('Session s2'));
+
+  await page.click('Session s1');
+  expect(win.location.search).toBe('?scope=review&session=s1');
+  expect(page.text()).toContain('Launch brief');
+  expect(page.text()).toContain('Version 2');
+  expect(page.text()).not.toContain('Price list');
+  // What waits opens its review; an approved artifact opens itself.
+  expect(page.href('Launch deck')).toContain('/review?id=r1');
+  expect(page.href('Launch brief')).toBe(`/workspaces/${projectId}/artifacts/a4`);
+
+  // Its manager may keep the artifact in the other tabs too.
+  await page.click('Actions for Launch deck');
+  expect(document.body.textContent).toContain('Keep in Artifacts');
+
+  // Another tab leaves the folder behind.
+  await page.click('All');
+  expect(win.location.search).toBe('?scope=all');
+  expect(page.text()).toContain('My plan');
+});
+
+test('Review with nothing in it says what will show there', async () => {
+  const page = await open([mine], '?scope=review');
+  expect(page.selected()).toBe('Review');
+  expect(page.text()).toContain('Outputs an agent submits for review show here.');
+});
+
+test('without review access there is no Review tab, and its link opens the artifacts', async () => {
+  denied = 'project.review.read';
+  try {
+    const page = await open([mine], '?scope=review', [output('r1', 'Launch deck', 's1', [artifactFile('a4')])]);
+    expect(page.tabs()).toEqual(['All', 'Yours', 'Shared with you']);
+    expect(page.selected()).toBe('Yours');
+    expect(page.text()).toContain('My plan');
+  } finally {
+    denied = '';
+  }
 });

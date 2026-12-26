@@ -140,28 +140,23 @@ export async function turnRepoSyncOff(projectId: string): Promise<void> {
   await disableSyncLink(projectId);
 }
 
-// The `config_volume` switch (consumed by feature-flags): on, the export is
-// due at once; off, the switch first waits for git to hold every version.
+// The `config_volume` switch (projects/config-switch; consumed by feature-flags/write.ts, the two `features` routes and scripts/config-volume-import.ts).
+export type { ConfigSwitchReport } from './config-switch/switch';
+export type { ConfigSwitchOptions } from './config-switch/plan';
+export type { ConfigOffReport } from './config-switch/off';
+export function loadConfigSwitch(): Promise<typeof import('./config-switch/switch')> {
+  return import('./config-switch/switch');
+}
+export function loadConfigSwitchErrors(): Promise<typeof import('./config-switch/errors')> {
+  return import('./config-switch/errors');
+}
+export function loadConfigOff(): Promise<typeof import('./config-switch/off')> {
+  return import('./config-switch/off');
+}
+// On, the git export is due at once.
 export async function makeConfigExportDue(projectId: string): Promise<void> {
   const { makeConfigExportDue: due } = await import('./config-git-export/export');
   return due(projectId);
-}
-export async function flushConfigExportBeforeOff(projectId: string): Promise<boolean> {
-  const { flushConfigExportBeforeOff: flush } = await import('./config-git-export/export');
-  return flush(projectId);
-}
-// On, the switch imports git's tip first, and again while it moved during the switch.
-export async function importConfigForSwitch(
-  ...args: Parameters<typeof import('./config-volume/import').importConfigForSwitch>
-): Promise<{ gitSha: string } | null> {
-  const { importConfigForSwitch: importFirst } = await import('./config-volume/import');
-  return importFirst(...args);
-}
-export async function settleConfigImportAfterSwitch(
-  ...args: Parameters<typeof import('./config-volume/import').settleConfigImportAfterSwitch>
-): Promise<void> {
-  const { settleConfigImportAfterSwitch: settle } = await import('./config-volume/import');
-  return settle(...args);
 }
 
 // The switch to `config_one_tree` moves `/Project` onto the config volume, and never goes back (One Tree Plan P5; consumed by feature-flags/write.ts and scripts/config-volume-import.ts).
@@ -192,12 +187,12 @@ export async function splitAgentsForPathAccess(
 export function loadAgentSplit(): Promise<typeof import('./agent-split')> {
   return import('./agent-split');
 }
-// The race guard of the flag write: the access rows still hash to what the split moved (M5, A1.5).
-export async function refuseMovedAgentAccess(
-  ...args: Parameters<typeof import('./agent-split').refuseMovedAgentAccess>
-): ReturnType<typeof import('./agent-split').refuseMovedAgentAccess> {
-  const { refuseMovedAgentAccess: refuse } = await import('./agent-split');
-  return refuse(...args);
+// The race guard of the flag write: the access rows still hash to what the split moved (M5, A1.5), and those of the agents' own sets take their new names.
+export async function settleMovedAgentAccess(
+  ...args: Parameters<typeof import('./agent-split').settleMovedAgentAccess>
+): ReturnType<typeof import('./agent-split').settleMovedAgentAccess> {
+  const { settleMovedAgentAccess: settle } = await import('./agent-split');
+  return settle(...args);
 }
 
 // The other one: the head is still the version the switch checked (A4.9).
@@ -230,6 +225,7 @@ export async function stampHeldRevisions(projectId: string): Promise<number> {
 // A person's pins and archive (consumed by account erasure and offboarding).
 export { deleteMemberSessionStates, deleteUserSessionStates } from './lib/session-user-state';
 // A person's sections and pins of the Agents list (consumed by the same two).
+export { deleteUserReviewSnoozes } from './review-snooze';
 export { deleteMemberAgentListLayouts, deleteUserAgentListLayouts } from './lib/agent-bots/layout';
 
 // Bots (`kortix_v2_ux`): a Bot's two memory layers (consumed by memory/layers.ts) a Bot turn's memory list (memory/turn-context.ts), and a Bot session's folder mount (drives/service.ts).
@@ -437,7 +433,7 @@ export const loadEventTriggers: typeof import('./events/match').loadMatchedHandl
   async (...args) => (await import('./events/match')).loadMatchedHandlers(...args);
 
 // Drive sync's last push before a synced box loses a writable folder (consumed by drives/service.ts).
-export { flushDriveSyncBeforeStop } from './reaping/stop-box';
+export { flushDriveSyncBeforeStop, stopBoxHoldingLostFolder } from './reaping/stop-box';
 
 // Close the stored copy of a question a client answered (consumed by ../sandbox-proxy).
 export { clearOpenQuestions } from './lib/pending-questions';
@@ -512,7 +508,7 @@ export {
 } from './git/push-manifest-check';
 // A manifest write refused while the default branch's kortix.yaml is not YAML (consumed by the HTTP error handler).
 export { CONFIG_VOLUME_SERVED_CODE, ConfigServedFromVolumeError, ManifestWriteRefusedError } from './manifest-io';
-export { levelReadRules, refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule, volumeServedWriteRule } from './lib/config-volume-head';
+export { defaultBranchUnread, levelReadRules, refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule, volumeServedWriteRule } from './lib/config-volume-head';
 // Workspace content (`memory/`, `apps/<slug>/`): no config grant opens it (consumed by config-releases/view).
 export { isContentPath, isRuntimeConfigPath } from './config-source/config-paths';
 // The agent and skill read scope at one version (consumed by config-releases/view: an owner's view hides what IAM closes).
@@ -528,7 +524,7 @@ export { agentFilePath } from './agent-files';
 // The config write gates with `path_access` on (Drive-style Access Plan PR4): the connector access route's.
 export { heldBodyOf, isVolumeVersion, routeRefusalOf, saveConfigChange, systemConfigWriter, type ConfigSaveResult, type ConfigWriterContext, type ConfigWriterRef } from './lib/config-save';
 export { HELD_CHANGE_RESPONSE } from './lib/held-change-response';
-export { notifyConfigSourceSwitched, notifyConfigViewChanged } from './lib/config-convergence-triggers';
+export { bringOneTreeToRunningSessions, notifyConfigSourceSwitched, notifyConfigViewChanged } from './lib/config-convergence-triggers';
 export { noteOldDaemonView, scheduleViewPurgeReplacement } from './lib/view-purge-restart';
 // The config in the Files tree while `path_access` is on (Drive-style Access Plan A2.1; consumed by drives/routes.ts).
 export {
@@ -624,3 +620,5 @@ export {
 export { runReviewRemindersTick, runReviewStaleDismissTick } from './review-waiting-tick';
 
 export { activeTurnAuthorityPredicate } from './reaping/box-queries';
+// Agent checks of submitted outputs that a restart cut off (consumed by worker/jobs/review-agent-checks).
+export { runReviewAgentChecksTick } from './review-automation';

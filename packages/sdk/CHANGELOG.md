@@ -5,6 +5,26 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (generative UI: connect cards, chart titles, metric tone)
+- `ConnectApps` and `ConnectApp` in the `openui` catalog: one row per app to connect. The default component lists the names.
+- `BarChart`, `LineChart` and `PieChart` take a last argument `title`, what the chart shows. Without it the source stays the title.
+- `Stat` takes a last argument `tone` (`good`, `bad`, `neutral`): the color, apart from the arrow. Without it the color follows the trend.
+
+### Fixed (generative UI: a number written as text, or text as a number)
+- `parseGenui` and the renderers accept `Stat("Open bugs", 12)` and `Series("Visits", ["1,200"])`. Before, the wrong
+  basic type was dropped, so the block showed nothing or a value moved to another row. Text that is not one plain
+  number still fails. A `Card` price written in the `rating` or `reviews` place shows as the price.
+
+### Fixed (generative UI: a block that says too much still shows)
+- Text past a field's limit is shortened at a word with an ellipsis. Before, one long reason dropped its list item, and
+  one long cell dropped the whole table. A short field, such as a unit, and an address are never cut.
+- Higher limits: `Table` 200 rows and 12 columns, `Checklist` 60 items, `RankedList` 30, `Steps` 24, `Stack` 24,
+  `StatRow` 8, `PieChart` 10, `BarChart` 60, `Map` 60. A block past its limit showed nothing.
+
+### Added (a config save whose caller shows the failure)
+- `updateAgentConfig(id, agent, block, { showErrors: false })`: a refused save rejects with the `ApiError` and
+  does not reach `onError`. Without the option nothing changes.
+
 ### Added (upload progress while a send holds the files)
 - `submit(ids, { keepListed: true })` on the prompt attachment controller and `usePromptAttachments`: the
   handed-off entries stay in `attachments`, marked `submitted`, so a composer that keeps its draft on screen

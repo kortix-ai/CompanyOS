@@ -232,6 +232,7 @@ export function changedItems(draft: object, baseline: object): AgentRailKey[] {
 export const AGENT_EDITOR_ROWS = [
   'general',
   'instructions',
+  'memory',
   'model',
   'people',
   'channels',
@@ -254,7 +255,7 @@ export type AgentEditorRow = (typeof AGENT_EDITOR_ROWS)[number];
 
 /** The five-group nav, in order: each group has a heading. Drawn while `kortix_v2_ux` reads off. */
 export const AGENT_EDITOR_GROUPS = [
-  { key: 'agent', rows: ['general', 'instructions', 'model'] },
+  { key: 'agent', rows: ['general', 'instructions', 'memory', 'model'] },
   { key: 'reach', rows: ['people', 'channels', 'triggers'] },
   { key: 'work', rows: ['connections', 'apps', 'files', 'secrets', 'identity', 'browser'] },
   { key: 'boundary', rows: ['kortix', 'rules'] },
@@ -267,7 +268,7 @@ export const AGENT_EDITOR_GROUPS = [
  * are no rows here: In Kortix, General and Identity hold them.
  */
 export const AGENT_EDITOR_GROUPS_SIMPLE = [
-  { key: 'agent', rows: ['general', 'instructions', 'model', 'identity'] },
+  { key: 'agent', rows: ['general', 'instructions', 'memory', 'model', 'identity'] },
   { key: 'access', rows: ['people', 'connections', 'browser', 'apps', 'files', 'secrets', 'kortix'] },
   { key: 'work', rows: ['triggers', 'skills', 'commands', 'extensions', 'tools'] },
 ] as const satisfies ReadonlyArray<{ key: string; rows: readonly AgentEditorRow[] }>;
@@ -325,6 +326,7 @@ export interface AgentEditorLocation {
 const EDITOR_LOCATION_OF: Record<string, AgentEditorLocation> = {
   general: { row: 'general' },
   instructions: { row: 'instructions' },
+  memory: { row: 'memory' },
   model: { row: 'model' },
   people: { row: 'people' },
   channels: { row: 'channels' },
@@ -495,6 +497,15 @@ export function closestAgentName(missing: string, names: readonly string[]): str
   return best && best.d <= Math.max(2, Math.floor(missing.length / 3)) ? best.name : null;
 }
 
+/**
+ * The memory layer an agent's Memory row opens: the agent's own pages, or for
+ * My Kortix the viewer's. Null while nothing holds its pages (an older API,
+ * no Drive storage). Pure.
+ */
+export function agentMemoryKey(bot: Pick<Bot, 'memory_layer_keys'> | null): string | null {
+  return bot?.memory_layer_keys?.bot || bot?.memory_layer_keys?.mine || null;
+}
+
 export type AgentEditorMode = 'config' | 'bot' | 'read';
 
 /**
@@ -525,7 +536,8 @@ export function agentEditorMode({
  *  - Identity is where people reach a Bot: its email, phone and Slack. The simple nav shows it for
  *    every agent, because it also holds the chat apps the Channels row had.
  *  - Browser is what a Bot signs in and pays with: shown while a capability is on in the workspace.
- *  - My Kortix (`builtin`): General, and Browser while a capability is on; Kortix owns the rest.
+ *  - Memory is what the agent remembers: shown while the Bot names a layer that holds it (`agentMemoryKey`).
+ *  - My Kortix (`builtin`): General, Memory (each person's own), and Browser while a capability is on; Kortix owns the rest.
  *  - `simple` (`kortix_v2_ux` on): the same rules over the simple nav's rows
  *    (`AGENT_EDITOR_ROWS_SIMPLE`), which has no Rules, Workspace or Channels.
  */
@@ -535,6 +547,7 @@ export function agentEditorRows({
   builtin = false,
   drivesOn,
   capabilities,
+  memory = false,
   appsScreen = true,
   simple = false,
   hasCommands = true,
@@ -545,6 +558,8 @@ export function agentEditorRows({
   drivesOn: boolean;
   /** A capability is on in the workspace (or the flags still load). */
   capabilities: boolean;
+  /** The Bot names a memory layer (`agentMemoryKey`). */
+  memory?: boolean;
   /** The host renders Kortix Apps here, or links out to a page that does. */
   appsScreen?: boolean;
   /** The simple nav (`kortix_v2_ux` on). */
@@ -552,7 +567,7 @@ export function agentEditorRows({
   /** The workspace defines a command. The simple nav has no Commands row without one: it would open an empty page. */
   hasCommands?: boolean;
 }): AgentEditorRow[] {
-  if (builtin) return capabilities ? ['general', 'browser'] : ['general'];
+  if (builtin) return AGENT_EDITOR_ROWS.filter((row) => row === 'general' || (row === 'memory' && memory) || (row === 'browser' && capabilities));
   const offered = (row: AgentEditorRow): boolean => {
     switch (row) {
       case 'connections':
@@ -566,6 +581,8 @@ export function agentEditorRows({
         return mode === 'config' && (!simple || hasCommands);
       case 'apps':
         return mode === 'config' && appsScreen;
+      case 'memory':
+        return memory;
       case 'files':
         return isBot || (drivesOn && mode === 'config');
       case 'identity':

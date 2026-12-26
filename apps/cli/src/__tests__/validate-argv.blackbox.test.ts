@@ -1,9 +1,8 @@
+import { cliCommand } from './support/cli-command.ts';
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-
-const cli = join(import.meta.dir, '../index.ts');
 
 function validate(args: string[]) {
   const cwd = mkdtempSync(join(tmpdir(), 'validate-argv-'));
@@ -14,7 +13,7 @@ function validate(args: string[]) {
     delete env.KORTIX_TOKEN;
     delete env.KORTIX_SESSION_ID;
     delete env.KORTIX_API_URL;
-    return Bun.spawnSync([process.execPath, cli, 'validate', ...args], { cwd, env });
+    return Bun.spawnSync([...cliCommand, 'validate', ...args], { cwd, env });
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -71,7 +70,7 @@ describe('validate project tools', () => {
       delete env.KORTIX_TOKEN;
       delete env.KORTIX_SESSION_ID;
       delete env.KORTIX_API_URL;
-      const result = Bun.spawnSync([process.execPath, cli, 'validate', '--json', '--no-dockerfile-lint'], { cwd, env });
+      const result = Bun.spawnSync([...cliCommand, 'validate', '--json', '--no-dockerfile-lint'], { cwd, env });
       return { exitCode: result.exitCode, report: JSON.parse(result.stdout.toString()) as { valid: boolean; issues: Array<{ path: string; message: string; severity: string }> } };
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -110,7 +109,7 @@ describe('validate --fix', () => {
       writeFileSync(join(cwd, 'team/agents.yaml'), 'agents:\n  worker:\n    prompt: Work.\n    tools: all\n    # keep the checkout\n    repository_access: true\n');
       const env: Record<string, string | undefined> = { ...process.env, NO_COLOR: '1', KORTIX_DISABLE_SANDBOX_ENV_FILE: '1', KORTIX_NO_UPDATE_CHECK: '1', KORTIX_CONFIG_FILE: join(cwd, 'config.json') };
       delete env.KORTIX_TOKEN;
-      const run = (args: string[]) => Bun.spawnSync([process.execPath, cli, 'validate', '--no-dockerfile-lint', ...args], { cwd, env });
+      const run = (args: string[]) => Bun.spawnSync([...cliCommand, 'validate', '--no-dockerfile-lint', ...args], { cwd, env });
 
       const before = run(['--json']);
       expect(before.exitCode).toBe(0);
@@ -149,7 +148,7 @@ describe('a legacy format (kortix_version 2, kortix.toml)', () => {
     delete env.KORTIX_TOKEN;
     delete env.KORTIX_SESSION_ID;
     delete env.KORTIX_API_URL;
-    const run = (args: string[]) => Bun.spawnSync([process.execPath, cli, ...args], { cwd, env });
+    const run = (args: string[]) => Bun.spawnSync([...cliCommand, ...args], { cwd, env });
     const read = (path: string) => readFileSync(join(cwd, path), 'utf8');
     const exists = (path: string) => Bun.file(join(cwd, path)).size > 0;
     return { cwd, run, read, exists, done: () => rmSync(cwd, { recursive: true, force: true }) };
@@ -255,7 +254,7 @@ describe('validate --fix never writes through a link out of the checkout', () =>
     delete env.KORTIX_SESSION_ID;
     delete env.KORTIX_API_URL;
     return {
-      run: (args: string[]) => Bun.spawnSync([process.execPath, cli, ...args], { cwd, env }),
+      run: (args: string[]) => Bun.spawnSync([...cliCommand, ...args], { cwd, env }),
       outside: (path: string) => readFileSync(join(outside, path), 'utf8'),
       done: () => {
         rmSync(cwd, { recursive: true, force: true });

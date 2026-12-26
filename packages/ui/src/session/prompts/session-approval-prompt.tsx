@@ -77,6 +77,7 @@ import {
 } from '@phosphor-icons/react';
 import { slackChannelNames } from '../turn/channel-message';
 import { useChannelBindings } from '../../internal/hooks/use-channel-bindings';
+import { humanizeReviewActionPath } from '@kortix/sdk';
 import { useProjectSession } from '@kortix/sdk/react';
 import { useSessionIds } from '../../providers/session-ids';
 import { useEffect, useRef, useState } from 'react';
@@ -244,7 +245,7 @@ export function SessionApprovalNotice({
         </div>
         {rows.map(({ action, decision }) => (
           <div key={action.execution_id} className="flex min-h-6 items-center gap-1.5 pl-5">
-            <code className="text-foreground min-w-0 truncate font-mono">{action.action}</code>
+            <span className="text-foreground min-w-0 truncate" title={action.action}>{humanizeReviewActionPath(action.action)}</span>
             <span
               className={cn(
                 'shrink-0',
@@ -278,7 +279,7 @@ export function SessionApprovalNotice({
     request.resolvedPreview,
   );
   const panelId = `${executionId}-approval-panel`;
-  const collapsedLabel = [action.action, summary].filter(Boolean).join(' · ');
+  const collapsedLabel = [humanizeReviewActionPath(action.action), summary].filter(Boolean).join(' · ');
 
   return (
     // `w-full`, or the composer's `items-center` strip shrinks this to its
@@ -389,7 +390,7 @@ export function SessionApprovalNotice({
                 <span className="text-muted-foreground font-normal">
                   {tI18nComplete.raw('text00d60e31a4e6')}{' '}
                 </span>
-                <code className="font-mono">{action.action}</code>
+                <span title={action.action}>{humanizeReviewActionPath(action.action)}</span>
               </span>
               {action.risk ? (
                 <span

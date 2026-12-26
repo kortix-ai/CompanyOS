@@ -198,17 +198,15 @@ export function SettingsPageHeader({
   const below = description || titleAccessory || belowAction;
   return (
     <div className={cn('flex min-w-0 flex-col gap-4', className)}>
-      <header className="flex min-h-9 min-w-0 items-center">
-        <h1 className={SETTINGS_PAGE_TITLE_CLASS}>{navTitle ?? title}</h1>
-      </header>
-      {rowAction ? (
-        <div className="flex min-w-0 items-center justify-between gap-4">
-          <div className="min-w-0">{tabs}</div>
-          <div className="flex min-w-0 shrink-0 items-center gap-2">{rowAction}</div>
-        </div>
-      ) : (
-        tabs
-      )}
+      {/* The actions end the title's row on a phone, where the strip needs the
+          whole width, and the strip's row from `sm`. */}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-4">
+        <header className="flex min-h-9 min-w-0 items-center sm:col-span-2">
+          <h1 className={SETTINGS_PAGE_TITLE_CLASS}>{navTitle ?? title}</h1>
+        </header>
+        <div className={cn('min-w-0 max-sm:order-1 max-sm:col-span-2', rowAction ? null : 'col-span-2')}>{tabs}</div>
+        {rowAction ? <div className="flex min-w-0 shrink-0 items-center gap-2">{rowAction}</div> : null}
+      </div>
       {below ? (
         <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <div className="flex min-w-0 items-center gap-1.5">

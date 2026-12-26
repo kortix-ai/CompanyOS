@@ -103,9 +103,8 @@ export function BotView({ projectId, botId }: { projectId: string; botId: string
   return <BotChat projectId={projectId} bot={bot.data} chat={chat} layout={layout} />;
 }
 
-/** The Bot header's row: the session bar's height on the desktop title bar's row, without the bar's rule. */
-// The transparent rule keeps its controls on the centre line of the bars that draw one (`SESSION_BAR_CLASS`).
-const BOT_BAR = 'kx-titlebar-row kx-capability-titlebar flex h-11 shrink-0 items-center border-b border-transparent';
+/** The Bot header's row: the session bar's height and rule, on the desktop title bar's row. */
+const BOT_BAR = 'kx-titlebar-row kx-capability-titlebar flex h-11 shrink-0 items-center border-b border-border';
 
 /**
  * A Bot page before its Bot loads: an empty bar of the header's height, then
@@ -143,7 +142,8 @@ function ChatLoading() {
  *
  * A cached chat paints at once, but sends only once this mount's read has
  * confirmed its session: a settings save can replace it. A refusal (403, 404)
- * or a failed read wins over the cached chat.
+ * wins over the cached chat. So does a failed read, except for a chat with
+ * threads: it holds no session that could have been replaced.
  */
 function BotChat({
   projectId,
@@ -159,7 +159,8 @@ function BotChat({
   const t = useTranslations('botPage');
   const status = chat.error instanceof ApiError ? chat.error.status : null;
   const failed = chat.isError && !chat.isFetching;
-  if (chat.data && !failed) {
+  const refused = status === 403 || status === 404;
+  if (chat.data && (!failed || (chat.data.workers && !refused))) {
     const confirmed = chat.isFetchedAfterMount && !chat.isFetching;
     // A chat with threads (`workers`) is its stored messages: no session is mounted for it.
     if (chat.data.workers)
@@ -191,7 +192,7 @@ function BotChat({
   let body: ReactNode;
   if (!failed) {
     body = <ChatLoading />;
-  } else if (status === 403 || status === 404) {
+  } else if (refused) {
     // Final: the viewer may not use this Bot (`bot_forbidden`) or it is gone. A retry cannot change it.
     const botsHref = uiRoutes().bots?.(projectId);
     body = (
@@ -657,8 +658,8 @@ function BotLayout({
  * A DM is one person and the Bot, so there are no faces, no lock and no
  * Share. At the right, in this order: the
  * tasks (flag `kortix_v2_ux`), the gear and the details panel button
- * (⌘I, only when the Bot has a details panel). What waits on the viewer is in
- * the Agents panel's Needs you list, not here.
+ * (⌘I, only when the Bot has a details panel). Review is in the sidebar's
+ * bottom bar, not here.
  */
 function BotHeader({
   projectId,
@@ -693,11 +694,10 @@ function BotHeader({
   const openName = onOpenSettings ?? onToggleDetails;
   const nameLabel = onOpenSettings ? t('header.settings') : onToggleDetails ? t('chatHeader.details') : undefined;
   return (
-    // The session page's bar height, without its rule: the messages dissolve under the bar
-    // (the conversation's top fade). `kx-titlebar-row` clears the desktop window controls,
-    // as on the session header.
+    // The session page's bar: its height and its rule. `kx-titlebar-row` clears the desktop
+    // window controls, as on the session header.
     <div
-      className={cn(BOT_BAR, 'relative gap-2 px-2')}
+      className={cn(BOT_BAR, 'relative gap-2 px-2', !v2 && 'border-transparent')}
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
       {v2 ? (
@@ -760,7 +760,8 @@ function BotHeader({
             <SidebarToggle />
           </div>
           {/* Who the chat is with, centred and hanging below the bar: the mark, then its name in a pill that opens
-              the settings. The messages dissolve under both (the conversation's top fade). */}
+              the settings. So this bar has no rule: the messages dissolve under it. */}
+          <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 top-full z-10 h-20 bg-linear-to-b to-transparent" />
           <div className="pointer-events-none absolute top-2 left-1/2 z-20 flex max-w-[50%] -translate-x-1/2 flex-col items-center gap-1">
             <BotMarkTile bot={bot} size={21} tile={40} />
             <button

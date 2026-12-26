@@ -34,7 +34,7 @@ import { Textarea } from '@kortix/ui/textarea';
 import Link from 'next/link';
 
 import {
-  EMAIL_RE,
+  bookingEmailError,
   formatBookedSlot,
   SALES_BOOKING_LINK,
   SALES_BOOKING_URL,
@@ -258,7 +258,10 @@ export function DemoQualifierModal({
     const found: FieldErrors = {};
     if (!name.trim()) found.name = t('errorName');
     if (!company.trim()) found.company = t('errorCompany');
-    if (!EMAIL_RE.test(email.trim())) found.email = t('errorEmail');
+    const emailError = bookingEmailError(email);
+    if (emailError) {
+      found.email = emailError === 'errorEmail' ? t('errorEmail') : tWorking(emailError);
+    }
     if (!goal.trim()) found.goal = tWorking('errorGoal');
     setErrors(found);
     const first = (Object.keys(FIELD_ID) as FieldKey[]).find((k) => found[k]);
@@ -463,8 +466,9 @@ export function DemoQualifierModal({
             className="mx-auto w-full max-w-5xl"
             onSubmit={(event) => {
               event.preventDefault();
-              if (!EMAIL_RE.test(email.trim())) {
-                setErrors({ email: tWorking('errorEmail') });
+              const emailError = bookingEmailError(email);
+              if (emailError) {
+                setErrors({ email: tWorking(emailError) });
                 document.getElementById(FIELD_ID.email)?.focus();
                 return;
               }

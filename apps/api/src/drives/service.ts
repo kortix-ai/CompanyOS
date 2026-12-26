@@ -17,6 +17,7 @@
 // the project runs there (platform/services/sandbox-region.ts
 // resolveSessionPlacement): a box mounts only a volume of its own region.
 
+import { failureText } from '../shared/error-cause';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { logger } from '../lib/logger';
 import { accountMembers, driveConflicts, driveMountRevocations, drives, iamRoles, projectSessionGroups, projectSessions, projectSpaceLinks, projectSpaceMembers, projectSpaces, roleAssignments, serviceAccounts, sessionSandboxes } from '@kortix/db';
@@ -70,6 +71,7 @@ import {
   DriveStorageError,
   attachSandboxVolume,
   detachSandboxVolume,
+  endGuestHolders,
   driveStorageAvailable,
   execInSandbox,
   getDriveVolume,
@@ -896,7 +898,7 @@ async function personalFolderOnVolume(drive: DriveRow, path: string): Promise<'f
     if (err instanceof DriveStorageError && err.status === 404) return 'free';
     logger.warn('[drives] own folder name: the volume did not answer; the person\'s id names the folder', {
       driveId: drive.driveId,
-      error: err instanceof Error ? err.message : String(err),
+      error: failureText(err),
     });
     return 'unknown';
   }
@@ -1011,39 +1013,43 @@ export async function driveSubjectFor(
    */
   projectRights?: (action: ProjectFolderRight) => Promise<boolean>,
   /**
-   * The person holds `project.agent.write` (the request's own credential);
-   * absent: no. With `kortix_v2_ux` on it gives write on every primary agent's
-   * own folder (`agentFolderGrantsFor`).
+   * Of these agents, the ones the person may write (the request's own
+   * credential, drives/agent-drives.ts `writableDriveAgents`); absent: none.
+   * With `kortix_v2_ux` on it gives write on their own folders
+   * (`agentFolderGrantsFor`).
    */
-  mayWriteAgents: () => Promise<boolean> = async () => false,
+  writableAgents: (agents: readonly string[]) => Promise<readonly string[]> = async () => [],
   /** What this request read already: the project row's drive state, and the session `bound` names. Absent: read here. */
   known: { state?: ProjectDriveState; session?: SessionFacts } = {},
 ): Promise<DriveCaller> {
   const state = known.state ?? (await projectDriveState(drive.projectId!));
   const shared = state.sharedDrives;
-  const [admin, groupIds, agents] = await Promise.all([
-    may('write'),
-    groupIdsOf(userId, drive.accountId),
-    // AD83 (`path_access` on): a person reads what each agent they may use reads, `shared_drives` on or off; a key that
-    // acts as an agent uses none, and an agent whose rules do not read Files passes nothing on.
-    bound ? (shared ? Promise.resolve(known.session ?? sessionFacts(bound)).then((s) => (s?.agentName ? [s.agentName] : [])) : []) : state.pathAccess ? usableAgents({ person: true }) : shared ? usableAgents() : [],
-  ]);
+  // Every read below starts at once, and waits only for the read it names.
+  const adminRead = may('write');
+  // AD83 (`path_access` on): a person reads what each agent they may use reads, `shared_drives` on or off; a key that
+  // acts as an agent uses none, and an agent whose rules do not read Files passes nothing on.
+  const agentsRead: Promise<readonly string[]> = (async () =>
+    bound ? (shared ? Promise.resolve(known.session ?? sessionFacts(bound)).then((s) => (s?.agentName ? [s.agentName] : [])) : []) : state.pathAccess ? usableAgents({ person: true }) : shared ? usableAgents() : [])();
   // `path_access` on: a share with the person or a team of theirs counts (A2.6), never for a session-bound credential (AD12).
   const people = { people: state.pathAccess };
-  let grants = await listFolderGrants(drive, people);
-  const personalFolder = await ensurePersonalFolder(drive, userId, grants);
-  if (!grants.some((g) => g.path === personalFolder)) grants = await listFolderGrants(drive, people);
-  // A session-bound credential: AD12, and with `path_access` on its file scope (AD24). One helper for every reader (drives/caller-grants.ts).
-  grants = (await callerGrants(grants, { userId, bound, pathAccess: state.pathAccess, personalFolder, ...(known.session ? { boundMetadata: known.session.metadata } : {}) })).grants;
-  // Two independent chains at once: a session's agent folder is the longest one.
-  const [boundAgentFolder, { agentIds, folders, projectGrants, channelFolder }] = await Promise.all([
+  const storedRead = (async () => {
+    let stored = await listFolderGrants(drive, people);
+    const personalFolder = await ensurePersonalFolder(drive, userId, stored);
+    if (!stored.some((g) => g.path === personalFolder)) stored = await listFolderGrants(drive, people);
+    // A session-bound credential: AD12, and with `path_access` on its file scope (AD24). One helper for every reader (drives/caller-grants.ts).
+    const counted = await callerGrants(stored, { userId, bound, pathAccess: state.pathAccess, personalFolder, ...(known.session ? { boundMetadata: known.session.metadata } : {}) });
+    return { personalFolder, stored: counted.grants };
+  })();
+  const [admin, groupIds, agents, agentIds, { personalFolder, stored }, boundAgentFolder, folders, projectGrants, channelFolder] = await Promise.all([
+    adminRead,
+    groupIdsOf(userId, drive.accountId),
+    agentsRead,
+    agentsRead.then((names) => agentServiceAccountIds(drive.accountId, drive.projectId!, names)),
+    storedRead,
     bound !== null && state.kortixBot && drive.kind === 'project' ? sessionAgentFolder(drive.projectId!, bound) : null,
-    (async () => ({
-      agentIds: await agentServiceAccountIds(drive.accountId, drive.projectId!, agents),
-      folders: await privateChannelFoldersFor(drive.projectId!, userId, bound),
-      projectGrants: await projectFolderGrantsFor(drive, state, userId, bound, projectRights, known.session),
-      channelFolder: bound ? await sessionPrivateChannelFolder(bound) : null,
-    }))(),
+    privateChannelFoldersFor(drive.projectId!, userId, bound),
+    projectFolderGrantsFor(drive, state, userId, bound, projectRights, known.session),
+    bound ? sessionPrivateChannelFolder(bound) : null,
   ]);
   // Membership is the key to a private channel's folder; its grant
   // (`syncPrivateChannelGrants`) only mirrors it. A grant whose channel the
@@ -1051,7 +1057,7 @@ export async function driveSubjectFor(
   // counts for nothing, even before it is gone. Only the folders of the
   // project's private channels are reserved: any other path under `/Channels`
   // is an ordinary folder.
-  grants = onlyVisiblePrivateGrants(grants, folders);
+  let grants = onlyVisiblePrivateGrants(stored, folders);
   // Seeing a Space is the key to its folder: a grant computed now, never
   // stored, so sharing and unsharing take effect on the next request.
   for (const folder of folders.visible) {
@@ -1081,7 +1087,7 @@ export async function driveSubjectFor(
     } else if (!admin) {
       // As AD83 reads them with `path_access` on (`agents`, `shared_drives` on or off); else, without it, as before.
       const usable = shared || state.pathAccess ? async () => agents : usableAgents;
-      for (const g of await agentFolderGrantsFor({ projectId: drive.projectId, userId, usable, mayWriteAgents })) grants = [...grants, own(g.path, g.level)];
+      for (const g of await agentFolderGrantsFor({ projectId: drive.projectId, userId, usable, writable: writableAgents })) grants = [...grants, own(g.path, g.level)];
     }
   }
   const privateChannelFolders = folders.all;
@@ -1887,7 +1893,7 @@ export async function sessionVolumeMounts(input: {
   const region = plan.drive.platinumVolumeRegion ?? null;
   const skipped = plan.skipped.map((path) => ({ driveId: plan.drive.driveId, name: path }));
   if (skipped.length) {
-    logger.warn(`[drives] session ${input.sessionId}: ${skipped.length} folder(s) past the ${slots} mount slots left out`);
+    logger.info(`[drives] session ${input.sessionId}: ${skipped.length} folder(s) past the ${slots} mount slots left out`);
   }
   const copies = plan.copies ? { copies: { driveId: plan.drive.driveId, mountPath: DESKTOP_MOUNT_PATH, ...plan.copies } } : {};
   // No folder mounts (no mount slot left): no picked file arrives as a copy either.
@@ -1912,7 +1918,7 @@ export async function sessionVolumeMounts(input: {
     }
   }
   if (!volume) {
-    logger.warn(`[drives] files of project ${input.projectId} did not open:`, { error: lastErr instanceof Error ? lastErr.message : String(lastErr) });
+    logger.warn(`[drives] files of project ${input.projectId} did not open:`, { error: failureText(lastErr) });
     const quota = lastErr instanceof DriveStorageError && lastErr.code === 'quota_exceeded';
     throw new DriveMountError(
       quota
@@ -2041,7 +2047,7 @@ export async function sweepStaleGuest(box: { sandboxId: string; externalId: stri
     if (!listed) throw new Error('Platinum did not list the box mounts');
     await sweepStaleGuestMounts({ sandboxId: box.sandboxId, externalId: box.externalId }, listed, mark);
   } catch (err) {
-    logger.error(`[drives] REVOCATION: the guest of ${box.sandboxId} kept folders its record lost while it was stopped; no turn runs until its pass sweeps them:`, { error: err instanceof Error ? err.message : String(err) });
+    logger.error(`[drives] REVOCATION: the guest of ${box.sandboxId} kept folders its record lost while it was stopped; no turn runs until its pass sweeps them:`, { error: failureText(err) });
     await queueMountPass(box.sandboxId, 'the guest kept folders its record lost while the box was stopped');
   }
 }
@@ -2296,14 +2302,57 @@ async function attachDriveMount(externalId: string, m: RecordedDriveMount, volum
   // The same folder is adopted only once the guest has it: a mount Platinum holds `pending` or `failed` is attached again.
   if (held && !mountNotInGuest(held) && held.volume === volume.name && held.readOnly === m.readOnly && subdirOf(held.subdir) === subdirOf(m.subdir)) return;
   if (held) {
-    logger.warn(`[drives] ${externalId}: replacing the mount at ${m.mountPath} (${held.volume}:${held.subdir})`);
+    logger.info(`[drives] ${externalId}: replacing the mount at ${m.mountPath} (${held.volume}:${held.subdir})`);
     await passDetach(externalId, m.mountPath);
   } else {
     if (!m.mountPath.startsWith(`${DRIVES_ROOT}/`)) throw new Error(`${m.mountPath} is in use in the sandbox`);
-    logger.warn(`[drives] ${externalId}: unmounting a stale guest mount at ${m.mountPath}`);
+    logger.info(`[drives] ${externalId}: unmounting a stale guest mount at ${m.mountPath}`);
     await passUnmountInGuest(externalId, m.mountPath);
   }
   await passAttach(externalId, m.mountPath, input);
+}
+
+/** Does Platinum mount this folder in the guest now, at this path and access? */
+async function mountedAsWanted(externalId: string, m: RecordedDriveMount, volume: DriveVolume): Promise<boolean> {
+  const held = (await sandboxVolumeMounts(externalId))?.find((x) => x.mountPath === m.mountPath);
+  return !!held && !mountNotInGuest(held) && held.volume === volume.name && held.readOnly === m.readOnly && subdirOf(held.subdir) === subdirOf(m.subdir);
+}
+
+/**
+ * Attach a folder, or take the mount Platinum holds for it (`stuck`: listed,
+ * not in the guest when the pass read the box) once it landed. Platinum tries
+ * a held mount again by itself every few seconds, so the folder may land while
+ * the pass runs: a folder mounted as wanted is done, whatever a call about it
+ * answered.
+ */
+async function attachHeldOrNew(externalId: string, m: RecordedDriveMount, volume: DriveVolume, stuck: boolean): Promise<void> {
+  if (stuck && (await mountedAsWanted(externalId, m, volume))) return;
+  try {
+    if (stuck) {
+      logger.info(`[drives] ${externalId}: ${m.mountPath} is listed by Platinum but not in the sandbox; attaching it again`);
+      await passDetachSettled(externalId, m.mountPath);
+    }
+    await attachDriveMount(externalId, m, volume);
+  } catch (err) {
+    if (err instanceof DriveStorageError && err.status === 409 && (await mountedAsWanted(externalId, m, volume))) return;
+    throw err;
+  }
+}
+
+/** Folders the session may no longer use as the box holds them did not leave the running box: a revocation that has not landed. */
+class FolderStayedInBox extends Error {
+  constructor(readonly stayed: ReadonlyArray<{ folder: string; err: unknown }>) {
+    super(stayed.map((s) => `${s.folder}: ${failureText(s.err)}`).join('; '));
+    this.name = 'FolderStayedInBox';
+  }
+}
+
+/** Folders the session may use could not be attached now. The box holds nothing it should not. */
+class FolderNotAttachedYet extends Error {
+  constructor(folders: readonly string[], first: unknown) {
+    super(`${folders.join(', ')}: ${failureText(first)}`);
+    this.name = 'FolderNotAttachedYet';
+  }
 }
 
 /**
@@ -2359,9 +2408,22 @@ async function applyDriveToRunningSandbox(input: {
   // there is attached again below.
   const orphans = held ? held.filter((path) => path.startsWith(`${DRIVES_ROOT}/`) && !current.some((m) => m.mountPath === path)) : [];
   if (!gone.length && !fresh.length && !lost.length && !orphans.length) return { live: true };
+  /** The folders that did not leave the box, each with why: the pass takes the others out, then fails. */
+  const stayed: Array<{ folder: string; err: unknown }> = [];
+  /** The mount paths still taken by a folder that did not leave: nothing is attached there. */
+  const taken = new Set<string>();
+  /** A folder the session keeps, whose mount could not be replaced (a raise to write, another way to reach it). */
+  const notReplaced: Array<{ folder: string; err: unknown }> = [];
   for (const path of orphans) {
-    logger.warn(`[drives] ${box.externalId}: detaching ${path}, which Platinum holds and no record names`);
-    await passDetach(box.externalId, path);
+    logger.info(`[drives] ${box.externalId}: detaching ${path}, which Platinum holds and no record names`);
+    try {
+      await passDetachLost(box.externalId, path);
+    } catch (err) {
+      if (err instanceof MountLeaseLost) throw err;
+      stayed.push({ folder: path, err });
+      taken.add(path);
+      continue;
+    }
     stuck.delete(path);
   }
   let kept = have.filter((h) => !gone.includes(h));
@@ -2380,14 +2442,23 @@ async function applyDriveToRunningSandbox(input: {
     writeRecordedMounts(box.sandboxId, [...others, ...kept, ...leaving.filter((g) => !entering.some((m) => m.mountPath === g.mountPath)), ...entering]);
   if (entering.length) await writeRecord();
   for (const m of gone) {
-    await passDetach(box.externalId, m.mountPath);
-    // A folder Platinum does not list (or a list Platinum could not give) may
-    // still be in the guest (a resume from memory): it leaves the guest too.
-    if (!held?.includes(m.mountPath)) await passUnmountInGuest(box.externalId, m.mountPath);
+    const keeps = plan.mounts.some((w) => subdirOf(w.path) === subdirOf(m.subdir) && (m.readOnly || !w.readOnly));
+    try {
+      await (keeps ? passDetachSettled : passDetachLost)(box.externalId, m.mountPath);
+      // A folder Platinum does not list (or a list Platinum could not give) may
+      // still be in the guest (a resume from memory): it leaves the guest too.
+      if (!held?.includes(m.mountPath)) await passUnmountInGuest(box.externalId, m.mountPath);
+    } catch (err) {
+      if (err instanceof MountLeaseLost) throw err;
+      (keeps ? notReplaced : stayed).push({ folder: subdirOf(m.subdir), err });
+      taken.add(m.mountPath);
+      continue;
+    }
     leaving = leaving.filter((g) => g !== m);
     await writeRecord();
   }
-  if (placed.length) {
+  const attachable = placed.filter((m) => !taken.has(m.mountPath));
+  if (attachable.length) {
     // A box mounts only a volume of its own region, and none while a region
     // move copies it. A box that booted before the drive moved keeps running
     // without the new folders; its next box mounts them. Recorded, not
@@ -2408,14 +2479,10 @@ async function applyDriveToRunningSandbox(input: {
       const refused: SkippedDrive[] = [];
       let firstRefusal: unknown;
       let elsewhere = false;
-      for (const m of placed) {
+      for (const m of attachable) {
         try {
-          if (stuck.has(m.mountPath)) {
-            logger.warn(`[drives] ${box.externalId}: ${m.mountPath} is listed by Platinum but not in the sandbox; attaching it again`);
-            await passDetach(box.externalId, m.mountPath);
-            stuck.delete(m.mountPath);
-          }
-          await attachDriveMount(box.externalId, m, volume);
+          await attachHeldOrNew(box.externalId, m, volume, stuck.has(m.mountPath));
+          stuck.delete(m.mountPath);
         } catch (err) {
           // Another pass decides the box now: this one stops.
           if (err instanceof MountLeaseLost) throw err;
@@ -2469,14 +2536,16 @@ async function applyDriveToRunningSandbox(input: {
         entering = [];
         await writeRecord();
       }
-      if (firstRefusal) throw firstRefusal;
-    }
-    // Not attached here (the box runs in another region, the drive moves, or the attach failed): out of the record.
-    if (entering.length) {
-      entering = [];
-      await writeRecord();
+      if (firstRefusal) notReplaced.push(...refused.map((r) => ({ folder: r.name, err: firstRefusal })));
     }
   }
+  // Not attached here (the box runs in another region, the drive moves, the attach failed, or its path is still taken): out of the record.
+  if (entering.length) {
+    entering = [];
+    await writeRecord();
+  }
+  if (stayed.length) throw new FolderStayedInBox(stayed);
+  if (notReplaced.length) throw new FolderNotAttachedYet(notReplaced.map((n) => n.folder), notReplaced[0]!.err);
   // Awaited: the ownership pass inside makes a newly writable mount writable
   // for the agent by the time the caller hears back.
   await refreshDriveNotes(input.sessionId);
@@ -2559,6 +2628,57 @@ async function passDetach(externalId: string, mountPath: string): Promise<void> 
   await detachSandboxVolume(externalId, mountPath);
 }
 
+/** The waits between the tries of a detach whose mount changes state right now; a test shortens them. */
+let mountSettleWaitsMs = [500, 1_000, 2_000];
+/** Before a second look at a folder a process in the box still uses: a short read ends on its own. */
+let holderGraceMs = 1_000;
+export function setMountPassWaitsForTests(ms: number | null): void {
+  mountSettleWaitsMs = ms === null ? [500, 1_000, 2_000] : [ms, ms, ms];
+  holderGraceMs = ms ?? 1_000;
+}
+
+const storageCodeOf = (err: unknown) => (err instanceof DriveStorageError ? err.code : undefined);
+
+/** {@link passDetach}, asked again while Platinum answers that the mount changes state right now. */
+async function passDetachSettled(externalId: string, mountPath: string): Promise<void> {
+  for (const wait of mountSettleWaitsMs) {
+    try {
+      return await passDetach(externalId, mountPath);
+    } catch (err) {
+      if (storageCodeOf(err) !== 'mount_state_changed') throw err;
+    }
+    await Bun.sleep(wait);
+  }
+  await passDetach(externalId, mountPath);
+}
+
+/**
+ * Take a folder out that the session may no longer use as the box holds it.
+ * Platinum keeps a folder in a box while a process there uses it, and that
+ * process keeps the access the session lost. So a process that still uses it
+ * after a short wait is ended, then the folder leaves.
+ */
+async function passDetachLost(externalId: string, mountPath: string): Promise<void> {
+  try {
+    return await passDetachSettled(externalId, mountPath);
+  } catch (err) {
+    if (storageCodeOf(err) !== 'volume_busy') throw err;
+  }
+  await Bun.sleep(holderGraceMs);
+  try {
+    return await passDetachSettled(externalId, mountPath);
+  } catch (err) {
+    if (storageCodeOf(err) !== 'volume_busy') throw err;
+  }
+  await keepMountLease();
+  logger.info(`[drives] ${externalId}: ending the programs that still use ${mountPath}, which the session lost`);
+  // A guest that refuses does not end the pass: the detach answers whether the folder is free.
+  await endGuestHolders(externalId, mountPath).catch((err) =>
+    logger.info(`[drives] ${externalId}: the programs that use ${mountPath} could not be ended:`, { error: failureText(err) }),
+  );
+  await passDetachSettled(externalId, mountPath);
+}
+
 /** A pass attaches a folder: only while it holds the box's lease (`keepMountLease`). */
 async function passAttach(externalId: string, mountPath: string, input: Parameters<typeof attachSandboxVolume>[2]): Promise<void> {
   await keepMountLease();
@@ -2633,7 +2753,7 @@ async function withMountLease(sandboxId: string, pass: (box: LeasedBox) => Promi
         .update(sessionSandboxes)
         .set({ metadata: sql`${sessionSandboxes.metadata} || ${mountLeaseValue(leaseId)}` })
         .where(and(eq(sessionSandboxes.sandboxId, sandboxId), holdsMountLease(leaseId)))
-        .catch((err) => logger.error(`[drives] renewing the mount lease of ${sandboxId} failed:`, { error: err instanceof Error ? err.message : String(err) }))
+        .catch((err) => logger.warn(`[drives] renewing the mount lease of ${sandboxId} failed:`, { error: failureText(err) }))
         .finally(() => running && renewLater());
     }, MOUNT_LEASE_RENEW_MS);
     renewal.unref?.();
@@ -2655,7 +2775,7 @@ async function withMountLease(sandboxId: string, pass: (box: LeasedBox) => Promi
       .where(and(eq(sessionSandboxes.sandboxId, sandboxId), holdsMountLease(leaseId)))
       .returning({ sandboxId: sessionSandboxes.sandboxId })
       .catch((err) => {
-        logger.error(`[drives] releasing the mount lease of ${sandboxId} failed; it frees itself when it expires:`, { error: err instanceof Error ? err.message : String(err) });
+        logger.warn(`[drives] releasing the mount lease of ${sandboxId} failed; it frees itself when it expires:`, { error: failureText(err) });
         return null;
       });
     // Another pass took the lease over while this one ran: what this pass did
@@ -2668,14 +2788,14 @@ async function withMountLease(sandboxId: string, pass: (box: LeasedBox) => Promi
 
 /** A pass lost its box's lease: the box is recorded as a pending revocation due now, unless the box row is gone. Never throws. */
 async function queueLostLeasePass(sandboxId: string): Promise<void> {
-  logger.warn(`[drives] a mount pass of ${sandboxId} lost the box's lease to another pass; the box is checked again`);
+  logger.info(`[drives] a mount pass of ${sandboxId} lost the box's lease to another pass; the box is checked again`);
   try {
     await db.execute(sql`
       insert into ${driveMountRevocations} (sandbox_id, last_error, not_before)
       select ${sessionSandboxes.sandboxId}, 'a mount pass lost the box''s lease', now() from ${sessionSandboxes} where ${sessionSandboxes.sandboxId} = ${sandboxId}
       on conflict (sandbox_id) do update set not_before = now(), last_error = excluded.last_error`);
   } catch (err) {
-    logger.error(`[drives] REVOCATION: queueing a check of ${sandboxId} after its pass lost the lease failed:`, { error: err instanceof Error ? err.message : String(err) });
+    logger.error(`[drives] REVOCATION: queueing a check of ${sandboxId} after its pass lost the lease failed:`, { error: failureText(err) });
   }
 }
 
@@ -2713,16 +2833,14 @@ export async function reconcileSessionDrives(sessionId: string): Promise<void> {
     }
     await refreshDriveNotes(sessionId);
   } catch (err) {
-    const error = err instanceof Error ? err.message : String(err);
-    logger.error(`[drives] reconciling the files of session ${sessionId} failed; retried by the drive worker:`, { error });
     // Recorded like a revocation that has not landed: the drive worker brings
     // the mounts in line again (with backoff) until it does.
     const box = await sessionSandboxRow(sessionId).catch(() => null);
     if (box) {
-      await recordMountRevocation(box.sandboxId, `reconcile: ${error}`).catch((e) =>
-        logger.error(`[drives] recording the failed reconcile of ${box.sandboxId} failed:`, { error: e instanceof Error ? e.message : String(e) }),
+      await recordFailedPass(box.sandboxId, sessionId, err).catch((e) =>
+        logger.error(`[drives] recording the failed reconcile of ${box.sandboxId} failed:`, { error: failureText(e), pass: failureText(err) }),
       );
-    }
+    } else logger.error(`[drives] reconciling the files of session ${sessionId} failed, and its box could not be read:`, { error: failureText(err) });
   }
 }
 
@@ -2845,7 +2963,7 @@ async function projectFolderInLine(box: { sessionId: string; accountId: string; 
     const level = (await sessionProjectFolderLevels({ accountId: box.accountId, projectId: box.projectId, sessionId: box.sessionId, session, pathAccess: false }))?.base ?? null;
     return level === null ? !held : !!held && held.readOnly === (level === 'read');
   } catch (err) {
-    logger.warn(`[drives] the project folder level of session ${box.sessionId} could not be read; its box runs a mount pass:`, { error: err instanceof Error ? err.message : String(err) });
+    logger.warn(`[drives] the project folder level of session ${box.sessionId} could not be read; its box runs a mount pass:`, { error: failureText(err) });
     return false;
   }
 }
@@ -2935,7 +3053,7 @@ async function withoutPersonalFolders(
       for (const m of personal) await passDetach(box.externalId, m.mountPath);
     } catch (err) {
       if (err instanceof MountLeaseLost) throw err;
-      logger.error(`[drives] the personal folders of shared session ${sessionId} did not leave its new box; the box does not start:`, { error: err instanceof Error ? err.message : String(err) });
+      logger.error(`[drives] the personal folders of shared session ${sessionId} did not leave its new box; the box does not start:`, { error: failureText(err) });
       throw new DriveMountError('This session was shared while it started, and its owner’s personal folders could not be removed from its new sandbox, so it did not start. Try again in a moment.', []);
     }
   }
@@ -2947,7 +3065,7 @@ async function followAccessChangeNow(scope: { accountId: string } | { projectId:
     try {
       await revokeSharesOfUnreached(scope);
     } catch (err) {
-      logger.error('[drives] REVOCATION: revoking the shares of people who no longer reach a workspace failed:', { error: err instanceof Error ? err.message : String(err) });
+      logger.error('[drives] REVOCATION: revoking the shares of people who no longer reach a workspace failed:', { error: failureText(err) });
     }
   }
   const where =
@@ -2964,7 +3082,7 @@ async function followAccessChangeNow(scope: { accountId: string } | { projectId:
       .innerJoin(projectSessions, eq(projectSessions.sessionId, sessionSandboxes.sessionId))
       .where(and(where, or(recordsProjectSubtree(), mountLeaseLive)));
   } catch (err) {
-    logger.error('[drives] REVOCATION: finding the boxes that hold the project folder failed:', { error: err instanceof Error ? err.message : String(err) });
+    logger.error('[drives] REVOCATION: finding the boxes that hold the project folder failed:', { error: failureText(err) });
     return;
   }
   const lowered: string[] = [];
@@ -2985,7 +3103,7 @@ async function followAccessChangeNow(scope: { accountId: string } | { projectId:
       select ${sessionSandboxes.sandboxId}, 'project folder: an access change lowers it', now() from ${sessionSandboxes} where ${inArray(sessionSandboxes.sandboxId, lowered)}
       on conflict (sandbox_id) do update set not_before = now(), last_error = excluded.last_error`);
   } catch (err) {
-    logger.error('[drives] REVOCATION: recording the boxes an access change lowers failed; their passes run now:', { error: err instanceof Error ? err.message : String(err) });
+    logger.error('[drives] REVOCATION: recording the boxes an access change lowers failed; their passes run now:', { error: failureText(err) });
   }
   await enforceDriveMounts({ sandboxIds: lowered });
 }
@@ -3027,7 +3145,7 @@ async function projectFolderLowered(box: ProjectFolderBox): Promise<boolean> {
         : null;
     return level === null || (level === 'read' && records.some((m) => !m.readOnly));
   } catch (err) {
-    logger.error(`[drives] REVOCATION: the project folder level of session ${box.sessionId} could not be read; bringing its box in line:`, { error: err instanceof Error ? err.message : String(err) });
+    logger.error(`[drives] REVOCATION: the project folder level of session ${box.sessionId} could not be read; bringing its box in line:`, { error: failureText(err) });
     return true;
   }
 }
@@ -3058,7 +3176,7 @@ export async function queueProjectFolderRecheck(projectId: string): Promise<void
               or ${mountLeaseLive})
       on conflict (sandbox_id) do update set not_before = now(), last_error = excluded.last_error`);
   } catch (err) {
-    logger.error(`[drives] REVOCATION: queueing the boxes of project ${projectId} after its default branch moved failed:`, { error: err instanceof Error ? err.message : String(err) });
+    logger.error(`[drives] REVOCATION: queueing the boxes of project ${projectId} after its default branch moved failed:`, { error: failureText(err) });
   }
 }
 
@@ -3128,7 +3246,7 @@ async function followWithinBudget(sandboxId: string): Promise<void> {
   // The first follow of this prompt that reaches the deadline logs it.
   if (late && !deadline.logged) {
     deadline.logged = true;
-    logger.warn(`[drives] the mount pass of ${sandboxId} did not end within the prompt's budget; the prompt goes on, and the drive worker brings the box in line`);
+    logger.info(`[drives] the mount pass of ${sandboxId} did not end within the prompt's budget; the prompt goes on, and the drive worker brings the box in line`);
   }
 }
 
@@ -3145,7 +3263,7 @@ async function queueMountPass(sandboxId: string, why: string): Promise<void> {
       values (${sandboxId}, ${why}, now())
       on conflict (sandbox_id) do update set not_before = now(), last_error = excluded.last_error`);
   } catch (err) {
-    logger.error(`[drives] REVOCATION: queueing the mount pass of ${sandboxId} failed:`, { error: err instanceof Error ? err.message : String(err) });
+    logger.error(`[drives] REVOCATION: queueing the mount pass of ${sandboxId} failed:`, { error: failureText(err) });
   }
 }
 
@@ -3162,7 +3280,7 @@ async function queuePassOfRefusedTurn(sessionId: string, why: string): Promise<v
       select b.sandbox_id, ${why}, now() from kortix.session_sandboxes b where b.session_id = ${sessionId}
       on conflict (sandbox_id) do update set last_error = excluded.last_error`);
   } catch (err) {
-    logger.error(`[drives] REVOCATION: queueing the mount pass of session ${sessionId} failed:`, { error: err instanceof Error ? err.message : String(err) });
+    logger.error(`[drives] REVOCATION: queueing the mount pass of session ${sessionId} failed:`, { error: failureText(err) });
   }
 }
 
@@ -3184,7 +3302,7 @@ async function queuePassOfRefusedTurn(sessionId: string, why: string): Promise<v
  */
 export async function followPendingMountPass(sessionId: string): Promise<void> {
   let box = await turnBox(sessionId).catch((err) => {
-    logger.error(`[drives] the box of session ${sessionId} could not be read before its turn; the drive worker retries it:`, { error: err instanceof Error ? err.message : String(err) });
+    logger.warn(`[drives] the box of session ${sessionId} could not be read before its turn; the drive worker retries it:`, { error: failureText(err) });
     return null;
   });
   if (!box) return;
@@ -3195,7 +3313,7 @@ export async function followPendingMountPass(sessionId: string): Promise<void> {
       try {
         await followWithinBudget(box.sandboxId);
       } catch (err) {
-        logger.error(`[drives] the pending mount pass of session ${sessionId} did not run before its turn; the drive worker retries it:`, { error: err instanceof Error ? err.message : String(err) });
+        logger.warn(`[drives] the pending mount pass of session ${sessionId} did not run before its turn; the drive worker retries it:`, { error: failureText(err) });
       }
     }
     // The sweep or the pass changed the box: the decision reads it as they left it.
@@ -3210,7 +3328,7 @@ export async function followPendingMountPass(sessionId: string): Promise<void> {
     try {
       await followWithinBudget(box.sandboxId);
     } catch (err) {
-      logger.error(`[drives] the mount pass of session ${sessionId} did not end before its turn; the drive worker retries it:`, { error: err instanceof Error ? err.message : String(err) });
+      logger.warn(`[drives] the mount pass of session ${sessionId} did not end before its turn; the drive worker retries it:`, { error: failureText(err) });
     }
     box = await turnBox(sessionId);
     if (!box) return;
@@ -3234,7 +3352,7 @@ async function belowWriteNow(sessionId: string, box: { accountId: string; projec
     const level = session ? ((await sessionProjectFolderLevels({ accountId: box.accountId, projectId: box.projectId, sessionId, session, pathAccess: false }))?.base ?? null) : null;
     return level !== 'write';
   } catch (err) {
-    logger.warn(`[drives] the project folder level of session ${sessionId} could not be read before its turn; the turn waits for the box's pass:`, { error: err instanceof Error ? err.message : String(err) });
+    logger.warn(`[drives] the project folder level of session ${sessionId} could not be read before its turn; the turn waits for the box's pass:`, { error: failureText(err) });
     return true;
   }
 }
@@ -3297,7 +3415,7 @@ async function boxAboveLevelOfNow(sessionId: string, box: { accountId: string; p
     const level = session ? ((await sessionProjectFolderLevels({ accountId: box.accountId, projectId: box.projectId, sessionId, session, pathAccess: false }))?.base ?? null) : null;
     return level === null || (level === 'read' && records.some((m) => !m.readOnly));
   } catch (err) {
-    logger.warn(`[drives] the project folder level of session ${sessionId} could not be read before its turn; the turn is refused:`, { error: err instanceof Error ? err.message : String(err) });
+    logger.warn(`[drives] the project folder level of session ${sessionId} could not be read before its turn; the turn is refused:`, { error: failureText(err) });
     return true;
   }
 }
@@ -3311,7 +3429,7 @@ async function boxAboveLevelOfNow(sessionId: string, box: { accountId: string; p
 export async function enforceProjectMounts(drive: DriveRow): Promise<number> {
   const progress: EnforceProgress = { total: 0, done: 0, failed: 0 };
   const run = enforceDriveMounts({ projectId: drive.projectId! }, { progress }).catch((err) => {
-    logger.error('[drives] enforcing folder access failed:', { error: err instanceof Error ? err.message : String(err) });
+    logger.error('[drives] enforcing folder access failed:', { error: failureText(err) });
     return null;
   });
   const finished = await Promise.race([
@@ -3502,6 +3620,8 @@ export function renderDriveNotes(
       ? [
           'These folders are live: a write here reaches the Kortix web app and every other session that mounts the folder within seconds.',
           'There is nothing to save, sync or commit. When two writers change the same file, the last write wins: write a file whole, and re-read a file another writer may change before you edit it.',
+          'The read, write and edit tools refuse to replace a change you have not read; a shell command (`>`, `sed -i`, a script) replaces it without a word. So change a shared file with those tools.',
+          'Earlier versions stay for about 7 days, a shell command’s too: `kortix drive history <Drive path>`, then `kortix drive cat <Drive path> --at <id>`.',
         ]
       : [
           'When two writers change the same file at the same time, both versions are kept: the other one is saved beside it as',
@@ -3616,14 +3736,17 @@ export async function refreshDriveNotes(sessionId: string): Promise<void> {
       ? `mkdir -p '${me.mountPath}/${MEMORY_DIR_NAME}' && (id kortix >/dev/null 2>&1 && chown kortix:kortix '${me.mountPath}/${MEMORY_DIR_NAME}' || true); ` +
         `h=$(getent passwd kortix | cut -d: -f6); if [ -n "$h" ] && { [ ! -e "$h/Desktop" ] || [ -L "$h/Desktop" ]; }; then ln -sfn '${DESKTOP_MOUNT_PATH}' "$h/Desktop"; chown -h kortix:kortix "$h/Desktop" 2>/dev/null || true; fi; `
       : '';
+    // The empty folder a detached `/Project` leaves reads like an empty workspace. `rmdir` takes neither a folder with a file nor a mount.
+    const project = `${DRIVES_ROOT}/project`;
+    const leftover = mounts.some((m) => m.mountPath === project) ? '' : `rmdir '${project}' 2>/dev/null; `;
     await execInSandbox(
       box.externalId,
-      `${ownership}${desktop}mkdir -p /drives && echo ${body} | base64 -d > ${DRIVE_NOTES_PATH}.tmp && chmod 0644 ${DRIVE_NOTES_PATH}.tmp && mv ${DRIVE_NOTES_PATH}.tmp ${DRIVE_NOTES_PATH}` +
+      `${leftover}${ownership}${desktop}mkdir -p /drives && echo ${body} | base64 -d > ${DRIVE_NOTES_PATH}.tmp && chmod 0644 ${DRIVE_NOTES_PATH}.tmp && mv ${DRIVE_NOTES_PATH}.tmp ${DRIVE_NOTES_PATH}` +
         ` && echo ${list} | base64 -d > ${DRIVE_MOUNTS_FILE_PATH}.tmp && chmod 0644 ${DRIVE_MOUNTS_FILE_PATH}.tmp && mv ${DRIVE_MOUNTS_FILE_PATH}.tmp ${DRIVE_MOUNTS_FILE_PATH}`,
       60_000,
     );
   } catch (err) {
-    logger.warn(`[drives] notes for session ${sessionId} not written:`, { error: err instanceof Error ? err.message : String(err) });
+    logger.warn(`[drives] notes for session ${sessionId} not written:`, { error: failureText(err) });
   }
 }
 
@@ -3641,7 +3764,7 @@ export async function detachDriveEverywhere(driveId: string): Promise<void> {
     if (row.provider === 'platinum' && row.externalId) {
       for (const m of mounts.filter((x) => x.driveId === driveId)) {
         await detachSandboxVolume(row.externalId, m.mountPath).catch((err) =>
-          logger.warn(`[drives] detaching ${m.mountPath} from ${row.externalId} failed:`, { error: err instanceof Error ? err.message : String(err) }),
+          logger.warn(`[drives] detaching ${m.mountPath} from ${row.externalId} failed:`, { error: failureText(err) }),
         );
       }
     }
@@ -3729,7 +3852,7 @@ export async function enforceDriveMounts(
       .innerJoin(projectSessions, eq(projectSessions.sessionId, sessionSandboxes.sessionId))
       .where(where);
   } catch (err) {
-    logger.error('[drives] finding the sessions to bring in line with folder access failed:', { error: err instanceof Error ? err.message : String(err) });
+    logger.error('[drives] finding the sessions to bring in line with folder access failed:', { error: failureText(err) });
     if (opts.progress) opts.progress.failed++;
     return { sessions: 0, failed: 1 };
   }
@@ -3742,19 +3865,25 @@ export async function enforceDriveMounts(
   // Each row counts its own failures: the rows run side by side.
   const one = async (row: (typeof rows)[number]): Promise<void> => {
     let rowFailures = 0;
+    /** Why the box is not in line; null when it is. */
+    let failure: unknown = null;
     const settle = (seen?: string | null) =>
-      (rowFailures > 0 ? recordMountRevocation(row.sandboxId, 'mounts not brought in line') : clearMountRevocation(row.sandboxId, seen)).catch((err) =>
-        logger.error(`[drives] REVOCATION: recording the state of ${row.sandboxId} failed:`, { error: err instanceof Error ? err.message : String(err) }),
+      (rowFailures > 0 ? recordFailedPass(row.sandboxId, row.sessionId, failure) : clearMountRevocation(row.sandboxId, seen)).catch((err) =>
+        logger.error(`[drives] REVOCATION: recording the state of ${row.sandboxId} failed:`, { error: failureText(err), ...(failure ? { pass: failureText(failure) } : {}) }),
       );
     try {
       const leased = await withMountLease(
         row.sandboxId,
         async (box) => {
           try {
-            rowFailures += await bringInLine({ ...row, ...box });
+            await bringInLine({ ...row, ...box });
+            await clearRevocationSince(row.sandboxId, box.metadata);
           } catch (err) {
-            rowFailures++;
-            logger.error(`[drives] REVOCATION: session ${row.sessionId} failed:`, { error: err instanceof Error ? err.message : String(err) });
+            // `withMountLease` queues the box again itself.
+            if (err instanceof MountLeaseLost) throw err;
+            failure = err;
+            rowFailures += err instanceof FolderStayedInBox ? err.stayed.length : 1;
+            if (err instanceof FolderStayedInBox) await boundRevocation({ ...row, ...box }, err);
           }
           await settle(box.pendingSince);
         },
@@ -3765,8 +3894,10 @@ export async function enforceDriveMounts(
     } catch (err) {
       // The lease could not be read or taken: the box is not known to be in line.
       rowFailures++;
-      logger.error(`[drives] REVOCATION: the mount lease of session ${row.sessionId} failed:`, { error: err instanceof Error ? err.message : String(err) });
-      await settle();
+      if (!(err instanceof MountLeaseLost)) {
+        failure = err;
+        await settle();
+      }
     }
     failed += rowFailures;
     if (opts.progress) {
@@ -3774,9 +3905,9 @@ export async function enforceDriveMounts(
       if (rowFailures > 0) opts.progress.failed++;
     }
   };
-  /** Brings one box in line; answers how many of its changes failed. */
-  const bringInLine = async (row: (typeof rows)[number]): Promise<number> => {
-    if (!sessionDriveMountEnabled()) return 0;
+  /** Brings one box in line, or throws why it is not. */
+  const bringInLine = async (row: (typeof rows)[number]): Promise<void> => {
+    if (!sessionDriveMountEnabled()) return;
     const base = {
       accountId: row.accountId,
       projectId: row.projectId,
@@ -3788,29 +3919,23 @@ export async function enforceDriveMounts(
       row.status === 'active' && ((row.provider === 'platinum' && !!row.externalId) || isDriveSyncBox(row));
     if (live) {
       const drive = await ensureProjectDrive(row.accountId, row.projectId);
-      try {
-        await applyDriveToRunningSandbox({ ...base, driveId: drive.driveId });
-      } catch (err) {
-        logger.error(`[drives] REVOCATION: folders could not be brought in line in running session ${row.sessionId}; retried by the drive worker:`, { error: err instanceof Error ? err.message : String(err) });
-        return 1;
-      }
-      return 0;
+      await applyDriveToRunningSandbox({ ...base, driveId: drive.driveId });
+      return;
     }
     const mounts = recordedDriveMounts(row.metadata);
-    if (!mounts.length) return 0;
+    if (!mounts.length) return;
     const plan = await planSessionDrives({ ...base, slots: await driveSlotsFor(row, false) });
-    let failures = 0;
+    const stayed: Array<{ folder: string; err: unknown }> = [];
     let kept = mounts;
     for (const m of mounts) {
       const still = plan.mounts.some((w) => (w.path === m.subdir) && (m.readOnly || !w.readOnly));
       if (still) continue;
       if (row.provider === 'platinum' && row.externalId) {
         try {
-          await passDetach(row.externalId, m.mountPath);
+          await passDetachSettled(row.externalId, m.mountPath);
         } catch (err) {
           if (err instanceof MountLeaseLost) throw err;
-          failures++;
-          logger.error(`[drives] REVOCATION: ending mount ${m.mountPath} of stopped session ${row.sessionId} failed:`, { error: err instanceof Error ? err.message : String(err) });
+          stayed.push({ folder: subdirOf(m.subdir), err });
           continue;
         }
       }
@@ -3819,7 +3944,7 @@ export async function enforceDriveMounts(
     // A Platinum box that resumes from memory keeps the mounts its guest had:
     // the folder it lost here leaves its guest at its wake (`sweepGuestMountsAtWake`).
     if (kept.length !== mounts.length) await writeRecordedMounts(row.sandboxId, kept, { guestStale: row.provider === 'platinum' });
-    return failures;
+    if (stayed.length) throw new FolderStayedInBox(stayed);
   };
   const queue = [...rows];
   await Promise.all(
@@ -3840,9 +3965,16 @@ export interface EnforceProgress {
 const REVOCATION_RETRY_MS = 15_000;
 const REVOCATION_MAX_BACKOFF_MS = 10 * 60_000;
 
-/** Record that this sandbox still mounts more than its session may use now. */
-async function recordMountRevocation(sandboxId: string, error: string): Promise<void> {
-  await db
+/** A revocation that has not landed is tried again at least this often. */
+const REVOCATION_MAX_WAIT_MS = 60_000;
+/** A running box that still holds a folder its session lost, this long after the first failed try, stops. */
+const REVOCATION_STOP_AFTER_MS = 5 * 60_000;
+/** Box metadata: when a pass first failed to take a lost folder out (epoch ms). */
+const REVOCATION_SINCE_KEY = 'driveRevocationSince';
+
+/** Record that this sandbox is not in line with what its session may use now. Answers how many retries it had before. */
+async function recordMountRevocation(sandboxId: string, error: string, maxWaitMs = REVOCATION_MAX_BACKOFF_MS): Promise<number> {
+  const [row] = await db
     .insert(driveMountRevocations)
     .values({ sandboxId, lastError: error.slice(0, 500), notBefore: new Date(Date.now() + REVOCATION_RETRY_MS) })
     .onConflictDoUpdate({
@@ -3850,9 +3982,77 @@ async function recordMountRevocation(sandboxId: string, error: string): Promise<
       set: {
         attempts: sql`${driveMountRevocations.attempts} + 1`,
         lastError: error.slice(0, 500),
-        notBefore: sql`now() + least(${REVOCATION_MAX_BACKOFF_MS}::int, ${REVOCATION_RETRY_MS}::int * power(2, least(${driveMountRevocations.attempts}, 10))::int) * interval '1 millisecond'`,
+        notBefore: sql`now() + least(${maxWaitMs}::int, ${REVOCATION_RETRY_MS}::int * power(2, least(${driveMountRevocations.attempts}, 10))::int) * interval '1 millisecond'`,
       },
-    });
+    })
+    .returning({ attempts: driveMountRevocations.attempts });
+  return row?.attempts ?? 0;
+}
+
+/** A folder still not attached after this many retries (about 15 min of backoff) is no longer a box that settles. */
+const ATTACH_WARN_ATTEMPTS = 6;
+/** A failed pass that settles does so within the first retries (about 45 s). */
+const PASS_ERROR_ATTEMPTS = 2;
+
+/**
+ * A mount pass failed: the box is recorded for the drive worker, and the line
+ * says which of the two it is.
+ *
+ * - A folder the session may use is not attached yet (`FolderNotAttachedYet`):
+ *   the box holds nothing it should not, and the worker keeps trying. Info,
+ *   then warn once it does not settle.
+ * - `REVOCATION`: the box holds a folder its session lost, or the pass failed
+ *   before it knew. Fenced at the API until it lands, tried again at least
+ *   every `REVOCATION_MAX_WAIT_MS`. Warn, then error once it does not settle.
+ */
+async function recordFailedPass(sandboxId: string, sessionId: string, failure: unknown): Promise<void> {
+  const error = failureText(failure);
+  if (failure instanceof FolderNotAttachedYet) {
+    const attempts = await recordMountRevocation(sandboxId, `attach: ${error}`);
+    logger[attempts >= ATTACH_WARN_ATTEMPTS ? 'warn' : 'info'](`[drives] session ${sessionId}: folders not attached yet; retried by the drive worker:`, { error, attempts });
+    return;
+  }
+  const lost = failure instanceof FolderStayedInBox;
+  const attempts = await recordMountRevocation(sandboxId, `${lost ? 'revocation' : 'pass'}: ${error}`, REVOCATION_MAX_WAIT_MS);
+  logger[attempts >= PASS_ERROR_ATTEMPTS ? 'error' : 'warn'](
+    lost
+      ? `[drives] REVOCATION: session ${sessionId} lost folders its box still holds; fenced at the API and retried by the drive worker:`
+      : `[drives] REVOCATION: the folders of session ${sessionId} could not be checked; fenced at the API and retried by the drive worker:`,
+    { error, attempts },
+  );
+}
+
+/**
+ * Bounds how long a running box may hold a folder its session lost: the first
+ * failed pass notes the time, and a pass that still fails after
+ * `REVOCATION_STOP_AFTER_MS` stops the box without its memory. A stopped box
+ * reads nothing; the next pass ends its mount, and it wakes with the plan.
+ */
+async function boundRevocation(
+  box: { sandboxId: string; sessionId: string; provider: string; externalId: string | null; status: string; metadata: unknown },
+  failure: FolderStayedInBox,
+): Promise<void> {
+  if (box.status !== 'active' || box.provider !== 'platinum' || !box.externalId) return;
+  try {
+    const since = Number((box.metadata as Record<string, unknown> | null)?.[REVOCATION_SINCE_KEY]);
+    if (!since) return await writeBoxMetadata(box.sandboxId, { [REVOCATION_SINCE_KEY]: Date.now() });
+    if (Date.now() - since < REVOCATION_STOP_AFTER_MS) return;
+    logger.warn(`[drives] REVOCATION: stopping the box of session ${box.sessionId}: a folder it lost did not leave it`, { error: failure.message });
+    const { stopBoxHoldingLostFolder } = await import('../projects/surface');
+    await stopBoxHoldingLostFolder({ sandboxId: box.sandboxId, sessionId: box.sessionId, provider: box.provider as 'platinum', externalId: box.externalId });
+  } catch (err) {
+    // The revocation stays pending, so the next pass tries again.
+    logger.error(`[drives] REVOCATION: bounding the revocation of session ${box.sessionId} failed:`, { error: failureText(err) });
+  }
+}
+
+/** The box is in line: its lost folders left. */
+async function clearRevocationSince(sandboxId: string, metadata: unknown): Promise<void> {
+  if ((metadata as Record<string, unknown> | null)?.[REVOCATION_SINCE_KEY] === undefined) return;
+  await db
+    .update(sessionSandboxes)
+    .set({ metadata: sql`${sessionSandboxes.metadata} - ${REVOCATION_SINCE_KEY}::text` })
+    .where(eq(sessionSandboxes.sandboxId, sandboxId));
 }
 
 /**
@@ -3996,12 +4196,12 @@ async function detachPersonalMounts(sessionId: string, sandboxId: string, box: L
   const personal = mounts.filter(isPersonalMount);
   // The person's picked single files are copies in the box: Kortix cannot take them back out, so the share waits (drives/own-files.ts).
   if (recordedDriveCopies(box.metadata)) {
-    logger.warn(`[drives] session ${sessionId} holds copies of files its person picked; they stay, and the session stays private`);
+    logger.info(`[drives] session ${sessionId} holds copies of files its person picked; they stay, and the session stays private`);
     return false;
   }
   if (personal.length === 0) return true;
   if (isDriveSyncBox(box)) {
-    logger.warn(`[drives] session ${sessionId} syncs its person's folders into its box, which cannot confirm it dropped its copy; they stay`);
+    logger.info(`[drives] session ${sessionId} syncs its person's folders into its box, which cannot confirm it dropped its copy; they stay`);
     return false;
   }
   const platinum = box.provider === 'platinum' && !!box.externalId;
@@ -4014,7 +4214,7 @@ async function detachPersonalMounts(sessionId: string, sandboxId: string, box: L
       }
     } catch (err) {
       if (err instanceof MountLeaseLost) throw err;
-      logger.warn(`[drives] detaching personal folders from session ${sessionId} failed:`, { error: err instanceof Error ? err.message : String(err) });
+      logger.warn(`[drives] detaching personal folders from session ${sessionId} failed:`, { error: failureText(err) });
       return false;
     }
   }
@@ -4240,7 +4440,7 @@ async function dropUnderMountLease(sessionId: string, until: number): Promise<'d
     if (leased === 'late') return 'late';
     return leased === false ? 'dropped' : outcome;
   } catch (err) {
-    logger.warn(`[drives] the personal folders of session ${sessionId} did not leave its box before the turn:`, { error: err instanceof Error ? err.message : String(err) });
+    logger.warn(`[drives] the personal folders of session ${sessionId} did not leave its box before the turn:`, { error: failureText(err) });
     return 'failed';
   }
 }
@@ -4296,7 +4496,7 @@ export async function releaseMemberDrives(accountId: string, userId: string): Pr
       }
     }
   } catch (err) {
-    logger.error(`[drives] releasing the folders of a removed member of ${accountId} failed:`, { error: err instanceof Error ? err.message : String(err) });
+    logger.error(`[drives] releasing the folders of a removed member of ${accountId} failed:`, { error: failureText(err) });
   } finally {
     // A SCIM deactivation runs this inside its write's transaction: the boxes
     // follow after the commit, and the SCIM answer waits (shared/after-commit.ts).

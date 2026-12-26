@@ -1,3 +1,4 @@
+import { cliCommand } from '../__tests__/support/cli-command.ts';
 import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,7 +29,7 @@ async function publish(args: string[], cwd: string, env: Record<string, string> 
   const home = mkdtempSync(join(tmpdir(), 'kortix-publish-'));
   try {
     const base = `http://127.0.0.1:${server.port}`;
-    const child = Bun.spawn(['bun', join(import.meta.dir, '..', 'index.ts'), 'artifacts', ...args], {
+    const child = Bun.spawn([...cliCommand, 'artifacts', ...args], {
       cwd, stdout: 'pipe', stderr: 'pipe', env: {
         PATH: process.env.PATH ?? '', HOME: home, CI: '1', KORTIX_DISABLE_SANDBOX_ENV_FILE: '1',
         KORTIX_CONFIG_FILE: join(home, 'config.json'), KORTIX_DEFAULT_API_BASE: base,

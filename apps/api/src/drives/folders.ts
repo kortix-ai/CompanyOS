@@ -476,7 +476,8 @@ export function agentFolderOwner(input: {
  *
  * - `write` on the folder of each agent the person configures: they own it
  *   as a Personal Bot (`agent_profiles.owner_user_id`), or they may write
- *   agents (`project.agent.write`);
+ *   agents (`project.agent.write`) and run this one. The right to write
+ *   agents alone opens no folder of an agent hidden from them;
  * - `read` on the folder of each agent they may run (IAM object grants on `agent`).
  *
  * Only eligible agents ({@link agentFolderEligible}). The folder switch does
@@ -489,8 +490,8 @@ export function agentFolderGrants(input: {
   primary: ReadonlySet<string>;
   /** The agents the person may run. */
   usable: ReadonlySet<string>;
-  /** The person holds `project.agent.write`. */
-  mayWriteAgents: boolean;
+  /** The agents they may write: `project.agent.write`, on the agents they may run. */
+  writable: ReadonlySet<string>;
   /** `agent_profiles.owner_user_id` per agent that has one. */
   owners: ReadonlyMap<string, string | null>;
 }): Array<{ path: string; level: 'read' | 'write' }> {
@@ -498,7 +499,7 @@ export function agentFolderGrants(input: {
   for (const agent of [...input.primary].sort(byText)) {
     if (!agentFolderEligible(agent, input.primary)) continue;
     const owns = input.owners.get(agent) === input.userId;
-    if (owns || input.mayWriteAgents) out.push({ path: agentFolder(agent), level: 'write' });
+    if (owns || input.writable.has(agent)) out.push({ path: agentFolder(agent), level: 'write' });
     else if (input.usable.has(agent)) out.push({ path: agentFolder(agent), level: 'read' });
   }
   return out;

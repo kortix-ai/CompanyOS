@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CaretDownIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useTranslations } from '../../i18n';
+import { AgentMark } from '../../internal/components/agent-mark';
 import { useAccountMembers } from '../../internal/account-hub/use-account-members';
 import { useBillingAccountId } from '../../internal/stores/billing-account-context';
 import { useUiViewerId } from '../../providers/ui-provider';
@@ -15,23 +16,36 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
-import { invalidateReviewInbox } from './hooks/use-review-items';
+import { invalidateReviewInbox } from '../../files/project/hooks/use-review-items';
 
 const MAX_CANDIDATES = 60;
+
+/** How long an agent takes at most to look at a version. After that the review reads as the person's again. */
+const AGENT_LOOKS_MS = 3 * 60_000;
+
+/** The agent looking at this version right now, or null. */
+export function agentLooking(work: ApiReviewWork, status: string, now = Date.now()) {
+  if (status !== 'needs_you' || !work.agent_reviewer) return null;
+  const asked = work.events.findLast((event) => event.kind === 'submitted' || event.kind === 'assign_agent');
+  return asked && now - new Date(asked.at).getTime() < AGENT_LOOKS_MS ? work.agent_reviewer : null;
+}
 
 export function ReassignReview({
   projectId,
   itemId,
   work,
+  status,
   editable,
   disabled,
 }: {
   projectId: string;
   itemId: string;
   work: ApiReviewWork;
+  status: string;
   editable: boolean;
   disabled?: boolean;
 }) {
@@ -49,23 +63,25 @@ export function ReassignReview({
     gcTime: 0,
     retry: false,
     queryFn: async ({ signal }) => {
-      const eligible: string[] = [];
-      for (let i = 0; i < members.length; i += 20) {
+      const eligible = { people: [] as string[], agents: [] as { id: string; name: string }[] };
+      // One read even with no other member: the agents come with it.
+      for (let i = 0; i === 0 || i < members.length; i += 20) {
         signal.throwIfAborted();
         const { review_item } = await getReviewItem(projectId, itemId, {
           reviewerIds: members.slice(i, i + 20),
         });
-        eligible.push(...(review_item.metadata.work?.eligible_reviewer_ids ?? []));
+        eligible.people.push(...(review_item.metadata.work?.eligible_reviewer_ids ?? []));
+        eligible.agents = review_item.metadata.work?.eligible_reviewer_agents ?? [];
       }
       return eligible;
     },
   });
   const assign = useMutation({
-    mutationFn: (reviewer_id: string) =>
+    mutationFn: (to: { reviewer_id: string } | { reviewer_agent: string }) =>
       actReviewItem(projectId, itemId, {
-        verdict: 'reassign',
+        verdict: 'reviewer_id' in to ? 'reassign' : 'assign_agent',
         revision: work.revision,
-        reviewer_id,
+        ...to,
         key: crypto.randomUUID(),
       }),
     onSuccess: (row) => {
@@ -76,12 +92,19 @@ export function ReassignReview({
   const email = emailByUserId.get(work.reviewer_id);
   const avatar = avatarByUserId.get(work.reviewer_id);
   const name = viewer === work.reviewer_id ? t('you') : email?.split('@')[0];
-  const canAssign = editable && work.can_act && members.length > 0;
+  const { agents = [], people = [] } = reviewers.data ?? {};
+  const looking = agentLooking(work, status);
+  const canAssign = editable && work.can_act;
   if (!name && !canAssign) return null;
   const identity = (
     <>
       <span className="text-muted-foreground">{t('reviewer')}</span>
-      {name && (
+      {looking ? (
+        <>
+          <AgentMark slug={looking.id} size={14} hint={false} />
+          <span className="text-foreground max-w-40 truncate">{looking.name}</span>
+        </>
+      ) : name && (
         <>
           <Avatar aria-hidden className="size-5">
             {avatar && <AvatarImage src={avatar} alt="" />}
@@ -116,17 +139,42 @@ export function ReassignReview({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
-          <DropdownMenuLabel>{t('reassign')}</DropdownMenuLabel>
-          {reviewers.isFetching || reviewers.isError || !reviewers.data?.length ? (
-            <DropdownMenuLabel>
+          {reviewers.isFetching || reviewers.isError || !(agents.length + people.length) ? (
+            <DropdownMenuItem disabled>
               {t(reviewers.isFetching ? 'checkingReviewers' : reviewers.isError ? 'reassignFailed' : 'noReviewers')}
-            </DropdownMenuLabel>
+            </DropdownMenuItem>
           ) : (
-            reviewers.data.map((id) => (
-              <DropdownMenuItem key={id} disabled={disabled || assign.isPending} onSelect={() => assign.mutate(id)}>
-                {emailByUserId.get(id)}
-              </DropdownMenuItem>
-            ))
+            <>
+              {agents.length > 0 && (
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>{t('agents')}</DropdownMenuLabel>
+                  {agents.map((agent) => (
+                    <DropdownMenuItem
+                      key={agent.id}
+                      disabled={disabled || assign.isPending}
+                      onSelect={() => assign.mutate({ reviewer_agent: agent.id })}
+                    >
+                      <AgentMark slug={agent.id} size={14} hint={false} />
+                      {agent.name}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+              )}
+              {people.length > 0 && (
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>{t('people')}</DropdownMenuLabel>
+                  {people.map((id) => (
+                    <DropdownMenuItem key={id} disabled={disabled || assign.isPending} onSelect={() => assign.mutate({ reviewer_id: id })}>
+                      <Avatar aria-hidden className="size-3.5">
+                        {avatarByUserId.get(id) && <AvatarImage src={avatarByUserId.get(id)!} alt="" />}
+                        <AvatarFallback className="text-xs">{(emailByUserId.get(id) ?? '?').slice(0, 1).toUpperCase()}</AvatarFallback>
+                      </Avatar>
+                      {emailByUserId.get(id)}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+              )}
+            </>
           )}
         </DropdownMenuContent>
       </DropdownMenu>

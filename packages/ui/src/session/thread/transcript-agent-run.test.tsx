@@ -212,8 +212,8 @@ describe('agent runs (KRTX-4732)', () => {
     const live = { ...run, live: true, durationMs: null, reported: 2 };
     const idleAgent = html({ ...base(anchor), agentRun: live, runTurns, isWorkingTurn: false, sessionWorking: false });
     expect(idleAgent).not.toContain('session-busy-indicator');
-    // The agent working on a report shows it.
-    expect(html({ ...base(anchor), agentRun: live, runTurns, isWorkingTurn: true, sessionWorking: true })).toContain('session-busy-indicator');
+    // The agent working on a report is not thinking either, until a thought opens (KRTX-6060).
+    expect(html({ ...base(anchor), agentRun: live, runTurns, isWorkingTurn: true, sessionWorking: true })).not.toContain('Thinking');
   });
 
   test('live peer activity shows in view', async () => {

@@ -9,6 +9,7 @@ import {
 } from './dispatch';
 import {
   DISPATCH_HOLD_SECONDS,
+  REFUSED_HOLD_SECONDS,
 } from './route-memory';
 import type { routeChat } from './routing';
 
@@ -26,7 +27,7 @@ export async function dispatchChat(
   inputBody = {};
   const { hooks, logger, fetchImpl, routeMemory } = runtime;
   const { id, emit, requestHasImage, approxRequestSize } = admitted;
-  const { route, routeModel, fallbackChosenByProject, memoryKey, descriptor, resolvedCandidates, chain, unavailable, chargeAdmitted } = routed;
+  const { route, routeModel, fallbackChosenByProject, memoryKey, loginsKey, descriptor, resolvedCandidates, chain, unavailable, chargeAdmitted } = routed;
   const { routedModel } = routed;
   const streaming = body.stream === true;
   if (streaming) body.stream_options = { include_usage: true };
@@ -60,13 +61,25 @@ export async function dispatchChat(
   /**
    * Keeps this outcome for the caller's next request: a transient failure of
    * the routed model that a fallback answered holds the route, and the routed
-   * model answering releases it.
+   * model answering releases it. ChatGPT logins that all refused the model hold
+   * it for every caller they serve: the next request would be refused as well.
    */
   const holdAfterDispatch = (outcome: DispatchOutcome) => {
-    if (outcome.model === routeModel) return routeMemory?.release(memoryKey);
+    if (outcome.model === routeModel) {
+      routeMemory?.release(memoryKey);
+      if (loginsKey) routeMemory?.release(loginsKey);
+      return;
+    }
     // The plan started at a fallback: its hold was set when the routed model failed.
     if (unavailable) return;
-    const failure = outcome.attemptFailures.filter((attempt) => attempt.routeModel === routeModel).at(-1);
+    const failures = outcome.attemptFailures.filter((attempt) => attempt.routeModel === routeModel);
+    const failure = failures.at(-1);
+    if (loginsKey && failure && failures.every((attempt) => attempt.code === 'model_refused')) {
+      // The first fallback asked, not the one that answered: a busy one is tried again.
+      const fallbackModel = outcome.attemptFailures.find((attempt) => attempt.routeModel !== routeModel)?.routeModel ?? outcome.model;
+      routeMemory?.hold(loginsKey, { fallbackModel, failure, byok: true }, REFUSED_HOLD_SECONDS);
+      return;
+    }
     const transient = failure && (failure.status === undefined || failure.status === 429 || failure.status >= 500);
     if (!transient) return;
     routeMemory?.hold(memoryKey, {
@@ -98,16 +111,20 @@ export async function dispatchChat(
       // timeout would end a silent `max`-effort reasoning stretch with
       // `TimeoutError: The operation timed out.` (see upstream-fetch.ts).
       fetchImpl: fetchImpl ?? upstreamFetch,
-      resolveCandidates: (model) => hooks.resolveUpstream(routed.principal, model),
+      resolveCandidates: async (model) => {
+        const resolved = await hooks.resolveUpstream(routed.principal, model);
+        return routeMemory?.withoutRefused(resolved) ?? resolved;
+      },
       notePoolRateLimit: hooks.notePoolRateLimit
         ? (secretId, seconds) => hooks.notePoolRateLimit!(routed.principal, secretId, seconds)
         : undefined,
       notePoolUsage: hooks.notePoolUsage
         ? (secretId, usage) => hooks.notePoolUsage!(routed.principal, secretId, usage)
         : undefined,
-      noteModelRefused: hooks.noteModelRefused
-        ? (descriptor, message) => hooks.noteModelRefused!(routed.principal, descriptor, message)
-        : undefined,
+      noteModelRefused: async (descriptor, message) => {
+        routeMemory?.refuse(descriptor);
+        await hooks.noteModelRefused?.(routed.principal, descriptor, message);
+      },
       refreshCredential: hooks.refreshCredential
         ? (descriptor) => hooks.refreshCredential!(routed.principal, descriptor)
         : undefined,
@@ -120,5 +137,7 @@ export async function dispatchChat(
   const outcome = await pending;
   emit.mark('upstream_response');
   if (outcome.response?.ok) holdAfterDispatch(outcome);
+  // Nothing answered: the next request asks the refused logins again.
+  else if (loginsKey && !req.signal?.aborted) routeMemory?.release(loginsKey);
   return { outcome, streaming, promptTokenEstimate, cachedTokenEstimate, streamRedispatchBody };
 }

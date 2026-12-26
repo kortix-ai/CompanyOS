@@ -48,6 +48,9 @@ let operator: Awaited<ReturnType<typeof browserSession>>;
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-path-access-agent-split');
   fake.install();
+  // The switch copies the files that are no config to `/Project`.
+  fake.opensDrives = true;
+  fake.storesDriveWrites = true;
   config.KORTIX_CONFIG_VOLUMES = '';
   config.KORTIX_PATH_ACCESS = '';
   await db.insert(platformUserRoles).values({ accountId: OPERATOR, role: 'admin' });
@@ -224,9 +227,9 @@ skills:
     expect(files.has('agents/b.yaml')).toBe(false);
   });
 
-  test('no volume head: 409 agent_split_no_volume_head on both routes, and the flag stays off', async () => {
+  test('no volume head and no repository to bring one from: 409 agent_split_no_volume_head on both routes, and the flag stays off', async () => {
     const w = await workspace('off');
-    await db.update(projects).set({ metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, w.projectId));
+    await db.update(projects).set({ repoUrl: '', metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, w.projectId));
 
     const refused = await operatorPut(w.projectId, 'path_access', true);
     expect(refused).toMatchObject({ status: 409, body: { code: 'agent_split_no_volume_head' } });
@@ -397,7 +400,7 @@ describe('turning path_access on deletes the Drive shares with people made befor
 
   test('a switch that refuses (no volume head) deletes nothing, and the flag stays off', async () => {
     const w = await workspace('off');
-    await db.update(projects).set({ metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, w.projectId));
+    await db.update(projects).set({ repoUrl: '', metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, w.projectId));
     const ids = await shares(w);
     expect((await operatorPut(w.projectId, 'path_access', true)).status).toBe(409);
     expect(await live(ids)).toEqual(Object.keys(ids).sort());

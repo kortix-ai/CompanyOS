@@ -12,24 +12,15 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { describeSharing } from '../commands/sessions-share.ts';
+import { compiledCli, sourceCommand } from './support/cli-command.ts';
 
-const CLI_ROOT = resolve(import.meta.dir, '..', '..');
-const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
-// Build the real entrypoint once, but keep a fresh process for every invocation.
 const buildDir = mkdtempSync(join(tmpdir(), 'kortix-sessions-build-'));
-const executable = join(buildDir, 'kortix');
+let executable: string;
 
 beforeAll(async () => {
-  await Bun.build({
-    entrypoints: [CLI_ENTRY],
-    target: 'bun',
-    compile: { outfile: executable },
-    bytecode: true,
-    format: 'esm',
-    minify: { whitespace: true },
-  });
+  executable = await compiledCli(join(buildDir, 'kortix'));
 });
 
 afterAll(() => rmSync(buildDir, { recursive: true, force: true }));
@@ -627,7 +618,7 @@ const P = ['--project', PROJECT];
 describe('kortix sessions — help', () => {
   test('compiled and source entrypoints agree on a missing session id', async () => {
     const args = ['sessions', 'start', ...P];
-    const source = await runCli(args, config, undefined, [process.execPath, CLI_ENTRY]);
+    const source = await runCli(args, config, undefined, sourceCommand);
     expect(source.code).toBe(2);
     expect(await runCli(args, config)).toEqual(source);
   });

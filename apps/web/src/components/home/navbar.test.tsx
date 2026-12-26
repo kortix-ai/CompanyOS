@@ -166,6 +166,14 @@ test('desktop and mobile booking links keep the German route', async () => {
   }
 });
 
+test('the booking CTA stays hidden on the localized SSR path', async () => {
+  pathname = '/en/working-session';
+  const drawer = await openDrawer();
+  for (const surface of [header(), drawer]) {
+    expect(surface?.querySelector('a[href="/working-session"][data-variant]')).toBeNull();
+  }
+});
+
 test('the mobile drawer locks body scroll while open and unlocks on close', async () => {
   (win as unknown as { innerWidth: number }).innerWidth = 480;
   await mountNavbar();

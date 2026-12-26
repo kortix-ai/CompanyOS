@@ -30,7 +30,7 @@ function status(pause: AccountAutomationPause | null, canChange: boolean) {
 
 /**
  * Pause all triggers (KRTX-1721): one switch per account stops every
- * automatic fire in every project — schedules, loops, webhooks, app events
+ * automatic fire in every project — schedules, webhooks, app events
  * and monitors (`accounts/automation-pause.ts`). Any member may read it; changing
  * it takes `account.write` (owners and admins by default).
  */
@@ -70,7 +70,7 @@ export function registerAutomationRoutes(): void {
       tags: ['accounts'],
       summary: 'Pause or resume every automation of the account',
       description:
-        'paused: true stops every automatic fire in every project of the account: schedules, loops, webhooks, ' +
+        'paused: true stops every automatic fire in every project of the account: schedules, webhooks, ' +
         'connector events and App events, and takes back every "Run just this one" in them. A manual fire still runs. Resuming fires a ' +
         "schedule slot missed while paused once. An agent's session credential may pause but gets 403 `resume_person_only` on a resume.",
       ...auth,

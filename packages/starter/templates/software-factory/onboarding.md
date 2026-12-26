@@ -230,5 +230,5 @@ and read its run line in `kortix triggers runs <slug>`: `errors=none`, and
   agent user in Linear, Jira or Asana).
 - The caps: at most `caps.workers` workers at once, at most 5 new tickets per
   source per day.
-- What every loop costs: intake runs every 5 minutes, one short turn when
+- What every trigger costs: intake runs every 5 minutes, one short turn when
   there is nothing to do. Change `factory-intake`'s `cron` to run less often.

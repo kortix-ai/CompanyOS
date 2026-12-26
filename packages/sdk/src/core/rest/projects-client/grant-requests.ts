@@ -34,6 +34,8 @@ export interface GrantRequest {
   request_id: string;
   /** `grant:<id>` for a request a session made; null for a person's own request. */
   ask_id: string | null;
+  /** Its page in Review, to pass to whoever decides. It grants nothing. Absent from an older API. */
+  review_url?: string;
   requester_type: 'agent' | 'user';
   agent_name: string | null;
   /** The person who asked for themselves, or who prompted the agent (a record only). */

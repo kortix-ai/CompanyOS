@@ -1,5 +1,6 @@
 'use client';
 
+import { useStandaloneGoals } from '../sidebar/footer/project-goals-nav';
 import type { Bot } from '@kortix/sdk';
 import { useFeatureFlag } from '@kortix/sdk/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -267,7 +268,7 @@ function useArrival(first: boolean, count: number): { sent: number; live: boolea
 function useIntroduction(bot: Bot): string[] {
   const t = useTranslations('botPage.chat.intro');
   const locale = useLocale();
-  const goals = useFeatureFlag(bot.project_id, 'goals').enabled;
+  const goals = useStandaloneGoals(bot.project_id);
   const artifacts = useFeatureFlag(bot.project_id, 'artifacts').enabled;
   const browser = bot.capabilities?.includes('browser') === true;
   const about = bot.description.trim() || botTemplateOf(bot)?.description.trim() || '';

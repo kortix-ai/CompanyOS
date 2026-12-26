@@ -29,13 +29,17 @@ registerAuthorizationMatrix('sessions-question-relay', {
       return;
     }
     const wait = cell.caller === 'child' || cell.caller === 'cron' ? 0 : 180_000;
-    expect(await response.json()).toEqual({ ok: true, persisted: true, answers: [], channel_error: 'No active Slack turn for this session.', live_wait_ms: wait });
+    const first = await response.json();
     const saved = await rows();
     expect(saved).toEqual([expect.objectContaining({ sessionId, accountId: cell.accountId, projectId: cell.projectId,
       requestId, runtimeSessionId: 'ses-local', questions: [question], parkable: true, answeredAt: null, expiresAt: expect.any(String) })]);
+    // The stored question's Review link, which the agent reads when it parks.
+    const relayed = { ok: true, persisted: true, answers: [], channel_error: 'No active Slack turn for this session.', live_wait_ms: wait,
+      review_url: expect.stringMatching(new RegExp(`/workspaces/${cell.projectId}/review\\?id=question%3A${saved[0]?.id}$`)) };
+    expect(first).toEqual(relayed);
     const replay = await cell.request(operation, { body });
     expect(replay.status).toBe(200);
-    expect(await replay.json()).toEqual({ ok: true, persisted: true, answers: [], channel_error: 'No active Slack turn for this session.', live_wait_ms: wait });
+    expect(await replay.json()).toEqual(relayed);
     const after = await rows();
     expect(after).toHaveLength(1);
     expect(after[0]).toMatchObject({ id: saved[0]?.id, askedAt: saved[0]?.askedAt, questions: [question] });

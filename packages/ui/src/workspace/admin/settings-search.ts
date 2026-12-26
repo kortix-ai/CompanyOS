@@ -42,7 +42,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     id: 'general-pause-triggers',
     section: 'general',
     label: 'Pause all triggers',
-    keywords: 'stop disable schedules loops webhooks automations',
+    keywords: 'stop disable schedules loops events webhooks automations',
   },
   { id: 'general-workspace-id', section: 'general', label: 'Workspace ID', keywords: 'uuid cli api identifier copy' },
 

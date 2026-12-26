@@ -29,15 +29,15 @@ export const RUNTIME_HELP = `Runtime triggers (no kortix.yaml commit):
   run <id>                 Fire once now.
   rm <id>                  Delete it.
   ls                       Also lists them, under "Created at runtime".
-  <id> is trigger.<hex> or reminder.<hex> (a loop).
+  <id> is trigger.<hex> or reminder.<hex>.
 
 Runtime source (add):
   --every <dur> | --cron "<expr>" [--timezone <tz>] | --at <iso> | --in <dur>
-                           A schedule (the default source).
+                           Scheduled (default, once or repeating).
   --on webhook --secret-env <NAME>
                            A signed HTTP call. POST to the printed webhook_url.
   --on event --connector <slug> --event <TYPE> [--config <json>]
-                           A connector event.
+                           Event: a connected app event.
   --on log --event <type>[,<type>…] [--source <glob>] [--subject <glob>]
          [--filter <path=value>]… [--expect-event-within <dur>]
                            Any event of the workspace event log (kortix events).
@@ -56,14 +56,14 @@ Runtime source (add):
 
 Runtime target (add):
   --session <id>           Wake this session (default: $KORTIX_SESSION_ID).
-                           A trigger that wakes its own session is a loop.
   --agent <name>           Start a new session of this agent on each fire.
   --run-app <slug> [--path </route>] [--method POST|GET]
                            Run code, no agent: call this App's route with the
                            event on each fire (the prompt is optional).
 
 Examples:
-  kortix triggers add "Did the deploy go green?" --runtime --every 1h
+  kortix triggers add "Did the deploy go green?" --in 24h
+  kortix triggers add "Check for replies" --runtime --every 1h
   kortix triggers add "CR merged: verify prod" --on cr-merged --cr 42
   kortix triggers add "The export finished: {{ event.data }}" --on log --event build.export.finished
   kortix triggers add "Qualify {{ event.data.text }}" --on log --event "*.message.received" --agent sales

@@ -1,5 +1,6 @@
 'use client';
 
+import { useStandaloneGoals } from '../sidebar/footer/project-goals-nav';
 import type { Bot } from '@kortix/sdk';
 import { useFeatureFlag } from '@kortix/sdk/react';
 import { AppWindowIcon, CaretRightIcon, FileTextIcon, LightbulbIcon, PencilSimpleIcon, TargetIcon, TimerIcon, type Icon } from '@phosphor-icons/react';
@@ -27,7 +28,7 @@ const GLYPH: Record<Exclude<StarterKind, 'role'>, Icon> = {
  */
 export function BotStarterCards({ bot, disabled, onStart }: { bot: Bot; disabled: boolean; onStart: (text: string) => void }) {
   const t = useTranslations('botPage.chat');
-  const goals = useFeatureFlag(bot.project_id, 'goals').enabled;
+  const goals = useStandaloneGoals(bot.project_id);
   const artifacts = useFeatureFlag(bot.project_id, 'artifacts').enabled;
   const template = botTemplateOf(bot);
   // A second click can land before the chat draws the first one's message.

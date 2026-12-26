@@ -501,6 +501,7 @@ export interface RelayedAsk {
   approved?: boolean
   grant?: string
   answers?: string[][]
+  reviewUrl?: string
 }
 
 function relayedAsk(body: unknown): RelayedAsk {
@@ -509,6 +510,7 @@ function relayedAsk(body: unknown): RelayedAsk {
   if (typeof ask.live_wait_ms === 'number' && Number.isFinite(ask.live_wait_ms) && ask.live_wait_ms >= 0) out.liveWaitMs = ask.live_wait_ms
   if (ask.approved === true) out.approved = true
   if (typeof ask.grant === 'string' && ask.grant) out.grant = ask.grant
+  if (typeof ask.review_url === 'string' && ask.review_url) out.reviewUrl = ask.review_url
   return out
 }
 

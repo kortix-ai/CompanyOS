@@ -135,21 +135,21 @@ describe('a new chat', () => {
 
   test('an agent with no description says what it can do', async () => {
     await draw({ bot: { ...BOT, description: '' } });
-    expect(text()).toContain('I can set and track goals, write documents, build small apps, and check things on a schedule.');
+    expect(text()).toContain('I can write documents, build small apps, and check things on a schedule.');
   });
 
   test('a card sends its message once, as the person, and leaves with the empty chat; the dots show at once', async () => {
     await draw();
-    expect(cards().map((card) => card.dataset.starter)).toEqual(['goal', 'document', 'check']);
-    const goal = cards()[0]!;
+    expect(cards().map((card) => card.dataset.starter)).toEqual(['document', 'app', 'check']);
+    const card = cards()[0]!;
     await act(async () => {
-      goal.click();
-      goal.click();
+      card.click();
+      card.click();
     });
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0]![0]).toMatchObject({ text: messages.botPage.chat.starters.goal.message, continue_thread: true });
+    expect(send.mock.calls[0]![0]).toMatchObject({ text: messages.botPage.chat.starters.document.message, continue_thread: true });
     expect(cards()).toHaveLength(0);
-    expect(text()).toContain(messages.botPage.chat.starters.goal.message);
+    expect(text()).toContain(messages.botPage.chat.starters.document.message);
     expect(dots()).toBe(1);
   });
 

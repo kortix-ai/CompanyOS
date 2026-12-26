@@ -22,7 +22,7 @@ import { PROJECT_ACTIONS } from '../../iam';
 import { askListable } from '../lib/needs-you/items';
 import { approvalCallerOf } from '../lib/http-approval-caller';
 import { projectReadView } from '../lib/project-read-view';
-import { listOpenAsks, parseAskId } from '../lib/session-asks';
+import { askReviewUrl, listOpenAsks, parseAskId } from '../lib/session-asks';
 import { getColleagueAccessAsk } from '../lib/colleague-access';
 import { decideGrantRequest, getGrantRequest } from '../lib/grant-requests';
 import { credentialHeadersOf, grantDeciderOf } from '../lib/http-grant-decider';
@@ -80,7 +80,8 @@ export function registerSessionAsksRoutes(): void {
         'Questions, permission asks, connector approvals and colleague access asks that wait on a person, newest first. ' +
         'Only asks the caller may decide, of sessions the caller may open: a project manager sees the sessions they can open, a member the sessions they launched. ' +
         'A private session is its owner\'s alone, unless the account lets admins open every session. ' +
-        '`surface_session_id` keeps the asks shown on that session (a hidden worker\'s asks show on its root).',
+        '`surface_session_id` keeps the asks shown on that session (a hidden worker\'s asks show on its root). ' +
+        'Each ask carries `review_url`, its Review link to pass to whoever decides; the link grants nothing.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -118,6 +119,7 @@ export function registerSessionAsksRoutes(): void {
         asks: visible.map((ask) => ({
           ...ask,
           session_title: openable.has(ask.surface_session_id) ? (sessions.get(ask.surface_session_id)?.title ?? null) : null,
+          review_url: askReviewUrl(projectId, ask.id),
         })),
         total: visible.length,
       });

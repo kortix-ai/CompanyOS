@@ -30,10 +30,6 @@ export interface PortLimits {
   returnEveryMs: number;
   /** A connect that answers within this long means the number is taken here. */
   busyProbeMs: number;
-  /** Notifications within this window are one notification. */
-  batchMs: number;
-  /** A port announced as ready is not announced again within this long. */
-  renotifyMs: number;
   /** HTTP probe: tries, the wait between them, and each try's limit. */
   probeTries: number;
   probeEveryMs: number;
@@ -44,8 +40,6 @@ export const DEFAULT_PORT_LIMITS: PortLimits = {
   dropAfterMs: 2_000,
   returnEveryMs: 5_000,
   busyProbeMs: 200,
-  batchMs: 2_000,
-  renotifyMs: 10 * 60_000,
   probeTries: 6,
   probeEveryMs: 5_000,
   probeTimeoutMs: 4_000,
@@ -100,13 +94,11 @@ export class LocalPortRegistry {
 
 interface MemoryFile {
   sessions: Record<string, { at: number; ports: Record<string, number> }>;
-  /** Local ports a session has connected to, ever (for the first-time notice). */
-  localhost: number[];
 }
 
 const MAX_REMEMBERED_SESSIONS = 200;
 
-/** `<home>/ports.json`: each session's shifted numbers, and the localhost ports sessions used. */
+/** `<home>/ports.json`: each session's shifted numbers. */
 export class PortMemory {
   private readonly file: string;
   private data: MemoryFile;
@@ -139,23 +131,14 @@ export class PortMemory {
     this.save();
   }
 
-  /** True the first time ever a session connects to this local port. */
-  firstLocalhostUse(port: number): boolean {
-    if (this.data.localhost.includes(port)) return false;
-    this.data.localhost.push(port);
-    this.save();
-    return true;
-  }
-
   private load(): MemoryFile {
     try {
       const parsed = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<MemoryFile>;
       return {
         sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
-        localhost: Array.isArray(parsed.localhost) ? parsed.localhost.filter((p) => Number.isInteger(p)) : [],
       };
     } catch {
-      return { sessions: {}, localhost: [] };
+      return { sessions: {} };
     }
   }
 
@@ -242,26 +225,30 @@ export function probeHttpPort(local: number, timeoutMs = DEFAULT_PORT_LIMITS.pro
 
 // ── One session's forwards ──────────────────────────────────────────────────
 
+/** A sandbox port on this computer's `localhost`. */
+export interface ForwardedPort {
+  port: number;
+  local: number;
+  name?: string;
+  /** It answers HTTP: a browser opens it. */
+  web?: true;
+}
+
 export interface PortsOptions {
   sessionId: string;
-  sessionTitle?: string;
   registry: LocalPortRegistry;
   memory: PortMemory;
   /** A connection to a forwarded port, paused: carry it to `port` in the sandbox. */
   onConnection: (port: number, socket: Socket) => void;
   /** The forwards changed (send FORWARDED, update the status file). */
-  onChange: (forwarded: Array<{ port: number; local: number; name?: string }>) => void;
-  notify: (title: string, body: string) => void;
+  onChange: (forwarded: ForwardedPort[]) => void;
   log: (line: string) => void;
   timers?: LinkTimers;
   probeHttp?: (local: number) => Promise<PortProtocol>;
   limits?: Partial<PortLimits>;
 }
 
-interface Forward {
-  port: number;
-  local: number;
-  name?: string;
+interface Forward extends ForwardedPort {
   servers: Server[];
   dropTimer: unknown;
   probeTimer: unknown;
@@ -274,10 +261,6 @@ export class SessionPorts {
   private readonly limits: PortLimits;
   private readonly owner: string;
   private readonly forwards = new Map<number, Forward>();
-  private readonly announcedAt = new Map<number, number>();
-  private readyBatch: number[] = [];
-  private shiftBatch: string[] = [];
-  private batchTimers: unknown[] = [];
   private chain: Promise<void> = Promise.resolve();
   private returnTimer: unknown;
   private lastSent = '';
@@ -291,10 +274,10 @@ export class SessionPorts {
     this.returnTimer = this.timers.setInterval(() => void this.checkReturn(), this.limits.returnEveryMs);
   }
 
-  forwarded(): Array<{ port: number; local: number; name?: string }> {
+  forwarded(): ForwardedPort[] {
     return [...this.forwards.values()]
       .sort((a, b) => a.port - b.port)
-      .map((f) => ({ port: f.port, local: f.local, ...(f.name ? { name: f.name } : {}) }));
+      .map((f) => ({ port: f.port, local: f.local, ...(f.name ? { name: f.name } : {}), ...(f.web ? { web: true } : {}) }));
   }
 
   /** The local number for a sandbox port, when it is forwarded. */
@@ -355,7 +338,6 @@ export class SessionPorts {
   /** The link ended for good: every listener closes. */
   close(): Promise<void> {
     this.timers.clearInterval(this.returnTimer);
-    for (const timer of this.batchTimers) this.timers.clearTimeout(timer);
     return this.serial(async () => {
       this.closed = true;
       for (const forward of [...this.forwards.values()]) await this.drop(forward, false);
@@ -406,7 +388,6 @@ export class SessionPorts {
       if (local !== port) {
         this.options.memory.remember(this.options.sessionId, port, local);
         this.options.log(`Port ${port} is on localhost:${local} (${port} is taken here)`);
-        this.shiftNotice(`port ${port} is on localhost:${local} (${port} is taken here)`);
       } else {
         this.options.log(`Port ${port} is on localhost:${local}`);
       }
@@ -446,44 +427,13 @@ export class SessionPorts {
     forward.probes++;
     const result = await (this.options.probeHttp ?? ((local) => probeHttpPort(local, this.limits.probeTimeoutMs)))(forward.local);
     if (this.forwards.get(forward.port) !== forward) return;
-    if (result === 'http') return this.announce(forward.port);
+    if (result === 'http') {
+      forward.web = true;
+      return this.changed();
+    }
     if (result === 'unknown' && forward.probes < this.limits.probeTries) {
       forward.probeTimer = this.timers.setTimeout(() => void this.probe(forward), this.limits.probeEveryMs);
     }
-  }
-
-  private title(): string {
-    return this.options.sessionTitle || 'a session';
-  }
-
-  private announce(port: number): void {
-    const now = this.timers.now();
-    const last = this.announcedAt.get(port);
-    if (last !== undefined && now - last < this.limits.renotifyMs) return;
-    this.announcedAt.set(port, now);
-    this.readyBatch.push(port);
-    if (this.readyBatch.length > 1) return;
-    this.batchTimers.push(
-      this.timers.setTimeout(() => {
-        const locals = this.readyBatch.map((p) => this.forwards.get(p)?.local).filter((l): l is number => l !== undefined);
-        this.readyBatch = [];
-        if (locals.length === 0) return;
-        const where = locals.map((local, index) => (index === 0 ? `localhost:${local}` : `:${local}`)).join(', ');
-        this.options.notify('Kortix', `${where} ready · ${this.title()}`);
-      }, this.limits.batchMs),
-    );
-  }
-
-  private shiftNotice(text: string): void {
-    this.shiftBatch.push(text);
-    if (this.shiftBatch.length > 1) return;
-    this.batchTimers.push(
-      this.timers.setTimeout(() => {
-        const items = this.shiftBatch;
-        this.shiftBatch = [];
-        this.options.notify('Kortix', `${this.title()}: ${items.join('; ')}`);
-      }, this.limits.batchMs),
-    );
   }
 }
 

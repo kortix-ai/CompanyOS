@@ -60,3 +60,34 @@ describe('RuntimeEnvSchema — RESTRICT_ACCOUNT_CREATION', () => {
     expect(env.RESTRICT_ACCOUNT_CREATION).toBe(true);
   });
 });
+
+// The page reads the config the server serialized, so both sides run these checks.
+describe('parseRuntimeEnv — checks and defaults', () => {
+  test('an undefined value takes the default, as an absent one does', () => {
+    const env = parseRuntimeEnv({ ...REQUIRED, CONNECTORS_ENABLED: undefined, AUTH_METHODS: undefined });
+    expect(env.CONNECTORS_ENABLED).toBe(true);
+    expect(env.AUTH_METHODS).toBe('magic,password');
+    expect(env.APP_URL).toBe('http://localhost:3000');
+    expect(env.SENTRY_DSN).toBeUndefined();
+  });
+
+  test('an explicit empty string is a value, not a default', () => {
+    expect(parseRuntimeEnv({ ...REQUIRED, AUTH_METHODS: '' }).AUTH_METHODS).toBe('');
+  });
+
+  test('accepts root-relative SUPABASE_URL and BACKEND_URL (same-origin proxy)', () => {
+    const env = parseRuntimeEnv({ ...REQUIRED, SUPABASE_URL: '/supabase', BACKEND_URL: '/v1' });
+    expect([env.SUPABASE_URL, env.BACKEND_URL]).toEqual(['/supabase', '/v1']);
+  });
+
+  test.each([
+    ['SUPABASE_URL', undefined],
+    ['SUPABASE_URL', 'ftp://files.example.com'],
+    ['BACKEND_URL', 'not a url'],
+    ['BACKEND_URL', 'javascript:alert(1)'],
+    ['SUPABASE_ANON_KEY', ''],
+    ['APP_URL', 'kortix'],
+  ])('refuses %s = %p and names it', (key, value) => {
+    expect(() => parseRuntimeEnv({ ...REQUIRED, [key]: value })).toThrow(key);
+  });
+});

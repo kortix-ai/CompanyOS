@@ -3,12 +3,12 @@
 /**
  * Global TOTP step-up machinery, three pieces sharing one challenge dialog:
  *
- * - `MfaStepUpProvider` — mounted once in the root layout. The SDK's api-client
- *   dispatches `kortix:mfa-required` whenever ANY backend call is denied with
- *   the coded 403 `account_mfa_required` (account-wide "Require MFA" is on and
- *   this session is aal1). This provider catches that event and walks the user
- *   through a TOTP challenge, upgrading the Supabase session to aal2 so the
- *   retried action passes the IAM gate.
+ * - `MfaStepUpPrompt` — the SDK's api-client dispatches `kortix:mfa-required`
+ *   whenever ANY backend call is denied with the coded 403
+ *   `account_mfa_required` (account-wide "Require MFA" is on and this session is
+ *   aal1). The first event loads and mounts this prompt (`SecurityPromptHosts`
+ *   in the root layout). It walks the user through a TOTP challenge, upgrading
+ *   the Supabase session to aal2 so the retried action passes the IAM gate.
  * - `MfaGate` — mounted in the `(app)` shell (KRTX-1386). An aal1 session with
  *   a verified TOTP factor gets the challenge INSTEAD of the app: an enrolled
  *   second factor that no sign-in ever asks for protects nothing. Nothing under
@@ -286,8 +286,9 @@ function CodeCells({
   );
 }
 
-export function MfaStepUpProvider({ children }: { children?: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
+/** Opens as it mounts, for the event that loaded it, and again on each later event. */
+export function MfaStepUpPrompt() {
+  const [open, setOpen] = useState(true);
 
   useEffect(() => {
     const onRequired = () => setOpen(true);
@@ -296,18 +297,15 @@ export function MfaStepUpProvider({ children }: { children?: React.ReactNode }) 
   }, []);
 
   return (
-    <>
-      {children}
-      <MfaChallengeDialog
-        open={open}
-        dismissible
-        onDismiss={() => {
-          clearPendingMfaAction();
-          setOpen(false);
-        }}
-        onVerified={() => setOpen(false)}
-      />
-    </>
+    <MfaChallengeDialog
+      open={open}
+      dismissible
+      onDismiss={() => {
+        clearPendingMfaAction();
+        setOpen(false);
+      }}
+      onVerified={() => setOpen(false)}
+    />
   );
 }
 

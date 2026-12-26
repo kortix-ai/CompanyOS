@@ -56,8 +56,7 @@ import {
   scrubEvent,
   shouldRecordSession,
 } from './posthog-config';
-import { SESSION_LABELS } from './replay-labels';
-import { UiTextIndex } from './replay-text';
+import type { UiTextIndex } from './replay-text';
 
 type PostHog = (typeof import('posthog-js/dist/module.no-external'))['default'];
 
@@ -72,8 +71,8 @@ let project: PostHogProject | null = null;
 /** The signed-in person (`created_at` of the Supabase user), or null. */
 let replayUser: { signedUpAt: string } | null = null;
 let recorder: Promise<unknown> | null = null;
-/** Our interface text in every locale this page rendered. Empty until built: then nothing shows. */
-const uiText = new UiTextIndex();
+/** Our interface text in every locale this page rendered. Until it is built, nothing shows. */
+let uiText: UiTextIndex | undefined;
 const indexedLocales = new Set<Locale>();
 
 /** The locale the page renders now (`I18nProvider` keeps `<html lang>` in sync). */
@@ -85,18 +84,25 @@ function pageLocale(): Locale {
 /**
  * Adds the page's catalog and relative times to `uiText` once per locale, and
  * the session screen's English labels once. The catalog is already loaded for
- * rendering.
+ * rendering. The index itself downloads here: only a masked page asks for it.
  */
 async function indexPageLocale(): Promise<void> {
   const locale = pageLocale();
   if (indexedLocales.has(locale)) return;
-  if (indexedLocales.size === 0) uiText.addCatalog(SESSION_LABELS, 'en');
   indexedLocales.add(locale);
-  uiText.addRelativeTimes(locale);
   try {
+    const [{ UiTextIndex }, { SESSION_LABELS }] = await Promise.all([
+      import('./replay-text'),
+      import('./replay-labels'),
+    ]);
+    if (!uiText) {
+      uiText = new UiTextIndex();
+      uiText.addCatalog(SESSION_LABELS, 'en');
+    }
+    uiText.addRelativeTimes(locale);
     uiText.addCatalog(await loadClientCatalog(locale), locale);
   } catch {
-    // No catalog: that locale's text stays hidden.
+    // No index or no catalog: that locale's text stays hidden.
   }
 }
 
@@ -108,7 +114,7 @@ function revealReplayText(text: string, element: HTMLElement | undefined): strin
   if (element?.closest(REPLAY_CONTENT_SELECTOR)) return maskReplayText(text);
   // A locale switch while recording: index its catalog; its text shows once that finishes.
   if (!indexedLocales.has(pageLocale())) void indexPageLocale();
-  return uiText.reveal(text, maskReplayText);
+  return uiText?.reveal(text, maskReplayText) ?? maskReplayText(text);
 }
 
 /** The signed-in Supabase user the page starts with. */

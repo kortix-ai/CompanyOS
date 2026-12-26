@@ -5,7 +5,6 @@ import { finalizeServerSignOut } from '@/lib/auth/finalize-sign-out';
 import { stashSignOutNotice } from '@/lib/auth/sign-out-notice';
 import { runSignOut, SIGN_OUT_DESTINATION } from '@/lib/auth/sign-out-sequence';
 import { dropServerSessionCookie, endServerSession } from '@/lib/auth/session-api';
-import { resetClientState } from '@/lib/utils/reset-client-state';
 import { withTimeBudget } from '@kortix/ui/internal/lib/utils/time-budget';
 
 export { SIGN_OUT_DESTINATION };
@@ -71,6 +70,10 @@ export function signOutDestination(returnUrl?: string): string {
  */
 export async function performSignOut(options?: { returnUrl?: string }): Promise<void> {
   const destination = signOutDestination(options?.returnUrl);
+  // A signed-in document already has it. Asked for first, so `/logout` opened
+  // cold downloads it beside the server's half, not on the reset's budget.
+  const signedInState = import('@/lib/auth/signed-in-state');
+  signedInState.catch(() => {});
   let left = false;
   try {
     // First, while the access token still works: the next person on this
@@ -81,7 +84,7 @@ export async function performSignOut(options?: { returnUrl?: string }): Promise<
       // The server revokes at GoTrue and expires the HttpOnly cookie, also
       // when GoTrue fails; the error it relays drives the sequence's retry.
       endSession: (scope) => endServerSession(scope ?? 'global'),
-      resetClientState,
+      resetClientState: async () => (await signedInState).resetClientState(),
       dropAuthCookie: expireSupabaseAuthCookie,
       // The toast cannot live in THIS document (`leave` replaces it), so the
       // notice is stashed for the `/auth` document that follows.

@@ -2,7 +2,7 @@
 
 import { ProjectPendingScreen } from '@/components/projects/project-pending-screen';
 import { useAuth } from '@/features/providers/auth-provider';
-import { KORTIX_SESSION_PRESENT_COOKIE } from '@/lib/supabase/constants';
+import { browserHoldsSessionCookie } from '@/lib/auth/session-present';
 import {
   LANDING_HOLD_ATTRIBUTE,
   LANDING_HOLD_CSS,
@@ -105,12 +105,4 @@ export function LandingAuthGate({ children }: { children: ReactNode }) {
       )}
     </>
   );
-}
-
-/**
- * The exact check: the server's session presence hint is set. The session
- * cookie itself is HttpOnly; the hint carries no token.
- */
-function browserHoldsSessionCookie(): boolean {
-  return document.cookie.split('; ').some((entry) => entry === `${KORTIX_SESSION_PRESENT_COOKIE}=1`);
 }

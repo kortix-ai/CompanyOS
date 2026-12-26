@@ -9,10 +9,9 @@ import {
 } from '@/lib/auth/browser-session';
 import { IDENTITY_MARKER_KEY, shouldResetClientState } from '@/lib/auth/identity-marker';
 import { performSignOut } from '@/lib/auth/perform-sign-out';
-import { adoptDeviceCaches } from '@/lib/device-caches';
+import { browserHoldsSessionCookie } from '@/lib/auth/session-present';
 import { safeGetItem, safeSetItem } from '@kortix/ui/internal/lib/storage/managed-storage';
 import { rememberValidatedUser } from '@/lib/supabase/mfa';
-import { resetClientState } from '@/lib/utils/reset-client-state';
 import type { User } from '@supabase/supabase-js';
 import {
   createContext,
@@ -45,6 +44,17 @@ type AuthContextType = {
 
 const AUTH_BOOTSTRAP_TIMEOUT_MS = 15_000;
 
+/** What the retry screen says about a failed sign-in read. */
+function authError(error: unknown): Error {
+  if (
+    error instanceof SessionUnavailableError ||
+    (error instanceof Error && error.message.startsWith('Authentication did not answer'))
+  ) {
+    return new Error('Authentication is not responding. Check your connection and retry.');
+  }
+  return error instanceof Error ? error : new Error('Authentication failed');
+}
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 let initialSessionRead: Promise<BrowserSession | null> | null = null;
@@ -55,7 +65,8 @@ let initialSessionReadTaken = false;
  * validates the session with GoTrue) during the first render, once per
  * document. The bootstrap effect runs only after the page hydrates, and
  * hydration waits for the i18n catalog (`I18nProvider`). Started here, the
- * auth round trip runs beside the catalog download instead of after it.
+ * auth round trip runs beside the catalog download instead of after it. So does
+ * the signed-in state's chunk, when this browser holds a session.
  */
 function startInitialSessionRead() {
   if (typeof window === 'undefined' || initialSessionRead || initialSessionReadTaken) return;
@@ -63,6 +74,7 @@ function startInitialSessionRead() {
   // The bootstrap awaits it and handles the error. This handler only keeps a
   // rejection that lands before it awaits from reading as unhandled.
   initialSessionRead.catch(() => {});
+  if (browserHoldsSessionCookie()) void import('@/lib/auth/signed-in-state').catch(() => {});
 }
 
 /** The first bootstrap takes the started read, once. Retries read again. */
@@ -112,6 +124,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         // Fence pending requests before cleanup yields or the new token lands.
         setBootstrapAuthToken(null);
         setCachedAuthToken(null);
+      }
+      // A failed download rejects: nobody publishes a user over state this
+      // document could not reset.
+      const { adoptDeviceCaches, resetClientState } = await import('@/lib/auth/signed-in-state').catch(() => {
+        throw new SessionUnavailableError(null);
+      });
+      if (mustReset) {
         try {
           await resetClientState();
         } catch (error) {
@@ -164,14 +183,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       } catch (error) {
         if (!active) return;
         console.warn('[AuthProvider] Failed to bootstrap initial session:', error);
-        setBootstrapError(
-          error instanceof SessionUnavailableError ||
-            (error instanceof Error && error.message.startsWith('Authentication did not answer'))
-            ? new Error('Authentication is not responding. Check your connection and retry.')
-            : error instanceof Error
-              ? error
-              : new Error('Authentication failed'),
-        );
+        setBootstrapError(authError(error));
       } finally {
         if (active) setIsLoading(false);
       }
@@ -191,7 +203,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       // long enough for every consumer that reads on mount to fetch against
       // them.
       if (nextUserId && event === 'SIGNED_IN') {
-        await adoptUser(nextUserId);
+        try {
+          await adoptUser(nextUserId);
+        } catch (error) {
+          // The app's gate shows its retry, which bootstraps again.
+          if (active) setBootstrapError(authError(error));
+          return;
+        }
         if (!active) return;
       }
 
@@ -233,9 +251,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           }
           break;
         }
-        case 'SIGNED_OUT':
+        case 'SIGNED_OUT': {
           setBootstrapAuthToken(null);
           setCachedAuthToken(null);
+          const { resetClientState } = await import('@/lib/auth/signed-in-state');
           await resetClientState();
           // This branch no longer calls `safeRemoveItem(IDENTITY_MARKER_KEY)`
           // directly — an earlier revision did, which deleted the exact
@@ -252,6 +271,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           // unconditionally (`safeSetItem` in `adoptUser`, above) regardless
           // of whether this branch ran.
           break;
+        }
         case 'TOKEN_REFRESHED':
           if (newSession?.access_token) {
             setCachedAuthToken(newSession.access_token);

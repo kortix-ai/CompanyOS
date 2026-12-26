@@ -1,9 +1,9 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
-const entry = resolve(import.meta.dir, '../index.ts');
 const project = '00000000-0000-4000-a000-000000000111';
 const session = '11111111-1111-4111-8111-111111111111';
 const account = '00000000-0000-4000-a000-000000000222';
@@ -72,7 +72,7 @@ afterEach(() => {
 async function run(args: string[]) {
   const env: Record<string, string | undefined> = { ...process.env, KORTIX_CONFIG_FILE: join(root, 'config.json'), KORTIX_DISABLE_SANDBOX_ENV_FILE: '1', KORTIX_NO_UPDATE_CHECK: '1', NO_COLOR: '1' };
   for (const key of ['KORTIX_TOKEN', 'KORTIX_API_URL', 'KORTIX_PROJECT_ID', 'BASH_ENV']) delete env[key];
-  const child = Bun.spawn([process.execPath, entry, 'sessions', ...args, '--host', 'test', '--project', project], {
+  const child = Bun.spawn([...cliCommand, 'sessions', ...args, '--host', 'test', '--project', project], {
     cwd: root, env, stdout: 'pipe', stderr: 'pipe',
   });
   const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);

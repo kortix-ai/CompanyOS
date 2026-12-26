@@ -1,7 +1,8 @@
+import { cliCommand } from '../../__tests__/support/cli-command.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 import {
   CATEGORY_ORDER,
@@ -270,7 +271,6 @@ describe('shouldPullImages', () => {
 
 // ── `kortix self-host env` CLI black-box coverage ────────────────────────────
 
-const CLI_ENTRY = resolve(import.meta.dir, '..', '..', 'index.ts');
 
 // IMPORTANT: every invocation below is pinned to a random, never-reused
 // `--instance` name. `env set`/`env rotate` (unlike every other
@@ -306,7 +306,7 @@ describe('kortix self-host env (CLI)', () => {
 
   async function run(args: string[]) {
     const proc = Bun.spawn({
-      cmd: [process.execPath, CLI_ENTRY, 'self-host', ...args, '--instance', instance],
+      cmd: [...cliCommand, 'self-host', ...args, '--instance', instance],
       cwd: tmp,
       env: {
         ...process.env,
@@ -503,7 +503,7 @@ describe('kortix self-host init/start required-secrets warning (CLI)', () => {
 
   async function run(args: string[]) {
     const proc = Bun.spawn({
-      cmd: [process.execPath, CLI_ENTRY, 'self-host', ...args, '--instance', instance],
+      cmd: [...cliCommand, 'self-host', ...args, '--instance', instance],
       cwd: tmp,
       env: {
         ...process.env,

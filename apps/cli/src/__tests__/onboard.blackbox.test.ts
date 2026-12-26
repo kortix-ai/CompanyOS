@@ -4,13 +4,13 @@
  * 2026-11-10: onboarding was 13 hand-run steps; one run of these commands now
  * makes kortix.yaml real and says exactly what a person still has to do.
  */
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const PROJECT_ID = '00000000-0000-4000-a000-000000000901';
 const ACCOUNT_ID = '00000000-0000-4000-a000-000000000902';
 const BASE = `/v1/workspaces/${PROJECT_ID}`;
@@ -121,7 +121,7 @@ async function runCli(args: string[], overrides: Record<string, string | undefin
   };
   for (const key of ['KORTIX_API_URL', 'KORTIX_TOKEN', 'KORTIX_CLI_TOKEN', 'KORTIX_PROJECT_ID', 'GH_TOKEN', 'GITHUB_TOKEN']) delete env[key];
   Object.assign(env, overrides);
-  const child = Bun.spawn({ cmd: [process.execPath, CLI_ENTRY, ...args], cwd: repoDir, env, stdout: 'pipe', stderr: 'pipe' });
+  const child = Bun.spawn({ cmd: [...cliCommand, ...args], cwd: repoDir, env, stdout: 'pipe', stderr: 'pipe' });
   const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
   return { code, stdout, stderr };
 }

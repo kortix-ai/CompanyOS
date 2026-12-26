@@ -1,3 +1,4 @@
+import { cliCommand } from '../__tests__/support/cli-command.ts';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,7 +17,7 @@ test('create-service-account posts metadata only and prints only the receipt', a
   } });
   const home = mkdtempSync(join(tmpdir(), 'kortix-sa-'));
   const run = async (args: string[]) => {
-    const child = Bun.spawn(['bun', join(import.meta.dir, '..', 'index.ts'), 'secrets', ...args], {
+    const child = Bun.spawn([...cliCommand, 'secrets', ...args], {
       cwd: home, stdout: 'pipe', stderr: 'pipe', env: {
         PATH: process.env.PATH ?? '', HOME: home, CI: '1', NO_COLOR: '1',
         KORTIX_DISABLE_SANDBOX_ENV_FILE: '1', KORTIX_CONFIG_FILE: join(home, 'config.json'),

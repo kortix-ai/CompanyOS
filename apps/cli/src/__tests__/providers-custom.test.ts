@@ -1,5 +1,6 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 
 import { parseCustomModel } from '../commands/providers.ts';
 
@@ -10,7 +11,6 @@ import { parseCustomModel } from '../commands/providers.ts';
  */
 
 const CLI_ROOT = resolve(import.meta.dir, '..', '..');
-const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
 const PROJECT_ID = 'proj-test-1234';
 const BASE = `/v1/workspaces/${PROJECT_ID}`;
 
@@ -106,7 +106,7 @@ afterAll(() => server.stop(true));
 async function runCli(args: string[], stdin?: string) {
   captured = [];
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, 'providers', 'custom', ...args, '--project', PROJECT_ID],
+    cmd: [...cliCommand, 'providers', 'custom', ...args, '--project', PROJECT_ID],
     cwd: CLI_ROOT,
     env: {
       ...(process.env as Record<string, string>),
@@ -255,7 +255,7 @@ describe('kortix providers retry', () => {
   async function runRetry(args: string[]) {
     resourceRequests = [];
     const proc = Bun.spawn({
-      cmd: [process.execPath, CLI_ENTRY, 'providers', 'retry', ...args, '--account', ACCOUNT_ID],
+      cmd: [...cliCommand, 'providers', 'retry', ...args, '--account', ACCOUNT_ID],
       cwd: CLI_ROOT,
       env: {
         ...(process.env as Record<string, string>),

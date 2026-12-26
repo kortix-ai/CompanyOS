@@ -1897,6 +1897,9 @@ flow(
         requestId = asked.json<{ request_id: string; ask_id: string }>().request_id;
         askId = asked.json<{ ask_id: string }>().ask_id;
         if (askId !== `grant:${requestId}`) throw new Error(`ask id ${askId}`);
+        // The Review link the agent passes on: this workspace's Review page with the ask selected.
+        const reviewUrl = asked.json<{ review_url?: string }>().review_url ?? '';
+        if (!reviewUrl.endsWith(`/workspaces/${project.id}/review?id=${encodeURIComponent(askId)}`)) throw new Error(`review_url ${reviewUrl}`);
         const again = await session.client.post('/v1/workspaces/:projectId/grant-requests',
           { resource_type: 'app', resource_id: slug }, { params });
         again.status(202).body().has('$.request_id', requestId);
@@ -1946,13 +1949,15 @@ flow(
         (await world.owner.post('/v1/workspaces/:projectId/grant-requests/:requestId/decide', { decision: 'allow' }, { params: { ...params, requestId: id } }))
           .status(409).body().has('$.code', 'ALREADY_DECIDED');
       });
-      await ctx.step('real CLI with the agent\'s session token: `kortix access ask connector crm` exits 0; `kortix access asks --json` lists it; the owner denies it', async () => {
+      await ctx.step('real CLI with the agent\'s session token: `kortix access ask connector crm` exits 0 and prints its Review link; `kortix access asks --json` lists it; the owner denies it', async () => {
         const sandbox = new CliSandbox('agp18');
         try {
           const asked = await sandbox.run(['access', 'ask', 'connector', 'crm', '--reason', 'sync leads', '--json'], { env: cliEnv(ctx, session, project.id) });
           if (asked.exitCode !== 0) throw new Error(`kortix access ask: exit ${asked.exitCode}: ${asked.all.slice(0, 600)}`);
           const request = JSON.parse(asked.stdout) as { request_id: string; resource_type: string; agent_name: string };
           if (request.resource_type !== 'connector' || request.agent_name !== 'outreach') throw new Error(`asked ${asked.stdout}`);
+          const text = await sandbox.run(['access', 'ask', 'connector', 'crm'], { env: cliEnv(ctx, session, project.id) });
+          if (text.exitCode !== 0 || !text.stdout.includes(`review?id=grant%3A${request.request_id}`)) throw new Error(`kortix access ask prints no Review link: ${text.all.slice(0, 600)}`);
           const listed = await sandbox.run(['access', 'asks', '--json'], { env: cliEnv(ctx, session, project.id) });
           if (listed.exitCode !== 0 || !listed.stdout.includes(request.request_id)) throw new Error(`kortix access asks: exit ${listed.exitCode}: ${listed.all.slice(0, 600)}`);
           (await world.owner.post('/v1/workspaces/:projectId/grant-requests/:requestId/decide', { decision: 'deny' }, { params: { ...params, requestId: request.request_id } }))
@@ -2084,7 +2089,9 @@ flow(
       await ctx.step('a member asks for the App (202, open); an App that does not exist → 404 grant_resource_not_found', async () => {
         const asked = await ctx.client.as(asker).post('/v1/workspaces/:projectId/grant-requests', { resource_type: 'app', resource_id: slug, reason: 'open the pipeline' }, { params });
         asked.status(202).body().has('$.status', 'open').has('$.requester_type', 'user').has('$.ask_id', null);
-        requestId = asked.json<{ request_id: string }>().request_id;
+        const request = asked.json<{ request_id: string; review_url?: string }>();
+        requestId = request.request_id;
+        if (!request.review_url?.endsWith(`/workspaces/${project.id}/review?id=request%3A${requestId}`)) throw new Error(`review_url ${request.review_url}`);
         (await ctx.client.as(asker).post('/v1/workspaces/:projectId/grant-requests', { resource_type: 'app', resource_id: `${slug}-missing` }, { params }))
           .status(404).body().has('$.code', 'grant_resource_not_found');
       });

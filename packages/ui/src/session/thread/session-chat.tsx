@@ -637,6 +637,7 @@ function useStartupOver(startup: object | null, phase: 'works' | 'idle' | 'ended
 interface TurnRowRenderContext {
   lastCompactionTurnIndex: number;
   activeTurnId: string | null;
+  running: boolean;
   pendingDelivery: boolean;
   startingTurnId?: string | null;
   pendingPromptsByMessageId: ReadonlyMap<string, SessionPrompt>;
@@ -725,12 +726,13 @@ function renderTranscriptTurnEntry(
   const suppressedFailedCompaction =
     isFailedCompaction && turnIndex < ctx.lastCompactionTurnIndex;
 
-  const confirmedActive = turnIsConfirmedActive({
-    isTurnWorking,
-    turnId: turn.id,
+  const isConfirmedActive = (candidate: SessionLogTurn) => turnIsConfirmedActive({
+    isTurnWorking: candidate.live,
+    turnId: candidate.id,
     activeTurnId: ctx.activeTurnId,
     pendingDelivery: ctx.pendingDelivery,
   });
+  const confirmedActive = isConfirmedActive(turn);
   const pendingPrompt =
     !confirmedActive && turn.assistant.length === 0
       ? ctx.pendingPromptsByMessageId.get(turn.id)
@@ -738,6 +740,12 @@ function renderTranscriptTurnEntry(
   const promptAuthorId = ctx.pendingPromptsByMessageId.get(turn.id)?.author_user_id;
   const agentRunProps = ctx.agentRunLayout.propsOf(turn.id);
   const rowLive = turn.live || !!agentRunProps.agentRun?.live;
+  // The turn that may say Working: this one, or an agent's report this row draws.
+  const workingRowTurnId = ctx.running
+    ? [turn, ...(agentRunProps.runTurns ?? [])].find((candidate) => isConfirmedActive(candidate) || (
+        candidate.live && ctx.activeTurnId === null && candidate.assistant.some((reply) => reply.status === 'streaming')
+      ))?.id
+    : undefined;
   const renderKey = ctx.turnRenderKeys.get(turn.id) ?? turn.id;
   const turnAuthor =
     authorForTurn(
@@ -784,6 +792,7 @@ function renderTranscriptTurnEntry(
         onLoadFullText={ctx.onLoadFullText}
         showBusyRow={ctx.fallbackBusyRowTurnId === turn.id}
         starting={ctx.startingTurnId === turn.id}
+        workingRowTurnId={workingRowTurnId}
         pendingDelivery={ctx.pendingDelivery && (rowLive || ctx.fallbackBusyRowTurnId === turn.id)}
         viewportClassName={switchesBefore && !ctx.transcriptRows ? 'mt-6' : turnGap}
         turn={turn}
@@ -2976,8 +2985,8 @@ export function SessionChat({
   }, [turns, workingTurn, activeTurnId, working.pendingDelivery, deliveringPromptIds]);
   /**
    * Is ANY turn going to draw the waiting row of a messages-only thread, its
-   * typing dots? Everywhere else no row says that a prompt waits: Stop does,
-   * and "Thinking" is only for an open thought (KRTX-6060).
+   * typing dots? In the full transcript a confirmed turn can draw a neutral
+   * Working line. An unstarted prompt never draws it.
    *
    * `resolveWorkingTurn` deliberately declines to name a turn in two states,
    * and both are states in which the session is very much working:
@@ -5063,10 +5072,12 @@ export function SessionChat({
     const view = scrollRef.current;
     if (firstSettledTurn > 0 && view?.clientHeight && view.scrollHeight <= view.clientHeight) setFirstPaintRows((rows) => rows * 2);
   }, [firstSettledTurn, firstPaintRows, scrollRef]);
+  const running = isServerBusy && !working.pendingDelivery && (working.source === 'stream' || serverHoldsTurn);
   const trailingTurnContext: TurnRowRenderContext | null = turns.length > 0
     ? {
         lastCompactionTurnIndex,
         activeTurnId,
+        running,
         pendingDelivery: !!working.pendingDelivery,
         startingTurnId,
         pendingPromptsByMessageId,
@@ -5967,6 +5978,7 @@ export function SessionChat({
                             first={firstSettledTurn}
                             lastCompactionTurnIndex={lastCompactionTurnIndex}
                             activeTurnId={activeTurnId}
+                            running={settledHasLiveRow && running}
                             pendingDelivery={!!working.pendingDelivery}
                             pendingPromptsByMessageId={pendingPromptsByMessageId}
                             agentRunLayout={settledAgentRunLayout}

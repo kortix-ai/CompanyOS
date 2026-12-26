@@ -136,12 +136,12 @@ describe('My Kortix agent', () => {
   // The follow-through rule names the kortixd `kortix_schedules` actions: a renamed action
   // there leaves My Kortix calling one that does not exist.
   test('the guide maps each schedule word to its kortix command', () => {
-    for (const command of ['`kortix loops add "<text>" --in 3h --every 3h`', '`kortix triggers add "<text>" --on <source>`', '`kortix triggers add <slug> … --disabled --apply`', '`kortix triggers fire <slug> --dry-run`', '`kortix triggers enable <slug> --apply`']) {
+    for (const command of ['`kortix triggers add "<text>" --in 3h --every 3h`', '`kortix triggers add "<text>" --on <source>`', '`kortix triggers add <slug> … --disabled --apply`', '`kortix triggers fire <slug> --dry-run`', '`kortix triggers enable <slug> --apply`']) {
       expect(MY_KORTIX_GUIDE).toContain(command);
     }
   });
 
-  test('the prompt sets a check-in after every wait, with the loop and trigger commands', () => {
+  test('the prompt sets a check-in after every wait, with the trigger commands', () => {
     const section = MY_KORTIX_GUIDE.slice(
       MY_KORTIX_GUIDE.indexOf('## Follow through: never wait blind'),
       MY_KORTIX_GUIDE.indexOf('## What you remember about this person'),
@@ -151,7 +151,7 @@ describe('My Kortix agent', () => {
       expect(section).toContain(name);
     }
     expect(section).toContain('set up the check-in before you end the turn');
-    expect(section).toContain('Delete every loop and wake-up the moment the work is done');
+    expect(section).toContain('Delete every session trigger the moment the work is done');
     expect(MY_KORTIX_GUIDE).toContain('Never guess how Kortix works');
     // Long jobs: one pattern over hand-offs, workflows, wake-ups, state and clean-up.
     expect(section).toContain('## Long jobs: plan, delegate, set wake-ups, keep state, close out');

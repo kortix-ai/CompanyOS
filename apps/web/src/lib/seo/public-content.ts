@@ -117,7 +117,7 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
     slug: 'use-cases',
     title: 'Use cases: AI agents doing real company work',
     description:
-      'How teams put a workforce of AI agents to work — the loops they engineer, the deliverables they ship, and the reviewed changes that make the company better every day.',
+      'How teams put a workforce of AI agents to work — the triggers they set up, the deliverables they ship, and the reviewed changes that make the company better every day.',
     htmlPath: '/use-cases',
   },
   {

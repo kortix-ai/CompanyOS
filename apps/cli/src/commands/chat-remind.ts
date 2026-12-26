@@ -116,7 +116,7 @@ export async function runBoardRemind(argv: string[]): Promise<number> {
 
   const own = await ownSessionId(flags.host);
   if (!own) {
-    return fail('Only an agent sets a reminder on its chat, from its chat session or a task session (KORTIX_SESSION_ID). For any other session: kortix loop "<prompt>" --session <id>.');
+    return fail('Only an agent sets a reminder on its chat, from its chat session or a task session (KORTIX_SESSION_ID). For any other session: kortix triggers add "<prompt>" --in <duration> --session <id>.');
   }
   const ctxOpts: CtxOpts = own.projectId
     ? { projectArg: flags.project ?? own.projectId, hostArg: flags.host, envPin: !flags.project && !flags.host }

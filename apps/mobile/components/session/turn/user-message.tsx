@@ -532,9 +532,9 @@ function UserMessageImpl({
       <SourcePill
         mark={<Icon as={AlarmIcon} size={12} className="text-muted-foreground" />}
         sheetMark={<Icon as={AlarmIcon} size={22} className="text-foreground" />}
-        source="Loop"
+        source="Trigger"
         sender={kind}
-        title="Loop"
+        title="Trigger"
         subtitle={kind}
         rows={[{ label: 'ID', value: reminderInfo.id }]}
       />,

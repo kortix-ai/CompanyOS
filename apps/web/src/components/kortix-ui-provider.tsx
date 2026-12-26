@@ -206,6 +206,7 @@ export function KortixUiProvider({ children }: { children: ReactNode }) {
       connectorsEnabled: isConnectorsEnabled(),
       managedModelsEnabled: isManagedProviderEnabled(),
       deploymentVersion: getEnv().VERSION,
+      standaloneGoalsEnabled: getEnv().STANDALONE_GOALS_ENABLED,
       // apps/web mounts the command palette (⌘K) and the settings shortcut (⌘,).
       commandPaletteShortcut: true,
       // apps/web/public/provider-icons holds the provider logos.

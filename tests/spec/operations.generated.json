@@ -1504,7 +1504,7 @@
     "operation_id": "sessions.reminders.delete",
     "action": "project.session.start",
     "exposure": "agent",
-    "summary": "Delete a loop",
+    "summary": "Delete a trigger",
     "tags": [
       "workspaces"
     ]
@@ -6712,7 +6712,7 @@
     "operation_id": "reminders.list",
     "action": "project.session.read",
     "exposure": "agent",
-    "summary": "List the loops of a workspace",
+    "summary": "List the triggers of a workspace",
     "tags": [
       "workspaces"
     ]
@@ -7290,7 +7290,7 @@
     "operation_id": "sessions.reminders.list",
     "action": "project.session.start",
     "exposure": "agent",
-    "summary": "List the loops of a session",
+    "summary": "List the triggers of a session",
     "tags": [
       "workspaces"
     ]
@@ -7302,7 +7302,7 @@
     "operation_id": "sessions.reminders.get",
     "action": "project.session.read",
     "exposure": "agent",
-    "summary": "Read one loop",
+    "summary": "Read one trigger",
     "tags": [
       "workspaces"
     ]
@@ -8478,7 +8478,7 @@
     "operation_id": "sessions.reminders.update",
     "action": "project.session.start",
     "exposure": "agent",
-    "summary": "Pause or resume a loop, or let it run while triggers are paused",
+    "summary": "Pause or resume a trigger, or let it run while triggers are paused",
     "tags": [
       "workspaces"
     ]
@@ -13704,7 +13704,7 @@
     "operation_id": "sessions.reminders.create",
     "action": "project.session.start",
     "exposure": "agent",
-    "summary": "Create a loop on a session",
+    "summary": "Create a trigger on a session",
     "tags": [
       "workspaces"
     ]
@@ -13716,7 +13716,7 @@
     "operation_id": "sessions.reminders.run",
     "action": "project.session.start",
     "exposure": "agent",
-    "summary": "Run a loop now",
+    "summary": "Run a trigger now",
     "tags": [
       "workspaces"
     ]

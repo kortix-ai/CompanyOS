@@ -57,7 +57,7 @@ A trigger is "when <event> → do": when an event happens (a schedule, a webhook
 call, a connector event, or any event of the workspace log: an App's
 app.<slug>.<name>, change_request.merged, a channel message, a custom one),
 run an agent, wake one session, or call an App.
-A loop is a trigger that wakes the session that created it.
+A runtime trigger can wake an existing session without editing kortix.yaml.
 Events: kortix events --help.
 
 Manage the triggers declared in your workspace's kortix.yaml. add/rm/enable/disable edit the LOCAL
@@ -205,7 +205,7 @@ Live-only options (--apply on \`add\`, and every \`set\`):
   --session-mode <m>       fresh | keyed | pinned | reuse.
   --session-key <tmpl>     Bucket one session per key, e.g.
                            "{{ body.data.chat_jid }}". Implies keyed.
-  --session-id <id>        The session a \`pinned\` trigger loops. Must be this
+  --session-id <id>        The session a \`pinned\` trigger wakes. Must be this
                            workspace's session.
   --session-access <mode>  Who may open the spawned session: private (default),
                            workspace, or members.

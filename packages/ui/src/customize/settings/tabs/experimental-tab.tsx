@@ -1,5 +1,6 @@
 'use client';
 
+import { useUiHostConfig } from '../../../providers/ui-provider';
 import { useTranslations as useI18nTranslations } from '../../../i18n';
 /**
  * The Experimental tab — one row per `experimental_features` catalog entry
@@ -158,7 +159,7 @@ export const DEFAULT_EXPERIMENTAL_COPY: ExperimentalCopy = {
     },
     automation: {
       title: 'Automation',
-      description: 'Agents that keep working on their own: loops, goals, teams and events.',
+      description: 'Agents that keep working on their own: triggers, goals and teams.',
     },
     platform: {
       title: 'Platform',
@@ -645,6 +646,7 @@ function writeShowExperimental(next: boolean) {
  *  `settings-tab-pane.tsx` returns `null` otherwise), so nothing here fetches on
  *  panel open. */
 export function ExperimentalTab({ projectId }: { projectId: string }) {
+  const { standaloneGoalsEnabled } = useUiHostConfig();
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const t = useI18nTranslations('settings.featureFlags');
   const queryClient = useQueryClient();
@@ -734,7 +736,7 @@ export function ExperimentalTab({ projectId }: { projectId: string }) {
   };
 
   const rawFeatures = (project?.experimental_features ?? [])
-    .filter((f) => f.available)
+    .filter((f) => f.available && (f.key !== 'goals' || standaloneGoalsEnabled || canEdit))
     .map((feature) => localizeFeatureFlag(feature, t as unknown as FeatureFlagTranslator));
   const withPending = rawFeatures.map((f) => ({
     ...f,

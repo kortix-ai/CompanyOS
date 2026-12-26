@@ -47,6 +47,7 @@ const doc: Artifact = {
 let apps: App[] = [];
 let artifacts: Artifact[] = [];
 let artifactsFlag = true;
+let goalsFlag = false;
 /** `kortix_v2_ux`: on, the plain sidebar lists the Bots under its Bots row. */
 let botFlag = false;
 let bots: Array<{
@@ -80,7 +81,7 @@ mock.module('@kortix/sdk/react', () => ({
   useProjectApps: () => query(appRead, apps),
   useArtifacts: (projectId: string | null) => (projectId ? query(artifactRead, artifacts) : query('ok', undefined)),
   useFeatureFlag: (_projectId: string, key: string) => ({
-    enabled: (key === 'artifacts' && artifactsFlag) || (key === 'kortix_v2_ux' && botFlag),
+    enabled: (key === 'artifacts' && artifactsFlag) || (key === 'kortix_v2_ux' && botFlag) || (key === 'goals' && goalsFlag),
     isLoading: false,
   }),
   useBots: (projectId: string | null) => (projectId ? query('ok', bots) : query('ok', undefined)),
@@ -115,6 +116,8 @@ const { PROJECT_ACTIONS } = await import('../../internal/lib/project-actions');
 const { SidebarProvider } = await import('../../primitives/sidebar');
 const { IntlTestProvider } = await import('../../test-utils/intl');
 const { ProjectBotNavItems, ProjectNavItems } = await import('./project-nav-items');
+const { UiProvider } = await import('../../providers/ui-provider');
+const { ProjectGoalsNavItem } = await import('./footer/project-goals-nav');
 const { ProjectBotsNavItem } = await import('./footer/project-bots-nav');
 const { RailPagePanel, railPanelPageOf } = await import('./rail-page-panel');
 const { useRailPins } = await import('./rail-pins');
@@ -128,6 +131,7 @@ afterEach(async () => {
   apps = [];
   artifacts = [];
   artifactsFlag = true;
+  goalsFlag = false;
   allowed = new Set();
   appRead = 'ok';
   artifactRead = 'ok';
@@ -156,6 +160,22 @@ async function mountNav(nav: React.ReactNode = <ProjectNavItems projectId="p1" r
   });
   return host;
 }
+
+test('standalone Goals navigation stays hidden while the Goal feature is enabled', async () => {
+  goalsFlag = true;
+  const host = await mountNav(<ProjectGoalsNavItem projectId="p1" />);
+  expect(host.querySelector('a[href="/workspaces/p1/goals"]')).toBeNull();
+});
+
+test('enabling the Goals UI restores navigation without changing the engine flag', async () => {
+  goalsFlag = true;
+  const host = await mountNav(
+    <UiProvider config={{ standaloneGoalsEnabled: true }}>
+      <ProjectGoalsNavItem projectId="p1" />
+    </UiProvider>,
+  );
+  expect(host.querySelector('a[href="/workspaces/p1/goals"]')).not.toBeNull();
+});
 
 /** The `sidebar_rail` panel of the Apps, the Artifacts or the Agents page: its row links. */
 async function mountRailPanel(page: 'apps' | 'artifacts' | 'bots' = 'apps') {

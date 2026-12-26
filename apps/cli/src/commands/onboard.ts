@@ -84,7 +84,7 @@ Options:
                             setup page shows them done, then finish the run.
   --wait-timeout <sec>      How long --wait waits (default 1800).
   -m, --message <msg>       Commit message when kortix.yaml changed
-                            (default "chore: add Kortix loops").
+                            (default "chore: add Kortix triggers").
   -h, --help                Show this help.
 
 Exit codes: 0 done and doctor ready; 4 done, user_actions or doctor lines
@@ -244,7 +244,7 @@ export async function runOnboard(argv: string[]): Promise<number> {
       open: !takeFlagBool(rest, ['--no-open']),
       wait: takeFlagBool(rest, ['--wait']),
       waitTimeout: Number(takeFlagValue(rest, ['--wait-timeout']) ?? 1800),
-      message: takeFlagValue(rest, ['--message', '-m']) ?? 'chore: add Kortix loops',
+      message: takeFlagValue(rest, ['--message', '-m']) ?? 'chore: add Kortix triggers',
       envPairs,
     };
   });

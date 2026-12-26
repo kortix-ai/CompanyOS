@@ -128,6 +128,8 @@ export const AskRelayResponseSchema = z.object({
   approved: z.boolean().optional(),
   /** Permission: the capability the approval granted for the session (an "always" reply). */
   grant: z.string().optional(),
+  /** The stored ask's Review link: the agent passes it to whoever decides when the ask parks. It grants nothing. */
+  review_url: z.string().optional(),
 });
 export type AskRelayResponse = z.infer<typeof AskRelayResponseSchema>;
 

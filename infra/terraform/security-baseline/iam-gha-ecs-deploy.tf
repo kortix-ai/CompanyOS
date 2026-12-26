@@ -1,7 +1,9 @@
 # ════════════════════════════════════════════════════════════════════════════
 # TWO ROLES (audit finding "any ref can assume the prod-capable deploy role"):
-#   kortix-gha-ecs-deploy       any ref of the repo (CI on every branch and pull
-#                               request reads kortix-ci-env through it).
+#   kortix-gha-ecs-deploy       only a job on the deploying branches (dev,
+#                               staging, prod), in the dev GitHub environment, or a
+#                               pull_request_target job running default-branch code;
+#                               pull_request event jobs and arbitrary branches refuse.
 #   kortix-gha-ecs-deploy-prod  only a job with `environment: prod`
 #                               (sub = repo:kortix-ai/CompanyOS:environment:prod).
 #                               Prod ECS, prod PassRole, prod blobs. The `prod`
@@ -48,25 +50,51 @@ data "aws_iam_openid_connect_provider" "github_actions" {
 
 resource "aws_iam_role" "gha_ecs_deploy" {
   name = "kortix-gha-ecs-deploy"
-  # Any ref of the canonical repo may assume the role: dev deploys run from
-  # `dev` and `gateway`, staging from `staging`, prod from `prod`.
+  # Only the deploying branches and the dev GitHub environment may assume the
+  # role, plus pull_request_target jobs (which run default-branch workflow code:
+  # PR previews). A pull_request event job gets the `pull_request` subject with
+  # event_name=pull_request, which matches no statement here; no wildcard is
+  # trusted.
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Principal = {
-        Federated = data.aws_iam_openid_connect_provider.github_actions.arn
-      }
-      Action = "sts:AssumeRoleWithWebIdentity"
-      Condition = {
-        StringEquals = {
-          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+    Statement = [
+      {
+        Sid    = "DeployingBranchesAndDevEnvironment"
+        Effect = "Allow"
+        Principal = {
+          Federated = data.aws_iam_openid_connect_provider.github_actions.arn
         }
-        StringLike = {
-          "token.actions.githubusercontent.com:sub" = [for repo in local.github_repos : "repo:${repo}:*"]
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+            "token.actions.githubusercontent.com:sub" = flatten([
+              for repo in local.github_repos : [
+                "repo:${repo}:ref:refs/heads/dev",
+                "repo:${repo}:ref:refs/heads/staging",
+                "repo:${repo}:ref:refs/heads/prod",
+                "repo:${repo}:environment:dev",
+              ]
+            ])
+          }
         }
-      }
-    }]
+      },
+      {
+        Sid    = "DefaultBranchPullRequestTarget"
+        Effect = "Allow"
+        Principal = {
+          Federated = data.aws_iam_openid_connect_provider.github_actions.arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "token.actions.githubusercontent.com:aud"        = "sts.amazonaws.com"
+            "token.actions.githubusercontent.com:event_name" = "pull_request_target"
+            "token.actions.githubusercontent.com:sub"        = [for repo in local.github_repos : "repo:${repo}:pull_request"]
+          }
+        }
+      },
+    ]
   })
   tags = {
     ManagedBy  = "terraform"
@@ -269,8 +297,8 @@ resource "aws_iam_role_policy" "gha_ecs_deploy_build_cache" {
   role = aws_iam_role.gha_ecs_deploy.id
   # The image build jobs read and write their BuildKit layer cache in the ECR
   # repositories of ecr-build-cache.tf with this role, through the login of
-  # .github/actions/docker-hub-cache. The same grant lets any ref of the repo
-  # write a cache that a dev or staging build reads, as the Docker Hub
+  # .github/actions/docker-hub-cache. The same grant lets a job on a deploying
+  # branch write a cache that a dev or staging build reads, as the Docker Hub
   # credentials in kortix-ci-env did before.
   policy = jsonencode({
     Version = "2012-10-17"

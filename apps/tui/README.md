@@ -160,7 +160,7 @@ is left out of the sidebar.
 | `/goals` | Goals and their progress: start one, answer its question, stop it. | flag `goals` |
 | `/memory` | Company memory pages: read and search. | flag `chat` |
 | `/spaces` | Channels and DMs and their threads; a thread opens as the session. | flag `chat` |
-| `/loops` | This session's loops: prompts on a schedule. New, pause, run now, delete. | a session, flag `reminders` |
+| `/triggers` | This session's triggers: scheduled or event-driven prompts. New, pause, run now, delete. | a session, flag `reminders` |
 | `/audit` | This session's audit events and the approvals waiting. History needs the Enterprise audit entitlement. | a session |
 | `/review` | Open change requests and their diffs. | a workspace |
 | `/apps` | The workspace's deployed apps, their status and URLs. | — |
@@ -589,7 +589,7 @@ is `/feedback`.
 | `/goals` |  | Screens: Outcomes the agents work toward, and their progress. |
 | `/memory` | `/knowledge` | Screens: Read and search company memory pages. |
 | `/spaces` | `/channels` `/dm` | Screens: Channels and DMs, and the threads in them. |
-| `/loops` | `/reminders` `/schedule` | Screens: This session's loops: prompts that run on a schedule. |
+| `/triggers` | `/loops` `/reminders` `/schedule` | Screens: This session's triggers. |
 | `/audit` | `/activity` | Screens: What happened in this session, and approvals waiting. |
 | `/review` | `/changes` `/pr-comments` `Alt+r` | Screens: Review change requests. |
 | `/apps` | `Alt+a` | Screens: List and deploy Apps. |
@@ -892,7 +892,7 @@ _61 commands._
 | `r` | Reload the list. |
 | `Esc` | Leave the threads, or leave the screen. |
 
-### Loops
+### Triggers
 
 | Keys | Action |
 | --- | --- |
@@ -901,10 +901,10 @@ _61 commands._
 | `g` | Go to the first loop. |
 | `G` | Go to the last loop. |
 | `Enter` | Show the full prompt and the last run of the loop. |
-| `n` | Create a loop in this session. |
+| `n` | Create a trigger in this session. |
 | `Space` | Pause or resume the selected loop. |
-| `x` | Run the selected loop now. The schedule does not move. |
-| `d` | Delete the selected loop (asks first). |
+| `x` | Run the selected trigger now. The schedule does not move. |
+| `d` | Delete the selected trigger (asks first). |
 | `r` | Reload the loops. |
 | `y` | Confirm the delete. |
 | `n` | Decline the delete. |

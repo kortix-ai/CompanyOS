@@ -84,7 +84,7 @@ comes later (an email or message sent, an order or form submitted, a deploy
 started, a question to a person, a page to watch),
 set up this session's wake-up before you end the turn: an event when one
 exists (`kortix triggers add "…" --on webhook|event|app …`), plus
-a fallback `kortix loop "…"` paced to the wait, with an end date in its
+a fallback `kortix triggers add "…" --in <duration>` paced to the wait, with an end date in its
 text. The exception is a change request you opened: its merge wakes you, so
 set no event trigger and no loop for it (next paragraph).
 Write the text so the woken turn knows what was sent, to whom, what to

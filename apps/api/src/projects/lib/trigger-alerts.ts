@@ -70,7 +70,7 @@ const isReminder = sql<boolean>`${projectTriggerRuntime.scheduleSpec} ->> 'remin
 /** The alert's subject: the trigger's name. An unnamed reminder (a loop) is titled "Loop": its id says nothing. */
 function alertTitle(slug: string, row: { name: string | null; reminder: boolean }): string {
   const name = row.name?.trim();
-  if (row.reminder && (!name || name === slug)) return 'Loop';
+  if (row.reminder && (!name || name === slug)) return 'Trigger';
   return name || slug;
 }
 

@@ -1000,7 +1000,7 @@ One table per domain. The route column shows the method and route template. `any
 | `project.read` | Viewed project | `GET /v1/projects/:workspaceId` |
 | `project.region.change` or `project.region.update` | Changed workspace region | `PATCH /v1/workspaces/:workspaceId/region` (also `PATCH /v1/projects/:workspaceId/region`) |
 | `project.region.read` | Viewed workspace region | `GET /v1/workspaces/:workspaceId/region` (also `GET /v1/projects/:workspaceId/region`) |
-| `project.reminder.list` | Listed project loops | `GET /v1/workspaces/:workspaceId/reminders` (also `GET /v1/projects/:workspaceId/reminders`) |
+| `project.reminder.list` | Listed project triggers | `GET /v1/workspaces/:workspaceId/reminders` (also `GET /v1/projects/:workspaceId/reminders`) |
 | `project.repository.create` | Created project with new GitHub repository | `POST /v1/workspaces/create-repo` (also `POST /v1/projects/create-repo`) |
 | `project.repository.link` | Linked repository as project | `POST /v1/workspaces/link-repository` (also `POST /v1/projects/link-repository`) |
 | `project.resource_grant.create` | Granted resource access | `POST /v1/workspaces/:workspaceId/resource-grants` (also `POST /v1/projects/:workspaceId/resource-grants`) |
@@ -1256,12 +1256,12 @@ One table per domain. The route column shows the method and route template. `any
 | `session.reaction.update` | Reacted to a session message | `PUT /v1/workspaces/:workspaceId/sessions/:sessionId/reactions` (also `PUT /v1/projects/:workspaceId/sessions/:sessionId/reactions`) |
 | `session.read` | Viewed session | `GET /v1/workspaces/:workspaceId/sessions/:sessionId` (also `GET /v1/projects/:workspaceId/sessions/:sessionId`, `GET /v1/sessions/:sessionId`) |
 | `session.recover` | Continued lost session on a new computer | `POST /v1/workspaces/:workspaceId/sessions/:sessionId/recover` (also `POST /v1/projects/:workspaceId/sessions/:sessionId/recover`) |
-| `session.reminder.create` | Created session loop | `POST /v1/workspaces/:workspaceId/sessions/:sessionId/reminders` (also `POST /v1/projects/:workspaceId/sessions/:sessionId/reminders`) |
-| `session.reminder.delete` | Deleted session loop | `DELETE /v1/workspaces/:workspaceId/sessions/:sessionId/reminders/:reminderId` (also `DELETE /v1/projects/:workspaceId/sessions/:sessionId/reminders/:reminderId`) |
-| `session.reminder.list` | Listed session loops | `GET /v1/workspaces/:workspaceId/sessions/:sessionId/reminders` (also `GET /v1/projects/:workspaceId/sessions/:sessionId/reminders`) |
-| `session.reminder.read` | Read a session loop | `GET /v1/workspaces/:workspaceId/sessions/:sessionId/reminders/:reminderId` (also `GET /v1/projects/:workspaceId/sessions/:sessionId/reminders/:reminderId`) |
-| `session.reminder.run` | Ran session loop now | `POST /v1/workspaces/:workspaceId/sessions/:sessionId/reminders/:reminderId/run` (also `POST /v1/projects/:workspaceId/sessions/:sessionId/reminders/:reminderId/run`) |
-| `session.reminder.update` | Turned session loop on or off | `PATCH /v1/workspaces/:workspaceId/sessions/:sessionId/reminders/:reminderId` (also `PATCH /v1/projects/:workspaceId/sessions/:sessionId/reminders/:reminderId`) |
+| `session.reminder.create` | Created session trigger | `POST /v1/workspaces/:workspaceId/sessions/:sessionId/reminders` (also `POST /v1/projects/:workspaceId/sessions/:sessionId/reminders`) |
+| `session.reminder.delete` | Deleted session trigger | `DELETE /v1/workspaces/:workspaceId/sessions/:sessionId/reminders/:reminderId` (also `DELETE /v1/projects/:workspaceId/sessions/:sessionId/reminders/:reminderId`) |
+| `session.reminder.list` | Listed session triggers | `GET /v1/workspaces/:workspaceId/sessions/:sessionId/reminders` (also `GET /v1/projects/:workspaceId/sessions/:sessionId/reminders`) |
+| `session.reminder.read` | Read a session trigger | `GET /v1/workspaces/:workspaceId/sessions/:sessionId/reminders/:reminderId` (also `GET /v1/projects/:workspaceId/sessions/:sessionId/reminders/:reminderId`) |
+| `session.reminder.run` | Ran session trigger now | `POST /v1/workspaces/:workspaceId/sessions/:sessionId/reminders/:reminderId/run` (also `POST /v1/projects/:workspaceId/sessions/:sessionId/reminders/:reminderId/run`) |
+| `session.reminder.update` | Turned session trigger on or off | `PATCH /v1/workspaces/:workspaceId/sessions/:sessionId/reminders/:reminderId` (also `PATCH /v1/projects/:workspaceId/sessions/:sessionId/reminders/:reminderId`) |
 | `session.resize` | Requested session resize | `POST /v1/workspaces/:workspaceId/sessions/:sessionId/resize` (also `POST /v1/projects/:workspaceId/sessions/:sessionId/resize`) |
 | `session.response_share.create` | Shared a response publicly | `PUT /v1/workspaces/:workspaceId/sessions/:sessionId/turns/:turnId/share` (also `PUT /v1/projects/:workspaceId/sessions/:sessionId/turns/:turnId/share`) |
 | `session.response_share.read` | Viewed response share link | `GET /v1/workspaces/:workspaceId/sessions/:sessionId/turns/:turnId/share` (also `GET /v1/projects/:workspaceId/sessions/:sessionId/turns/:turnId/share`) |

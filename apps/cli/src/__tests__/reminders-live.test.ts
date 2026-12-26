@@ -130,16 +130,16 @@ describe('kortix reminders — inside a session', () => {
         auth: 'Bearer kortix_pat_session_token',
       },
     ]);
-    expect(r.stdout).toContain('Loop set reminder.0123456789ab');
+    expect(r.stdout).toContain('Trigger set reminder.0123456789ab');
     expect(r.stdout).toContain('every 1h');
-    expect(r.stdout).toContain('kortix loops rm reminder.0123456789ab');
+    expect(r.stdout).toContain('kortix triggers rm reminder.0123456789ab');
   }, 60_000);
 
   test('a loop set while triggers are paused prints one warning; --json keeps stdout one document with `scheduling`', async () => {
     const warning = 'Saved, but triggers are paused for this workspace: it will not run until someone resumes them.';
     const text = await runCli(['loop', 'PAUSED', '--in', '30m']);
     expect(text.code).toBe(0);
-    expect(text.stdout).toContain('Loop set reminder.0123456789ab');
+    expect(text.stdout).toContain('Trigger set reminder.0123456789ab');
     expect(text.stdout.split(warning).length - 1).toBe(1);
 
     const json = await runCli(['loop', 'PAUSED', '--in', '30m', '--json']);

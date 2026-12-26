@@ -323,11 +323,11 @@ export function registerSessionRemindersRoutes(): void {
       'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
-      summary: 'List the loops of a project',
+      summary: 'List the triggers of a project',
       ...auth,
       request: { params: z.object({ workspaceId: z.string() }) },
       responses: {
-        200: json(z.object({ reminders: z.array(ReminderSchema) }), 'Loops on sessions the caller can open'),
+        200: json(z.object({ reminders: z.array(ReminderSchema) }), 'Triggers on sessions the caller can open'),
         ...errors(403, 404),
       },
     }),
@@ -361,11 +361,11 @@ export function registerSessionRemindersRoutes(): void {
       'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
-      summary: 'List the loops of a session',
+      summary: 'List the triggers of a session',
       ...auth,
       request: { params: sessionParams },
       responses: {
-        200: json(z.object({ reminders: z.array(ReminderSchema) }), 'Loops on this session'),
+        200: json(z.object({ reminders: z.array(ReminderSchema) }), 'Triggers on this session'),
         ...errors(400, 403, 404, 409),
       },
     }),
@@ -387,22 +387,22 @@ export function registerSessionRemindersRoutes(): void {
       'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
-      summary: 'Create a loop on a session',
+      summary: 'Create a trigger on a session',
       ...auth,
       request: {
         params: sessionParams,
         body: { content: { 'application/json': { schema: lenientBody({
-            prompt: z.string().openapi({ description: 'Text the session receives when the loop fires.' }),
-            name: z.string().optional().openapi({ description: 'Loop name.' }),
-            at: z.string().optional().openapi({ description: 'ISO-8601 instant for a one-off loop. Give exactly one of at, in, every, cron.' }),
+            prompt: z.string().openapi({ description: 'Text the session receives when the trigger fires.' }),
+            name: z.string().optional().openapi({ description: 'Trigger name.' }),
+            at: z.string().optional().openapi({ description: 'ISO-8601 instant for a one-off trigger. Give exactly one of at, in, every, cron.' }),
             in: z.string().optional().openapi({ description: 'Delay such as 30m, 24h, 2d.' }),
             every: z.string().optional().openapi({ description: 'Repeat interval such as 1h. Minimum applies.' }),
-            cron: z.string().optional().openapi({ description: 'Cron expression for a repeating loop.' }),
+            cron: z.string().optional().openapi({ description: 'Cron expression for a repeating trigger.' }),
             timezone: z.string().optional().openapi({ description: 'IANA timezone for cron. Default UTC.' }),
           }) } } },
       },
       responses: {
-        201: json(ReminderSchema, 'The created loop'),
+        201: json(ReminderSchema, 'The created trigger'),
         ...errors(400, 403, 404, 409),
       },
     }),
@@ -445,12 +445,12 @@ export function registerSessionRemindersRoutes(): void {
       'x-kortix-action': 'project.session.read',
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
-      summary: 'Read one loop',
-      description: 'The loop, with `scheduling`: whether it fires on its own while the workspace pauses triggers, and what the caller may do about it.',
+      summary: 'Read one trigger',
+      description: 'The trigger, with `scheduling`: whether it fires on its own while the workspace pauses triggers, and what the caller may do about it.',
       ...auth,
       request: { params: reminderParams },
       responses: {
-        200: json(ReminderSchema, 'The loop, with `scheduling`'),
+        200: json(ReminderSchema, 'The trigger, with `scheduling`'),
         ...errors(400, 403, 404, 409),
       },
     }),
@@ -473,23 +473,23 @@ export function registerSessionRemindersRoutes(): void {
       'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
-      summary: 'Pause or resume a loop, or let it run while triggers are paused',
+      summary: 'Pause or resume a trigger, or let it run while triggers are paused',
       description:
-        'Send exactly one of `enabled` and `pause_exempt`. `pause_exempt: true` lets this loop fire while the workspace pauses every trigger ' +
-        '("Run just this one"), until the loop is removed or a pause is turned on again. Setting it takes the right that lifts each pause in effect: account.write for ' +
+        'Send exactly one of `enabled` and `pause_exempt`. `pause_exempt: true` lets this trigger fire while the workspace pauses every trigger ' +
+        '("Run just this one"), until the trigger is removed or a pause is turned on again. Setting it takes the right that lifts each pause in effect: account.write for ' +
         "the account's Pause all triggers, project.trigger.update for the project's. An agent's session credential gets 403. " +
-        'Setting it gets 409 `pause_exempt_not_paused` when no pause is on, `pause_exempt_row_inactive` when the loop is stopped or auto-paused, ' +
+        'Setting it gets 409 `pause_exempt_not_paused` when no pause is on, `pause_exempt_row_inactive` when the trigger is stopped or auto-paused, ' +
         'and `pause_exempt_workspace_closed` when the workspace is closed.',
       ...auth,
       request: {
         params: reminderParams,
         body: { content: { 'application/json': { schema: lenientBody({
-            enabled: z.boolean().optional().openapi({ description: 'true resumes the loop; false pauses it.' }),
-            pause_exempt: z.boolean().optional().openapi({ description: 'true lets the loop fire while triggers are paused; false takes that back.' }),
+            enabled: z.boolean().optional().openapi({ description: 'true resumes the trigger; false pauses it.' }),
+            pause_exempt: z.boolean().optional().openapi({ description: 'true lets the trigger fire while triggers are paused; false takes that back.' }),
           }) } } },
       },
       responses: {
-        200: json(ReminderSchema, 'The updated loop, with `scheduling`'),
+        200: json(ReminderSchema, 'The updated trigger, with `scheduling`'),
         ...errors(400, 403, 404, 409),
       },
     }),
@@ -516,11 +516,11 @@ export function registerSessionRemindersRoutes(): void {
       'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
-      summary: 'Run a loop now',
+      summary: 'Run a trigger now',
       ...auth,
       request: { params: reminderParams },
       responses: {
-        202: json(ReminderSchema, 'The loop, with its prompt queued for the session'),
+        202: json(ReminderSchema, 'The trigger, with its prompt queued for the session'),
         ...errors(400, 403, 404, 409),
       },
     }),
@@ -541,11 +541,11 @@ export function registerSessionRemindersRoutes(): void {
       'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
-      summary: 'Delete a loop',
+      summary: 'Delete a trigger',
       ...auth,
       request: { params: reminderParams },
       responses: {
-        200: json(z.object({ ok: z.boolean() }), 'Loop deleted'),
+        200: json(z.object({ ok: z.boolean() }), 'Trigger deleted'),
         ...errors(400, 403, 404, 409),
       },
     }),

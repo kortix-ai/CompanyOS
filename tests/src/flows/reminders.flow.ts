@@ -174,6 +174,23 @@ flow(
         if (after.some((r) => r.id === reminder.id)) throw new Error('rm did not delete the reminder');
       });
 
+      await ctx.step('real CLI: a legacy one-shot keeps its id through Triggers pause and resume', async () => {
+        const created = await sandbox.run(['loop', 'Check the synthetic result', '--in', '2h', '--json'], { env: cliEnv });
+        if (created.exitCode !== 0) throw new Error(created.all.slice(0, 600));
+        const { id } = JSON.parse(created.stdout) as Reminder;
+        const list = await sandbox.run(['loops', 'ls', '--json'], { env: cliEnv });
+        if (list.exitCode !== 0 || !list.stdout.includes(id)) throw new Error(list.all.slice(0, 600));
+        for (const [action, state] of [['pause', 'paused'], ['resume', 'active']] as const) {
+          const changed = await sandbox.run(['triggers', action, id, '--json'], { env: cliEnv });
+          if (changed.exitCode !== 0) throw new Error(changed.all.slice(0, 600));
+          const row = JSON.parse(changed.stdout) as Reminder;
+          if (row.id !== id || row.state !== state) throw new Error(`expected ${id} ${state}, got ${changed.stdout}`);
+        }
+        const removed = await sandbox.run(['loops', 'rm', id], { env: cliEnv });
+        if (removed.exitCode !== 0) throw new Error(removed.all.slice(0, 600));
+        (await own.client.get(REMINDER, { params: { ...params, reminderId: id } })).status(404);
+      });
+
       await ctx.step('real CLI: a named reminder lists its prompt in TEXT and its name in NAME (dogfood regression)', async () => {
         const created = await sandbox.run(['remind', 'Say pong again', '--in', '2h', '--name', 'pong-check', '--json'], { env: cliEnv });
         if (created.exitCode !== 0) throw new Error(`remind exit ${created.exitCode}: ${created.all.slice(0, 600)}`);

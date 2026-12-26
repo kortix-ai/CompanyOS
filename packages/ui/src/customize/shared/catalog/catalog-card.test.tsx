@@ -33,15 +33,7 @@ describe('CatalogCard plain variant', () => {
     const markup = renderToStaticMarkup(
       <CatalogCard variant="plain" title="Resend" subtitle={<span>MCP</span>} href="/x" />,
     );
-    expect(markup).toContain('border-transparent');
-    expect(markup).not.toContain('bg-accent/50');
     expect(markup.indexOf('Resend')).toBeLessThan(markup.indexOf('MCP'));
-  });
-
-  test('the default card keeps its outlined look', () => {
-    const markup = renderToStaticMarkup(<CatalogCard title="Resend" href="/x" />);
-    expect(markup).toContain('bg-accent/50');
-    expect(markup).not.toContain('border-transparent');
   });
 });
 

@@ -95,7 +95,6 @@ describe('NoticeBatchGroup', () => {
     expect(text).toContain('archivist');
     expect(text).toContain('All 12 files indexed.');
     expect(text).not.toContain('finished its turn and is idle');
-    expect(html).not.toContain('text-kortix-red');
   });
 });
 

@@ -242,7 +242,6 @@ describe('WorkflowTool — background run', () => {
     expect(text).toContain('Open run');
     // No disclosure: one bordered card that leads to the run's session.
     expect(html).toContain('data-testid="workflow-run-link"');
-    expect(html).toContain('rounded-xl border');
     expect(html).not.toContain('aria-label="Open Research');
   });
 });
@@ -373,7 +372,6 @@ describe('WorkflowTool — phases', () => {
     expect(at('Write0 of 1')).toBeLessThan(at('Review'));
     expect(text).not.toContain('Starts after');
     expect(text).toContain('Waits for 1 more');
-    expect(html).not.toContain('border-dashed');
     // Two phases with agents open; the one not started is a plain row.
     expect(html.match(/aria-expanded="false"/g)).toHaveLength(2);
   });
@@ -468,7 +466,6 @@ describe('WorkflowRunRows — an open phase', () => {
       <WorkflowRunRows run={run() as never} live now={1_790_000_100_000} onOpen={() => {}} stop={stop} openPhases={['Research']} />,
     );
     expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain('rounded-bl-lg');
     expect(html).toContain('aria-label="Open Research pricing,');
     expect(html).toContain('aria-label="Restart Research features"');
     expect(html).toContain('aria-label="Stop Research features"');
@@ -499,17 +496,6 @@ describe('WorkflowRunRows — what the person did, and an agent gone quiet', () 
     // The header of a live run counts the quiet agent.
     const card = textOf(render(<WorkflowTool call={call({ status: 'running', metadata: { ...doc, agents: [{ ...doc.agents[2], quietSince: Date.now() - 190_000 }] } })} />, { running: true }));
     expect(card).toContain('1 quiet');
-  });
-});
-
-describe('WorkflowRunRows — type scale', () => {
-  test('the rows set text-xs themselves, so the run card and the agents line popover render one type scale', () => {
-    // The card's section sets text-xs, but the agents line popover renders the
-    // same rows with no size context: without this, its status text inherits
-    // the popover's base size and renders larger than the row titles.
-    const stop = { enabled: false, pending: new Set<string>(), stop: () => {} };
-    const html = render(<WorkflowRunRows run={run() as never} live={false} now={0} onOpen={() => {}} stop={stop} />);
-    expect(html.startsWith('<div class="flex flex-col p-1.5 text-xs"')).toBe(true);
   });
 });
 

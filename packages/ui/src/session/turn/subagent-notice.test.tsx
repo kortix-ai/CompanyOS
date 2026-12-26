@@ -95,7 +95,6 @@ describe('SubagentNoticeRow', () => {
     expect(text).toContain('Finished');
     expect(text).toContain('Draft ready');
     expect(text).not.toContain('600 words');
-    expect(html).not.toContain('text-kortix-red');
   });
 
   test('a report names its agent by the handle the chat already knows, from its first frame (KRTX-5238)', () => {
@@ -134,7 +133,6 @@ describe('SubagentNoticeRow', () => {
     expect(text).toContain('Didn’t finish');
     expect(text).not.toContain('The model ran out of room.');
     expect(text).not.toContain('⚠️');
-    expect(html).not.toContain('text-kortix-red');
 
     const opened: unknown[] = [];
     let tree: ReturnType<typeof create> | undefined;

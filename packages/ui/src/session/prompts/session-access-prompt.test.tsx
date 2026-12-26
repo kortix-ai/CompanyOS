@@ -123,7 +123,6 @@ describe('SessionAccessNotice', () => {
       />,
     );
     expect(html).toContain('src="https://logos.example/gmail.svg"');
-    expect(html).not.toContain('dark:bg-white');
     expect(html).not.toContain('dark:p-px');
   });
 

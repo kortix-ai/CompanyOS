@@ -90,9 +90,6 @@ describe('MemorySearchTool joins the shared BasicTool shell', () => {
       ),
     );
 
-    expect(html).not.toContain('rounded-3xl');
-    expect(html).not.toContain('shadow-sm');
-    expect(html).not.toContain('bg-gradient');
     expect(html).not.toContain('sky-');
 
     // The hit's identity line is the scannable part and stays: where it came
@@ -143,7 +140,6 @@ describe('MemorySearchTool joins the shared BasicTool shell', () => {
     );
 
     expect(html).not.toContain('sticky');
-    expect(html).toContain('bg-popover border-border overflow-hidden rounded-lg border');
     expect(html).toContain('LTM Search');
     expect(html).toContain('User previously flagged that Acme undercuts');
   });

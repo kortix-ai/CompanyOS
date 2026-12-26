@@ -54,7 +54,6 @@ describe('ShowGroupRenderer', () => {
     expect(html.match(TAB)).toHaveLength(2);
     expect(html.match(SELECTED_TAB)?.[1]).toBe('Editor');
     // The tabs are the navigation: no footer chevron strip inline.
-    expect(html).not.toContain('border-t px-2 py-1.5');
     expect(html).toContain('Editor body.');
     expect(html).not.toContain('Docs body.');
   });

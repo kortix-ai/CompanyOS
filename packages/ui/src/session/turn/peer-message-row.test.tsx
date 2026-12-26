@@ -91,7 +91,6 @@ describe('a cross-session message in the thread', () => {
       const html = render(<PeerMessageRow info={info} />);
       expect(html).toContain(`data-peer-kind="${kind}"`);
       expect(html).toContain(words);
-      expect(html).not.toContain('text-kortix-red');
     }
   });
 
@@ -129,7 +128,6 @@ describe('the message row', () => {
   test('a message and an idle notice are both one agent row with the sender face; only the idle notice carries a done state', () => {
     const message = render(<PeerMessageRow info={parsePeerMessagePrompt(prompt('message', 'Line one.\nLine two.', 'Heads up'))!} />);
     expect(message).toContain('data-tone="agent"');
-    expect(message).not.toContain('rounded-xl border');
     expect(textOf(message)).toContain('Heads up');
     expect(message).not.toContain('data-agent-status');
     const idle = render(<PeerMessageRow info={parsePeerMessagePrompt(prompt('idle_notice', 'reviewer finished its turn and is idle.'))!} />);

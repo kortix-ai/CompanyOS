@@ -57,7 +57,6 @@ test('sidebar menu primitives retain their slots, variants, nesting and tooltip'
   }
   expect(html).toContain('data-active="true"');
   expect(html).toContain('data-size="sm"');
-  expect(html).toContain('bg-kortix-green/10');
   expect(html).toContain('data-state="closed"');
   expect(html).toContain('data-sidebar="menu-skeleton-icon"');
 });

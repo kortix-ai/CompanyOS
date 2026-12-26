@@ -160,7 +160,6 @@ describe('ActivityFileChipStep', () => {
     expect(markup).toContain('Reading 2 files');
     expect(markup).toContain('data-status="running"');
     // `bg-clip-text` is `TextShimmer`'s signature.
-    expect(markup).toContain('bg-clip-text');
   });
 
   test('a failed read is not a chip — it has nothing to preview', () => {

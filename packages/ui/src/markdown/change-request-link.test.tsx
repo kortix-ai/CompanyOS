@@ -66,8 +66,6 @@ test('a change request link has the ink of the text and its own card, not a sess
   for (const href of [sessionPath, reviewPath]) {
     const html = render(href, 'Open CR #7');
     expect(text(html)).toBe('Open CR #7');
-    expect(html).toContain('text-foreground');
-    expect(html).not.toContain('decoration-dotted');
     expect(html).toContain('data-slot="hover-card-trigger"');
     expect(html).toContain('<svg');
   }

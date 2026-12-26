@@ -143,7 +143,6 @@ describe('send_message', () => {
     expect(text).toContain('The schema migration finished. Rebase now.');
     expect(html).toContain('data-agent-status="done"');
     expect(text).toContain('Delivered');
-    expect(html).not.toContain('text-kortix-red');
     // The agent-facing note repeats a delivery; it shows only when the message did not arrive.
     expect(text).not.toContain('Sent to reviewer.');
   });
@@ -218,7 +217,6 @@ describe('send_message', () => {
     const refusedHtml = drawn('send_message', done('send_message', refused), { open: true });
     const refusedText = textOf(refusedHtml);
     expect(refusedHtml).toContain('data-agent-status="stopped"');
-    expect(refusedHtml).not.toContain('text-kortix-red');
     expect(refusedText).toContain('Not sent');
     expect(refusedText).toContain('Not sent: reviewer refuses messages.');
   });

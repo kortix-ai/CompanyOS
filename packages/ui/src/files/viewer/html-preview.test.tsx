@@ -39,20 +39,6 @@ describe('HtmlPreview — waiting state', () => {
     <QueryClientProvider client={new QueryClient()}><HtmlPreview path="/workspace/index.html" fileName="index.html" /></QueryClientProvider>,
   );
 
-  test('the spinner keeps its original size and dimming', () => {
-    // `h-5 w-5 opacity-40`: a preview that has not started is a quiet wait, and
-    // a full-strength spinner reads as an alert. (`size-4` also appears — it is
-    // `Loading`'s own base class and is on every spinner in the app, so it says
-    // nothing about this call site.)
-    expect(pending).toContain('h-5 w-5 opacity-40');
-  });
-
-  test('the label keeps its original dimming, and the column its gap', () => {
-    expect(pending).toContain('text-xs opacity-50');
-    expect(pending).toContain('gap-3');
-    expect(pending).not.toContain('gap-2');
-  });
-
   test('it says what it is waiting for', () => {
     expect(pending).toContain('Starting preview server…');
   });

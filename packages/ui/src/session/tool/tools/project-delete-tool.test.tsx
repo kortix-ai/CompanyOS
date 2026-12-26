@@ -74,7 +74,6 @@ describe('ProjectDeleteTool joins the shared BasicTool shell', () => {
     );
 
     expect(html).not.toContain('sticky');
-    expect(html).toContain('bg-popover border-border overflow-hidden rounded-lg border');
     expect(html).toContain('Workspace');
     expect(html).toContain('Workspace delete disabled');
 

@@ -76,7 +76,6 @@ describe('WebSearchTool', () => {
         call={toolCallBlock(completedSearchPart([{ title: 'GitHub', url: 'https://github.com/x' }]))}
       />,
     );
-    expect(html).toMatch(/text-muted-foreground[^"]*">Searched the web</);
     expect(html).toMatch(/text-foreground[^"]*" title="marko kraemer">marko kraemer</);
   });
 

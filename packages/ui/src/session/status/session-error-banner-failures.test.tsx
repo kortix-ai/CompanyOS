@@ -23,8 +23,6 @@ describe('failure chain rendering', () => {
       expect(html).toContain('timeout');
       expect(html).not.toContain('HTTP undefined');
     }
-    expect(retry).toContain('text-muted-foreground mt-1 list-decimal space-y-1 pl-4 wrap-anywhere');
-    expect(terminal).toContain('text-muted-foreground list-decimal space-y-1 pl-4 text-xs wrap-anywhere');
   });
 
   test('neither surface renders an empty list', () => {

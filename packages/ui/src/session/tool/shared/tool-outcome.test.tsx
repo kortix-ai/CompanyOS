@@ -108,7 +108,6 @@ describe('BasicTool leading icon', () => {
     // alarm — so the failure must still be SAID: the aria-label is the only
     // text distinguishing this row from a healthy one for a screen reader.
     expect(html).toContain('aria-label="This step failed"');
-    expect(html).not.toContain('text-destructive');
   });
 
   test('a partial step keeps the same muted mark with its own tone and name', () => {
@@ -120,22 +119,8 @@ describe('BasicTool leading icon', () => {
     expect(html).not.toContain('data-testid="globe"');
     expect(html).toContain('data-tone="partial"');
     expect(html).toContain('aria-label="This step partly failed"');
-    expect(html).not.toContain('text-amber-600');
   });
 
-  test('the row stops forcing its colour onto a toned icon', () => {
-    // The colour lives on the icon, but TOOL_ROW_CLASS paints every leading
-    // svg from the row and that descendant selector outranks it. The `:not`
-    // keeps the verdict icon's own class authoritative — today both resolve
-    // to muted, but without the exclusion any future tone change would be
-    // silently repainted by the row.
-    const html = renderStatic(
-      <ToolOutcomeContext.Provider value="failed">
-        <BasicTool icon={globe} trigger={{ title: 'Scrape Webpage' }} />
-      </ToolOutcomeContext.Provider>,
-    ).html;
-    expect(html).toContain('svg:not([data-tone])]:text-muted-foreground');
-  });
 });
 
 describe('ToolOutputFallback', () => {

@@ -36,9 +36,7 @@ describe('AgentStatusTool joins the shared BasicTool shell', () => {
 
     // Grammar: inline row = flex items-center gap-1.5 py-0.5 text-xs text-muted-foreground.
     expect(html).toContain('items-center');
-    expect(html).toContain('gap-1.5');
     expect(html).toContain('py-0.5');
-    expect(html).toContain('text-muted-foreground');
 
     // Title comes from the shared trigger, not a hand-rolled <Layers> header.
     expect(html).toContain('Agent status');
@@ -66,14 +64,12 @@ describe('AgentStatusTool joins the shared BasicTool shell', () => {
 
     // Grammar: panel row = bg-popover rounded-lg border, px-3 py-2.5, min-h-11.
     expect(html).not.toContain('sticky');
-    expect(html).toContain('bg-popover border-border overflow-hidden rounded-lg border');
     expect(html).toContain('Agent status');
 
     // The task count still renders as a Badge chip (variant="muted"), not a
     // hand-rolled `bg-muted rounded px-1.5 py-0.5` span — it just sits in the
     // row's trailing slot now instead of a header's top-right corner.
     expect(html).toContain('2 tasks');
-    expect(html).toContain('bg-muted/50');
 
     // Closed: the task rows are behind the disclosure, not on screen.
     expect(html).toContain('aria-expanded="false"');

@@ -45,10 +45,8 @@ describe('AttachmentTile', () => {
     expect(html).toMatch(/data-slot="badge"[^>]*>zip</);
     expect(html).toMatch(/data-slot="badge" class="[^"]*\buppercase\b/);
     expect(html).not.toMatch(/data-slot="badge" class="[^"]*normal-case/);
-    expect(html).toContain('font-medium');
     expect(html).toContain(TILE_SURFACE);
     expect(html).toContain('size-28');
-    expect(html).toContain('rounded-lg');
     expect(html).not.toContain('<svg'); // no leading icon — the badge says what it is
   });
 

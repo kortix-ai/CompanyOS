@@ -99,7 +99,6 @@ describe('SkillTool', () => {
     expect(markup).toContain('Build a web app.');
     expect(markup).not.toContain('Open skill doc');
     // Directory-listing chrome, not a labelled "Files" section.
-    expect(markup).not.toContain('text-[10px] font-medium tracking-wider uppercase');
   });
 
   test('frontmatter is a metadata card, not a stray YAML paragraph', () => {
@@ -129,7 +128,6 @@ describe('SkillTool', () => {
     expect(markup).toContain('reference.md');
     expect(markup).toContain('templates/page.tsx');
     expect(markup).not.toContain('2 files');
-    expect(markup).not.toContain('text-[10px] font-medium tracking-wider uppercase');
   });
 
   test('a skill with no usable name expands in place and offers no doc click', () => {

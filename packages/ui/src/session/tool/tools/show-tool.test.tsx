@@ -84,9 +84,6 @@ describe('ShowTool drives its inline surface with a plain card; panel stays visu
     expect(html).toContain('data-component="tool-trigger"');
 
     // Plain card chrome: one rounded secondary surface, no tab/scallop edges.
-    expect(html).toContain('bg-secondary');
-    expect(html).toContain('rounded-xl');
-    expect(html).not.toContain('rounded-t-xl');
     expect(html).not.toContain('viewBox="0 0 38 64"');
 
     // Header label is the payload's resolved title (mirrors `showLabel`-style

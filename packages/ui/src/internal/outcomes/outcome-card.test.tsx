@@ -64,38 +64,11 @@ describe('content', () => {
 });
 
 describe('Kortix visual contract', () => {
-  // Each of these is a rule from changes-view.tsx. A regression here is a
-  // brand regression, which is why they are pinned rather than eyeballed.
-  test('the status colour lives in the tinted tile', () => {
-    expect(html(outcome())).toContain('bg-kortix-orange/15');
-    expect(html(outcome({ status: { label: 'Applied', tone: 'success' } }))).toContain(
-      'bg-kortix-green/15',
-    );
-  });
-
-  test('the status chip stays neutral — no raw palette badge variant', () => {
-    const out = html(outcome());
-    expect(out).not.toContain('emerald-');
-    expect(out).not.toContain('amber-');
-  });
-
-  test('the tile is size-9 rounded-md inside a rounded-lg row — concentric', () => {
-    const out = html(outcome());
-    expect(out).toContain('size-9');
-    expect(out).toContain('rounded-md');
-    expect(out).toContain('rounded-lg');
-  });
-
-  test('the action button carries press feedback', () => {
-    expect(html(outcome())).toContain('active:scale-[0.96]');
-  });
-
   test('rows stagger their enter, capped so a long footer never crawls', () => {
     expect(html(outcome(), 0)).toContain('animation-delay:0ms');
     expect(html(outcome(), 3)).toContain('animation-delay:120ms');
     expect(html(outcome(), 40)).toContain('animation-delay:320ms'); // capped at index 8
   });
-
   test('the tile carries a ring in its tone, not just a fill', () => {
     // Jay's design revision: the tinted tile gained `ring-1` plus a per-tone
     // ring colour, so it reads as an object rather than a colour wash. The

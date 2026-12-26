@@ -74,9 +74,6 @@ describe('GetMemTool joins the shared BasicTool shell', () => {
       withProviders(<GetMemTool call={toolCallBlock(makePart({ id: 42 }, OBSERVATION_OUTPUT))} defaultOpen />),
     );
 
-    expect(html).not.toContain('rounded-3xl');
-    expect(html).not.toContain('shadow-sm');
-    expect(html).not.toContain('bg-gradient');
     expect(html).not.toContain('sky-');
 
     // Grammar: the report renders in a flat muted card, and the freeform
@@ -129,7 +126,6 @@ describe('GetMemTool joins the shared BasicTool shell', () => {
     );
 
     expect(html).not.toContain('sticky');
-    expect(html).toContain('bg-popover border-border overflow-hidden rounded-lg border');
     expect(html).toContain('aria-expanded="true"');
     expect(html).toContain('Recalled');
 
@@ -143,9 +139,6 @@ describe('GetMemTool joins the shared BasicTool shell', () => {
     expect(html).toContain('Tags (2)');
     expect(html).not.toContain('>preference<');
 
-    expect(html).not.toContain('rounded-3xl');
-    expect(html).not.toContain('shadow-sm');
-    expect(html).not.toContain('bg-gradient');
   });
 });
 

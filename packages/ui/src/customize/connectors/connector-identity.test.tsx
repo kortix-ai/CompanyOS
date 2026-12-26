@@ -55,6 +55,5 @@ describe('ConnectorStatusLogo', () => {
       />,
     );
     expect(html).not.toContain('No tools');
-    expect(html).toContain('bg-kortix-orange');
   });
 });

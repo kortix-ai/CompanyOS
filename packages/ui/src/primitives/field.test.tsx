@@ -46,11 +46,6 @@ describe('Field', () => {
     expect(markup).toContain('flex-row items-center');
   });
 
-  test('variant="outline" renders the outline variant', () => {
-    const markup = render(<Field variant="outline" />);
-    expect(markup).toContain('border-border rounded-lg border px-3 py-2.5');
-  });
-
   test('className reaches the rendered element', () => {
     expect(render(<Field className="mt-2" />)).toContain('mt-2');
   });

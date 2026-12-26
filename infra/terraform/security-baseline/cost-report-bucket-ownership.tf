@@ -52,7 +52,7 @@ import {
 resource "aws_s3_bucket_policy" "cost_report" {
   provider = aws.use1
   bucket   = local.cost_report_bucket
-  policy   = jsonencode(local.cost_report_baseline)
+  policy   = jsonencode(local.cost_report_hardened)
 
   lifecycle {
     prevent_destroy = true

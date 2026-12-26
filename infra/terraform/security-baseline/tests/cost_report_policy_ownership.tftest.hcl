@@ -10,7 +10,7 @@ override_resource {
   target = aws_s3_bucket_policy.cost_report
 }
 
-run "import_the_existing_policy" {
+run "harden_the_approved_policy" {
   command = plan
   plan_options { target = [aws_s3_bucket_policy.cost_report] }
 
@@ -20,12 +20,12 @@ run "import_the_existing_policy" {
   }
 
   assert {
-    condition     = aws_s3_bucket_policy.cost_report.policy == jsonencode(jsondecode(file("tests/fixtures/cost-report-baseline.json")))
-    error_message = "Adoption must keep the four approved grants as-is."
+    condition     = aws_s3_bucket_policy.cost_report.policy == jsonencode(jsondecode(file("tests/fixtures/cost-report-hardened.json")))
+    error_message = "Hardening must keep the approved grants and add exactly one HTTPS deny."
   }
 }
 
-run "restore_grants_without_removing_policy_ownership" {
+run "accept_the_exact_already_applied_deny" {
   command = plan
   plan_options { target = [aws_s3_bucket_policy.cost_report] }
 
@@ -35,8 +35,8 @@ run "restore_grants_without_removing_policy_ownership" {
   }
 
   assert {
-    condition     = aws_s3_bucket_policy.cost_report.policy == jsonencode(jsondecode(file("tests/fixtures/cost-report-baseline.json")))
-    error_message = "Rollback must keep the managed policy with the four approved grants."
+    condition     = aws_s3_bucket_policy.cost_report.policy == jsonencode(jsondecode(file("tests/fixtures/cost-report-hardened.json")))
+    error_message = "A subsequent plan must keep the same approved hardened policy."
   }
 }
 
@@ -70,5 +70,20 @@ run "reject_conflicting_https_sid" {
   override_data {
     target = data.aws_s3_bucket_policy.cost_report
     values = { policy = jsonencode(merge(jsondecode(file("tests/fixtures/cost-report-hardened.json")), { Statement = [for grant in jsondecode(file("tests/fixtures/cost-report-hardened.json")).Statement : merge(grant, try(grant.Sid, "") == "DenyInsecureCostReportTransport" ? { Effect = "Allow" } : {})] })) }
+  }
+}
+
+run "enable_versioning_without_expiry" {
+  command = plan
+  plan_options { target = [aws_s3_bucket_versioning.cost_report] }
+
+  override_resource {
+    target = aws_s3_bucket_versioning.cost_report
+    values = { versioning_configuration = { status = "Disabled" } }
+  }
+
+  assert {
+    condition     = aws_s3_bucket_versioning.cost_report.versioning_configuration[0].status == "Enabled"
+    error_message = "The cost report bucket must be versioned."
   }
 }

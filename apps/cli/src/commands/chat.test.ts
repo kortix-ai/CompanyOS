@@ -1,3 +1,4 @@
+import { cliCommand } from '../__tests__/support/cli-command.ts';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -124,7 +125,7 @@ interface Run {
 }
 
 async function cli(args: string[], run: Run = {}) {
-  const proc = Bun.spawn(['bun', join(import.meta.dir, '..', 'index.ts'), run.command ?? 'chat', ...args], {
+  const proc = Bun.spawn([...cliCommand, run.command ?? 'chat', ...args], {
     cwd: home,
     env: {
       ...process.env,

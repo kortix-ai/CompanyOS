@@ -1,3 +1,4 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +15,6 @@ import { join, resolve } from 'node:path';
  */
 
 const CLI_ROOT = resolve(import.meta.dir, '..', '..');
-const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
 const PROJECT_ID = 'proj-test-machine-errors';
 
 let server: ReturnType<typeof Bun.serve>;
@@ -36,7 +36,7 @@ const json = (payload: unknown, status: number) =>
 
 async function runCli(args: string[], machine: boolean) {
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...cliCommand, ...args],
     cwd: CLI_ROOT,
     env: {
       ...(process.env as Record<string, string>),
@@ -115,7 +115,7 @@ describe('a session box reads its own project usage', () => {
     const stub = Bun.serve({ port: 0, fetch: (req) => { seen.push(new URL(req.url).pathname + new URL(req.url).search); return respondWith(); } });
     try {
       const proc = Bun.spawn({
-        cmd: [process.execPath, CLI_ENTRY, 'billing', 'costs', '--project', PROJECT_ID, '--json'],
+        cmd: [...cliCommand, 'billing', 'costs', '--project', PROJECT_ID, '--json'],
         cwd: CLI_ROOT,
         env: { ...(process.env as Record<string, string>), KORTIX_TOKEN: 'session-agent-token', KORTIX_API_URL: `http://127.0.0.1:${stub.port}/v1`, KORTIX_PROJECT_ID: PROJECT_ID, KORTIX_NO_UPDATE_CHECK: '1', KORTIX_DISABLE_SANDBOX_ENV_FILE: '1', NO_COLOR: '1' },
         stdout: 'pipe',
@@ -149,7 +149,7 @@ describe('kortix agents ls', () => {
     });
     try {
       const proc = Bun.spawn({
-        cmd: [process.execPath, CLI_ENTRY, 'agents', 'ls'],
+        cmd: [...cliCommand, 'agents', 'ls'],
         cwd: CLI_ROOT,
         env: { ...(process.env as Record<string, string>), KORTIX_TOKEN: 'session-agent-token', KORTIX_API_URL: `http://127.0.0.1:${stub.port}/v1`, KORTIX_PROJECT_ID: PROJECT_ID, KORTIX_NO_UPDATE_CHECK: '1', KORTIX_DISABLE_SANDBOX_ENV_FILE: '1', NO_COLOR: '1' },
         stdout: 'pipe',

@@ -19,6 +19,7 @@
  * exists. It is not the project folder.
  */
 import { expect } from 'bun:test';
+import { cliCommand } from './cli-command.ts';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -241,7 +242,8 @@ export function cliEnv(opts: RunOptions = {}): Record<string, string | undefined
 /** The real CLI as a process. */
 export async function runCli(args: string[], opts: RunOptions = {}) {
   const env = cliEnv(opts);
-  const cli = [process.execPath, ...(opts.preload ? ['--preload', opts.preload] : []), CLI_ENTRY, ...args, '--project', opts.project ?? PROJECT];
+  const command = opts.preload ? [process.execPath, '--preload', opts.preload, CLI_ENTRY] : cliCommand;
+  const cli = [...command, ...args, '--project', opts.project ?? PROJECT];
   const cmd = opts.shellSetup ? ['sh', '-c', `${opts.shellSetup}; exec "$0" "$@"`, ...cli] : cli;
   const proc = Bun.spawn({ cmd, cwd: opts.cwd ?? box.repo, env, stdout: 'pipe', stderr: 'pipe' });
   const timeout = setTimeout(() => proc.kill(), 20_000);

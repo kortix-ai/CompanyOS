@@ -21,6 +21,7 @@ import {
 import { ToolRegistry } from '../shared/registry';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { cn } from '../../../lib/utils';
+import { PROVIDER_LABELS } from '../../../internal/lib/provider-branding';
 import type { ToolProps } from '../shared/types';
 import { useLocale, useTranslations } from '../../../i18n';
 import {
@@ -87,8 +88,9 @@ const NO_MODELS: FlatModel[] = [];
  * project's models (`project.model.write`), in a session private to them;
  * hidden outside a project or without the host's provider modal.
  */
-function ConnectModelAction() {
+function ConnectModelAction({ provider }: { provider?: string }) {
   const t = useTranslations('sessionUi.modelGate');
+  const tProvider = useTranslations('pooledSecrets');
   const { canConnectProvider, canWriteProviders, openConnectProvider, modal } = useModelConnectionGate(NO_MODELS);
   const { projectId, sessionId } = useSessionIds();
   const viewerId = useUiViewerId();
@@ -98,8 +100,8 @@ function ConnectModelAction() {
   return (
     <>
       {modal}
-      <Button className="mt-1 active:scale-[0.96]" onClick={() => openConnectProvider('providers')}>
-        {t('connectModel')}
+      <Button variant="outline" className="mt-1" onClick={() => openConnectProvider('providers', provider)}>
+        {provider ? tProvider('openProviderInModels', { provider: PROVIDER_LABELS[provider] ?? provider }) : t('connectModel')}
       </Button>
     </>
   );
@@ -118,7 +120,7 @@ function ConnectAction({ code, provider }: { code?: string; provider?: string })
   if (readOnly) return null;
   if (provider === 'openai-codex' && code === 'provider_not_connected') return <ChatGptConnectionSlot action="connect" className="mt-1" />;
   if (provider === 'openai-codex' && code === 'provider_reauth_required') return <ChatGptConnectionSlot action="reconnect" className="mt-1" />;
-  return <ConnectModelAction />;
+  return <ConnectModelAction provider={code === 'image_model_unavailable' ? undefined : provider} />;
 }
 
 type ImageGenImage = ImageGenView['images'][number];
@@ -310,6 +312,18 @@ function gridPlacement(rows: number[], rects: number[], strip: boolean) {
   return { style: { gridTemplateRows: tracks.join(' '), width }, places };
 }
 
+/** Ignore the model so a successful provider switch can resolve the same image request. */
+function imageRequestSettings(input: unknown, view: ImageGenView): string | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const refs = 'reference_images' in input ? input.reference_images : undefined;
+  const references = Array.isArray(refs) && refs.length > 0 && refs.every((ref) => typeof ref === 'string') ? refs : null;
+  if (view.action === 'edit' && !references) return undefined;
+  const quality = 'quality' in input && typeof input.quality === 'string' ? input.quality : 'auto';
+  const transparent = 'transparent_background' in input && input.transparent_background === true;
+  const size = ('aspect_ratio' in input && input.aspect_ratio) || ('size' in input && input.size);
+  return JSON.stringify([view.action, references, typeof size === 'string' && size !== 'auto' ? view.aspectRatio : 'auto', quality, transparent]);
+}
+
 export function ImageGenTool({ call }: ToolProps) {
   const t = useTranslations('imageGen');
   // In a transcript turn, the turn says whether an open call still runs.
@@ -317,34 +331,74 @@ export function ImageGenTool({ call }: ToolProps) {
   const inTurn = useContext(InTranscriptTurnContext);
   // Consecutive image_gen calls of a turn draw as one grid, here, at the first (R38).
   const run = useContext(ImageGenRunsContext).get(call.id);
-  const views = useMemo(
-    () => (run ? run.map(sessionLogOpenCall) : [call]).map((one) => imageGenView(one, inTurn ? live : undefined)),
-    [run, call, inTurn, live],
-  );
-  const grid = useMemo(() => imageGenGrid(views), [views]);
-  const view = views[0]!;
-  // One tile: a lone image, or one left beside calls the image cap refused.
-  const solo = grid.tiles.length === 1;
-  // One fix per card, even when several frames failed for the same reason.
-  const repairable =
-    views.find((one) => one.error?.connectModel)?.error ??
-    views.flatMap((one) => one.images).find((image) => image.error?.connectModel)?.error;
-  const action = repairable ? <ConnectAction code={repairable.code} provider={repairable.provider} /> : null;
+  const { views, callIds, slots } = useMemo(() => {
+    const calls = run ? run.map(sessionLogOpenCall) : [call];
+    const delivered = new Map<string, number>();
+    const current = calls.slice().reverse().flatMap((one) => {
+      const view = imageGenView(one, inTurn ? live : undefined);
+      const unchanged = { id: one.call_id, view, slots: view.images.map((_, i) => i) };
+      const settings = imageRequestSettings(one.input, view);
+      if (settings === undefined) return [unchanged];
 
-  // The card carries no prompt and no model (R29): the frames are the content,
-  // their status (busy, loading, an error) the only text.
-  // The image cap refused every call before any request: nothing was asked for, so nothing to show.
+      // A newer delivery can clear an older failure, not another slot in the same batch.
+      const matched = new Map<string, number>();
+      const superseded = (prompt: string) => {
+        if (!prompt) return false;
+        const seen = (matched.get(prompt) ?? 0) + 1;
+        matched.set(prompt, seen);
+        return seen <= (delivered.get(`${settings}:${prompt}`) ?? 0);
+      };
+      if (view.phase === 'failed' && view.prompts.length && !view.error?.limit) {
+        const prompts = view.prompts.filter((prompt) => !superseded(prompt));
+        return prompts.length ? [{ ...unchanged, view: { ...view, prompts } }] : [];
+      }
+      if (!view.images.some((image) => image.phase === 'ready' || image.phase === 'failed')) return [unchanged];
+      const remaining = view.images.flatMap((image, i) => image.phase === 'failed' && superseded(image.prompt) ? [] : [{ image, i }]);
+      for (const image of view.images) {
+        if (image.phase !== 'ready' || !image.prompt) continue;
+        const key = `${settings}:${image.prompt}`;
+        delivered.set(key, (delivered.get(key) ?? 0) + 1);
+      }
+      if (!remaining.length) return [];
+      if (remaining.length === view.images.length) return [unchanged];
+      return [{ ...unchanged, view: { ...view, images: remaining.map(({ image }) => image) }, slots: remaining.map(({ i }) => i) }];
+    }).reverse();
+    return { views: current.map(({ view }) => view), callIds: current.map(({ id }) => id), slots: current.map((item) => item.slots) };
+  }, [run, call, inTurn, live]);
+  const grid = useMemo(() => imageGenGrid(views), [views]);
+  // Calls refused before any image was requested (turn or session cap) draw nothing.
   if (!grid.tiles.length) return null;
-  if (views.length === 1 && !view.images.length) {
-    // The whole call failed or stopped.
+
+  // One action per recovery route, owned by the first tile that needs it.
+  const actions = new Map<string, { tile: ImageGenGridTile; control: ReactNode }>();
+  for (const tile of grid.tiles) {
+    const error = tile.image.error;
+    if (!error?.connectModel) continue;
+    const route = error.code === 'image_model_unavailable' || !error.provider ? 'providers'
+      : error.provider === 'openai-codex' ? `chatgpt:${error.code}` : `provider:${error.provider}`;
+    if (!actions.has(route)) {
+      actions.set(route, { tile, control: <ConnectAction code={error.code} provider={error.provider} /> });
+    }
+  }
+  const recovery = [...actions.values()];
+
+  // No image is coming: use natural-height notes, not image-sized placeholders.
+  if (grid.tiles.every(({ image }) => image.phase === 'failed' || image.phase === 'stopped')) {
     return (
-      <div className="w-full max-w-md">
-        <FailureNote error={view.error} action={action} />
+      <div className="flex w-full max-w-md flex-col gap-2">
+        {grid.tiles.map((tile, i) => (tile.first || !!views[tile.call]?.images.length) && (
+          <FailureNote
+            key={`${callIds[tile.call]}:${i}`}
+            error={tile.image.error}
+            action={recovery.find((item) => item.tile === tile)?.control}
+          />
+        ))}
       </div>
     );
   }
 
-  const callIds = (run ?? [call]).map((one) => one.call_id);
+  // Keep the slots stable when a live or delivered image shares the run.
+  const solo = grid.tiles.length === 1;
   const frame = ({ image, call: at, first }: ImageGenGridTile) => {
     const callView = views[at]!;
     const edit = callView.action === 'edit';
@@ -377,13 +431,15 @@ export function ImageGenTool({ call }: ToolProps) {
   // A tile is keyed by its call and place in it: it keeps its frame (and its
   // loaded image) while the run grows.
   // A call's tiles are contiguous, so its place is the distance to its first tile.
-  const tileKey = (tile: ImageGenGridTile, i: number) => `${callIds[tile.call]}:${i - grid.tiles.findIndex((other) => other.call === tile.call)}`;
+  const tileKey = (tile: ImageGenGridTile, i: number) => {
+    const index = i - grid.tiles.findIndex((other) => other.call === tile.call);
+    return `${callIds[tile.call]}:${slots[tile.call]?.[index] ?? index}`;
+  };
 
   if (solo) {
     return (
       <figure className="flex w-full flex-col gap-2">
         {frame(grid.tiles[0]!)}
-        {action ? <div className="flex flex-col items-start">{action}</div> : null}
       </figure>
     );
   }
@@ -416,8 +472,7 @@ export function ImageGenTool({ call }: ToolProps) {
           </div>
         ))}
       </div>
-      {/* Failed frames share one fix, under them. */}
-      {action ? <div className="flex flex-col items-start">{action}</div> : null}
+      {[...actions].map(([route, { control }]) => <div key={route} className="flex flex-col items-start">{control}</div>)}
     </figure>
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 
-import { useArtifacts, useFeatureFlag, useProjectGoals } from '@kortix/sdk/react';
+import { useStandaloneGoals } from '../sidebar/footer/project-goals-nav';
+import { useArtifacts, useProjectGoals } from '@kortix/sdk/react';
 import { FolderSimpleIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
@@ -36,7 +37,7 @@ interface Choice {
 /** The sections this Agent's panel can open here. */
 export function usePanelSections(): PanelSection[] {
   const { projectId, folder } = useAgentPanel();
-  const goals = useFeatureFlag(projectId, 'goals').enabled === true;
+  const goals = useStandaloneGoals(projectId);
   const drive = useDriveAvailability(projectId).enabled;
   return PANEL_SECTIONS.filter((section) => (section === 'goals' ? goals : section === 'drive' ? drive || folder : true));
 }

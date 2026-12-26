@@ -150,7 +150,7 @@ Ask all your questions in one message. Never print a secret value.`;
 /**
  * What a person copies: the one prompt of the general-purpose setup (KRTX-5433).
  * The homepage's "Set up with your coding agent" dialog, the docs quickstart,
- * the workspace home and Loopmaxxing's "Any loop you describe" all render this
+ * the workspace home and Loopmaxxing's "Any trigger you describe" all render this
  * function, never a copy of its text. The guide it points to does the work; the
  * prompt states only what the person can expect.
  */
@@ -304,7 +304,7 @@ parse.
    person only as one line of the step 3 message or of the final report. The
    step 3 message has at most 40 lines, the final report at most 15.
 8. **A connector for every app.** Every app you found gets a Kortix connector
-   when the catalog has one, whether a loop calls it or not: the agents then
+   when the catalog has one, whether a trigger uses it or not: the agents then
    reach all of the team's software. The person signs in once on the setup
    page and copies no key. Ask for an API token only for an app no connector
    serves, or for a token the template's steps name (the GitHub token).
@@ -491,7 +491,7 @@ The questions:
      and approver, or the general-purpose workspace's first tasks;
   3. where work lands: the tracker or the system of record;
   4. the software to connect as Kortix connectors: every app you found that
-     the catalog has, whether a loop calls it or not (rule 8). One line that
+     the catalog has, whether a trigger uses it or not (rule 8). One line that
      names them, recommended: all, and ends with "Anything missing?" so the
      reply can add one. When the plan shows a workspace, check each app first
      with \`kortix connectors catalog <name> --json\` and leave out an app
@@ -531,7 +531,7 @@ After the reply:
 - The reply picks another template: read its steps
   (\`kortix templates onboard <id> --steps\`) and go on. Its questions take
   your recommended answers; name them in one line. No second round.
-- A new thing in the reply (a custom loop in their words, another tool): add
+- A new thing in the reply (a custom trigger in their words, another tool): add
   it when it fits, else put it in the final report under "later".
 - From here the person only acts: a sign-in, an Authorize click, a token
   pasted into an intake link. Give each link once. Give the links that are
@@ -589,7 +589,7 @@ JSON from the reply, turn on the triggers of the chosen sources and turn off
 the rest. General-purpose: keep the starter's agents, and write a trigger
 only when the reply asked for one, in the same layout. Declare every app you
 found under \`connectors:\` (rule 8), whether a
-loop calls it or not, with the entry the template's steps give, else the
+trigger uses it or not, with the entry the template's steps give, else the
 catalog's: \`onboard\` turns each one into a sign-in row on the setup page. An
 app reached only through a secret gets no row. Slack, when the reply says yes, is this entry in \`kortix.yaml\`, the one
 Kortix writes itself when Slack connects; \`onboard\` turns it into the "Add to
@@ -604,7 +604,7 @@ connectors:
 \`\`\`
 
 Then write \`kortix.yaml\` with \`env.required\` and \`env.optional\` listing every
-secret the loops use and every env name the app reads to install, start and
+secret the agents and triggers use and every env name the app reads to install, start and
 test (the plan's \`env\` names classed \`local\`; step 7 proves none is missing),
 the sandbox \`Dockerfile\` at the root (a Debian-family base, the code
 repository's runtimes at their pinned versions, git and gh, no \`COPY\` from
@@ -623,7 +623,7 @@ session's \`/workspace\` starts empty: the GitHub clone of each code
 repository with the token the template names (on a workspace that exists
 already on the code repository, \`kortix workspaces clone\`: the workspace
 repository is the code). Then the install, start and
-test commands. A loop that works on the code clones it from GitHub with the
+test commands. An agent that works on the code clones it from GitHub with the
 GitHub token its template names (\`FACTORY_GITHUB_TOKEN\` for the Software
 Factory), so that token is a required secret. Then:
 
@@ -670,7 +670,7 @@ kortix onboard --yes --json --wait \\
 The first run creates the workspace; a later run reuses it and skips every
 phase that is done. \`--name\` is its display name (default:
 \`project.name\` in \`kortix.yaml\`, else the folder name): use the name from
-step 3, for example "Acme Loops". \`--repo\` is the code repository on GitHub:
+step 3, for example "Acme Engineering". \`--repo\` is the code repository on GitHub:
 pass it whenever the project has one.
 \`--channels\` takes the Slack channels the reply named; leave it out when it
 named none.
@@ -815,7 +815,7 @@ unblocks it.
 
 ## 8. Wire this computer's coding agents
 
-So the person can run, change and add loops by talking to the agent they
+So the person can run, change and add triggers by talking to the agent they
 already use. Tell them each thing you add.
 
 ${agentBlock(target)}
@@ -838,7 +838,7 @@ ${agentBlock(target)}
   Kortix workspace repository
   (\`kortix workspaces clone <workspace_id>\`). To reach an outside tool, use
   the Kortix connectors (\`kortix connectors\` or the Kortix MCP server)
-  before any local credential. To add or change an agent or a loop, edit that
+  before any local credential. To add or change an agent or a trigger, edit that
   \`kortix.yaml\`, run \`kortix validate\`, then \`kortix ship\` there."
 - Use the CLI for setup and scripts, the MCP server in conversation. Both
   reach the same workspace.
@@ -862,7 +862,7 @@ At most 15 lines:
    in Slack, a sentence the person can paste into a direct message to @Kortix
    or a channel it joined ("@Kortix why did the last deploy fail?").
 4. Three things to ask this agent next, each one sentence the person can
-   paste, from what you found ("add a loop that turns Sentry errors into
+   paste, from what you found ("add a trigger that turns Sentry errors into
    tickets").
 5. What you wired on this computer (the MCP server, the skills).
 6. Blocked: each item left open, with the one step that unblocks it and who

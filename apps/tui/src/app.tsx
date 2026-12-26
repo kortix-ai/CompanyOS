@@ -43,6 +43,7 @@ import { type ResolvedHost, hostOrigin } from './auth/hosts.ts';
 import { type CommandPanel, CommandPanelView, type ConfirmAction } from './commands/panels.tsx';
 import {
   COMMANDS,
+  standaloneGoalsEnabled,
   type CommandContext,
   type CommandName,
   unavailableReason,
@@ -410,7 +411,8 @@ export function App({
     () =>
       COMMANDS.filter(
         (spec) =>
-          spec.group === 'screen' && isScreenRoute(spec.name) && !unavailableReason(spec, context),
+          spec.group === 'screen' && isScreenRoute(spec.name) &&
+          (spec.name !== 'goals' || standaloneGoalsEnabled) && !unavailableReason(spec, context),
       ).map((spec) => ({
         screen: spec.name,
         label: SCREEN_TITLE[spec.name as ScreenRoute],
@@ -970,7 +972,7 @@ export function App({
         case 'goals':
         case 'memory':
         case 'spaces':
-        case 'loops':
+        case 'triggers':
         case 'audit':
         case 'review':
         case 'apps':

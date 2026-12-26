@@ -94,7 +94,7 @@ export function SubscriptionSwitcher({ providerId }: { providerId: 'codex' | 'cl
   const now = pools.dataUpdatedAt;
 
   const pick = (secretId: string | null) => {
-    void pools.setPool.mutateAsync({ providerId, secretIds: secretId ? [secretId] : null });
+    pools.setPool.mutate({ providerId, secretIds: secretId ? [secretId] : null });
   };
   // The row a save is applying: it shows the pending glyph in its check slot.
   const pendingId = pending ? (pools.setPool.variables?.secretIds?.[0] ?? null) : undefined;

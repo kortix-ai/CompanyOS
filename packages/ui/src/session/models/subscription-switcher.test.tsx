@@ -62,6 +62,8 @@ function harness(options: {
   sessionId?: string | null;
   /** Holds every PUT until this settles: a save in flight. */
   holdPut?: Promise<unknown>;
+  /** Answers every PUT with this 403 body: the server refuses the pick. */
+  refusePut?: { error: string; code: string };
 } = {}): Harness {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const calls: Harness['calls'] = [];
@@ -81,6 +83,7 @@ function harness(options: {
     calls.push({ method, path, body: typeof init.body === 'string' ? JSON.parse(init.body) : null });
     if (method === 'PUT') {
       await options.holdPut;
+      if (options.refusePut) return Response.json(options.refusePut, { status: 403 });
       const saved = (init.body ? JSON.parse(String(init.body)).secret_ids : []) as string[];
       state.pools = [{ provider_id: 'claude-agent', configured: true, secret_ids: saved }];
       return Response.json(state.pools[0]);
@@ -230,6 +233,43 @@ describe('SubscriptionSwitcher', () => {
     expect(put?.body).toEqual({ secret_ids: null });
     renderer.unmount();
     client.clear();
+  });
+
+  test('REGRESSION: a refused pick reaches the app error sink once, leaks no unhandled rejection, and keeps the pin', async () => {
+    const refusal = { error: 'Agent "helper" is not granted the secret CODEX_AUTH_JSON.', code: 'agent_secret_not_granted' };
+    const { client, calls } = harness({
+      logins: ['login-a', 'login-b'].map((id) => login(id, { provider_id: 'codex' })),
+      pools: [{ provider_id: 'codex', configured: true, secret_ids: ['login-a'] }],
+      refusePut: refusal,
+    });
+    const sink = mock((_error: unknown) => {});
+    configureKortix({ backendUrl: 'http://switcher.test', getToken: async () => 'test-token', onError: sink }, { global: true });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    let renderer!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        renderer = create(tree(client, 's', <SubscriptionSwitcher providerId="codex" />));
+      });
+      await act(async () => {
+        radios(renderer)[2]?.props.onClick();
+        // The runtime reports an unhandled rejection after the microtasks drain.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(calls.filter((call) => call.method === 'PUT').map((call) => call.body)).toEqual([{ secret_ids: ['login-b'] }]);
+      expect(unhandled).toEqual([]);
+      expect(sink).toHaveBeenCalledTimes(1);
+      expect(sink.mock.calls[0]?.[0]).toMatchObject({ status: 403, code: refusal.code, message: refusal.error });
+      // The old pin stays checked, and the rows take the next pick.
+      expect(radios(renderer).map((row) => row.props['aria-checked'])).toEqual([false, true, false]);
+      expect(radios(renderer).some((row) => row.props['aria-busy'] || row.props['aria-disabled'])).toBe(false);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      configureKortix({ backendUrl: 'http://switcher.test', getToken: async () => 'test-token' }, { global: true });
+      renderer?.unmount();
+      client.clear();
+    }
   });
 
   test('a login that needs reconnection says so instead of its last usage; a silent login reads Not reported', () => {

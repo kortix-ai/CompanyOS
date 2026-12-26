@@ -599,7 +599,7 @@ for (const first of ['idle send', 'accepted first send'] as const) {
 
 for (const first of ['idle send', 'accepted first send'] as const) {
   // Right after a send its own receipt still reads working, so only the server's word says the turn ended.
-  test.each(['goes idle', 'still reads working'])(`a starting ${first} stopped on another device does not show Starting again: the session %s`, async (then) => {
+  test.each(['goes idle', 'still reads working', 'parks the prompt first'])(`a starting ${first} stopped on another device does not show Starting again: the session %s`, async (then) => {
     if (first === 'accepted first send') seededPrompt = { id: 'msg_test', text: 'next prompt' };
     await renderQueue(first === 'idle send' ? [] : [paintedSend]);
     if (first === 'idle send') await act(async () => { await composer?.onSend('next prompt', {}); });
@@ -608,8 +608,8 @@ for (const first of ['idle send', 'accepted first send'] as const) {
     await renderQueue([paintedSend]);
     expect(startingTurns()).toEqual(['msg_test']);
     if (then === 'goes idle') runtime = { ...works, isBusy: false };
-    else lastEnded = { message_id: 'msg_test', end_reason: 'completed' };
-    prompts = [queued('next', { state: 'waiting', reason: 'held' })];
+    else if (then === 'still reads working') lastEnded = { message_id: 'msg_test', end_reason: 'completed' };
+    prompts = [queued(then === 'parks the prompt first' ? 'test' : 'next', { state: 'waiting', reason: 'held' })];
     await renderQueue([paintedSend]);
     expect(startingTurns()).toEqual([]);
     // The follow-up is released: the session works again, on that prompt.

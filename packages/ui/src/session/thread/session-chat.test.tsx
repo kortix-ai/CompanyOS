@@ -1547,6 +1547,9 @@ test.each([
   // Right after a send its own receipt still reads working, so only the server's word says the turn ended.
   ['warm send', 'right away on another device'],
   ['first prompt', 'right away on another device'],
+  // Stop parks the prompt first. The runtime can already have it, so its row leaves the inbox before the turn ends.
+  ['warm send', 'before the runtime took it'],
+  ['first prompt', 'before the runtime took it'],
   ['first prompt', 'here'],
 ])('a %s stopped %s before a reply does not show Starting again', async (kind, where) => {
   const { useFirstPromptPreviewStore } = await import('../composer/stores/session-composer-handoff-store');
@@ -1580,6 +1583,9 @@ test.each([
     // A Stop here counts at once, also while the projection still reads working.
     if (where === 'here') await chat.act(async () => store.noteAbortReceipt(chat.projectSessionId, Date.now()));
     else if (where === 'on another device') busy = false;
+    else if (where === 'before the runtime took it') {
+      inboxPrompts = [{ ...followUp, prompt_id: 'sent', client_message_id: first ? 'pending:project-session-fixture' : 'sent', message_id: sentId, text: 'synthetic prompt' }];
+    }
     else persistedOutcome = { last_ended: { turn_token: 'stopped', message_id: sentId, end_reason: 'completed', ended_at: null } };
     await chat.render();
     expect(chat.text()).not.toContain('Starting…');
@@ -1724,7 +1730,7 @@ test('a Retry shows Starting again under the id of the send that failed', async 
   }
 });
 
-test('a warm idle send acknowledges only its own prompt, then drops the label on hold or Stop', async () => {
+test('a warm idle send acknowledges only its own prompt, then drops the label when it waits or stops', async () => {
   const workingStore = realSdk.useSessionWorkingStore.getState();
   let input: CreateSessionPromptInput | undefined;
   enqueuePrompt = async (send) => {
@@ -1749,7 +1755,7 @@ test('a warm idle send acknowledges only its own prompt, then drops the label on
     expect(text()).toContain('synthetic warm prompt');
     expect(text().match(/Starting…/g)).toHaveLength(1);
     expect(text()).not.toContain('Thinking');
-    for (const change of [{ state: 'waiting', reason: 'turn_active' }, { state: 'waiting', reason: 'held' }, { state: 'failed', reason: null }] as const) {
+    for (const change of [{ state: 'waiting', reason: 'turn_active' }, { state: 'failed', reason: null }] as const) {
       inboxPrompts = [{ ...row, ...change }];
       await render();
       expect(text()).not.toContain('Starting…');

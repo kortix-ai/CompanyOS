@@ -1323,8 +1323,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // not show it again. Any end reason but these two is a delivery that never ran, and a
   // prompt still in the inbox is starting.
   const lastEnded = useSessionTurnOutcome(projectId ?? '', projectSessionId ?? '').last_ended;
-  const startupEnded = !!startupTurn && lastEnded?.message_id === startupTurn.id &&
-    (lastEnded.end_reason === 'completed' || lastEnded.end_reason === 'failed');
+  // `held`: Stop parked the prompt. The runtime can still take it before the turn ends.
+  const startupEnded = startupPrompt?.reason === 'held' || (!!startupTurn && lastEnded?.message_id === startupTurn.id &&
+    (lastEnded.end_reason === 'completed' || lastEnded.end_reason === 'failed'));
   const startupWorks = startupPrompt?.state === 'queued' || startupPrompt?.state === 'delivering' || (isBusy && !startupEnded);
   if (working && startingSend?.sessionId === sessionId) {
     if (startupWorks && !startingSend.worked) setStartingSend({ ...startingSend, worked: true });

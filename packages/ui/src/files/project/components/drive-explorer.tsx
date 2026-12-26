@@ -24,6 +24,7 @@ import { errorToast, successToast } from '../../../primitives/toast';
 import { DRAG_MIME } from '../../tree/components/file-tree-item';
 import { useFilesStore, useFilesStoreApi } from '../../../internal/stores/files-store';
 import type { FileNode } from '../../../internal/files/types';
+import { assertFilesScope, currentFilesScope, FilesScopeChangedError } from '../../../internal/files/session-drive-files';
 import { EmptyState } from '../../../primitives/empty-state';
 import { EmptyArt } from '../../../primitives/empty-art';
 import { ErrorState } from '../../../primitives/error-state';
@@ -219,6 +220,7 @@ export function DriveExplorer({
     ? { ...source.capabilities, write: false, search: false }
     : source.capabilities;
   const canWrite = capabilities.write;
+  const { followsSession } = capabilities;
   const uploadLimit = capabilities.maxUploadBytes === undefined ? MAX_UPLOAD_BYTES : capabilities.maxUploadBytes;
   const locale = useLocale();
   // A file over the limit is refused before any byte moves, in the reader's language.
@@ -936,28 +938,31 @@ export function DriveExplorer({
     setPasting(true);
     try {
       const destDir = normalizedCurrentPath;
+      const owner = currentFilesScope();
       const taken = new Set((files ?? []).map((f) => f.name.toLowerCase()));
       const isCut = clipboardItems[0]!.operation === 'cut';
       let pasted = 0;
-      for (const item of clipboardItems) {
-        let destName = item.name;
-        const sourceDir = item.path.substring(0, item.path.lastIndexOf('/'));
-        if (isCut && sourceDir === destDir) continue; // already here
-        if (taken.has(destName.toLowerCase())) {
-          if (isCut) {
-            errorToast(tHardcodedUi('i18nComplete.textf445afc1e6ed', { value0: destName }));
-            continue;
-          }
-          const ext = destName.includes('.') ? destName.substring(destName.lastIndexOf('.')) : '';
-          const baseName = ext ? destName.substring(0, destName.lastIndexOf('.')) : destName;
-          let n = 1;
-          let candidate = `${baseName} (copy)${ext}`;
-          while (taken.has(candidate.toLowerCase())) candidate = `${baseName} (copy ${++n})${ext}`;
-          destName = candidate;
-        }
-        taken.add(destName.toLowerCase());
-        const destPath = destDir ? `${destDir}/${destName}` : destName;
+      let notStarted: typeof clipboardItems = [];
+      for (const [index, item] of clipboardItems.entries()) {
         try {
+          if (followsSession) assertFilesScope(owner);
+          let destName = item.name;
+          const sourceDir = item.path.substring(0, item.path.lastIndexOf('/'));
+          if (isCut && sourceDir === destDir) continue; // already here
+          if (taken.has(destName.toLowerCase())) {
+            if (isCut) {
+              errorToast(tHardcodedUi('i18nComplete.textf445afc1e6ed', { value0: destName }));
+              continue;
+            }
+            const ext = destName.includes('.') ? destName.substring(destName.lastIndexOf('.')) : '';
+            const baseName = ext ? destName.substring(0, destName.lastIndexOf('.')) : destName;
+            let n = 1;
+            let candidate = `${baseName} (copy)${ext}`;
+            while (taken.has(candidate.toLowerCase())) candidate = `${baseName} (copy ${++n})${ext}`;
+            destName = candidate;
+          }
+          taken.add(destName.toLowerCase());
+          const destPath = destDir ? `${destDir}/${destName}` : destName;
           if (!isCut && item.type === 'file') await copyMutation.mutateAsync({ sourcePath: item.path, destPath });
           else if (!isCut) await mkdirMutation.mutateAsync({ dirPath: destPath });
           else await renameMutation.mutateAsync({ from: item.path, to: destPath });
@@ -968,10 +973,14 @@ export function DriveExplorer({
               value0: err instanceof Error ? err.message : tHardcodedUi.raw('i18nComplete.text27c2ccd962c2'),
             }),
           );
+          if (err instanceof FilesScopeChangedError) {
+            notStarted = clipboardItems.slice(index);
+            break;
+          }
         }
       }
       if (pasted > 0) successToast(tDrives('pasted', { count: pasted }));
-      if (isCut) clearClipboard();
+      if (isCut) setClipboardItems(notStarted, 'cut');
     } finally {
       setPasting(false);
     }
@@ -983,7 +992,8 @@ export function DriveExplorer({
     copyMutation,
     renameMutation,
     mkdirMutation,
-    clearClipboard,
+    followsSession,
+    setClipboardItems,
     tDrives,
     tHardcodedUi,
   ]);

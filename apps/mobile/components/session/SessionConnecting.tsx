@@ -60,6 +60,7 @@ import { ComposerBottomFade, composerSafeAreaPadding } from '@/components/sessio
 import { AttachmentTile } from '@/components/session/attachment-tile';
 import { MessageBody, UserMessageBubble } from '@/components/session/turn/user-message';
 import { SessionTurn } from '@/components/session/SessionTurn';
+import { SessionStartingRow } from './session-busy-indicator';
 import { SessionDotMatrix } from '@/components/session/dot-matrix/session-dot-matrix';
 import { ToolFilePreviewHost } from '@/components/session/tool/shared/navigation';
 import { turnTopGap } from '@/lib/session/auto-scroll';
@@ -227,6 +228,10 @@ export function SessionConnecting({
         {error ? (
           <View style={{ flex: 1 }} className="justify-center">
             <ConnectErrorState error={error} onCancel={onCancel} onRestart={onRestart} restarting={restarting} sessionId={sessionId} />
+          </View>
+        ) : showStatus && (firstMessage || hasFiles) ? (
+          <View className="px-4" style={{ marginTop: webSpace(2.5) }}>
+            <SessionStartingRow label={t('bots.chat.starting')} />
           </View>
         ) : showStatus && !imageStep ? (
           <View className="pt-4" accessibilityLiveRegion="polite">

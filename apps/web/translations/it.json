@@ -24248,6 +24248,13 @@
     "connectAgain": "Riconnetti",
     "lastSeen": "ultimo accesso {time}",
     "scopeLine": "Solo tu puoi usarlo, dalle tue sessioni private, in ogni workspace.",
+    "links": {
+      "title": "Sessioni collegate",
+      "empty": "Nessuna sessione usa questo computer ora. Una sessione privata si collega quando apre qui un file o una porta.",
+      "untitled": "Sessione senza titolo",
+      "shifted": "Porta {port} nella sessione",
+      "count": "{count, plural, one {# sessione collegata} other {# sessioni collegate}}"
+    },
     "capabilitiesTitle": "Cosa può usare Kortix",
     "capabilitiesHint": "Attiva o disattiva ciascuno in qualsiasi momento. La richiesta successiva lo rispetta.",
     "capability": {

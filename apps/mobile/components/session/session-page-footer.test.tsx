@@ -79,6 +79,7 @@ type Working = { state: 'working'; pendingDelivery?: true; serverOpenTurnToken: 
 let runtime: { isBusy: boolean; working: Working } | null = null;
 /** Overrides the busy/idle status the session store reports. */
 let receiptId: string | undefined;
+let beforePromptPost: Promise<void> | null = null;
 let stopPending = false;
 let statusOverride: Record<string, unknown> | null = null;
 let thread: unknown = null;
@@ -102,7 +103,7 @@ const query = (data?: unknown) => ({ data, refetch: async () => ({ data }), isLo
 const fakes: Record<string, Record<string, unknown>> = {
   'expo-crypto': { randomUUID: () => crypto.randomUUID() },
   '@/lib/session/wire-message-id': { mintWireMessageId: () => 'msg_test' },
-  "@kortix/sdk": { ...await import("@kortix/sdk"), listSessionPrompts: async () => ({ prompts, sent }), notifyHostSignal: (signal: string) => { hostSignals.push(signal); }, createSessionPrompt: async (_project: string, _session: string, input: { overrides?: unknown }) => { posted.push(input.overrides); return { state: 'queued' }; } },
+  "@kortix/sdk": { ...await import("@kortix/sdk"), listSessionPrompts: async () => ({ prompts, sent }), notifyHostSignal: (signal: string) => { hostSignals.push(signal); }, createSessionPrompt: async (_project: string, _session: string, input: { overrides?: unknown }) => { if (beforePromptPost) await beforePromptPost; posted.push(input.overrides); return { state: 'queued' }; } },
   '@/components/ui/button': { Button: host('queue-button') },
   '@/components/ui/text': { Text: host('text') },
   '@/components/session/SessionChatInput': { SessionChatInput: ({ inputSlot, ...props }: ComposerProps & { inputSlot?: React.ReactNode }) => { composer = props; return React.createElement('composer', null, inputSlot); } },
@@ -227,7 +228,11 @@ const fakes: Record<string, Record<string, unknown>> = {
     }),
     useSessionAgentSwitch: () => ({ switchAgent: (name: string) => { picks.push(name); }, pendingSwitch: () => pendingSwitch }),
     useSessionWorkingStore: Object.assign((select: (state: { receipts: Record<string, unknown>; aborts: Record<string, unknown> }) => unknown) => select({ receipts: receiptId ? { kses_test: { messageId: receiptId } } : {}, aborts: stopPending ? { kses_test: {} } : {} }), {
-      getState: () => ({ noteSendReceipt: noop, acceptSendReceipt: noop, clearSendReceipt: noop }),
+      getState: () => ({
+        noteSendReceipt: (id: string, receipt: { messageId: string }) => { if (id === 'kses_test') receiptId = receipt.messageId; },
+        acceptSendReceipt: noop,
+        clearSendReceipt: noop,
+      }),
     }),
     // Registered before the graph walk: every name the page imports must be here.
     ...Object.fromEntries(
@@ -295,6 +300,9 @@ afterEach(async () => {
   sent = [];
   optimistic = false;
   calls.length = 0;
+  posted.length = 0;
+  picks.length = 0;
+  errors.length = 0;
   statusOverride = null;
 });
 
@@ -485,29 +493,56 @@ async function renderQueue(rows: unknown[]) {
     .map((node) => node.props.accessibilityLabel);
 }
 
+const startingLabels = () => allOf('session-turn').map((turn) => turn.props.startingLabel).filter(Boolean);
+const paintedSend = { info: { id: 'msg_test', role: 'user', sessionID: 'ses_test', time: { created: 1_100 } }, parts: [{ id: 'p_send', type: 'text', text: 'next prompt' }] };
+
 test('a native warm send acknowledges its own bubble but not a held, answered, or stopped turn', async () => {
-  runtime = { isBusy: true, working: { state: 'working', pendingDelivery: true, serverOpenTurnToken: null } };
-  busy = true;
-  const labels = () => allOf('session-turn').map((turn) => turn.props.startingLabel).filter(Boolean);
+  const send = async () => { await composer?.onSend('next prompt', {}); };
   try {
+    busy = false;
     await renderQueue(bubbleOnly());
-    expect(labels()).toEqual([]);
-    receiptId = 'msg_u0';
-    await renderQueue(bubbleOnly());
-    expect(labels()).toEqual(['bots.chat.starting']);
-    await renderQueue(rowsOf(1, false));
-    expect(labels()).toEqual([]);
-    prompts = [queued('u0', { reason: 'held' })];
-    await renderQueue(bubbleOnly());
-    expect(labels()).toEqual([]);
+    expect(startingLabels()).toEqual([]);
+    await act(send);
+    runtime = { isBusy: true, working: { state: 'working', pendingDelivery: true, serverOpenTurnToken: null } };
+    await renderQueue([paintedSend]);
+    expect(startingLabels()).toEqual(['bots.chat.starting']);
+    await renderQueue([paintedSend, {
+      info: { id: 'msg_answer', role: 'assistant', parentID: 'msg_test', sessionID: 'ses_test', time: { created: 1_101, completed: 1_102 } },
+      parts: [{ id: 'p_answer', type: 'text', text: 'Done' }],
+    }]);
+    expect(startingLabels()).toEqual([]);
+    prompts = [queued('test', { reason: 'held' })];
+    await renderQueue([paintedSend]);
+    expect(startingLabels()).toEqual([]);
     prompts = EMPTY_PROMPTS;
     stopPending = true;
-    await renderQueue(bubbleOnly());
-    expect(labels()).toEqual([]);
+    await renderQueue([paintedSend]);
+    expect(startingLabels()).toEqual([]);
   } finally {
     runtime = null;
     receiptId = undefined;
     stopPending = false;
+  }
+});
+
+test('an in-flight native follow-up behind an open reply never shows Starting while the POST is held', async () => {
+  runtime = { isBusy: true, working: { state: 'working', serverOpenTurnToken: 'open-turn' } };
+  const replyOpen = rowsOf(1, true);
+  const post = Promise.withResolvers<void>();
+  beforePromptPost = post.promise;
+  let sending: Promise<void> | undefined;
+  try {
+    await renderQueue(replyOpen);
+    await act(async () => { sending = composer?.onSend('next prompt', {}); });
+    await renderQueue([...replyOpen, paintedSend]);
+    expect(receiptId).toBe('msg_test');
+    expect(startingLabels()).toEqual([]);
+  } finally {
+    post.resolve();
+    await act(async () => { await sending; });
+    runtime = null;
+    beforePromptPost = null;
+    receiptId = undefined;
   }
 });
 

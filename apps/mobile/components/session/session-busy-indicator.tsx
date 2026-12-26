@@ -168,5 +168,5 @@ export function useTurnBusyStatus({
   const elapsedMs =
     elapsedState.status === throttledStatus && elapsedState.working === working ? elapsedState.elapsedMs : 0;
   const { phrase, elapsedLabel } = busyStatusLabels({ throttledStatus, working, elapsedMs });
-  return { statusText: phrase || (working ? BUSY_WORKING_LABEL : undefined), elapsedLabel };
+  return { statusText: phrase || rawStatus || (working ? BUSY_WORKING_LABEL : undefined), elapsedLabel };
 }

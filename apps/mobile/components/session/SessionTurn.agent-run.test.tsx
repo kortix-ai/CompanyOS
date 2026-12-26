@@ -143,6 +143,7 @@ test('a reply header keeps Starting until the first text or activity takes its p
   const user = userRow('startup', 'Synthetic prompt', min(0));
   for (const [parts, starting] of [
     [[], true],
+    [[{ id: 'startup-thought', type: 'reasoning', text: 'Synthetic reasoning', time: { start: 1 } }], false],
     [[textPart('startup-a', 'Ready.')], false],
     [[tool('startup-a', 'read', { filePath: '/workspace/notes.md' }, true)], false],
   ] as const) {

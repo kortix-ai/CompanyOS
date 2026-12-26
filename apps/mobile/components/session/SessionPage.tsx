@@ -814,6 +814,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   // ── Send / Stop handlers (defined early so queue drain logic can reference them) ──
 
+  const [idleSend, setIdleSend] = useState<{ sessionId: string; messageId: string } | null>(null);
   const handleSend = useCallback(
     async (
       text: string,
@@ -862,6 +863,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         info: { id: messageId, role: 'user', sessionID: sessionId, time: { created: sentAtMs } },
         parts: optimisticUserParts(finalText, attachments?.files ?? [], sentAtMs),
       });
+      setIdleSend(!isSubThread && !isBusy && inboxRows.length === 0 ? { sessionId, messageId } : null);
       setLocalSessionStatus(sessionId, { type: 'busy' });
       // The receipt holds the session's thread on "working" from this instant
       // until the server's turn answers for the send (`useSession().isBusy`).
@@ -954,7 +956,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         markFailed();
       }
     },
-    [sessionId, projectId, projectSessionId, isSubThread, toast, promptOverrides],
+    [sessionId, projectId, projectSessionId, isSubThread, isBusy, inboxRows.length, toast, promptOverrides],
   );
 
   // "Try again" on a failed send: the failed copy leaves the thread and the
@@ -1298,7 +1300,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     [thread, turnBusy],
   );
   const startupTurn = receiptId
-    ? turns.find((turn) => turn.id === receiptId)
+    ? idleSend?.sessionId === sessionId && idleSend.messageId === receiptId
+      ? turns.find((turn) => turn.id === receiptId)
+      : undefined
     : firstSeed === sessionId ? turns[0] : undefined;
   const startupPrompt = startupTurn && inboxRows.find((prompt) =>
     prompt.message_id === startupTurn.id || prompt.wire_message_id === startupTurn.id ||

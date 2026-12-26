@@ -454,8 +454,10 @@ function SessionTurnImpl({
     );
   }
 
+  // Native keeps reasoning out of the steps, but its real activity line still
+  // replaces Starting on the first received reasoning block.
   const starting = !!startingLabel && !hasSteps && !response.trim() && !inlineItems?.length &&
-    !retryInfo && !turnError && !runLabel;
+    !retryInfo && !turnError && !runLabel && !turn.blocks.some((block) => block.type === 'reasoning');
   const body: React.ReactNode[] = starting
     ? [<SessionStartingRow key="starting" label={startingLabel} />]
     : [];

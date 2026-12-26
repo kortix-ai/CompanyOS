@@ -1982,7 +1982,9 @@ test('a quiet agent report says Working under its own words, inside the prompt i
   try {
     const { after } = await mountLikeANavigation(messages);
     expect(after.html.split('data-testid="session-working-row"')).toHaveLength(2);
-    expect(after.html.indexOf('synthetic report answer')).toBeLessThan(after.html.indexOf('data-testid="session-working-row"'));
+    const host = after.html.slice(after.html.indexOf('data-turn-id="prompt"'), after.html.indexOf('data-turn-id="report-1"'));
+    expect(host.indexOf('synthetic report answer')).toBeGreaterThan(-1);
+    expect(host.indexOf('data-testid="session-working-row"')).toBeGreaterThan(host.indexOf('synthetic report answer'));
   } finally {
     busy = false;
     workingTurnId = 'user-fixture';

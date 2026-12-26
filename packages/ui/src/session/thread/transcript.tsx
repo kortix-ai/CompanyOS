@@ -74,7 +74,7 @@ import {
   parseSystemNotifications,
   stripSystemPtyText,
 } from './message-parsing';
-import { ActivityBurst, LiveStepsContext, burstDrawsRow } from '../turn/activity-burst';
+import { ActivityBurst, LiveStepsContext, burstDrawsRow, burstShowsProgress } from '../turn/activity-burst';
 import { TurnWorkingRow } from '../turn/burst-summary-trigger';
 import { TurnWorkFold, WORK_FOLD_REVEAL, WorkFoldContext } from '../turn/turn-work-accordion';
 import { CompactionFailedRow, CompactionMarker, compactionReset } from '../turn/compaction-card';
@@ -2814,11 +2814,12 @@ function SessionTurnImpl(props: SessionTurnProps) {
   // One keyed list for prose and steps: whatever arrives next, the words already on screen keep their element.
   const responseInSegments = !rows && !userContent.commandForTurn &&
     !answered.shouldUseInlineContent && turnSegments.some((segment) => segment.kind === 'text' && !!segment.block.text.trim());
+  const cardWorks = (block: ToolCallBlock) => shouldShowToolPart(block) && (block.status === 'running' || block.status === 'pending');
   const hasVisibleWork = lastSegment?.kind === 'burst'
-    ? (burstDrawsRow(lastSegment.blocks) && lastSegment.blocks.some(isToolCallBlock)) ||
-      (lastSegment.blocks.at(-1)?.type === 'reasoning' && sessionLogBurstRunning(lastSegment.blocks.slice(-1), { working: model.working }))
-    : lastSegment?.kind === 'standalone' && shouldShowToolPart(lastSegment.block) &&
-      (lastSegment.block.status === 'running' || lastSegment.block.status === 'pending');
+    ? burstShowsProgress(lastSegment.blocks, model.working)
+    : lastSegment?.kind === 'standalone'
+      ? cardWorks(lastSegment.block)
+      : lastSegment?.kind === 'show-group' && lastSegment.blocks.some(cardWorks);
   const canShowWorking = !rows && props.workingRowTurnId === turn.id && !showStarting && model.agentWorking && !props.suppressBusyIndicator &&
     !errors.turnErrorRow.text && !retry.retryInfo && !hasVisibleWork;
   const answerStreaming = useAnswerStreaming(canShowWorking ? model.openText?.block.text : undefined);

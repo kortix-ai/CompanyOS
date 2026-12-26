@@ -1,6 +1,7 @@
 import { Window } from 'happy-dom';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { sessionLogOfV1Rows, sessionLogTurns } from '@kortix/sdk';
@@ -142,4 +143,18 @@ test('a thought with no words leaves no gap above the answer', async () => {
   const cells = column!.findAll((node) => node.type === 'div' && /(^| )min-w-0/.test(String(node.props.className)) && !node.findAll((child) => child !== node && typeof child.type === 'string').length);
   // The empty cell is hidden, so the column's gap skips it.
   expect(cells.map((cell) => /(^| )empty:hidden( |$)/.test(String(cell.props.className)))).toEqual([true]);
+});
+
+const thought = (id: string, words: string, end?: number) => ({ id, sessionID: 'session', messageID: 'a1', type: 'reasoning' as const, text: words, time: { start: 2, end } });
+const RECALL = { ...CALL, id: 'c2', callID: 'call-2', tool: 'memory_search' };
+test.each([
+  ['a closed thought', [thought('r1', 'Synthetic plan.', 3)], 1],
+  ['a closed thought, then a call with no row', [thought('r1', 'Synthetic plan.', 3), RECALL], 1],
+  ['a closed thought, then one before its first word', [thought('r1', 'Synthetic plan.', 3), thought('r2', '')], 1],
+  ['a call with no row', [RECALL], 1],
+  ['an open thought', [thought('r1', 'Synthetic plan.')], 0],
+  ['a thought before its first word', [thought('r1', '')], 0],
+  ['a running tool', [thought('r1', 'Synthetic plan.', 3), CALL], 0],
+] as const)('a working turn shows Working unless its last row already shows progress: %s', (_name, parts, rows) => {
+  expect(renderToStaticMarkup(sessionTurn([...parts])).split('data-testid="session-working-row"')).toHaveLength(rows + 1);
 });

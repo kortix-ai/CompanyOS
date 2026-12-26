@@ -58,6 +58,16 @@ export function burstDrawsRow(blocks: SessionLogBlock[]): boolean {
   return sessionLogBurstSteps(blocks).length > 0;
 }
 
+/** The turn's last burst already says that work goes on: a live line, or an open thought. A closed thought alone does not. */
+export function burstShowsProgress(blocks: SessionLogBlock[], working: boolean): boolean {
+  const steps = sessionLogBurstSteps(blocks);
+  if (steps.length === 1 && steps[0]?.kind === 'thought') return steps[0].running;
+  if (steps.length > 0) return blocks.some((block) => block.type === 'tool_call');
+  // A thought before its first word draws a row too, though it is no step yet.
+  const newest = blocks.at(-1);
+  return newest?.type === 'reasoning' && sessionLogBurstRunning([newest], { working });
+}
+
 /**
  * A burst of ONE call has nothing to summarise, so it drops the summary line
  * and IS its row.

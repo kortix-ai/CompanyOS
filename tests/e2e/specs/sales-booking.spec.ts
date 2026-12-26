@@ -319,8 +319,6 @@ for (const locale of [
     fallback: "Open in a new tab",
     unavailable: "The calendar didn’t load.",
     agenda: "On the call",
-    security: "SOC 2 Type II verified",
-    securityHref: "/security",
   },
   {
     path: "/de/working-session",
@@ -334,8 +332,6 @@ for (const locale of [
     fallback: "In neuem Tab öffnen",
     unavailable: "Der Kalender konnte nicht geladen werden.",
     agenda: "Im Gespräch",
-    security: "SOC 2 Typ II geprüft",
-    securityHref: "/security",
   },
 ]) {
   for (const width of [390, 1440]) {
@@ -357,8 +353,8 @@ for (const locale of [
         page.getByRole("region", { name: locale.agenda }),
       ).toBeVisible();
       await expect(
-        page.getByRole("main").getByRole("link", { name: locale.security }),
-      ).toHaveAttribute("href", locale.securityHref);
+        page.getByRole("main").getByText(/SOC 2|VPC|GitHub|Microsoft/),
+      ).toHaveCount(0);
       const calendar = page.getByRole("region", { name: locale.calendar });
       const frame = calendar.locator("iframe");
       const email = calendar.getByLabel(locale.email);

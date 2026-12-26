@@ -39,6 +39,7 @@ import { callerKortixSessionId } from '../middleware/caller-session';
 import { repositoryAccessFromSessionMetadata } from '../projects/lib/session-sandbox-metadata';
 import { pathAccessSeedOf } from '../iam/path-access';
 import { logger } from '../lib/logger';
+import { markTiming } from '../lib/server-timing';
 import { isUuid } from '../shared/validate';
 import { archiveQueryVariant, buildConfigRelease, CONFIG_RELEASE_FORMAT_V2, CONFIG_RELEASE_FORMAT_V3, type ConfigReleaseFormat } from './builder';
 import { BaseRefUnresolvedError, governanceForDaemon, resolveDesiredRelease, viewForDaemon } from './desired';
@@ -285,6 +286,7 @@ export function registerConfigReleaseRoutes(): void {
     async (c: any) => {
       const projectId = workspaceIdParam(c);
       const configTreeId = c.req.param('configTreeId');
+      markTiming('archive-route');
       if (!isUuid(projectId)) return c.json({ error: 'Not found' }, 404);
       // A git tree is 40 hex; a config volume release's tree is 64 hex and names its `version`.
       const version = c.req.query('version') ?? null;
@@ -293,6 +295,7 @@ export function registerConfigReleaseRoutes(): void {
 
       let project: ProjectRow;
       if (isSessionSandboxCredential(c)) {
+        markTiming('archive-session');
         const resolved = await sandboxSession(c, projectId, null);
         if (!resolved.ok) return c.json({ error: resolved.error }, resolved.status);
         // A session without repository access receives only its agent's
@@ -301,10 +304,12 @@ export function registerConfigReleaseRoutes(): void {
         // project's config, which is what every session of the project runs.
         project = resolved.value.project;
         // View mode (gap G3, trap T25): only the tree of this session's own view, whatever its repository access.
+        markTiming('archive-view-version');
         if (viewModeOn(project) && (await viewVersion(project))) {
           if (!fromVolume || c.req.query('scope') !== undefined || c.req.query('agent') !== undefined) {
             return c.json({ error: "not this session's view" }, 403);
           }
+          markTiming('archive-view-release');
           const own = await sessionViewRelease(gitProject(project), resolved.value.session, version!).catch((error: unknown) => {
             // A config volume outage is no refusal: it answers 503, which the box retries.
             rethrowConfigVolumeUnavailable(error);
@@ -312,6 +317,7 @@ export function registerConfigReleaseRoutes(): void {
           });
           if (own?.release.deferred) return busyArchive(project.projectId, own.release.reason ?? 'The config archive is busy. Try again.');
           if (!own || own.release.config_tree_id !== configTreeId) return c.json({ error: "not this session's view" }, 403);
+          markTiming('archive-serve');
           return serveVolumeArchive(gitProject(project), configTreeId, version!, own.variant, {}, own.view);
         }
         if (!repositoryAccessFromSessionMetadata(resolved.value.session.metadata)) {
@@ -333,6 +339,7 @@ export function registerConfigReleaseRoutes(): void {
           }
         }
       } else {
+        markTiming('archive-project');
         const loaded = await loadProjectForUser(c, projectId, 'read');
         if (!loaded) return c.json({ error: 'Not found' }, 404);
         // View mode (gap G3): a config archive is one session's view, never a person's download.
@@ -347,6 +354,7 @@ export function registerConfigReleaseRoutes(): void {
         project = loaded.row;
       }
 
+      markTiming('archive-serve');
       const repo = gitProject(project);
       if (fromVolume) return serveVolumeArchive(repo, configTreeId, version!, archiveQueryVariant(c.req.query('agent'), c.req.query('scope')));
       return serveConfigArchive(

@@ -30,6 +30,7 @@ export const sandboxExplorerSource: FileExplorerSource = {
     search: true,
     hiddenToggle: true,
     gitStatusChip: true,
+    followsSession: true,
   },
   /** A parked legacy session reads its Git mirror. Volume bytes go through the file client; only a parked volume edits in place. */
   useFileViewerSource: () => {

@@ -22331,6 +22331,10 @@
       "undoNotAttributableHint": "Undo the merge of that change instead.",
       "undoEmpty": "The files are already as they were before this merge.",
       "personOnly": "Only a person can undo a merge.",
+      "busy": "Kortix could not save this right now.",
+      "outdated": "This change is too old to merge.",
+      "outdatedHint": "Dismiss it and ask the agent to make it again.",
+      "recoveryFailed": "Could not ask the agent to fix this change.",
       "action": {
         "solveWithAgent": "Solve with agent",
         "fixWithAgent": "Fix with agent",
@@ -22764,7 +22768,8 @@
         "conflictsWhy": "The agent can solve it. Then this comes back here.",
         "nothing": "Your workspace already has this. Close it?",
         "nothingWhy": "Closing it changes nothing.",
-        "merged": "Merged into your workspace."
+        "merged": "Merged into your workspace.",
+        "replaced": "Replaced by #{number}"
       },
       "details": "Details",
       "about": "About",
@@ -24348,14 +24353,6 @@
     "agenda2Body": "See the platform and ask questions along the way.",
     "agenda3Title": "Rollout",
     "agenda3Body": "Discuss deployment, security, pricing and next steps.",
-    "securityLabel": "Security",
-    "proofSecurity": "SOC 2 Type II verified",
-    "deploymentLabel": "Deployment",
-    "proofDeployment": "Cloud, VPC or on-prem",
-    "starsLabel": "Open source",
-    "proofStars": "20,000+ GitHub stars",
-    "microsoftLabel": "Funding",
-    "proofMicrosoft": "Backed by Microsoft",
     "contact": "Prefer to write?",
     "contactLink": "Contact us"
   },

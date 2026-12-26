@@ -253,7 +253,15 @@ function startCommit(volume: WorkspaceVolume): Promise<void> {
 async function freshen(sessionId: string, volume: WorkspaceVolume, requestedAt: number): Promise<void> {
   const began = performance.now();
   for (let look = 0; ; look++) {
-    const behind = await whatIsMissing(sessionId, volume, requestedAt);
+    // A shared commit can outlive this reader (and may have a queued successor).
+    // Bound the wait, not the commit: other readers still need its result.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const behind = await Promise.race([
+      whatIsMissing(sessionId, volume, requestedAt),
+      new Promise<Behind>((resolve) => {
+        timer = setTimeout(() => resolve({ passes: false, expected: false, said: { reason: 'freshness_timeout' } }), Math.max(0, (freshenWaitMs || 8_000) - (performance.now() - began)));
+      }),
+    ]).finally(() => clearTimeout(timer));
     const waited = Math.round(performance.now() - began);
     if (!behind) {
       if (look > 0) logger.info('[workspace-volume] a read waited for the box’s last writes', { session_id: sessionId, waited_ms: waited, looks: look + 1 });

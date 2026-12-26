@@ -605,6 +605,27 @@ describe("Platinum's diff: its page bound, an index being built, a change it can
 });
 
 describe('the request deadline (a fake clock)', () => {
+  test('a files page cancels slow optional hashes and answers 200 with every path before the server deadline', async () => {
+    const w = await workspace({ [V(1)]: { ...BASE, ...many('held', 20, 'slow content') } });
+    const gate = fake.gate(/^content \/held\//, { volume: w.volumeId });
+    jest.useFakeTimers();
+    try {
+      const request = w.call('GET', `/config/versions/${V(1)}/files?limit=100`);
+      await untilHeld(gate, 8, [request]);
+      jest.advanceTimersByTime(5_000);
+      const answer = await settledOnFakeClock(request);
+      expect(answer.status).toBe(200);
+      expect(answer.body.files.filter((file: { path: string }) => file.path.startsWith('held/'))).toEqual(
+        Object.keys(many('held', 20, 'slow content')).map((path) => ({ path, sha256: null, size: 12, mode: null })),
+      );
+      expect(answer.body.next_cursor).toBeNull();
+      expect(gate.pending()).toBe(0);
+    } finally {
+      gate.release();
+      jest.useRealTimers();
+    }
+  });
+
   test('a detail: at the 503 its diff of the changed paths, its listing, its diff of the sides or its file reads in flight stop, and the next detail reads the version again', async () => {
     const w = await workspace({ [V(1)]: { ...BASE, 'held/a.md': 'A1\n' }, [V(2)]: { ...BASE, 'held/a.md': 'A2\n', 'held/b.md': 'B2\n' } });
     const atDeadline: Array<Record<string, unknown>> = [];

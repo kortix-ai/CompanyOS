@@ -22284,6 +22284,10 @@
       "undoNotAttributableHint": "Desfaça a mesclagem daquela alteração.",
       "undoEmpty": "Os arquivos já estão como antes desta mesclagem.",
       "personOnly": "Só uma pessoa pode desfazer uma mesclagem.",
+      "busy": "O Kortix não conseguiu salvar isto agora.",
+      "outdated": "Esta alteração é antiga demais para ser mesclada.",
+      "outdatedHint": "Descarte-a e peça ao agente para fazê-la de novo.",
+      "recoveryFailed": "Não foi possível pedir ao agente para corrigir esta alteração.",
       "action": {
         "solveWithAgent": "Resolver com o agente",
         "fixWithAgent": "Corrigir com o agente",
@@ -22717,7 +22721,8 @@
         "conflictsWhy": "O agente pode resolver. Depois isto volta para cá.",
         "nothing": "Seu workspace já tem isto. Fechar?",
         "nothingWhy": "Fechar não muda nada.",
-        "merged": "Mesclado no seu workspace."
+        "merged": "Mesclado no seu workspace.",
+        "replaced": "Substituída por #{number}"
       },
       "details": "Detalhes",
       "about": "Sobre",
@@ -24348,14 +24353,6 @@
     "agenda2Body": "Conheça a plataforma e tire suas dúvidas na hora.",
     "agenda3Title": "Implantação",
     "agenda3Body": "Falamos sobre hospedagem, segurança, preços e próximos passos.",
-    "securityLabel": "Segurança",
-    "proofSecurity": "SOC 2 Tipo II verificado",
-    "deploymentLabel": "Implantação",
-    "proofDeployment": "Nuvem, VPC ou infraestrutura própria",
-    "starsLabel": "Código aberto",
-    "proofStars": "Mais de 20 mil estrelas no GitHub",
-    "microsoftLabel": "Financiamento",
-    "proofMicrosoft": "Com investimento da Microsoft",
     "contact": "Prefere escrever?",
     "contactLink": "Fale conosco"
   },

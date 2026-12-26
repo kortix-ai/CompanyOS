@@ -22284,6 +22284,10 @@
       "undoNotAttributableHint": "Deshaz la fusión de ese otro cambio.",
       "undoEmpty": "Los archivos ya están como antes de esta fusión.",
       "personOnly": "Solo una persona puede deshacer una fusión.",
+      "busy": "Kortix no pudo guardar esto ahora.",
+      "outdated": "Este cambio es demasiado antiguo para fusionarlo.",
+      "outdatedHint": "Descártalo y pide al agente que lo haga de nuevo.",
+      "recoveryFailed": "No se pudo pedir al agente que corrija este cambio.",
       "action": {
         "solveWithAgent": "Resolver con el agente",
         "fixWithAgent": "Corregir con el agente",
@@ -22717,7 +22721,8 @@
         "conflictsWhy": "El agente puede resolverlo. Después volverá aquí.",
         "nothing": "Tu espacio de trabajo ya tiene esto. ¿Cerrarlo?",
         "nothingWhy": "Cerrarlo no cambia nada.",
-        "merged": "Fusionado en tu espacio de trabajo."
+        "merged": "Fusionado en tu espacio de trabajo.",
+        "replaced": "Reemplazado por #{number}"
       },
       "details": "Detalles",
       "about": "Información",
@@ -24348,14 +24353,6 @@
     "agenda2Body": "Conoce la plataforma y pregunta lo que necesites.",
     "agenda3Title": "Puesta en marcha",
     "agenda3Body": "Hablamos de despliegue, seguridad, precios y próximos pasos.",
-    "securityLabel": "Seguridad",
-    "proofSecurity": "SOC 2 Tipo II verificado",
-    "deploymentLabel": "Despliegue",
-    "proofDeployment": "Nube, VPC o infraestructura propia",
-    "starsLabel": "Código abierto",
-    "proofStars": "Más de 20.000 estrellas en GitHub",
-    "microsoftLabel": "Financiación",
-    "proofMicrosoft": "Con el respaldo de Microsoft",
     "contact": "¿Prefieres escribirnos?",
     "contactLink": "Contactar"
   },

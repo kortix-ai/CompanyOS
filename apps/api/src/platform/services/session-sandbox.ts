@@ -1,4 +1,5 @@
 import { type EnvironmentNetwork, parseResidentialProxy } from '@kortix/shared/sandbox';
+import { PlatinumHttpError } from '../../shared/platinum';
 /**
  * session-sandbox.ts
  *
@@ -158,6 +159,9 @@ export interface ProvisionSessionSandboxResult {
  */
 function isSnapshotMissingOnProvider(error: unknown): boolean {
   if (error instanceof SandboxTemplateNotFoundError) return true;
+  if (error instanceof PlatinumHttpError && error.status === 404 && error.code === 'template_not_found') {
+    return true;
+  }
   const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
   if (!message.includes('snapshot')) return false;
   return message.includes('not found') || message.includes('does not exist');
@@ -1645,7 +1649,10 @@ async function healMissingSnapshot(
     forgetReadyMyKortixImages(state.imageInfo.snapshotName);
     // A Platinum create can be routed to a different region from template
     // deletion. Recheck readiness instead of deleting a potentially healthy copy.
-    if (!(bgErr instanceof SandboxTemplateNotFoundError)) {
+    if (
+      !(bgErr instanceof SandboxTemplateNotFoundError) &&
+      !(bgErr instanceof PlatinumHttpError && bgErr.status === 404 && bgErr.code === 'template_not_found')
+    ) {
       await deleteSandboxImage(opts.gitProject, {
         snapshotName: state.imageInfo.snapshotName,
         provider: state.providerName,

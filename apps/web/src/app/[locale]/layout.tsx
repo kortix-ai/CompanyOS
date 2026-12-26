@@ -10,8 +10,7 @@ import { LazyMotionProvider } from '@/components/lazy-motion-provider';
 import { RootClientHosts, RootQueryHosts } from '@/components/root-client-hosts';
 import { IconProvider } from '@kortix/ui/icon-provider';
 import { TooltipProvider } from '@kortix/ui/tooltip';
-import { MfaStepUpProvider } from '@/features/auth/mfa-step-up';
-import { SsoRequiredProvider } from '@/features/auth/sso-required';
+import { SecurityPromptHosts } from '@/features/auth/security-prompt-hosts';
 import { BrandingProvider } from '@kortix/ui/internal/branding/branding-provider';
 import { RequestDemoProvider } from '@/features/contact/request-demo-provider';
 import { AuthProvider } from '@/features/providers/auth-provider';
@@ -40,7 +39,6 @@ import { headers } from 'next/headers';
 import { connection } from 'next/server';
 import { Toaster } from 'sonner';
 
-import { TurnAttentionBadge } from '@/components/turn-attention-badge';
 import { roobert } from '../(system)/fonts/roobert';
 import { roobertMono } from '../(system)/fonts/roobert-mono';
 import '../globals.css';
@@ -397,7 +395,6 @@ export default async function RootLayout({
                     {/* A file dropped outside every drop zone would replace the
                     page with the file and lose unsent attachments. */}
                     <FileDropGuard />
-                    <TurnAttentionBadge />
                     <DesktopChrome />
                     {/* The window's one Back: every screen gets an exit on the
                     desktop shell unless its shell navigates already. */}
@@ -418,16 +415,10 @@ export default async function RootLayout({
                       without branding. */}
                       <BrandingProvider instanceBranding={instanceBranding}>
                         <RequestDemoProvider>
-                          {/* Account-wide MFA: catches the SDK's kortix:mfa-required
-                          event (coded 403) and walks the user through a TOTP
-                          step-up so the retried action passes the IAM gate. */}
-                          <MfaStepUpProvider>
-                            {/* SSO only: catches kortix:sso-required (coded 403)
-                            and offers to sign out and sign in through the IdP. */}
-                            <SsoRequiredProvider>
-                              <KortixProjectScope>{children}</KortixProjectScope>
-                            </SsoRequiredProvider>
-                          </MfaStepUpProvider>
+                          <KortixProjectScope>{children}</KortixProjectScope>
+                          {/* Account-wide MFA and SSO: catch the SDK's coded 403
+                          events and load the prompt the account asks for. */}
+                          <SecurityPromptHosts />
                         </RequestDemoProvider>
                       </BrandingProvider>
                       {/* Maintenance banner, fallback file preview, act-as

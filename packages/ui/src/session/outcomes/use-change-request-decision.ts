@@ -50,7 +50,7 @@ export function useChangeRequestDecision({
   const detail = useChangeRequest(crId, { poll });
   const cr = detail.data?.change_request ?? null;
   const open = cr?.status === 'open';
-  const preview = useChangeRequestMergePreview(crId, open && load);
+  const preview = useChangeRequestMergePreview(crId, open && load, poll);
   // What it changes: files and lines, the facts a merge decision needs.
   const diff = useChangeRequestDiff(crId, undefined, { enabled: load });
   const merge = useMergeChangeRequest();
@@ -113,7 +113,14 @@ export function useChangeRequestDecision({
   const onResolve = () => {
     if (!cr) return;
     void startRecovery(
-      { crId: cr.cr_id, number: cr.number, title: cr.title, headRef: cr.head_ref, baseRef: cr.base_ref },
+      {
+        crId: cr.cr_id,
+        number: cr.number,
+        title: cr.title,
+        headRef: cr.head_ref,
+        baseRef: cr.base_ref,
+        originSessionId: cr.origin_session_id,
+      },
       { kind: 'merge_conflict', conflicts },
     );
   };

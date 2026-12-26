@@ -147,7 +147,7 @@ describe('an explorer write stays on the session open when the person acted', ()
     ]);
   });
 
-  test('a paste of several items started in A keeps writing to A after the page switches to B', async () => {
+  test('several copies started in A keep writing to A after the page switches to B', async () => {
     const queryClient = new QueryClient();
     openSession(queryClient, 'A');
     const mutations = renderMutations(queryClient);

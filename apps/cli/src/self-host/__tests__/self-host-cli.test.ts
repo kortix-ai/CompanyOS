@@ -93,6 +93,7 @@ function fixture() {
 echo "$*" >> '${log}'
 case " $* " in
   *" ps --quiet "*) echo fixture-container ;;
+  *" kortix-updater pull "*) exit "\${FAKE_UPDATER_PULL_EXIT:-0}" ;;
   *" config --hash "*) echo "kortix-api \${FAKE_RENDERED_HASH:-same}" ;;
   *" inspect --format "*) echo "\${FAKE_RUNNING_HASH:-same}" ;;
   *" exec -T kortix-api bun -e "*) cat > /dev/null; if [ -n "$FAKE_ADMIN_ANSWER" ]; then echo "$FAKE_ADMIN_ANSWER"; else echo '{"status":200}'; fi ;;
@@ -150,6 +151,15 @@ esac
       drift: available ? report.drift : null,
       lock: available ? report.lock : null,
     });
+  });
+
+  test('rendered compose pins release-image services to pull_policy never', async () => {
+    const { run, readCompose } = fixture();
+    expect((await run(['init', '--yes'])).code).toBe(0);
+    const services = readCompose().services as Record<string, { pull_policy?: string }>;
+    for (const name of ['frontend', 'kortix-api', 'kortix-migrate', 'llm-gateway']) {
+      expect(services[name]?.pull_policy).toBe('never');
+    }
   });
 
   test('frontend memory override survives env set and a later init', async () => {
@@ -233,7 +243,7 @@ esac
     expect(env).not.toHaveProperty('E2B_API_KEY');
     expect(env).not.toHaveProperty('E2B_DOMAIN');
 
-    // Default channel is "stable" — a plain moving Docker tag, no signing/TUF.
+    // Default channel is "stable" — a moving Docker tag; the updater verifies its cosign signature before pulling.
     expect(env.KORTIX_CHANNEL).toBe('stable');
     expect(env.KORTIX_VERSION).toBe('stable');
     expect(env.FRONTEND_IMAGE).toBe('kortix/kortix-frontend:stable');
@@ -1035,6 +1045,68 @@ esac
     expect(drifted.code).toBe(0);
     expect(docker.rolled()).toEqual(['kortix-api']);
     expect(drifted.stdout).toContain('rolled: kortix-api (configuration changed)');
+  }, 60_000);
+
+  // `start` pulls release images through the updater's verification path, so a
+  // failed signature/digest check stops the start before any container comes up.
+  test('start pulls through the updater verification path and stops when it refuses', async () => {
+    const { run, runningStackDocker } = fixture();
+    const docker = runningStackDocker();
+    expect((await run(['init', '--yes'], docker.env)).code).toBe(0);
+
+    const refused = await run(['start'], { ...docker.env, FAKE_UPDATER_PULL_EXIT: '1' });
+    expect(refused.code).toBe(1);
+    expect(docker.calls()).toContain('run --rm --no-deps kortix-updater pull');
+    expect(docker.calls()).not.toContain(' up -d');
+
+    const started = await run(['start'], docker.env);
+    expect(started.code).toBe(0);
+    const calls = docker.calls();
+    expect(calls).toContain('run --rm --no-deps kortix-updater pull');
+    expect(calls.indexOf('kortix-updater pull')).toBeLessThan(calls.indexOf(' up -d'));
+  }, 60_000);
+
+  // The update path must verify and pull the new release tags before Compose
+  // starts anything; a refusal restores the previous .env/compose so the
+  // refused tag never lingers for a later recreate to start unchecked.
+  test('update verifies release images before compose starts anything and restores config on refusal', async () => {
+    const { run, readEnv, configRoot, instance, runningStackDocker } = fixture();
+    const docker = runningStackDocker();
+    expect((await run(['init', '--yes', '--domain', 'kortix.example.com'], docker.env)).code).toBe(0);
+    const envBefore = readEnv();
+    const composeBefore = readFileSync(join(configRoot, instance, 'docker-compose.yml'), 'utf8');
+
+    const refused = await run(['update', '--tag', '9.9.9'], { ...docker.env, FAKE_UPDATER_PULL_EXIT: '1' });
+    expect(refused.code).not.toBe(0);
+    const refusedCalls = docker.calls();
+    expect(refusedCalls).toContain('kortix-updater pull');
+    expect(refusedCalls).not.toContain(' up -d');
+    expect(refused.stderr).toContain('verification failed');
+    expect(readEnv().KORTIX_VERSION).toBe(envBefore.KORTIX_VERSION);
+    expect(readEnv().API_IMAGE).toBe(envBefore.API_IMAGE);
+    expect(readFileSync(join(configRoot, instance, 'docker-compose.yml'), 'utf8')).toBe(
+      composeBefore,
+    );
+
+    const updated = await run(['update', '--tag', '9.9.9'], docker.env);
+    expect(updated.code).toBe(0);
+    const calls = docker.calls();
+    expect(calls.indexOf('kortix-updater pull')).toBeLessThan(
+      calls.indexOf(' up -d --no-recreate'),
+    );
+    expect(readEnv().API_IMAGE).toBe('kortix/kortix-api:9.9.9');
+  }, 60_000);
+
+  // Laptop mode has no Caddy, but an env-set recreate of the app tier must
+  // still go through the verified updater roll rather than a bare compose up.
+  test('env set on a laptop instance rolls app services through the verified updater path', async () => {
+    const { run, runningStackDocker } = fixture();
+    const docker = runningStackDocker();
+    expect((await run(['init', '--yes'], docker.env)).code).toBe(0);
+    const set = await run(['env', 'set', 'ENABLE_EMAIL_AUTOCONFIRM=false'], docker.env);
+    expect(set.code).toBe(0);
+    expect(docker.rolled()).toEqual(['kortix-api']);
+    expect(docker.recreated()).toEqual(['supabase-auth']);
   }, 60_000);
 
   // Compose never recreates Caddy for a changed bind-mounted Caddyfile, so a

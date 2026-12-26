@@ -5181,7 +5181,7 @@ Composio's default YouTube scopes also include `youtubepartner` and `youtube.cha
 Each run:
 
 1. Checks free disk space. It stops below `KORTIX_MIN_FREE_DISK_MB` (default `2048`).
-2. Pulls the configured tags. When no image changed, it stops.
+2. Resolves every Kortix image to its manifest digest and verifies its keyless cosign signature from the release workflow. An unsigned image or a wrong identity stops the run before pulling; the verified digest is then pulled directly, while the release services are `pull_policy: never` in Compose so Compose never pulls a mutable tag. A local digest that differs stops the run before migrating. When no image changed, it stops.
 3. Runs `kortix-migrate`. When a migration fails, nothing is swapped and the previous version keeps serving.
 4. Rolls `kortix-api`, `llm-gateway` and `frontend`. With 2 replicas, new containers must pass their health check within `KORTIX_ROLLOUT_TIMEOUT` (default `300` seconds) before the old ones stop, so the instance stays up. A swap that fails keeps the previous version. With 1 replica, each service restarts in place with a short interruption.
 5. Removes superseded images after a fully successful run. It keeps the current and the previous version for a fast rollback.
@@ -5196,7 +5196,7 @@ kortix self-host rollback --release <version>    # go back to a version
 kortix self-host version                         # running, latest and channel
 ```
 
-A manual `update` uses the same rollout as the daily run. When another update holds the lock, it exits `75` and skips the rollout. A pin holds through every daily run.
+A manual `update` (and `rollback`) runs the same verification before Compose starts anything, and restores the previous configuration if it refuses. When another update holds the lock, it exits `75` and skips the rollout. A pin holds through every daily run. `kortix self-host start` pulls through the same verification step. A config roll (`env set`) verifies the local image digest before starting it and refuses an unverified tag. `--local-images` builds skip registry verification because they are not pulled.
 
 `init` or `update` without `--tag` moves the instance back to its channel. To change auto-update, the time or the timezone, run `kortix self-host configure`, then `kortix self-host start`.
 

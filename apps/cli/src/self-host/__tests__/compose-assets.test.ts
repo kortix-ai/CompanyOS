@@ -802,7 +802,8 @@ describe('full self-host Docker distribution', () => {
     const script = kortixRuntimeAssets['updater.sh'];
     const fn = script.slice(script.indexOf('pull_images() {'), script.indexOf('\n}\n', script.indexOf('pull_images() {')) + 3);
     const run = (failures: number) => {
-      const harness = `${fn}
+      const harness = `pull_verified_release_images() { return 0; }
+${fn}
 log() { echo "LOG $*"; }
 n=0; fake_compose() { n=$((n + 1)); [ "$n" -gt ${failures} ]; }
 COMPOSE=fake_compose KORTIX_PULL_RETRY_BASE_S=0
@@ -814,7 +815,7 @@ pull_images; echo "rc=$? calls=$n"`;
     // Still failing after 4 attempts: the run is reported failed.
     const out = run(9);
     expect(out).toContain('rc=1 calls=4');
-    expect(out).toContain('docker compose pull failed after 4 attempts');
+    expect(out).toContain('image pull failed after 4 attempts');
   });
 
   test('updater.sh: the scheduler loop never lets a failed run exit/crash the standing container', () => {

@@ -552,8 +552,10 @@ async function selfHostStart(flags: GlobalFlags): Promise<number> {
   // `up -d` below still pulls any *other* (e.g. Supabase/cloudflared) image
   // that isn't already present locally, since its default pull_policy is
   // "missing", not "never".
+  // Normal installs pull through the updater's `pull` subcommand so release
+  // images are resolved by digest and cosign-verified before they arrive.
   if (shouldPullImages(env)) {
-    const pull = compose(flags.instance, ['pull']);
+    const pull = compose(flags.instance, ['run', '--rm', '--no-deps', 'kortix-updater', 'pull']);
     if (pull !== 0) return pull;
   }
   const up = compose(flags.instance, ['up', '-d']);
@@ -804,11 +806,33 @@ async function selfHostUpdate(flags: GlobalFlags): Promise<number> {
   applyReachabilityFlags(env, flags);
   const caddyfilePath = join(instanceDir(flags.instance), 'Caddyfile');
   const caddyfileBefore = existsSync(caddyfilePath) ? readFileSync(caddyfilePath, 'utf8') : null;
+  const envBefore = readFileSync(envPath(flags.instance), 'utf8');
+  const composeBefore = readFileSync(composePath(flags.instance), 'utf8');
   writeEnv(flags.instance, env);
   writeCompose(flags.instance, env);
   const caddyfileChanged = existsSync(caddyfilePath) && readFileSync(caddyfilePath, 'utf8') !== caddyfileBefore;
 
   process.stdout.write(`  ${C.dim}version  ${C.reset}${oldVersion} ${C.dim}→${C.reset} ${C.cyan}${env.KORTIX_VERSION}${C.reset}\n\n`);
+
+  // Verify and pull the new release images BEFORE Compose starts anything:
+  // `up -d --no-recreate` could otherwise create a missing container from an
+  // uncached mutable tag without the cosign check. Release services also
+  // carry `pull_policy: never`, so Compose never pulls them on its own. On a
+  // refusal restore the previous .env/compose/Caddyfile so the refused tag is
+  // never left configured for a later recreate to start unchecked.
+  if (shouldPullImages(env)) {
+    const pull = compose(flags.instance, ['run', '--rm', '--no-deps', 'kortix-updater', 'pull']);
+    if (pull !== 0) {
+      writeFileSync(envPath(flags.instance), envBefore, { encoding: 'utf8', mode: 0o600 });
+      writeFileSync(composePath(flags.instance), composeBefore, { encoding: 'utf8', mode: 0o600 });
+      if (caddyfileBefore === null) rmSync(caddyfilePath, { force: true });
+      else writeFileSync(caddyfilePath, caddyfileBefore);
+      process.stderr.write(
+        `${status.err('Release image verification failed — the update was not applied and the previous configuration was restored.')}\n`,
+      );
+      return pull;
+    }
+  }
 
   // Ensure Supabase/Caddy/cloudflared (and any not-yet-created app-tier
   // container) exist without recreating anything already running —
@@ -1589,13 +1613,13 @@ function restartServicesForKeys(instance: string, env: SelfHostEnv, keys: readon
     process.stdout.write(`${C.dim}  stack isn't running — this takes effect on the next ${C.reset}${C.cyan}kortix self-host start${C.reset}\n\n`);
     return 0;
   }
-  // Behind Caddy the app tier runs 2 replicas, so a config change rolls them
-  // start-first through the updater (new replicas healthy before the old ones
-  // stop) instead of recreating every replica at once. A key that changes only
-  // the rendered Caddyfile reloads Caddy in place; Caddy keeps serving through
-  // a reload. Both happen in that order, so Caddy routes a new host only once
-  // the app tier accepts it.
-  const rolling = domainConfigured ? services.filter((s) => (ROLLING_APP_SERVICES as readonly string[]).includes(s)) : [];
+  // App-tier services roll through the updater (start-first behind Caddy,
+  // verified-then-recreate on a laptop) so their release image signature is
+  // checked before any container starts, and a config change never recreates
+  // every replica at once. A key that changes only the rendered Caddyfile
+  // reloads Caddy in place; Caddy keeps serving through a reload. Both happen
+  // in that order, so Caddy routes a new host only once the app tier accepts it.
+  const rolling = services.filter((s) => (ROLLING_APP_SERVICES as readonly string[]).includes(s));
   const caddyReload = services.includes('caddy') && keys.every((key) => !caddyEnvironmentKeys().has(key));
   const recreate = services.filter((s) => !rolling.includes(s) && !(s === 'caddy' && caddyReload));
   if (rolling.length > 0) {
@@ -3495,7 +3519,7 @@ async function reconcileTunnelReachability(instance: string, env: SelfHostEnv): 
   env.KORTIX_URL = result.url!;
   writeEnv(instance, env);
   writeCompose(instance, env);
-  return compose(instance, ['up', '-d', '--force-recreate', '--no-deps', 'kortix-api']);
+  return compose(instance, ['run', '--rm', '--no-deps', 'kortix-updater', 'roll', 'kortix-api']);
 }
 
 /** Human-readable one-line summary of the resolved reachability mode, for

@@ -39,13 +39,21 @@
 #   9. A short post-swap window watches restart counts for a crash loop and
 #      stamps a failed/degraded outcome (with a one-line manual rollback
 #      command) instead of reporting false success.
+#  10. Release images are keyless-signed by digest in deploy-prod.yml. Every
+#      pull resolves each app image to its manifest digest and verifies the
+#      cosign signature under that exact workflow identity, then pulls that
+#      digest (release services are `pull_policy: never` in compose so no
+#      mutable tag is ever pulled unchecked); a pulled image whose digest
+#      differs from the verified one is refused before migrations or any swap
+#      run, and `roll` refuses to start a local release image that was not
+#      verified.
 #
 # Written in POSIX sh (not bash): the `docker:cli` base image is Alpine and
 # does not ship bash, and installing it on every container start is an
 # avoidable dependency. Every construct below runs under Alpine's busybox ash.
 set -eu
 
-STATE_DIR="/state"
+STATE_DIR="${KORTIX_STATE_DIR:-/state}"
 LOCK_FILE="$STATE_DIR/updater.lock"
 HOLDER_FILE="$STATE_DIR/updater.holder"
 BREADCRUMB="$STATE_DIR/deployed-version.json"
@@ -73,6 +81,13 @@ COMPOSE="docker compose --project-name $PROJECT_NAME --env-file $WORKDIR/.env -f
 # ROLLING_APP_SERVICES in compose-assets.ts.
 ROLL_SERVICES="kortix-api llm-gateway frontend"
 MIGRATE_SERVICE="kortix-migrate"
+
+# Release images are signed by digest, keyless, in deploy-prod.yml (which only
+# runs from refs/heads/prod). Verification binds the signature to that exact
+# GitHub Actions workflow identity, not just any Sigstore certificate.
+COSIGN_CERTIFICATE_IDENTITY="https://github.com/kortix-ai/CompanyOS/.github/workflows/deploy-prod.yml@refs/heads/prod"
+COSIGN_OIDC_ISSUER="https://token.actions.githubusercontent.com"
+VERIFIED_IMAGES_FILE="$STATE_DIR/verified-images.txt"
 
 # The Supabase Postgres service + its superuser role, used by the migration
 # self-heal (heal_supabase_unlogged) to repair unlogged-table storage-fork
@@ -664,19 +679,206 @@ notify_webhook() {
   fi
 }
 
+# Repository part of an image reference: drops a @sha256:... digest or a :tag.
+image_repo() {
+  printf '%s' "$1" | sed 's/@sha256:[0-9a-f]\{64\}$//; s/:[^/:]*$//'
+}
+
+# Resolve a tag (or pass through a digest) to its registry manifest digest.
+# Sets resolved_digest; returns nonzero when the registry answer has no sha256
+# digest. Transient registry failures reuse the pull retry budget.
+resolve_image_digest() {
+  _ref="$1"
+  case "$_ref" in
+    *@sha256:*) resolved_digest="${_ref##*@}"; return 0 ;;
+  esac
+  attempt=1
+  until manifest=$(docker buildx imagetools inspect "$_ref" --format '{{json .Manifest}}' 2>/dev/null); do
+    if [ "$attempt" -ge "${KORTIX_PULL_ATTEMPTS:-4}" ]; then
+      log "ERROR: could not resolve digest for $_ref after $attempt attempts"
+      return 1
+    fi
+    delay=$(( ${KORTIX_PULL_RETRY_BASE_S:-60} * attempt ))
+    log "could not resolve digest for $_ref (attempt $attempt); retrying in ${delay}s"
+    sleep "$delay"
+    attempt=$((attempt + 1))
+  done
+  resolved_digest=$(printf '%s' "$manifest" | sed -n 's/.*"digest"[[:space:]]*:[[:space:]]*"\(sha256:[0-9a-f]\{64\}\)".*/\1/p' | head -n1)
+  if [ -z "$resolved_digest" ]; then
+    log "ERROR: $_ref resolved no sha256 manifest digest"
+    return 1
+  fi
+}
+
+# Containers created before cosign was installed by the entrypoint still pick
+# up a CLI-shipped updater fix through maybe_reexec_self; install cosign on
+# demand there. If it still is unavailable, fail closed.
+ensure_cosign() {
+  if ! command -v cosign >/dev/null 2>&1 && command -v apk >/dev/null 2>&1; then
+    log "cosign not found; installing it via apk"
+    apk add --no-cache cosign >/dev/null 2>&1 || true
+  fi
+  if ! command -v cosign >/dev/null 2>&1; then
+    log "ERROR: cosign is not installed; refusing release images without signature verification"
+    return 1
+  fi
+  return 0
+}
+
+# Keyless signature check for an exact repo@digest under the deploy-prod
+# workflow identity.
+cosign_verify_digest() {
+  cosign verify "$1@$2" \
+    --certificate-identity "$COSIGN_CERTIFICATE_IDENTITY" \
+    --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" >/dev/null 2>&1
+}
+
+# Resolve every app-tier image to its manifest digest and verify the keyless
+# cosign signature for repo@digest under the deploy-prod workflow identity.
+# Refuses the whole run (fail closed) when cosign is missing, a digest cannot
+# be resolved, or the signature is absent or made by another identity. The
+# verified list is replaced only after every image passed, so a failed check
+# keeps the previous verified record usable for an offline roll.
+verify_release_images() {
+  if ! ensure_cosign; then
+    return 1
+  fi
+  v_tmp="$VERIFIED_IMAGES_FILE.tmp"
+  : > "$v_tmp"
+  for v_svc in $ROLL_SERVICES $MIGRATE_SERVICE; do
+    v_ref=$(service_image_ref "$v_svc")
+    if [ -z "$v_ref" ]; then
+      log "ERROR: could not resolve image reference for $v_svc"
+      rm -f "$v_tmp"
+      return 1
+    fi
+    if grep -q "^$v_ref " "$v_tmp" 2>/dev/null; then
+      continue
+    fi
+    v_repo=$(image_repo "$v_ref")
+    if ! resolve_image_digest "$v_ref"; then
+      log "ERROR: refusing to pull $v_ref without a verifiable digest"
+      rm -f "$v_tmp"
+      return 1
+    fi
+    v_digest="$resolved_digest"
+    if ! cosign_verify_digest "$v_repo" "$v_digest"; then
+      log "ERROR: $v_repo@$v_digest has no valid cosign signature from $COSIGN_CERTIFICATE_IDENTITY — refusing to update"
+      rm -f "$v_tmp"
+      return 1
+    fi
+    log "verified $v_repo@$v_digest"
+    printf '%s %s\n' "$v_ref" "$v_digest" >> "$v_tmp"
+  done
+  if [ ! -s "$v_tmp" ]; then
+    log "ERROR: no release images were verified; refusing to pull"
+    rm -f "$v_tmp"
+    return 1
+  fi
+  mv "$v_tmp" "$VERIFIED_IMAGES_FILE"
+  return 0
+}
+
+# A roll/recreate starts whatever image the local tag points at without
+# pulling it. Accept it only when it is the digest recorded by
+# verify_release_images, or when the exact local digest carries a valid cosign
+# signature under the release identity (an instance upgraded before this check
+# existed). A cached unsigned tag is never started.
+verify_local_release_images() {
+  for l_svc in "$@"; do
+    l_ref=$(service_image_ref "$l_svc")
+    if [ -z "$l_ref" ]; then
+      log "ERROR: could not resolve image reference for $l_svc"
+      return 1
+    fi
+    l_repo=$(image_repo "$l_ref")
+    l_local_digests=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$l_ref" 2>/dev/null || true)
+    if [ -z "$l_local_digests" ]; then
+      log "ERROR: $l_svc image $l_ref is not present locally — cannot verify it"
+      return 1
+    fi
+    l_verified=0
+    for l_digest_ref in $l_local_digests; do
+      case "$l_digest_ref" in
+        "$l_repo"@sha256:*) l_digest="${l_digest_ref#*@}" ;;
+        *) continue ;;
+      esac
+      if grep -qxF "$l_ref $l_digest" "$VERIFIED_IMAGES_FILE" 2>/dev/null; then
+        l_verified=1
+        break
+      fi
+      if ! ensure_cosign; then
+        return 1
+      fi
+      if cosign_verify_digest "$l_repo" "$l_digest"; then
+        log "verified local $l_svc image $l_repo@$l_digest"
+        printf '%s %s\n' "$l_ref" "$l_digest" >> "$VERIFIED_IMAGES_FILE"
+        l_verified=1
+        break
+      fi
+    done
+    if [ "$l_verified" != 1 ]; then
+      log "ERROR: $l_svc image $l_ref has no valid cosign signature from $COSIGN_CERTIFICATE_IDENTITY — refusing to start an unverified release image"
+      return 1
+    fi
+  done
+  return 0
+}
+
+# After a pull the local tag must still point at the digest whose signature
+# was verified above; a tag moved between resolution and pull is refused
+# before migrations or any service swap.
+check_pulled_release_images() {
+  while read -r c_ref c_digest; do
+    [ -z "$c_ref" ] && continue
+    c_repo=$(image_repo "$c_ref")
+    c_local_digests=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$c_ref" 2>/dev/null || true)
+    if ! printf '%s\n' "$c_local_digests" | grep -qxF "$c_repo@$c_digest"; then
+      log "ERROR: pulled $c_ref is not $c_repo@$c_digest (the verified digest) — refusing to update"
+      return 1
+    fi
+  done < "$VERIFIED_IMAGES_FILE"
+  return 0
+}
+
+# Pull the exact manifest digests whose signatures were verified, then tag
+# them to the configured refs. Release-image services are `pull_policy: never`
+# in compose, so `docker compose pull` can only fetch the rest of the stack
+# and never pulls a mutable release tag unchecked; pulling by digest also
+# closes the resolve-to-pull tag race.
+pull_verified_release_images() {
+  if [ ! -s "$VERIFIED_IMAGES_FILE" ]; then
+    log "ERROR: no verified release images recorded; refusing to pull"
+    return 1
+  fi
+  while read -r p_ref p_digest; do
+    [ -z "$p_ref" ] && continue
+    p_repo=$(image_repo "$p_ref")
+    if ! docker pull "$p_repo@$p_digest" >/dev/null 2>&1; then
+      log "docker pull $p_repo@$p_digest failed"
+      return 1
+    fi
+    case "$p_ref" in
+      *@sha256:*) ;;
+      *) docker tag "$p_repo@$p_digest" "$p_ref" || return 1 ;;
+    esac
+  done < "$VERIFIED_IMAGES_FILE"
+  return 0
+}
+
 # Docker Hub answers 429 and 502 for minutes at a time. One such answer used to
 # fail the whole nightly run and leave the box a day behind (2026-12-19: a
 # single 502 on one manifest). A pull is idempotent: retry it with a growing
 # wait before the run is reported failed.
 pull_images() {
   attempt=1
-  until $COMPOSE pull --quiet; do
+  until pull_verified_release_images && $COMPOSE pull --quiet; do
     if [ "$attempt" -ge "${KORTIX_PULL_ATTEMPTS:-4}" ]; then
-      log "docker compose pull failed after $attempt attempts"
+      log "image pull failed after $attempt attempts"
       return 1
     fi
     delay=$(( ${KORTIX_PULL_RETRY_BASE_S:-60} * attempt ))
-    log "docker compose pull failed (attempt $attempt); retrying in ${delay}s"
+    log "image pull failed (attempt $attempt); retrying in ${delay}s"
     sleep "$delay"
     attempt=$((attempt + 1))
   done
@@ -695,9 +897,18 @@ perform_update() {
   if [ "$(image_pull_mode)" = "never" ]; then
     log "skipping registry pull (KORTIX_IMAGE_PULL=never)"
   else
+    log "verifying release image signatures"
+    if ! verify_release_images; then
+      write_status "failed" "$from_version" "$from_version" "image-verify" "release image signature or digest verification failed"
+      return 1
+    fi
     log "pulling images"
     if ! pull_images; then
       write_status "failed" "$from_version" "$from_version" "pull" "docker compose pull failed"
+      return 1
+    fi
+    if ! check_pulled_release_images; then
+      write_status "failed" "$from_version" "$from_version" "image-digest" "pulled release image digest does not match its verified signature"
       return 1
     fi
   fi
@@ -885,26 +1096,62 @@ fi
 # no migration. `kortix self-host env set` / `domain move` call it after a
 # config change, so a new environment value reaches the API, gateway and
 # frontend with zero downtime instead of a recreate of every replica at once.
+# Before starting any container it checks that the local image is the verified
+# release digest (or carries a valid release signature), so a cached unsigned
+# tag is never rolled into service.
 if [ "${1:-}" = "roll" ]; then
   shift
   log "config roll: $*"
+  for svc in "$@"; do
+    case " $ROLL_SERVICES " in
+      *" $svc "*) ;;
+      *) log "ERROR: $svc is not a rolling service"; exit 1 ;;
+    esac
+  done
   (
     if ! flock -n 9; then
       log "another update run is already in progress; config roll skipped"
       exit 75
     fi
     printf 'kind=roll pid=%s since=%s\n' "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$HOLDER_FILE"
+    if [ "$(image_pull_mode)" != "never" ] && ! verify_local_release_images "$@"; then
+      log "ERROR: refusing to roll unverified release image(s)"
+      rm -f "$HOLDER_FILE" 2>/dev/null || true
+      exit 1
+    fi
     rc=0
     for svc in "$@"; do
-      case " $ROLL_SERVICES " in
-        *" $svc "*) roll_or_recreate_with_retry "$svc" || rc=1 ;;
-        *) log "ERROR: $svc is not a rolling service"; rc=1 ;;
-      esac
+      roll_or_recreate_with_retry "$svc" || rc=1
     done
     rm -f "$HOLDER_FILE" 2>/dev/null || true
     exit "$rc"
   ) 9>"$LOCK_FILE"
   exit $?
+fi
+
+# `updater.sh pull` verifies and pulls images only (no migrate, no roll, no
+# status stamp). `kortix self-host start` calls it so a first start pulls only
+# signed release images instead of pulling mutable tags blind.
+if [ "${1:-}" = "pull" ]; then
+  if [ "$(image_pull_mode)" = "never" ]; then
+    log "skipping registry pull (KORTIX_IMAGE_PULL=never)"
+    exit 0
+  fi
+  log "verifying release image signatures"
+  if ! verify_release_images; then
+    log "ERROR: release image verification failed; refusing to pull"
+    exit 1
+  fi
+  log "pulling images"
+  if ! pull_images; then
+    log "ERROR: image pull failed"
+    exit 1
+  fi
+  if ! check_pulled_release_images; then
+    log "ERROR: pulled release image digest does not match its verified signature"
+    exit 1
+  fi
+  exit 0
 fi
 
 # `updater.sh status` / `updater.sh report`: read-only, no lock needed — used

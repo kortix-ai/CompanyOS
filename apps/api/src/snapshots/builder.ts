@@ -211,6 +211,7 @@ export async function ensureSessionImage(
   ]).finally(() => clearTimeout(timer));
   if (first !== OVER_BUDGET) return first;
 
+  if (opts.verifyProvider) return resolution;
   const provider = opts.provider ?? 'platinum';
   const fallback = await (opts.lastBooted ?? lastBootedImage)(project.projectId, opts.slug, provider).catch(() => null);
   const context = {
@@ -366,6 +367,8 @@ export async function ensureSandboxImage(
     publish?: boolean;
     /** Internal: this call already waited once for another replica's build. */
     peerBuildAwaited?: boolean;
+    /** Recovery after a definitive missing-image create: do not trust recorded readiness. */
+    verifyProvider?: boolean;
     /** Each step a caller may be waiting on (`SessionStartImageState`), as it begins. */
     onStep?: (step: ImageStep) => void;
     /** How long each internal step took, for the caller's timeline. */
@@ -393,6 +396,7 @@ export async function ensureSandboxImage(
   // session-sandbox.ts (rebuild + retry once on "snapshot not found") covers the
   // rare race where the snapshot was dropped on the provider underneath us.
   if (
+    !opts.verifyProvider &&
     template.provider === buildProvider &&
     template.providerState === 'active' &&
     template.contentHash === identity.contentHash &&

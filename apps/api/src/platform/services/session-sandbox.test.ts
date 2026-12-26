@@ -80,7 +80,7 @@ let providerCreateOpts: Array<Record<string, unknown>> = [];
 let providerIdCreateCalls: string[] = [];
 let providerFallbackEnabled = false;
 let providerNamesRequested: string[] = [];
-let providerCreateErrors: Record<string, string | undefined> = {};
+let providerCreateErrors: Record<string, string | Error | undefined> = {};
 let providerCreateErrorLimits: Record<string, number | undefined> = {};
 let imageRequests: Array<Record<string, unknown>> = [];
 let imageResolutionQueue: Array<{
@@ -236,7 +236,7 @@ mock.module('../providers', () => ({
         if (createErrorLimit !== undefined) {
           providerCreateErrorLimits[name] = createErrorLimit - 1;
         }
-        throw new Error(createError);
+        throw typeof createError === 'string' ? new Error(createError) : createError;
       }
       return {
         externalId: `ext-${name}-1`,
@@ -273,7 +273,7 @@ mock.module('../providers', () => ({
     };
   },
   WarmRuntimeUnavailableError: class WarmRuntimeUnavailableError extends Error {},
-  SandboxTemplateNotFoundError: class SandboxTemplateNotFoundError extends Error {},
+  SandboxTemplateNotFoundError: realProviders.SandboxTemplateNotFoundError,
 }));
 
 mock.module('../../projects/provider-transition/provider-transition-routing', () => ({
@@ -909,6 +909,38 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
 
     expect(standardImageDeleteCalls).toEqual([{ snapshotName: 'kortix-default-stale', provider: 'platinum' }]);
     expect(imageRequests).toHaveLength(2);
+    expect(providerCreateOpts.at(-1)?.snapshot).toBe('kortix-default-rebuilt');
+  });
+
+  test('a missing Platinum template heals once and resumes provisioning', async () => {
+    imageResolutionQueue = [
+      {
+        snapshotName: 'kortix-default-stale',
+        slug: 'default',
+        contentHash: 'hash-1',
+        isDefault: true,
+        built: false,
+      },
+      {
+        snapshotName: 'kortix-default-rebuilt',
+        slug: 'default',
+        contentHash: 'hash-2',
+        isDefault: true,
+        built: true,
+      },
+    ];
+    providerCreateErrors.platinum = new realProviders.SandboxTemplateNotFoundError('template not found');
+    providerCreateErrorLimits.platinum = 1;
+    const opened = waitFor((resolve) => {
+      onComputeOpened = resolve;
+    });
+
+    await provisionSessionSandbox(baseOpts());
+    await opened;
+
+    expect(standardImageDeleteCalls).toEqual([{ snapshotName: 'kortix-default-stale', provider: 'platinum' }]);
+    expect(imageRequests).toHaveLength(2);
+    expect(imageRequests[1]).toMatchObject({ verifyProvider: true });
     expect(providerCreateOpts.at(-1)?.snapshot).toBe('kortix-default-rebuilt');
   });
 

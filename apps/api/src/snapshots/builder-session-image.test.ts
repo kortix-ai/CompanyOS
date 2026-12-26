@@ -133,3 +133,23 @@ describe('bootedImageOf', () => {
     expect(bootedImageOf(null, 'default', 'platinum')).toBeNull();
   });
 });
+
+test('missing-image recovery waits for resolution instead of reusing the failed earlier boot', async () => {
+  let finish: (value: EnsureSandboxImageResult) => void = () => {};
+  const pending = new Promise<EnsureSandboxImageResult>((resolve) => { finish = resolve; });
+  let fallbackCalls = 0;
+  const resultPromise = ensureSessionImage(project, {
+    verifyProvider: true,
+    resolve: async (_project, opts) => {
+      opts?.onStep?.({ state: 'building', image: 'repaired' });
+      return pending;
+    },
+    lastBooted: async () => { fallbackCalls += 1; return image('missing'); },
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  finish(image('repaired'));
+  expect((await resultPromise).snapshotName).toBe('repaired');
+  expect(fallbackCalls).toBe(0);
+});

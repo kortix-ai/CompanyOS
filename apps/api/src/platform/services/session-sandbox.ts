@@ -158,6 +158,7 @@ export interface ProvisionSessionSandboxResult {
  */
 function isSnapshotMissingOnProvider(error: unknown): boolean {
   const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  if (error instanceof SandboxTemplateNotFoundError) return true;
   if (!message.includes('snapshot')) return false;
   return message.includes('not found') || message.includes('does not exist');
 }
@@ -473,7 +474,7 @@ interface SessionProvisionContext {
   /** EU data boundary: the provider never changes, so no failover leaves the EU. */
   euDataBoundary: boolean;
   resolveGitProject: () => Promise<GitBackedProject>;
-  resolveImage: (gitProject: GitBackedProject, targetProvider: string) => Promise<EnsureSandboxImageResult>;
+  resolveImage: (gitProject: GitBackedProject, targetProvider: string, verifyProvider?: boolean) => Promise<EnsureSandboxImageResult>;
   /** Record the image step this session waits on (`imageStepReporter`). */
   reportImageStep: (step: ImageStep) => void;
   /** The template slug this session boots. */
@@ -681,6 +682,7 @@ export async function provisionSessionSandbox(opts: {
   const resolveImage = (
     gitProject: GitBackedProject,
     targetProvider: string,
+    verifyProvider = false,
   ): Promise<EnsureSandboxImageResult> =>
     isMyKortixSandboxSlug(slug)
       ? ensureMyKortixSandboxImage({ source: 'session-start', provider: targetProvider, projectId })
@@ -690,6 +692,7 @@ export async function provisionSessionSandbox(opts: {
           source: 'session-start',
           provider: targetProvider,
           allowProjectImage: opts.allowProjectImage,
+          verifyProvider,
           onStep: reportImageStep,
           onTiming: (step) => tl.note(`image-step:${step}`),
         });
@@ -901,7 +904,7 @@ async function resolveAttemptImage(
     state.firstImagePromise = null;
   } else {
     const gitProject = await ctx.resolveGitProject();
-    image = await ctx.resolveImage(gitProject, state.providerName);
+    image = await ctx.resolveImage(gitProject, state.providerName, state.healedStaleSnapshot);
   }
   state.imageInfo = {
     snapshotName: image.snapshotName,

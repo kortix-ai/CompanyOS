@@ -14,7 +14,6 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useState } fro
 
 import { TITLEBAR_CONTROL_CLASS } from '@kortix/ui/internal/desktop/titlebar-control';
 import { DesktopHistoryControls } from '@kortix/ui/internal/desktop/desktop-history-controls';
-import { PersonalOnboardingWelcome } from '@/components/projects/personal-onboarding-welcome';
 import { ProjectPendingScreen } from '@/components/projects/project-pending-screen';
 import { Button } from '@kortix/ui/button';
 import Hint from '@kortix/ui/hint';
@@ -60,6 +59,14 @@ const DesktopTabStrip = lazy(() =>
     default: mod.DesktopTabStrip,
   })),
 );
+
+// Keep the card in source, but do not load or mount it while it is disabled.
+const SHOW_FOUNDER_WELCOME = false;
+const PersonalOnboardingWelcome = SHOW_FOUNDER_WELCOME
+  ? lazy(() => import('@/components/projects/personal-onboarding-welcome').then((mod) => ({
+      default: mod.PersonalOnboardingWelcome,
+    })))
+  : null;
 
 const PresentationViewerWrapper = lazy(() =>
   import('@kortix/ui/files/renderers/presentation/presentation-viewer-store').then((mod) => ({
@@ -273,8 +280,11 @@ export function ProjectShell({ projectId, initialSidebarOpen, children }: Projec
           <Suspense fallback={null}>
             <PresentationViewerWrapper />
           </Suspense>
-
-          <PersonalOnboardingWelcome projectId={projectId} />
+          {PersonalOnboardingWelcome && (
+            <Suspense fallback={null}>
+              <PersonalOnboardingWelcome projectId={projectId} />
+            </Suspense>
+          )}
         </AppProviders>
       </AgentFacesProvider>
     </BillingAccountProvider>

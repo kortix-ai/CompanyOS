@@ -262,7 +262,7 @@ function FooterContent({ prompt }: { prompt: string }) {
   return (
     <div className="flex flex-col items-center gap-7 px-4 pt-48 pb-24 text-center sm:px-6">
       <h2 className="text-foreground text-4xl tracking-tight sm:text-5xl lg:text-6xl">
-        One prompt.<br /><span className="text-muted-foreground">Your whole company, looped.</span>
+        One prompt.<br /><span className="text-muted-foreground">Your whole company, automated.</span>
       </h2>
       <CopyButton text={prompt} icon="shortcut" bindKey={false} />
       {/* The page is also served on loopmaxxing.sh: the legal pages live on kortix.com. */}

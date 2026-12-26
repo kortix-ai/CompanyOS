@@ -346,8 +346,10 @@ export interface StartSessionCommand {
  *                      wrong; it must wait for the runtime to come back rather
  *                      than be given up on. Bounded (see
  *                      `MAX_RUNTIME_UNREACHABLE_RETRIES`).
- *  - `no-session`    — the session does not exist, or the user deleted it.
- *                      Terminal: there is nothing to deliver to, ever.
+ *  - `target-gone`   — the target row is absent, tombstoned, or its workspace
+ *                      was deleted. Terminal, expected customer state.
+ *  - `no-session`    — the target is unavailable or refuses this project.
+ *                      Terminal; not proof of an expected deletion.
  *  - `stale-runtime` — the web session exists, but its computer calls an obsolete
  *                      local API tunnel. Keep the failed prompt; start a new session.
  *  - `failed`        — a genuine delivery refusal that re-trying cannot fix.
@@ -377,6 +379,7 @@ export const DELIVERY_FAILURE_COPY: Record<
   unreachable: "the session's machine could not be reached",
   'not-landed': 'the session accepted it but never recorded it',
   'no-session': 'that session no longer exists',
+  'target-gone': 'that session no longer exists',
   'stale-runtime': STALE_RUNTIME_DELIVERY_ERROR,
   failed: 'the session refused it',
 };
@@ -386,6 +389,8 @@ export type SessionDeliveryOutcome =
   | 'pending'
   | 'unreachable'
   | 'no-session'
+  /** The target row is absent, tombstoned, or belongs to a deleted workspace. */
+  | 'target-gone'
   | 'stale-runtime'
   | 'failed'
   /** The runtime ACCEPTED the prompt and then never wrote the message. Not a

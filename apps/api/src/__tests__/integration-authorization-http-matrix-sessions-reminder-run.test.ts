@@ -17,7 +17,7 @@ const { registerAuthorizationMatrix } = await import('./helpers/authorization-ht
 // eslint-disable-next-line kortix-api/projects-surface -- Seed a valid future reminder; execute it only through the registered HTTP operation.
 const { insertSessionReminder, reminderSpec } = await import('../projects/lib/session-reminders');
 
-const machineRefusal = { code: 'reminder_machine_unsupported', error: 'Standalone machine credentials cannot create or run session loops. Use a person or a session-bound agent credential.' };
+const machineRefusal = { code: 'reminder_machine_unsupported', error: 'Standalone machine credentials cannot create or run session triggers. Use a person or a session-bound agent credential.' };
 
 async function run(cell: AuthorizationMatrixCell) {
   // Automation requires an account owner independently of this caller's role.

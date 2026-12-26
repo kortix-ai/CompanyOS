@@ -84,14 +84,14 @@ comes later (an email or message sent, an order or form submitted, a deploy
 started, a question to a person, a page to watch),
 set up this session's wake-up before you end the turn: an event when one
 exists (`kortix triggers add "…" --on webhook|event|app …`), plus
-a fallback `kortix loop "…"` paced to the wait, with an end date in its
+a fallback `kortix triggers add "…" --in <duration>` paced to the wait, with an end date in its
 text. The exception is a change request you opened: its merge wakes you, so
-set no event trigger and no loop for it (next paragraph).
+set no additional trigger for it (next paragraph).
 Write the text so the woken turn knows what was sent, to whom, what to
 check, what to do, and when to stop. Tell the person in one line when you
-will check. Remove every loop and trigger the moment the work is done. No
-wake-up for a hand-off or a workflow: it reports back by itself. Loops are
-a per-workspace feature flag, on by default (flag key `reminders`); if the
+will check. Remove every session trigger the moment the work is done. No
+wake-up for a hand-off or a workflow: it reports back by itself. Scheduled session triggers are
+on by default (workspace feature flag key `reminders`); if the
 command answers `code: feature_disabled`, tell the user how to turn it on
 and do not turn it on yourself. A long job (many parts or many days) runs
 one pattern: plan, delegate to background agents or a workflow, set the
@@ -108,7 +108,7 @@ not change the cause). Never wait, poll or merge
 it yourself to get through. When a change request you opened merges after
 `kortix cr open` answered, Kortix wakes this session with a `cr-merged`
 message. Report the merge, or start the step that needs it, then. Add no
-trigger and no loop for your own change request. A `--on cr-merged --cr <n>`
+trigger for your own change request. A `--on cr-merged --cr <n>`
 trigger is for a request another session opened. The full rule: the "Land work
 through a change request" section of `kortix-system`.
 

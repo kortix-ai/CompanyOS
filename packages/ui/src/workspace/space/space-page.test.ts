@@ -49,10 +49,10 @@ mock.module('../../providers/ui-provider', () => ({
 }));
 
 const { SpacePage, visibleSpaceTabs } = await import('./space-page');
-const Host = provider.UiProvider as unknown as FC<{ components: Parameters<typeof provider.UiProvider>[0]['components'] }>;
+const Host = provider.UiProvider as unknown as FC<Pick<Parameters<typeof provider.UiProvider>[0], 'components' | 'config'>>;
 
-function render(slug = 'sales') {
-  const page = createElement(Host, { components: {} }, createElement(SpacePage, { projectId: 'p1', slug }));
+function render(slug = 'sales', standaloneGoalsEnabled = true) {
+  const page = createElement(Host, { components: {}, config: { standaloneGoalsEnabled } }, createElement(SpacePage, { projectId: 'p1', slug }));
   return renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, page));
 }
 
@@ -96,6 +96,13 @@ test('?tab= opens a tab, and Goals lists what is bound to the space through its 
 test('an unknown ?tab= falls back to the first tab', () => {
   tabParam = 'board-9';
   expect(render()).toContain('Objective q4');
+});
+
+test('a saved Goals tab is not discoverable when the standalone UI is off', () => {
+  tabParam = 'goals';
+  const html = render('sales', false);
+  expect(html).not.toContain('>Goals<');
+  expect(html).not.toContain('Objective q4');
 });
 
 test('a tab of a feature that is off is hidden', () => {

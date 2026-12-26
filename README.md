@@ -62,7 +62,7 @@ supplies everything around the agent loop that one session cannot.
   You, in the web app             Slack · Teams · email        Events
         │                         threads                      schedules · webhooks
         ▼                              │                       app + connector events
- ┌─────────────┐                       │                       change requests · loops
+ ┌─────────────┐                       │                       change requests
  │  My Kortix  │ answers at once,      │                              │
  │             │ never blocks          │                       ┌──────┴──────┐
  └──────┬──────┘                       │                       │  Triggers   │ filter in code,
@@ -93,7 +93,7 @@ One system, from the message that starts the work to the change that lands it.
 | Layer | What it does | Guide |
 | --- | --- | --- |
 | **Reach** | People work from the web, desktop and mobile apps, the terminal, Slack, Microsoft Teams and email, and from other AI tools through MCP. All of them read the same projects and sessions. | [Everywhere](https://kortix.com/docs/guide#everywhere) |
-| **Triggers** | Schedules, signed webhooks, connector events, App events and merged change requests start agents with nobody at the keyboard. A filter in code drops noise first. A loop wakes a session later, once or on repeat. | [Triggers](https://kortix.com/docs/guide#triggers) |
+| **Triggers** | Schedules, signed webhooks, connector events, App events and merged change requests start agents with nobody at the keyboard. A filter in code drops noise first. A trigger can also wake a session later, once or on repeat. | [Triggers](https://kortix.com/docs/guide#triggers) |
 | **My Kortix** | The one agent you talk to. It hands each task to the agent made for it, runs the work in the background and reports the result. | [The built-in agent](https://kortix.com/docs/guide#the-built-in-agent) |
 | **Agents** | Custom pi agents: a prompt, a model, permissions, and the skills, tools, commands and pi extensions they may use. An agent proposes changes to its own skills, and a person approves them. | [Agents](https://kortix.com/docs/guide#agents), [Skills](https://kortix.com/docs/guide#skills) |
 | **Swarms** | Background hand-offs, workflows that run many agents at once, and messages between sessions. Thousands of agents run in parallel on one config. | [Several agents at once](https://kortix.com/docs/guide#several-agents-at-once) |

@@ -1,5 +1,6 @@
 'use client';
 
+import { useStandaloneGoals } from '../sidebar/footer/project-goals-nav';
 import { MY_KORTIX_AGENT_NAME } from '@kortix/shared';
 import type { ReactNode } from 'react';
 
@@ -68,7 +69,7 @@ export function visibleSpaceTabs(
 export function SpacePage({ projectId, slug }: { projectId: string; slug: string }) {
   const t = useTranslations('spaces');
   const config = useProjectConfig(projectId);
-  const goalsOn = useFeatureFlag(projectId, 'goals').enabled;
+  const goalsOn = useStandaloneGoals(projectId);
   const artifactsOn = useFeatureFlag(projectId, 'artifacts').enabled;
   const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_FILE_WRITE).allowed === true;
   const router = useUiRouter();

@@ -92,6 +92,29 @@ export function innermostMessage(error: unknown): string | null {
 }
 
 /**
+ * A failure as a log line says it: the message, and the first code of its
+ * chain (storage's, or the SQLSTATE). A query's own error is the whole
+ * statement with its values, so it answers what Postgres said instead.
+ */
+export function failureText(error: unknown): string {
+  const code = errorSqlstate(error);
+  let said = error instanceof Error ? error.message : String(error);
+  if (said.startsWith('Failed query:')) {
+    const inner = innermostMessage(error);
+    said = !inner || inner === said ? 'the query failed' : inner;
+  }
+  return code && !said.includes(code) ? `${said} (${code})` : said;
+}
+
+/** {@link failureText} without any message, for an error whose message may hold a credential (a git URL): the names of its chain, and the code. */
+export function failureNames(error: unknown): string {
+  if (!(error instanceof Error)) return typeof error;
+  const names = [...errorChain(error)].map((node) => String(node.name ?? 'Error'));
+  const code = errorSqlstate(error);
+  return `${names.join(' < ')}${code ? ` (${code})` : ''}`;
+}
+
+/**
  * PostgreSQL SQLSTATEs that mean "another writer holds what this one needs",
  * not "this write is wrong".
  *

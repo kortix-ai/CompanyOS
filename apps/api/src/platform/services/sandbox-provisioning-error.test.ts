@@ -5,10 +5,28 @@ import {
   INVALID_SECRET_BOUNDARY_POLICY_MESSAGE,
   SANDBOX_PROVIDER_CAPACITY_MESSAGE,
   SANDBOX_PROVIDER_FAILURE_MESSAGE,
+  SESSION_SETUP_FAILURE_MESSAGE,
+  classifySessionSetupFailure,
   SANDBOX_PROVIDER_STORAGE_FULL_MESSAGE,
   classifySandboxProvisioningFailure,
   SNAPSHOT_TOO_LARGE_MESSAGE,
 } from './sandbox-provisioning-error';
+
+describe('classifySessionSetupFailure', () => {
+  // A self-host session whose box env build failed before any provider call
+  // showed "The sandbox provider could not start this session." on every reopen.
+  test('a failure before the provider call never blames the provider, and the next start retries it', () => {
+    const failure = classifySessionSetupFailure(new Error('git read failed: connection reset'));
+    expect(failure.userMessage).toBe(SESSION_SETUP_FAILURE_MESSAGE);
+    expect(failure.transient).toBe(true);
+  });
+
+  test('a specific cause keeps its own copy', () => {
+    const failure = classifySessionSetupFailure(new Error('Authentication failed for repository'));
+    expect(failure.category).toBe('git-auth');
+    expect(failure.userMessage).not.toBe(SESSION_SETUP_FAILURE_MESSAGE);
+  });
+});
 
 describe('classifySandboxProvisioningFailure', () => {
   // Prod 2026-10-06: a project pinned to a second provider (Daytona, since
@@ -55,7 +73,31 @@ describe('classifySandboxProvisioningFailure', () => {
     );
 
     expect(result.category).toBe('git-auth');
-    expect(result.userMessage).toContain("project's Git credentials");
+    expect(result.userMessage).toContain('check its connection in Git settings');
+    // A failed mint is not cached: the next attempt mints again.
+    expect(result.transient).toBe(true);
+  });
+
+  // What git prints when the credential lost access to the repository, or the
+  // repository is gone. Each start resolves the credential again, so it retries.
+  test.each([
+    "could not resolve the secrets grant for agent 'worker': fatal: repository 'https://github.com/acme/app.git/' not found",
+    "fatal: unable to access 'https://github.com/acme/app.git/': The requested URL returned error: 403",
+    'error: RPC failed; HTTP 401 curl 22 The requested URL returned error: 401',
+  ])('names a repository the credential cannot read as the cause: %s', (message) => {
+    expect(classifySessionSetupFailure(new Error(message))).toMatchObject({ category: 'git-auth', transient: true });
+  });
+
+  // Not git: a retry would not help, and Git settings would not fix it.
+  test.each([
+    'curl: (22) The requested URL returned error: 403',
+    "pull access denied for acme/private, repository does not exist or may require 'docker login'",
+    'platinum POST /v1/templates failed: HTTP 403',
+  ])('a refusal by another host is not a Git failure: %s', (message) => {
+    expect(classifySandboxProvisioningFailure(new Error(message))).toMatchObject({
+      category: 'sandbox-provider',
+      transient: false,
+    });
   });
 
   test('does not expose an unknown provider error to the user', () => {

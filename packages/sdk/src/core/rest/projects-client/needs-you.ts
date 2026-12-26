@@ -1,5 +1,5 @@
 /**
- * Needs you (project flag `kortix_bot`): one list of everything that waits on
+ * Needs you: one list of everything that waits on
  * the caller in a workspace. The API reads it from the stores that hold each
  * item: parked session asks (questions, permission asks, connector approvals,
  * colleague access), review items, change requests, connector calls held for
@@ -22,16 +22,18 @@ import { unwrap } from './shared';
  * - `permission`: an agent asks to run a tool or command.
  * - `approval`: a connector action waits for approval.
  * - `access`: a colleague-access ask.
+ * - `grant`: a person or an agent asks for standing access to one resource.
+ * - `join`: a person asks to join the workspace; `session_id` is null.
  * - `review`: a review item (an output or a decision).
  * - `change_request`: a config change waits for review.
  * - `goal`: a goal waits on a person.
  * - `task_ready`: one of the caller's Bot tasks is ready for review (`href` is `/tasks?task=<task_id>`).
  *   A task with an open ask is listed through that ask instead.
  */
-export type NeedsYouKind = 'question' | 'permission' | 'approval' | 'access' | 'grant' | 'review' | 'change_request' | 'goal' | 'task_ready';
+export type NeedsYouKind = 'question' | 'permission' | 'approval' | 'access' | 'grant' | 'join' | 'review' | 'change_request' | 'goal' | 'task_ready';
 
 export interface NeedsYouItem {
-  /** Stable across reads, prefixed by its store: `ask:`, `review:`, `cr:`, `call:`, `goal:`, `task:`. */
+  /** Stable across reads, prefixed by its store: `ask:`, `join:`, `review:`, `cr:`, `call:`, `goal:`, `task:`. */
   id: string;
   kind: NeedsYouKind;
   title: string;
@@ -41,6 +43,14 @@ export interface NeedsYouItem {
   /** The Bot (primary agent) the item belongs to; null when none. */
   bot_id: string | null;
   session_id: string | null;
+  /** The session a person has open for it: the ask's surface, else the session itself. Absent on an older server. */
+  surface_session_id?: string | null;
+  /** What kind of review item it is (`kind: 'review'` only). */
+  review_kind?: 'output' | 'decision' | 'batch';
+  /** The rated risk of a review item, a change request or an approval. */
+  risk?: 'none' | 'low' | 'medium' | 'high';
+  /** The person assigned to decide it. Null: anyone who may decide it. */
+  reviewer_id?: string | null;
   created_at: string;
   resolved_at: string | null;
   /** Where the web app resolves it, relative to the workspace (`/review?id=…`, `/sessions/<id>`, `/bot/<slug>` for an ask the caller's current Bot DM answers). */
@@ -50,6 +60,12 @@ export interface NeedsYouItem {
 export interface NeedsYouResponse {
   /** Open items, newest first, at most 200. */
   items: NeedsYouItem[];
+  /** Open count before paging, after the Bot filter. */
+  total?: number;
+  /** Open decisions excluding goals and tasks. */
+  review_total?: number;
+  next_cursor?: string | null;
+  oldest_open_at?: string | null;
   /** Resolved since the start of the caller's day, newest first, at most 50. */
   resolved_today: NeedsYouItem[];
   /** Open items per Bot slug. Items with no Bot are not counted here. */
@@ -58,10 +74,12 @@ export interface NeedsYouResponse {
   failed_sources?: Array<'asks' | 'review' | 'goals' | 'tasks'>;
 }
 
-/** `bot`: keep one Bot's items (its slug). `tz`: the caller's IANA time zone, where "today" starts for `resolved_today`. */
+/** `bot`: keep one Bot's items (its slug). `session`: keep what one session (or a child of it) waits on. `tz`: the caller's IANA time zone, where "today" starts for `resolved_today`. */
 export interface NeedsYouOptions {
   bot?: string;
+  session?: string;
   tz?: string;
+  cursor?: string;
 }
 
 /** What waits on the caller in the workspace (`GET /workspaces/:id/needs-you`). */
@@ -71,7 +89,9 @@ export async function getNeedsYou(projectId: string, options?: NeedsYouOptions):
   }
   const params = [
     ...(options?.bot ? [`bot=${encodeURIComponent(options.bot)}`] : []),
+    ...(options?.session ? [`session=${encodeURIComponent(options.session)}`] : []),
     ...(options?.tz ? [`tz=${encodeURIComponent(options.tz)}`] : []),
+    ...(options?.cursor ? [`cursor=${encodeURIComponent(options.cursor)}`] : []),
   ];
   const suffix = params.length ? `?${params.join('&')}` : '';
   return unwrap(

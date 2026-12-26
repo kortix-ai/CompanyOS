@@ -19,6 +19,7 @@
  * exists. It is not the project folder.
  */
 import { expect } from 'bun:test';
+import { cliCommand } from './cli-command.ts';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -40,6 +41,8 @@ export const MANIFEST = [
 export const api = {
   /** The workspace's flag `config_volume`. */
   flag: true,
+  /** The workspace's flag `config_one_tree`: the session's folder holds the repository's files, and no project folder is used. */
+  oneTree: false,
   /** The import made the project folder: the project metadata has `project_folder.made_at`. */
   imported: true,
   /** `metadata.project_folder.git_sha`: the commit the import copied. */
@@ -55,6 +58,8 @@ export const api = {
   uploaded: null as Uint8Array | null,
   /** Runs on each request after it is recorded: a test changes the box between two calls of the CLI. */
   onRequest: null as ((method: string, path: string) => void) | null,
+  /** Answers a request before the routes below, when it returns a response: a route only one test file needs. */
+  respond: null as ((method: string, path: string) => Response | null) | null,
 };
 
 export const box = { tmp: '', repo: '', mount: '', home: '' };
@@ -76,8 +81,8 @@ export function setUp(): void {
   box.home = join(box.tmp, 'home');
   for (const dir of [box.repo, join(box.mount, 'Apps'), box.home]) mkdirSync(dir, { recursive: true });
   Object.assign(api, {
-    flag: true, imported: true, importSha: 'a'.repeat(40), drives: [projectFolder()], skipped: [],
-    drivesStatus: 200, projectStatus: 200, liveDeployment: null, calls: [], uploaded: null, onRequest: null,
+    flag: true, oneTree: false, imported: true, importSha: 'a'.repeat(40), drives: [projectFolder()], skipped: [],
+    drivesStatus: 200, projectStatus: 200, liveDeployment: null, calls: [], uploaded: null, onRequest: null, respond: null,
   });
   writeFileSync(join(box.repo, 'kortix.yaml'), MANIFEST);
 }
@@ -159,6 +164,8 @@ function startServer(): string {
       const body = req.method === 'GET' ? null : path === '/upload-bucket/source.tar.gz' ? new Uint8Array(await req.arrayBuffer()) : await req.json().catch(() => null);
       api.calls.push({ method: req.method, path, body });
       api.onRequest?.(req.method, path);
+      const answered = api.respond?.(req.method, path);
+      if (answered) return answered;
       const base = `/v1/workspaces/${path.startsWith(`/v1/workspaces/${OTHER}`) ? OTHER : PROJECT}`;
       if (path === base || path === `/v1/workspaces/${OTHER}`) {
         if (api.projectStatus !== 200) return Response.json({ error: 'Synthetic failure' }, { status: api.projectStatus });
@@ -166,7 +173,7 @@ function startServer(): string {
           project_id: path.endsWith(OTHER) ? OTHER : PROJECT, account_id: 'account_1', name: 'Atlas', repo_url: 'https://example.test/r.git', default_branch: 'main',
           manifest_path: 'kortix.yaml', status: 'active',
           metadata: api.imported ? { project_folder: { made_at: '2026-12-01T00:00:00.000Z', git_sha: api.importSha } } : {},
-          experimental: { apps: true, config_volume: api.flag },
+          experimental: { apps: true, config_volume: api.flag, ...(api.oneTree ? { config_one_tree: true } : {}) },
           created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z',
         });
       }
@@ -235,7 +242,8 @@ export function cliEnv(opts: RunOptions = {}): Record<string, string | undefined
 /** The real CLI as a process. */
 export async function runCli(args: string[], opts: RunOptions = {}) {
   const env = cliEnv(opts);
-  const cli = [process.execPath, ...(opts.preload ? ['--preload', opts.preload] : []), CLI_ENTRY, ...args, '--project', opts.project ?? PROJECT];
+  const command = opts.preload ? [process.execPath, '--preload', opts.preload, CLI_ENTRY] : cliCommand;
+  const cli = [...command, ...args, '--project', opts.project ?? PROJECT];
   const cmd = opts.shellSetup ? ['sh', '-c', `${opts.shellSetup}; exec "$0" "$@"`, ...cli] : cli;
   const proc = Bun.spawn({ cmd, cwd: opts.cwd ?? box.repo, env, stdout: 'pipe', stderr: 'pipe' });
   const timeout = setTimeout(() => proc.kill(), 20_000);

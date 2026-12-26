@@ -110,6 +110,16 @@ const RuntimeEnvSchema = z.object({
   AUTH_METHODS: z.string().optional().default('magic,password'),
   /** Unified platform version (root VERSION file) — surfaced for the UI footer / about. */
   VERSION: z.string().optional().default('dev'),
+  /** Error-tracking DSN for the browser (a public key). Unset = no telemetry.
+   *  Set via NEXT_PUBLIC_SENTRY_DSN. */
+  SENTRY_DSN: z.string().optional(),
+  /** Stripe's publishable key, for the card forms on our own pages. A deployed
+   *  image is built without it, so the page reads it at runtime. Set via
+   *  NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY. */
+  STRIPE_PUBLISHABLE_KEY: z.string().optional(),
+  /** Environment name on every browser error event; sentry.options.ts falls back
+   *  to 'dev'. Set via NEXT_PUBLIC_KORTIX_ENV. */
+  KORTIX_ENV: z.string().optional(),
 });
 
 export type RuntimeEnv = z.infer<typeof RuntimeEnvSchema>;

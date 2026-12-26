@@ -12,7 +12,8 @@ import { projectsView } from '../../workspaces/rows';
 /**
  * Read by kortixd (lib/config/feature-flags.ts) and the CLI (feature-flags.ts): the project's
  * enabled flags, comma-separated. A managed skill or CLI command behind a flag exists in the box
- * only while the flag is listed. Boot-only.
+ * only while the flag is listed. Set at boot; kortixd then keeps the config flags (`config_volume`,
+ * `path_access`, `config_one_tree`) current from each config release answer.
  */
 export const FEATURE_FLAGS_ENV_NAME = 'KORTIX_FEATURE_FLAGS';
 
@@ -65,7 +66,7 @@ const NOTHING_WITHHELD: ReadonlySet<FeatureFlagKey> = new Set();
 
 /**
  * The enabled flags, sorted. `withheld`: capability flags the session's agent
- * may not use (Bots, `kortix_bot`: connectors/kortix-agent/agent-capabilities.ts
+ * may not use (Bots, `kortix_v2_ux`: connectors/kortix-agent/agent-capabilities.ts
  * `withheldCapabilityFlags`); they are left out with everything they add.
  */
 export function featureFlagsEnvValue(metadata: unknown, withheld: ReadonlySet<FeatureFlagKey> = NOTHING_WITHHELD): string {
@@ -103,7 +104,7 @@ export const AGENT_BROWSER_MAX_OUTPUT_CHARS = 12_000;
  * (apps/cli/src/commands/browser-provider.ts). Without these two variables
  * agent-browser starts the image's Chromium, as it does in every box without
  * the flag. Its page output is capped at {@link AGENT_BROWSER_MAX_OUTPUT_CHARS}.
- * Boot-only, like every flag here.
+ * Boot-only: the box never updates it.
  */
 export function sessionBrowserSandboxEnv(metadata: unknown, withheld: ReadonlySet<FeatureFlagKey> = NOTHING_WITHHELD): Record<string, string> {
   if (!resolveFeatureFlag(metadata, 'platinum_browser') || withheld.has('platinum_browser')) return {};
@@ -115,7 +116,7 @@ export function sessionBrowserSandboxEnv(metadata: unknown, withheld: ReadonlySe
 }
 
 /**
- * The box's flag env. `agentName`: the session's agent. With `kortix_bot` on
+ * The box's flag env. `agentName`: the session's agent. With `kortix_v2_ux` on
  * and a capability list on that agent (`agent_profiles.capabilities`), the
  * capability flags it does not hold are withheld; with the flag off no
  * profile is read and the env is the project's alone.

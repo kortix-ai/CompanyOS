@@ -8,9 +8,10 @@
  * | a DM id      | `/Users/<owner>/Memory`, agent folder `Memory/<agent>` first | the DM owner only |
  * | `mykortix`   | the viewer's own `/Users/<viewer>/Memory/mykortix` | the viewer only     |
  * | a Space (session group) id | `/Spaces/<group_id>/Memory` | the people who see the Space (`canSeeGroup`), flag `session_groups` on |
- * | `bot:<bot_id>` | `/Bots/<bot_id>/Memory` | everyone who sees the Bot; written by the people who configure it, flag `kortix_bot` on |
+ * | `bot:<bot_id>` | `/Bots/<bot_id>/Memory` | everyone who sees the Bot; written by the people who configure it, flag `kortix_v2_ux` on |
  * | `bot:<bot_id>:me` | `/Users/<viewer>/Memory/bots/<bot_id>` | the viewer only, while they see the Bot |
- * | `company`    | the project folder's `/Project/Memory`, flag `config_volume` on | whoever reads the project folder; written by whoever writes it |
+ * | `agent:<slug>` | `/Agents/<slug>/Memory`; with `memory_v2` on, `agents/<slug>` in the workspace's Memory folder | whoever reads the agent's folder: the people who may use the agent; written by its owner and agent writers (with `memory_v2`: whoever reads and writes workspace memory), flag `kortix_v2_ux` on |
+ * | `company`    | the project folder's `/Project/Memory`, flag `config_volume` on | whoever reads the project folder; written by whoever writes it. With `config_one_tree` on: `/Memory`, the same people |
  *
  * Read and write rights are the Drive folder rights (`driveSubjectFor`), so a
  * narrower grant made in Files holds here too. A private channel is first
@@ -37,8 +38,12 @@
  */
 import { MEMORY_DIR_NAME } from '../drives/folders';
 import { folderAccessAtLeast } from '../drives/folders';
+import { projectPrimaryAgents } from '../drives/agent-drives';
+import { agentMemoryRoot } from '../drives/agent-folder';
+import { agentFolderEligible } from '../drives/folders';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 import { pathLevel } from '../iam/path-access';
-import { personProjectFolderLevel, projectDriveState, type ProjectFolderRight } from '../drives/project-folder';
+import { driveStateOf, personProjectFolderLevel, projectDriveState, projectFolderLive, type ProjectFolderRight, workspaceFolderOf } from '../drives/project-folder';
 import { type DriveCaller, type DriveRow, driveSubjectFor, ensureProjectDrive, personalFolderFor } from '../drives/service';
 import { driveStorageAvailable } from '../drives/volumes';
 import { projectSessionGroups, projectSessions, projectSpaces } from '@kortix/db';
@@ -46,12 +51,12 @@ import { projectFeatureFlagEnabled } from '../feature-flags/for-project';
 import { hasAccountSessionOversight } from '../iam/session-oversight';
 import { canSeeGroup, groupMemberIds } from '../shared/session-group-access';
 import { botMemoryLayer, parseBotMemoryLayerKey, resolveUserIdentities } from '../projects/surface';
-import { MY_KORTIX_AGENT_NAME, PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR, sessionGroupDriveFolder, spaceDriveFolders } from '@kortix/shared';
+import { MY_KORTIX_AGENT_NAME, sessionGroupDriveFolder, spaceDriveFolders } from '@kortix/shared';
 import { and, eq, or, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { isUuid } from '../shared/validate';
 import { hiddenSpaceIds } from '../shared/space-access';
-import { MY_KORTIX_MEMORY_LAYER_KEY, type MemoryLayerScope } from '@kortix/api-contract';
+import { AGENT_MEMORY_LAYER_KEY_RE, MY_KORTIX_MEMORY_LAYER_KEY, type MemoryLayerScope } from '@kortix/api-contract';
 import { volumeOps } from './volume-ops';
 
 /** A refusal with its HTTP status and machine code; the route answers `{error, code, ...extra}`. */
@@ -81,8 +86,6 @@ export const WORKSPACE_MEMORY_LAYER_KEY = 'company';
 /** The workspace layer's name, as the turn list and search show it. */
 export const WORKSPACE_MEMORY_DISPLAY_NAME = 'Workspace';
 
-/** Workspace memory's folder: the project folder's `Memory/`. */
-export const WORKSPACE_MEMORY_DIR = `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_MEMORY_DIR}`;
 
 /** Who asks: a person, and their project rights (`session`: a member; `write`: an admin). */
 export interface Viewer {
@@ -93,6 +96,16 @@ export interface Viewer {
    * own credential). Absent: the viewer never reaches workspace memory.
    */
   projectRights?: (action: ProjectFolderRight) => Promise<boolean>;
+  /**
+   * The agents the person may use, and which of them they may write (the
+   * request's own credential, drives/agent-drives.ts). Read only for an
+   * agent's own memory (`agent:<slug>`). Absent: only an owner or an admin
+   * reaches one.
+   */
+  agents?: {
+    usable: (opts?: { person?: boolean }) => Promise<readonly string[]>;
+    writable: (agents: readonly string[]) => Promise<readonly string[]>;
+  };
 }
 
 export interface Project {
@@ -172,6 +185,8 @@ export async function dmAgentsOf(projectId: string, userId: string) {
 export async function resolveLayer(project: Project, key: string, viewer: Viewer): Promise<Layer> {
   if (parseBotMemoryLayerKey(key)) return resolveBotLayer(project, key, viewer);
   if (key === WORKSPACE_MEMORY_LAYER_KEY) return resolveWorkspaceLayer(project, viewer);
+  const agent = AGENT_MEMORY_LAYER_KEY_RE.exec(key)?.[1];
+  if (agent) return resolveAgentLayer(project, agent, key, viewer);
   if (key !== MY_KORTIX_MEMORY_LAYER_KEY && !isUuid(key)) throw notFound();
   const { drive, caller } = await driveCallerOf(project, viewer);
   const base = { key, projectId: project.projectId, drive, agentFolder: null as string | null, skip: [] as string[], isDefault: false };
@@ -244,12 +259,12 @@ async function resolveWorkspaceLayer(project: Project, viewer: Viewer): Promise<
     name: WORKSPACE_MEMORY_DISPLAY_NAME,
     projectId: project.projectId,
     drive,
-    root: WORKSPACE_MEMORY_DIR,
+    root: workspaceFolderOf(state).memory,
     agentFolder: null,
     skip: [],
     isDefault: false,
   };
-  if (!state.projectFolderMade) {
+  if (!projectFolderLive(state)) {
     // No folder grant exists yet (the folder is not live), and the admin rule must not open it: the person's rights decide alone.
     const level = viewer.projectRights ? await personProjectFolderLevel(viewer.projectRights) : null;
     if (!level) throw notFound();
@@ -258,6 +273,41 @@ async function resolveWorkspaceLayer(project: Project, viewer: Viewer): Promise<
   const access = pathLevel({ files: { grants: caller.grants, subject: caller.subject } }, 'files', layer.root);
   if (!folderAccessAtLeast(access, 'read')) throw notFound();
   return { ...layer, readOnly: false, canWrite: folderAccessAtLeast(access, 'write') };
+}
+
+/** The viewer's Drive rights with the folders of the agents they may use; the other layers never widen by them. */
+async function agentCallerOf(project: Project, viewer: Viewer): Promise<{ drive: DriveRow; caller: DriveCaller }> {
+  const { drive } = await driveCallerOf(project, viewer);
+  const { agents } = viewer;
+  return { drive, caller: await driveSubjectFor(drive, viewer.userId, viewer.may, null, false, agents?.usable, viewer.projectRights, agents?.writable) };
+}
+
+/** An agent's memory: 404 with `kortix_v2_ux` off, for an agent with no folder of its own, and for a viewer who may not read that folder. */
+async function resolveAgentLayer(project: Project, slug: string, key: string, viewer: Viewer): Promise<Layer> {
+  if (!resolveFeatureFlag(project.metadata, 'kortix_v2_ux')) throw notFound();
+  if (!agentFolderEligible(slug, await projectPrimaryAgents(project.projectId))) throw notFound();
+  const { drive, caller } = await agentCallerOf(project, viewer);
+  const v2 = resolveFeatureFlag(project.metadata, 'memory_v2');
+  // With `memory_v2` the pages wait for the workspace folder, as the store does (`sharedLayer`).
+  const waits = v2 && !projectFolderLive(driveStateOf(project.metadata));
+  const root = agentMemoryRoot(project.metadata, slug);
+  const access = pathLevel({ files: { grants: caller.grants, subject: caller.subject } }, 'files', root);
+  if (!folderAccessAtLeast(access, 'read')) throw notFound();
+  return {
+    key,
+    scope: 'channel',
+    spaceId: null,
+    name: slug,
+    projectId: project.projectId,
+    drive,
+    root,
+    agentFolder: null,
+    skip: [],
+    readOnly: waits,
+    notImported: waits,
+    canWrite: !waits && folderAccessAtLeast(access, 'write'),
+    isDefault: false,
+  };
 }
 
 /** A Bot's layer (`bot:<id>`, `bot:<id>:me`): 404 unless the viewer sees the Bot. */

@@ -123,6 +123,14 @@ export const primary = {
     const [profile] = await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, cell.projectId), eq(agentProfiles.agentName, 'fixture-agent')));
     expect(profile?.capabilities ?? null).toEqual(permitted ? ['vault', 'payments', 'browser'] : null);
   },
+  'bots.delete': async cell => {
+    // The fixture's agent is the workspace default, so a permitted caller reaches the domain rule and the agent stays for the next cell.
+    const permitted = !cell.sessionCaller && cell.caller === 'person' && ['owner', 'manager'].includes(cell.role);
+    await prepare(cell);
+    const response = await cell.request('bots.delete', { params: { botId: 'fixture-agent' } });
+    expect(response.status).toBe(permitted ? 409 : 403);
+    if (permitted) expect(await response.json()).toMatchObject({ code: 'bot_is_default' });
+  },
   'bots.tasks.list': async cell => {
     const chat = await ownChat(cell);
     const [task] = await db.insert(agentChatTasks).values({ taskId: crypto.randomUUID(), chatId: chat.chatId, title: 'Synthetic pending task', state: 'started', origin: 'suggestion' }).returning();
@@ -213,4 +221,4 @@ export const legacy = {
   },
 } satisfies Record<string, (cell: AuthorizationMatrixCell) => Promise<void>>;
 
-export const options = { repoUrl: upstream.repoUrl, metadata: { experimental: { kortix_bot: true, channels: true } } };
+export const options = { repoUrl: upstream.repoUrl, metadata: { experimental: { kortix_v2_ux: true, channels: true } } };

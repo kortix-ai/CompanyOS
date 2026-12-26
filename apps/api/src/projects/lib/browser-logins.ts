@@ -131,16 +131,8 @@ export async function browserLoginAudienceIs(
   secretId: string,
   requesterId: string | null,
 ): Promise<boolean> {
-  const { loadObjectGrants } = await import('../../iam/authorize');
-  const grants = (await loadObjectGrants(projectId, 'secret')).get(secretId) ?? [];
-  const open = grants.length === 0 || grants.some((grant) => grant.principalType === 'project');
-  if (requesterId === null) return open;
-  if (open) return false;
-  return grants.every(
-    (grant) =>
-      (grant.principalType === 'user' || grant.principalType === 'member') &&
-      grant.principalId === requesterId,
-  );
+  const { secretAudienceIs } = await import('./secret-audience');
+  return secretAudienceIs(projectId, secretId, requesterId);
 }
 
 interface LoginRow {

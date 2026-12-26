@@ -80,6 +80,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'feedback',
     'chrome_connections',
     'free_credit_claims',
+    // Signup trial reminder emails (2026-12-17): the account's one trial, short-lived.
+    'signup_trial_reminders',
     // Records that outlive the workspace.
     'workspace_name_backups',
     'retention_erasures',
@@ -185,6 +187,10 @@ export const WORKSPACE_KEY_CLASSES = {
     'agent_connector_access',
     // The files a person picks for new sessions of an agent (2026-12-13, #14462): project_id only.
     'agent_file_defaults',
+    // Each person's sections and pins of the Agents list (2026-12-24): project_id only.
+    'agent_list_layouts',
+    // Board channels (2026-12-15, #14620): a channel's name and topic carry project_id only.
+    'agent_chat_channels',
     // Bots v1 (2026-12-11): a primary agent's profile switches and each person's 1:1 chat with it.
     'agent_chats',
     'agent_profiles',
@@ -238,6 +244,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'gateway_otel_configs',
     'gateway_spend_daily',
     'notification_watchers',
+    // A switch to one tree that has not finished (2026-12-23): gone when it is done.
+    'one_tree_switches',
     'project_config_summaries',
     'project_llm_routing_policies',
     'project_monitor_events',
@@ -256,6 +264,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'project_trigger_session_access_grants',
     'project_user_marks',
     'project_user_provider_connections',
+    // GitHub sync of a workspace (2026-12-19): the link carries project_id only; its files and conflicts carry link_id.
+    'repo_sync_links',
     'room_members',
     'session_peer_messages',
     'session_tasks',

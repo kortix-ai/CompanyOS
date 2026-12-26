@@ -2,7 +2,7 @@
 
 import type { SessionLogMessage } from '@kortix/sdk';
 import { useRuntimeAgents, useRuntimeConfig, useRuntimeProviders, useSessionModelSelection, type UseSessionResult } from '@kortix/sdk/react';
-import { useCallback, useMemo, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useMemo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { appendMentionRefs } from '../../internal/lib/project-preamble';
@@ -10,11 +10,13 @@ import { Button } from '../../primitives/button';
 import { errorToast } from '../../primitives/toast';
 import { useSteerSession } from '../../session/agents/steer-session';
 import type { AttachmentSubmission } from '../../session/composer/attachment-submission';
+import { COMPOSER_RAISED_CARD_CLASS } from '../../session/composer/composer';
 import { SessionChatInput, type AttachedFile, type TrackedMention } from '../../session/composer/session-chat-input';
 import { COMPOSER_EDITOR_SELECTOR } from '../../session/composer/esc-to-stop';
 import { promptFileParts } from '../../session/composer/uploaded-file-refs';
 import type { BotAsk } from './bot-asks';
 import { withReply } from './bot-conversation-items';
+import { useAgentMentions } from './use-agent-mentions';
 import { Close } from '../../icons/close';
 
 /** A message the composer handed over: its text, with mention refs appended. */
@@ -128,10 +130,11 @@ export function BotComposer({
     providers,
     config,
     sessionId,
-    projectSessionId: sessionId,
     boundAgentName: agentName,
     defaultAgentName: agentName,
   });
+
+  const mentions = useAgentMentions(projectId, agentName);
 
   // The words and the files as one post: a text-only message the host sends itself.
   const post = useCallback(
@@ -209,8 +212,8 @@ export function BotComposer({
         hideContextMeter
         disabled={disabled}
         providers={providers}
+        {...mentions}
         agents={local.agent.list}
-        selectedAgent={agentName}
         models={local.model.list}
         selectedModel={local.model.currentKey ?? null}
         modelRequired
@@ -260,9 +263,36 @@ function isEmptyField(target: EventTarget): boolean {
  * the text wraps (`data-composer-collapsed` is the shared card's one-row
  * state). The attach button takes the round shape of the mic and send
  * buttons beside it: three `size-8` circles with `size-4` glyphs on one line.
+ * The raised look is the one every main chat input shares.
  */
-const BOT_CARD_CLASS =
-  'data-[composer-collapsed]:rounded-full [&_.kortix-composer-underbar_button]:rounded-full';
+export const BOT_CARD_CLASS =
+  `${COMPOSER_RAISED_CARD_CLASS} data-[composer-collapsed]:rounded-full [&_.kortix-composer-underbar_button]:rounded-full`;
+
+/**
+ * A composer with the message its next send answers over it (`ReplyChip`), for
+ * a chat with no session behind it. Esc in the empty field cancels the reply.
+ */
+export function ReplyComposer({
+  replyTo,
+  onReplyChange,
+  children,
+}: {
+  replyTo: BotReplyTarget | null;
+  onReplyChange: (target: null) => void;
+  children: ReactNode;
+}) {
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing || !replyTo || !isEmptyField(event.target)) return;
+    event.preventDefault();
+    onReplyChange(null);
+  };
+  return (
+    <div onKeyDown={onKeyDown}>
+      {replyTo ? <ReplyChip key={replyTo.key} target={replyTo} onCancel={() => onReplyChange(null)} /> : null}
+      {children}
+    </div>
+  );
+}
 
 /**
  * The reply waiting to go out, directly above the card: who it answers, one

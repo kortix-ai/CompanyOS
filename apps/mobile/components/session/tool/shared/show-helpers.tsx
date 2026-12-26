@@ -1,3 +1,4 @@
+import { useSessionFileSource } from '@/components/session/SessionFileScope';
 /**
  * `show` tool helpers.
  *
@@ -36,10 +37,11 @@ import { useProxyUrl, useToolNavigation } from './navigation';
 
 export function useShowOpenInTab(props: { type: string; url: string; path: string; title: string }) {
   const { type, url, path, title } = props;
+  const fileSource = useSessionFileSource();
   const { enabled, openExternal, openFile, openPreview } = useToolNavigation();
   const target = useMemo(() => showOpenTarget({ type, url, path }), [type, url, path]);
   const proxy = useProxyUrl(target?.kind === 'localhost' ? url : '');
-  const htmlStaticProxy = useProxyUrl(target?.kind === 'html-file' ? target.staticUrl : '');
+  const htmlStaticProxy = useProxyUrl(!fileSource && target?.kind === 'html-file' ? target.staticUrl : '');
 
   return useCallback(() => {
     if (!target) return;

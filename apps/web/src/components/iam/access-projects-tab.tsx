@@ -74,6 +74,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { isInheritedFromGroupOnly } from '@/components/iam/iam-display-helpers';
 import { ProjectAgentAccessList } from '@/components/iam/project-agent-access-list';
+import { STICKY_PANE_BAR_CLASS, useStickyPaneBar } from '@/features/accounts/hub/account-pane';
 import {
   MemberTableHead,
   MemberTableRow,
@@ -130,6 +131,7 @@ import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
 import { CountBadge } from '@kortix/ui/count-badge';
 import { SettingsEmpty } from '@kortix/ui/settings-row';
+import { useSettingsPageColumn } from '@kortix/ui/settings-section-header';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
 import { ErrorState } from '@kortix/ui/error-state';
 import Hint from '@kortix/ui/hint';
@@ -148,6 +150,7 @@ import { useCopy } from '@kortix/ui/internal/hooks/use-copy';
 import { relativeTime } from '@kortix/ui/internal/lib/relative-time';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { errorToast, successToast, warningToast } from '@kortix/ui/toast';
+import { MemberFaces } from '@kortix/ui/member-faces';
 import { UserAvatar } from '@kortix/ui/user-avatar';
 import { PROJECT_ACTIONS, useProjectCan } from '@kortix/ui/workspace';
 import {
@@ -217,11 +220,12 @@ const GROUP_INHERITED_HINT =
 
 // ─── Table chrome ──────────────────────────────────────────────────────────
 
-/** The project list's grid: project · members · updated · caret. The members
- *  column drops below `sm`, as the Members pane drops its email column. */
+/** The project list's grid: project · members · updated · caret. The updated
+ *  column drops below `sm`; the members stay, as three faces and a count. */
 const PROJECT_GRID =
-  'grid grid-cols-[minmax(0,1fr)_6rem_1rem] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_7rem_6rem_1rem]';
+  'grid grid-cols-[minmax(0,1fr)_7rem_1rem] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_10rem_6rem_1rem]';
 const TABLE_HEAD = 'text-muted-foreground truncate text-xs font-medium';
+
 
 /** Why a role cannot be edited here. A sentence, not a label: a hover card. */
 function RoleHint({ children, hint }: { children: ReactNode; hint: string }) {
@@ -402,6 +406,8 @@ export interface AccessProjectsTabProps {
   rbacEnabled?: boolean;
   /** Shows the "Create a custom role →" link inside `RoleSelect`. */
   canManageRoles?: boolean;
+  /** False when the page header already names the picker (the Workspaces page). */
+  heading?: boolean;
 }
 
 export function AccessProjectsTab({
@@ -410,9 +416,10 @@ export function AccessProjectsTab({
   onSelectProject,
   rbacEnabled = true,
   canManageRoles = false,
+  heading = true,
 }: AccessProjectsTabProps) {
   if (!selectedProjectId) {
-    return <ProjectPicker accountId={accountId} onSelectProject={onSelectProject} />;
+    return <ProjectPicker accountId={accountId} onSelectProject={onSelectProject} heading={heading} />;
   }
   return (
     <ProjectAccessPanel
@@ -433,9 +440,11 @@ export function AccessProjectsTab({
 function ProjectPicker({
   accountId,
   onSelectProject,
+  heading = true,
 }: {
   accountId: string;
   onSelectProject: (id: string) => void;
+  heading?: boolean;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const [search, setSearch] = useState('');
@@ -462,11 +471,13 @@ function ProjectPicker({
 
   return (
     <div className="space-y-4">
-      <div className="space-y-0.5">
-        {/* A section of Members, under the page's own h1. */}
-        <h2 className="text-foreground text-sm font-medium">{tI18nComplete.raw('text04e2a9728af7')}</h2>
-        <p className="text-muted-foreground text-xs">{tI18nComplete.raw('text9949095feb15')}</p>
-      </div>
+      {heading ? (
+        <div className="space-y-0.5">
+          {/* A section of Members, under the page's own h1. */}
+          <h2 className="text-foreground text-sm font-medium">{tI18nComplete.raw('text04e2a9728af7')}</h2>
+          <p className="text-muted-foreground text-xs">{tI18nComplete.raw('text9949095feb15')}</p>
+        </div>
+      ) : null}
 
       {/* Search narrows a list. With no projects there is nothing to narrow. */}
       {settled && total > 0 ? (
@@ -498,11 +509,7 @@ function ProjectPicker({
           }
         />
       ) : projectsQuery.isLoading ? (
-        <div className="space-y-1">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-11 w-full rounded-lg" />
-          ))}
-        </div>
+        <ProjectListSkeleton />
       ) : filtered.length === 0 ? (
         <SettingsEmpty>
           {search ? tI18nComplete.raw('text2302a8311ddf') : tI18nComplete.raw('textf83c80652286')}
@@ -515,10 +522,10 @@ function ProjectPicker({
               <span role="columnheader" className={TABLE_HEAD}>
                 {tI18nComplete.raw('text985959785319')}
               </span>
-              <span role="columnheader" className={cn(TABLE_HEAD, 'max-sm:hidden')}>
+              <span role="columnheader" className={cn(TABLE_HEAD, 'text-right')}>
                 {tI18nComplete.raw('text1044a4c056d0')}
               </span>
-              <span role="columnheader" aria-sort="descending" className={TABLE_HEAD}>
+              <span role="columnheader" aria-sort="descending" className={cn(TABLE_HEAD, 'max-sm:hidden')}>
                 {tI18nComplete.raw('text3a5ecca188c0')}
               </span>
             </div>
@@ -545,6 +552,28 @@ function ProjectPicker({
           ) : null}
         </>
       )}
+    </div>
+  );
+}
+
+/** The search field and the table while they load: the same grid, so nothing moves when they land. */
+export function ProjectListSkeleton() {
+  return (
+    <div aria-hidden className="space-y-4">
+      <Skeleton className="h-[29px] w-full rounded-lg py-0" />
+      <div className="-mx-2">
+      <div className="h-9" />
+      {['w-28', 'w-40', 'w-24', 'w-32'].map((width) => (
+        <div key={width} className={cn(PROJECT_GRID, 'h-11 px-2')}>
+          <span className="flex min-w-0 items-center gap-3">
+            <Skeleton className="size-6 shrink-0 rounded-md py-0" />
+            <Skeleton className={cn('h-3 rounded-full py-0', width)} />
+          </span>
+          <Skeleton className="h-6 w-20 justify-self-end rounded-full py-0" />
+          <Skeleton className="h-3 w-14 rounded-full py-0 max-sm:hidden" />
+        </div>
+      ))}
+      </div>
     </div>
   );
 }
@@ -580,7 +609,8 @@ function ProjectListRow({ project, onSelect }: { project: KortixProject; onSelec
     enabled: canSeePendingRequests,
   });
 
-  const memberCount = accessQuery.data?.members.length;
+  const members = accessQuery.data?.members;
+  const memberCount = members?.length;
   const locale = useLocale();
 
   const pendingCount =
@@ -615,16 +645,41 @@ function ProjectListRow({ project, onSelect }: { project: KortixProject; onSelec
         ) : null}
       </span>
       {/* Unknown (loading, or a project this viewer cannot read) shows nothing. */}
+      {/* A few faces and a count, right-aligned under "Members" (`MemberFaces`): a workspace
+          holds thousands of members. A hovered face rises and names the person; a face is
+          positioned, so it sits above the row's full-size button and gets the hover. */}
       <span
         role="cell"
-        className="text-muted-foreground truncate text-sm tabular-nums max-sm:hidden"
+        aria-label={memberCount != null ? pluralize(memberCount, 'member') : undefined}
+        className="flex min-w-0 items-center justify-end"
       >
-        {memberCount != null ? pluralize(memberCount, 'member') : null}
+        {members && members.length > 0 ? (
+          <MemberFaces
+            people={members.map((m) => ({ id: m.user_id, name: m.name ?? null, email: m.email ?? null, avatarUrl: m.avatar_url ?? null }))}
+            wrap={(person, face) => (
+              <Hint
+                side="top"
+                sideOffset={6}
+                content={
+                  <span className="flex flex-col">
+                    <span>{person.name?.trim() || person.email?.split('@')[0] || person.id}</span>
+                    {person.email ? <span className="opacity-70">{person.email}</span> : null}
+                  </span>
+                }
+              >
+                <span className="relative inline-flex transition-transform duration-150 ease-out hover:z-10 hover:-translate-y-0.5">{face}</span>
+              </Hint>
+            )}
+          />
+        ) : null}
       </span>
-      <span role="cell" className="text-muted-foreground truncate text-sm tabular-nums">
+      <span role="cell" className="text-muted-foreground truncate text-sm tabular-nums max-sm:hidden">
         {relativeTime(project.updated_at, locale)}
       </span>
-      <CaretRightIcon aria-hidden className="text-muted-foreground size-3.5 justify-self-end" />
+      <CaretRightIcon
+        aria-hidden
+        className="text-muted-foreground size-3.5 justify-self-end opacity-0 transition-opacity group-hover/project:opacity-100 group-focus-within/project:opacity-100"
+      />
     </div>
   );
 }
@@ -658,6 +713,7 @@ export function ProjectAccessPanel({
   /** Replaces the project's avatar and name above the table (a one-workspace account). */
   heading?: ReactNode;
 }) {
+  const stickyBar = useStickyPaneBar<HTMLDivElement>();
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tSharing = useTranslations('accessSharing');
   const locale = useLocale();
@@ -926,55 +982,85 @@ export function ProjectAccessPanel({
   }
 
   // ── Grant / edit dialogs ──────────────────────────────────────────────
-  // Grant access opens beside the list in the hub's split sheet: the pane
-  // narrows instead of a modal covering it. The sheet draws the title; the
+  // The settings page opens Grant access and Edit access
+  // as a centered modal over the page. The account hub opens them beside the
+  // list in its split sheet: the pane narrows, the sheet draws the title, the
   // form draws its fields and a sticky footer.
   const sheet = useAccountHubSheet();
+  const asModal = useSettingsPageColumn() !== null;
+  const [accessModal, setAccessModal] = useState<
+    { kind: 'grant' } | { kind: 'edit'; target: EditTarget } | null
+  >(null);
+  const closeAccessModal = (next: boolean) => {
+    if (!next) setAccessModal(null);
+  };
+
+  function grantForm(onOpenChange: (next: boolean) => void) {
+    return (
+      <AccessDialog
+        open
+        onOpenChange={onOpenChange}
+        accountId={accountId}
+        scope={{ kind: 'project', projectId, projectName }}
+        mode={{ kind: 'grant' }}
+        rbacEnabled={rbacEnabled}
+        canManageRoles={canManageRoles}
+        onDone={invalidateAccess}
+      />
+    );
+  }
+
+  // Keyed by the principal, so a second row's edit replaces the first instead of reusing it.
+  function editForm(target: EditTarget, onOpenChange: (next: boolean) => void) {
+    return (
+      <AccessDialog
+        key={`${target.principal.type}:${target.principal.id}`}
+        open
+        onOpenChange={onOpenChange}
+        accountId={accountId}
+        scope={{ kind: 'project', projectId, projectName }}
+        mode={{ kind: 'edit', principal: target.principal, current: target.current }}
+        rbacEnabled={rbacEnabled}
+        canManageRoles={canManageRoles}
+        inheritedFrom={target.inheritedFrom}
+        onDone={invalidateAccess}
+      />
+    );
+  }
+
+  const closeSheet = (next: boolean) => {
+    if (!next) sheet.close();
+  };
+
   function openGrant() {
+    if (asModal) {
+      setAccessModal({ kind: 'grant' });
+      return;
+    }
     sheet.open({
       title: tI18nComplete.raw('text8693768c7e08'),
       description: projectName,
-      body: (
-        <AccessDialog
-          open
-          onOpenChange={(next) => {
-            if (!next) sheet.close();
-          }}
-          accountId={accountId}
-          scope={{ kind: 'project', projectId, projectName }}
-          mode={{ kind: 'grant' }}
-          rbacEnabled={rbacEnabled}
-          canManageRoles={canManageRoles}
-          onDone={invalidateAccess}
-        />
-      ),
+      body: grantForm(closeSheet),
     });
   }
 
-  // Edit access opens in the same split sheet as Grant access, keyed by the
-  // principal so a second row's edit replaces the first instead of reusing it.
   function openEdit(target: EditTarget) {
+    if (asModal) {
+      setAccessModal({ kind: 'edit', target });
+      return;
+    }
     sheet.open({
       title: tI18nComplete.raw('texta514a684676a'),
       description: target.principal.label,
-      body: (
-        <AccessDialog
-          key={`${target.principal.type}:${target.principal.id}`}
-          open
-          onOpenChange={(next) => {
-            if (!next) sheet.close();
-          }}
-          accountId={accountId}
-          scope={{ kind: 'project', projectId, projectName }}
-          mode={{ kind: 'edit', principal: target.principal, current: target.current }}
-          rbacEnabled={rbacEnabled}
-          canManageRoles={canManageRoles}
-          inheritedFrom={target.inheritedFrom}
-          onDone={invalidateAccess}
-        />
-      ),
+      body: editForm(target, closeSheet),
     });
   }
+
+  const accessModalNode = !accessModal
+    ? null
+    : accessModal.kind === 'grant'
+      ? grantForm(closeAccessModal)
+      : editForm(accessModal.target, closeAccessModal);
 
   const members = accessQuery.data?.members ?? [];
   const groups = accessQuery.data?.group_access ?? [];
@@ -1015,8 +1101,9 @@ export function ProjectAccessPanel({
   return (
     <div className="space-y-6 pb-10">
       {/* "‹ Projects" above the project's tile: the same link the member and
-          group pages draw (`AccessDetailShell`). The breadcrumb stays too. */}
-      <div className="space-y-4">
+          group pages draw (`AccessDetailShell`). The breadcrumb stays too.
+          The bar stays at the top while the people below scroll. */}
+      <div ref={stickyBar} className={cn('space-y-4', STICKY_PANE_BAR_CLASS)}>
         {onBack ? (
           <button
             type="button"
@@ -1339,6 +1426,8 @@ export function ProjectAccessPanel({
           rbacEnabled={rbacEnabled}
         />
       ) : null}
+
+      {accessModalNode}
 
       {/* ── Destructive confirms ──────────────────────────────────────── */}
       <ConfirmDialog

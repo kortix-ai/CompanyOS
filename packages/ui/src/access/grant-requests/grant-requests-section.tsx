@@ -1,12 +1,12 @@
 'use client';
 
 /**
- * Access requests at the top of Workspace settings › Members: what a person or
- * an agent asked for, with Approve / Deny on each request the viewer may
- * decide. Approve grants it with the viewer's own authority; when the viewer
+ * Access requests in Review: what a person or an agent asked for, with
+ * Approve / Deny on each request the viewer may decide. Approve grants it with the viewer's own authority; when the viewer
  * may not, the API refuses and the row shows that message. The viewer's own
  * requests show "Waiting for a decision" instead. Renders nothing while no
- * request is open. `highlightId` (the Needs you link, `?request=<id>`)
+ * request is open. Workspace settings › Members
+ * shows only those (`ownOnly`). `highlightId` (the link `?id=request:<id>`)
  * scrolls to that row and marks it.
  */
 
@@ -32,11 +32,14 @@ export function GrantRequestsSection({
   personEmail,
   highlightId,
   sessionlessOnly,
+  ownOnly,
   className,
 }: {
   workspaceId: string;
   /** Only requests no session carries: Review lists a session's requests as its asks already. */
   sessionlessOnly?: boolean;
+  /** Only what the viewer asked for: settings shows those, Review decides the rest. */
+  ownOnly?: boolean;
   currentUserId?: string | null;
   /** The email of a member, by user id, when the viewer may list members. */
   personEmail?: (userId: string) => string | null | undefined;
@@ -49,7 +52,11 @@ export function GrantRequestsSection({
   const viewerId = useUiViewerId();
   const currentUserId = suppliedUserId ?? viewerId;
   const query = useGrantRequests(workspaceId);
-  const requests = (query.data?.requests ?? []).filter((request) => request.status === 'open' && (!sessionlessOnly || !request.session_id));
+  const isOwn = (request: GrantRequest) =>
+    request.requester_type === 'user' && !!currentUserId && request.requester_user_id === currentUserId;
+  const requests = (query.data?.requests ?? []).filter(
+    (request) => request.status === 'open' && (!sessionlessOnly || !request.session_id) && (!ownOnly || isOwn(request)),
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const listRef = useRef<HTMLUListElement>(null);
@@ -79,12 +86,12 @@ export function GrantRequestsSection({
 
   const who = (request: GrantRequest) => {
     if (request.requester_type === 'agent') return agentDisplayName(request.agent_name ?? '');
-    return (request.requester_user_id && personEmail?.(request.requester_user_id)) || t('member');
+    return (request.requester_user_id && personEmail?.(request.requester_user_id)) || request.requester_name || t('member');
   };
 
   const resource = (request: GrantRequest) => {
     const type = t(`types.${request.resource_type}`);
-    if (request.resource_type !== 'folder') return t('resource', { type, id: request.resource_id });
+    if (request.resource_type !== 'folder') return t('resource', { type, id: request.resource_name || request.resource_id });
     // A folder is `<drive id>:<path>`: the path is what a person recognises.
     const path = request.resource_id.includes(':') ? request.resource_id.slice(request.resource_id.indexOf(':') + 1) : request.resource_id;
     return t('resourceLevel', { type, id: path || '/', level: t(`levels.${request.level}`) });
@@ -95,7 +102,7 @@ export function GrantRequestsSection({
       <Label>{t('title', { count: requests.length })}</Label>
       <ul ref={listRef} className="bg-popover divide-y rounded-lg border">
         {requests.map((request) => {
-          const own = request.requester_type === 'user' && !!currentUserId && request.requester_user_id === currentUserId;
+          const own = isOwn(request);
           const busy = query.decide.isPending && query.decide.variables?.requestId === request.request_id;
           const error = errors[request.request_id];
           return (

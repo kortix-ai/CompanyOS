@@ -527,8 +527,10 @@ adminApp.openapi(
     tags: ['admin'],
     summary: "Set or clear a project's feature flag (operator)",
     description:
-      '`config_volume` to on imports the default-branch tip into the config volume first, and again when git moved during the switch: ' +
-      'a refusal of that import answers as `POST /config-volume/import` does (409, 413, 500, 502, 503 with its `code`), and the flag stays as it was. ' +
+      '`config_volume` to on copies the repository first: its config to the config volume and every other file to `/Project`, both at one commit, and again when git moved during the switch. ' +
+      'A manifest in an old format (`kortix.toml`, `kortix_version` 1 or 2) is converted first, in one config volume version of its own; the switch refuses when the conversion would change the config. ' +
+      'A refusal answers 409 or 413 with its `code` (`config_import_*`, `project_folder_*`, `config_switch_*`, `storage_limit_exceeded`; `paths` where it names files, `script` when the workspace needs the operator script), and the flag stays as it was. ' +
+      'To off sends git every change made while it was on first: 409 `config_off_not_in_git` when git cannot take one. ' +
       '`path_access` to on first refuses 409 `files_reserved_name_taken` (`folders`) while Files holds a top-level `Agents`, `Skills` or `Config` folder in any case (those names show the config while it is on), ' +
       'then moves every agent into its own file `agents/<name>.yaml` (prompt inline) in one config volume version authored by Kortix: ' +
       'a refusal answers 409 (`agent_split_no_volume_head`, `agent_name_not_file_stem`, `agent_split_path_taken`, `agent_split_legacy_manifest`, ' +
@@ -544,7 +546,9 @@ adminApp.openapi(
         content: {
           'application/json': {
             schema: z.object({
-              feature: z.string().openapi({ description: 'Flag key, for example `goals`.' }),
+              feature: z.string().openapi({
+                description: 'Flag key, for example `goals`. A withdrawn key writes the flag it is withdrawn into (`kortix_bot` writes `kortix_v2_ux`).',
+              }),
               enabled: z.boolean().nullable().openapi({ description: '`true`/`false` sets the override; `null` clears it.' }),
             }),
           },
@@ -555,7 +559,7 @@ adminApp.openapi(
       200: json(
         z.object({
           project_id: z.string(),
-          feature: z.string(),
+          feature: z.string().openapi({ description: 'The flag key written: for a withdrawn key, the flag it is withdrawn into.' }),
           override: z.boolean().nullable(),
           enabled: z.boolean().openapi({ description: 'Effective state after the write.' }),
         }),
@@ -566,27 +570,28 @@ adminApp.openapi(
   }),
   async (c) => {
     const { id: projectId } = c.req.valid('param');
-    const { feature, enabled } = c.req.valid('json');
-    const { isFeatureFlagKey, resolveFeatureFlag } = await import('../feature-flags/registry');
-    if (!isFeatureFlagKey(feature)) return c.json({ error: `Unknown feature flag '${feature}'` }, 400);
+    const { feature: requested, enabled } = c.req.valid('json');
+    const { featureFlagWriteKey, isFeatureFlagKey, resolveFeatureFlag } = await import('../feature-flags/registry');
+    if (!isFeatureFlagKey(requested)) return c.json({ error: `Unknown feature flag '${requested}'` }, 400);
+    // A withdrawn key writes the flag it is withdrawn into, as PATCH /v1/projects/:id/features does.
+    const feature = featureFlagWriteKey(requested);
     if (!isUuid(projectId)) return c.json({ error: 'Not found' }, 404);
     const before = await findProject(projectId);
     if (!before || before.status === 'archived') return c.json({ error: 'Not found' }, 404);
     const { writeProjectFeatureFlag, FeatureFlagRequiresError } = await import('../feature-flags/write');
+    const { ONE_TREE_ROUTE_LIMITS } = await import('../projects/surface');
     let row: Awaited<ReturnType<typeof writeProjectFeatureFlag>>;
     try {
-      row = await writeProjectFeatureFlag(projectId, feature, enabled, { actorUserId: c.get('userId') ?? null, operatorChecked: true });
+      row = await writeProjectFeatureFlag(projectId, feature, enabled, { actorUserId: c.get('userId') ?? null, operatorChecked: true, oneTree: { limits: ONE_TREE_ROUTE_LIMITS } });
     } catch (err) {
       // A flag that builds on another (`path_access` on `config_volume`) is refused while that one is off.
       if (err instanceof FeatureFlagRequiresError) {
         return c.json({ error: err.message, code: err.code, feature: err.feature, requires: err.requires }, 409);
       }
-      // `config_volume` to on imports first, `path_access` to on refuses a Drive that holds a reserved top-level name
-      // and splits the agents first: a refusal is the answer, and the flag stays as it was.
-      const { loadAgentSplit, loadConfigImport } = await import('../projects/surface');
-      const { filesReservedNameHttpAnswer } = await import('../drives/reserved-names');
-      const answer =
-        filesReservedNameHttpAnswer(err) ?? (await loadAgentSplit()).agentSplitHttpAnswer(err) ?? (await loadConfigImport()).configImportHttpAnswer(err, projectId);
+      // `config_volume` to on copies the repository first and to off sends git every change; `path_access` to on splits
+      // the agents first: a refusal is the answer, and the flag stays as it was.
+      const { loadConfigSwitchErrors } = await import('../projects/surface');
+      const answer = (await loadConfigSwitchErrors()).configSwitchHttpAnswer(err, projectId);
       if (!answer) throw err;
       return c.json(answer.body, answer.status);
     }

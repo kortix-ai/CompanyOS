@@ -20,7 +20,7 @@ import {
 import { PROJECT_ACTIONS } from '../lib/project-actions';
 import { useFeatureFlag } from '@kortix/sdk/react';
 import { useProjectPageCans, type CanResult } from '../lib/use-project-can';
-import { useReviewSessionSummary } from '../hooks/use-review-session-summary';
+import { useReviewNeedsYouCount } from '../hooks/use-review-session-summary';
 import { HubLink } from '../account-hub/account-hub-location';
 import { hubTarget } from '../stores/account-panel-store';
 import { HoverPrefetchLink } from '../components/hover-prefetch-link';
@@ -39,17 +39,17 @@ import {
   GitBranchIcon,
   LockKeyIcon,
   PlugIcon,
-  RobotIcon,
   TrayIcon,
   UsersIcon,
   type Icon,
   LightningIcon,
 } from '@phosphor-icons/react';
 import { Fragment } from 'react';
+import { AgentIcon } from '../../icons';
 
 /** Each tab's glyph: the one the command palette shows for the same page (`menu-registry.ts`). */
 const TAB_ICONS: Record<CapabilityTab['key'], Icon> = {
-  agent: RobotIcon,
+  agent: AgentIcon,
   skills: LightningIcon,
   connectors: PlugIcon,
   triggers: AlarmIcon,
@@ -175,7 +175,7 @@ export const TAB_PREFERENCE: readonly {
     action: PROJECT_ACTIONS.PROJECT_REVIEW_READ,
     manage: [PROJECT_ACTIONS.PROJECT_REVIEW_ACT],
   },
-  // Settings (`/workspaces/<id>/admin/general`) is configuration by
+  // Settings (`/workspaces/<id>/settings/general`) is configuration by
   // definition: its read leaf is already a write leaf.
   { key: 'config', action: PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE },
 ];
@@ -354,8 +354,8 @@ export function ProjectCustomizeNavItem({ projectId }: { projectId: string }) {
   const rows = useProjectNavRows(projectId);
   const tab = rows.customize;
   // Review lives under Customize, so the decisions waiting on the caller badge
-  // this row: the same `needs_you` count the session row dots read.
-  const needsYou = useReviewSessionSummary(projectId ?? '', { enabled: !!projectId }).totalNeedsYou;
+  // this row: the one count every Review surface shows.
+  const needsYou = useReviewNeedsYouCount(projectId ?? '');
   const reviewCount = access.tabs.includes('review') ? needsYou : 0;
   // Active on the legacy index (`/customize`, for the instant before it
   // redirects) AND on any capability tab — the row stays lit while browsing

@@ -277,7 +277,7 @@ flow(
 );
 
 flow(
-  'SESS-70',
+  'SESS-73',
   {
     domain: 'sessions',
     requires: ['database'],
@@ -332,13 +332,13 @@ flow(
     let questionId = '';
     try {
       await ctx.step('the sandbox parks a question and a permission ask; each relay answers the Review link the agent reads', async () => {
-        const question = await relayQuestion('que_sess70_a');
+        const question = await relayQuestion('que_sess73_a');
         question.status(200).body().has('$.live_wait_ms', 0);
         const permission = await parked.sandbox.post(
           '/v1/workspaces/:projectId/turn-permission',
           {
             session_id: parked.sessionId,
-            request_id: 'perm_sess70',
+            request_id: 'perm_sess73',
             runtime_session_id: 'ses_root',
             permission: 'bash',
             patterns: ['git push origin main'],
@@ -376,7 +376,7 @@ flow(
         ]) {
           res.status(403).body().has('$.code', 'workspace_access_denied');
         }
-        (await ctx.client.as(launcher).get(questionRoute, { params: sessionParams })).status(200).body().has('$.question.request_id', 'que_sess70_a');
+        (await ctx.client.as(launcher).get(questionRoute, { params: sessionParams })).status(200).body().has('$.question.request_id', 'que_sess73_a');
       });
 
       await ctx.step("answered from Review → 200: it leaves the session's asks and the session's question closes; a second answer → 409", async () => {
@@ -390,7 +390,7 @@ flow(
       });
 
       await ctx.step('a second question answered on the session → 200: it leaves Review, and answering it from its Review link → 409', async () => {
-        const second = reviewIdOf((await relayQuestion('que_sess70_b')).json<{ review_url?: string }>().review_url);
+        const second = reviewIdOf((await relayQuestion('que_sess73_b')).json<{ review_url?: string }>().review_url);
         if (!(await asksOf({ surface_session_id: parked.sessionId })).some((a) => a.id === second)) throw new Error('the session does not show the second question');
         (await ctx.client.as(launcher).post(answerRoute, { answers: [['us-east-1']] }, { params: { ...params, askId: second } })).status(200);
         if ((await asksOf()).some((a) => a.id === second)) throw new Error('Review still lists a question answered on the session');

@@ -129,6 +129,13 @@ export async function tunnelAnswers(url: string, apiPath = '/v1/health', timeout
  */
 export const TUNNEL_GRACE_MS = 150_000;
 export const TUNNEL_FAILURE_GAP_MS = 60_000;
+/**
+ * How long a tunnel that has never answered may live. Its cloudflared runs and is registered, and only the
+ * hostname is not in DNS yet. Rotating it starts that wait again on a new hostname, so a slow day never ends:
+ * 2026-12-17, hostnames took about 4 min to resolve, the watchdog rotated at 244 s, and three tunnels in a row
+ * died before one answered. Every session start was refused meanwhile.
+ */
+export const TUNNEL_BIRTH_MAX_MS = 600_000;
 
 /** True while the watchdog must not probe the tunnel yet. */
 export function tunnelInGrace(nowMs: number, mintedAtMs: number): boolean {
@@ -137,11 +144,14 @@ export function tunnelInGrace(nowMs: number, mintedAtMs: number): boolean {
 
 /**
  * The watchdog's verdict. `failuresMs` holds the times of the consecutive failed probes (cleared on a success).
+ * `everAnswered`: a probe of this tunnel succeeded once. One that never did is still being born until
+ * TUNNEL_BIRTH_MAX_MS; one that did and then fails twice is dead.
  * Returns why the tunnel is dead, or null when it is alive or too young to judge.
  */
-export function tunnelDeadReason(o: { nowMs: number; mintedAtMs: number; procExited: boolean; failuresMs: number[] }): 'cloudflared exited' | 'no health' | null {
+export function tunnelDeadReason(o: { nowMs: number; mintedAtMs: number; procExited: boolean; failuresMs: number[]; everAnswered: boolean }): 'cloudflared exited' | 'no health' | null {
   if (o.procExited) return 'cloudflared exited';
   if (tunnelInGrace(o.nowMs, o.mintedAtMs)) return null;
+  if (!o.everAnswered && o.nowMs - o.mintedAtMs < TUNNEL_BIRTH_MAX_MS) return null;
   const late = o.failuresMs.filter((t) => t - o.mintedAtMs >= TUNNEL_GRACE_MS);
   if (late.length >= 2 && late[late.length - 1] - late[0] >= TUNNEL_FAILURE_GAP_MS) return 'no health';
   return null;
@@ -198,17 +208,47 @@ export function startDocsBuild(worktreePath: string, logPath: string): boolean {
   }
 }
 
+/**
+ * Native packages for this Mac that pnpm skipped and that are not on disk. An optional dependency whose download
+ * fails is dropped with exit code 0, stays in `skipped`, and no later `pnpm install` retries it: without Tailwind's
+ * native every page answers 500 (2026-12-22). `--force` refetches them. pnpm also lists packages that ARE installed,
+ * so the list alone proves nothing. macOS only: on Linux it legitimately holds the other libc's builds.
+ */
+export function skippedNativePackages(worktreePath: string, platform: string = process.platform, arch: string = process.arch): string[] {
+  if (platform !== 'darwin') return [];
+  const modules = join(worktreePath, 'node_modules');
+  let yaml: string;
+  try { yaml = readFileSync(join(modules, '.modules.yaml'), 'utf8'); } catch { return []; }
+  const from = yaml.search(/^\s*"?skipped"?:/m);
+  if (from < 0) return [];
+  const entries = yaml.slice(from).matchAll(new RegExp(`/((?:@[\\w.-]+/)?(?:[\\w.-]+-)?darwin-${arch})/([\\w.-]+)`, 'g'));
+  const missing = [...entries].filter(([, name, version]) =>
+    !existsSync(join(modules, '.pnpm', `${name!.replace('/', '+')}@${version}`, 'node_modules', name!)));
+  return [...new Set(missing.map(([, name]) => name!))];
+}
+
+/** A package's own `dev` script without `pnpm run` around it: pnpm keeps three processes and ~65 MB alive per server. */
+export function devCommand(checkout: string, pkg: string): string[] {
+  return ['sh', '-c', JSON.parse(readFileSync(join(checkout, pkg, 'package.json'), 'utf8')).scripts.dev];
+}
+
+export function devPath(checkout: string, pkg: string): { PATH: string } {
+  return { PATH: [join(checkout, pkg, 'node_modules', '.bin'), join(checkout, 'node_modules', '.bin'), process.env.PATH].join(':') };
+}
+
 const TURBOPACK_CACHE = join('apps', 'web', '.next', 'dev', 'cache');
 
 /**
  * Newest write of a checkout's Turbopack dev cache: the mtime of its newest `turbopack/<version>/CURRENT`
- * whose folder holds data besides it, or 0. A dev server writes a bare CURRENT at once and the data later.
+ * whose folder holds data besides it, or 0. A dev server writes a bare CURRENT at once and the data later. With `next`, only
+ * folders of that Next.js version count (`v16.5.3-…`): another version ignores them.
  */
-function turbopackCacheWrittenAt(checkout: string): number {
+function turbopackCacheWrittenAt(checkout: string, next: string | null): number {
   const root = join(checkout, TURBOPACK_CACHE, 'turbopack');
   let newest = 0;
   try {
     for (const version of readdirSync(root)) {
+      if (next && version !== `v${next}` && !version.startsWith(`v${next}-`)) continue;
       try {
         if (readdirSync(join(root, version)).length < 2) continue;
         newest = Math.max(newest, statSync(join(root, version, 'CURRENT')).mtimeMs);
@@ -216,6 +256,14 @@ function turbopackCacheWrittenAt(checkout: string): number {
     }
   } catch { /* no cache */ }
   return newest;
+}
+
+/** The exact Next.js version a checkout pins, or null. */
+function pinnedNext(checkout: string): string | null {
+  try {
+    const version = JSON.parse(readFileSync(join(checkout, 'apps', 'web', 'package.json'), 'utf8')).dependencies?.next;
+    return /^\d/.test(version ?? '') ? version : null;
+  } catch { return null; }
 }
 
 function readCurrents(cache: string): string {
@@ -243,9 +291,10 @@ export async function seedTurbopackCache(worktreePath: string, sources: string[]
   const target = join(worktreePath, TURBOPACK_CACHE);
   if (existsSync(target)) return null;
   const self = resolve(worktreePath);
+  const next = pinnedNext(self);
   const best = [...new Set(sources.map((s) => resolve(s)))]
     .filter((s) => s !== self)
-    .map((s) => ({ s, at: turbopackCacheWrittenAt(s) }))
+    .map((s) => ({ s, at: turbopackCacheWrittenAt(s, next) }))
     .filter((c) => c.at > 0)
     .sort((a, b) => b.at - a.at)[0];
   if (!best) return null;

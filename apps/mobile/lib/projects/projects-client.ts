@@ -167,6 +167,7 @@ export {
   getChangeRequestMergePreview,
   openChangeRequest,
   closeChangeRequest,
+  reopenChangeRequest,
   revertChangeRequest,
   listProjectBranches,
 } from '@kortix/sdk';
@@ -206,5 +207,5 @@ export function getProjectCommitDiff(projectId: string, sha: string, path?: stri
   return sdk.getProjectCommitDiff(projectId, sha, path ? { path } : undefined);
 }
 
-/** The archive download as `{ url, headers }`, for expo-file-system to stream to disk. */
-export { projectArchiveRequest } from '@kortix/sdk';
+/** The archive and one file's raw bytes as `{ url, headers }`, for expo-file-system to stream to disk. */
+export { projectArchiveRequest, workspaceFileRawRequest } from '@kortix/sdk';

@@ -20,8 +20,8 @@ import { ConfirmDialog } from '../../../primitives/confirm-dialog';
 import { EntityAvatar } from '../../../primitives/entity-avatar';
 import { OpenAI } from '../../../internal/icons/open-ai';
 import { SETTINGS_ROW_GROUP_CLASS, SettingsEmpty } from '../../../primitives/settings-row';
-import { SettingsSectionHeader } from '../../../primitives/settings-section-header';
-import { Skeleton } from '../../../primitives/skeleton';
+import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
+import { Skeleton, SkeletonText } from '../../../primitives/skeleton';
 import { errorToast, successToast } from '../../../primitives/toast';
 import { ErrorState } from '../../../primitives/error-state';
 import { AccessRow } from '../../../access/access';
@@ -56,7 +56,14 @@ export function connectedAppMetaParts(grant: OAuthGrant, copy: ConnectedAppMetaC
   return parts;
 }
 
-export function ConnectedApps({ relativeTime }: { relativeTime: (iso: string) => string }) {
+export function ConnectedApps({
+  relativeTime,
+  hideEmpty = false,
+}: {
+  relativeTime: (iso: string) => string;
+  /** Draw nothing until an app is approved: a page whose first job is adding one. */
+  hideEmpty?: boolean;
+}) {
   const t = useTranslations('settings.connectedApps');
   const queryClient = useQueryClient();
   const [revokeTarget, setRevokeTarget] = useState<OAuthGrant | null>(null);
@@ -78,12 +85,23 @@ export function ConnectedApps({ relativeTime }: { relativeTime: (iso: string) =>
   });
 
   const grants = grantsQuery.data ?? [];
+  if (hideEmpty && (grantsQuery.isLoading || (grantsQuery.isSuccess && grants.length === 0))) return null;
 
   return (
-    <section className="space-y-3 pt-4">
-      <SettingsSectionHeader title={t('title')} />
+    <section className="space-y-3">
+      {/* A section of the pane, so a section heading: the pane's title is the page's. */}
+      <SettingsSubsectionHeader title={t('title')} />
       {grantsQuery.isLoading ? (
-        <Skeleton className="h-14 rounded-xl sm:-mx-4" />
+        // One app row in the loaded card's shape: the app tile, a name and a meta line.
+        <div className={SETTINGS_ROW_GROUP_CLASS} aria-hidden>
+          <div className="flex items-center gap-3 px-4 py-3">
+            <Skeleton className="size-8 shrink-0 rounded-lg py-0" />
+            <div className="min-w-0 flex-1">
+              <SkeletonText className="text-sm" barClassName="w-32" />
+              <SkeletonText className="text-xs" barClassName="w-48" />
+            </div>
+          </div>
+        </div>
       ) : grantsQuery.isError ? (
         <ErrorState
           size="sm"

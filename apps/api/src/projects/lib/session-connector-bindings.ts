@@ -1,3 +1,4 @@
+import { qualifiedColumn } from '../../shared/sql-qualified-column';
 import {
   type SessionConnectorBindings,
   SessionConnectorBindingsInputSchema,
@@ -108,6 +109,7 @@ function connectorRequiresAuthorization(connector: ConnectorRequirementRow): boo
 }
 
 export async function connectorConnectionIsConnected(input: {
+  hasCredential?: boolean;
   connector: ConnectorRequirementRow;
   connection: ConnectorConnectionRow;
   /** The two snapshot fields this check reads — `loadSessionConnectorResolutionData`
@@ -166,7 +168,7 @@ export async function connectorConnectionIsConnected(input: {
     return connected;
   }
   if (
-    await connectionCredentialExists({
+    input.hasCredential ?? await connectionCredentialExists({
       connectorId: connector.connectorId,
       connectionId: connection.connectionId,
     })
@@ -367,6 +369,7 @@ export async function ensureChannelAccountSessionBinding(input: {
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
   }
+  invalidateSessionConnectorLookup(input.sessionId, session.accountId, input.projectId);
   const [binding] = await db
     .select({ connectionId: projectSessionConnectorBindings.connectionId })
     .from(projectSessionConnectorBindings)
@@ -612,6 +615,7 @@ export interface AgentPrincipalPersonalScope {
 }
 
 interface SessionConnectorLookup {
+  hasBindings?: boolean;
   createdBy: string | null;
   visibility: 'private' | 'project' | 'restricted';
   bindingsConfigured: boolean;
@@ -646,6 +650,10 @@ async function loadSessionConnectorLookup(
   return requestMemo(sessionConnectorLookupMemoKey(sessionId, accountId, projectId), async () => {
     const [session] = await db
       .select({
+        hasBindings: sql<boolean>`exists (select 1 from ${projectSessionConnectorBindings}
+          where ${projectSessionConnectorBindings.sessionId} = ${sessionId}
+          and ${projectSessionConnectorBindings.accountId} = ${accountId}
+          and ${projectSessionConnectorBindings.projectId} = ${projectId})`,
         createdBy: projectSessions.createdBy,
         visibility: projectSessions.visibility,
         bindingsConfigured: projectSessions.connectorBindingsConfigured,
@@ -979,7 +987,7 @@ export async function resolveSessionConnectorConnectionOutcome(input: {
 
     const bound = input.preloaded
       ? input.preloaded.bindings.find((row) => row.alias === alias)
-      : (await loadSessionConnectorBoundRows({ ...input, sessionId: input.sessionId, alias }))[0];
+      : session.hasBindings === false ? undefined : (await loadSessionConnectorBoundRows({ ...input, sessionId: input.sessionId, alias }))[0];
     if (bound) {
       const connector: ConnectorRequirementRow = {
         connectorId: bound.connectorId,
@@ -1222,6 +1230,9 @@ export async function listEntitledConnectorConnections(input: {
     ? input.preloaded.connections.filter((row) => row.connectorId === connector.connectorId && row.status === 'active')
     : await db
     .select({
+      hasCredential: sql<boolean>`exists (select 1 from ${connectionCredentials}
+        where ${connectionCredentials.connectorId} = ${connector.connectorId}
+        and ${connectionCredentials.connectionId} = ${qualifiedColumn(connectorConnections.connectionId)})`,
       connectionId: connectorConnections.connectionId,
       label: connectorConnections.label,
       isDefault: connectorConnections.isDefault,
@@ -1279,7 +1290,8 @@ export async function listEntitledConnectorConnections(input: {
       continue;
     }
     if (connectionNeedsPrivateSession(connection.ownerType, audience) && visibility !== 'private') continue;
-    const connected = await connectorConnectionIsConnected({ connector, connection, preloaded: input.preloaded });
+    const connected = await connectorConnectionIsConnected({ connector, connection, preloaded: input.preloaded,
+      hasCredential: 'hasCredential' in row && typeof row.hasCredential === 'boolean' ? row.hasCredential : undefined });
     if (!connected && !input.includeNotConnected) continue;
     entitled.push({
       connectionId: row.connectionId,
@@ -1343,14 +1355,16 @@ export async function listEntitledConnectorConnectionsBatch(input: {
   if (eligible.length === 0) return result;
 
   const actingUserId = input.actingUserId ?? '';
-  let actingPrincipalIsServiceAccount = input.actingPrincipalIsServiceAccount ?? false;
   const visibility: 'private' | 'project' | 'restricted' = input.visibility ?? 'private';
 
-  if (
-    !input.agentPrincipal &&
-    input.actingPrincipalIsServiceAccount === undefined &&
-    actingUserId.length > 0
-  ) {
+  const readServiceAccount = async (): Promise<boolean> => {
+    if (
+      input.agentPrincipal ||
+      input.actingPrincipalIsServiceAccount !== undefined ||
+      actingUserId.length === 0
+    ) {
+      return input.actingPrincipalIsServiceAccount ?? false;
+    }
     const [serviceAccount] = await db
       .select({ id: serviceAccounts.serviceAccountId })
       .from(serviceAccounts)
@@ -1361,14 +1375,28 @@ export async function listEntitledConnectorConnectionsBatch(input: {
         ),
       )
       .limit(1);
-    actingPrincipalIsServiceAccount = serviceAccount !== undefined;
-  }
+    return serviceAccount !== undefined;
+  };
+  const readPrincipal = async () => {
+    const actingPrincipalIsServiceAccount = await readServiceAccount();
+    const audienceOf = await loadConnectionAudience({
+      projectId: input.projectId,
+      accountId: input.accountId,
+      userId: audiencePersonId({
+        actingUserId,
+        actingPrincipalIsServiceAccount,
+        agentPrincipal: input.agentPrincipal,
+      }),
+      agentId: input.agentPrincipal?.agentId ?? null,
+    });
+    return { actingPrincipalIsServiceAccount, audienceOf };
+  };
 
   const connectorIds = eligible.map((c) => c.connectorId);
   // No status filter: a revoked project row still decides which row is the
   // connector's effective default (the legacy-credential inheritance in
   // `deriveConnectorConnectionIdSets`); the loop below skips non-active rows.
-  const rows = await db
+  const readConnections = db
     .select({
       connectorId: connectorConnections.connectorId,
       connectionId: connectorConnections.connectionId,
@@ -1395,7 +1423,10 @@ export async function listEntitledConnectorConnectionsBatch(input: {
   // n=64-73 db queries for one admin list on prod (KRTX-4750). Derive the
   // same `connectedConnectionIds` set the session snapshot uses, once, from
   // two bounded queries.
-  const [credentialRows, secretRows] = await Promise.all([
+  // Only the audience waits for another read here: whether the caller is a service account.
+  const [{ actingPrincipalIsServiceAccount, audienceOf }, rows, credentialRows, secretRows] = await Promise.all([
+    readPrincipal(),
+    readConnections,
     db
       .select({
         connectorId: connectionCredentials.connectorId,
@@ -1444,17 +1475,6 @@ export async function listEntitledConnectorConnectionsBatch(input: {
     if (list) list.push(row);
     else rowsByConnector.set(row.connectorId, [row]);
   }
-
-  const audienceOf = await loadConnectionAudience({
-    projectId: input.projectId,
-    accountId: input.accountId,
-    userId: audiencePersonId({
-      actingUserId,
-      actingPrincipalIsServiceAccount,
-      agentPrincipal: input.agentPrincipal,
-    }),
-    agentId: input.agentPrincipal?.agentId ?? null,
-  });
 
   for (const connector of eligible) {
     const alias = canonicalConnectorAlias(connector.slug);

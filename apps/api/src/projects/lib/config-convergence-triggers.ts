@@ -30,6 +30,7 @@ import { projectSessions, sessionSandboxes } from '@kortix/db';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
+import { convergeSandboxConfig } from './session-reload';
 import { convergeSessionConfig, type SessionConfigConvergenceOutcome } from './session-config-convergence';
 import { convergeConfigIfBehind, invalidateDesiredRelease } from './turn-start-convergence';
 import { invalidateProjectMirror, noteSessionBranchPushed } from '../git/mirror';
@@ -39,6 +40,7 @@ import { servedConfigVolumeHead } from './config-volume-head';
 import { isUuid } from '../../shared/validate';
 import { projectsView } from '../../workspaces/rows';
 import { errorMessage } from '../../shared/error-message';
+import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { viewModeOn, viewModePossible } from '../../config-releases/view-mode';
 
 export const BASE_MOVE_WINDOW_MS = 30_000;
@@ -239,6 +241,49 @@ export async function listRunningSessionsOfProject(projectId: string, limit: num
   return [...new Set(rows.map((row) => row.sessionId))];
 }
 
+/** How long a workspace's move to one tree waits for the boxes that run. */
+const ONE_TREE_WAIT_MS = 30_000;
+let oneTreeWaitMs = ONE_TREE_WAIT_MS;
+export function setOneTreeWaitForTests(ms: number | null): void {
+  oneTreeWaitMs = ms ?? ONE_TREE_WAIT_MS;
+}
+const ONE_TREE_BOXES_AT_ONCE = 16;
+
+/**
+ * The workspace has one tree now: tell every running box, also one with a
+ * turn in flight, and wait until its files are in `/workspace`. The caller
+ * takes `/drives/project` away after it, so an agent is not left with neither.
+ * The box asks for its release, starts its tree on the answer and answers once
+ * the files landed (kortixd harness/pi/control.ts); a turn is not touched. Not
+ * the fan-out above: that one leaves a box in a turn alone.
+ *
+ * Never throws, and ends after {@link ONE_TREE_WAIT_MS}: a box that does not
+ * answer must not keep a folder its session lost. That box takes its tree at
+ * its own check, each minute, or at its wake.
+ */
+export async function bringOneTreeToRunningSessions(projectId: string): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const bound = new Promise<'bound'>((resolve) => {
+    timer = setTimeout(() => resolve('bound'), oneTreeWaitMs);
+  });
+  let answered = 0;
+  let sessions = 0;
+  const told = (async () => {
+    const ids = await listRunningSessionsOfProject(projectId, MAX_SESSIONS_PER_BASE_MOVE);
+    sessions = ids.length;
+    await mapWithConcurrency(ids, ONE_TREE_BOXES_AT_ONCE, async (sessionId) => {
+      if (await convergeSandboxConfig(sessionId).catch(() => null)) answered += 1;
+    });
+    return 'told' as const;
+  })().catch((error) => {
+    logger.warn('[projects] could not tell the running sessions of one tree', { project_id: projectId, error: errorMessage(error) });
+    return 'failed' as const;
+  });
+  const ended = await Promise.race([told, bound]);
+  clearTimeout(timer);
+  logger.info('[projects] running sessions told of one tree', { project_id: projectId, sessions, answered, ended });
+}
+
 let triggers: ConvergenceTriggers | null = null;
 
 /** Tests: forget every fan-out window, so the next change of a project fans out at once. */
@@ -248,7 +293,7 @@ export function __resetConvergenceTriggersForTests(): void {
 
 function productionTriggers(): ConvergenceTriggers {
   triggers ??= createConvergenceTriggers({
-    converge: (sessionId) => convergeSessionConfig(sessionId, undefined, { schedule: 'trigger', refreshRepo: false }),
+    converge: (sessionId) => convergeSessionConfig(sessionId, undefined, { schedule: 'trigger', refreshRepo: false, mirrorInvalidated: true }),
     listRunningSessionsOnBase,
     listRunningSessionsOfProject,
     setTimer: (fn, ms) => {

@@ -71,7 +71,7 @@ async function cachedAccountDefaults(accountId: string, projectId?: string): Pro
 // `chooseEffectiveAgent` precedence the channel-bindings/Slack surfaces
 // already use) so the pin applies to the sessions that actually run it, even
 // when the session row itself still says 'default'.
-async function cachedSessionAgent(sessionId: string): Promise<string | null> {
+export async function agentNameOfSession(sessionId: string): Promise<string | null> {
   const cached = sessionAgentCache.get(sessionId);
   if (cached && cached.expiresAt > Date.now()) return cached.agentName;
   const ctx = await getSessionAgentContext(sessionId);
@@ -235,6 +235,7 @@ export async function resolveDefaultModelForPrincipal(
       freeModelsOnly: principal.freeModelsOnly ?? false,
       model,
       sessionId: principal.sessionId,
+      ...(principal.personalUserId !== undefined ? { personalUserId: principal.personalUserId } : {}),
     });
   // Spec 2026-09-22 §2.3: personal overrides of the on-behalf-of human only.
   const personalUserId = (principal.personalUserId === undefined ? principal.userId : principal.personalUserId) ?? undefined;
@@ -249,7 +250,7 @@ export async function resolveDefaultModelForPrincipal(
 
   let agentName: string | null = null;
   if (hasAgentDefaults && principal.sessionId) {
-    agentName = await cachedSessionAgent(principal.sessionId);
+    agentName = await agentNameOfSession(principal.sessionId);
   }
 
   const chosen = chooseDefaultModel({
@@ -306,6 +307,12 @@ export async function isModelServableForAccount(params: {
   personalUserId?: string | null;
   /** `false`: a pool that is cooling down counts as unservable (a fallback asks "can it serve NOW?"). */
   restingIsServable?: boolean;
+  /**
+   * The live session that creates the session this check is for. A service
+   * account's child does not exist yet, so its caller shows that the account
+   * acts as its own agent and may use workspace-shared keys.
+   */
+  callerSessionId?: string;
 }): Promise<boolean> {
   if (params.model === 'auto' || params.model === 'kortix/auto') return false;
   // A Claude subscription model runs through Claude Code on a Claude account:
@@ -338,7 +345,11 @@ export async function isModelServableForAccount(params: {
         ...(params.personalUserId !== undefined ? { personalUserId: params.personalUserId } : {}),
       },
       wire,
-      { providerSecretPools: params.providerSecretPools, probe: true },
+      {
+        providerSecretPools: params.providerSecretPools,
+        probe: true,
+        ...(params.callerSessionId ? { callerSessionId: params.callerSessionId } : {}),
+      },
     );
     return candidates.length > 0;
   } catch (err) {
@@ -374,6 +385,8 @@ export async function resolveEffectiveModel(params: {
   sessionId?: string;
   providerSecretPools?: Record<string, string[]>;
   personalUserId?: string | null;
+  /** As in `isModelServableForAccount`: the live session that creates this one. */
+  callerSessionId?: string;
 }): Promise<{ model: string | null; source: ModelSource }> {
   if (params.explicit) {
     const servable = await isModelServableForAccount({
@@ -385,6 +398,7 @@ export async function resolveEffectiveModel(params: {
       sessionId: params.sessionId,
       providerSecretPools: params.providerSecretPools,
       ...(params.personalUserId !== undefined ? { personalUserId: params.personalUserId } : {}),
+      ...(params.callerSessionId ? { callerSessionId: params.callerSessionId } : {}),
     });
     if (servable) return { model: toWireModel(params.explicit), source: 'explicit' };
   }
@@ -412,6 +426,7 @@ export async function resolveEffectiveModel(params: {
       sessionId: params.sessionId,
       providerSecretPools: params.providerSecretPools,
       ...(params.personalUserId !== undefined ? { personalUserId: params.personalUserId } : {}),
+      ...(params.callerSessionId ? { callerSessionId: params.callerSessionId } : {}),
     });
   const personalUserId = params.personalUserId === undefined ? params.userId : params.personalUserId;
   const member = { accountId: params.accountId, userId: params.userId, grantUserId: personalUserId };

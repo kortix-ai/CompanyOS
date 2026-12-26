@@ -17,7 +17,7 @@
  * head or at a version cannot be read, a caller the scope applies to sees
  * none of that version's paths. With `path_access` on, a person without
  * that permission reads where their level reads some config path
- * (`/Agents` by the role rule, or a config grant; Drive-style Access Plan
+ * (`/Config/agents` by the role rule, or a config grant; Drive-style Access Plan
  * A2.11), and the scope then hides every path their level leaves at none:
  * a plain member reads the agent files of the agents IAM lets them use.
  * Writes load the project for read, take `project.file.read` too (a write
@@ -50,8 +50,11 @@ import {
   ConfigChangeResultSchema,
   ConfigRestoreRequestSchema,
   ConfigRevertRequestSchema,
+  CONFIG_VERSION_FILES_CURSOR_MAX,
   ConfigVersionDetailSchema,
+  ConfigVersionFilesPageSchema,
   ConfigVersionListSchema,
+  type ConfigChangeFileInput,
 } from '@kortix/api-contract';
 import type { Context } from 'hono';
 import { VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from '../../drives/volumes';
@@ -66,7 +69,7 @@ import { workspaceIdParam } from '../../shared/route-params';
 import type { AppEnv } from '../../types';
 import { volumeReadUnavailable } from '../config-source';
 import { MAX_SAVES } from '../config-source/apply-change';
-import { CONFIG_COMPILE_MAX_LIST_PAGES, CONFIG_COMPILE_MAX_READ_BYTES, CONFIG_LIST_MAX_PAGES, FIRST_FILES_MAX_PAGES } from '../config-volume';
+import { CONFIG_COMPILE_MAX_LIST_PAGES, CONFIG_COMPILE_MAX_READ_BYTES, CONFIG_LIST_MAX_PAGES, CONFIG_LIST_PAGE_ENTRIES, FIRST_FILES_MAX_PAGES } from '../config-volume';
 import {
   configInvalidRefusal,
   configVolumeOff,
@@ -74,6 +77,7 @@ import {
   LIST_PATHS_PER_VERSION,
   listConfigVersionPage,
   readConfigVersionDetail,
+  readConfigVersionFiles,
   restoreConfig,
   revertConfigVersion,
   storageRefusal,
@@ -88,10 +92,12 @@ import {
   type ScopeAt,
   undecidedPaths,
 } from '../config-versions/service';
+import type { ConfigChange } from '../config-source/apply-change';
 import { projectsApp } from '../lib/app';
 import { configHoldRule } from '../lib/config-save';
 import { servedConfigVolume } from '../lib/config-volume-files';
 import { assertConfigRead, CONFIG_VOLUME_ROUTE, loadProjectForUser, sessionReadsConfigOnly } from '../lib/http-project-access';
+import { configBoundaryHold } from '../../middleware/agent-operation-gate';
 import { servedConfigVolumeHead } from '../lib/config-volume-head';
 import { isWorkspaceContent } from '../config-source/config-paths';
 import { resourceDeniersAtVersions, resourceScopeApplies, type ResourceDenier } from '../lib/project-resources';
@@ -173,10 +179,13 @@ const scopeContext = (loaded: Loaded, need: 'read' | 'write' = 'read', fileRead 
  * (`memory/`, `apps/<name>/`): the repository's, at level none whatever its config grants (M1). Its name, hash and
  * patch are left out of every version read, and a revert that would touch one answers as a hidden path does.
  */
-function withoutContent(c: Context<AppEnv>, hidden: HiddenPaths, viewHides: HiddenPaths = null): HiddenPaths {
+function withoutContent(c: Context<AppEnv>, loaded: Loaded, hidden: HiddenPaths, viewHides: HiddenPaths = null): HiddenPaths {
   const shown = viewHides ? (hidden ? (path: string) => viewHides(path) || hidden(path) : viewHides) : hidden;
   if (!sessionReadsConfigOnly(c)) return shown;
-  return shown ? (path) => isWorkspaceContent(path) || shown(path) : isWorkspaceContent;
+  // One tree (One Tree Plan P1): app source is in the tree and takes its level; only memory/ is content.
+  const rules = { oneTree: resolveFeatureFlag(loaded.row.metadata, 'config_one_tree') };
+  const content = (path: string) => isWorkspaceContent(path, rules);
+  return shown ? (path) => content(path) || shown(path) : content;
 }
 
 /**
@@ -190,14 +199,14 @@ function withoutContent(c: Context<AppEnv>, hidden: HiddenPaths, viewHides: Hidd
 function hiddenAt(c: Context<AppEnv>, loaded: Loaded, head: string, need: 'read' | 'write' = 'read', fileRead = true, viewHides: HiddenPaths = null): ScopeAt {
   return async (refs) => {
     const deniers = await resourceDeniersAtVersions(scopeContext(loaded, need, fileRead), head, refs, refs.length);
-    if (!deniers) return withoutContent(c, null, viewHides);
+    if (!deniers) return withoutContent(c, loaded, null, viewHides);
     const atRefs = refs.map((ref) => deniers.at(ref));
     // Fail closed, naming the versions whose config could not be read (`undecidedRefusal` says why, A4.9).
     if (deniers.head === undefined || atRefs.some((denier) => denier === undefined)) {
       return undecidedPaths([...(deniers.head === undefined ? [head] : []), ...refs.filter((_ref, i) => atRefs[i] === undefined)]);
     }
     const all = [deniers.head, ...atRefs].filter((denier): denier is ResourceDenier => !!denier);
-    return withoutContent(c, all.length ? (path: string) => all.some((denier) => denier.isDenied(path)) : null, viewHides);
+    return withoutContent(c, loaded, all.length ? (path: string) => all.some((denier) => denier.isDenied(path)) : null, viewHides);
   };
 }
 
@@ -212,13 +221,13 @@ function listScope(c: Context<AppEnv>, loaded: Loaded, head: string, fileRead: b
   return async (refs) => {
     const deniers = await resourceDeniersAtVersions(scopeContext(loaded, 'read', fileRead), head, refs, SCOPED_PAGE_CONFIG_READS);
     if (!deniers) {
-      const hidden = withoutContent(c, null, viewHides);
+      const hidden = withoutContent(c, loaded, null, viewHides);
       return hidden ? { at: () => hidden } : null;
     }
     return {
       at: (ref) => {
         const denier = deniers.at(ref);
-        return denier === undefined ? undefined : withoutContent(c, denier ? (path: string) => denier.isDenied(path) : null, viewHides);
+        return denier === undefined ? undefined : withoutContent(c, loaded, denier ? (path: string) => denier.isDenied(path) : null, viewHides);
       },
     };
   };
@@ -255,8 +264,11 @@ async function forWrite(c: Context<AppEnv>, paths: readonly string[] | null) {
   };
   // The writer's scope gates its writes (a change, a restore, a revert): a read config grant opens no write. With
   // `path_access` on, its read scope too: a path it hides answers as a missing one, and no conflict names it.
+  // In view mode a change only the agent boundary refused is held for a person (the gate's `configBoundaryHold`).
+  const needsPerson = configBoundaryHold(c);
   const writer: ConfigWriter = {
     ...caller,
+    ...(needsPerson ? { needsPerson } : {}),
     hold: await configHoldRule(caller, loaded.row),
     hiddenAt: hiddenAt(c, loaded, cv.head!, 'write'),
     ...(resolveFeatureFlag(loaded.row.metadata, 'path_access') ? { readHiddenAt: hiddenAt(c, loaded, cv.head!, 'read') } : {}),
@@ -312,6 +324,17 @@ const WRITE_ERRORS = errors(400, 401, 403, 404, 409, 422, 503);
  * other check (`submitConfigChange`).
  */
 const ConfigChangeBodySchema = z.object({ ...ConfigChangeRequestSchema.shape, message: z.string() });
+
+/** A sent file as the write path takes it: base64 decoded, and its text for the checks. */
+function sentFile({ path, content, content_base64: base64, mode }: ConfigChangeFileInput): ConfigChange['files'][number] {
+  const bytes = base64 === undefined ? null : new Uint8Array(Buffer.from(base64, 'base64'));
+  return {
+    path,
+    content: bytes ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) : (content ?? ''),
+    ...(bytes ? { bytes } : {}),
+    ...(mode ? { mode: mode === '100755' ? (0o755 as const) : (0o644 as const) } : {}),
+  };
+}
 
 /** The bodies of the answers that are not refusals, as they are on the wire (all 5 routes). */
 const OTHER_BODIES =
@@ -383,7 +406,7 @@ export function registerConfigVersionRoutes(): void {
             ready.writer,
             ready.loaded.row,
             {
-              files: body.files,
+              files: body.files.map(sentFile),
               removes: body.removes,
               base: body.base,
               message: body.message,
@@ -408,7 +431,7 @@ export function registerConfigVersionRoutes(): void {
       description:
         `Each version with its id, parent, author, message, time and the paths it changed, and \`head\`, the current version. \`limit\` from 1 to ${CONFIG_VERSIONS_PAGE_MAX} (default ${CONFIG_VERSIONS_PAGE_DEFAULT}); send \`next_cursor\` as \`cursor\` for the next page. ` +
         `Paths the caller's agent and skill scope hides at the head, at the version or at its parent are left out; when that scope applies, a page holds at most ${CONFIG_VERSIONS_SCOPED_PAGE_MAX} versions, and a version whose config cannot be read lists no paths. ` +
-        'With `path_access` on, a person without `project.file.read` reads the versions where their level reads some config path (`/Agents` by the role rule, or a config grant), and every path their level leaves at none is left out. ' +
+        'With `path_access` on, a person without `project.file.read` reads the versions where their level reads some config path (`/Config/agents` by the role rule, or a config grant), and every path their level leaves at none is left out. ' +
         'In view mode an agent session never sees workspace content (`memory/`, `apps/<name>/`): its paths are left out at every level. ' +
         `Each version names at most ${LIST_PATHS_PER_VERSION} of its paths, in byte order: from the path index, else from one page of ${LIST_PATHS_PER_VERSION} changes of Platinum's diff against its parent (folders and workspace content count). A version that changed more has \`paths_truncated: true\`; the detail names up to ${CONFIG_VERSION_FILES_MAX}. ` +
         'Every Platinum call stops at the request deadline (503 `request_deadline`). A read never answers 202. ' +
@@ -484,6 +507,49 @@ export function registerConfigVersionRoutes(): void {
       const deadline = requestDeadlineSignal(c);
       return (await answering(c, ready.projectId, async () =>
         send(c, await readConfigVersionDetail(ready.cv, ready.projectId, versionId, hiddenAt(c, ready.loaded, ready.cv.head!, 'read', ready.fileRead, ready.viewHides), deadline)),
+      )) as never;
+    },
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/config/versions/{versionId}/files',
+      operationId: 'config.versions.files',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_FILE_READ,
+      'x-kortix-exposure': 'agent',
+      tags: ['config'],
+      summary: 'List every file of one config version, a page at a time',
+      description:
+        `One page of the files the version holds (sha256, size, mode, as \`GET /config/versions/:id\` names them), at most \`limit\` (default and most: ${CONFIG_VERSION_FILES_MAX}), in byte order after the path \`cursor\`. ` +
+        '`next_cursor` is the last path of the page while the version holds more files; null on the last page. Pass it as `cursor` to read the next page: the pages together name every file, of a config of any size. ' +
+        `Each page reads the whole listing (at most ${CONFIG_LIST_MAX_PAGES} pages of ${CONFIG_LIST_PAGE_ENTRIES} entries, folders included: past them 400 \`listing_too_large\`) and hashes its files while their listed sizes fit in ${CONFIG_VERSION_HASH_MAX_BYTES} bytes; a file that does not fit has \`sha256: null\`. ` +
+        "Paths the caller's agent and skill scope hides at the head or at the version are left out, and never named by a cursor; when that scope applies and the config at the version cannot be read, the page lists no files. " +
+        'In view mode an agent session never sees workspace content (`memory/`, `apps/<name>/`), and reads every path at its level: a path below read is left out. ' +
+        'Every Platinum call stops at the request deadline (503 `request_deadline`). ' +
+        '400 `config_version_invalid` for a malformed id; 404 `config_version_not_found` for a version the config does not hold. ' +
+        OTHER_BODIES,
+      ...auth,
+      request: {
+        params: VersionIdParams,
+        query: z.object({
+          limit: z.coerce.number().int().min(1).max(CONFIG_VERSION_FILES_MAX).optional(),
+          cursor: z.string().min(1).max(CONFIG_VERSION_FILES_CURSOR_MAX).optional(),
+        }),
+      },
+      responses: { 200: json(ConfigVersionFilesPageSchema, 'One page of files'), ...errors(400, 401, 403, 404, 409, 503) },
+    }),
+    async (c) => {
+      const { versionId } = c.req.valid('param');
+      const query = c.req.valid('query');
+      const ready = await forRead(c);
+      if ('response' in ready) return ready.response as never;
+      const invalid = versionIdRefusal(versionId);
+      if (invalid) return refuse(c, invalid) as never;
+      const deadline = requestDeadlineSignal(c);
+      const page = { cursor: query.cursor ?? null, limit: query.limit ?? CONFIG_VERSION_FILES_MAX };
+      return (await answering(c, ready.projectId, async () =>
+        send(c, await readConfigVersionFiles(ready.cv, ready.projectId, versionId, hiddenAt(c, ready.loaded, ready.cv.head!, 'read', ready.fileRead, ready.viewHides), page, deadline)),
       )) as never;
     },
   );

@@ -1,6 +1,7 @@
 import { ApiError } from '../../http/api/errors';
 import { backendApi } from '../../http/api-client';
 import type { AgentCapabilityGrant } from './agent-capabilities';
+import type { BotAvatar } from './bots';
 import { canonicalizeRequiredConnectors } from './agent-connectors';
 import type { ConfigChangeHeld } from './config-versions';
 import type { ConnectorPolicyRule } from './connectors';
@@ -11,7 +12,7 @@ import { errorBody, heldAnswerOf, unwrap } from './shared';
 // Round-trips the agent's TWO homes as one wire shape: `block` (governance —
 // connectors/secrets/skills/kortix_permissions/enabled, written to
 // kortix.yaml) and `block.behavior` (the agent's BEHAVIOR — mode/model/
-// temperature/top_p/steps/variant/color/hidden/permission/prompt, written to
+// temperature/top_p/steps/variant/color/hidden/tool_permissions/prompt, written to
 // the agent's own `.md` (`block.file`, e.g. `agents/<name>.md`) frontmatter +
 // body). The backend route is what merges the two files into this one
 // response/request shape — see apps/api/src/projects/routes/agent-config.ts.
@@ -30,7 +31,7 @@ export type PermissionAction = 'ask' | 'allow' | 'deny';
 /** A permission rule: a bare action, or a glob-pattern → action map. */
 export type PermissionRule = PermissionAction | Record<string, PermissionAction>;
 
-/** The `permission` tree — a bare action, or a per-capability object. */
+/** The tool permissions tree (`tool_permissions`): a bare action, or a per-tool object. */
 export type PermissionConfig = PermissionAction | Record<string, PermissionRule | PermissionAction>;
 
 /** The agent's BEHAVIOR half — everything that lives in the agent's own
@@ -53,7 +54,18 @@ export interface RuntimeAgentConfig {
   hidden?: boolean;
   options?: Record<string, unknown>;
   color?: string;
+  avatar?: BotAvatar;
   steps?: number;
+  /**
+   * Tool permissions (`agents.<name>.tool_permissions`): which tool calls run
+   * (`allow`), ask a person (`ask`), or never run (`deny`). Omitted: `allow`.
+   */
+  tool_permissions?: PermissionConfig;
+  /**
+   * @deprecated Use `tool_permissions` (same value). A read carries both
+   * names; a write that carries both with the same rules sends only
+   * `tool_permissions`. Kept permanently.
+   */
   permission?: PermissionConfig;
 }
 
@@ -220,7 +232,7 @@ export interface AgentConfigResponse {
   builtin?: 'my_kortix';
   /**
    * With `path_access` on, for a person: their level on the agent's file
-   * `/Agents/<name>.yaml` and what it saves. `manage` saves every change;
+   * `/Config/agents/<name>.yaml` and what it saves. `manage` saves every change;
    * `write` saves the keys in `saves` (the agent's content: prompt, model,
    * skills, ...) and sends a change of any other key (a permission line:
    * connectors, secrets, apps, Kortix permissions, ...) as a suggestion a
@@ -274,12 +286,15 @@ const AGENT_CONFIG_HELD_CODE = 'agent_config_held';
 /**
  * Save an agent's whole block. A save the API holds for a person (202) is
  * thrown as an `ApiError` (`status` 202, `code` `agent_config_held`), never
- * resolved as saved: read it with {@link agentConfigHeld}.
+ * resolved as saved: read it with {@link agentConfigHeld}. A caller that shows
+ * the failure itself passes `showErrors: false`, so it does not also reach the
+ * host's global `onError`.
  */
 export async function updateAgentConfig(
   projectId: string,
   agentName: string,
   block: AgentConfigBlock,
+  options?: { showErrors?: boolean },
 ) {
   const canonicalBlock = canonicalizeAgentBlock(block, true);
   const response = unwrap(
@@ -288,7 +303,7 @@ export async function updateAgentConfig(
       agent: string;
       schema_version: number;
       block: AgentConfigBlock | null;
-    }>(`/workspaces/${projectId}/agents/${encodeURIComponent(agentName)}/config`, canonicalBlock),
+    }>(`/workspaces/${projectId}/agents/${encodeURIComponent(agentName)}/config`, canonicalBlock, { showErrors: options?.showErrors }),
   );
   const held = heldAnswerOf(response);
   if (held) throw new ApiError(held.message, { status: 202, code: AGENT_CONFIG_HELD_CODE, details: held, data: held });
@@ -304,7 +319,7 @@ export async function updateAgentConfig(
  *
  * With the config volume on, a save of an agent's block that needs a level
  * the writer lacks (with `path_access` on: a permission line such as
- * `connectors` or `secrets` at write on `/Agents/<name>.yaml`, any change at
+ * `connectors` or `secrets` at write on `/Config/agents/<name>.yaml`, any change at
  * read), or an agent session's save its agent may not apply alone, is held
  * for a person: the API answers 202 and saves nothing. `updateAgentConfig`
  * throws that answer as an `ApiError` (`status` 202, `code`
@@ -318,7 +333,7 @@ export function agentConfigHeld(error: unknown): ConfigChangeHeld | null {
   return heldAnswerOf(errorBody(error));
 }
 
-function canonicalizeAgentBlock(block: AgentConfigBlock, _writing = false): AgentConfigBlock {
+function canonicalizeAgentBlock(block: AgentConfigBlock, writing = false): AgentConfigBlock {
   // `repository_access` and the legacy `workspace` shapes are obsolete: a session never
   // checks out the project repository at boot. An older API may still answer them, and an
   // older caller may still send them; neither reaches the other side. The current
@@ -326,7 +341,33 @@ function canonicalizeAgentBlock(block: AgentConfigBlock, _writing = false): Agen
   const { repository_access: _access, workspace, ...next } = canonicalizeRequiredConnectors(block);
   const kept: AgentConfigBlock = next;
   if (typeof workspace === 'object' && workspace !== null && !('project_repository' in workspace)) kept.workspace = workspace;
+  if (kept.behavior) kept.behavior = canonicalizeToolPermissions(kept.behavior, writing);
   return kept;
+}
+
+/**
+ * `permission` is the old name of `tool_permissions` (AD93). A read carries
+ * both names, whichever the API answered. A write that carries both with the
+ * same rules (a block read back and saved) sends only `tool_permissions`.
+ * Every other write travels as sent: one name alone, because an API built
+ * before the rename reads only `permission`; both names with different rules,
+ * because the API keeps the one that changed the stored rules.
+ */
+function canonicalizeToolPermissions(behavior: RuntimeAgentConfig, writing: boolean): RuntimeAgentConfig {
+  const { tool_permissions: rules, permission: oldRules, ...rest } = behavior;
+  if (rules === undefined && oldRules === undefined) return behavior;
+  if (!writing) return { ...rest, tool_permissions: rules ?? oldRules, permission: oldRules ?? rules };
+  if (rules !== undefined && oldRules !== undefined && sameRules(rules, oldRules)) return { ...rest, tool_permissions: rules };
+  return behavior;
+}
+
+/** Equal rules, whatever the key order. */
+function sameRules(a: PermissionConfig, b: PermissionConfig): boolean {
+  const sorted = (value: unknown): unknown =>
+    value && typeof value === 'object'
+      ? Object.fromEntries(Object.entries(value as Record<string, unknown>).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)).map(([key, v]) => [key, sorted(v)]))
+      : value;
+  return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 }
 
 export interface GrantSecretToAgentResponse {

@@ -11,7 +11,6 @@ import {
 import {
   ArrowBendUpLeftIcon,
   CaretRightIcon,
-  CopyIcon,
   DotsThreeIcon,
   type Icon,
   LightningIcon,
@@ -76,6 +75,7 @@ import {
   kortixRootText,
   postSegments,
   rootPostAuthor,
+  threadIsStarting,
   threadIsWorking,
   threadMessageText,
   threadStatus,
@@ -89,6 +89,7 @@ import { oneLineWithoutEmails, spaceDisplayName } from './space-identity';
 import { useMentionNames } from './space-people';
 import { type Principal, PrincipalHover, useMemberIdByName } from './principal-card';
 import { usePersonalSpaceName } from './use-personal-space-name';
+import { Copy } from '../../icons';
 
 /** What a thread waits on the viewer for: none, an answer (question or approval), or a review. */
 type NeedsYou = 'answer' | 'review' | null;
@@ -677,11 +678,9 @@ function ThreadReplyLine({
   const hasAsks = asks.length > 0;
   const firstAsk = asks[0];
   const askHeader = firstAsk ? (firstAsk.question?.questions[0]?.header || firstAsk.title) : null;
-  // The wait, said: "Starting…" while the thread's computer comes up, else "Working · 0:42".
-  // A stopped thread that works again is waking its computer: a start too.
-  const booting = session.status === 'provisioning' || session.status === 'queued' || session.status === 'branching' || (working && session.status === 'stopped');
   const elapsed = useElapsedLabel(working ? (session.working?.since ?? session.updated_at) : null, formatDuration);
-  const waitDetail = booting ? tTurn('starting') : elapsed ? tTurn('workingFor', { time: elapsed }) : null;
+  // The wait, said: "Starting…" until a model runs (`threadIsStarting`), then "Working · 0:42".
+  const waitDetail = elapsed ? tTurn('workingFor', { time: elapsed }) : null;
   // An agent's own post: its reply line starts with the first reply. Mentions read as names; no address shows.
   const reply = showReply || replies > 0 ? oneLineWithoutEmails(names(session.result_excerpt ?? '')) || null : null;
   // The thread's own turn ended ("On it."), its hidden worker still runs: say who works.
@@ -711,8 +710,11 @@ function ThreadReplyLine({
     </span>
   ) : childAgent ? (
     <TypingIndicator name={agentLabel(childAgent)} className="h-5" detail={tTurn('agentIsWorking', { agent: agentLabel(childAgent) })} />
+  ) : threadIsStarting(session) ? (
+    // Nothing runs yet: words, no moving orb.
+    <span role="status" className="text-muted-foreground shrink-0">{tTurn('starting')}</span>
   ) : working ? (
-    <TypingIndicator name={agent} className="h-5" detail={waitDetail} detailDelayMs={2000} />
+    <TypingIndicator name={agent} className="h-5" detail={waitDetail} />
   ) : null;
   return (
     // An elbow from under the avatar into the reply chip, so the replies read as the message's own.
@@ -965,7 +967,7 @@ function ThreadToolbar({ session, onOpen, name }: { session: ProjectSession; onO
       </ToolbarButton>
       <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
       <ToolbarButton label={t('copyMessage')} onClick={() => void copyMessage()}>
-        {message.copied ? <SolidCheckIcon /> : <CopyIcon />}
+        {message.copied ? <SolidCheckIcon /> : <Copy />}
       </ToolbarButton>
       <CopyThreadLinkButton sessionId={sessionId} />
       <MessageMoreMenu session={session} name={name} />

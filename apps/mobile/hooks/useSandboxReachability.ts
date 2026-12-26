@@ -10,8 +10,10 @@
  * Each probe is one sample, folded through the SDK's `settleSessionConnection`:
  * good news lands at once, bad news must persist `CONNECTION_FAULT_GRACE_MS`.
  * Drawing every sample made the pill flap Connecting → Can't reach → gone on a
- * computer that never went away (KRTX-606). An open event stream is the
- * runtime answering, so it reads live whatever a probe concluded.
+ * computer that never went away (KRTX-606). A stream that delivered a runtime
+ * event is the runtime answering, so it reads live whatever a probe concluded.
+ * An open stream alone is not: the session stream's heartbeats come from the
+ * API, and they keep coming while the computer is down (KRTX-5796).
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -24,18 +26,14 @@ import {
   type SessionConnection,
   type SettledConnection,
 } from '@kortix/sdk';
-import { useStreamHealthStore } from '@/lib/session/live-updates';
 import { recordRuntimeCapabilities } from '@/lib/session/runtime-capabilities';
+import { useRuntimeAnsweringStore } from '@/lib/session/runtime-stream';
 import { useRuntimeConnectionStore } from '@kortix/sdk/react';
 
 const POLL_INTERVAL_MS = 10_000;
 const INITIAL_GRACE_MS = 3_000;
 /** A box mid-turn answers slowly. 3s timed out on loaded boxes and read as a fault. */
 const PROBE_TIMEOUT_MS = 10_000;
-
-function streamIsOpen(): boolean {
-  return useStreamHealthStore.getState().health.phase === 'connected';
-}
 
 /**
  * One probe of the session's computer, read in the SDK's connection vocabulary
@@ -80,7 +78,7 @@ export function useSandboxReachability(sandboxUrl: string | undefined): SandboxR
   });
   const mountedRef = useRef(true);
   const settledRef = useRef<SettledConnection>(INITIAL_SETTLED_CONNECTION);
-  const streamOpen = useStreamHealthStore((s) => s.health.phase === 'connected');
+  const runtimeAnswering = useRuntimeAnsweringStore();
 
   useEffect(() => {
     mountedRef.current = true;
@@ -135,7 +133,7 @@ export function useSandboxReachability(sandboxUrl: string | undefined): SandboxR
         return;
       }
       const observed = await probeSandboxConnection(sandboxUrl);
-      apply(streamIsOpen() ? 'live' : observed);
+      apply(useRuntimeAnsweringStore.getState() ? 'live' : observed);
     };
 
     const startPolling = () => {
@@ -182,17 +180,17 @@ export function useSandboxReachability(sandboxUrl: string | undefined): SandboxR
     };
   }, [sandboxUrl]);
 
-  // The stream opening is the runtime answering: clear the pill now, not on
-  // the next 10s probe.
+  // A runtime event on the stream is the runtime answering: clear the pill
+  // now, not on the next 10s probe.
   useEffect(() => {
-    if (!streamOpen || !sandboxUrl) return;
+    if (!runtimeAnswering || !sandboxUrl) return;
     settledRef.current = settleSessionConnection(settledRef.current, 'live', Date.now());
     setState((prev) =>
       prev.reachable && prev.connection === 'live' && prev.downSince === null
         ? prev
         : { checked: true, reachable: true, downSince: null, connection: 'live' },
     );
-  }, [streamOpen, sandboxUrl]);
+  }, [runtimeAnswering, sandboxUrl]);
 
   return state;
 }

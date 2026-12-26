@@ -36,7 +36,9 @@
  * path the parent commit holds and the version does not. Either way only a
  * path the volume held is removed: a person's own file on the branch stays,
  * also under a folder the volume removed. App source and memory
- * (`isContentPath`) are never written or removed.
+ * (`isContentPath`) are never written or removed. With one tree
+ * (`config_one_tree`) app source is written, and a file the repository
+ * ignores or one that adds a secret stays out (tree-files.ts).
  *
  * A file of the version at a path where the branch holds a folder (with a
  * file the commit does not remove) is left out: git would replace the folder
@@ -129,7 +131,7 @@
  * `archived`) is looked at again after 10, 20, 40, then every 60 minutes;
  * a head change does not shorten that. A switch of `config_volume` does:
  * on, the workspace is due at once (`makeConfigExportDue`); off, the switch
- * first waits for git to hold every version (`flushConfigExportBeforeOff`).
+ * itself sends git every change first (projects/config-switch/off.ts).
  *
  * The first export to a branch (no commit on it names a version) starts
  * after the volume's newest import: the import copied the branch's config,
@@ -137,26 +139,32 @@
  * row with its backoff. One project's failure never stops another's.
  */
 import type { ConfigAuthor } from '@kortix/api-contract';
-import { configGitExports, configVolumes } from '@kortix/db';
-import { and, asc, eq, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { configGitExports, configVolumes, repoSyncLinks } from '@kortix/db';
+import { and, asc, eq, isNotNull, isNull, lte, ne, not, notExists, or, sql } from 'drizzle-orm';
 import { DriveStorageError, listVolumeCommits, volumeCommitChangedPaths, type VolumeCommit } from '../../drives/volumes';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
-import { errorSqlstate } from '../../shared/error-cause';
+import { errorSqlstate, failureNames } from '../../shared/error-cause';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { projectsView } from '../../workspaces/rows';
-import { configPathsByName, isConfigPath, isContentPath } from '../config-source/config-paths';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { configPathsByName, isContentPath, isRuntimeConfigPath, type ConfigPathRules } from '../config-source/config-paths';
 import { configVolumeFlag } from '../config-source';
 import { gitAuthorName, gitManifestValidator, type ManifestValidator } from '../config-source/git';
 import type { ConfigTreeEntry } from '../config-source/types';
 import { servableVolumeHead } from '../config-source/volume';
 import { authorKindOf, configTreePages, findConfigVolume, readConfigFileBytes, statConfigFileMode, type ConfigVolume } from '../config-volume';
-import { CONFIG_IMPORT_AUTHOR, unexportedHead } from '../config-volume/import';
+import { CONFIG_IMPORT_AUTHOR } from '../config-volume/import';
 import { indexedPaths, versionRecords, type ConfigPathChange } from '../config-volume/paths';
+import { unfinishedSwitch } from '../one-tree/intent';
 import { RepoFileNotFoundError } from '../git/files';
 import type { GitBackedProject } from '../git/types';
 import { getProjectGitConnection, getProjectGitRemote, withProjectGitAuth } from '../lib/git';
 import type { ProjectRow } from '../lib/serializers';
+import { isAncestor } from '../repo-sync/git';
+import { findSyncLink } from '../repo-sync/store';
+import { isUndoneMove, notConfigMessages, undecidedMove } from './undone-moves';
+import { withoutPrivateFiles } from './tree-files';
 import {
   CONFIG_VERSION_TRAILER,
   ConfigExportError,
@@ -198,6 +206,13 @@ const MINUTE_MS = 60_000;
  * be over this cap.
  */
 export const CONFIG_EXPORT_MAX_FILES = 5_000;
+
+/** The workspace's `config_one_tree` (One Tree Plan P1): app source is on the volume, and only `memory/` is content. */
+type TreeRules = Pick<ConfigPathRules, 'oneTree'>;
+
+/** The files one version exports at most with one tree: a whole repository, not its config alone. {@link CONFIG_EXPORT_MAX_BYTES} still bounds the memory. */
+export const CONFIG_EXPORT_TREE_MAX_FILES = 20_000;
+const maxFilesOf = (tree: TreeRules) => (tree.oneTree ? CONFIG_EXPORT_TREE_MAX_FILES : CONFIG_EXPORT_MAX_FILES);
 /**
  * The most bytes of files one version may hold to be exported: 100 MiB, the
  * largest config tree the import takes from git (plan decision D4,
@@ -322,6 +337,10 @@ async function selectCandidates(now: Date, limit: number): Promise<Candidate[]> 
       and(
         ne(p.status, 'archived'),
         isNotNull(v.headVersionId),
+        // With GitHub sync on, the sync writes the config to git (projects/repo-sync); one writer per branch.
+        notExists(db.select({ one: sql`1` }).from(repoSyncLinks).where(and(eq(repoSyncLinks.projectId, v.projectId), repoSyncLinks.enabled))),
+        // A switch to one tree that has not stored its flag: its files may be on the volume, and go again when it fails.
+        not(unfinishedSwitch(v.projectId)),
         // A paused export (P7.2) is never looked at: no run, no row write, until a person resumes it.
         isNull(e.pausedAt),
         sql`${v.headVersionId} IS DISTINCT FROM ${e.lastVersionId}`,
@@ -443,7 +462,12 @@ interface VersionChange {
    * null when its diff names one (added or removed: a listing decides).
    */
   unkeepable: number | 'carried' | null;
+  /** Read as one whole tree, not from what the version changed. */
+  whole?: true;
 }
+
+/** A version that changes nothing in git: its commit names it, so the next run starts after it. */
+const NOTHING: VersionChange = { writes: [], deletes: [], held: new Set(), unkeepable: 'carried' };
 
 /** The path index up to the version being exported, read on first use. */
 type HeldAt = () => Promise<ReadonlySet<string>>;
@@ -458,7 +482,7 @@ const byPathBytes = (a: { path: string }, b: { path: string }) => Buffer.compare
  * listed with no size counts when it is read). Stops at the run's deadline (a
  * page in flight too), and lets other work run between two pages.
  */
-async function configFilesWithin(cv: ConfigVolume, at: string, deadline: Deadline): Promise<ConfigTreeEntry[]> {
+async function configFilesWithin(cv: ConfigVolume, at: string, deadline: Deadline, tree: TreeRules): Promise<ConfigTreeEntry[]> {
   const files: ConfigTreeEntry[] = [];
   let bytes = 0;
   deadline.check();
@@ -468,7 +492,7 @@ async function configFilesWithin(cv: ConfigVolume, at: string, deadline: Deadlin
       if (Number.isFinite(entry.size)) bytes += entry.size!;
     }
     // Leaving the loop stops the listing: no further page is read.
-    if (files.length > CONFIG_EXPORT_MAX_FILES || bytes > CONFIG_EXPORT_MAX_BYTES) throw tooLarge();
+    if (files.length > maxFilesOf(tree) || bytes > CONFIG_EXPORT_MAX_BYTES) throw tooLarge();
     await new Promise<void>((resolve) => setImmediate(resolve));
     deadline.check();
   }
@@ -520,17 +544,17 @@ const isDiffTooLarge = (err: unknown) => err instanceof DriveStorageError && err
  * export, or more entries than the diff reader follows (`diff_too_large`), is
  * read as one whole tree, within the caps.
  */
-async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, heldAt: HeldAt, deadline: Deadline): Promise<VersionChange> {
+async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, heldAt: HeldAt, deadline: Deadline, tree: TreeRules): Promise<VersionChange> {
   let diff: string[];
   try {
     diff = await volumeCommitChangedPaths(cv.volume, at, { signal: deadline.signal });
   } catch (err) {
-    if (isDiffTooLarge(err)) return wholeVersion(cv, at, target, parent, heldAt, deadline);
+    if (isDiffTooLarge(err)) return wholeVersion(cv, at, target, parent, heldAt, deadline, tree);
     throw err;
   }
-  const changed = diff.filter((path) => !isContentPath(path));
+  const changed = diff.filter((path) => !isContentPath(path, tree));
   const paths = changed.filter(isExportablePath);
-  if (paths.length > CONFIG_EXPORT_MAX_FILES) return wholeVersion(cv, at, target, parent, heldAt, deadline);
+  if (paths.length > maxFilesOf(tree)) return wholeVersion(cv, at, target, parent, heldAt, deadline, tree);
   const read = await readWithin(cv, at, paths.map((path) => ({ path })), deadline);
   const gone = paths.filter((_, i) => read[i] === 'gone');
   const folders = paths.filter((_, i) => read[i] === 'not_a_file');
@@ -545,7 +569,7 @@ async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTa
   const removed = new Set([...files, ...under.filter((path) => isFileEntry(inside.get(path)))]);
   return {
     writes: read.filter(isFile),
-    deletes: [...removed].filter((path) => held.has(path) && !isContentPath(path)),
+    deletes: [...removed].filter((path) => held.has(path) && !isContentPath(path, tree)),
     held,
     unkeepable: paths.length < changed.length ? null : 'carried',
   };
@@ -561,15 +585,15 @@ async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTa
  * stays while the version holds it (git on Linux keeps HFS+ aliases). Within
  * the caps and the deadline ({@link configFilesWithin}, {@link readWithin}).
  */
-async function wholeVersion(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, heldAt: HeldAt, deadline: Deadline): Promise<VersionChange> {
-  const tree = (await configFilesWithin(cv, at, deadline)).filter((entry) => !isContentPath(entry.path));
-  const kept = tree.filter((entry) => isExportablePath(entry.path));
+async function wholeVersion(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, heldAt: HeldAt, deadline: Deadline, tree: TreeRules): Promise<VersionChange> {
+  const listed = (await configFilesWithin(cv, at, deadline, tree)).filter((entry) => !isContentPath(entry.path, tree));
+  const kept = listed.filter((entry) => isExportablePath(entry.path));
   const read = await readWithin(cv, at, kept, deadline);
-  const holds = new Set(tree.map((entry) => entry.path));
+  const holds = new Set(listed.map((entry) => entry.path));
   const held = parent ? await heldAt() : new Set<string>();
-  const lacks = [...held].filter((path) => !holds.has(path) && !isContentPath(path));
+  const lacks = [...held].filter((path) => !holds.has(path) && !isContentPath(path, tree));
   const there = await entriesAt(target, parent, lacks);
-  return { writes: read.filter(isFile), deletes: lacks.filter((path) => there.get(path)?.type === 'blob'), held, unkeepable: tree.length - kept.length };
+  return { writes: read.filter(isFile), deletes: lacks.filter((path) => there.get(path)?.type === 'blob'), held, unkeepable: listed.length - kept.length, whole: true };
 }
 
 /**
@@ -578,19 +602,19 @@ async function wholeVersion(cv: ConfigVolume, at: string, target: ExportTarget, 
  * the count only feeds the status, so it never stops the export. The log
  * names the error.
  */
-async function countUnkeepable(projectId: string, cv: ConfigVolume, at: string, deadline: Deadline): Promise<number | null> {
+async function countUnkeepable(projectId: string, cv: ConfigVolume, at: string, deadline: Deadline, tree: TreeRules): Promise<number | null> {
   try {
-    return (await configFilesWithin(cv, at, deadline)).filter((entry) => !isContentPath(entry.path) && !isExportablePath(entry.path)).length;
+    return (await configFilesWithin(cv, at, deadline, tree)).filter((entry) => !isContentPath(entry.path, tree) && !isExportablePath(entry.path)).length;
   } catch (err) {
     logger.warn(`[config-git-export] project ${projectId}: counting the paths git cannot keep in version ${at} failed; the status keeps its code`, {
-      error: err instanceof Error ? err.name : typeof err,
+      error: failureNames(err),
     });
     return null;
   }
 }
 
 /** Who made the version: the path index first (production Platinum stores no author), then Platinum's own, then Kortix. */
-function versionAuthor(commit: VolumeCommit, record: ConfigPathChange | undefined): ConfigAuthor {
+export function versionAuthor(commit: VolumeCommit, record: ConfigPathChange | undefined): ConfigAuthor {
   if (record) return record.author;
   const said = commit.on_behalf_of;
   return said ? { kind: authorKindOf(said.kind), id: said.id, label: said.label } : { kind: 'system', id: null, label: 'Kortix' };
@@ -662,7 +686,7 @@ interface ExportRun {
  * {@link CONFIG_DRIFT_SCAN_PATHS} paths. Past them, the rest of the push is
  * not read: {@link configPathsChanged} answers.
  */
-async function configDrifted(target: ExportTarget, parent: string, manifestPath: string | null, heldAt: HeldAt): Promise<boolean> {
+async function configDrifted(target: ExportTarget, parent: string, manifestPath: string | null, heldAt: HeldAt, tree: TreeRules): Promise<boolean> {
   let read = 0;
   let past = false;
   for await (const path of changedPathsBetween(target, target.exported!.commit, parent)) {
@@ -671,10 +695,11 @@ async function configDrifted(target: ExportTarget, parent: string, manifestPath:
       past = true;
       break;
     }
-    if (isContentPath(path)) continue;
-    if (isConfigPath(path, { manifestPath }) || (await heldAt()).has(path)) return true;
+    if (isContentPath(path, tree)) continue;
+    // One tree: a path the volume does not hold (a file it cannot keep) is no drift by name alone.
+    if (isRuntimeConfigPath(path, { manifestPath, ...tree }) || (await heldAt()).has(path)) return true;
   }
-  return past && configPathsChanged(target, parent, manifestPath, heldAt);
+  return past && configPathsChanged(target, parent, manifestPath, heldAt, tree);
 }
 
 /**
@@ -690,10 +715,10 @@ async function configDrifted(target: ExportTarget, parent: string, manifestPath:
  * only by an empty folder (git never commits one), which counts as a change
  * here.
  */
-async function configPathsChanged(target: ExportTarget, parent: string, manifestPath: string | null, heldAt: HeldAt): Promise<boolean> {
+async function configPathsChanged(target: ExportTarget, parent: string, manifestPath: string | null, heldAt: HeldAt, tree: TreeRules): Promise<boolean> {
   const exported = target.exported!.commit;
   if (await pathsDiffer(target, exported, parent, configPathsByName(manifestPath))) return true;
-  const held = [...(await heldAt())].filter((path) => !isContentPath(path) && !isConfigPath(path, { manifestPath }));
+  const held = [...(await heldAt())].filter((path) => !isContentPath(path, tree) && !isRuntimeConfigPath(path, { manifestPath, ...tree }));
   return pathsDiffer(target, exported, parent, { files: held, folders: [] });
 }
 
@@ -715,9 +740,25 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
   }
 }
 
+/**
+ * The commit and config version GitHub sync left equal, when a workspace that
+ * turned the sync off exports again: its newest change may have come from
+ * git, and no trailer names such a version. Null when the branch does not
+ * hold that commit, or an export came after it.
+ */
+async function syncedAnchor(projectId: string, target: ExportTarget): Promise<ExportTarget['exported']> {
+  const link = await findSyncLink(projectId);
+  if (!link?.commitSha || !link.configVersionId || !target.parent) return null;
+  if (!(await isAncestor(target.repoPath, link.commitSha, target.parent))) return null;
+  if (target.exported && !(await isAncestor(target.repoPath, target.exported.commit, link.commitSha))) return null;
+  return { versionId: link.configVersionId, commit: link.commitSha };
+}
+
 /** {@link exportVersions} within `deadline`. */
 async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: string, authed: GitBackedProject, counted: string | null, deadline: Deadline): Promise<ExportRun> {
   const target = await openExportTarget(authed, branch);
+  const tree: TreeRules = { oneTree: resolveFeatureFlag(project.metadata, 'config_one_tree') };
+  target.exported = (await syncedAnchor(project.projectId, target)) ?? target.exported;
   const { pending, anchored, listed } = await unexportedVersions(cv, target.exported?.versionId ?? null);
   if (target.exported && !anchored) {
     logger.warn(`[config-git-export] project ${project.projectId}: the last exported version is not among the newest ${WALK_PAGE * WALK_PAGES}; exporting the head alone`);
@@ -726,7 +767,7 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
   const known = target.exported !== null && target.exported.commit === counted ? 0 : null;
   if (pending.length === 0) {
     // Only a version the walk found is listed: a trailer the volume does not list leaves the count unknown.
-    const unkeepable = target.exported ? (known ?? (anchored ? await countUnkeepable(project.projectId, cv, target.exported.versionId, deadline) : null)) : 0;
+    const unkeepable = target.exported ? (known ?? (anchored ? await countUnkeepable(project.projectId, cv, target.exported.versionId, deadline, tree) : null)) : 0;
     return { exported: 0, last: target.exported, failure: null, complete: true, unkeepable, dropped: 0, shadowed: 0 };
   }
   const checkValidator = branch === authed.defaultBranch;
@@ -735,8 +776,16 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
     if (found) throw refuseValidator(found);
   }
   const batch = pending.slice(0, VERSIONS_PER_PROJECT);
-  const newest = pending.at(-1)!;
-  const records = await versionRecords(project.projectId, [...batch, newest].map((commit) => commit.id));
+  let newest = pending.at(-1)!;
+  let records = await versionRecords(project.projectId, [...batch, newest].map((commit) => commit.id));
+  // A switch to one tree that started after this run read the workspace: the run ends before its version.
+  let cut = -1;
+  if (!tree.oneTree) ({ at: cut, records } = await undecidedMove(project.projectId, [...batch, newest], records));
+  if (cut === 0) return { exported: 0, last: target.exported, failure: null, complete: false, unkeepable: known, dropped: 0, shadowed: 0 };
+  if (cut > 0) {
+    batch.splice(cut);
+    newest = batch.at(-1)!;
+  }
   const built: Array<{ versionId: string; commit: string }> = [];
   let parent = target.parent;
   let previous = anchored ? target.exported!.versionId : null;
@@ -745,25 +794,39 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
   let unkeepable = known;
   let dropped = 0;
   let shadowed = 0;
+  let undone = false;
   for (let i = 0; i < batch.length; i++) {
     const commit = batch[i]!;
     try {
       deadline.check();
       // The path index up to this version (rows of the versions after it do not count), read only when a step needs it.
-      let held: Set<string> | undefined;
-      const heldAt = async () => (held ??= await indexedPaths(project.projectId, listed.slice(0, listed.indexOf(commit.id))));
+      let index: Awaited<ReturnType<typeof indexedPaths>> | undefined;
+      const indexAt = async () => (index ??= await indexedPaths(project.projectId, listed.slice(0, listed.indexOf(commit.id)), notConfigMessages(tree.oneTree === true)));
+      const heldAt = async () => (await indexAt()).held;
       // The branch's config changed after the last export: the first commit restores the whole version.
-      if (built.length === 0 && previous !== null && parent && (await configDrifted(target, parent, project.manifestPath, heldAt))) previous = null;
-      const change =
-        previous !== null && commit.parent_id === previous
-          ? await changedSinceParent(cv, commit.id, target, parent, heldAt, deadline)
-          : await wholeVersion(cv, commit.id, target, parent, heldAt, deadline);
+      if (built.length === 0 && previous !== null && parent && (await configDrifted(target, parent, project.manifestPath, heldAt, tree))) previous = null;
       const record = records.get(commit.id);
+      const skip = isUndoneMove(record);
+      undone ||= skip;
+      const change =
+        skip ? NOTHING
+        : previous !== null && commit.parent_id === previous
+          ? await changedSinceParent(cv, commit.id, target, parent, heldAt, deadline, tree)
+          : await wholeVersion(cv, commit.id, target, parent, heldAt, deadline, tree);
       const author = versionAuthor(commit, record);
+      // A whole tree read between a switch that was taken back and its removal holds the files of that switch.
+      const others = change.whole && (parent || undone) ? (await indexAt()).others : null;
+      const config = { writes: others?.size ? change.writes.filter((file) => !others.has(file.path)) : change.writes, deletes: change.deletes };
+      const { writes, deletes } = tree.oneTree
+        ? await withoutPrivateFiles({ cv, at: commit.id, target, parent, ...config, rules: { manifestPath: project.manifestPath, ...tree }, heldAt, signal: deadline.signal })
+        : config;
+      const stays = change.writes.length - writes.length + change.deletes.length - deletes.length;
+      if (stays) {
+        logger.warn(`[config-git-export] project ${project.projectId}: ${stays} change(s) of version ${commit.id} stay in Kortix: a switch to one tree that was taken back wrote the file, the repository ignores it, it holds what looks like a secret, or GitHub Actions runs it`);
+      }
       const next = await buildExportCommit(target, parent, {
-        versionId: commit.id,
-        writes: change.writes,
-        deletes: change.deletes,
+        writes,
+        deletes,
         held: change.held,
         authorName: gitAuthorName(author.label),
         authoredAt: record?.createdAt ?? commit.created_at,
@@ -776,7 +839,8 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
       dropped += next.dropped;
       shadowed += next.shadowed;
       parent = next.sha;
-      previous = commit.id;
+      // A drifted branch still waits for a whole version.
+      if (!skip || previous !== null) previous = commit.id;
     } catch (err) {
       const code = runErrorCode(err, deadline);
       if (REFUSALS.has(code)) throw err;
@@ -788,7 +852,7 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
       }
       failure = code;
       logger.warn(`[config-git-export] project ${project.projectId}: building the commit of version ${commit.id} failed (${failure})`, {
-        error: err instanceof Error ? err.name : typeof err,
+        error: failureNames(err),
       });
       break;
     }
@@ -796,9 +860,9 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
   if (built.length === 0) throw new ConfigExportError(failure ?? 'git_failed', 'No version could be exported');
   const last = built.at(-1)!;
   // Still unknown (a diff named such a path, or no row counted git's last export): one listing counts them; a failed one leaves it unknown.
-  if (failure === null && unkeepable === null) unkeepable = await countUnkeepable(project.projectId, cv, last.versionId, deadline);
+  if (failure === null && unkeepable === null) unkeepable = await countUnkeepable(project.projectId, cv, last.versionId, deadline, tree);
   await pushExport(target, last.commit);
-  const complete = failure === null && last.versionId === newest.id;
+  const complete = cut < 0 && failure === null && last.versionId === newest.id;
   return { exported: built.length, last, failure, complete, unkeepable: failure ? null : unkeepable, dropped, shadowed };
 }
 
@@ -861,7 +925,8 @@ async function exportProject(candidate: Candidate, now: Date): Promise<number> {
     run = await exportVersions(project, cv, managed ? authed.defaultBranch : OWN_REPO_BRANCH, authed, counted);
   } catch (err) {
     const code = errorCode(err);
-    logger.warn(`[config-git-export] project ${project.projectId}: export failed (${code})`, { error: err instanceof Error ? err.name : typeof err });
+    // A branch that moved is exported again at the next tick.
+    logger[code === 'tip_moved' ? 'info' : 'warn'](`[config-git-export] project ${project.projectId}: export failed (${code})`, { error: failureNames(err) });
     await writeStatus(project.projectId, failureStatus(candidate, code, now), now);
     return 0;
   }
@@ -903,66 +968,6 @@ export async function makeConfigExportDue(projectId: string): Promise<void> {
   await db.update(configGitExports).set({ nextAttemptAt: null }).where(eq(configGitExports.projectId, projectId));
 }
 
-/** How long a switch of `config_volume` to off waits for git to hold the volume's head: two ticks of the job (20 s each) and a short run. */
-export const FLUSH_BEFORE_OFF_MS = 45_000;
-const FLUSH_POLL_MS = 500;
-
-/**
- * Before `config_volume` goes off: git serves the config again, so it first
- * gets every version made while on. The export is made due, and this waits,
- * at most {@link FLUSH_BEFORE_OFF_MS}, until git's export covers the volume's
- * head. The job exports; this only waits, so no two runs export one
- * workspace. It answers at once for a workspace with no repository or
- * nothing to export, and stops waiting for a paused export, a failed one, or
- * one the job looked at since and skipped or will retry later. Answers whether
- * git holds the head. Never throws: the switch goes on either way, and the log
- * and the export status say that git lacks versions.
- */
-export async function flushConfigExportBeforeOff(projectId: string): Promise<boolean> {
-  // A monotonic clock: the bound holds whatever the wall clock does.
-  const until = performance.now() + FLUSH_BEFORE_OFF_MS;
-  // The status row as the wait found it (null: no row yet). The job writes the row at each look, so a row
-  // that changed since is one the job looked at. No clock is compared: the job runs in another process.
-  let found: string | null | undefined;
-  try {
-    const [project] = await db.select({ repoUrl: projectsView.repoUrl }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
-    if (!project?.repoUrl) return true;
-    // Git holds every version already (no volume, an import at the head, or a head the export delivered): no wait.
-    // A failed Platinum read (a head the path index lacks) leaves the answer to the wait below.
-    if ((await unexportedHead(projectId).catch(() => undefined)) === null) return true;
-    await makeConfigExportDue(projectId);
-    for (;;) {
-      const [row] = await db
-        .select({
-          head: configVolumes.headVersionId,
-          last: configGitExports.lastVersionId,
-          status: configGitExports.status,
-          failedHead: configGitExports.failedHeadVersionId,
-          pausedAt: configGitExports.pausedAt,
-          updatedAt: configGitExports.updatedAt,
-        })
-        .from(configVolumes)
-        .leftJoin(configGitExports, eq(configGitExports.projectId, configVolumes.projectId))
-        .where(eq(configVolumes.projectId, projectId))
-        .limit(1);
-      if (!row?.head || row.head === row.last) return true;
-      const stamp = row.updatedAt ? `${row.updatedAt.getTime()} ${row.status} ${row.last}` : null;
-      if (found === undefined) found = stamp;
-      const looked = stamp !== found;
-      // A failed export on this head is never picked again; a skip or a retry the job set since waits longer than the switch.
-      const stopped = row.pausedAt !== null || (row.status === 'failed' && row.failedHead === row.head) || (looked && row.status !== 'ok');
-      if (stopped || performance.now() >= until) {
-        logger.error(`[config-git-export] project ${projectId}: config_volume goes off before git holds the volume's head (${stopped ? row.status ?? 'paused' : 'timed out'}); the export status shows it`);
-        return false;
-      }
-      await Bun.sleep(FLUSH_POLL_MS);
-    }
-  } catch (err) {
-    logger.error(`[config-git-export] project ${projectId}: the wait for the export before config_volume goes off failed`, { error: err instanceof Error ? err.name : typeof err });
-    return false;
-  }
-}
-
 /**
  * One tick of the export job: at most {@link PROJECTS_PER_TICK} projects, two
  * at a time. Answers the versions exported. A project whose run throws gets
@@ -972,15 +977,32 @@ export async function runConfigGitExportTick(now: Date = new Date()): Promise<nu
   const candidates = await selectCandidates(now, PROJECTS_PER_TICK);
   const exported = await mapWithConcurrency(candidates, PROJECT_CONCURRENCY, (candidate) =>
     exportProject(candidate, now).catch(async (err: unknown) => {
-      logger.error(`[config-git-export] project ${candidate.projectId}: the export run threw`, { error: err instanceof Error ? err.name : typeof err });
+      logger.error(`[config-git-export] project ${candidate.projectId}: the export run threw`, { error: failureNames(err) });
       const code = err instanceof ConfigExportError || err instanceof DriveStorageError ? errorCode(err) : 'unexpected';
       await writeStatus(candidate.projectId, failureStatus(candidate, code, now), now).catch((writeErr: unknown) => {
         logger.error(`[config-git-export] project ${candidate.projectId}: writing the failure row failed`, {
-          error: writeErr instanceof Error ? writeErr.name : typeof writeErr,
+          error: failureNames(writeErr),
         });
       });
       return 0;
     }),
   );
   return exported.reduce((sum, n) => sum + n, 0);
+}
+
+/**
+ * GitHub sync left git and config version `versionId` equal at `commitSha`:
+ * the export's row says so, for its status and for the next switch to on.
+ * Writes only when that changed.
+ */
+export async function noteConfigInGit(projectId: string, versionId: string, commitSha: string): Promise<void> {
+  const said = { status: 'ok', lastVersionId: versionId, lastCommitSha: commitSha, attempts: 0, nextAttemptAt: null, lastErrorCode: null, failedHeadVersionId: null, updatedAt: new Date() } as const;
+  await db
+    .insert(configGitExports)
+    .values({ projectId, ...said })
+    .onConflictDoUpdate({
+      target: configGitExports.projectId,
+      set: said,
+      setWhere: sql`${configGitExports.lastVersionId} is distinct from ${versionId} or ${configGitExports.status} <> 'ok'`,
+    });
 }

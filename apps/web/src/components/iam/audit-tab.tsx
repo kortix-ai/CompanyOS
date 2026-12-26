@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from '@/i18n/use-translations';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
 import {
   BuildingsIcon,
   CalendarBlankIcon,
@@ -34,7 +34,7 @@ import { type IamAuditEvent, type ListAuditFilter, listAuditEvents } from '@/lib
 import { downloadAccountAudit, listProjectsForAccount } from '@kortix/sdk';
 import { contract, qk } from '@kortix/sdk/react';
 import { cn, uiRoutes } from '@kortix/ui';
-import { formatRelative } from '@kortix/ui/access/access/index';
+import { timeAgo } from '@kortix/ui/internal/lib/relative-time';
 import { Badge } from '@kortix/ui/badge';
 import { Button } from '@kortix/ui/button';
 import { Calendar } from '@kortix/ui/calendar';
@@ -202,6 +202,7 @@ export function AuditTab({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tEvents = useTranslations('workspaceEvents');
+  const locale = useLocale();
   const [filter, setFilter] = useState<AuditFilterState>(EMPTY_FILTER);
   const [datePreset, setDatePreset] = useState<DatePreset>('all');
   const [qInput, setQInput] = useState('');
@@ -428,7 +429,7 @@ export function AuditTab({
             >
               <TableHeader className="bg-transparent">
                 <TableRow className="border-border/60 hover:bg-transparent">
-                  <TableHead className="w-24">{tI18nComplete.raw('textcf9c7aa24a26')}</TableHead>
+                  <TableHead className="w-32">{tI18nComplete.raw('textcf9c7aa24a26')}</TableHead>
                   <TableHead className="w-[28%]">{tEvents('factActor')}</TableHead>
                   <TableHead>{tI18nComplete.raw('text64cff1319d2f')}</TableHead>
                   <TableHead className={cn('w-[28%]', selected && 'hidden xl:table-cell')}>
@@ -465,7 +466,7 @@ export function AuditTab({
                         className="text-muted-foreground text-sm tabular-nums"
                         title={occurred.toLocaleString()}
                       >
-                        {formatRelative(occurred)}
+                        {timeAgo(event.occurred_at, locale)}
                       </TableCell>
                       <TableCell>
                         <ActorChip actor={actorFor(event)} />

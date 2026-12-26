@@ -101,7 +101,7 @@ describe('a channel health alert', () => {
   test('opens the Channels tab of the workspace connectors, where the failing channel shows its error', () => {
     for (const kind of ['channel_failed', 'channel_recovered']) {
       expect(notificationUrl({ notificationId: 'n-1', projectId: PROJECT, sessionId: null, triggerSlug: null, kind })).toBe(
-        `/projects/${PROJECT}/admin/connectors?scope=channels&notification=n-1`,
+        `/projects/${PROJECT}/settings/connectors?scope=channels&notification=n-1`,
       );
     }
   });
@@ -109,6 +109,14 @@ describe('a channel health alert', () => {
   test('pushes the failure reason, and a plain line when it works again', () => {
     expect(pushBodyFor('channel_failed', 'No model is configured')).toBe('Failing: No model is configured');
     expect(pushBodyFor('channel_recovered', '')).toBe('This channel works again.');
+  });
+});
+
+describe('an access request', () => {
+  test('opens Review, where the person decides it, not the session it names', () => {
+    const base = { notificationId: 'n-1', projectId: PROJECT, sessionId: SESSION, triggerSlug: null, kind: 'permission' };
+    expect(notificationUrl({ ...base, dedupeKey: 'grant:r-1' })).toBe(`/projects/${PROJECT}/review?notification=n-1`);
+    expect(notificationUrl({ ...base, dedupeKey: `permission:${SESSION}:req-1` })).toBe(`/projects/${PROJECT}/sessions/${SESSION}?notification=n-1`);
   });
 });
 

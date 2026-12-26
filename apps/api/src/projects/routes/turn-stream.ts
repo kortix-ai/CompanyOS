@@ -29,6 +29,19 @@ import { turnStreamKindField, turnStreamKindNeedsConnectorWrite } from './turn-s
 import { requireSandboxCredential } from './turn-stream-handlers';
 import { workspaceIdParam } from '../../shared/route-params';
 
+/** What a relay frame needs to know about its session. */
+const relaySessionColumns = {
+  sessionId: projectSessions.sessionId,
+  accountId: projectSessions.accountId,
+  createdBy: projectSessions.createdBy,
+  parentSessionId: projectSessions.parentSessionId,
+  origin: projectSessions.origin,
+  metadata: projectSessions.metadata,
+  runtimeSessionId: projectSessions.runtimeSessionId,
+  agentName: projectSessions.agentName,
+};
+type RelaySession = Pick<typeof projectSessions.$inferSelect, keyof typeof relaySessionColumns>;
+
 export function registerTurnStreamRoutes(): void {
   // POST /v1/projects/:projectId/turn-stream
   // Agent-cli relay for the live Slack plan: kind=step appends a checkpoint,
@@ -78,6 +91,11 @@ export function registerTurnStreamRoutes(): void {
       // in-sandbox agent CLI) and the session sandbox's own service credential.
       // Each is scoped back to this projectId before a turn event is accepted.
       let authenticatedSandboxId: string | null = null;
+      let authenticatedSandboxMetadata: unknown = null;
+      // session_id is caller-supplied — scope it back to :projectId so a caller
+      // authed for their own project can't relay turn events into another
+      // tenant's live session (IDOR).
+      let turnStreamSession: RelaySession | null = null;
       if (isSessionSandboxCredential(c)) {
         const accountId = (c as any).get('accountId') as string | undefined;
         const sandboxId = (c as any).get('sandboxId') as string | undefined;
@@ -88,9 +106,17 @@ export function registerTurnStreamRoutes(): void {
         // `execution_heartbeat` / `execution_lease_*` kinds here. They fall
         // through to the generic relay below and get a harmless `{ ok: false }`;
         // the in-sandbox reporter treated every non-2xx as best-effort anyway.
-        const [sandbox] = await db
-          .select({ sandboxId: sessionSandboxes.sandboxId, sessionId: sessionSandboxes.sessionId })
+        // The box and its session in one read: every relay frame pays it.
+        const [box] = await db
+          .select({ boxSessionId: sessionSandboxes.sessionId, boxMetadata: sessionSandboxes.metadata, session: relaySessionColumns })
           .from(sessionSandboxes)
+          .leftJoin(
+            projectSessions,
+            and(
+              eq(projectSessions.sessionId, sessionSandboxes.sessionId),
+              eq(projectSessions.projectId, sessionSandboxes.projectId),
+            ),
+          )
           .where(
             and(
               eq(sessionSandboxes.sandboxId, sandboxId),
@@ -100,10 +126,15 @@ export function registerTurnStreamRoutes(): void {
             ),
           )
           .limit(1);
-        if (!sandbox) {
+        if (!box) {
           return c.json({ error: 'sandbox token is not scoped to this workspace' }, 403);
         }
-        authenticatedSandboxId = sandbox.sandboxId;
+        if (box.boxSessionId !== sessionId) {
+          return c.json({ error: 'sandbox token is not scoped to this session' }, 403);
+        }
+        authenticatedSandboxId = sandboxId;
+        authenticatedSandboxMetadata = box.boxMetadata;
+        turnStreamSession = box.session;
       } else {
         const loaded = await loadProjectForUser(c, projectId, 'read');
         if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -137,47 +168,13 @@ export function registerTurnStreamRoutes(): void {
         if (!(await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c)))) {
           return c.json({ error: 'Not found' }, 404);
         }
-      }
-
-      let authenticatedSandboxMetadata: unknown = null;
-      if (authenticatedSandboxId) {
-        const [ownedSession] = await db
-          .select({
-            sessionId: sessionSandboxes.sessionId,
-            metadata: sessionSandboxes.metadata,
-          })
-          .from(sessionSandboxes)
-          .where(
-            and(
-              eq(sessionSandboxes.sandboxId, authenticatedSandboxId),
-              eq(sessionSandboxes.sessionId, sessionId),
-              eq(sessionSandboxes.projectId, projectId),
-            ),
-          )
+        const [session] = await db
+          .select(relaySessionColumns)
+          .from(projectSessions)
+          .where(and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.projectId, projectId)))
           .limit(1);
-        if (!ownedSession)
-          return c.json({ error: 'sandbox token is not scoped to this session' }, 403);
-        authenticatedSandboxMetadata = ownedSession.metadata;
+        turnStreamSession = session ?? null;
       }
-
-      // session_id is caller-supplied — scope it back to :projectId so a caller
-      // authed for their own project can't relay turn events into another
-      // tenant's live session (IDOR).
-      const [turnStreamSession] = await db
-        .select({
-          sessionId: projectSessions.sessionId,
-          accountId: projectSessions.accountId,
-          createdBy: projectSessions.createdBy,
-          origin: projectSessions.origin,
-          metadata: projectSessions.metadata,
-          runtimeSessionId: projectSessions.runtimeSessionId,
-          agentName: projectSessions.agentName,
-        })
-        .from(projectSessions)
-        .where(
-          and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.projectId, projectId)),
-        )
-        .limit(1);
       if (!turnStreamSession) {
         return c.json({ error: 'Not found' }, 404);
       }
@@ -217,6 +214,8 @@ export function registerTurnStreamRoutes(): void {
               projectId,
               accountId: turnStreamSession.accountId,
               agentName: turnStreamSession.agentName ?? null,
+              createdBy: turnStreamSession.createdBy ?? null,
+              parentSessionId: turnStreamSession.parentSessionId ?? null,
               promptBody: body.prompt_body === true,
             },
           );

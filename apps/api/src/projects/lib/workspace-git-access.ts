@@ -40,6 +40,7 @@ import {
   type ConfigAccessFacts,
 } from '../../iam/path-access';
 import { agentFilePath } from '../agent-files';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { isWorkspaceContent, levelOpensPath } from '../config-source/config-paths';
 import type { HiddenTreePath } from '../change-requests';
 import type { ResourceDenier } from './project-resources';
@@ -146,6 +147,7 @@ export async function viewHistoryHides(actor: Actor, project: ProjectRow, byName
     root,
     fileRead,
     seeded: pathAccessSeedOf(project.metadata) !== null,
+    ...(resolveFeatureFlag(project.metadata, 'config_one_tree') ? { oneTree: true } : {}),
   };
   return (path) => !levelOpensPath(path, opens) || pathLevel({ config: { writes, hidden, access } }, 'config', path) === 'none';
 }
@@ -168,8 +170,8 @@ function readsHistoryByLevel(actor: Actor): boolean {
 /**
  * The files of an agent or a skill IAM closes to `actor` in `projectId`
  * (`objectRuleFor`, the rule of the agent and skill scope), by the name the
- * path takes: an agent's file or prompt (`/Agents/<name>.yaml`), a file of
- * skill folder `/Skills/<slug>`. Null when IAM closes none (two IAM answers).
+ * path takes: an agent's file or prompt (`/Config/agents/<name>.yaml`), a file of
+ * skill folder `/Config/skills/<slug>`. Null when IAM closes none (two IAM answers).
  */
 async function closedByName(actor: Actor, projectId: string, root: string): Promise<((path: string) => boolean) | null> {
   const [agent, skill] = await Promise.all([objectRuleFor(actor, projectId, 'agent'), objectRuleFor(actor, projectId, 'skill')]);
@@ -218,12 +220,13 @@ export async function namedWhenScopeUndecided(actor: Actor, project: ProjectRow,
   if (!paths.length || !(await repositoryAccessDecidedByView(project))) return [];
   const root = project.manifestPath ?? MANIFEST_FILENAME;
   const [hides, named] = await Promise.all([viewHistoryHides(actor, project, true, levelOnly), namedWhileClosed(actor, project.projectId, root)]);
-  return [...new Set(paths)].filter((path) => !isWorkspaceContent(path) && !hides?.(path) && (named?.(path) ?? true)).sort();
+  const oneTree = resolveFeatureFlag(project.metadata, 'config_one_tree');
+  return [...new Set(paths)].filter((path) => !isWorkspaceContent(path, { oneTree }) && !hides?.(path) && (named?.(path) ?? true)).sort();
 }
 
 /**
- * {@link viewHistoryHides} on Files tree paths (`/Agents/<name>.yaml`,
- * `/Skills/<slug>`, `/Config/<path>`), an agent or a skill IAM closes to
+ * {@link viewHistoryHides} on Files tree paths (`/Config/agents/<name>.yaml`,
+ * `/Config/skills/<slug>`, `/Config/<path>`), an agent or a skill IAM closes to
  * `actor` included (`byName`), as the request's diff leaves its file out:
  * what a held change's record (`metadata.held_change`) leaves out for
  * `actor` (projects/change-requests.ts `heldRecordFor`), and the held

@@ -448,6 +448,42 @@ describeWithDb('App wake lifecycle races — real PostgreSQL', () => {
     expect(runtime?.wakeLeaseUntil).toBeNull();
   });
 
+  test('a wake that never gets ready queues one replacement machine of the same release', async () => {
+    await seedStoppedRuntime();
+    await testDb().update(appDeployments)
+      .set({ runtimeVersion: APP_RUNTIME_VERSION })
+      .where(eq(appDeployments.deploymentId, DEPLOYMENT_ID));
+    const loaded = await loadPublicApp(ROUTE_KEY);
+    if (!loaded) throw new Error('seeded App did not resolve');
+    const hosting = {
+      ensureRunning: async () => {},
+      waitUntilReady: async () => {
+        throw new Error('App readiness timed out after 120000ms (runtime did not answer)');
+      },
+    } as unknown as AppHostingProvider;
+    const previousWorkerEnabled = process.env.KORTIX_APPS_WORKER_ENABLED;
+    process.env.KORTIX_APPS_WORKER_ENABLED = 'false';
+    try {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await expect(ensureAppRuntimeRunning(loaded, hosting)).rejects.toThrow('App readiness timed out');
+      }
+    } finally {
+      if (previousWorkerEnabled === undefined) delete process.env.KORTIX_APPS_WORKER_ENABLED;
+      else process.env.KORTIX_APPS_WORKER_ENABLED = previousWorkerEnabled;
+    }
+
+    const replacements = await testDb().select().from(appDeployments).where(and(
+      eq(appDeployments.appId, APP_ID),
+      eq(appDeployments.actorType, 'system'),
+    ));
+    expect(replacements).toHaveLength(1);
+    expect(replacements[0]).toMatchObject({ version: 2, status: 'queued', artifactId: ARTIFACT_ID });
+    const [runtime] = await testDb().select().from(appRuntimes)
+      .where(eq(appRuntimes.runtimeId, RUNTIME_ID));
+    expect(runtime?.status).toBe('stopped');
+    expect(runtime?.wakeLeaseOwner).toBeNull();
+  });
+
   test('concurrent cold starts queue one current-daemon deployment and preserve immutable provenance', async () => {
     const loaded = await seedStoppedRuntime();
     const previousWorkerEnabled = process.env.KORTIX_APPS_WORKER_ENABLED;

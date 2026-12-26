@@ -81,11 +81,6 @@
 :root[data-reduce-motion] .animate-spinner-spin {
   animation: spinner-orbit 1.4s linear infinite !important;
 }
-:root[data-reduce-motion] .animate-spinner-dash {
-  animation: none !important;
-  stroke-dashoffset: 34;
-  transform: none;
-}
 :root[data-reduce-motion] .animate-spinner-spokes {
   animation: spinner-spokes 1.4s linear infinite !important;
 }
@@ -1034,17 +1029,11 @@
   }
 }
 
-/* Google/Material circular spinner. Two INDEPENDENTLY-SEAMLESS animations
-   compose into the signature "arc sweeps forward, growing then shrinking":
-     • the <svg> rotates the whole thing at a CONSTANT rate (linear) — base spin.
-     • the arc <circle> rotates a further 360° per cycle (ease-in-out, so it
-       speeds up then slows down) while its length grows then shrinks via
-       stroke-dashoffset.
-   Both loops return to their EXACT start state at 100% (offset 58→58, rotate
-   360°≡0°) AND meet at matching velocity (ease-in-out is ~0 at both ends, linear
-   is constant), so the loop boundary is invisible — no stop/restart glitch.
-   The old version jumped: its dash ended long (dasharray 37) and restarted as a
-   dot (dasharray 1) at a different offset, collapsing visibly every cycle. */
+/* The ring spinner: one arc of a fixed length, turning at a constant speed.
+   Rotation is the whole animation, so it runs off the main thread and keeps
+   turning while the page behind it loads. The old arc also grew and shrank
+   through `stroke-dashoffset`: a repaint on every frame, which froze whenever
+   the page was busy, on an ease that stopped the arc twice a turn. */
 @keyframes spinner-orbit {
   to {
     transform: rotate(360deg);
@@ -1057,27 +1046,9 @@
   }
 }
 
-/* r=10 → circumference ≈ 62.83. Visible arc = 62.83 − dashoffset, so it breathes
-   between ~28° (offset 58) and ~280° (offset 14). Rotate advances monotonically,
-   so the arc's head and tail only ever move forward — they never rewind. */
-@keyframes spinner-dash {
-  0% {
-    stroke-dashoffset: 58;
-    transform: rotate(0deg);
-  }
-  50% {
-    stroke-dashoffset: 14;
-    transform: rotate(180deg);
-  }
-  100% {
-    stroke-dashoffset: 58;
-    transform: rotate(360deg);
-  }
-}
-
 .animate-spinner-orbit {
   transform-origin: center;
-  animation: spinner-orbit 1.4s linear infinite;
+  animation: spinner-orbit 0.8s linear infinite;
 }
 
 /* Refresh icon etc. — constant rotation, so linear. (ease-in-out on an infinite
@@ -1085,13 +1056,6 @@
 .animate-spinner-spin {
   transform-origin: center;
   animation: spinner-spin 1s linear infinite;
-}
-
-.animate-spinner-dash {
-  transform-origin: center;
-  transform-box: fill-box;
-  stroke-dasharray: 62.83;
-  animation: spinner-dash 1.4s cubic-bezier(0.77, 0, 0.175, 1) infinite;
 }
 
 @keyframes spinner-spokes {
@@ -1110,18 +1074,12 @@
   animation: spinner-spokes 0.8s steps(8) infinite;
 }
 
-/* Reduced motion: keep a calm, constant-speed spin (a loader still needs to
-   signal activity) but drop the arc's grow/shrink and speed modulation. */
+/* Reduced motion: keep a calm, constant-speed spin, slower (a loader still
+   needs to signal activity). */
 @media (prefers-reduced-motion: reduce) {
   .animate-spinner-orbit,
   .animate-spinner-spin {
     animation: spinner-orbit 1.4s linear infinite;
-  }
-
-  .animate-spinner-dash {
-    animation: none;
-    stroke-dashoffset: 34;
-    transform: none;
   }
 
   /* Same bargain as above: a loader still has to signal activity, so keep the

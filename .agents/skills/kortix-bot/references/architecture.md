@@ -5,7 +5,7 @@
 How the Kortix Bot works end to end, from the database row to the bubble on screen. Each claim points at the file that makes it true.
 
 - **Version:** v0, the first release behind the flag.
-- **Flag:** `kortix_bot`, off by default, scoped to one workspace at a time.
+- **Flag:** `kortix_v2_ux`, off by default, scoped to one workspace at a time.
 - **Code read:** 2026-12-03. Update this file in the same change as the code it describes.
 
 ---
@@ -39,7 +39,7 @@ Bots and Spaces are separate: no Bot work goes through Spaces.
 
 ## 2. Feature flag
 
-- **Key:** `kortix_bot`, defined in `apps/api/src/feature-flags/registry.ts`.
+- **Key:** `kortix_v2_ux` (was `kortix_bot` until 2026-12-15; that key is withdrawn into it), defined in `apps/api/src/feature-flags/registry.ts`.
 - **State:** stability experimental, `wip: true`, platform default off.
 
 **While it is off:**
@@ -458,8 +458,8 @@ The app answers only while the task's sandbox runs. When it has stopped, the bro
 | Composer | `bot-composer.tsx` | Text, files, reply quote, stop. |
 | Side panel | `bot-panel.tsx` | Needs you, Work (runs) and Media; ⌘I toggles it. Header buttons open the session's Browser, Files and Terminal in the right panel. |
 | Settings | `bot-settings-modal.tsx` + `bot-settings*.tsx`, `bot-apps.tsx` | Modal with General, People, Channels, Apps, Agent and Memory. |
-| Create | `create-bot-dialog.tsx`, `bot-templates*.ts(x)` | New Bot and the templates page (`/bot-templates`). |
-| Sidebar | `bot-sidebar-list.tsx`, `bot-status.tsx` | The Bots list with status and "needs you" badges. |
+| Create | `customize/agents/quick-agent-dialog.tsx`, `customize/agents/new-agent-dialog.tsx`, `bot-templates*.ts(x)` | New agent is one field, the name: `POST /bots` makes the Agent at once and its chat opens, where the person tells it what to do. `NewAgentDialog` shows this dialog with `kortix_v2_ux` on and `CreateAgentModal` (My Kortix writes a change request) with it off. The templates feed the empty chat's first tasks. |
+| Sidebar | `bot-sidebar-list.tsx`, `bot-status.tsx`, `bot-rail-panel.tsx` | The Bots list with status and "needs you" badges. The rail panel lists the Agents and, with one open, what waits on the viewer. It lists no sessions: the Sessions panel's filter has an Agent facet for one Agent's sessions. Its title row has one view menu (`BotRailAgentFilter`): Sort (last updated, name), Filter (which Agents, and their state) and Compact view. The view is kept in this browser (`bot-rail-state.ts`). |
 
 **Conversation details** (`bot-conversation-items.ts`):
 
@@ -472,7 +472,7 @@ The app answers only while the task's sandbox runs. When it has stopped, the bro
 - **Duplicates:** the server gives a waiting prompt a new id when it delivers it. The session's own prompt list pairs the two ids, so the optimistic bubble and the delivered message never both show.
 - **Other people's queued prompts:** they wait for the log, where they carry their sender's name.
 
-**Navigation entry points (flag `kortix_bot`):**
+**Navigation entry points (flag `kortix_v2_ux`):**
 - the icon rail's Bots button, when `sidebar_rail` is on;
 - the sidebar's Bots row, when `sidebar_rail` is off (first row, or top of the Spaces list with `chat` on);
 - ⌘K "Bots" (`proj-bots` in `apps/web/src/lib/menu-registry.ts`).

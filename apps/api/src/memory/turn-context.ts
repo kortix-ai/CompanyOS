@@ -6,7 +6,7 @@
  * thread's mount paths. The agent reads and writes the files through its
  * mounts. A Bot session (its runtime context, or its root's, names the
  * Bot: `kortix.bot.id`) is in no space: it lists the Bot's memory instead,
- * under `kortix_bot` (`botTurnLayers`). With `config_volume` on, a thread
+ * under `kortix_v2_ux` (`botTurnLayers`). With `config_volume` on, a thread
  * that mounts the project folder also lists workspace memory, the folder's
  * `Memory/`, last (`workspaceTurnLayer`), in a space or not; a thread that
  * does not mount the live folder is told where workspace memory is, the line
@@ -15,19 +15,18 @@
  * thread lists no layer, its flags are off, or the project has no Drive: the
  * body is then forwarded byte for byte.
  */
-import { MEMORY_TURN_SYSTEM_MAX_CHARS, type MemoryPageType } from '@kortix/api-contract';
+import { agentMemoryLayerKey, MEMORY_TURN_SYSTEM_MAX_CHARS, type MemoryPageType } from '@kortix/api-contract';
 import type { MemoryThreadLoadLayer } from '@kortix/db';
-import { mountedAt, mountOf, type NotesMount, oneLine } from '../drives/folders';
-import { PROJECT_FOLDER_UNMOUNTED_NOTE, projectFolderMade } from '../drives/project-folder';
+import { AGENT_MOUNT_PATH, AGENTS_DIR, isAgentFolder, MEMORY_DIR_NAME, mountedAt, mountOf, type NotesMount, oneLine } from '../drives/folders';
+import { driveStateOf, projectFolderLive, unmountedNoteOf, workspaceFolderOf } from '../drives/project-folder';
 import { findProjectDrive, listFolderGrants, memberPersonalFolder, readSessionDriveMounts } from '../drives/service';
-import { resolveFeatureFlag } from '../feature-flags/registry';
 import { logger } from '../lib/logger';
 import { db } from '../shared/db';
 import { ttlMemo } from '../shared/ttl-memo';
-import { layerFiles, pageIdOf, titleFromName, typeOf } from './files';
+import { layerFiles, pageIdOf, titleFromName, typeOf, withoutDeleted } from './files';
 import { botTurnMemory } from '../projects/surface';
 import { myKortixMemoryTurn } from './my-memory';
-import { dmAgentsOf, type Layer, WORKSPACE_MEMORY_DIR, WORKSPACE_MEMORY_DISPLAY_NAME, WORKSPACE_MEMORY_LAYER_KEY } from './layers';
+import { dmAgentsOf, type Layer, WORKSPACE_MEMORY_DISPLAY_NAME, WORKSPACE_MEMORY_LAYER_KEY } from './layers';
 import { volumeOps } from './volume-ops';
 import { layerFolders, type PlannedLayer, readThreadRow, type ThreadRow, threadPlan } from './thread-layers';
 import { botMemoryOn, memoryChannelsOn, workspaceMemoryOn } from './turn-body';
@@ -48,6 +47,8 @@ export interface TurnLayer {
   files: { rel: string; title: string; type: MemoryPageType }[];
   /** A private channel thread's DM layer: read it, but save there from the DM. */
   readOnly?: boolean;
+  /** The running agent's own memory. */
+  own?: boolean;
   /** The thread mounts the folder read-only (workspace memory at a `read` level). */
   mountReadOnly?: boolean;
 }
@@ -60,7 +61,7 @@ const INTRO = [
 ].join('\n');
 
 function heading(layer: TurnLayer): string {
-  const name = layer.scope === 'company' ? WORKSPACE_MEMORY_DISPLAY_NAME : layer.scope === 'dm' ? `Your memory with ${oneLine(layer.name)}` : oneLine(layer.name);
+  const name = layer.own ? 'Your own memory, read by everyone who uses you (save no secret and nothing private to one person)' : layer.scope === 'company' ? WORKSPACE_MEMORY_DISPLAY_NAME : layer.scope === 'dm' ? `Your memory with ${oneLine(layer.name)}` : oneLine(layer.name);
   if (!layer.mountPath) return `### ${name}: not mounted in this thread`;
   return `### ${name}: ${layer.mountPath}/${layer.readOnly ? ' (save here only from the DM)' : layer.mountReadOnly ? ' (read-only in this thread)' : ''}`;
 }
@@ -112,11 +113,15 @@ export const promptLayers = <T extends Pick<PlannedLayer, 'scope' | 'dmUserId'>>
 const listed = ttlMemo({
   ttlMs: 30_000,
   keyFn: (layer: Layer) => `${layer.drive.driveId}\n${layer.root}\n${layer.skip.join('\n')}`,
-  loader: async (layer: Layer) => (await layerFiles(layer)).pages,
+  loader: async (layer: Layer) => {
+    const { pages } = await layerFiles(layer);
+    // Memory v2 deletes wiki and personal pages through a conditional write that leaves a receipt.
+    return layer.scope === 'channel' ? pages : withoutDeleted(layer, pages);
+  },
 });
 
 /**
- * The Bot layers of a Bot session's turn (flag `kortix_bot`), as files at
+ * The Bot layers of a Bot session's turn (flag `kortix_v2_ux`), as files at
  * the session's mount paths: the shared layer at /drives/bot/Memory (every
  * Bot session mounts the Bot's folder, `planSessionDrives`). A layer the
  * session does not mount is "not mounted in this thread", as for a space.
@@ -154,20 +159,63 @@ async function botTurnLayers(row: ThreadRow, sessionId: string, prompterUserId: 
 }
 
 /**
+ * The agent's own memory (flag `kortix_v2_ux`): `Memory/` of the agent folder
+ * the session mounts at /drives/agent. The mount is the right to read it
+ * (`sessionAgentFolder`), so a sub-session lists its agent's pages too. Null
+ * for a session that mounts none.
+ */
+async function agentTurnLayer(row: ThreadRow, sessionId: string): Promise<TurnLayer | null> {
+  if (!(await botMemoryOn(row.project_id))) return null;
+  const mounts = await readSessionDriveMounts(sessionId);
+  const own = mounts.find((mount) => mount.mountPath === AGENT_MOUNT_PATH && isAgentFolder(mount.subdir));
+  if (!own) return null;
+  const drive = await findProjectDrive(row.project_id);
+  if (!drive) return null;
+  const slug = own.subdir.slice(AGENTS_DIR.length + 1);
+  const key = agentMemoryLayerKey(slug);
+  const files = await listed({
+    key,
+    scope: 'channel',
+    spaceId: null,
+    name: slug,
+    projectId: row.project_id,
+    drive,
+    root: `${own.subdir}/${MEMORY_DIR_NAME}`,
+    agentFolder: null,
+    skip: [],
+    readOnly: false,
+    isDefault: false,
+    canWrite: false,
+  });
+  return {
+    key,
+    scope: 'channel',
+    name: slug,
+    own: true,
+    mountPath: `${own.mountPath}/${MEMORY_DIR_NAME}`,
+    dmUserId: null,
+    files: files.map((file) => ({ rel: file.rel, title: titleFromName(file.rel), type: typeOf(undefined, file.rel, null) })),
+    ...(own.readOnly ? { mountReadOnly: true } : {}),
+  };
+}
+
+/**
  * Workspace memory as a turn lists it: the project folder's `Memory/` at the
- * session's mount of the project folder. Null with `config_volume` off or
+ * session's mount of the project folder; with one tree, `/Memory`. Null with `config_volume` off or
  * before the import made the folder. A session that does not mount it gets
- * no list, only `note` ({@link PROJECT_FOLDER_UNMOUNTED_NOTE}): its mount
+ * no list, only `note` (`unmountedNoteOf`): its mount
  * (`planSessionDrives`, at `sessionProjectFolderLevel`) is its right to read
  * it. The turn reads the project row now, so a box that ran across the
  * import, whose /drives/README.md is from before, learns it on its next turn.
  * `noteOnly`: a turn that lists no workspace layer (`personalTurnMemory`).
  */
 async function workspaceTurnLayer(row: ThreadRow, sessionId: string, noteOnly = false): Promise<{ layer: TurnLayer } | { note: string } | null> {
-  if (!resolveFeatureFlag(row.project_metadata, 'config_volume') || !projectFolderMade(row.project_metadata)) return null;
+  const state = driveStateOf(row.project_metadata);
+  if (!projectFolderLive(state)) return null;
+  const root = workspaceFolderOf(state).memory;
   const mounts = await readSessionDriveMounts(sessionId);
-  const mountPath = mountedAt(WORKSPACE_MEMORY_DIR, mounts);
-  if (!mountPath) return { note: PROJECT_FOLDER_UNMOUNTED_NOTE };
+  const mountPath = mountedAt(root, mounts);
+  if (!mountPath) return { note: unmountedNoteOf(state) };
   if (noteOnly) return null;
   const drive = await findProjectDrive(row.project_id);
   if (!drive) return null;
@@ -178,7 +226,7 @@ async function workspaceTurnLayer(row: ThreadRow, sessionId: string, noteOnly = 
     name: WORKSPACE_MEMORY_DISPLAY_NAME,
     projectId: row.project_id,
     drive,
-    root: WORKSPACE_MEMORY_DIR,
+    root,
     agentFolder: null,
     skip: [],
     readOnly: false,
@@ -186,7 +234,7 @@ async function workspaceTurnLayer(row: ThreadRow, sessionId: string, noteOnly = 
     canWrite: false,
   };
   const files = (await listed(layer)).map((file) => ({ rel: file.rel, title: titleFromName(file.rel), type: typeOf(undefined, file.rel, null) }));
-  const mount = mountOf(WORKSPACE_MEMORY_DIR, mounts);
+  const mount = mountOf(root, mounts);
   return {
     layer: {
       key: WORKSPACE_MEMORY_LAYER_KEY,
@@ -214,7 +262,12 @@ export async function threadTurnLayers(
 ): Promise<{ layers: TurnLayer[]; loaded: boolean; note?: string } | null> {
   const row = await readThreadRow(sessionId);
   if (!row || !volumeOps().available()) return null;
-  const [thread, workspace] = await Promise.all([spaceTurnLayers(row, sessionId, prompterUserId, on), workspaceTurnLayer(row, sessionId)]);
+  const [space, workspace, agent] = await Promise.all([
+    spaceTurnLayers(row, sessionId, prompterUserId, on),
+    workspaceTurnLayer(row, sessionId),
+    agentTurnLayer(row, sessionId),
+  ]);
+  const thread = agent ? { layers: [agent, ...(space?.layers ?? [])], loaded: row.loaded === true } : space;
   if (!workspace) return thread;
   if ('note' in workspace) return { layers: thread?.layers ?? [], loaded: thread?.loaded ?? true, note: workspace.note };
   return { layers: [...(thread?.layers ?? []), workspace.layer], loaded: row.loaded === true };
@@ -229,14 +282,15 @@ async function spaceTurnLayers(
   row: ThreadRow,
   sessionId: string,
   prompterUserId: string | null,
-  on: { spaces: boolean },
+  on: { spaces: boolean; includeDm?: boolean },
 ): Promise<{ layers: TurnLayer[]; loaded: boolean } | null> {
   const plan = threadPlan(row);
   if (!plan) return botTurnLayers(row, sessionId, prompterUserId);
   if (!on.spaces) return null;
   const drive = await findProjectDrive(row.project_id);
   if (!drive) return null;
-  const read = prompterUserId === null ? plan : promptLayers(plan, prompterUserId);
+  const visible = prompterUserId === null ? plan : promptLayers(plan, prompterUserId);
+  const read = on.includeDm === false ? visible.filter((layer) => layer.scope !== 'dm') : visible;
   const needsGrants = read.some((layer) => layer.scope === 'dm');
   const [grants, mounts] = await Promise.all([needsGrants ? listFolderGrants(drive) : [], readSessionDriveMounts(sessionId)]);
   // The thread's own layer leads the plan (`threadPlan`); a private channel thread's DM follows it.
@@ -286,7 +340,7 @@ export interface MemoryTurnContext {
 }
 
 /**
- * `chat` on and the thread in a space, `kortix_bot` on and a Bot session, or
+ * `chat` on and the thread in a space, `kortix_v2_ux` on and a Bot session, or
  * `config_volume` on and the project folder mounted: one thread query, one
  * grants query for a DM (a Bot session: one runtime context query, the Bot
  * and its grants), one mounts query for workspace memory, one listing per
@@ -331,4 +385,12 @@ async function personalTurnNote(projectId: string, sessionId: string): Promise<s
   if (!row || row.project_id !== projectId) return null;
   const workspace = await workspaceTurnLayer(row, sessionId, true);
   return workspace && 'note' in workspace ? memorySystem([], workspace.note).system : null;
+}
+
+/** Keep channel and Bot layers during the v2 cutover, without a second personal or workspace index. */
+export async function otherMemoryTurnContext(projectId: string, sessionId: string, prompterId: string | null): Promise<string | null> {
+  const row = await readThreadRow(sessionId);
+  if (!row || row.project_id !== projectId) return null;
+  const thread = await spaceTurnLayers(row, sessionId, prompterId, { spaces: await memoryChannelsOn(projectId), includeDm: false });
+  return thread?.layers.length ? memorySystem(thread.layers).system : null;
 }

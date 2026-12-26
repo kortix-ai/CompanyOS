@@ -5,7 +5,7 @@
  * wallet and the sweep are real.
  *
  * Proves: the flag off answers `local` and asks Platinum nothing; with
- * `kortix_bot` on, an agent whose capability list leaves out `browser` answers
+ * `kortix_v2_ux` on, an agent whose capability list leaves out `browser` answers
  * `local` (`agent_off`) and asks Platinum nothing; the first
  * launch creates one restricted-CDP browser with no profile, the workspace
  * defaults (the datacenter network, headless, idle and longest-run timeouts)
@@ -52,6 +52,7 @@ const { normalizeMcp } = await import('../../normalize');
 const { handleCall } = await import('../../gateway');
 const { makeDbGatewayDeps } = await import('../../db-deps-gateway');
 const { setPlatinumBrowsersFetchForTests, setPlatinumSleepForTests } = await import('./platinum');
+const { sandboxOwnershipMarker } = await import('../../../platform/sandbox-ownership');
 const { closeForCaller, openForCaller } = await import('./accounts');
 const { BROWSER_SPEC } = await import('./usage');
 const {
@@ -180,9 +181,9 @@ setPlatinumBrowsersFetchForTests(async (url, init) => {
 });
 
 let project: import('../../../__tests__/helpers/integration-fixtures').SeededProject;
-/** A workspace with `kortix_bot` on: per-agent capability lists apply. Same account as `project`. */
+/** A workspace with `kortix_v2_ux` on: per-agent capability lists apply. Same account as `project`. */
 let botProject: import('../../../__tests__/helpers/integration-fixtures').SeededProject;
-const BOT_ON = { experimental: { platinum_browser: true, kortix_bot: true } };
+const BOT_ON = { experimental: { platinum_browser: true, kortix_v2_ux: true } };
 let attended: string;
 let unattended: string;
 
@@ -236,7 +237,7 @@ test('flag off: the in-sandbox Chromium, and Platinum is never asked', async () 
   expect(await openRun(attended)).toBeNull();
 });
 
-test('kortix_bot on: an agent whose capability list leaves out browser gets the in-sandbox Chromium, and Platinum is never asked', async () => {
+test('kortix_v2_ux on: an agent whose capability list leaves out browser gets the in-sandbox Chromium, and Platinum is never asked', async () => {
   const sessionId = await fixtures.seedSession(botProject, USER);
   const [session] = await db.select({ agentName: projectSessions.agentName }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId));
   await db.insert(agentProfiles).values({ projectId: botProject.project_id, agentName: session!.agentName, capabilities: ['vault'] });
@@ -259,7 +260,7 @@ test('first launch: one restricted browser with the workspace defaults, metered 
     idle_timeout_minutes: 10,
     max_duration_minutes: 240,
     on_expire: 'delete',
-    metadata: { kortix_purpose: 'session', kortix_session: attended },
+    metadata: { kortix_purpose: 'session', kortix_session: attended, 'kortix.managed': await sandboxOwnershipMarker() },
   });
   expect(create.body.profile_id).toBeUndefined();
   // No network asked: Platinum picks it per site (mode auto), so no proxy is sent.
@@ -531,9 +532,13 @@ test('the sweep: a stopped box deletes its browser, a paused (idle) browser goes
   // Idle: Platinum paused the unattended session's browser.
   const idle = (await openRun(unattended))!;
   status.set(idle.platinumBrowserId!, 'paused');
-  // A stray: a session browser Platinum holds that no open run owns.
-  tags.set('brw_stray', { kortix_purpose: 'session', kortix_run: crypto.randomUUID() });
+  // A stray of this environment: a session browser Platinum holds that no open run owns.
+  const owner = await sandboxOwnershipMarker();
+  tags.set('brw_stray', { kortix_purpose: 'session', kortix_run: crypto.randomUUID(), 'kortix.managed': owner });
   status.set('brw_stray', 'running');
+  // Another environment's live session browser on the shared Platinum key: its run is not in this database.
+  tags.set('brw_foreign', { kortix_purpose: 'session', kortix_run: crypto.randomUUID(), 'kortix.managed': `v2-${'f'.repeat(64)}` });
+  status.set('brw_foreign', 'running');
 
   const result = await sweepSessionBrowsers();
   expect(result.errors).toBe(0);
@@ -542,6 +547,10 @@ test('the sweep: a stopped box deletes its browser, a paused (idle) browser goes
   expect(status.get(idle.platinumBrowserId!)).toBe('deleted');
   expect((await db.select().from(browserAccountRuns).where(eq(browserAccountRuns.runId, idle.runId)))[0]).toMatchObject({ closeReason: 'browser_paused' });
   expect(status.get('brw_stray')).toBe('deleted');
+  expect(status.get('brw_foreign')).toBe('running');
+  // The next sweep tick still leaves the other environment's live browser alone.
+  await sweepSessionBrowsers();
+  expect(status.get('brw_foreign')).toBe('running');
   expect(status.get(prewarmed.platinumBrowserId!)).toBe('running');
   expect((await openRun(early))!.runId).toBe(prewarmed.runId);
   await closeSessionBrowser({ projectId: project.project_id, sessionId: early, userId: USER, runId: prewarmed.runId });

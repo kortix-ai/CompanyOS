@@ -218,12 +218,31 @@ const BOT_V0_RETIRED_EXPORTS = [
   'useRemoveBotImessageHandle',
 ];
 
+/** The channels of `kortix_v2_ux` were removed (2026-12-16). The client names and hooks stay exported permanently. */
+const BOARD_CHANNEL_EXPORTS = [
+  'listBoardChannels',
+  'createBoardChannel',
+  'getBoardChannel',
+  'updateBoardChannel',
+  'listBoardChannelMessages',
+  'postBoardChannelMessage',
+  'listBoardChannelWorkers',
+  'useBoardChannels',
+  'useBoardChannel',
+  'useCreateBoardChannel',
+  'useUpdateBoardChannel',
+  'useBoardChannelMessages',
+  'usePostBoardChannelMessage',
+  'useBoardChannelWorkers',
+];
+
 /** The Bots v1 surface is current. */
 const BOT_V1_CURRENT_EXPORTS = [
   'listBots',
   'getBot',
   'createBot',
   'updateBot',
+  'deleteBot',
   'openBotChat',
   'listBotRuns',
   'markBotRead',
@@ -235,6 +254,7 @@ const BOT_V1_CURRENT_EXPORTS = [
   'useBotRuns',
   'useCreateBot',
   'useUpdateBot',
+  'useDeleteBot',
   'useMarkBotRead',
   'useAllBotRuns',
   'useNeedsYou',
@@ -309,6 +329,12 @@ describe('deprecated exports', () => {
     expect(text).toContain('Bots v1 retired this route (410 bot_route_retired)');
     expect(text).toMatch(KEPT_PERMANENTLY);
     expect(text).not.toMatch(REMOVED_IN_NEXT_MAJOR);
+  });
+
+  test.each(BOARD_CHANNEL_EXPORTS)('%s is @deprecated (channels were removed) and kept permanently', (name) => {
+    const text = deprecation(name);
+    expect(text).toContain('Channels were removed');
+    expect(text).toMatch(KEPT_PERMANENTLY);
   });
 
   test('useAddBotMemoryNote is @deprecated (a v1 Bot keeps its memory in its Drive folder) and kept permanently', () => {

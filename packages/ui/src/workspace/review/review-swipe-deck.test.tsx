@@ -54,6 +54,7 @@ const change = {
   title: 'Add the pricing table',
   detail: {
     number: 7,
+    riskReasons: [],
     whatChanged: ['Adds a table'],
     impact: '',
     verification: [],
@@ -84,13 +85,13 @@ function mount(
     feedback?: string,
     reviewed?: { expectedRevision: number | undefined },
   ) => void,
-  options: { client?: QueryClient; projectId?: string } = {},
+  options: { client?: QueryClient; projectId?: string; onOpen?: (item: ReviewItem) => void } = {},
 ) {
   const host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
   const client = options.client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const deck = <ReviewSwipeDeck items={items} allows={() => true} onDecide={onDecide} onOpen={() => {}} />;
+  const deck = <ReviewSwipeDeck items={items} allows={() => true} onDecide={onDecide} onOpen={options.onOpen ?? (() => {})} />;
   act(() =>
     root!.render(
       <QueryClientProvider client={client}>
@@ -110,7 +111,7 @@ function mount(
 }
 
 /** A client whose cache holds the diff of `cr:synthetic-1` read with `revision` (the record first). */
-function pairedAt(revision: number) {
+function pairedAt(revision: number, path = 'agents/scout.yaml') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const diff = {
     cr_id: 'synthetic-1',
@@ -119,7 +120,7 @@ function pairedAt(revision: number) {
     base_sha: 'vc_base1',
     head_sha: '',
     merge_base: 'vc_base1',
-    files: [{ path: 'agents/scout.yaml', status: 'modified', additions: 1, deletions: 1 }],
+    files: [{ path, status: 'modified', additions: 1, deletions: 1 }],
     files_changed: 1,
     additions: 1,
     deletions: 1,
@@ -145,6 +146,31 @@ test('Merge on a change sends approve after the Undo window, not before', () => 
   expect(decided).toEqual([]);
   act(() => jest.advanceTimersByTime(2_000));
   expect(decided).toEqual([['cr:synthetic-1', 'approve']]);
+});
+
+test('Merge on a high-risk card opens the change, so its Merge confirms; nothing is sent', () => {
+  jest.useFakeTimers();
+  const decided: string[] = [];
+  const opened: string[] = [];
+  const high = { ...change, risk: 'high' } as unknown as ReviewItem;
+  const host = mount([high], (item) => decided.push(item.id), { onOpen: (item) => opened.push(item.id) });
+  act(() => button(host, 'Merge')!.click());
+  act(() => jest.advanceTimersByTime(10_000));
+  expect(opened).toEqual(['cr:synthetic-1']);
+  expect(decided).toEqual([]);
+  expect(host.querySelector('[data-testid="review-swipe-card"]')?.textContent).toContain('Add the pricing table');
+});
+
+test('Approve on a connector approval card opens its pane, which shows every parameter; nothing is sent', () => {
+  jest.useFakeTimers();
+  const decided: string[] = [];
+  const opened: string[] = [];
+  const approval = { ...base, id: 'ap:synthetic-1', kind: 'approval', title: 'Send the weekly email', detail: { actions: [] } } as unknown as ReviewItem;
+  const host = mount([approval], (item) => decided.push(item.id), { onOpen: (item) => opened.push(item.id) });
+  act(() => button(host, 'Approve')!.click());
+  act(() => jest.advanceTimersByTime(10_000));
+  expect(opened).toEqual(['ap:synthetic-1']);
+  expect(decided).toEqual([]);
 });
 
 test('Send back on a change asks what should change, then sends it with the note', async () => {
@@ -192,7 +218,7 @@ test('leaving the page while the card flies off still sends its verdict', () => 
 // Drive-style Access Plan A6.9: a swipe accepts a suggestion at the revision
 // of the summary the card shows (files, +/−), captured at the swipe: a read
 // in the Undo window does not move it.
-test('a change card shows the files and lines of the diff it is paired with, and Merge sends that revision', () => {
+test('a change card shows no file or line counts, and Merge sends the revision of the diff it read', () => {
   jest.useFakeTimers();
   const decided: unknown[][] = [];
   const host = mount([change], (item, verdict, feedback, reviewed) => decided.push([item.id, verdict, feedback, reviewed]), {
@@ -200,9 +226,9 @@ test('a change card shows the files and lines of the diff it is paired with, and
     projectId: 'p1',
   });
   const card = host.querySelector('[data-testid="review-swipe-card"]')?.textContent ?? '';
-  expect(card).toContain('1 file');
-  expect(card).toContain('+1');
-  expect(card).not.toContain('+12');
+  expect(card).not.toContain('1 file');
+  expect(card).not.toContain('+1');
+  expect(card).not.toContain('main');
 
   act(() => button(host, 'Merge')!.click());
   act(() => jest.advanceTimersByTime(6_000));
@@ -233,4 +259,16 @@ test('a change swiped before its diff was read names no revision: the server dec
   act(() => button(host, 'Merge')!.click());
   act(() => jest.advanceTimersByTime(6_000));
   expect(decided).toEqual([{ expectedRevision: undefined }]);
+});
+
+test('a change that made a document shows the document; a drag and a click still belong to the card', () => {
+  const host = mount([change], () => {}, { client: pairedAt(1, 'notes/cup-sizes.md'), projectId: 'p1' });
+  const output = host.querySelector('[data-output-hero="notes/cup-sizes.md"]');
+  expect(output).not.toBeNull();
+  expect(output!.closest('[inert]')).not.toBeNull();
+});
+
+test('a code change shows no picture', () => {
+  const host = mount([change], () => {}, { client: pairedAt(1), projectId: 'p1' });
+  expect(host.querySelector('[data-output-hero]')).toBeNull();
 });

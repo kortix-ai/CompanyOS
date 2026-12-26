@@ -1,5 +1,5 @@
 /**
- * The Bots of a workspace (v1, flag `kortix_bot`): the primary agents of its
+ * The Bots of a workspace (v1, flag `kortix_v2_ux`): the primary agents of its
  * kortix.yaml, My Kortix first when `builtin_agents.my_kortix` is on. One rule
  * (D1): `agents.<slug>.primary: true`. A non-primary agent is never a Bot,
  * also when it is the `default_agent`.
@@ -14,12 +14,15 @@
  *
  * Imports no session-lifecycle code: session create reads it (`session-hooks.ts`).
  */
+import { ManifestImportError, isManifestSyntaxError } from '@kortix/manifest-schema';
 import { MY_KORTIX_AGENT_NAME, MY_KORTIX_DISPLAY_NAME, agentDisplayName } from '@kortix/shared';
+import { normalizeBotAvatar, type BotAvatar } from '@kortix/shared/pixel-bot-avatar';
 import type { Actor } from '../../../iam/actor';
 import { logger } from '../../../lib/logger';
 import { extractAgents } from '../../agents';
 import { configReaderAt, type ConfigStoreProject } from '../../config-source';
-import { isRepoFileNotFoundError } from '../../git';
+import { ConfigVolumeNoManifestError } from '../../config-source/volume';
+import { isRepoFileNotFoundError, ManifestRefNotFoundError } from '../../git/files';
 import { runtimeManifest, synthesizeBlankManifest } from '../../manifest-io';
 import type { ParsedManifest } from '../../trigger-types';
 import { readAccessManifest } from '../config-volume-head';
@@ -37,6 +40,7 @@ export interface BotAgent {
   title: string | null;
   description: string;
   color: string | null;
+  avatar: BotAvatar | null;
   model: string | null;
   enabled: boolean;
   /** My Kortix: platform-owned prompt, name and model. */
@@ -54,8 +58,12 @@ export interface BotRoster {
   agentKeys: Set<string>;
   /** The manifest the roster was read from; null when none could be read. */
   manifest: ParsedManifest | null;
-  /** True when the read failed (not a workspace without a manifest): the roster is unknown, not empty. */
-  readFailed?: boolean;
+  /**
+   * Set when no manifest was read (not a workspace without one): the roster is
+   * unknown, not empty. `unavailable`: a git or storage read failed, and the
+   * next one may work. `invalid`: the file was read and cannot be used.
+   */
+  readFailed?: 'unavailable' | 'invalid';
 }
 
 type Table = Record<string, unknown>;
@@ -70,6 +78,7 @@ function myKortixBot(): BotAgent {
     title: null,
     description: MY_KORTIX_DESCRIPTION,
     color: null,
+    avatar: null,
     model: null,
     enabled: true,
     builtin: true,
@@ -95,6 +104,7 @@ export function botRosterOf(manifest: ParsedManifest | null, project: { name?: s
       title,
       description: text(block.description) ?? '',
       color: text(block.color),
+      avatar: normalizeBotAvatar(block.avatar),
       model: text(block.model),
       enabled: spec.enabled,
       builtin: false,
@@ -106,20 +116,26 @@ export function botRosterOf(manifest: ParsedManifest | null, project: { name?: s
 }
 
 /**
- * The workspace's Bots now. Never throws for an unreadable manifest: it reads
- * as no project agent (My Kortix only when the file turns it on), as
- * `loadProjectAgents` without `rethrowReadErrors`.
+ * The workspace's Bots now. Never throws: a manifest that was not read answers
+ * no Bot and `readFailed`. A failed read is never taken for a workspace without
+ * a manifest: that one lists the starter agent and answers every other as gone.
  */
 export async function loadBotRoster(project: ConfigStoreProject & { name?: string }): Promise<BotRoster> {
   let manifest: ParsedManifest | null;
   try {
-    manifest = await readAccessManifest(project);
+    manifest = await readAccessManifest(project, { rethrowReadErrors: true });
   } catch (error) {
+    // Nobody pushed the default branch yet: a workspace without a manifest.
+    if (error instanceof ManifestRefNotFoundError) return botRosterOf(null, project);
     logger.warn('[agent-bots] manifest not read; no Bot listed', { project_id: project.projectId, error: loggedError(error) });
-    return { bots: [], agentKeys: new Set(), manifest: null, readFailed: true };
+    return { bots: [], agentKeys: new Set(), manifest: null, readFailed: definitive(error) ? 'invalid' : 'unavailable' };
   }
   return botRosterOf(manifest, project);
 }
+
+/** A manifest that was read and cannot be used: the next read answers the same. */
+const definitive = (error: unknown): boolean =>
+  isManifestSyntaxError(error) || error instanceof ManifestImportError || error instanceof ConfigVolumeNoManifestError;
 
 /** The caller's file scope (`resourceDenierAtRef`), read at most once; null hides nothing. */
 export type BotPromptScope = () => Promise<ResourceDenier | null>;

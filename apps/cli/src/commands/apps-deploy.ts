@@ -21,6 +21,7 @@ import { resolveProjectContext, takeFlagBool, takeFlagValue } from '../command-h
 import { throwIfHeld } from '../held-change.ts';
 import { loadLocalManifest } from '../manifest.ts';
 import { C, status } from '../style.ts';
+import { checkTreeContains, oneTreeOn, treeSource, warnUnsaved } from './apps-tree.ts';
 import { fromWorkspaceAlias } from '../command-argv.ts';
 import { terminalSafe } from '../token-denial.ts';
 
@@ -598,6 +599,8 @@ export interface DeployDrive {
   live: boolean;
   /** The commit the import copied into the project folder. */
   importSha: string | null;
+  /** The workspace the deploy is for. */
+  project: KortixProject;
   /** A folder in the workspace checkout, where git answers ancestry. */
   checkout: string;
 }
@@ -639,6 +642,13 @@ export async function deployProvenance(apps: AppsHandle, app: App, path: string 
   if (!path) return force ? { source_force: true } : {};
   // An archive can be built elsewhere: its parent checkout is not provenance.
   if (!(await stat(path)).isDirectory()) return force ? { source_force: true } : {};
+  const tree = await treeSource(drive.project, path);
+  if (tree) {
+    const live = force ? undefined : await liveDeployment(apps, app);
+    if (live) checkTreeContains(live, tree);
+    await warnUnsaved(tree);
+    return { source_ref: tree.ref, source_force: force };
+  }
   const cwd = path;
   const git = (...args: string[]) => spawnSync('git', ['-C', cwd, ...args], {
     encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'pipe'],
@@ -652,6 +662,9 @@ export async function deployProvenance(apps: AppsHandle, app: App, path: string 
   }
   if (!force && app.active_deployment_id) {
     const live = await liveDeployment(apps, app);
+    if (live?.source_ref && oneTreeOn(drive.project) && /^(tree|drive):/.test(live.source_ref)) {
+      throw new Error(terminalSafe(`Live v${live.version} was deployed from the ${live.source_ref.startsWith('tree:') ? "workspace's files" : 'project folder'} (${live.source_ref}); a git checkout copy can be older. Deploy it from a session of this workspace, or pass --force`));
+    }
     // A deploy of a checkout copy would replace the newer Drive source that is live.
     if (live?.source_ref?.startsWith('drive:')) {
       throw new Error(terminalSafe(drive.live

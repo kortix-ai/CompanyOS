@@ -6,7 +6,8 @@
  */
 import { spawn } from 'node:child_process';
 import type { EmittedWorkspaceEvent, WorkspaceEvent, WorkspaceEventDetail, WorkspaceEventPage, WorkspaceEventSource, WorkspaceEventTypeCount } from '@kortix/sdk';
-import type { ApiClient } from '../api/client.ts';
+import { type ApiClient, withCliErrors } from '../api/client.ts';
+import { kortixFromAuth } from '../api/sdk.ts';
 import { splitHelp } from '../command-argv.ts';
 import { emitJson, fail, missing, resolveProjectContext, surfaceApiError, takeFlagBool, takeFlagValue } from '../command-helpers.ts';
 import { C, help, pad, status } from '../style.ts';
@@ -362,16 +363,26 @@ export async function runEvents(argv: string[]): Promise<number> {
     }
     if (sub === 'watch') return await watch(client, projectId, flags, command, json);
     if (sub === 'tail') {
-      let cursor = flags.after ?? (await client.get<WorkspaceEventPage>(`${base}?limit=1`)).head_cursor;
       if (!json) process.stderr.write(`${C.dim}Following the event log. Ctrl+C stops.${C.reset}\n`);
-      for (;;) {
-        const page = await client.get<WorkspaceEventPage>(`${base}${query({ ...flags, after: cursor, before: undefined, limit: '200' })}`);
-        for (const event of page.events) {
-          cursor = event.cursor;
-          if (json) process.stdout.write(`${JSON.stringify(event)}\n`);
-          else process.stdout.write(oneLine(event));
-        }
-        if (page.events.length < 200) await new Promise((resolve) => setTimeout(resolve, 2_000));
+      const stop = new AbortController();
+      const interrupt = () => stop.abort();
+      process.once('SIGINT', interrupt);
+      process.once('SIGTERM', interrupt);
+      try {
+        // Keep the entire iterator inside this host's SDK scope, not only its creation.
+        return await withCliErrors(ctx.auth, async () => {
+          for await (const event of kortixFromAuth(ctx.auth).workspace(projectId).events.tail({
+            after: flags.after, types: flags.type?.split(','), sources: flags.source?.split(','),
+            subject: flags.subject, sessionId: flags.session, root: flags.root, signal: stop.signal,
+          })) {
+            if (json) process.stdout.write(`${JSON.stringify(event)}\n`);
+            else process.stdout.write(oneLine(event));
+          }
+          return 0;
+        });
+      } finally {
+        process.removeListener('SIGINT', interrupt);
+        process.removeListener('SIGTERM', interrupt);
       }
     }
     const page = await client.get<WorkspaceEventPage>(`${base}${query(flags)}`);

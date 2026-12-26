@@ -5,6 +5,105 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (generative UI: connect cards, chart titles, metric tone)
+- `ConnectApps` and `ConnectApp` in the `openui` catalog: one row per app to connect. The default component lists the names.
+- `BarChart`, `LineChart` and `PieChart` take a last argument `title`, what the chart shows. Without it the source stays the title.
+- `Stat` takes a last argument `tone` (`good`, `bad`, `neutral`): the color, apart from the arrow. Without it the color follows the trend.
+
+### Fixed (generative UI: a number written as text, or text as a number)
+- `parseGenui` and the renderers accept `Stat("Open bugs", 12)` and `Series("Visits", ["1,200"])`. Before, the wrong
+  basic type was dropped, so the block showed nothing or a value moved to another row. Text that is not one plain
+  number still fails. A `Card` price written in the `rating` or `reviews` place shows as the price.
+
+### Fixed (generative UI: a block that says too much still shows)
+- Text past a field's limit is shortened at a word with an ellipsis. Before, one long reason dropped its list item, and
+  one long cell dropped the whole table. A short field, such as a unit, and an address are never cut.
+- Higher limits: `Table` 200 rows and 12 columns, `Checklist` 60 items, `RankedList` 30, `Steps` 24, `Stack` 24,
+  `StatRow` 8, `PieChart` 10, `BarChart` 60, `Map` 60. A block past its limit showed nothing.
+
+### Added (a config save whose caller shows the failure)
+- `updateAgentConfig(id, agent, block, { showErrors: false })`: a refused save rejects with the `ApiError` and
+  does not reach `onError`. Without the option nothing changes.
+
+### Added (upload progress while a send holds the files)
+- `submit(ids, { keepListed: true })` on the prompt attachment controller and `usePromptAttachments`: the
+  handed-off entries stay in `attachments`, marked `submitted`, so a composer that keeps its draft on screen
+  still draws their progress. Without the option nothing changes.
+- A `409 session_already_exists` answer to a session create no longer reaches `onError`; the call still
+  rejects with the `ApiError`. A caller that sends a create again under the id it minted opens that session.
+
+### Added (ask for a session you may not read)
+- `GrantResourceType` takes `'session'` (level `read`). `getWorkspaceSession` of a session a workspace member may not
+  read still answers 404; `requestAccessOf(error)` now returns the ask for it. An allow adds the person to the session's sharing.
+- `GrantRequest.requester_name` and `resource_name`: who asks, and the session's title, for a caller who may decide the request.
+- `useGrantRequests(id, { refetchInterval })` polls while the caller waits for a decision.
+
+### Changed (an agent pick switches the session for every client)
+- `useSessionModelSelection` with `projectSessionId`: `agent.set` calls `PUT /workspaces/:id/sessions/:sid/agent`,
+  and `agent.current` is the agent the session saves. A refused switch changes nothing and goes to `onToast`.
+  `agent.pendingSwitch()` is a promise while a switch runs; await it before a send. `useSessionAgentSwitch` is
+  the same switch without the model state.
+- `model.fromSession`: `model.currentKey` is the session's own model, which an agent switch keeps, not a
+  default of the agent.
+- `session.send(…, { agent })` switches the session. Without `agent` the session's saved agent runs.
+
+### Changed (a model pick is instant and applies to the next prompt)
+- `useSessionModelSelection`: `model.set` changes `model.currentKey` and `model.sendKey` at once and
+  makes no request. The next prompt carries the pick. Before, a pick waited for
+  `PUT /workspaces/:id/sessions/:sid/model`, which also reconfigured the running session. To change
+  the session's saved model, call `setWorkspaceSessionModel` or `session.changeModel`.
+- `onModelChanged` runs in the same tick as `model.set(model, { recent: true })`.
+- `useRuntimeLocal` takes `projectSessionId`: a pick is kept under the durable session id, so one made
+  while the session boots stands in the live thread. An automatic seed no longer replaces a pick, and
+  a gateway fallback outranks a pick only after a prompt carried it.
+- `useModelStore`: `isSessionModelUnsent(sessionId)` and `settleSessionModel(sessionId, pick, atMs, sent)`.
+
+### Changed (the age of a message follows `locale`; no type changes)
+- `formatMessageDay` writes the age in the `locale` it is given ("vor 3 Stunden"), as it already did
+  the date. Without a `locale`, with an English one, or on a runtime without
+  `Intl.RelativeTimeFormat` (Hermes), the text is the same English as before.
+
+### Added (one agent's own model fallback chain)
+- `setGatewayAgentFallback(workspaceId, agentName, chain)` and `resetGatewayAgentFallback(workspaceId, agentName)`,
+  on the client as `workspace(id).gateway.routing.setAgent` and `.resetAgent`, and on React
+  `useGatewayRoutingPolicy` as `setAgent` and `resetAgent`. The chain replaces the workspace's fallback chain
+  and per-model rules for that agent's sessions. `GatewayRoutingPolicyDocument.agents` lists the agents that
+  have one; every other agent inherits.
+
+### Added (GitHub sync: the repository, the config and `/Project` in step, both ways)
+- `getGitSync`, `setGitSyncEnabled`, `runGitSync` and `confirmGitSyncDeletes`, on the client as
+  `workspace(id).gitSync` (`get`, `setEnabled`, `run`, `confirmDeletes`), and React
+  `useGitSync(workspaceId)`, with the types `GitSyncState`, `GitSyncConflict` and `GitSyncRunResult`.
+  Off by default; for a workspace served from its config volume (else 409 `config_volume_off`).
+
+### Added (stream one workspace file's raw bytes to disk)
+- `workspaceFileRawRequest(workspaceId, path, ref?)` (`AuthenticatedRequest`): the
+  `GET /workspaces/:id/files/raw` read of `fetchWorkspaceFileRaw` as `{ url, headers }`, for a host
+  that streams the file to disk itself (React Native's `FileSystem.downloadAsync`), like
+  `workspaceArchiveRequest` for the zip.
+
+### Fixed (a session's live-stream state follows its one connection; no type changes)
+- `subscribeRuntimeStream`: for a session view (`useSession`), `open` and `lost` now follow the
+  session's shared connection (`GET .../events`). Its first frame, the 15 s heartbeat on an idle
+  session, is the `open`; its drop is the `lost`. Before, `open` waited for a runtime event, so an
+  idle session stayed `connecting` and a host read it as "live updates paused".
+- `notifyHostSignal('retry')` replaces the session stream's connection at once, at the same
+  cursors, also over a socket that died without an error; `'retry'` and `'online'` skip a backoff
+  wait. Before, a retry re-joined the same connection and waited out its backoff (up to 30 s).
+
+### Changed (the config in Files is one folder, `/Config`; flag `path_access`; no type changes)
+- With `path_access` on, Files shows the workspace config in one folder, `/Config`, that mirrors the
+  repository path for path: `/Config/kortix.yaml`, `/Config/agents/<name>.yaml`,
+  `/Config/skills/<slug>/SKILL.md`, `/Config/workflows/...`. The tree paths `/Agents/<name>.yaml` and
+  `/Skills/<slug>` are gone: pass `/Config/agents/...` and `/Config/skills/...` to `getFolderAccess`,
+  `shareFolder`, `uploadDriveFile`, `listConfigSuggestions({ path })` and the other Files calls.
+  `HeldConfigChangeRequirements.paths[].tree` and `.reads` name the new paths.
+- `/Agents/<agent>` is only each agent's own Files folder. `Agents` and `Skills` are no reserved
+  Drive names: `files_reserved_name_taken` (409) names only a top-level folder that looks like
+  `Config`.
+- `general_role_top_folder_only` (400): a role's general access row stands on `/Config` or on a file
+  or folder directly in it (`/Config/agents`, `/Config/skills`, `/Config/workflows`).
+
 ### Added (ask for access to one resource)
 - `requestAccess(workspaceId, { resourceType, resourceId, level?, reason? })`, `listGrantRequests`,
   `decideGrantRequest` (`GrantRequest`, `GrantRequestDecision`, `GrantResourceType`, `GrantLevel`):
@@ -55,7 +154,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   202, `code` `agent_config_held`) instead of resolving it as saved. Before, a caller read it as a
   saved block. With the flag off a held answer comes only from an agent session's save.
 - `AgentConfigResponse.access` (`AgentConfigAccess`): with `path_access` on, for a person, their level
-  on `/Agents/<name>.yaml` (`read`, `write`, `manage`) and the keys their save applies (`saves`).
+  on `/Config/agents/<name>.yaml` (`read`, `write`, `manage`) and the keys their save applies (`saves`).
   A change of any other key at `write` is a suggestion a person with manage accepts. At `read`,
   `saves` is empty: every change is a suggestion.
 - `AgentConfigResponse.suggestion` (`AgentConfigSuggestion`): the caller's own open suggestion that
@@ -163,8 +262,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the writer does not read its file, and an accept is refused (403, `action` `project.file.read`)
   when the accepter does not.
 - `HeldConfigChangeRequirements.reads` (optional): the Files paths an accepter must read: a skill's
-  folder (`/Skills/<name>`, or `/Skills` for a list that gives an agent every skill), or the file of
-  a prompt, a tool, an extension or a command (`/Config/...`).
+  folder (`/Config/skills/<name>`, or `/Config/skills` for a list that gives an agent every skill), or
+  the file of a prompt, a tool, an extension or a command (`/Config/...`).
 
 ### Added (Bots v1: Bots = Agents; flag `kortix_bot`)
 - `markBotRead`, `listAllBotRuns` and `getNeedsYou`, on the client

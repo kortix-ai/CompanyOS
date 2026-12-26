@@ -1,5 +1,5 @@
 /**
- * Agents' own folders (Bots v1, flag `kortix_bot`): the database side of
+ * Agents' own folders (Bots v1, flag `kortix_v2_ux`): the database side of
  * `/Agents/<agent>`, mounted read-write at /drives/agent. The decisions are
  * pure and live in ./folders.ts (`agentFolderOwner`, `agentFolderGrants`).
  *
@@ -13,10 +13,11 @@
  * - A person reads the folder of each primary agent they may run, and writes
  *   it when they own the agent (Personal Bot) or may write agents.
  *
- * Every function here runs only with `kortix_bot` on; the callers check it, so
+ * Every function here runs only with `kortix_v2_ux` on; the callers check it, so
  * with the flag off none of these queries runs.
  */
 import { schema } from '@kortix/db';
+import { WORKSPACE_MEMORY_FOLDER_DIR } from '@kortix/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { actorForUser } from '../iam/actor';
@@ -25,8 +26,21 @@ import { logger } from '../lib/logger';
 import { db } from '../shared/db';
 import { projectsView } from '../workspaces/rows';
 import { projectPrimaryAgents } from './agent-drives';
-import { AGENTS_DIR, FOLDER_MARKER, agentFolder, agentFolderEligible, agentFolderGrants, agentFolderOwner, isAgentFolder } from './folders';
+import { driveStateOf, workspaceFolderOf } from './project-folder';
+import { AGENTS_DIR, FOLDER_MARKER, agentFolder, agentFolderEligible, agentFolderGrants, agentFolderOwner, isAgentFolder, MEMORY_DIR_NAME } from './folders';
 import { DriveStorageError, type DriveVolume, driveStorageAvailable, listVolumeFilesPage, type VolumeEntry, writeVolumeFile } from './volumes';
+
+/**
+ * The folder agent `slug` keeps its memory in: the one its turns list and its
+ * sessions write. `memory_v2` moves it into workspace memory (the `agent`
+ * store, memory/store-access.ts); before that it is `Memory/` in the agent's own folder,
+ * mounted at /drives/agent.
+ */
+export function agentMemoryRoot(metadata: unknown, slug: string): string {
+  return resolveFeatureFlag(metadata, 'memory_v2')
+    ? `${workspaceFolderOf(driveStateOf(metadata)).memory}/agents/${slug}`
+    : `${agentFolder(slug)}/${MEMORY_DIR_NAME}`;
+}
 
 /** The same bound as the Bot v0 spawn-chain walk (projects/lib/bots/memory.ts `sessionBot`). */
 const MAX_CHAIN_DEPTH = 20;
@@ -60,7 +74,8 @@ async function sessionChain(projectId: string, sessionId: string): Promise<Chain
     )
     SELECT c.depth, c.agent_name, c.account_id, c.created_by,
            COALESCE(
-             (SELECT ch.agent_name FROM kortix.agent_chat_runs r JOIN kortix.agent_chats ch ON ch.chat_id = r.chat_id
+             -- A channel's run names its own agent; a 1:1 runs the chat's.
+             (SELECT COALESCE(ch.agent_name, r.agent_name) FROM kortix.agent_chat_runs r JOIN kortix.agent_chats ch ON ch.chat_id = r.chat_id
                WHERE r.session_id = c.session_id AND ch.project_id = c.project_id LIMIT 1),
              (SELECT ch.agent_name FROM kortix.agent_chats ch
                WHERE ch.current_session_id = c.session_id AND ch.project_id = c.project_id LIMIT 1)
@@ -88,7 +103,7 @@ async function agentsWithDriveOff(projectId: string, agentNames: readonly string
 
 /**
  * The agent folder a session mounts at /drives/agent (`agentFolderOwner`), or
- * null. The caller checks `kortix_bot`. An unknown session mounts none. The
+ * null. The caller checks `kortix_v2_ux`. An unknown session mounts none. The
  * session's person (`created_by`) must still be able to run the agent now:
  * both the mount plan and a session token's Drive grant read this answer.
  */
@@ -115,7 +130,7 @@ async function personMayRunAgent(projectId: string, accountId: string, userId: s
 
 /**
  * The folder a new root session of `agentName` mounts at /drives/agent (the
- * agent page's mount plan), or null. The caller checks `kortix_bot`.
+ * agent page's mount plan), or null. The caller checks `kortix_v2_ux`.
  */
 export async function agentOwnFolder(projectId: string, agentName: string): Promise<string | null> {
   const primary = await projectPrimaryAgents(projectId);
@@ -126,22 +141,23 @@ export async function agentOwnFolder(projectId: string, agentName: string): Prom
 
 /**
  * A person's computed grants on agents' own folders (`agentFolderGrants`).
- * The caller checks `kortix_bot` and leaves admins out (they manage every
- * folder). `usable` and `mayWriteAgents` are asked only when the project has
+ * The caller checks `kortix_v2_ux` and leaves admins out (they manage every
+ * folder). `usable` and `writable` are asked only when the project has
  * a primary agent.
  */
 export async function agentFolderGrantsFor(input: {
   projectId: string;
   userId: string;
   usable: () => Promise<readonly string[]>;
-  mayWriteAgents: () => Promise<boolean>;
+  /** Of `agents`, the ones the person may write ({@link writableDriveAgents}). */
+  writable: (agents: readonly string[]) => Promise<readonly string[]>;
 }): Promise<Array<{ path: string; level: 'read' | 'write' }>> {
   const primary = await projectPrimaryAgents(input.projectId);
   const eligible = [...primary].filter((name) => agentFolderEligible(name, primary));
   if (eligible.length === 0) return [];
-  const [usable, mayWriteAgents, rows] = await Promise.all([
+  const [usable, writable, rows] = await Promise.all([
     input.usable(),
-    input.mayWriteAgents(),
+    input.writable(eligible),
     db
       .select({ agentName: schema.agentProfiles.agentName, ownerUserId: schema.agentProfiles.ownerUserId })
       .from(schema.agentProfiles)
@@ -151,7 +167,7 @@ export async function agentFolderGrantsFor(input: {
     userId: input.userId,
     primary,
     usable: new Set(usable),
-    mayWriteAgents,
+    writable: new Set(writable),
     owners: new Map(rows.map((row) => [row.agentName, row.ownerUserId])),
   });
 }
@@ -163,7 +179,7 @@ export async function agentFolderGrantsFor(input: {
  * nothing for the mount. Asked once per folder and process.
  */
 export async function ensureAgentFolderMade(volume: DriveVolume, path: string): Promise<void> {
-  if (!isAgentFolder(path)) return;
+  if (!isAgentFolder(path) && path !== WORKSPACE_MEMORY_FOLDER_DIR) return;
   const key = `${volume.name}\u0000${path}`;
   if (madeFolders.has(key)) return;
   madeFolders.add(key);
@@ -199,7 +215,7 @@ export async function onAgentDriveSwitch(projectId: string, agentName: string): 
 
 /**
  * Follow a change of the grants on agent `agentName` (the agent share dialog,
- * the Access dialog, a Bot's visibility): with `kortix_bot` on and a primary
+ * the Access dialog, a Bot's visibility): with `kortix_v2_ux` on and a primary
  * agent, running sessions attach or detach /drives/agent now
  * (`onAgentDriveSwitch`), so a person whose grant was taken away loses the
  * folder in the boxes already running. Never throws: a grant write never fails
@@ -209,7 +225,7 @@ export async function onAgentGrantChange(projectId: string | null | undefined, a
   if (!projectId || !agentName) return 0;
   try {
     const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
-    if (!row || !resolveFeatureFlag(row.metadata, 'kortix_bot')) return 0;
+    if (!row || !resolveFeatureFlag(row.metadata, 'kortix_v2_ux')) return 0;
     if (!agentFolderEligible(agentName, await projectPrimaryAgents(projectId))) return 0;
     return await onAgentDriveSwitch(projectId, agentName);
   } catch (err) {

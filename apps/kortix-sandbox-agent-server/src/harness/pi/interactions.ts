@@ -486,9 +486,19 @@ export function reviewLinkNote(reviewUrl: string | undefined): string {
     : ''
 }
 
-/** The key an approval and the agent's re-run of the same call share: the tool and its canonical arguments. */
+/**
+ * The key an approval and the agent's re-run of the same call share: the tool and its canonical
+ * arguments. A bash call's `description` is left out: it is a label for people, changes nothing the
+ * command does, and the agent words it anew on the re-run.
+ */
 export function permissionArgsHash(tool: string, args: unknown): string {
-  return createHash('sha256').update(`${tool}\n${canonicalJson(args ?? null)}`).digest('hex')
+  return createHash('sha256').update(`${tool}\n${canonicalJson(tool === 'bash' ? withoutLabel(args) : (args ?? null))}`).digest('hex')
+}
+
+function withoutLabel(args: unknown): unknown {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return args ?? null
+  const { description: _label, ...rest } = args as Record<string, unknown>
+  return rest
 }
 
 function canonicalJson(value: unknown): string {

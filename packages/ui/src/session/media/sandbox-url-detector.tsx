@@ -20,6 +20,7 @@ import {
 } from '@kortix/sdk';
 import { enrichPreviewMetadata } from '../../internal/lib/utils/session-context';
 import { openTabAndNavigate } from '../../internal/stores/tab-store';
+import { useSessionIds } from '../../providers/session-ids';
 import { useUiShallowNavigate } from '../../providers/ui-provider';
 import {
   ArrowSquareOutIcon as ExternalLink,
@@ -178,6 +179,7 @@ function InlineIframePreview({ proxyUrl, port }: { proxyUrl: string; port: numbe
         >
           <button
             type="button"
+            aria-expanded={expanded}
             onClick={() => setExpanded((v) => !v)}
             aria-label={
               expanded
@@ -245,6 +247,7 @@ function SandboxUrlChip({
   const tabHref = `/p/${detected.port}`;
   const internalUrl = toInternalUrl(detected.port, detected.path);
 
+  const { embedded } = useSessionIds();
   const shallowNavigate = useUiShallowNavigate();
   const navigateToPreviewTab = useCallback(() => {
     openTabAndNavigate({
@@ -273,7 +276,7 @@ function SandboxUrlChip({
       <Globe className="text-muted-foreground size-3.5 shrink-0" />
 
       <button
-        onClick={navigateToPreviewTab}
+        onClick={embedded ? handleOpenExternal : navigateToPreviewTab}
         className="group/link flex min-w-0 items-baseline gap-1 text-left"
       >
         <span className="text-foreground/80 group-hover/link:text-primary text-xs font-medium whitespace-nowrap tabular-nums transition-colors">
@@ -319,7 +322,7 @@ function SandboxUrlChip({
             type="button"
             variant="ghost"
             size="icon"
-            onClick={navigateToPreviewTab}
+            onClick={embedded ? handleOpenExternal : navigateToPreviewTab}
             aria-label={tHardcodedUi.raw(
               'componentsThreadContentSandboxUrlDetector.line521JsxTextOpenPreview',
             )}
@@ -358,7 +361,8 @@ export function CodeBlockEndpoints({ content, className }: CodeBlockEndpointsPro
     const detected: { detected: DetectedLocalhostUrl; proxyUrl: string }[] = [];
     for (const d of detectLocalhostUrls(safeContent)) {
       if (!d.inCodeBlock) continue;
-      detected.push({ detected: d, proxyUrl: proxyUrl(d.originalUrl) ?? d.originalUrl });
+      const url = proxyUrl(d.originalUrl);
+      if (url) detected.push({ detected: d, proxyUrl: url });
     }
     return detected;
   }, [safeContent, proxyUrl]);

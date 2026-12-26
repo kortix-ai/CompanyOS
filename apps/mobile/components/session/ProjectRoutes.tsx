@@ -100,6 +100,8 @@ export interface ProjectRouteValue {
   view: React.ReactNode;
   /** True when no page, thread, or connecting session is open. */
   isHome: boolean;
+  /** The empty-state composer just created the connecting conversation. */
+  isFirstMessage: boolean;
   /**
    * What the store has open (`projectViewKey`): null on project home. A
    * sub-page leaves when it differs from its value at the sub-page's mount.
@@ -161,9 +163,9 @@ export interface ProjectRouteValue {
    */
   renderSubPage: (pageId: SubPageId, onBack: () => void, onOpenPage?: (pageId: SubPageId) => void) => React.ReactNode;
   /**
-   * Open the caller's current chat with a Bot (`kortix_bot`): the drawer Bot
-   * row's open, with the push slide. A covering route then replaces itself
-   * with the view (useCoveringRoute). Stable.
+   * Open the caller's chat with an Agent (`kortix_bot`): its chat page
+   * (`page:agent:<botId>`, `AgentChatPage`), with the push slide. A covering
+   * route then replaces itself with the view (useCoveringRoute). Stable.
    */
   openBotChat: (bot: Bot) => void;
 }
@@ -199,7 +201,7 @@ type ProjectStackNavigation = NativeStackNavigationProp<ParamListBase>;
 
 /** `/projects/[id]` — project home. */
 export function ProjectHomeRoute() {
-  const { home, isHome, homeKey, takeDrawerSwap } = useProjectRoute();
+  const { home, isHome, homeKey, isFirstMessage, takeDrawerSwap } = useProjectRoute();
   const navigation = useNavigation<ProjectStackNavigation>();
   const isFocused = useIsFocused();
 
@@ -208,8 +210,12 @@ export function ProjectHomeRoute() {
     // covering route, or a root screen such as Billing), nothing moves here.
     if (isHome || !isFocused) return;
     if (navigation.getState().routes.some((route) => route.name === PROJECT_VIEW_ROUTE)) return;
-    navigation.dispatch(StackActions.push(PROJECT_VIEW_ROUTE, takeDrawerSwap() ? DRAWER_SWAP_PARAMS : undefined));
-  }, [isHome, isFocused, navigation, takeDrawerSwap]);
+    const fromDrawer = takeDrawerSwap();
+    // A first send changes the empty state into its conversation, not a new
+    // page. Reuse the in-place transition and keep the project stack mounted.
+    const inPlace = fromDrawer || isFirstMessage;
+    navigation.dispatch(StackActions.push(PROJECT_VIEW_ROUTE, inPlace ? DRAWER_SWAP_PARAMS : undefined));
+  }, [isHome, isFocused, navigation, takeDrawerSwap, isFirstMessage]);
 
   return <React.Fragment key={homeKey}>{home}</React.Fragment>;
 }

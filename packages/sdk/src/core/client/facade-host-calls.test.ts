@@ -73,6 +73,20 @@ test('workspace(id).config reads the git export, exports now, and pauses it', as
   ]);
 });
 
+test('workspace(id).gitSync reads the GitHub sync, turns it on, runs it and confirms a delete', async () => {
+  const gitSync = kortix.workspace('W1').gitSync;
+  await gitSync.get();
+  await gitSync.setEnabled(true);
+  await gitSync.run();
+  await gitSync.confirmDeletes('d1');
+  expect(calls).toEqual([
+    { method: 'GET', url: 'http://test.local/workspaces/W1/git/sync', body: undefined },
+    { method: 'PUT', url: 'http://test.local/workspaces/W1/git/sync', body: { enabled: true } },
+    { method: 'POST', url: 'http://test.local/workspaces/W1/git/sync/run', body: undefined },
+    { method: 'POST', url: 'http://test.local/workspaces/W1/git/sync/deletes/confirm', body: { digest: 'd1' } },
+  ]);
+});
+
 test('project(id).files.archiveRequest names the archive download', async () => {
   const request = await kortix.project('P1').files.archiveRequest('main');
   expect(request.url).toBe('http://test.local/workspaces/P1/files/archive?ref=main');

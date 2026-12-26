@@ -32,6 +32,13 @@ describe('loadSessionLogPage: GET /v1/workspaces/:p/sessions/:s/log', () => {
     expect(urls).toEqual(['http://test.local/v1/workspaces/proj%201/sessions/kses_1/log?thread=ses_a&before_seq=12&limit=40']);
   });
 
+  test('forwards the stored attachment projection together with the page cursor', async () => {
+    const urls = serve(200, page());
+    const query = { thread: 'ses_a', before_seq: 12, limit: 40, projection: 'attachments' } as const;
+    expect(await loadSessionLogPage!('proj 1', 'kses_1', query)).toEqual(page());
+    expect(urls).toEqual(['http://test.local/v1/workspaces/proj%201/sessions/kses_1/log?thread=ses_a&before_seq=12&limit=40&projection=attachments']);
+  });
+
   test('a 404 (no stored log, or an unknown thread) reads as no page: the session stays on v1', async () => {
     serve(404, { error: 'No session log for this session' });
     expect(await fetchSessionLogPage(loadSessionLogPage, 'p', 's', { limit: SESSION_LOG_FIRST_PAGE_LIMIT })).toBeNull();

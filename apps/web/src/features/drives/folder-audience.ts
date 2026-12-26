@@ -20,8 +20,8 @@
  * or on a Space's, a Bot's or an agent's own folder. No row stores it, so
  * nothing removes it.
  */
-import { PROJECT_FOLDER_DIR } from '@kortix/shared';
-import type { FolderAccessView, FolderGeneralAccessRow, FolderGrant, FolderLevel, FolderShareInput } from '@kortix/sdk';
+import { PROJECT_FOLDER_DIR, WORKSPACE_MEMORY_FOLDER_DIR } from '@kortix/shared';
+import type { FolderAccessView, FolderGeneralAccessRow, FolderGeneralLevel, FolderGrant, FolderLevel, FolderShareInput } from '@kortix/sdk';
 
 /**
  * Who opens the folder. `derived`: nothing is shared on it, and a grant Kortix
@@ -74,7 +74,8 @@ export interface FolderAccessDraft {
 
 /** What one Save writes: shares (a new grant or a new level) first, then the grants it stops. */
 export interface FolderAccessPlan {
-  put: Array<{ principalType: FolderShareInput['principalType']; principalId?: string; level: FolderLevel }>;
+  /** `list` ("Can list", AD82) only for general access: everyone in the workspace or a role. */
+  put: Array<{ principalType: FolderShareInput['principalType']; principalId?: string; level: FolderGeneralLevel }>;
   remove: string[];
 }
 
@@ -88,9 +89,9 @@ export function inProjectFolder(path: string): boolean {
   return path === PROJECT_FOLDER_DIR || path.startsWith(`${PROJECT_FOLDER_DIR}/`);
 }
 
-/** Why Kortix gives a derived grant: `/Project` follows repository access; any other is Kortix's own (a Space's, a Bot's, an agent's folder). */
+/** Why Kortix gives a derived grant: `/Project`, and `/Memory` with one tree, follow repository access; any other is Kortix's own (a Space's, a Bot's, an agent's folder). */
 export function derivedFrom(g: Pick<FolderGrant, 'path'>): DerivedReason {
-  return inProjectFolder(g.path) ? 'repository' : 'kortix';
+  return inProjectFolder(g.path) || g.path === WORKSPACE_MEMORY_FOLDER_DIR ? 'repository' : 'kortix';
 }
 
 /** A row's React key: the grant's id, or for one Kortix derives (one per principal and path) those two. */
@@ -161,58 +162,120 @@ export function planFolderAccess(current: FolderAudience, draft: FolderAccessDra
 
 // ─── With `path_access` on (Drive-style Access Plan A6.2) ──────────────────
 
-const LEVEL_RANK: Record<FolderLevel | 'none', number> = { none: 0, read: 1, write: 2, manage: 3 };
+/** AD82: none < list < read < write < manage. "Can list" shows names and opens nothing. */
+const LEVEL_RANK: Record<FolderGeneralLevel | 'none', number> = { none: 0, list: 1, read: 2, write: 3, manage: 4 };
 
-/** The higher of two levels; `none` is below `read`. */
-export function maxLevel<L extends FolderLevel | 'none'>(a: L, b: L): L {
+/** The higher of two levels; `none` is below `list`, `list` below `read`. */
+export function maxLevel<L extends FolderGeneralLevel | 'none'>(a: L, b: L): L {
   return LEVEL_RANK[a] >= LEVEL_RANK[b] ? a : b;
 }
 
-/** `a` is below `b`; `none` is below `read`. */
-export function levelBelow(a: FolderLevel | 'none', b: FolderLevel | 'none'): boolean {
+/** `a` is below `b`; `none` is below `list`, `list` below `read`. */
+export function levelBelow(a: FolderGeneralLevel | 'none', b: FolderGeneralLevel | 'none'): boolean {
   return LEVEL_RANK[a] < LEVEL_RANK[b];
 }
 
-/** The top folders of the workspace config in Files: a role's general access is set on these only. */
-export const CONFIG_TREE_TOPS: readonly string[] = ['/Agents', '/Skills', '/Config'];
+/**
+ * The workspace config in Files with `path_access` on (decision AD81): one
+ * folder, `/Config`, that mirrors the repository path for path
+ * (`/Config/kortix.yaml`, `/Config/agents/<name>.yaml`,
+ * `/Config/skills/<slug>/SKILL.md`). Its area folders `/Config/agents` and
+ * `/Config/skills` keep their own rule terms. The API's `CONFIG_TREE`
+ * (iam/path-access.ts) has the same values.
+ */
+export const CONFIG_TREE = { agents: '/Config/agents', skills: '/Config/skills', config: '/Config' } as const;
+
+/** The root of the config tree: `/Config`, the whole repository. The Files root lists it as the one config folder. */
+export const CONFIG_TREE_ROOT: string = CONFIG_TREE.config;
+
+/** The area folders of the config tree. The API never moves, renames or deletes them. */
+export const CONFIG_TREE_FOLDERS: readonly string[] = [CONFIG_TREE.agents, CONFIG_TREE.skills, CONFIG_TREE.config];
+
+/** `path` is `folder` or lies in it (exact case). */
+const within = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
 
 /**
- * `path` is in the config tree with `path_access` on (AD15, AD36): `/Agents`
- * and an agent's definition `/Agents/<name>.yaml`, `/Skills` and `/Config`
- * and everything in them. A Bot's folder `/Agents/<name>/` is Files.
+ * `path` is in the config tree with `path_access` on (AD81): `/Config` and
+ * everything in it. `/Agents/<agent>/` is each agent's own Files folder, as
+ * `/Users/<name>/` is a person's: no config.
  */
 export function isConfigTreePath(path: string): boolean {
-  if (path === '/Agents' || /^\/Agents\/[^/]+\.ya?ml$/i.test(path)) return true;
-  return ['/Skills', '/Config'].some((top) => path === top || path.startsWith(`${top}/`));
-}
-
-/** `/Agents` or an agent's definition `/Agents/<name>.yaml`: where the agent-edit warning applies (AD20). */
-export function isAgentDefinitionPath(path: string): boolean {
-  return path === '/Agents' || /^\/Agents\/[^/]+\.ya?ml$/i.test(path);
-}
-
-/** `foo` for `/Agents/foo.yaml`: the agent a definition file defines; null for any other path. */
-export function agentOfDefinitionPath(path: string): string | null {
-  return /^\/Agents\/([^/]+)\.ya?ml$/i.exec(path)?.[1] ?? null;
+  return within(path, CONFIG_TREE_ROOT);
 }
 
 /**
- * Whom general access at a config path reaches (decision AD45): on `/Agents`
- * each person reaches only the agents they may use (`agents`); on
- * `/Agents/<n>.yaml` only the people who may use `<n>` (`agentUsers`);
- * elsewhere everyone in the workspace.
+ * Whether a role's general access row can stand on config path `path`
+ * (AD40, AD81): an area folder (`/Config`, `/Config/agents`,
+ * `/Config/skills`) or an entry directly in `/Config` (`/Config/workflows`,
+ * `/Config/kortix.yaml`). Any other path answers 400
+ * `general_role_top_folder_only`. The API's `isGeneralRoleTree` gives the
+ * same answer.
+ */
+export function isGeneralRoleTree(path: string): boolean {
+  if (CONFIG_TREE_FOLDERS.includes(path)) return true;
+  const rest = path.startsWith(`${CONFIG_TREE_ROOT}/`) ? path.slice(CONFIG_TREE_ROOT.length + 1) : '';
+  return rest !== '' && !rest.includes('/');
+}
+
+/** `foo` for `/Config/agents/foo.yaml` (or `.yml`): the agent a definition file defines; null for any other path. */
+export function agentOfDefinitionPath(path: string): string | null {
+  if (!path.startsWith(`${CONFIG_TREE.agents}/`)) return null;
+  return /^([^/]+)\.ya?ml$/i.exec(path.slice(CONFIG_TREE.agents.length + 1))?.[1] ?? null;
+}
+
+/** `/Config/agents` or an agent's definition `/Config/agents/<name>.yaml`. */
+export function isAgentDefinitionPath(path: string): boolean {
+  return path === CONFIG_TREE.agents || agentOfDefinitionPath(path) !== null;
+}
+
+/**
+ * Whom general access at a config path reaches (decision AD45): on
+ * `/Config/agents` each person reaches only the agents they may use
+ * (`agents`); on `/Config/agents/<n>.yaml` only the people who may use `<n>`
+ * (`agentUsers`); elsewhere everyone in the workspace.
  */
 export type GeneralAudience = { kind: 'workspace' } | { kind: 'agents' } | { kind: 'agentUsers'; agent: string };
 
 export function generalAudienceAt(path: string): GeneralAudience {
-  if (path === '/Agents') return { kind: 'agents' };
+  if (path === CONFIG_TREE.agents) return { kind: 'agents' };
   const agent = agentOfDefinitionPath(path);
   return agent ? { kind: 'agentUsers', agent } : { kind: 'workspace' };
 }
 
-/** The server answered `view` for a config path: only a config path carries general access. */
-export function isConfigAccess(view: Pick<FolderAccessView, 'generalAccess' | 'general'>): boolean {
-  return view.generalAccess !== undefined || view.general !== undefined;
+/**
+ * The server answered `view` for a config path. A Files folder carries
+ * general access too since AD82 (its "Can list" rows), so the path decides.
+ */
+export function isConfigAccess(view: Pick<FolderAccessView, 'path' | 'generalAccess' | 'general'>): boolean {
+  return isConfigTreePath(view.path) && (view.generalAccess !== undefined || view.general !== undefined);
+}
+
+/**
+ * A Files folder's "Can list" for everyone in the workspace (AD82), as the
+ * share dialog edits it: `takes` when the server serves the folder's general
+ * access rows (`path_access` on, a folder that takes one); this folder's own
+ * row; and the nearest row above, which a folder below cannot take away.
+ */
+export function filesListAudience(view: Pick<FolderAccessView, 'path' | 'general'>): {
+  takes: boolean;
+  own: FolderGeneralAccessRow | null;
+  inherited: FolderGeneralAccessRow | null;
+} {
+  const rows = isConfigTreePath(view.path) ? undefined : view.general;
+  const list = (rows ?? []).filter((r) => r.principalType === 'workspace' && r.level === 'list');
+  return {
+    takes: rows !== undefined,
+    own: list.find((r) => !r.inherited) ?? null,
+    // The nearest folder above: the longest path.
+    inherited: list.filter((r) => r.inherited).sort((a, b) => b.path.length - a.path.length)[0] ?? null,
+  };
+}
+
+/** What Save writes for a Files folder's "Can list" (AD82): add this folder's row, or remove it. */
+export function planFilesList(current: ReturnType<typeof filesListAudience>, listed: boolean): FolderAccessPlan {
+  if (listed && !current.own && !current.inherited) return { put: [{ principalType: 'workspace', level: 'list' }], remove: [] };
+  if (!listed && current.own?.grantId) return { put: [], remove: [current.own.grantId] };
+  return { put: [], remove: [] };
 }
 
 /** Whom the share picker offers. */
@@ -222,16 +285,14 @@ export type SharePrincipalKind = 'member' | 'group' | 'agent';
  * Whom a path can be shared with, as the share API takes them:
  * - `path_access` off: agents only (today's dialog).
  * - a config path: people, teams and agents.
- * - a Files folder: people and teams, plus agents while `shared_drives` is on
- *   (else an agent share answers 403 `feature_disabled`); in `/Project` no
- *   person or team (409 `project_folder_follows_repository`).
+ * - a Files folder, `/Project` included (decision AD98): people and teams,
+ *   plus agents while `shared_drives` is on (else an agent share answers 403
+ *   `feature_disabled`).
  */
 export function sharePrincipalKinds(input: { pathAccess: boolean; sharedDrives: boolean; config: boolean; path: string }): SharePrincipalKind[] {
   if (!input.pathAccess) return ['agent'];
   if (input.config) return ['member', 'group', 'agent'];
-  const agents: SharePrincipalKind[] = input.sharedDrives ? ['agent'] : [];
-  if (inProjectFolder(input.path)) return agents;
-  return ['member', 'group', ...agents];
+  return ['member', 'group', ...(input.sharedDrives ? (['agent'] as const) : [])];
 }
 
 /** One general access row of a config path as the dialog edits it: everyone in the workspace, or the holders of one role. */
@@ -239,7 +300,7 @@ export interface GeneralAccessDraft {
   /** The role id; null for everyone in the workspace. */
   roleId: string | null;
   label: string;
-  level: FolderLevel;
+  level: FolderGeneralLevel;
   /** Set when the row is stored on this path. */
   grantId?: string;
 }
@@ -247,9 +308,9 @@ export interface GeneralAccessDraft {
 /** A config path's access, as the dialog edits it. */
 export interface ConfigAccessDraft {
   named: NamedAccess[];
-  /** Everyone in the workspace: the level of this path's own row, `none` without one. */
-  workspace: FolderLevel | 'none';
-  /** The roles that get more here: this path's own rows (a top folder only). */
+  /** Everyone in the workspace: the level of this path's own row, `none` without one. `list` is "Can list" (AD82). */
+  workspace: FolderGeneralLevel | 'none';
+  /** The roles that get more here: this path's own rows (only where {@link isGeneralRoleTree} holds). */
   roles: GeneralAccessDraft[];
 }
 
@@ -259,7 +320,7 @@ interface ConfigAudience extends ConfigAccessDraft {
   /** This path's own row for everyone in the workspace. */
   workspaceGrantId: string | null;
   /** What everyone in the workspace gets from a folder above, and where. */
-  workspaceInherited: { level: FolderLevel | 'none'; path: string | null };
+  workspaceInherited: { level: FolderGeneralLevel | 'none'; path: string | null };
   /** Role rows set on a folder above. */
   rolesInherited: FolderGeneralAccessRow[];
   /** Grants made on folders above, nearest first. */
@@ -305,7 +366,7 @@ export function configAudience(view: Pick<FolderAccessView, 'grants' | 'general'
 }
 
 /** What everyone in the workspace gets on the path: its own row, or the best row above. */
-export function workspaceLevel(audience: Pick<ConfigAudience, 'workspace' | 'workspaceInherited'>): FolderLevel | 'none' {
+export function workspaceLevel(audience: Pick<ConfigAudience, 'workspace' | 'workspaceInherited'>): FolderGeneralLevel | 'none' {
   return maxLevel(audience.workspace, audience.workspaceInherited.level);
 }
 
@@ -314,7 +375,7 @@ export function workspaceLevel(audience: Pick<ConfigAudience, 'workspace' | 'wor
  * when a folder above gives it already (rows only add, so a row here at or
  * below that level changes nothing).
  */
-export function workspaceRowFor(audience: Pick<ConfigAudience, 'workspaceInherited'>, level: FolderLevel | 'none'): FolderLevel | 'none' {
+export function workspaceRowFor(audience: Pick<ConfigAudience, 'workspaceInherited'>, level: FolderGeneralLevel | 'none'): FolderGeneralLevel | 'none' {
   return levelBelow(audience.workspaceInherited.level, level) ? level : 'none';
 }
 
@@ -346,11 +407,14 @@ export function planConfigAccess(current: ConfigAudience, draft: ConfigAccessDra
  * Decision AD20 (decided 2026-12-11): write on an agent's definition counts
  * only for an agent that holds every grant of that agent; people and teams
  * get a warning, no block. True when Save gives a person, a team, everyone
- * in the workspace or a role write or manage on `/Agents` or an agent's
- * definition: they can then change what the agent does with its own access.
+ * in the workspace or a role write or manage on an agent's definition or on
+ * a folder that holds one (`/Config/agents`, and `/Config` above it: access
+ * flows down, AD81): they can then change what the agent does with its own
+ * access.
  */
 export function warnsAgentEdit(path: string, plan: Pick<FolderAccessPlan, 'put'>): boolean {
-  return isAgentDefinitionPath(path) && plan.put.some((p) => p.principalType !== 'agent' && p.level !== 'read');
+  const holdsDefinitions = path === CONFIG_TREE_ROOT || isAgentDefinitionPath(path);
+  return holdsDefinitions && plan.put.some((p) => p.principalType !== 'agent' && p.level !== 'read' && p.level !== 'list');
 }
 
 /**
@@ -385,4 +449,16 @@ export function generalRoleId(role: Pick<ListedRole, 'role_id' | 'key' | 'is_sys
  */
 export function rowNamesRole(row: Pick<GeneralAccessDraft, 'roleId' | 'label'>, role: ListedRole): boolean {
   return row.roleId === role.role_id || row.roleId === generalRoleId(role) || (role.is_system && row.label === role.name);
+}
+
+/**
+ * The path whose access decides a listed item, as the API's `list_only`
+ * refusal names it (apps/api/src/iam/path-access.ts `levelTreePath`): any
+ * other entry of an agent in `/Config/agents` takes its file's,
+ * `/Config/agents/<name>.yaml`. Every other path decides itself.
+ */
+export function listedDecidingPath(path: string): string {
+  const m = /^\/Config\/agents\/([^/]+)(\/.*)?$/.exec(path);
+  if (!m || (!m[2] && m[1]!.endsWith('.yaml'))) return path;
+  return `/Config/agents/${m[1]!.split('.')[0]}.yaml`;
 }

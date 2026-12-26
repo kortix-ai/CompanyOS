@@ -23,11 +23,14 @@ import { and, eq, sql } from 'drizzle-orm';
 
 const { accountMembers, iamRoleActions, iamRoles, platformUserRoles, projectSessions, roleAssignments, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
+const { config } = await import('../config');
 const { app } = await import('../index');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { toggleEffectsSettled } = await import('../feature-flags/toggle-effects');
 const publishModule = await import('../config-releases/publish');
+const archiveStore = await import('../config-releases/store');
+const { MemoryConfigArchiveStore } = await import('../config-releases/__tests__/fakes');
 const convergence = await import('../projects/lib/session-config-convergence');
 const networkApply = await import('../projects/lib/session-network-apply');
 const { repositoryAccessFollowsSettled } = await import('../projects/lib/session-repository-access');
@@ -51,6 +54,11 @@ let operator = '';
 let sessionKey = '';
 let fileReader = '';
 
+/** Forget the requests. Version ids stay ones Kortix serves: off sends the head to git first. */
+const resetPlatinum = () => {
+  platinum.reset();
+  platinum.servableIds = true;
+};
 const box = () => platinum.sandboxes.get(EXT)!;
 const setFlag = (enabled: boolean) =>
   app.request(`/v1/admin/api/projects/${projectId}/features`, {
@@ -98,13 +106,21 @@ const launcherReads = (on: boolean) =>
     ? db.insert(roleAssignments).values({ accountId, principalType: 'user', principalId: LAUNCHER, roleId: fileReader, scopeType: 'project', scopeId: projectId })
     : db.delete(roleAssignments).where(and(eq(roleAssignments.principalId, LAUNCHER), eq(roleAssignments.roleId, fileReader)));
 
+// The kill switch of Drive-style access: config_volume on would switch it too (the fold, A8.5) and move every
+// agent into its own file, saved as the account owner, whom this suite's account lacks.
+// integration-path-access-fold.test.ts runs that switch.
+const archives = new MemoryConfigArchiveStore();
+const archive = spyOn(archiveStore, 'getConfigArchiveStore').mockReturnValue(archives);
+const savedPathAccess = config.KORTIX_PATH_ACCESS;
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only project-folder-follow');
+  config.KORTIX_PATH_ACCESS = 'off';
   await db.execute(sql`alter table kortix.account_tokens add column if not exists agent_grant jsonb`);
   await db.execute(sql`alter table kortix.account_tokens add column if not exists session_id text`);
   await db.execute(sql`alter table kortix.account_tokens add column if not exists service_account_id uuid`);
   await db.insert(platformUserRoles).values({ accountId: OPERATOR, role: 'admin' });
   installFakePlatinum();
+  platinum.servableIds = true;
   // No agent declared: the session's grant is null, so its repository access follows its launcher's file rights.
   const ws = await workspace('project-folder-follow', { 'kortix.yaml': 'kortix_version: 3\n', 'docs/guide.md': '# Guide\n' }, {
     metadata: { experimental: { config_volume: false }, project_folder: MADE },
@@ -143,6 +159,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  archive.mockRestore();
+  config.KORTIX_PATH_ACCESS = savedPathAccess;
   platinum.sandboxes.delete(EXT);
   removeFakePlatinum();
   await db.execute(sql`delete from kortix.account_tokens where account_id = ${accountId}`);
@@ -158,13 +176,13 @@ afterAll(async () => {
 describe("a running box's /drives/project follows the flag and its repository access", () => {
   test('config_volume on: the box attaches /Project read-only and the default branch is republished; off: the box detaches it and the branch is republished again', async () => {
     expect(box().has(MOUNT)).toBe(false);
-    platinum.reset();
+    resetPlatinum();
     expect(await flip(true)).toEqual(['main']);
     const drive = (await findProjectDrive(projectId))!;
     expect(box().get(MOUNT)).toEqual({ volume: drive.platinumVolumeName, read_only: true, subdir: '/Project' });
     expect(platinum.requests).toContain(`POST ${MOUNT_REQUEST}`);
 
-    platinum.reset();
+    resetPlatinum();
     expect(await flip(false)).toEqual(['main']);
     expect(box().has(MOUNT)).toBe(false);
     expect(platinum.requests).toContain(`DELETE ${MOUNT_REQUEST}`);
@@ -177,7 +195,7 @@ describe("a running box's /drives/project follows the flag and its repository ac
     expect(box().get(MOUNT)).toMatchObject({ read_only: true, subdir: '/Project' });
     await launcherReads(false);
     clearAuthorizeCaches();
-    platinum.reset();
+    resetPlatinum();
     expect((await configRelease()).status).toBe(200);
     await repositoryAccessFollowsSettled();
     expect(await repositoryAccess()).toBe(false);
@@ -186,18 +204,20 @@ describe("a running box's /drives/project follows the flag and its repository ac
 
     await launcherReads(true);
     clearAuthorizeCaches();
-    platinum.reset();
+    resetPlatinum();
     expect((await configRelease()).status).toBe(200);
     await repositoryAccessFollowsSettled();
     expect(await repositoryAccess()).toBe(true);
     expect(box().get(MOUNT)).toMatchObject({ read_only: true, subdir: '/Project' });
     expect(platinum.requests).toContain(`POST ${MOUNT_REQUEST}`);
+    // Reattaching builds a file-bearing release: keep its archive write local too.
+    expect(archives.puts).toBeGreaterThan(0);
   });
 
   test('config_volume written on again: nothing is republished, and a box that lost /drives/project gets it back', async () => {
     // Platinum no longer holds the mount (a VM resumed from memory). The flag stays on.
     box().delete(MOUNT);
-    platinum.reset();
+    resetPlatinum();
     expect(await flip(true)).toEqual([]);
     expect(box().get(MOUNT)).toMatchObject({ read_only: true, subdir: '/Project' });
     expect(platinum.requests).toContain(`POST ${MOUNT_REQUEST}`);

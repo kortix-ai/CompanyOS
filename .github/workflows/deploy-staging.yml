@@ -542,7 +542,9 @@ jobs:
     # Parallel with deploy-ecs. `verify` needs deploy-ecs, so a failed API roll
     # still cannot pass silently.
     needs: [preflight, wire-cloudflare, sync-secret]
-    runs-on: ${{ vars.CI_RUNNER_M || 'ubuntu-24.04' }}
+    # 32 GB, as the other web builds on the release path (#14811): on the 16 GB
+    # tier the kernel killed this build's page workers (2026-12-22).
+    runs-on: ${{ vars.CI_RUNNER_XL || 'ubuntu-24.04' }}
     # This runner builds the web app; Vercel only hosts the output.
     timeout-minutes: 30
     steps:
@@ -572,6 +574,9 @@ jobs:
       - name: Build on this runner, deploy and alias staging.kortix.com
         env:
           npm_config_engine_strict: "false"
+          # Next.js starts CIRCLE_NODE_TOTAL - 1 static-page workers (else one per
+          # CPU - 1: 7 on the XL runner). 3 workers keep ~8 GB per process.
+          CIRCLE_NODE_TOTAL: "4"
           VERSION: ${{ needs.preflight.outputs.version }}
           # The release gate compares this value against RELEASE_SOURCE_SHA
           # (tests/src/core/target-smoke.ts). Pass it explicitly: without it
@@ -627,7 +632,7 @@ jobs:
             --build-env NEXT_PUBLIC_KORTIX_COMMIT="$SOURCE_SHA" \
             | tail -n1)"
           echo "Vercel deployment: ${url}"
-          npx vercel alias set "$url" "$WEB_HOST" --token "$VERCEL_TOKEN"
+          npx --yes vercel@65.14.0 alias set "$url" "$WEB_HOST" --token "$VERCEL_TOKEN"
 
   verify:
     name: Verify live staging API and Vercel web

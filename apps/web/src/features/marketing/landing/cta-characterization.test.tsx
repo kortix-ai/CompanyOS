@@ -14,17 +14,15 @@ Object.defineProperties(globalThis, {
 let pathname = '/';
 let user: { id: string } | null = null;
 let tracked = 0;
-const demos: string[] = [];
 const translate = Object.assign((key: string) => key, { raw: (key: string) => key });
 mock.module('next/navigation', () => ({ usePathname: () => pathname }));
-mock.module('@/i18n/use-translations', () => ({ useTranslations: () => translate }));
+mock.module('@/i18n/use-translations', () => ({ useLocale: () => pathname.split('/')[1] === 'de' ? 'de' : 'en', useTranslations: () => translate }));
 mock.module('@/features/providers/auth-provider', () => ({ useAuth: () => ({ user }) }));
-mock.module('@/features/contact/request-demo-provider', () => ({ useRequestDemo: () => (input: { source: string }) => demos.push(input.source) }));
 mock.module('@/lib/analytics/gtm', () => ({ trackCtaSignup: () => { tracked++; } }));
 mock.module('@kortix/ui/internal/lib/onboarding/last-project-cookie', () => ({ latestProjectPath: (id: string) => `/projects/${id}` }));
 const { CtaSection } = await import('./cta-section');
 let root: Root;
-afterEach(() => { act(() => root?.unmount()); document.body.innerHTML = ''; pathname = '/'; user = null; tracked = 0; demos.length = 0; });
+afterEach(() => { act(() => root?.unmount()); document.body.innerHTML = ''; pathname = '/'; user = null; tracked = 0; });
 function mount(content?: Parameters<typeof CtaSection>[0]) {
   const host = document.createElement('div'); document.body.appendChild(host);
   act(() => { root = createRoot(host); root.render(<CtaSection {...content} />); });
@@ -53,19 +51,27 @@ for (const path of ['/about', '/about/', '/en/about', '/de/about/']) {
     expect(host.querySelectorAll('p')).toHaveLength(0);
   });
 }
-test('default SSR anchor hydrates to remembered project and retains signup/demo handlers', () => {
+test('default SSR anchor hydrates to remembered project and retains signup tracking and the sales link', () => {
   user = { id: 'synthetic-project' };
   expect(renderToStaticMarkup(<CtaSection />)).toContain('href="/signup"');
   const host = mount();
-  const link = host.querySelector('a');
+  const link = host.querySelector<HTMLAnchorElement>('a[href="/projects/synthetic-project"]');
   expect(link?.getAttribute('href')).toBe('/projects/synthetic-project');
   act(() => link?.click());
   expect(tracked).toBe(1);
-  act(() => host.querySelector('button')?.click());
-  expect(demos).toEqual(['footer-cta']);
+  expect(host.querySelector('a')?.getAttribute('href')).toBe('/working-session');
   expect(host.querySelectorAll('p')).toHaveLength(1);
 });
 test('signed-out default is a /signup anchor: the explanation before the account', () => {
   const host = mount();
-  expect(host.querySelector('a')?.getAttribute('href')).toBe('/signup');
+  expect(host.querySelector('a[href="/signup"]')).not.toBeNull();
+});
+
+test('booking links retain German, and the calendar page skips the repeat CTA', () => {
+  pathname = '/de';
+  expect(mount().querySelector('a[href="/de/working-session"]')).not.toBeNull();
+  for (const path of ['/de/working-session', '/en/working-session', '/working-session', '/working-session/']) {
+    pathname = path;
+    expect(renderToStaticMarkup(<CtaSection />)).toBe('');
+  }
 });

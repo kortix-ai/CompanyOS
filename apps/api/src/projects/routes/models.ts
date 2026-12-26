@@ -33,18 +33,16 @@ import { db } from '../../shared/db';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { requestPersonalOwner } from '../lib/personal-resources';
-import { agentNotDeclaredError } from '../agents';
-import { hiddenResourcesForRequest, hiddenResourcesForWrite } from '../lib/project-resources';
-import { builtinAgentWriteRefusal, enabledBuiltinAgentKey, projectBuiltinAgents } from '../lib/my-kortix-agent';
-import { readAgentBlockV2 } from '../lib/agent-config-v2';
-import { loadManifestForEdit, manifestReadRefusal } from '../lib/triggers';
-import { rethrowConfigVolumeUnavailable } from '../config-source';
+import { agentSettingRefusal, hiddenAgentsFor } from '../lib/agent-setting-access';
 import type { ProjectRow } from '../lib/serializers';
-import { rethrowDatabaseError } from '../../shared/database-errors';
 import { claudeSubscriptionPickerGroup } from '../claude-subscription/picker';
 import { checkClaudeAgentRef } from '../../llm-gateway/resolution/claude-agent';
 import { workspaceIdParam } from '../../shared/route-params';
 import { projectsView } from '../../workspaces/rows';
+import { documentsOf, sendDocument } from '../../shared/encoded-document';
+
+const modelsDocument = documentsOf((models: ReturnType<typeof gatewayModelCatalog>) => ({ models }));
+const catalogDocument = documentsOf((catalog: ReturnType<typeof runtimeModelCatalog.snapshot>) => catalog);
 
 // Explicit inference controls are separate from legacy picker visibility.
 const modelAccessChangeBody = z.object({
@@ -89,25 +87,6 @@ async function loadModelDefaultsWriter(
     PROJECT_ACTIONS.PROJECT_MODEL_WRITE,
   );
   return { ownerAccountId: loaded.row.accountId, userId: loaded.userId, row: loaded.row, loaded };
-}
-
-/**
- * The agents the caller's agent scope hides (the rule the file routes apply): a pin of one answers as an undeclared agent's.
- * A read hides every agent IAM closes to the caller. A write hides only a declared one, so a stale pin of a removed agent
- * can be cleared: declared in the head config or in `write`, the manifest the write read (null: none, and the head config
- * is read fresh).
- */
-async function hiddenAgentsFor(
-  c: Context<AppEnv>,
-  loaded: NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>,
-  projectId: string,
-  use: 'read' | { write: { raw: Record<string, unknown> } | null },
-): Promise<(name: string) => boolean> {
-  const hidden =
-    use === 'read'
-      ? await hiddenResourcesForRequest({ actor: loaded.actor, projectId, row: loaded.row })
-      : await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, use.write);
-  return hidden ? hidden.agent : () => false;
 }
 
 // The preference row a /model-defaults scope names, or the 400 body when scope=agent has no agent.
@@ -206,7 +185,8 @@ export function registerModelsRoutes(): void {
         ? !(await accountMayUseManagedModels(ownerAccountId))
         : false;
       const models = gatewayModelCatalog(projectId, { freeManagedOnly });
-      return c.json({ models });
+      // One of a few fixed catalogs, rebuilt only when the catalog refreshes.
+      return sendDocument(c, modelsDocument(models));
     },
   );
 
@@ -432,8 +412,7 @@ export function registerModelsRoutes(): void {
       c.header('Cache-Control', 'private, max-age=3600');
       c.header('ETag', etag);
       if (c.req.header('if-none-match') === etag) return c.body(null, 304);
-      c.header('Content-Type', 'application/json');
-      return c.body(JSON.stringify(runtimeModelCatalog.snapshot()), 200);
+      return sendDocument(c, catalogDocument(runtimeModelCatalog.snapshot()));
     },
   );
 
@@ -471,7 +450,7 @@ export function registerModelsRoutes(): void {
       const defaults = await getAccountModelDefaults(ownerAccountId, projectId);
       const freeTier = !(await accountMayUseManagedModels(ownerAccountId));
       // A pin of an agent outside the caller's scope is left out.
-      const hiddenAgent = await hiddenAgentsFor(c, loaded, projectId, 'read');
+      const hiddenAgent = await hiddenAgentsFor(loaded, projectId, 'read');
       // Honest project-level resolution (project → account → platform) + where it
       // came from, so the UI can show "Sonnet 4.6 · project default". The
       // authoritative per-request resolution still happens in the gateway.
@@ -533,35 +512,9 @@ export function registerModelsRoutes(): void {
       if ('error' in target) return c.json(target.error, 400);
 
       if (scope === 'agent') {
-        // The pin's subject must exist: an agent name the manifest does not
-        // declare would store an orphan pin no gateway resolution ever reads
-        // ("Pins without an agent" in `agents ls`) — same 409 class the
-        // unknown-model-id path below answers with (KRTX-2535). DELETE stays
-        // lenient: clearing a stale pin for a removed agent is the cleanup path.
-        let manifest;
-        try {
-          manifest = await loadManifestForEdit(writer.row);
-        } catch (e) {
-          rethrowDatabaseError(e);
-          rethrowConfigVolumeUnavailable(e);
-          const readRefused = manifestReadRefusal(e);
-          if (readRefused) return c.json(readRefused.body, readRefused.status);
-          return c.json(
-            { error: (e as Error).message || 'failed to read manifest', code: 'manifest_read' },
-            400,
-          );
-        }
-        // A declared agent outside the caller's agent scope answers as an undeclared one, before its block is read.
-        const hiddenAgent = await hiddenAgentsFor(c, writer.loaded, projectId, { write: manifest });
-        if (hiddenAgent(agentName!)) return c.json(agentNotDeclaredError(manifest, agentName!, hiddenAgent)!, 409);
-        const read = readAgentBlockV2(manifest, agentName!);
-        if (!read.ok) {
-          return c.json({ error: read.error, code: 'manifest_malformed' }, 400);
-        }
-        const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
-        if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
-        const notDeclared = agentNotDeclaredError(manifest, agentName!, hiddenAgent);
-        if (notDeclared) return c.json(notDeclared, 409);
+        // DELETE stays lenient: clearing a stale pin for a removed agent is the cleanup path.
+        const refused = await agentSettingRefusal(writer.loaded, projectId, agentName!);
+        if (refused) return c.json(refused.body, refused.status);
       }
 
       const claudeAgent = checkClaudeAgentRef(model);
@@ -651,7 +604,7 @@ export function registerModelsRoutes(): void {
       const done = { ok: true, scope, agentName: scope === 'agent' ? agentName : undefined };
       // A pin of a declared agent outside the caller's scope is kept: the answer is the one for an agent with no pin.
       // No manifest is read here, so the head config that decides "declared" is read fresh.
-      if (scope === 'agent' && (await hiddenAgentsFor(c, writer.loaded, projectId, { write: null }))(agentName!)) return c.json(done);
+      if (scope === 'agent' && (await hiddenAgentsFor(writer.loaded, projectId, { write: null }))(agentName!)) return c.json(done);
       await deleteAccountModelPreference({
         accountId: ownerAccountId,
         scope,

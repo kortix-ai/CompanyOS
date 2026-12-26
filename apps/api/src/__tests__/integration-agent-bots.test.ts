@@ -1,6 +1,6 @@
 /**
  * Integration test (real local DB, real routes, real git): Bots v1, a Bot is
- * a primary agent (flag `kortix_bot`, projects/lib/agent-bots/).
+ * a primary agent (flag `kortix_v2_ux`, projects/lib/agent-bots/).
  *
  * People: OWNER (account owner, project manager: holds `project.agent.write`),
  * A and B (project members with a grant on the `ledger` agent), OUTSIDER (a
@@ -13,7 +13,9 @@
  * - PATCH upserts the profile switches; another member cannot reach the Bot.
  * - Chat (the session create faked): two concurrent opens make one session;
  *   B gets a chat of their own; a changed identity rotates with one pointer note;
- *   an unknown identity (a prompt file not read) keeps the session.
+ *   an unknown identity (a prompt file not read) keeps the session. The
+ *   route (`POST /bots/:botId/chat`) opens the threaded chat: it creates no
+ *   session (integration-agent-chat-threads.test.ts covers the threads).
  * - Runs: a child run of the chat lists for the Bot and in `/bot-runs`, and
  *   leaves `/bot-runs` when the caller's grant on the Bot is taken away.
  * - The agent gate and the prompt file scope ask the request's own actor; a
@@ -23,7 +25,7 @@
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { accountMembers, accounts, projectMembers, roleAssignments, projectSessionRuntimeContexts, projectSessions, projects, sessionLifecycleCommands, sessionPendingQuestions } from '@kortix/db';
 import { agentChatRuns, agentChats, agentProfiles } from '@kortix/db/schema';
@@ -42,6 +44,7 @@ import { actorForUser } from '../iam/actor';
 import { deleteResourceGrant, listResourceGrants } from '../iam/resource-grants';
 import { recordAgentChatChildRun } from '../projects/lib/agent-bots/runs';
 import { AGENT_CHAT_VERSION_CONTEXT_KEY } from '../projects/lib/agent-bots/session-hooks';
+import { invalidateProjectMirror } from '../projects/git/mirror';
 import { createAccountToken } from '../repositories/account-tokens';
 import { db } from '../shared/db';
 import { insertIntoView } from './helpers/compat-views';
@@ -110,7 +113,7 @@ beforeAll(async () => {
   upstream = createLocalGitUpstream('agent-bots', { 'kortix.yaml': MANIFEST, 'prompts/big-desk.md': UNREADABLE_PROMPT, 'prompts/vault-keeper.md': VAULT_PROMPT });
   await db.insert(accounts).values({ accountId: ACCOUNT, name: 'agent-bots-test' });
   await db.insert(projects).values([
-    { splitPending: true, projectId: PROJECT, accountId: ACCOUNT, name: 'agent-bots', repoUrl: upstream.repoUrl, metadata: { experimental: { kortix_bot: true } } },
+    { splitPending: true, projectId: PROJECT, accountId: ACCOUNT, name: 'agent-bots', repoUrl: upstream.repoUrl, metadata: { experimental: { kortix_v2_ux: true } } },
     { splitPending: true, projectId: FLAG_OFF_PROJECT, accountId: ACCOUNT, name: 'agent-bots-off', repoUrl: upstream.repoUrl, metadata: {} },
   ]);
   for (const id of USERS) {
@@ -170,6 +173,20 @@ describe('the roster and access', () => {
     expect((await req('GET', '/bots/helper', OWNER)).body).toMatchObject({ code: 'bot_not_found' });
   });
 
+  test('a config that cannot be read now is 503, never "gone" or the starter agent; the next read works', async () => {
+    const away = `${upstream.repoUrl}.away`;
+    renameSync(upstream.repoUrl, away);
+    invalidateProjectMirror(PROJECT);
+    try {
+      for (const [method, path] of [['GET', '/bots/ledger'], ['GET', '/bots'], ['POST', '/bots/ledger/chat?threads=1']] as const) {
+        expect(await req(method, path, A)).toMatchObject({ status: 503, body: { code: 'manifest_read' } });
+      }
+    } finally {
+      renameSync(away, upstream.repoUrl);
+    }
+    expect((await req('GET', '/bots', A)).body.bots.map((bot: { bot_id: string }) => bot.bot_id)).toEqual(['ledger']);
+  }, 60_000);
+
   test('a person without a grant on the agent gets bot_not_found', async () => {
     const res = await req('GET', '/bots/ledger', OUTSIDER);
     expect(res.status).toBe(404);
@@ -208,6 +225,28 @@ describe('create', () => {
     expect(manifest).toMatch(/notes-keeper:[\s\S]*primary: true/);
     const [profile] = await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'notes-keeper')));
     expect(profile).toMatchObject({ ownerUserId: A, driveEnabled: true, capabilities: [] });
+  });
+
+  test('a new Bot starts with the capabilities the workspace has on at create time, as an explicit list', async () => {
+    const profileOf = async (agentName: string) =>
+      (await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, agentName))))[0];
+    await db.update(projects).set({ metadata: { experimental: { kortix_v2_ux: true, agent_vault: true, agent_payments: false } } }).where(eq(projects.projectId, PROJECT));
+    try {
+      const vault = await req('POST', '/bots', A, { name: 'Vault Clerk' });
+      expect(vault.status).toBe(201);
+      expect((await profileOf('vault-clerk'))?.capabilities).toEqual(['vault']);
+      expect(vault.body.capabilities).toEqual(['vault']);
+      // A flag turned on later is not added: the list stays as it was written.
+      await db.update(projects).set({ metadata: { experimental: { kortix_v2_ux: true, agent_vault: true, agent_payments: true } } }).where(eq(projects.projectId, PROJECT));
+      expect((await req('GET', '/bots/vault-clerk', A)).body.capabilities).toEqual(['vault']);
+      // No capability flag on: an empty list.
+      await db.update(projects).set({ metadata: { experimental: { kortix_v2_ux: true } } }).where(eq(projects.projectId, PROJECT));
+      const none = await req('POST', '/bots', A, { name: 'Plain Clerk' });
+      expect(none.status).toBe(201);
+      expect((await profileOf('plain-clerk'))?.capabilities).toEqual([]);
+    } finally {
+      await db.update(projects).set({ metadata: { experimental: { kortix_v2_ux: true } } }).where(eq(projects.projectId, PROJECT));
+    }
   });
 
   test('the same name again gets the next free slug', async () => {
@@ -271,11 +310,12 @@ describe('create', () => {
     expect((await req('GET', '/bots/notes-keeper', B)).status).toBe(404);
   });
 
-  test('a Bot the caller may configure but not use is not listed; its settings still read', async () => {
+  // The agent config route refuses the same caller: the right to edit agents never opens one their scope hides.
+  test('a Bot the scope of an agent writer hides is not listed and does not read', async () => {
     const project = await projectRow();
     const writer = { userId: B, iam: actorForUser(B, ACCOUNT), mayWriteAgents: true, sessionId: null, sessionBound: false };
     expect((await listAgentBots(project, writer, { archived: true })).map((entry) => entry.bot_id)).not.toContain('notes-keeper');
-    expect((await getAgentBot(project, writer, 'notes-keeper')).access).toEqual({ use: false, configure: true, share: true });
+    await expect(getAgentBot(project, writer, 'notes-keeper')).rejects.toMatchObject({ status: 404, code: 'bot_not_found' });
   });
 
   test('a create that stopped after its config write resumes on retry: the same slug, its grant, its owner', async () => {
@@ -294,19 +334,19 @@ describe('create', () => {
     expect(await reserveBotProfile(PROJECT, 'race-desk', A)).toBe(true);
     // A second creator with a stale roster picked the same slug: no reservation, so nothing of theirs is written.
     expect(await reserveBotProfile(PROJECT, 'race-desk', OWNER)).toBe(false);
-    expect(await finishBotProfile(PROJECT, 'race-desk', null, OWNER)).toBe(false);
+    expect(await finishBotProfile(PROJECT, 'race-desk', null, OWNER, [])).toBe(false);
     const [row] = await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'race-desk')));
     expect(row).toMatchObject({ ownerUserId: A, capabilities: [] });
     // The creator's own retry holds it again and finishes it.
     expect(await reserveBotProfile(PROJECT, 'race-desk', A)).toBe(true);
-    expect(await finishBotProfile(PROJECT, 'race-desk', A, A)).toBe(true);
+    expect(await finishBotProfile(PROJECT, 'race-desk', A, A, [])).toBe(true);
   });
 
   test('a Team Bot whose profile was edited before the finish keeps the edit and drops the creator as owner', async () => {
     expect(await reserveBotProfile(PROJECT, 'edit-desk', OWNER)).toBe(true);
     await grantBotToWorkspace({ accountId: ACCOUNT, projectId: PROJECT, slug: 'edit-desk', grantedBy: OWNER });
     await db.update(agentProfiles).set({ capabilities: ['vault'] }).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'edit-desk')));
-    expect(await finishBotProfile(PROJECT, 'edit-desk', null, OWNER)).toBe(false);
+    expect(await finishBotProfile(PROJECT, 'edit-desk', null, OWNER, [])).toBe(false);
     // Another person's release changes nothing.
     await releaseBotProfileOwner(PROJECT, 'edit-desk', A);
     expect((await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'edit-desk'))))[0]?.ownerUserId).toBe(OWNER);
@@ -320,7 +360,7 @@ describe('create', () => {
     await grantBotToWorkspace({ accountId: ACCOUNT, projectId: PROJECT, slug: 'flip-desk', grantedBy: OWNER });
     // A concurrent update makes it Personal: the workspace grant goes, the creator stays owner.
     await setBotVisibility({ accountId: ACCOUNT, projectId: PROJECT, slug: 'flip-desk', visibility: 'private', ownerUserId: OWNER, grantedBy: OWNER });
-    expect(await finishBotProfile(PROJECT, 'flip-desk', null, OWNER)).toBe(false);
+    expect(await finishBotProfile(PROJECT, 'flip-desk', null, OWNER, [])).toBe(false);
     await releaseBotProfileOwner(PROJECT, 'flip-desk', OWNER);
     const [row] = await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'flip-desk')));
     expect(row).toMatchObject({ ownerUserId: OWNER, capabilities: [] });
@@ -617,11 +657,19 @@ describe('chat', () => {
     expect((await serializeAgentChat(chat!)).previous_session_ids).toEqual([earlier]);
   });
 
-  test('the HTTP route passes a failed create through with its own status and body', async () => {
-    const res = await req('POST', '/bots/ledger/chat', B);
-    // B already has a chat on version v-test; the route computes the real identity, so it rotates and the real create runs (no model here).
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(res.body).toHaveProperty('error');
+  test('the HTTP route with ?threads=1 opens the threaded chat: no session is created or replaced, the session from before threads stays listed', async () => {
+    const [before] = await db.select().from(agentChats).where(and(eq(agentChats.projectId, PROJECT), eq(agentChats.agentName, 'ledger'), eq(agentChats.userId, B)));
+    const sessionsBefore = await db.select({ sessionId: projectSessions.sessionId }).from(projectSessions).where(eq(projectSessions.projectId, PROJECT));
+    // B's chat runs on version v-test and the route computes the real identity: the old open rotated here, the threaded open does not.
+    const res = await req('POST', '/bots/ledger/chat?threads=1', B);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ bot_id: 'ledger', chat_id: before!.chatId, session_id: before!.currentSessionId, generation: 1, workers: [], member_count: 1 });
+    // With no worker yet, `session_id` names the session from before threads: it is not repeated as an older one.
+    expect(res.body.previous_session_ids).not.toContain(before!.currentSessionId);
+    const [after] = await db.select().from(agentChats).where(eq(agentChats.chatId, before!.chatId));
+    expect([after!.currentSessionId, after!.generation]).toEqual([before!.currentSessionId, before!.generation]);
+    const sessionsAfter = await db.select({ sessionId: projectSessions.sessionId }).from(projectSessions).where(eq(projectSessions.projectId, PROJECT));
+    expect(sessionsAfter.length).toBe(sessionsBefore.length);
   });
 
   test('the chat sessions stay out of the root session list', async () => {
@@ -631,7 +679,7 @@ describe('chat', () => {
     expect(JSON.stringify(list.body)).not.toContain(chat!.currentSessionId!);
   });
 
-  test('with kortix_bot turned off, the chat sessions list at the root again', async () => {
+  test('with kortix_v2_ux turned off, the chat sessions list at the root again', async () => {
     const [chat] = await db.select().from(agentChats).where(and(eq(agentChats.projectId, PROJECT), eq(agentChats.agentName, 'ledger'), eq(agentChats.userId, A)));
     await db.update(projects).set({ metadata: {} }).where(eq(projects.projectId, PROJECT));
     try {
@@ -639,7 +687,7 @@ describe('chat', () => {
       expect(list.status).toBe(200);
       expect(JSON.stringify(list.body)).toContain(chat!.currentSessionId!);
     } finally {
-      await db.update(projects).set({ metadata: { experimental: { kortix_bot: true } } }).where(eq(projects.projectId, PROJECT));
+      await db.update(projects).set({ metadata: { experimental: { kortix_v2_ux: true } } }).where(eq(projects.projectId, PROJECT));
     }
   });
 
@@ -672,7 +720,7 @@ describe('chat', () => {
       sessionId: child, accountId: ACCOUNT, projectId: PROJECT, branchName: child, agentName: 'ledger', status: 'running',
       createdBy: A, visibility: 'private', spaceId: null, metadata: {}, parentSessionId: chat!.currentSessionId,
     });
-    await recordAgentChatChildRun({ projectMetadata: { experimental: { kortix_bot: true } }, sessionId: child, parentSessionId: chat!.currentSessionId!, brief: 'Total the invoices. Then report.' });
+    await recordAgentChatChildRun({ projectMetadata: { experimental: { kortix_v2_ux: true } }, sessionId: child, parentSessionId: chat!.currentSessionId!, brief: 'Total the invoices. Then report.' });
     const runs = (await req('GET', '/bots/ledger/runs', A)).body.runs;
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({ bot_id: 'ledger', session_id: child, trigger: 'child', status: 'running', title: 'Total the invoices.' });
@@ -759,7 +807,7 @@ describe('chat', () => {
 
 describe('capabilities along a spawn chain', () => {
   test('a chain deeper than the walk withholds every capability whose flag is on (fail closed)', async () => {
-    const metadata = { experimental: { kortix_bot: true, agent_vault: true } };
+    const metadata = { experimental: { kortix_v2_ux: true, agent_vault: true } };
     const ids = Array.from({ length: CAPABILITY_CHAIN_MAX_DEPTH + 2 }, () => crypto.randomUUID());
     // ids[0] is the root; each next session was spawned by the one before it (the server-written edge).
     await db.insert(projectSessions).values(

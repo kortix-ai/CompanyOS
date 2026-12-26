@@ -19,13 +19,16 @@ import { z } from 'zod';
 import { SessionLogPageSchema } from './session-log/wire';
 import { SessionAttentionSchema, SessionBoardStateSchema, SessionInboundSchema, SessionWorkStateSchema } from './multi-agent';
 import { SESSION_PROMPT_REASONS } from './wire-values';
+import { SPACE_TABS_MAX, TabIdSchema, TabRefSchema, TabTitleSchema, uniqueTabIds } from './tab-fields';
 
 export * from './memory';
 export * from './goals';
 export * from './bots';
+export * from './board';
 export * from './needs-you';
 export * from './evals';
 export * from './config-change';
+export * from './git-sync';
 export * from './wire-values';
 
 /** Loose JSON object — jsonb metadata/config columns surfaced as-is. */
@@ -77,32 +80,39 @@ export const FeatureFlagMapSchema = z.object({
   spaces_proactive: z.boolean(),
   program_agents: z.boolean(),
   evals: z.boolean(),
-  desktop_tabs: z.boolean(),
   review_swipe: z.boolean(),
   platinum_cache: z.boolean(),
   managed_pi: z.boolean(),
   sidebar_rail: z.boolean(),
+  /** v2 UX: Agents you chat with one to one and Channels on the Board. Off: today's product. Off by default. */
+  kortix_v2_ux: z.boolean(),
+  /** Withdrawn into `kortix_v2_ux` (2026-12-15): always equal to it, sent for released clients and boxes. */
   kortix_bot: z.boolean(),
   agent_rail: z.boolean(),
   config_volume: z.boolean(),
+  memory_v2: z.boolean(),
   change_request_automerge: z.boolean(),
   change_request_lifecycle: z.boolean(),
   /** Drive-style access: read, write or manage on single files and folders of config and Files. Operator-only, needs `config_volume`. */
   path_access: z.boolean(),
+  /** One tree: every repository file but memory/ lives on the config volume at its repository path, shared like config; no /Project. Operator-only, needs `config_volume` and `path_access`. */
+  config_one_tree: z.boolean(),
   /** Kortix Vault: a per-agent password manager (logins, passwords, 2FA keys, recovery codes, notes). Off by default. */
   agent_vault: z.boolean(),
   /** Kortix Agentic Payments: payment cards for agents with limits and a ledger. Work in progress, off by default. */
   agent_payments: z.boolean(),
   /** Platinum browser: agents browse in a Platinum browser a person can watch and take over, through the Browser connector (a fresh browser, or a saved website account). Work in progress, off by default. */
   platinum_browser: z.boolean(),
-  /** Library: Apps and artifacts in one page at /apps. Client-only, off by default. */
-  library: z.boolean(),
   /** Untrusted sessions: a session that read a message from outside the workspace asks a person before every write. Off by default. */
   untrusted_sessions: z.boolean(),
-  /** Artifact editors: docs, sheets and slides open as editors, and Create makes them. Off: they open read-only. Off by default. */
-  artifact_feature_flag: z.boolean(),
   /** Canvas: the canvas artifact type, its editor, its ops API, `kortix canvas` and the kortix-canvas skill. Off by default. */
   canvas: z.boolean(),
+  /** Google AI Ultra plan sign-in: a member connects a personal Google AI Ultra plan for Gemini models, without a Gemini API key. Off by default; available only where the deployment has its Google OAuth client. */
+  google_ai_ultra: z.boolean(),
+  /** Review reminders and the stale dismiss of waiting change requests. Off by default. */
+  review_automation: z.boolean(),
+  /** Review outcomes: agents submit outputs for review (versions, previews, reassign), per-agent review settings, question previews and the Review sidebar. Off by default. */
+  review_outcome: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 
@@ -204,6 +214,9 @@ export const SharingIntentSchema = z.discriminatedUnion('mode', [
 ]);
 export type SharingIntent = z.infer<typeof SharingIntentSchema>;
 
+/** The additive read-only policy of a trigger's runs (`session_readers` in kortix.yaml). */
+export const TriggerReadersSchema = z.object({ humans: z.enum(['none', 'members']), agents: z.array(z.string()) });
+
 /** A project as serialized by `serializeProject`. */
 export const ProjectSchema = z.object({
   project_id: z.string(),
@@ -259,6 +272,14 @@ export const ProjectSchema = z.object({
     secrets_egress: z.literal(true).optional(),
     /** Not a flag since 2026-12-07 (the desktop title-bar toolbar is on for every project); always `true` for older SDK and web clients. */
     desktop_toolbar: z.literal(true).optional(),
+    /** Not a flag since 2026-12-21 (docs, sheets and slides open as editors for every project); always `true` for older SDK and web clients. */
+    artifact_feature_flag: z.literal(true).optional(),
+    /** Not a flag since 2026-12-15 (the desktop tab strip is on for every project; each person turns it off in Preferences); always `true` for older SDK and web clients. */
+    desktop_tabs: z.literal(true).optional(),
+    /** Not a flag since 2026-12-15 (Review is the workspace home for every project); always `true` for older SDK, web and mobile clients. */
+    review_home: z.literal(true).optional(),
+    /** Settings is permanent. Older clients receive true. */
+    simple_workspace: z.literal(true).optional(),
     /** Not a flag since 2026-11-03 (warm sessions were removed); always `false` for older SDK, web and mobile clients, which pre-create a session only while it is true. */
     warm_sessions: z.literal(false).optional(),
     /** Not a flag since 2026-11-02 (every project has a Drive); `true` wherever the platform stores a Drive (Platinum), for older SDK, CLI and hosts. */
@@ -1114,9 +1135,10 @@ export const FILE_SCOPE_MAX_PATHS = 100;
 export const FileScopeSchema = z.array(z.string().min(1).max(1024)).max(FILE_SCOPE_MAX_PATHS);
 
 /**
- * A person's saved file scope for one agent: what a new session of that agent
- * sees of their own folder when its create names no `file_scope`. `null`: no
- * default saved, the whole folder.
+ * What a new session of one agent sees of a person's own folder when its
+ * create names no `file_scope` (decision AD84): the person's saved default,
+ * else the default, which is none of their files (`[]`), or the whole folder
+ * (`null`) for My Kortix. `updated_at` null: none saved.
  */
 export const AgentFileScopeSchema = z.object({
   agent_name: z.string(),
@@ -1125,7 +1147,7 @@ export const AgentFileScopeSchema = z.object({
 });
 export type AgentFileScope = z.infer<typeof AgentFileScopeSchema>;
 
-/** `PUT …/agents/:agentName/file-scope`: a list saves it, `null` removes it. */
+/** `PUT …/agents/:agentName/file-scope`: a list saves those paths, `[]` none of the files, `null` the whole folder. */
 export const AgentFileScopeInputSchema = z.object({ file_scope: FileScopeSchema.nullable() }).strict();
 
 /** Authoritative public body for POST /v1/projects/:projectId/sessions. */
@@ -1181,8 +1203,9 @@ export const SessionCreateInputSchema = z
      * ({@link FileScopeSchema}). Read only while the workspace's
      * `path_access` flag is on; with it off, a list answers 400
      * `file_scope_unavailable` and `null` changes nothing. Absent: the person's saved default for the
-     * session's agent (`GET …/agents/:agentName/file-scope`), else the whole
-     * folder. `null`: the whole folder, whatever the default says. `[]`: none.
+     * session's agent (`GET …/agents/:agentName/file-scope`), else none of
+     * the person's files, or the whole folder for My Kortix (decision AD84).
+     * `null`: the whole folder, whatever the default says. `[]`: none.
      * It applies only while the session is the person's own private session.
      */
     file_scope: FileScopeSchema.nullable().optional(),
@@ -1402,6 +1425,11 @@ export const ProjectSessionSchema = z.object({
   /** Backend-set per-session secrets allowlist (identifiers); null = no narrowing. */
   secrets_allowlist: SessionSecretsAllowlistSchema.nullable(),
   sharing: SharingIntentSchema,
+  /**
+   * A trigger's run: who else may read it, on top of `sharing` (`session_readers` of its trigger when
+   * the run started). `humans: members` is every workspace member. Null when the run has no such policy.
+   */
+  trigger_readers: TriggerReadersSchema.nullable().optional(),
   is_owner: z.boolean(),
   /** May change WHO CAN OPEN this session — the owner's call, not a manager's. */
   can_manage_sharing: z.boolean(),
@@ -1455,9 +1483,7 @@ export const SPACE_VISIBILITIES = ['public', 'private'] as const;
  * 2026-11-04; a stored row with one is dropped on read (no migration).
  */
 export const SPACE_TAB_KINDS = ['file', 'folder', 'artifact', 'app', 'link'] as const;
-/** At most this many stored tabs per space (Chat not counted). */
-export const SPACE_TABS_MAX = 20;
-export const SPACE_TAB_TITLE_MAX = 60;
+export { SPACE_TABS_MAX, SPACE_TAB_TITLE_MAX } from './tab-fields';
 
 /**
  * One stored tab of a space, after Chat. `ref` (required): a Drive file path
@@ -1469,10 +1495,10 @@ export const SPACE_TAB_TITLE_MAX = 60;
 export const SpaceTabSchema = z
   .object({
     /** Stable: the client's `?tab=` key. 1–64 of `A-Za-z0-9_-`. */
-    id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-    title: z.string().trim().min(1).max(SPACE_TAB_TITLE_MAX),
+    id: TabIdSchema,
+    title: TabTitleSchema,
     kind: z.enum(SPACE_TAB_KINDS),
-    ref: z.string().trim().min(1).max(2_048),
+    ref: TabRefSchema,
     /**
      * A `link` tab: the page lets the web app frame it (no `X-Frame-Options`
      * DENY/SAMEORIGIN, a `frame-ancestors` that allows it) and the server
@@ -1500,13 +1526,7 @@ export const SpaceTabsInputSchema = z
     tabs: z
       .array(SpaceTabSchema)
       .max(SPACE_TABS_MAX)
-      .superRefine((tabs, ctx) => {
-        const seen = new Set<string>();
-        tabs.forEach((tab, index) => {
-          if (seen.has(tab.id)) ctx.addIssue({ code: 'custom', path: [index, 'id'], message: `Tab id "${tab.id}" is in the list twice.` });
-          seen.add(tab.id);
-        });
-      }),
+      .superRefine(uniqueTabIds),
   })
   .strict();
 export type SpaceTabsInput = z.infer<typeof SpaceTabsInputSchema>;
@@ -2329,7 +2349,7 @@ export const TriggerFilterValueSchema = z.union([z.string(), TriggerFilterCondit
 export type TriggerFilterValue = z.infer<typeof TriggerFilterValueSchema>;
 
 export const TriggerSchema = z.object({
-  session_readers: z.object({ humans: z.enum(['none', 'members']), agents: z.array(z.string()) }).optional(),
+  session_readers: TriggerReadersSchema.optional(),
   slug: z.string(),
   path: z.string(),
   name: z.string(),
@@ -2543,6 +2563,19 @@ export const TriggerRunSchema = z.object({
   cost_usd: z.number().nullable(),
 });
 export type TriggerRun = z.infer<typeof TriggerRunSchema>;
+
+/** Exact execution receipt. Never includes stored payloads or spend. */
+export const TriggerRunOutcomeSchema = z.object({
+  run_id: z.string(),
+  slug: z.string(),
+  session_id: z.string().nullable(),
+  command_id: z.string().nullable(),
+  outcome: z.enum(['running', 'succeeded', 'failed', 'unknown']),
+  error: z.string().nullable(),
+  /** Only a failed, positively identified create may authorize CLI cleanup. */
+  cleanup_session_id: z.string().nullable(),
+});
+export type TriggerRunOutcome = z.infer<typeof TriggerRunOutcomeSchema>;
 
 /** `GET …/triggers/:slug/runs` and `GET …/trigger-runs`: newest first, keyset-paged. */
 export const TriggerRunListSchema = z.object({
@@ -2979,6 +3012,12 @@ export const ChangeRequestSchema = z.object({
       retryable: z.boolean().optional(),
     })
     .optional(),
+  /** Whether an open held config change still merges, on the single read of
+   *  the request: `can_merge` false with the files another write changed since
+   *  it was held in `conflicts` (a file the caller may not read is left out).
+   *  Absent in a list, on every other request, and when the config volume
+   *  does not answer. */
+  held_merge: z.object({ can_merge: z.boolean(), conflicts: z.array(z.string()) }).optional(),
   /** The commit that undid this request's merge on `base_ref`
    *  (`POST .../change-requests/:crId/revert`). The request keeps
    *  `status: 'merged'`. Absent when it was not reverted. A revert of one
@@ -2997,8 +3036,24 @@ export const ChangeRequestSchema = z.object({
    *  title (`200`, project flag `change_request_lifecycle`). Absent when the
    *  create wrote a new request (`201`) and on every other read. */
   updated: z.boolean().optional(),
+  /** Set when the review stale dismiss closed it after `after_days` without activity. */
+  auto_dismissed: z.object({ at: z.string(), after_days: z.number() }).nullable().optional(),
 });
 export type ChangeRequest = z.infer<typeof ChangeRequestSchema>;
+
+/** Why a person dismissed a change (`POST …/close` body `reason`, review v2 C7). */
+export const ChangeRequestDismissReasonSchema = z.enum(['agent_could_merge', 'not_my_area', 'duplicate', 'not_wanted']);
+export type ChangeRequestDismissReason = z.infer<typeof ChangeRequestDismissReasonSchema>;
+
+
+/** `POST …/change-requests/:crId/reply` (review v2 C5). */
+export const ChangeRequestReplyResultSchema = z.object({
+  sent: z.literal(true),
+  session_id: z.string(),
+  prompt_id: z.string(),
+  deduped: z.boolean(),
+});
+export type ChangeRequestReplyResult = z.infer<typeof ChangeRequestReplyResultSchema>;
 
 /** `GET /v1/projects/:id/change-requests`: an envelope, not a bare array. One
  *  page, newest first; `next_cursor` is the next page's `cursor`, null on the

@@ -3,7 +3,9 @@ title: Guide
 description: "What each part of Kortix CompanyOS does, how it works, and how to set it up."
 ---
 
-Kortix is an open-source CompanyOS: the cloud-native agent harness for companies. Your agents, their skills and what they may access are files in one git repository. Kortix runs the agents in the cloud, each session on its own cloud computer, and your team works with them from the web, desktop and mobile apps, or from Slack, Microsoft Teams, Telegram and Discord.
+Kortix is the open-source CompanyOS for AI-native companies. Connect your data sources, orchestrate agents, and share their skills, memory and connectors across your team. Bring your own model keys and run Kortix in our managed cloud or on your own infrastructure.
+
+Your agents, their skills and what they may access are files in one git repository. Each session runs on its own cloud computer. Your team works with agents from the web, desktop and mobile apps, or from Slack, Microsoft Teams, Telegram and Discord.
 
 This guide explains each part of Kortix in the order you meet it, and how to set it up in the web app. To build on Kortix from code or run it on your own servers, read [Developers](/docs/developers).
 
@@ -23,7 +25,7 @@ A session is one piece of agent work. You describe a task, and an agent picks it
 The agent follows its instructions and skills, uses its tools and connectors, and produces the result. When it needs a decision, it asks you.
 </Step>
 <Step title="A person approves changes to the workspace">
-When an agent changes the workspace itself, for example a skill or its memory, it opens a change request. A person reviews it on the **Review** page and merges it.
+When an agent changes the workspace itself, for example a skill or its memory, it opens a change request and asks for approval. A person approves it above the chat input of that session, or on the **Review** page.
 </Step>
 </Steps>
 
@@ -194,7 +196,7 @@ Open **Workspace settings** → **Workspaces**, or type "members" in the command
 Invite your teammates to the workspace. They see the invitation in their workspace list, or under **Invites** in the mobile app.
 </Step>
 <Step title="Let them run an agent">
-A member can start sessions only with an agent assigned to them, to one of their groups, or to the whole workspace. Assign an agent on its **People** page under **Customize** → **Agents**, or open **Workspace settings** → **Workspaces** → the workspace → **Grant access**.
+A member can start sessions only with an agent assigned to them, to one of their groups, or to the whole workspace. Open the agent under **Customize** → **Agents**, select **Share**, and choose who can use it, or open **Workspace settings** → **Workspaces** → the workspace → **Grant access**.
 </Step>
 </Steps>
 
@@ -257,11 +259,11 @@ Access is denied by default. An agent gets no connector, secret, skill, App or w
 
 - **It has your rights and no more.** In this workspace, My Kortix can do what your role allows: create and change agents, connectors, schedules and people. When your role does not allow something, it says so and names the people who can grant it.
 - **It asks first** before an action that affects other people (an invitation, a role change), deletes something, or gives an agent more access. It shows what changes, before and after.
-- **It hands off the work.** Writing, research, code and anything that uses a connected app go to the agent made for the job, each in its own session. Open that session from its card in your session.
+- **It hands off the work.** Writing, research, code and anything that uses a connected app go to the agent made for the job, each in its own session. Open that session from its card in your session. When no agent is made for a task, My Kortix does it itself.
 - **Each action is a card** that shows what it did, what changed, and a link to the page where you see the change.
 - **Workspace settings stay with you.** Billing, the workspace's members and other workspaces are out of its reach. It tells you where to click.
 
-Every new workspace also has one workspace agent, `worker`. It is the general-purpose agent that My Kortix hands work to when no other agent fits. It may use every connector, secret, skill and Kortix permission in the workspace, and it works on a copy of the workspace's repository. Edit its instructions to fit your company. A workspace created before `worker` existed has an agent called `kortix` instead.
+Every new workspace also has one workspace agent, `worker`. It is the general-purpose agent that My Kortix brings in for work that runs in parallel. It may use every connector, secret, skill and Kortix permission in the workspace, and it works on a copy of the workspace's repository. Edit its instructions to fit your company. A workspace created before `worker` existed has an agent called `kortix` instead.
 
 My Kortix is on when the workspace's `kortix.yaml` sets `builtin_agents.my_kortix: true`, as every new workspace does.
 
@@ -284,7 +286,7 @@ When work waits on someone else, such as replies to emails an agent sent, the ag
 
 **Messages from other sessions.** A message from another session shows as one line, for example **Message from @reviewer**. It never approves anything for you. To decide on each message yourself, set the session to **Hold messages**: each message then waits 5 minutes for your **Approve** or **Deny**. **Refuse messages** turns them all away.
 
-**Workflows.** For a big job, such as checking every page of a website, My Kortix proposes a workflow: a plan that runs many agents at once. You approve it first. Its card shows each agent's progress and has **Pause**, **Restart**, **Stop** and **Save**. To ask for a workflow, write `ultracode` in your message. One workflow runs at most 50 agents, 8 at a time, for at most 2 hours. A workflow with more than 25 agents shows **Large workflow**.
+**Workflows.** For a big job, such as checking every page of a website, My Kortix proposes a workflow: a plan that runs many agents at once. You approve it first. Its card shows each agent's progress and has **Pause**, **Restart**, **Stop** and **Save**. To ask for a workflow, write `ultracode` in your message. One workflow runs for at most 2 hours, with no fixed count of agents or how many run at once; pass `max_agents` to set a count you approve if you want one. When the workspace is short of capacity, agents wait (the card shows how many are working and how many are waiting) and start by themselves. A workflow with more than 25 agents shows **Large workflow**.
 
 **Helpers for one job.** You can ask for a helper with its own instructions, a faster or a stronger model, or read-only access: "have a fast model read these 40 pages, and the strongest one write the summary." My Kortix sets it up for this job only and changes no agent. A new tool or extension is a change to the workspace: an agent proposes it, and it works after you approve it.
 
@@ -305,7 +307,7 @@ Select **Customize** in the sidebar, then **Agents** → **New**.
 Open the agent and edit its **Basics** and **Model**. The instructions say what the agent does, how, and what it must never do.
 </Step>
 <Step title="Give it access">
-Under **Access**, turn on what the job needs: **Skills**, **Connectors**, **Secrets**, **Apps** and **Kortix permissions**. If the agent works on the workspace's files, also turn on **Workspace repository access** on its **Workspace** page.
+Under **Access**, turn on what the job needs: **Skills**, **Connectors**, **Secrets** and **Apps**. Under **In Kortix**, pick its **Role** and allow or block the **Kortix API**. If the agent works on the workspace's files, also turn on **Workspace repository access** on its **Workspace** page.
 </Step>
 <Step title="Assign it to people">
 On the agent's **People** page, choose who may run it.
@@ -370,11 +372,13 @@ A program agent has no model, so it cannot take `model`, `prompt` or `prompt_fil
 | **Secrets** | Encrypted credentials, such as an API key. |
 | **Skills** | The procedures the agent may load. |
 | **Apps** | The workspace's Apps whose access is restricted or private. |
-| **Kortix permissions** | Actions in Kortix itself, such as starting sessions or merging changes. |
+| **Kortix permissions** | Actions in Kortix itself, such as starting sessions or merging changes. The agent's role caps them. In `kortix.yaml` they are `kortix_permissions`; with Drive-style access, rules in the agent's `policy_sets.kortix` ([Kortix permissions as rules](/docs/developers#kortix-permissions-as-rules-drive-style-access)). |
 | **Workspace repository access** | The right to clone the workspace's repository into the session's computer with `kortix workspaces clone`, on the session's own branch. `/workspace` starts empty. In `kortix.yaml` this is `workspace.gitops.read` in `kortix_permissions`; `worker` has it. |
 | **Tools** | Built-in abilities such as web search, image search, image generation, reading web pages and workspace memory. See [Kortix tools](/docs/developers#kortix-tools). |
 
 **An agent acts as itself, not as you.** Kortix gives each agent its own identity in each workspace, so the agent does the same thing whoever runs it. Your role does not lend it extra power.
+
+**An agent holds a role, as a person does.** Its role is the most it can reach: Member, Manager or a custom role, from the same list people get. Owner and Admin are account roles, held only by people. An agent nobody gave a role holds **Default for agents**: every permission an agent may hold. Its Kortix permissions then narrow the role, and actions only a person may take always ask. Change the role on **Members** (**Change role** on the agent's row) or on the agent's **In Kortix** page. With Drive-style access on, a new agent starts as **Member**.
 
 **Your personal accounts stay personal.** A personal connector account, a personal secret or your own computer reaches a session only when the session is private and runs on your behalf. A shared session or a scheduled run reaches none of them.
 
@@ -392,7 +396,7 @@ You decide what an agent may do without a person. Each of its tools follows one 
 
 Connectors can hold actions for approval too. A connector rule can hold an action, such as sending an email, until a person approves it. Held actions appear under **Approvals** in the session header and on the **Review** page, where you approve or deny each one.
 
-Changes to the workspace itself go through review as well. When an agent changes a skill, its memory or another agent, it opens a change request. A person reviews it on the **Review** page and selects **Ship it** to merge it.
+Changes to the workspace itself go through review as well. When an agent changes a skill, its memory or another agent, it opens a change request. The session is marked as waiting for you, and the request stays above its chat input with **Merge**, **Ask for changes** and **Dismiss** until someone decides. A person can also review it on the **Review** page and select **Ship it** to merge it.
 
 <Callout type="warning">
 `worker` holds every Kortix permission, so it is allowed to merge its own change requests. Its standing instructions tell it to merge only when you ask. To require a person every time, remove the merge permission from the agent's **Kortix permissions**.
@@ -529,15 +533,47 @@ A tool that runs somewhere else can be listed on the Apps page too. An agent add
 
 Drive holds files that outlive a session. Every person has their own folder, **My files**. When an agent makes a file for you, it saves it there, and what agents remember about you lives there too. Open **Drive** in the sidebar to browse, upload and edit your files.
 
+Where Memory v2 is available, open **Files → Memory** and choose **Wiki**, **Agents**, or **Only me**. These are ordinary Markdown files. If Files shows the wiki as read-only, your workspace may still allow you to edit it with `kortix memory` or through your agent.
+
 ### Folders
 
-- **My files.** Your own folder. Only you and the people you share it with see it. Workspace admins open it only when a workspace owner turns on **Admins can open private sessions, channels and folders** under **Workspace settings** → **General**. The folder lists each admin who opened it. In a private session that you started, it opens as `/drives/me` and as `~/Desktop`, so the agent reads your context and saves its work where you look. With Drive-style access on, you choose which of your files a session sees: all of them, some files and folders, or none. A picked file arrives in the session as a copy, and a save goes back to Drive. Your **Memory** folder reaches every session, whatever you choose, so your personal memory keeps working. In a private channel's thread, Memory is read-only, like the rest of your folder. Choose it in the new-session composer with **Your files**: **All your files**, **None of your files**, or **Choose files…**, which picks files and folders of **My files**. That choice is for one session. To save your own default for an agent, open the agent, then **Basics** → **Your sessions** → **Your files**. It applies only to sessions you start and changes no one else's. From the CLI, `kortix sessions new --files plan.md,notes/`, `--no-files` or `--all-files` changes it for one session. A session that an agent starts for you, such as the sessions of a goal it starts, never sees more of your files than the agent's own session. The one addition is the goal's own folder, `Goals/<goal>` in **My files**: the goal's sessions always read and write it, and no other session does. When you leave a workspace or are removed, your saved choices there are deleted. When a member leaves the workspace or is removed, their folder is never given to a new member.
+- **My files.** Your own folder. Only you and the people you share it with see it. Workspace admins open it only when a workspace owner turns on **Admins can open private sessions, channels and folders** under **Workspace settings** → **General**. The folder lists each admin who opened it. In a private session that you started, it opens as `/drives/me` and as `~/Desktop`, so the agent reads your context and saves its work where you look. With Drive-style access on, a session you start with an agent sees only the agent's view: none of your files, until you add them. You can add all of them, or some files and folders. My Kortix acts as you, so it always sees all of your files. A picked file arrives in the session as a copy, and a save goes back to Drive. Your **Memory** folder reaches every session, whatever you choose, so your personal memory keeps working. In a private channel's thread, Memory is read-only, like the rest of your folder. Before you send the first message, open the session settings menu (the gear beside the composer) and pick **Files**: **None of your files**, **All your files**, or **Choose files…**, which picks files and folders of **My files**. That choice is for one session, and the row shows it read-only once the session runs. To save your own default for an agent, open the agent, then **Basics** → **Your sessions** → **Your files**. It applies only to sessions you start and changes no one else's. From the CLI, `kortix sessions new --files plan.md,notes/`, `--no-files` or `--all-files` changes it for one session. A session that an agent starts for you, such as the sessions of a goal it starts, never sees more of your files than the agent's own session. The one addition is the goal's own folder, `Goals/<goal>` in **My files**: the goal's sessions always read and write it, and no other session does. When you leave a workspace or are removed, your saved choices there are deleted. When a member leaves the workspace or is removed, their folder is never given to a new member.
 - **Shared Drives.** With shared Drives on, a workspace admin creates a Drive and adds agents to it. Every session of those agents opens the Drive, and everyone who may use one of those agents can open it in Drive. Admins also see **All files**, the whole folder tree. Shared Drives are experimental and off by default. Turn them on in **Workspace admin** → **Feature flags** → **Shared drives**.
 - **What a session opens.** A private session that you started opens **My files**. A session another person can reach does not: a shared session, a session in a Space they see, a session that one of those started, or a fork of one of those. A session also stops opening it when another person sends it a message (an admin, a teammate, a Bot chat member), answers its question, reacts to its message, gives change request feedback or approves its connector call with a note, or when a trigger, an email or another person's agent sends it work. This includes a trigger that you set on your own private session: after it runs once, that session no longer opens **My files**. A session that email, Telegram, Discord or a phone call prompts never opens it. Once another person could reach a session, it never opens your **My files** again, even after you stop sharing it. If the folder is still in that session's computer, your next message removes it first. If your folder cannot leave a running session, the session does not take another person's message until the folder is gone. A session in a private channel's thread also opens that channel's folder. With shared Drives on, a session also opens the Drives of its agent. The file `/drives/README.md` in the session lists what is open.
 - **Search.** `kortix search <words>` finds files by name and by text in every folder you may open, including folders a session did not open. In a session, it searches the folders that session may use.
 - **Large files.** Drive takes a file of any size, up to the workspace's storage limit: in the web app, with `kortix drive put <local> <path>`, or through the API. A file over 64 MiB uploads in 1 MiB blocks, and only the blocks that Drive does not have yet are sent. The file appears when its last block arrives.
+- **Earlier versions of a file.** Where the workspace's Files are live, Kortix keeps what each write replaced for about 7 days, also when a session's shell command wrote it. `kortix drive history <path>` lists the versions and `kortix drive cat <path> --at <id>` prints one. In `/Project` and workspace memory you need write on the file, elsewhere manage.
 
 Every workspace has a Drive. Its files are stored on [Platinum](https://www.platinum.dev), where sessions run.
+
+### Share agents, skills and setup
+
+With Drive-style access on, the workspace setup is in Drive too, and you share it like files. Drive-style access comes with [config versions](/docs/developers#config-versions): a workspace whose config is served from its versions has it.
+
+The setup is one folder, `/Config`. It holds the workspace's setup with the same paths as its repository, so Drive, `kortix config pull` and git show the same files.
+
+| Path | What it holds |
+| --- | --- |
+| `/Config/kortix.yaml` | The workspace settings. |
+| `/Config/agents` | One file for each agent, such as `/Config/agents/support.yaml`. |
+| `/Config/skills` | One folder for each skill, such as `/Config/skills/triage`. |
+| `/Config/workflows` and the other folders | The rest of the setup. |
+
+Open a file or folder, then choose **Share**. Add people, teams or agents, and pick a level. Access to a folder covers everything in it, `/Config` included. Access only adds: a file inside a folder never has less access than the folder.
+
+| Level | What it allows |
+| --- | --- |
+| **Can view** | Open it. A change you save becomes a suggestion, and someone who can edit accepts it. |
+| **Can edit** | Save changes directly, and accept suggestions. |
+| **Can share** | Edit, and change who has access. On an agent's file, also change what the agent may use: its connectors, secrets, Apps, tools and Kortix permissions. |
+
+- **Access to `/Config` covers the whole setup.** To share only the workspace settings, share `/Config/kortix.yaml` or `/Config/workflows`, not `/Config`. A new file or folder directly in `/Config` starts with the access of `/Config`. Share it to open it wider.
+- **General access** sets one level for everyone in the workspace, or for everyone with a role. In `/Config/agents`, **Everyone in the workspace** applies only to the agents each person may use.
+- **Owners and admins** see, edit and share everything. Cloning, fetching and pushing the workspace repository needs **Can share** on `/Config`. Everyone else works in Drive, or with `kortix config pull` and `kortix config push`.
+- **Agents follow the same rules as people.** A session's computer holds only the setup files its agent may read. An agent whose **Kortix permissions** leave out reading files reads only `/Config/agents`, whatever is shared with it.
+- **Edit on an agent's file is powerful.** Whoever can edit `/Config/agents/<name>.yaml` can change what that agent does with its own access. Give edit only to people who may use all of that access.
+- **A new workspace starts closed.** Until someone shares the setup, only owners, admins and the workspace's creator see it. A new agent can view its own file, and the other agents' files only when it may edit agents. When its Kortix permissions include reading files, it can also view the rest of `/Config`.
+- **`/Config` is a reserved name.** With Drive-style access on, Drive does not take a top-level folder named `Config`, in any case or spelled with look-alike letters. `/Agents/<agent>` is each agent's own folder for its files, not setup.
 
 ### Memory
 
@@ -582,11 +618,11 @@ Artifacts are on in every project.
 - **A doc** is a folder in Drive with an `index.md`. It opens in an editor. It saves itself 2 seconds after you stop typing, and every save is a version. When someone else saves the doc while you edit it, autosave stops and you pick **Reload** or **Keep mine**. **Export as PDF** prints it.
 - **A page** is a folder with an `index.html` and its files: styles, scripts, images. It opens in a sandbox: its scripts run, but they cannot reach Kortix or your account.
 - **Where it lives.** A new Artifact is a folder under `Artifacts` in **My files**. An agent can also share a folder that is already in Drive. **Stop sharing** removes the Artifact and its links. Its files stay in Drive.
-- **Who sees it.** **Private** (only you and the people you add), **Workspace** (everyone in the workspace) or **Public** (anyone with the link, without signing in). Its creator and workspace managers change it with **Share**. To edit an Artifact, you need write access to its folder in Drive.
+- **Who sees it.** **Private** (only you and the people you add), **Workspace** (everyone in the workspace) or **Public** (anyone with the link, without signing in). A public link does not list the Artifact for anyone else: it shows in other people's **Artifacts** only after it is moved to a folder. Its creator and workspace managers change it with **Share**. To edit an Artifact, you need write access to its folder in Drive.
 - **Versions.** **History**, the clock button in the header, lists the saves by day. Saves less than 5 minutes apart show as one row. Open a save to read it. **Restore** writes it back as a new save.
 - **Ask AI** in the header opens a chat beside the Artifact. Your first message starts a session that edits it, and you see the edits as they land.
 
-Open **Artifacts** in the sidebar to see every Artifact you can open. Filter by **All**, **Yours**, **Shared with you** or **Pinned**, search by title and description, and select **New doc** to start a doc.
+Open **Artifacts** in the sidebar to see the Artifacts listed for you: yours, those shared with you or with the workspace, and public ones in a folder. The page opens on **Yours**. Select **All** to see everything listed for you, with its folders. Filter by **Shared with you** or **Pinned**, search by title and description, and select **New doc** to start a doc.
 
 ### Organize Artifacts in folders
 
@@ -594,7 +630,7 @@ Select **New folder** in Artifacts. Enter a name and choose an icon or emoji wit
 
 Drag an Artifact onto a folder, or use its menu → **Move to folder**. Choose **No folder** to return it to the root. Drag a folder onto another folder to nest it, or onto the path above the grid to move it up. A folder's menu lets its creator or a workspace manager edit its name and icon, move it, or delete it. Deleting a folder moves its subfolders and Artifacts up one level. Moving an Artifact does not change its Drive path, links, or sharing.
 
-Folder names are visible to workspace members. Each Artifact keeps its own access rules. Search from the root to find Artifacts across folders.
+Folder names are visible to workspace members. Each Artifact keeps its own access rules. Search on the **All** tab to find Artifacts across folders.
 
 Agents publish and save Artifacts from the command line. The full list is in [Artifact commands](/docs/developers#artifact-commands).
 
@@ -993,6 +1029,7 @@ Connect a Claude Pro or Max plan, and Claude models run on it: **Claude Opus 5.5
 - Set a **Usage limit** to keep part of an account's plan for yourself: open its menu and choose **Usage limit** → **Stop at 80%** (50% to 90%). When its 5-hour or weekly window reaches that share, Kortix stops using the account and moves sessions to another account. The account serves again when that window resets. Its usage bar marks the limit. From a terminal, run `kortix providers limit "<label>" 80`, or `off` to remove it.
 - When every account a session may use is paused or at its usage limit, the workspace's [fallback models](/docs/guide#fallback-models) take over the turn. Without them, the turn ends with a message that says the accounts are paused, or when the first one is back.
 - Anthropic can refuse a Claude account, for example when the Claude organization it belongs to turned Claude Code off. The request then moves to the next Claude account the session may use, and Kortix skips the refused account for 15 minutes at a time. Under **Models** → **Anthropic**, the account shows Anthropic's reason. When no account is left, the turn ends with a message that names the refused accounts and the fix. The account works again on its own once Anthropic accepts it: you do not reconnect it.
+- OpenAI can refuse a model on a ChatGPT account, for example when its paid plan ended. The request then moves to the next ChatGPT account the session may use, and Kortix uses the refused account last for 15 minutes at a time. Under **Models** → **OpenAI**, the account shows OpenAI's reason. Check the account's plan on ChatGPT: once OpenAI serves the model again, the reason goes away on its own.
 - Claude Code features that Kortix has no version of do not apply: plan usage (`/usage`), auto mode and Claude Code's own skills.
 
 **A ChatGPT subscription also generates images.** With a connected ChatGPT account, the `image_gen` tool can use `gpt-image-2` on your plan. ChatGPT sets its own image limit, separate from the chat limit, and reaching it does not pause the account for chat. An OpenAI, Google, xAI or OpenRouter key also generates images. Kortix-managed models do not generate images. See [Generate images](/docs/developers#generate-images).
@@ -1020,7 +1057,7 @@ Open **Customize** → **Models** → **Providers** and paste a key. For a ChatG
 For a Claude subscription, open **Customize** → **Models** → **Providers** → **Anthropic**. Under **Claude accounts**, choose **Sign in with Claude**, name the account and choose who can use it. Approve Kortix on claude.com, paste the code that Claude shows you, and choose **Connect Claude**. The Claude models then appear in the model picker under **Claude subscription**. To share an account later, open its menu and choose **Manage access**. From a terminal, run `kortix providers login claude`. A token made with `claude setup-token` works too: pipe it to `kortix providers login claude --token-stdin`.
 </Step>
 <Step title="Pick another model">
-Choose a model in the composer's model picker. A stopped session uses the new model when it starts again. Switching the model of a running session restarts the agent on its computer and ends the turn in progress.
+Choose a model in the composer's model picker. The picker changes at once and the next turn runs on the new model. A turn in progress keeps its own model, also for a message you send while it runs.
 </Step>
 <Step title="Set a budget">
 Open **Customize** → **Models** → **Costs**. Set a limit per day, week or month. Choose **Block** to refuse new requests at the limit, or **Warn only** to let them run.
@@ -1051,7 +1088,13 @@ Workspace owners, admins and workspace managers get an email at 80% and at 100% 
 
 Open **Customize** → **Models** → **Routing** to list up to 8 models that the gateway tries in order when a model fails. When a fallback model answers, the composer shows **Running on** and its name. A request on your own key moves to a Kortix-billed model only when your own fallback list names that model.
 
-The fallback list also takes over when the requested model is unknown or retired, and when every Claude account of a session is at its plan limit. With the fallback condition **Any error**, it also takes over when the requested model's provider has no key connected. Every successful gateway answer names the model you asked for (`x-kortix-requested-model`) and the model that answered (`x-kortix-model`). When they differ, a fallback model answered.
+The fallback list also takes over when the requested model is unknown or retired, and when every Claude account of a session is at its plan limit. With the fallback condition **Any error**, it also takes over when the requested model's provider has no key connected or its account does not run that model. Every successful gateway answer names the model you asked for (`x-kortix-requested-model`) and the model that answered (`x-kortix-model`). When they differ, another model answered, and the response explains why:
+
+- `x-kortix-fallback-from` — the model that could not serve the request (absent when project routing picked another model before any attempt).
+- `x-kortix-fallback-reason` — a stable code, for example `model_refused` (the provider account does not run this model), `model_not_found`, `provider_not_connected`, `rate_limited`, `upstream_unavailable`, or `route_policy` (the project routing chose another model).
+- `x-kortix-fallback-detail` — one readable line from the failed attempt.
+
+On `POST /v1/chat/completions`, a fallback answer also carries a `kortix` object in the JSON body and in every SSE `data:` chunk: `{"requested_model":"…","served_model":"…","fallback":{"reason":"…","detail":"…"}}`. The `model` field is always the model that answered; `kortix` is absent when the requested model answered. `/v1/messages` and `/v1/responses` carry the same `x-kortix-*` headers.
 
 ## Outcomes
 
@@ -1524,8 +1567,8 @@ A session is private to the person who started it. The owner chooses who else ca
 | Option | Who can open it |
 | --- | --- |
 | **Only you** | The owner. This is the default. |
-| **Specific people** | The owner, plus the members and groups they pick. |
-| **Whole workspace** | Every member of the workspace. |
+| **Specific people or groups** | The owner, plus the members and groups they pick. |
+| **Everyone in workspace** | Every member of the workspace. |
 
 Everyone with access can read the session and continue it. Only the owner can change who has access.
 

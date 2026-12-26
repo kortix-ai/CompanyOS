@@ -30,13 +30,15 @@
  *   of another template and no earlier config or history. When Platinum
  *   cannot delete it now, the create answers 503 with `Retry-After` and the
  *   deletion stays queued.
- * - `path_access` the default too (`KORTIX_PATH_ACCESS=on`): the workspace
+ * - Created on the config volume, so with `path_access` (the fold, A8.5): the
+ *   starter is saved split, one version, and the workspace
  *   starts closed (Drive-style Access Plan A2.17, AD55): one file per agent,
  *   each agent reads its own file and no other agent's without
  *   `project.agent.write` (AD56), no general access row. Its creator manages
- *   the three top folders; a member and a project manager read no config
+ *   `/Config`, one grant (AD81); a member and a project manager read no config
  *   file until someone shares it. A create that fails in this step leaves
- *   neither a project nor a grant.
+ *   neither a project nor a grant. Under the kill switch
+ *   `KORTIX_PATH_ACCESS=off` it starts with neither: the starter as written.
  * - No backend, config volumes not the default (the switch unset) or killed
  *   (`off`), a request that asks for git (`seed_starter: false`, a named
  *   `provider`), or an eval trial's workspace (it commits its task files with
@@ -102,7 +104,8 @@ const actualStore = await import('../config-releases/store');
 mock.module('../config-releases/store', () => ({ ...actualStore, getConfigArchiveStore: () => archive }));
 
 const { eq, sql } = await import('drizzle-orm');
-const { accountMembers, configVolumes, platinumVolumeDeletions, projectGitConnections, projectMembers, projects } = await import('@kortix/db');
+const { projectFolderCopyOf } = await import('../drives/project-folder');
+const { accountMembers, configVolumes, drives, platinumVolumeDeletions, projectGitConnections, projectMembers, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { app } = await import('../index');
@@ -111,17 +114,21 @@ const { insertIntoView } = await import('./helpers/compat-views');
 const { seedAccount } = await import('./helpers/integration-fixtures');
 const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { buildProjectSeedFiles, defaultAgentFromSeedFiles } = await import('../projects/seed-files');
+const { splitStarterAgents } = await import('../projects/config-volume/starter');
 const { DEFAULT_STARTER_TEMPLATE_ID } = await import('../projects/starter');
 const { readReleaseHead } = await import('../config-releases/publish');
 const { runProvision } = await import('../projects/provision-core');
 const { deleteProjectRows, projectsView } = await import('../workspaces/rows');
 
 const NOT_CONFIGURED = { error: 'Managed git provider "github" is not configured on this server' };
-/** The starter files that are no config path: they stay out of the config volume. */
+/** The starter files that are no config path: they are in `/Project`, not on the config volume. */
 const NOT_CONFIG = ['.gitignore', 'README.md', 'memory/MEMORY.md'];
 const STARTER_AUTHOR = { kind: 'system', id: 'starter', label: 'Kortix' };
 
 const fake = fakePlatinum();
+// Files too: `/Project` holds what the config volume does not.
+fake.opensDrives = true;
+fake.storesDriveWrites = true;
 const saved = { configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
 const root = mkdtempSync(join(tmpdir(), 'kortix-config-volume-provision-'));
 const previousCacheDir = process.env.KORTIX_GIT_CACHE_DIR;
@@ -196,7 +203,8 @@ const queuedDeletionOf = (volumeId: string) => db.select().from(platinumVolumeDe
 /** The config files of a new workspace's starter (`template`): what its first version holds. */
 async function starterConfig(name: string, projectId: string, template: StarterTemplateId) {
   const starter = await buildProjectSeedFiles({ projectName: name, repoFullName: `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${projectId}`, template });
-  return starter.files.filter((f) => !NOT_CONFIG.includes(f.path));
+  // Created with Drive-style access (the fold, A8.5): each agent in its own file.
+  return splitStarterAgents(starter.files, 'kortix.yaml').filter((f) => !NOT_CONFIG.includes(f.path));
 }
 
 /** The paths of a fake volume's head, sorted, and how many versions it holds. */
@@ -227,15 +235,20 @@ describe('no managed git backend, config volumes the default', () => {
     expect((await projectsOf(o.accountId)).map((p) => p.projectId)).toEqual([projectId]);
     expect(await connectionOf(projectId)).toBeNull();
 
-    // One new volume; its head holds every starter file that is a config path, byte for byte.
-    expect(fake.volumes.size).toBe(volumesBefore + 1);
+    // Two new volumes: the config volume, whose head holds every starter file that is a config path, byte for byte,
+    // and Files, whose /Project holds the others.
+    expect(fake.volumes.size).toBe(volumesBefore + 2);
     const row = await volumeOf(projectId);
+    const [files] = await db.select({ volume: drives.platinumVolumeName }).from(drives).where(eq(drives.projectId, projectId));
+    expect(volumeState(files!.volume).paths).toEqual(['Project/.gitignore', 'Project/Memory/MEMORY.md', 'Project/README.md']);
     expect(row?.headVersionId).toMatch(/^vc_/);
     // The volume keeps every version (plan task P2.2): storage's default keeps only the newest 50 and the last 7 days.
     expect(fake.retentions.get(row!.volumeId)).toEqual({ mode: 'never_expire' });
     const head = fake.volumes.get(row!.volumeId)!.get(row!.headVersionId!)!;
     const starter = await buildProjectSeedFiles({ projectName: 'Volume only', repoFullName: `volume-only-${projectId}`, template: DEFAULT_STARTER_TEMPLATE_ID });
-    const expected = starter.files.filter((f) => !NOT_CONFIG.includes(f.path));
+    // Created with Drive-style access (the fold, A8.5): each agent in its own file, in the one starter version.
+    const expected = splitStarterAgents(starter.files, 'kortix.yaml').filter((f) => !NOT_CONFIG.includes(f.path));
+    expect(expected.map((f) => f.path)).toContain('agents/worker.yaml');
     expect(expected.length).toBeGreaterThan(3);
     expect([...head.keys()].sort()).toEqual(expected.map((f) => f.path).sort());
     const manifest = expected.find((f) => f.path === 'kortix.yaml')!;
@@ -246,6 +259,7 @@ describe('no managed git backend, config volumes the default', () => {
     const metadata = stored!.metadata as Record<string, any>;
     expect(metadata.git).toEqual({ seed: expect.objectContaining({ seeded: true, expected: true, reason: 'seeded' }) });
     expect(metadata.experimental).toMatchObject({ config_volume: true });
+    expect(projectFolderCopyOf(metadata)).toEqual({ copied: '', copying: [] });
     expect(metadata.default_agent).toBeTruthy();
     expect(metadata.default_agent).toBe(defaultAgentFromSeedFiles(starter.files, 'kortix.yaml'));
 
@@ -287,12 +301,12 @@ describe('no managed git backend, config volumes the default', () => {
     const projectId: string = created.body.project_id;
     const head = (await volumeOf(projectId))!.headVersionId!;
 
-    const read = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.md`);
+    const read = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.yaml`);
     expect(read.status).toBe(200);
     expect(read.body.ref).toBe('main');
 
     const change = await call(o.secret, 'POST', `/v1/projects/${projectId}/config/changes`, {
-      files: [{ path: 'agents/worker.md', content: `${read.body.content}Write short answers.\n` }],
+      files: [{ path: 'agents/worker.yaml', content: `${read.body.content}# Write short answers.\n` }],
       removes: [],
       base: head,
       message: 'Ask for short answers',
@@ -301,14 +315,14 @@ describe('no managed git backend, config volumes the default', () => {
     expect(change.body).toMatchObject({ status: 'applied', version: { message: 'Ask for short answers' } });
     expect(change.body.version.id).not.toBe(head);
     expect((await volumeOf(projectId))!.headVersionId).toBe(change.body.version.id);
-    const after = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.md`);
-    expect(after.body.content).toBe(`${read.body.content}Write short answers.\n`);
+    const after = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.yaml`);
+    expect(after.body.content).toBe(`${read.body.content}# Write short answers.\n`);
 
     // Unset, the switch no longer defaults new workspaces to config volumes; this one has no other config.
     config.KORTIX_CONFIG_VOLUMES = '';
-    const unset = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.md`);
+    const unset = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.yaml`);
     expect(unset.status).toBe(200);
-    expect(unset.body.content).toBe(`${read.body.content}Write short answers.\n`);
+    expect(unset.body.content).toBe(`${read.body.content}# Write short answers.\n`);
   });
 
   test('a Platinum without the base_id echo: a file save (PUT /files/content) answers 503 base_unsupported and saves nothing', async () => {
@@ -317,7 +331,7 @@ describe('no managed git backend, config volumes the default', () => {
     expect(created.status).toBe(201);
     const projectId: string = created.body.project_id;
     const head = (await volumeOf(projectId))!.headVersionId!;
-    const read = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.md`);
+    const read = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.yaml`);
     expect(read.status).toBe(200);
     const mark = fake.writes.length;
     fake.legacy.noBaseEcho = true;
@@ -325,9 +339,9 @@ describe('no managed git backend, config volumes the default', () => {
     let put: Awaited<ReturnType<typeof call>>;
     try {
       put = await call(o.secret, 'PUT', `/v1/projects/${projectId}/files/content`, {
-        path: 'agents/worker.md',
+        path: 'agents/worker.yaml',
         ref: 'main',
-        content: `${read.body.content}Never saved.\n`,
+        content: `${read.body.content}# Never saved.\n`,
         expected_revision: read.body.revision,
       });
     } finally {
@@ -354,7 +368,8 @@ describe('no managed git backend, config volumes the default', () => {
     expect(again.status).toBe(201);
     // The replay reads the caller's role from its grant: the create made the caller the workspace's manager.
     expect(again.body).toMatchObject({ project_id: first.body.project_id, repo_url: '', push_token: null, repo_id: null, seeded: true, project_role: 'manager' });
-    expect(fake.volumes.size).toBe(volumesBefore + 1);
+    // The config volume and Files, once.
+    expect(fake.volumes.size).toBe(volumesBefore + 2);
   });
 
   test('a retry while the first create still runs: 409 provision_in_flight; the first then answers 201', async () => {
@@ -535,9 +550,9 @@ describe('a workspace id used again: never the volume its earlier row queued for
     const projectId = crypto.randomUUID();
     expect((await setUp(o, projectId, { name: 'Set up again', starter_template: 'minimal' })).status).toBe(201);
     const old = (await volumeOf(projectId))!;
-    const read = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.md`);
+    const read = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.yaml`);
     const change = await call(o.secret, 'POST', `/v1/projects/${projectId}/config/changes`, {
-      files: [{ path: 'agents/worker.md', content: `${read.body.content}A change of the old workspace.\n` }],
+      files: [{ path: 'agents/worker.yaml', content: `${read.body.content}# A change of the old workspace.\n` }],
       removes: [],
       base: old.headVersionId,
       message: 'Old change',
@@ -552,7 +567,7 @@ describe('a workspace id used again: never the volume its earlier row queued for
     expect(row.volumeId).not.toBe(old.volumeId);
     expect(fake.volumes.has(old.volumeId)).toBe(false);
     expect(volumeState(row.volumeId).versions).toBe(2);
-    const again = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.md`);
+    const again = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.yaml`);
     expect(again.body.content).toBe(read.body.content);
     const versions = await call(o.secret, 'GET', `/v1/projects/${projectId}/config/versions`);
     expect(versions.body.versions.map((v: { message: string }) => v.message)).not.toContain('Old change');
@@ -695,8 +710,7 @@ describe('created with path_access on: the workspace starts closed (AD55)', () =
   const read = async (secret: string, projectId: string, path: string) =>
     (await call(secret, 'GET', `/v1/projects/${projectId}/files/content?path=${path}`)).status;
 
-  test('one file per agent, no general access row; the creator manages, a member and a project manager read nothing until it is shared; the choice is stored', async () => {
-    config.KORTIX_PATH_ACCESS = 'on';
+  test('one file per agent, general access at "Can list" only; the creator manages, a member opens nothing until it is shared, a project manager reads what the agents they may run read; the choice is stored', async () => {
     const o = await owner();
     const created = await provision(o.secret, { name: 'Closed', starter_template: 'minimal' });
     expect(created.status).toBe(201);
@@ -715,39 +729,51 @@ describe('created with path_access on: the workspace starts closed (AD55)', () =
     expect(metadata.default_agent).toBeTruthy();
 
     const grants = await grantsOf(projectId);
-    expect(grants.filter((g) => /^(project|role):/.test(g))).toEqual([]);
-    expect(grants.filter((g) => g.startsWith('user:'))).toEqual(
-      ['/Agents', '/Config', '/Skills'].map((top) => `user:${o.userId} ${top} folder-manager system`),
-    );
+    // Everyone in the workspace sees the names in /Config ("Can list", AD82) and opens nothing there; no role row.
+    expect(grants.filter((g) => /^(project|role):/.test(g))).toEqual([`project:${projectId} /Config folder-lister seed`]);
+    // One grant on /Config, the root: it covers the agents and skills folders too (AD55, AD81).
+    expect(grants.filter((g) => g.startsWith('user:'))).toEqual([`user:${o.userId} /Config folder-manager system`]);
     for (const file of agentFiles) {
       const name = file.slice('agents/'.length, -'.yaml'.length);
-      // The split's save gives it (`system`, AD19); the seed leaves that row.
-      expect(grants).toContain(`agent:${name} /Agents/${name}.yaml folder-reader system`);
+      // The starter is saved split (no split save), so the seed gives it (AD19): a seed row that covers its own file,
+      // the file itself or a folder above it (one `/Config` row where every area reads, AD81).
+      const own = `/Config/agents/${name}.yaml`;
+      const covering = grants
+        .filter((g) => g.startsWith(`agent:${name} `) && g.endsWith(' seed'))
+        .map((g) => g.split(' ')[1]!)
+        .filter((path) => own === path || own.startsWith(`${path}/`));
+      expect([name, covering.length > 0]).toEqual([name, true]);
     }
 
-    // The project manager role reads files (404: hidden by level); the member role has no `project.file.read` (403).
+    // A member sees the names in /Config ("Can list", AD82) and opens nothing there; IAM closes each agent to them, so an
+    // agent's file answers as a free name (AD45). A project manager may run the starter agent, so they read what it reads
+    // (AD83): its seed row on /Config.
     const manager = await person(o.accountId, projectId, 'manager');
     const member = await person(o.accountId, projectId, 'member');
+    const answer = async (secret: string, path: string) => {
+      const r = await call(secret, 'GET', `/v1/projects/${projectId}/files/content?path=${path}`);
+      return [r.status, r.body.code];
+    };
     expect(await read(o.secret, projectId, 'kortix.yaml')).toBe(200);
-    for (const path of ['kortix.yaml', agentFiles[0]!]) {
-      expect([path, await read(manager.secret, projectId, path), await read(member.secret, projectId, path)]).toEqual([path, 404, 403]);
-    }
-
-    // Shared like a Drive folder: that folder opens, the rest stays closed.
-    const { driveId } = await (await import('../drives/service')).ensureProjectDrive(o.accountId, projectId);
-    const share = await call(o.secret, 'PUT', `/v1/drives/${driveId}/access`, { path: '/Agents', principalType: 'user', principalId: manager.userId, level: 'read' });
-    expect(share.status).toBe(200);
+    expect(await read(manager.secret, projectId, 'kortix.yaml')).toBe(200);
     expect(await read(manager.secret, projectId, agentFiles[0]!)).toBe(200);
-    expect(await read(manager.secret, projectId, 'kortix.yaml')).toBe(404);
+    expect(await answer(member.secret, 'kortix.yaml')).toEqual([403, 'list_only']);
+    expect(await answer(member.secret, agentFiles[0]!)).toEqual([403, 'project_role_insufficient']);
 
-    // The platform default goes away: the workspace stays closed.
+    // Shared like a Drive folder: that folder opens, the rest stays at "Can list".
+    const { driveId } = await (await import('../drives/service')).ensureProjectDrive(o.accountId, projectId);
+    const share = await call(o.secret, 'PUT', `/v1/drives/${driveId}/access`, { path: '/Config/agents', principalType: 'user', principalId: member.userId, level: 'read' });
+    expect(share.status).toBe(200);
+    expect(await read(member.secret, projectId, agentFiles[0]!)).toBe(200);
+    expect(await answer(member.secret, 'kortix.yaml')).toEqual([403, 'list_only']);
+
+    // The platform default goes away: the workspace keeps its stored choice.
     config.KORTIX_PATH_ACCESS = '';
-    expect(await read(manager.secret, projectId, 'kortix.yaml')).toBe(404);
-    expect(await read(member.secret, projectId, 'kortix.yaml')).toBe(403);
+    expect(await read(member.secret, projectId, agentFiles[0]!)).toBe(200);
+    expect(await answer(member.secret, 'kortix.yaml')).toEqual([403, 'list_only']);
   });
 
   test('the save of the split fails: 502, no project and no grant left', async () => {
-    config.KORTIX_PATH_ACCESS = 'on';
     const o = await owner();
     const before = (await db.execute(sql`select 1 from kortix.role_assignments where account_id = ${o.accountId} and object_type = 'config'`)).length;
     const seed = await import('../projects/path-access-seed');
@@ -767,13 +793,87 @@ describe('created with path_access on: the workspace starts closed (AD55)', () =
     expect((await db.execute(sql`select 1 from kortix.role_assignments where account_id = ${o.accountId} and object_type = 'config'`)).length).toBe(before);
   });
 
-  test('path_access off: no split, no grant, no marker', async () => {
+  test('the kill switch KORTIX_PATH_ACCESS=off: no split, no grant, no marker; the starter as written', async () => {
+    config.KORTIX_PATH_ACCESS = 'off';
     const o = await owner();
-    const created = await provision(o.secret, { name: 'Open', starter_template: 'minimal' });
+    let created: Awaited<ReturnType<typeof provision>>;
+    try {
+      created = await provision(o.secret, { name: 'Open', starter_template: 'minimal' });
+    } finally {
+      config.KORTIX_PATH_ACCESS = '';
+    }
     expect(created.status).toBe(201);
+    const row = (await volumeOf(created.body.project_id))!;
+    expect([...fake.volumes.get(row.volumeId)!.get(row.headVersionId!)!.keys()]).toContain('agents/worker.md');
     const [stored] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, created.body.project_id));
     expect((stored!.metadata as Record<string, any>).path_access_seed).toBeUndefined();
     expect((stored!.metadata as Record<string, any>).experimental).not.toHaveProperty('path_access');
     expect(await grantsOf(created.body.project_id)).toEqual([]);
   });
+});
+
+
+describe('fresh eval trial workspace (KRTX-5923)', () => {
+  for (const mode of ['volume', 'volume-opt-out', 'git']) {
+    const volumeBacked = mode !== 'git';
+    const pathAccess = mode !== 'volume-opt-out';
+    test(`seeds config before copying flags: ${mode} job`, async () => {
+      const { prepareTrialWorkspace } = await import('../projects/evals/trial-workspace');
+      const { EvalJobConfigSchema } = await import('@kortix/api-contract');
+      const { evalJobs, evalTrials } = await import('@kortix/db');
+      backendConfigured = true;
+      config.KORTIX_CONFIG_VOLUMES = '';
+      const bare = join(root, `trial-${++seq}.git`);
+      execFileSync('git', ['init', '-q', '--bare', '--initial-branch=main', bare]);
+      nextRepo = `file://${bare}`;
+      const o = await owner();
+      const created = await provision(o.secret, { name: 'Eval job', starter_template: 'minimal' });
+      expect(created.status).toBe(201);
+      const [jobProject] = await db.select().from(projectsView).where(eq(projectsView.projectId, created.body.project_id));
+      if (!jobProject) throw new Error('missing job project');
+      if (volumeBacked) {
+        const { writeProjectFeatureFlag } = await import('../feature-flags/write');
+        await writeProjectFeatureFlag(jobProject.projectId, 'config_volume', true, { operatorChecked: true });
+        expect(await volumeOf(jobProject.projectId)).not.toBeNull();
+      }
+      // Deliberately put path_access first: stored JSON order is not dependency order.
+      jobProject.metadata = { experimental: volumeBacked ? { path_access: pathAccess, config_volume: true } : {} };
+      const [job] = await db.insert(evalJobs).values({ projectId: jobProject.projectId, accountId: o.accountId, jobName: 'synthetic-fresh', config: EvalJobConfigSchema.parse({}), folder: '/Evals/synthetic', status: 'running', createdBy: o.userId }).returning();
+      if (!job) throw new Error('missing eval job');
+      const [trial] = await db.insert(evalTrials).values({ jobId: job.jobId, projectId: jobProject.projectId, trialName: 'synthetic-fresh', taskName: 'seeded', taskRef: { kind: 'repo', path: 'evals/seeded' }, agent: 'worker', attempt: 1, status: 'starting' }).returning();
+      if (!trial) throw new Error('missing eval trial');
+      const seed = [{ path: 'kortix.yaml', content: 'project:\n  name: Seeded trial\ndefault_agent: seeded\nagents:\n  seeded:\n    prompt: Answer briefly.\n' }];
+      // Exercise real provisioning, seed commits and imports; skip only the billing step.
+      const input = { trialId: trial.trialId, jobId: job.jobId, jobProject, ownerUserId: o.userId, task: { name: 'seeded', kortix: { workspace: 'fresh' as const, budgetUsd: null, flags: [] } }, seed };
+      const { trialWorkspaceIds } = await import('../projects/evals/trial-workspace');
+      const ids = trialWorkspaceIds(trial.trialId);
+      // prepare's provisioning step uses the same real local git backend.
+      await prepareTrialWorkspace(input, null);
+      const provisioned = await prepareTrialWorkspace(input, { account_id: ids.accountId, project_id: ids.projectId, funded: true });
+      const prepared = await prepareTrialWorkspace(input, provisioned.state);
+      expect(prepared.state).toMatchObject({ funded: true, provisioned: true, flags_set: true, seeded: true });
+      if (!prepared.project) throw new Error('missing trial project');
+      const projectId = prepared.project.projectId;
+      const volume = await volumeOf(projectId);
+      if (volumeBacked) {
+        expect(volume).not.toBeNull();
+        if (!volume?.headVersionId) throw new Error('missing trial volume head');
+        const files = fake.volumes.get(volume.volumeId)?.get(volume.headVersionId);
+        if (!files) throw new Error('missing volume files');
+        if (pathAccess) {
+          expect([...files.keys()]).toContain('agents/seeded.yaml');
+          const agent = files.get('agents/seeded.yaml');
+          expect(typeof agent === 'string' ? agent : new TextDecoder().decode(agent)).toContain('Answer briefly.');
+        } else {
+          expect([...files.keys()]).not.toContain('agents/seeded.yaml');
+          const manifest = files.get('kortix.yaml');
+          expect(typeof manifest === 'string' ? manifest : new TextDecoder().decode(manifest)).toBe(seed[0]?.content ?? '');
+          expect(prepared.project.metadata).toMatchObject({ experimental: { path_access: false, config_volume: true } });
+        }
+      } else {
+        expect(volume).toBeNull();
+        expect(execFileSync('git', ['--git-dir', bare, 'show', 'main:kortix.yaml']).toString()).toBe(seed[0]?.content ?? '');
+      }
+    });
+  }
 });

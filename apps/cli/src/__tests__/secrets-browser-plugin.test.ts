@@ -1,7 +1,8 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 // The real CLI process against a fake API: the plugin protocol on stdio, the
 // resolve request it sends, and the request flags for a login link.
@@ -63,7 +64,7 @@ async function cli(args: string[], stdin?: string) {
     NO_COLOR: '1',
   };
   for (const key of ['KORTIX_API_URL', 'KORTIX_CLI_TOKEN', 'KORTIX_PROJECT_ID', 'KORTIX_TOKEN']) delete env[key];
-  const proc = Bun.spawn([process.execPath, resolve(import.meta.dir, '../index.ts'), ...args], {
+  const proc = Bun.spawn([...cliCommand, ...args], {
     cwd: dir,
     env,
     stdin: stdin === undefined ? 'ignore' : new Blob([stdin]),

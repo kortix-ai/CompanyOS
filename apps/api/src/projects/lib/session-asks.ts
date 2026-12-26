@@ -125,6 +125,37 @@ export async function surfaceSessionIdOf(sessionId: string, first?: AskSessionFa
   return current;
 }
 
+/**
+ * The surface of each session in `sessionIds`, as `surfaceSessionIdOf` walks
+ * it (`parent_session_id` up to {@link MAX_SURFACE_DEPTH} steps, a cycle
+ * stops, a parent with no row is the surface), in one recursive read.
+ */
+export async function surfaceSessionIds(sessionIds: readonly string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(sessionIds)];
+  const out = new Map<string, string>(ids.map((id) => [id, id]));
+  if (ids.length === 0) return out;
+  const rows = await db.execute<{ start_id: string; surface: string }>(sql`
+    with recursive up as (
+      select s.session_id as start_id, s.session_id, s.parent_session_id, 0 as depth, array[s.session_id] as seen
+        from ${projectSessions} s
+       where s.session_id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})
+      union all
+      select up.start_id, p.session_id, p.parent_session_id, up.depth + 1, up.seen || p.session_id
+        from up
+        join ${projectSessions} p on p.session_id = up.parent_session_id
+       where up.depth < ${MAX_SURFACE_DEPTH}
+         and not p.session_id = any(up.seen)
+    )
+    select distinct on (start_id) start_id,
+           case when parent_session_id is not null and depth < ${MAX_SURFACE_DEPTH} and not parent_session_id = any(seen)
+                then parent_session_id else session_id end as surface
+      from up
+     order by start_id, depth desc
+  `);
+  for (const row of rows) out.set(row.start_id, row.surface);
+  return out;
+}
+
 export const pendingAskNotExpired = (
   column:
     | typeof sessionPendingQuestions.expiresAt
@@ -156,14 +187,14 @@ export async function listOpenAsks(input: {
   surfaceSessionId?: string;
   sessionIds?: readonly string[];
   limit?: number;
-  /** The project's metadata. With `kortix_bot` off, the closed Bot task read is skipped. Absent: it runs. */
+  /** The project's metadata. With `kortix_v2_ux` off, the closed Bot task read is skipped. Absent: it runs. */
   projectMetadata?: unknown;
 }): Promise<SessionAsk[]> {
   const limit = Math.min(Math.max(input.limit ?? 200, 1), 500);
   if (input.sessionIds && input.sessionIds.length === 0) return [];
   // A Bot task the person marked done or archived waits on no one: its asks leave every list but its own session's.
   // Dropped in each read, before its limit, so closed tasks never crowd out open asks. Re-opening the task brings them back.
-  const botTasks = !input.surfaceSessionId && (input.projectMetadata === undefined || resolveFeatureFlag(input.projectMetadata, 'kortix_bot'));
+  const botTasks = !input.surfaceSessionId && (input.projectMetadata === undefined || resolveFeatureFlag(input.projectMetadata, 'kortix_v2_ux'));
   const open = (...columns: AnyColumn[]) => (botTasks ? and(...columns.map(notInClosedBotTask)) : undefined);
   const qSurface = input.surfaceSessionId
     ? or(eq(sessionPendingQuestions.surfaceSessionId, input.surfaceSessionId), and(isNull(sessionPendingQuestions.surfaceSessionId), eq(sessionPendingQuestions.sessionId, input.surfaceSessionId)))
@@ -245,11 +276,8 @@ export async function listOpenAsks(input: {
     listOpenGrantRequests({ projectId: input.projectId, sessionIds: input.sessionIds, withSession: true, limit, sessionFilter: (column) => open(column) }),
   ]);
 
-  // A connector call records only its own session: resolve the surface here.
-  const approvalSurfaces = new Map<string, string>();
-  for (const sessionId of new Set(approvals.map((a) => a.sessionId).filter((s): s is string => !!s))) {
-    approvalSurfaces.set(sessionId, await surfaceSessionIdOf(sessionId));
-  }
+  // A connector call records only its own session: resolve every surface here, in one read.
+  const approvalSurfaces = await surfaceSessionIds(approvals.map((a) => a.sessionId).filter((s): s is string => !!s));
 
   const asks: SessionAsk[] = [
     ...questions.map((q): Extract<SessionAsk, { kind: 'question' }> => ({

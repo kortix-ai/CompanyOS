@@ -57,6 +57,7 @@ import { foreignDmSpaceIds, myKortixPersonId } from './my-kortix-person';
 import { resolveSessionOwnerIdentities, viewerManagerStanding } from './access';
 import { SESSION_DELETE_ROWS_DAYS } from '../session-log-purge';
 import { RUNNING_SANDBOX_STATUSES } from '../session-turn-ledger';
+import { AGENT_CHAT_SESSION_LABEL } from './agent-bots/session-label';
 import {
   SESSION_PAGE_DEFAULT_LIMIT,
   SESSION_PAGE_MAX_LIMIT,
@@ -98,6 +99,11 @@ export interface SessionListFilter {
   q?: string | null;
   /** The session carries every one of these labels (exact match). */
   labels?: string[] | null;
+  /**
+   * Only the thread workers of the agent chats. Set by `loadProjectSessionInventory` when the
+   * caller asks for the label `agent-chat` on the root list with `kortix_v2_ux` on; never by a route.
+   */
+  agentChat?: boolean;
   /** Only sessions filed into this space (`chat`). */
   spaceId?: string | null;
   /** Only sessions filed into this group, or (`'none'`) in no group (`session_groups`). */
@@ -150,14 +156,19 @@ function searchMatchSql(t: SessionTable, q: string): SQL {
   const agentByName = agentKey
     ? sql`or regexp_replace(lower(${t.agentName}), '[-_[:space:]]+', ' ', 'g') like ${likePattern(agentKey)}`
     : sql``;
+  // `metadata` holds a session's whole context, often tens of kilobytes stored
+  // out of line, and every `metadata->>'key'` reads and unpacks all of it. So
+  // the columns go first, and one `jsonb_to_record` reads the keys together: a
+  // search visits every session of the workspace, on one pool connection. The
+  // path is the guard for a value that is not an object, still in one read.
   return sql`(
-    ${t.metadata}->>'custom_name' ilike ${pattern}
-    or ${t.metadata}->>'name' ilike ${pattern}
-    or ${t.metadata}->>'first_prompt' ilike ${pattern}
-    or ${t.initiatorId} ilike ${pattern}
+    ${t.initiatorId} ilike ${pattern}
     or ${t.agentName} ilike ${pattern}
     ${agentByName}
-    or ${t.metadata}->>'source' ilike ${pattern}
+    or ${t.sessionId} ilike ${pattern}
+    or ${t.branchName} ilike ${pattern}
+    or ${t.runtimeSessionId} ilike ${pattern}
+    or exists (select 1 from jsonb_array_elements_text(${t.labels}) as l(label) where l.label ilike ${pattern})
     or exists (
       select 1 from auth.users as owner_users
        where owner_users.id = ${t.createdBy}
@@ -165,14 +176,19 @@ function searchMatchSql(t: SessionTable, q: string): SQL {
               or owner_users.raw_user_meta_data->>'full_name' ilike ${pattern}
               or owner_users.raw_user_meta_data->>'name' ilike ${pattern})
     )
-    or ${t.sessionId} ilike ${`${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`}
-    or exists (select 1 from jsonb_array_elements_text(${t.labels}) as l(label) where l.label ilike ${pattern})
     or exists (
-      select 1 from jsonb_array_elements(
-        case when jsonb_typeof(${t.metadata}->'runtime_sessions') = 'array'
-             then ${t.metadata}->'runtime_sessions' else '[]'::jsonb end
-      ) as oc(entry)
-      where oc.entry->>'title' ilike ${pattern}
+      select 1 from jsonb_to_record(jsonb_path_query_first(${t.metadata}, 'strict $ ? (@.type() == "object")'))
+        as m(custom_name text, name text, first_prompt text, source text, runtime_sessions jsonb)
+       where m.custom_name ilike ${pattern}
+          or m.name ilike ${pattern}
+          or m.first_prompt ilike ${pattern}
+          or m.source ilike ${pattern}
+          or exists (
+            select 1 from jsonb_array_elements(
+              case when jsonb_typeof(m.runtime_sessions) = 'array' then m.runtime_sessions else '[]'::jsonb end
+            ) as oc(entry)
+            where oc.entry->>'title' ilike ${pattern}
+          )
     )
   )`;
 }
@@ -222,12 +238,16 @@ function sessionListFilterSql(filter: SessionListFilter, viewerId: string, korti
   // A Bot's chat is one conversation on the Bot's page, not a list of sessions: its
   // sessions (one per generation, `bot_runs.trigger = 'chat'`) stay out of the
   // top-level list. Opened by id ("View work") they still load.
-  if (filter.parent === 'root' && !filter.spaceId) {
+  // `agentChat` asks for the opposite: only the thread workers of the agent chats (the Agents
+  // panel's Sessions). It matches by the run, so a worker made before the label lists too.
+  if (filter.agentChat) {
+    conditions.push(sql`exists (select 1 from kortix.agent_chat_runs as agent_chat_run where agent_chat_run.session_id = ${t.sessionId} and agent_chat_run.trigger = 'thread')`);
+  } else if (filter.parent === 'root' && !filter.spaceId) {
     conditions.push(sql`not exists (select 1 from kortix.bot_runs as bot_chat_run where bot_chat_run.session_id = ${t.sessionId} and bot_chat_run.trigger = 'chat')`);
-    // The same for a v1 Bot chat (agent-bots/): its current session and every earlier one (`agent_chat_runs.trigger = 'chat'`).
-    // Only while `kortix_bot` is on: with the flag off the Bots page is gone, so the chats list again.
+    // The same for a v1 agent chat (agent-bots/): every thread's worker and the sessions from before threads (`trigger` `thread` or `chat`).
+    // Only while `kortix_v2_ux` is on: with the flag off the Bots page is gone, so the chats list again.
     if (kortixBot) {
-      conditions.push(sql`not exists (select 1 from kortix.agent_chat_runs as agent_chat_run where agent_chat_run.session_id = ${t.sessionId} and agent_chat_run.trigger = 'chat')`);
+      conditions.push(sql`not exists (select 1 from kortix.agent_chat_runs as agent_chat_run where agent_chat_run.session_id = ${t.sessionId} and agent_chat_run.trigger in ('chat', 'thread'))`);
       conditions.push(sql`not exists (select 1 from kortix.agent_chats as agent_chat where agent_chat.current_session_id = ${t.sessionId})`);
     }
   }
@@ -437,7 +457,7 @@ export function sessionRowMatchesSearch(row: ProjectSessionRow, q: string, owner
   const agentKey = agentSearchKey(q);
   if (agentKey && typeof row.agentName === 'string' && agentSearchKey(row.agentName).includes(agentKey)) return true;
   if (ownerText.some(hit)) return true;
-  if (row.sessionId.toLowerCase().startsWith(needle)) return true;
+  if (hit(row.sessionId) || hit(row.branchName) || hit(row.runtimeSessionId)) return true;
   if ((row.labels ?? []).some(hit)) return true;
   const snapshot = Array.isArray(meta.runtime_sessions) ? meta.runtime_sessions : [];
   return snapshot.some((entry) => hit((entry as Record<string, unknown> | null)?.title));
@@ -486,6 +506,7 @@ function sessionCursorScope(input: SessionInventoryInput, filter: SessionListFil
             filter.startedBy ?? null,
             filter.q ?? null,
             ...(filter.labels?.length ? [[...filter.labels].sort()] : []),
+            ...(filter.agentChat ? [{ agentChat: true }] : []),
             ...(filter.view ? [{ view: filter.view }] : []),
             ...(filter.deleted ? [{ deleted: true }] : []),
             ...(filter.spaceId ? [{ space: filter.spaceId }] : []),
@@ -720,12 +741,18 @@ export async function loadProjectSessionInventory(input: {
   orderByActivity?: boolean;
   filter?: SessionListFilter;
 }): Promise<ProjectSessionInventory> {
-  const filter = input.filter ?? {};
-  // The v1 Bot chat predicates apply only while `kortix_bot` is on: one read, only for the root list.
+  const asked = input.filter ?? {};
+  // The v1 Bot chat predicates apply only while `kortix_v2_ux` is on: one read, only for the root list.
   const [readerPrincipal, kortixBot] = await Promise.all([
     triggerReaderPrincipal(input.actor, input.projectId, input.boundCredentialSessionId),
-    filter.parent === 'root' && !filter.spaceId ? projectFeatureFlagEnabled(input.projectId, 'kortix_bot') : Promise.resolve(false),
+    asked.parent === 'root' && !asked.spaceId ? projectFeatureFlagEnabled(input.projectId, 'kortix_v2_ux') : Promise.resolve(false),
   ]);
+  // The label `agent-chat` on that list means "the agent chats' thread workers": it becomes the
+  // `agentChat` filter and leaves the labels, so every later label check sees one meaning.
+  const agentChat = kortixBot && asked.labels?.includes(AGENT_CHAT_SESSION_LABEL) === true;
+  const filter: SessionListFilter = agentChat
+    ? { ...asked, agentChat: true, labels: (asked.labels ?? []).filter((label) => label !== AGENT_CHAT_SESSION_LABEL) }
+    : asked;
   const filterSql = sessionListFilterSql(filter, input.userId, kortixBot);
   // A cursor is sealed to (project, viewer): it carries the scan position, which
   // can name a row this viewer may not see. See `encodeSessionCursor`.
@@ -986,7 +1013,6 @@ export async function loadProjectSessionInventory(input: {
       }
       items.push(item);
       scannedRows.push(item.row);
-      nextCursor = cursorForRow({ updatedAt: rowSortAt(item.row), updatedAtIso: rowSortIso(item.row), sessionId: item.row.sessionId }, cursorScope);
     }
 
     // Did the page fill before we reached the end of this chunk? Then the rows
@@ -995,7 +1021,11 @@ export async function loadProjectSessionInventory(input: {
     // last row advances the cursor past it — and only then can a short chunk
     // mean the list is over. Marking `exhausted` on a chunk we stopped inside
     // would drop its tail permanently.
-    if (pageFull) break;
+    if (pageFull) {
+      const last = items[items.length - 1]!.row;
+      nextCursor = cursorForRow({ updatedAt: rowSortAt(last), updatedAtIso: rowSortIso(last), sessionId: last.sessionId }, cursorScope);
+      break;
+    }
     const lastChunkRow = chunk[chunk.length - 1]!;
     nextCursor = cursorForRow({ updatedAt: rowSortAt(lastChunkRow), updatedAtIso: rowSortIso(lastChunkRow), sessionId: lastChunkRow.sessionId }, cursorScope);
     cursor = { updatedAt: rowSortAt(lastChunkRow), updatedAtIso: rowSortIso(lastChunkRow), sessionId: lastChunkRow.sessionId };

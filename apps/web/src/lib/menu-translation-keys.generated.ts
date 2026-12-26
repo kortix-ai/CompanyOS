@@ -66,7 +66,7 @@ export const MENU_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   'Open Files': 'text6e60f9c42ef8',
   'Open Session': 'text113463edeb06',
   'Open Terminal': 'textae088e141617',
-  Repo: 'text91dba14806eb',
+  Code: 'text340f463033e0',
   'Restart: Config Only': 'texta7d9f625e2f8',
   Review: 'textaff0766a5290',
   'Review changes': 'text6a47708f4e14',

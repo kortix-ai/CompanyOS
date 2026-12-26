@@ -1,5 +1,5 @@
 /**
- * MEMORY-1..6, 12, 16, 17 — Memory: the Markdown files of the project's Drive,
+ * MEMORY-1..6, 12, 16..18 — Memory: the Markdown files of the project's Drive,
  * read and edited as pages over `/v1/projects/:projectId/memory/*`, "Used
  * memory" (`/sessions/:sessionId/memory-usage`) and Channels onboarding
  * (`/onboarding/channels`, MEMORY-16). Spec: tests/spec/end-to-end.md § 7b.
@@ -27,6 +27,9 @@ import {
   MemoryPageListSchema,
   MemoryPageSchema,
   MemorySearchResultSchema,
+  MemoryStoreIndexSchema,
+  MemoryStorePageSchema,
+  MemoryStoreSearchResultSchema,
   MemoryUsageSchema,
   MemoryVersionListSchema,
   SpaceListSchema,
@@ -34,6 +37,9 @@ import {
   type MemoryLayer,
   type MemoryPage,
   type MemoryPageSummary,
+  type MemoryStoreIndex,
+  type MemoryStorePage,
+  type MemoryStoreSearchResult,
   type MemoryVersion,
   type SpaceList,
 } from '@kortix/api-contract';
@@ -43,6 +49,10 @@ import type { Client, Res } from '../core/client';
 import { fail, type BodyAssert } from '../core/expect';
 import type { FlowContext } from '../core/types';
 import { AgentPrincipalsWorld, driveOf, hasStorage, openWorld } from '../fixtures/agent-principals';
+import { CliSandbox } from '../fixtures/cli';
+import { makeFilesFolder } from '../fixtures/drive-folder';
+import { setFeatureAsOperator } from '../fixtures/feature-flags';
+import { OWN_FILES_AGENT, ownFilesWorld, putFile } from '../fixtures/own-files';
 import type { Space } from '../fixtures/space';
 import { lockProjectFirst } from '../fixtures/token-binding-lock';
 
@@ -550,8 +560,13 @@ flow(
         (await world.owner.get(ONBOARDING, { params })).status(403).body().has('$.code', 'feature_disabled');
       });
 
+      await ctx.step('legacy channels: the owner turning it on → 403 feature_operator_only and the flag stays off; only the operator turns it on', async () => {
+        (await world.owner.patch(FEATURES_PATH, { feature: 'channels', enabled: true }, { params })).status(403).body().has('$.code', 'feature_operator_only').has('$.feature', 'channels');
+        (await world.owner.get(ONBOARDING, { params })).status(403).body().has('$.code', 'feature_disabled');
+      });
+
       const firstOff = await offSession();
-      await ctx.step('the first turn-on by the owner files the session started while off into #general, records no "turned on again" line and marks no intro', async () => {
+      await ctx.step('the first turn-on (by the operator) files the session started while off into #general, records no "turned on again" line and marks no intro', async () => {
         await world.setFeature('channels', true);
         await filedIntoGeneral(firstOff);
         (await world.owner.get(SPACES, { params })).status(200).body().schema(SpaceListSchema).has('$.general_notice', undefined);
@@ -722,3 +737,163 @@ flow('MEMORY-17', flowMeta('memory', [...Object.values(MINE), R.layer, R.pages, 
     await world.close();
   }
 });
+
+const STORE = '/v1/workspaces/:projectId/memory/stores/:store';
+const STORE_PAGE = `${STORE}/pages/:name`;
+const STORE_HISTORY = `${STORE_PAGE}/history`;
+const STORE_SEARCH = `${STORE}/search`;
+const STORE_MIGRATE = '/v1/workspaces/:projectId/memory/stores/me/migrate';
+const STORE_ROUTES = [`GET ${STORE}`, `GET ${STORE_PAGE}`, `PUT ${STORE_PAGE}`, `DELETE ${STORE_PAGE}`, `GET ${STORE_HISTORY}`, `GET ${STORE_SEARCH}`, `POST ${STORE_MIGRATE}`];
+const DECISION = { description: 'Which day we ship', type: 'decision', body: 'We ship on Tuesday.' };
+
+/**
+ * The three memory stores (flag `memory_v2`) through the real routes and the
+ * real CLI. On the local profile the drive's volume is held in the fake
+ * Platinum, so pages are written and read back.
+ */
+flow(
+  'MEMORY-18',
+  flowMeta('memory', [...STORE_ROUTES, DRIVE_LIST, DRIVE_READ, DRIVE_WRITE, TOKEN_MINT], { requires: ['database', 'configVolume'], timeoutMs: 180_000 }),
+  async (ctx) => {
+    const { project, world, member } = await ownFilesWorld(ctx);
+    const projectId = project.id;
+    const asMember = ctx.client.as(member);
+    const at = (store: string, query: Record<string, string> = {}) => ({ params: { projectId, store }, query });
+    const page = (store: string, name: string, query: Record<string, string> = {}) => ({ params: { projectId, store, name }, query });
+    const every = (client: Client) =>
+      Promise.all([
+        client.get(STORE, at('workspace')),
+        client.get(STORE_PAGE, page('me', 'ship-day')),
+        client.put(STORE_PAGE, DECISION, page('workspace', 'ship-day')),
+        client.del(STORE_PAGE, page('workspace', 'ship-day')),
+        client.get(STORE_HISTORY, page('workspace', 'ship-day')),
+        client.get(STORE_SEARCH, at('all', { q: 'Tuesday' })),
+        client.post(STORE_MIGRATE, undefined, { params: { projectId } }),
+      ]);
+    const names = async (client: Client, store: string, query: Record<string, string> = {}) =>
+      read<MemoryStoreIndex>((await client.get(STORE, at(store, query))).status(200), (b) => b.schema(MemoryStoreIndexSchema)).entries.map((entry) => entry.name);
+    const same = (what: string, got: unknown, want: unknown) => {
+      if (JSON.stringify(got) !== JSON.stringify(want)) fail(what, { got, want });
+    };
+    try {
+      await ctx.step('memory_v2 off: every store route → 404 memory_not_found for the owner; anonymous → 401', async () => {
+        for (const r of await every(world.owner)) r.status(404).body().has('$.code', 'memory_not_found');
+        for (const r of await every(ctx.client.as(ctx.P.ANON))) r.status(401);
+      });
+
+      const { driveId, personalFolder } = await driveOf(world.owner, projectId);
+      await makeFilesFolder(world.owner, driveId, `${personalFolder}/Memory-probe`);
+      // The project folder's import copies a repository into real storage; the stores read only that it was made.
+      await world.db.query(
+        `UPDATE kortix.projects SET metadata = jsonb_set(metadata, '{project_folder}', jsonb_build_object('made_at', now()::text)) WHERE project_id = $1`,
+        [projectId],
+      );
+      await setFeatureAsOperator(ctx, projectId, 'memory_v2', true);
+
+      await ctx.step('an unknown store, a name that is no slug, a type of another store and an unknown field → 400 invalid_input; the agent store without an agent → 404', async () => {
+        (await world.owner.get(STORE, at('team'))).status(400).body().has('$.code', 'invalid_input');
+        (await world.owner.get(STORE_PAGE, page('workspace', 'Bad_Name'))).status(400).body().has('$.code', 'invalid_input');
+        (await world.owner.put(STORE_PAGE, DECISION, page('me', 'ship-day'))).status(400).body().has('$.code', 'invalid_input');
+        (await world.owner.put(STORE_PAGE, { ...DECISION, extra: true }, page('workspace', 'ship-day'))).status(400).body().has('$.code', 'invalid_input');
+        (await world.owner.get(STORE, at('agent'))).status(404).body().has('$.code', 'memory_not_found');
+      });
+
+      let first: MemoryStorePage;
+      let second: MemoryStorePage;
+      await ctx.step('a workspace page: save → 201, save naming its etag → 200 with a new etag; the read answers what the save answered', async () => {
+        first = read<MemoryStorePage>((await world.owner.put(STORE_PAGE, DECISION, page('workspace', 'ship-day'))).status(201), (b) =>
+          b.schema(MemoryStorePageSchema).has('$.path', '/Project/Memory/ship-day.md').has('$.body', DECISION.body));
+        second = read<MemoryStorePage>((await world.owner.put(STORE_PAGE, { ...DECISION, body: 'We ship on Thursday.', etag: first.etag }, page('workspace', 'ship-day'))).status(200), (b) =>
+          b.schema(MemoryStorePageSchema).has('$.body', 'We ship on Thursday.'));
+        if (!second.etag || second.etag === first.etag) fail('the etag did not change', { first: first.etag, second: second.etag });
+        (await world.owner.get(STORE_PAGE, page('workspace', 'ship-day'))).status(200).body().has('$.etag', second.etag).has('$.body', 'We ship on Thursday.');
+      });
+
+      await ctx.step('a save and a delete naming the older etag → 409 version_conflict; the page keeps the newer text', async () => {
+        (await world.owner.put(STORE_PAGE, { ...DECISION, body: 'stale', etag: first.etag }, page('workspace', 'ship-day'))).status(409).body().has('$.code', 'version_conflict');
+        (await world.owner.del(STORE_PAGE, page('workspace', 'ship-day', { etag: first.etag ?? '' }))).status(409).body().has('$.code', 'version_conflict');
+        (await world.owner.get(STORE_PAGE, page('workspace', 'ship-day'))).status(200).body().has('$.body', 'We ship on Thursday.');
+      });
+
+      await ctx.step('each store lists only its own pages; the search over all stores finds the three', async () => {
+        (await world.owner.put(STORE_PAGE, { description: 'How the worker ships', type: 'gotcha', body: 'Thursday needs a tag.' }, page('agent', 'tag-first', { agent: OWN_FILES_AGENT }))).status(201);
+        (await world.owner.put(STORE_PAGE, { description: 'Short answers', type: 'preferences', body: 'No calls on Thursday.' }, page('me', 'answers'))).status(201);
+        same('workspace', await names(world.owner, 'workspace'), ['ship-day']);
+        same('agent worker', await names(world.owner, 'agent', { agent: OWN_FILES_AGENT }), ['tag-first']);
+        same('agent scout', await names(world.owner, 'agent', { agent: 'scout' }), []);
+        same('me', await names(world.owner, 'me'), ['answers']);
+        const hits = read<MemoryStoreSearchResult>((await world.owner.get(STORE_SEARCH, at('all', { q: 'Thursday' }))).status(200), (b) => b.schema(MemoryStoreSearchResultSchema)).hits;
+        same('search', hits.map((hit) => `${hit.store}/${hit.name}`).sort(), ['agent/tag-first', 'me/answers', 'workspace/ship-day']);
+      });
+
+      await ctx.step("a member without file read has a personal store of their own; the wiki and the owner's personal pages → 404, never 403", async () => {
+        same('the member’s own store', await names(asMember, 'me'), []);
+        (await asMember.get(STORE_SEARCH, at('all', { q: 'Thursday' }))).status(200).body().has('$.hits', []);
+        for (const r of [
+          await asMember.get(STORE, at('workspace')),
+          await asMember.put(STORE_PAGE, DECISION, page('workspace', 'ship-day')),
+          await asMember.get(STORE_PAGE, page('me', 'answers')),
+          await asMember.get(STORE_HISTORY, page('me', 'answers')),
+          await asMember.del(STORE_PAGE, page('me', 'answers')),
+        ]) r.status(404).body().has('$.code', 'memory_not_found');
+      });
+
+      await ctx.step('an agent session that acts for nobody: the personal store → 404; the migration → 403 operation_not_for_agents', async () => {
+        const unattended = await thread(ctx, world, null, { agent: OWN_FILES_AGENT });
+        (await unattended.client.get(STORE, at('me'))).status(404).body().has('$.code', 'memory_not_found');
+        (await unattended.client.post(STORE_MIGRATE, undefined, { params: { projectId }, query: { apply: 'true' } })).status(403).body().has('$.code', 'operation_not_for_agents');
+      });
+
+      await ctx.step('migrate: the preview writes nothing, apply copies the older page once, apply again copies nothing; the original keeps its bytes', async () => {
+        const source = `${personalFolder}/Memory/mykortix/reads-on-phone.md`;
+        const text = '---\ntype: user\ndescription: Reads on a phone\n---\n# Reads on a phone\n\nKeep it short.\n';
+        (await putFile(world.owner, driveId, source, text)).status(200);
+        const migrate = async (query: Record<string, string> = {}) => {
+          const report = (await world.owner.post(STORE_MIGRATE, undefined, { params: { projectId }, query })).status(200).json<{ dry_run: boolean; pages: { source: string; outcome: string }[] }>();
+          return [report.dry_run, ...report.pages.map((p) => `${p.source} ${p.outcome}`)];
+        };
+        same('preview', await migrate(), [true, 'mykortix/reads-on-phone.md copy']);
+        same('preview again', await migrate(), [true, 'mykortix/reads-on-phone.md copy']);
+        same('apply', await migrate({ apply: 'true' }), [false, 'mykortix/reads-on-phone.md copied']);
+        same('apply again', await migrate({ apply: 'true' }), [false, 'mykortix/reads-on-phone.md already_copied']);
+        same('one page per fact', (await names(world.owner, 'me')).sort(), ['answers', 'reads-on-phone']);
+        same('the original', (await world.owner.get('/v1/drives/:driveId/files/content', { params: { driveId }, query: { path: source } })).status(200).text(), text);
+      });
+
+      await ctx.step('kortix memory: set, then set with the older --etag → exit 1 and the page unchanged; get --json reads it', async () => {
+        const cli = new CliSandbox('memory');
+        try {
+          const login = await cli.login(await ctx.fixtures.pat({ name: ctx.fixtures.name('cli-memory') }), { noProject: true, account: ctx.P.OWNER.accountId });
+          if (login.exitCode !== 0) fail('kortix login', login.all);
+          const memory = (...args: string[]) => cli.run(['memory', ...args, '--store', 'me', '--project', projectId]);
+          const set = (body: string, ...rest: string[]) => memory('set', 'cli-page', '--type', 'note', '--description', 'From the CLI', '--body', body, ...rest);
+          const saved = await set('one', '--json');
+          if (saved.exitCode !== 0) fail('kortix memory set', saved.all);
+          const { etag } = JSON.parse(saved.stdout) as MemoryStorePage;
+          const next = await set('two', '--etag', etag ?? '');
+          if (next.exitCode !== 0) fail('kortix memory set --etag', next.all);
+          const stale = await set('three', '--etag', etag ?? '');
+          if (stale.exitCode !== 1 || !stale.stderr.includes('This page changed')) fail('a stale --etag', stale);
+          const got = await memory('get', 'cli-page', '--json');
+          same('the page', (JSON.parse(got.stdout) as MemoryStorePage).body, 'two');
+        } finally {
+          cli.dispose();
+        }
+      });
+
+      await ctx.step('history → 200 in the version list shape; delete naming the current etag → 200, then the name → 404 and the list is empty', async () => {
+        read((await world.owner.get(STORE_HISTORY, page('workspace', 'ship-day'))).status(200), (b) => b.schema(MemoryVersionListSchema));
+        (await world.owner.del(STORE_PAGE, page('workspace', 'ship-day', { etag: second.etag ?? '' }))).status(200).body().has('$.name', 'ship-day');
+        (await world.owner.get(STORE_PAGE, page('workspace', 'ship-day'))).status(404).body().has('$.code', 'memory_not_found');
+        same('workspace', await names(world.owner, 'workspace'), []);
+      });
+
+      await ctx.step('memory_v2 off again: every store route → 404', async () => {
+        await setFeatureAsOperator(ctx, projectId, 'memory_v2', false);
+        for (const r of await every(world.owner)) r.status(404).body().has('$.code', 'memory_not_found');
+      });
+    } finally {
+      await world.close();
+    }
+  },
+);

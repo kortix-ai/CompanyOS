@@ -453,6 +453,14 @@ test('project(id).gateway.routing binds policy CRUD and preview to the project',
 
   await kortix.project('PID123').gateway.routing.reset();
   expect(last().method).toBe('DELETE');
+
+  await kortix.project('PID123').gateway.routing.setAgent('reviewer', { models: [], fallbackOn: 'transient' });
+  expect(last().url).toContain('/workspaces/PID123/gateway/routing-policy/agents/reviewer');
+  expect(last().method).toBe('PUT');
+
+  await kortix.project('PID123').gateway.routing.resetAgent('reviewer');
+  expect(last().url).toContain('/workspaces/PID123/gateway/routing-policy/agents/reviewer');
+  expect(last().method).toBe('DELETE');
 });
 
 test('project(id).channels covers slack and email', async () => {
@@ -1341,13 +1349,46 @@ test('send applies persisted session defaults when the OpenCode pin came from a 
     (call) => call.url.endsWith('/workspaces/PROJ/sessions/SESS-INHERITED/prompts') && call.method === 'POST',
   );
   expect(promptCall?.body).toMatchObject({
-    overrides: { agent: 'kortix', model: { providerID: 'kortix', modelID: 'glm-5.3-flash' } },
+    overrides: { model: { providerID: 'kortix', modelID: 'glm-5.3-flash' } },
     parts: [{ type: 'text', text: 'hello from inherited state' }],
     // Minted here with no transcript to place it against: the server places it.
     remint_on_delivery: true,
   });
   expect(promptCall?.body.message_id).toMatch(/^msg_[0-9a-f]{12}[0-9A-Za-z]{14}$/);
   expect(typeof promptCall?.body.client_message_id).toBe('string');
+  // The saved agent runs without being named: a named agent is a switch (KRTX-5912).
+  expect(promptCall?.body.overrides.agent).toBeUndefined();
+});
+
+test('send after switchAgent names no agent: the session runs its saved agent, never the one cached before the switch', async () => {
+  let savedAgent = 'kortix';
+  globalThis.fetch = mock(async (input: unknown, init?: RequestInit) => {
+    const url = requestUrl(input);
+    const request = input instanceof Request ? input : null;
+    const bodyText = request ? await request.clone().text() : String(init?.body ?? '');
+    const body = bodyText ? JSON.parse(bodyText) : undefined;
+    calls.push({ url, method: request?.method ?? init?.method ?? 'GET', body });
+    if (url.includes('/sessions/SESS-SWITCH/start')) return jsonResponse(sessionStartPayload('sb-switch', 'shared-snapshot-pin'));
+    if (url.endsWith('/workspaces/PROJ/sessions/SESS-SWITCH/agent')) {
+      const previous = savedAgent;
+      savedAgent = body.agent_name;
+      return jsonResponse({ agent_name: savedAgent, previous_agent: previous, applied_live: true });
+    }
+    if (url.endsWith('/workspaces/PROJ/sessions/SESS-SWITCH')) {
+      return jsonResponse({ session_id: 'SESS-SWITCH', agent_name: savedAgent, metadata: { model: 'kortix/glm-5.3-flash' } });
+    }
+    return jsonResponse({ ok: true });
+  }) as unknown as typeof fetch;
+
+  const handle = createKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' }).session('PROJ', 'SESS-SWITCH');
+  handle.setAgent('kortix');
+  await handle.send('before the switch');
+  await handle.switchAgent('reviewer');
+  await handle.send('after the switch');
+
+  const prompts = calls.filter((call) => call.url.endsWith('/workspaces/PROJ/sessions/SESS-SWITCH/prompts') && call.method === 'POST');
+  expect(prompts.map((call) => call.body.overrides.agent)).toEqual(['kortix', undefined]);
+  expect(savedAgent).toBe('reviewer');
 });
 
 test('changeModel invalidates the persisted default before the next send', async () => {
@@ -1463,7 +1504,8 @@ test('per-call and handle prompt choices override persisted session defaults', a
     (call) => call.url.endsWith('/workspaces/PROJ/sessions/SESS-OVERRIDES/prompts') && call.method === 'POST',
   );
   expect(prompts.map((call) => call.body.overrides)).toEqual([
-    { model: { providerID: 'persisted', modelID: 'model' }, agent: 'persisted-agent' },
+    // The persisted agent is not named: the server runs it, and a named agent is a switch (KRTX-5912).
+    { model: { providerID: 'persisted', modelID: 'model' } },
     { model: { providerID: 'sticky', modelID: 'model' }, agent: 'sticky-agent' },
     { model: { providerID: 'per-call', modelID: 'model' }, agent: 'per-call-agent' },
   ]);
@@ -1515,7 +1557,7 @@ test('a failed persisted-default read is retried by the next send', async () => 
   );
   expect(prompts).toHaveLength(1);
   expect(prompts[0]?.body).toMatchObject({
-    overrides: { model: { providerID: 'persisted', modelID: 'model' }, agent: 'persisted-agent' },
+    overrides: { model: { providerID: 'persisted', modelID: 'model' } },
     parts: [{ type: 'text', text: 'second' }],
   });
 });
@@ -1812,6 +1854,7 @@ test('session(...).files hits THIS session\'s own runtime URL, not whichever ses
       return jsonResponse(sessionStartPayload('sb-files-a', 'ocs-files-a'));
     if (url.includes('/sessions/FILES-B/start'))
       return jsonResponse(sessionStartPayload('sb-files-b', 'ocs-files-b'));
+    if (url.includes('/workspace-volume/')) return jsonResponse({ code: 'no_workspace_volume' }, 404);
     if (url.includes('/file?path=')) return jsonResponse([]);
     return jsonResponse({ ok: true });
   }) as unknown as typeof fetch;

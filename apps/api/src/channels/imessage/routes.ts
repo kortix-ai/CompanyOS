@@ -9,7 +9,8 @@ import { enqueueJob } from '../../shared/job-queue';
 // and the turn-answer listener register at import.
 import { IMESSAGE_INBOUND_QUEUE } from './inbound';
 import './outbound';
-import { imessageProvider, imessageSenderTrusted } from './provider';
+import { imessageSenderTrusted } from './provider';
+import { imessageProvider } from './provider-config';
 
 export const imessageWebhookApp = makeOpenApiApp();
 
@@ -18,7 +19,7 @@ const WEBHOOK_MAX_BYTES = 1024 * 1024;
 
 /**
  * The hosted iMessage provider's webhook for the one Kortix line (Bots over
- * iMessage, flag `kortix_bot`). Verified by the provider's HMAC
+ * iMessage, flag `kortix_v2_ux`). Verified by the provider's HMAC
  * signature, then stored as one durable job per message
  * (`imessage.inbound`, key `<line>:<provider message id>`): a provider retry
  * of the same message answers `duplicate: true` and does nothing. The flag is

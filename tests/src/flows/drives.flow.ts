@@ -65,6 +65,7 @@ flow(
       'GET /v1/drives/:driveId/conflicts',
       'POST /v1/drives/:driveId/conflicts/:conflictId/dismiss',
       'GET /v1/drives/:driveId/versions',
+      'GET /v1/drives/:driveId/files/history',
     ],
   },
   async (ctx) => {
@@ -302,6 +303,9 @@ flow(
       if (mkdir.statusCode === 503) {
         mkdir.body().has('$.code', 'drive_storage_unavailable');
         (await owner.get('/v1/drives/:driveId/versions', { params: { driveId } })).status(200).body().has('$.versions', []);
+        // A file that never was has no versions, and an earlier version of a config file is the config's.
+        (await owner.get('/v1/drives/:driveId/files/history', { params: { driveId }, query: { path: '/Reports/never.md' } })).status(404);
+        (await owner.get('/v1/drives/:driveId/files/history', { params: { driveId }, query: { path: '/Config/kortix.yaml' } })).status(400).body().has('$.code', 'config_tree_file_history');
         return;
       }
       mkdir.status(200);
@@ -696,20 +700,16 @@ flow(
         (await operator.put('/v1/admin/api/projects/:id/features', { feature: 'path_access', enabled: true }, { params: { id: project.id } })).status(200).body().has('$.enabled', true);
       });
 
-      await ctx.step('OWNER opens Files: the root lists /Agents, /Skills, and /Config with manage access beside the Drive', async () => {
+      await ctx.step('OWNER opens Files: the root lists one config folder, /Config, with manage access beside the Drive (AD81)', async () => {
         driveId = (await owner.get('/v1/drives', { query: { projectId: project.id } })).status(200).json<{ drives: Array<{ driveId: string }> }>().drives[0]!.driveId;
         const tops = listed((await owner.get('/v1/drives/:driveId/files', at('/'))).status(200)).filter((e) => ['/Agents', '/Skills', '/Config'].includes(e.path));
-        const want = [
-          { path: '/Agents', type: 'dir', access: 'manage' },
-          { path: '/Skills', type: 'dir', access: 'manage' },
-          { path: '/Config', type: 'dir', access: 'manage' },
-        ];
+        const want = [{ path: '/Config', type: 'dir', access: 'manage' }];
         if (JSON.stringify(tops.map(({ path, type, access }) => ({ path, type, access }))) !== JSON.stringify(want)) fail('the config tree folders', tops);
       });
 
-      await ctx.step('/Agents lists worker.yaml; /Config/workflows/daily.md reads the committed bytes, its ETag the config head', async () => {
-        const agents = listed((await owner.get('/v1/drives/:driveId/files', at('/Agents'))).status(200)).map((e) => e.path);
-        if (agents.join(',') !== '/Agents/worker.yaml') fail('/Agents lists one agent file', agents);
+      await ctx.step('/Config/agents lists worker.yaml; /Config/workflows/daily.md reads the committed bytes, its ETag the config head', async () => {
+        const agents = listed((await owner.get('/v1/drives/:driveId/files', at('/Config/agents'))).status(200)).map((e) => e.path);
+        if (agents.join(',') !== '/Config/agents/worker.yaml') fail('/Config/agents lists one agent file', agents);
         const read = (await owner.get('/v1/drives/:driveId/files/content', at('/Config/workflows/daily.md'))).status(200);
         if (read.text() !== CONFIG_TREE_START['workflows/daily.md']) fail('the bytes of the volume head', read.text());
         const current = await head();
@@ -731,12 +731,12 @@ flow(
         if ((await head()) !== after) fail('the stale save saved nothing', await head());
       });
 
-      await ctx.step('a move between the config tree and the Drive → 409 files_move_crosses_config; a Drive folder named agents → 409 files_reserved_name_taken', async () => {
+      await ctx.step('a move between the config tree and the Drive → 409 files_move_crosses_config; a Drive folder named config → 409 files_reserved_name_taken', async () => {
         (await owner.post('/v1/drives/:driveId/files/move', { from: '/Config/workflows/daily.md', to: '/Team/daily.md' }, { params: { driveId } }))
           .status(409)
           .body()
           .has('$.code', 'files_move_crosses_config');
-        (await owner.post('/v1/drives/:driveId/files/mkdir', { path: '/agents' }, { params: { driveId } }))
+        (await owner.post('/v1/drives/:driveId/files/mkdir', { path: '/config' }, { params: { driveId } }))
           .status(409)
           .body()
           .has('$.code', 'files_reserved_name_taken');

@@ -1,11 +1,13 @@
 import type { BotLiveReply, BotMessage, BotRun, SessionLogBlock, SessionLogMessage } from '@kortix/sdk';
 import { fileTagBlocks, isBotHandoff, parseBotSender, removeSpans } from '@kortix/shared';
 
-import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
+import { attachmentMime } from '../../internal/lib/attachment-mime';
+import { stripKortixSystemTags, withoutReviewMark } from '../../internal/lib/utils/kortix-system-tags';
+import { messageArtifactUrls } from './bot-artifacts';
 import { conversationItems, messageTime, taskReports, withTasks, type ConversationItem } from './bot-conversation-items';
 
 /**
- * The Bot chat as its stored DM (flag `kortix_bot`, `useBotMessages`): every
+ * The Bot chat as its stored DM (flag `kortix_v2_ux`, `useBotMessages`): every
  * prompt a person sent and every post of the Bot, in `seq` order, with the
  * chat's work around them:
  *
@@ -53,7 +55,7 @@ export function beforeDm(at: string, cutoff: string | null | undefined): boolean
 export function dmPersonText(raw: string): { sender: { id: string; name: string } | null; text: string } {
   const visible = stripKortixSystemTags(raw);
   const { sender, body } = parseBotSender(removeSpans(visible, fileTagBlocks(visible)).trim());
-  return { sender, text: body.trim() };
+  return { sender, text: withoutReviewMark(body.trim()) };
 }
 
 // One item per stored message object: a re-read that kept a message keeps its row (`RowView` compares items by field).
@@ -64,10 +66,20 @@ export function dmItem(message: BotMessage): ConversationItem {
   const cached = items.get(message);
   if (cached) return cached;
   let item: ConversationItem;
+  // The artifacts the message shows: the ones it hands over, then the artifact links in its text (an unfurl).
+  const artifacts = message.source === 'notice' ? [] : messageArtifactUrls(message);
   if (message.author === 'person') {
     const { text } = dmPersonText(message.text);
-    // The DM keeps a file's name only: the bubble draws it by name, and Retry asks to attach it again.
-    const blocks = message.files.map((file, i): SessionLogBlock => ({ type: 'attachment', id: `${dmKey(message.message_id)}:file:${i}`, name: file.path, mime: '' }));
+    // The stored message keeps each file's path only: the card reads it from there (`usePersonFiles`), and Retry asks to attach it again.
+    const blocks = message.files.map(
+      ({ path }, i): SessionLogBlock => ({
+        type: 'attachment',
+        id: `${dmKey(message.message_id)}:file:${i}`,
+        name: path.split('/').pop() || path,
+        mime: attachmentMime('', path),
+        source_path: path,
+      }),
+    );
     item = {
       kind: 'person',
       key: dmKey(message.message_id),
@@ -77,6 +89,7 @@ export function dmItem(message: BotMessage): ConversationItem {
       // text, so neither its id nor its name is used: the name comes from the member list by user_id.
       sender: message.user_id ? { id: message.user_id, name: '' } : null,
       ...(blocks.length > 0 ? { blocks } : {}),
+      ...(artifacts.length > 0 ? { artifacts } : {}),
     };
   } else {
     item = {
@@ -86,7 +99,9 @@ export function dmItem(message: BotMessage): ConversationItem {
       at: messageTime(message.created_at),
       streaming: false,
       post: 'stored',
+      ...(message.origin ? { origin: message.origin } : {}),
       ...(message.files.length > 0 ? { files: message.files } : {}),
+      ...(artifacts.length > 0 ? { artifacts } : {}),
     };
   }
   items.set(message, item);
@@ -94,7 +109,7 @@ export function dmItem(message: BotMessage): ConversationItem {
 }
 
 /** The log items the DM does not store: they join the DM by time. */
-const EXTRA_KINDS = new Set<ConversationItem['kind']>(['reminder', 'remind', 'failed', 'result']);
+const EXTRA_KINDS = new Set<ConversationItem['kind']>(['reminder', 'approval', 'remind', 'failed', 'result']);
 
 /**
  * Where the legacy history ends: the first stored message. When that message
@@ -223,5 +238,7 @@ export function dmConversation(input: DmConversationInput): DmConversation {
     if (beforeDm(run.created_at, first)) return run.parent_session_id === sessionId && complete;
     return true;
   });
-  return { items: withTasks([...legacy, ...merged], shownRuns, parents, taskReports(thread)), cutoff, adopt };
+  // What the Agent says about its suggestions shows in the Tasks panel, beside them.
+  const drawn = merged.filter((item) => item.kind !== 'bot' || item.origin?.kind !== 'suggestions');
+  return { items: withTasks([...legacy, ...drawn], shownRuns, parents, taskReports(thread)), cutoff, adopt };
 }

@@ -1,4 +1,4 @@
-import type { Bot, BotRun, BotTaskCounts } from '@kortix/sdk';
+import type { Bot, BotRun } from '@kortix/sdk';
 import { isMyKortixAgentName, MY_KORTIX_AGENT_NAME } from '@kortix/shared';
 
 import { isMyKortixBot } from '../../lib/bot-identity';
@@ -37,50 +37,37 @@ export function botsInTab<
 }
 
 /**
- * The caller's own Bots, in both tabs: one they created as Personal (shared
- * or not) or one they own. My Kortix never counts. They decide the first-Bot
- * shortcuts, so sharing the only Bot one has does not bring them back.
- */
-export function ownBotCount(
-  bots: readonly (Pick<Bot, 'bot_id'> & { builtin?: boolean; personal?: boolean; owner_user_id?: string })[],
-  viewerId: string | undefined,
-): number {
-  return bots.filter(
-    (bot) => !isMyKortixBot(bot) && (bot.personal === true || (!!viewerId && bot.owner_user_id === viewerId)),
-  ).length;
-}
-
-/**
  * Whether the sidebar draws the `chat` layout (the Spaces list). With
- * `kortix_bot` on the sidebar has one layout, and `/chat` and `/dm/<agent>`
+ * `kortix_v2_ux` on the sidebar has one layout, and `/chat` and `/dm/<agent>`
  * open the Bot instead, so `chat` no longer changes the sidebar.
  */
 export function chatSidebarLayout(flags: { chat: boolean; kortixBot: boolean }): boolean {
   return flags.chat && !flags.kortixBot;
 }
 
-/** The Tasks row's count: the caller's open tasks that need them, plus the ones ready for their review. */
-export function tasksNavCount(counts: Pick<BotTaskCounts, 'needs_you' | 'ready'> | null | undefined): number {
-  if (!counts) return 0;
-  return Math.max(0, counts.needs_you) + Math.max(0, counts.ready);
-}
+/** What a Bot row reports in its trailing lane, most urgent first. */
+export const BOT_ROW_SIGNALS = ['needs_you', 'unread', 'working'] as const;
+export type BotRowSignal = (typeof BOT_ROW_SIGNALS)[number];
 
 /**
- * A Bot row's one signal in its trailing lane: `unread` (the Bot wrote since
- * the caller last read the chat), else `working` (one of its tasks works),
- * else none. Never a count: the Tasks row counts task work. Pure.
+ * A Bot row's one signal in its trailing lane: `needs_you` (a question, an
+ * approval or a permission waits for the caller), else `unread` (the Bot wrote
+ * since the caller last read the chat: a result is ready), else `working` (one
+ * of its tasks works), else none. Never a count: the Tasks row counts task
+ * work. Pure.
  */
 export function botRowSignal(
-  bot: Pick<Bot, 'status'> & { archived_at?: string | null; unread?: boolean; working_count?: number },
-): 'unread' | 'working' | null {
+  bot: Pick<Bot, 'status'> & { archived_at?: string | null; unread?: boolean; working_count?: number; needs_you_count?: number },
+): BotRowSignal | null {
   if (bot.archived_at) return null;
+  if ((bot.needs_you_count ?? 0) > 0 || bot.status === 'waiting') return 'needs_you';
   if (bot.unread) return 'unread';
   if ((bot.working_count ?? 0) > 0 || bot.status === 'working') return 'working';
   return null;
 }
 
 /**
- * The Bot an agent's chat route opens with `kortix_bot` on: `/chat` (no name:
+ * The Bot an agent's chat route opens with `kortix_v2_ux` on: `/chat` (no name:
  * My Kortix) and `/dm/<agent>` go to that agent's Bot. Every primary agent is
  * a Bot, and a Bot's id is its agent name; My Kortix's legacy name maps to its
  * current one. Null for a blank name. Pure.
@@ -99,7 +86,7 @@ export function botIdForAgentChat(agentName?: string | null): string | null {
  * takes over the sidebar and shows an agent there, so the Bots page keeps its
  * own column. On a phone the chat stands alone.
  */
-export function sidebarListsBots(flags: { sidebarRail: boolean; agentRail: boolean; mobile: boolean }): boolean {
+export function sidebarListsBots(flags: { agentRail: boolean; mobile: boolean }): boolean {
   return !flags.mobile && !flags.agentRail;
 }
 
@@ -170,22 +157,6 @@ export function groupRunsOfBots(runs: readonly BotRun[], bots: readonly Pick<Bot
 /** One Bot's sessions, running first, then the newest: for its card on the All bots page. */
 export function runsOfBot(runs: readonly BotRun[] | undefined, botId: string): BotRun[] {
   return groupRunsByBot((runs ?? []).filter((run) => run.bot_id === botId))[0]?.runs ?? [];
-}
-
-/** Steps done out of all, for "2 of 5". Null when the session wrote no plan. */
-export function runProgress(run: Pick<BotRun, 'status' | 'steps'>): { done: number; total: number } | null {
-  const steps = run.steps ?? [];
-  if (steps.length === 0) return null;
-  // A finished task counts every step done; a running or failed one counts what its session marked done.
-  const done = run.status === 'done' ? steps.length : steps.filter((step) => step.status === 'completed').length;
-  return { done, total: steps.length };
-}
-
-/** How long a session has worked, in whole minutes (at least 0). */
-export function elapsedMinutes(since: string, now: number): number {
-  const start = Date.parse(since);
-  if (!Number.isFinite(start)) return 0;
-  return Math.max(0, Math.floor((now - start) / 60_000));
 }
 
 /** The second line of a Bot row: the last message ("You: " before the caller's own), else the description, else null. */

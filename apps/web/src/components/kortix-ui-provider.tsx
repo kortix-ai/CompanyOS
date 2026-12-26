@@ -128,6 +128,17 @@ const components: UiHostComponents = {
   ArtifactViewer: lazyClient(() =>
     import('@/features/artifacts/artifact-viewer').then((m) => m.ArtifactViewer),
   ),
+  // A goal beside an Agent's chat: loaded on first open only.
+  GoalViewer: lazyClient(() =>
+    import('@/features/workspace/goals/goal-detail').then((m) => m.GoalViewer),
+  ),
+  // The Drive and its files beside an Agent's chat: loaded on first open only.
+  DriveFolderView: lazyClient(() =>
+    import('@/features/drives/space-folder-view').then((m) => m.DriveFolderPanel),
+  ),
+  DriveFileView: lazyClient(() =>
+    import('@/features/drives/space-file-view').then((m) => m.SpaceFileView),
+  ),
   // The project home's announcement: the Kortix mobile app. Not in the Kortix in
   // Chrome side panel: its width reads as a phone, and a send passes through home.
   HomeAnnouncement: lazyClient(() =>
@@ -174,16 +185,20 @@ function RouteSessionIds({ children }: { children: ReactNode }) {
 export function KortixUiProvider({ children }: { children: ReactNode }) {
   const common = useTranslations('common');
   const palette = useTranslations('commandPalette');
+  const image = useTranslations('imageGen');
   const strings = useMemo<UiStringsInput>(
     () => ({
       confirm: common('confirm'),
       cancel: common('cancel'),
       close: common('close'),
       back: common('back'),
+      clear: common('clear'),
       commandPaletteTitle: palette('title'),
       commandPaletteDescription: palette('description'),
+      imageLoading: image('loading'),
+      imageUnavailable: image('unavailable'),
     }),
-    [common, palette],
+    [common, palette, image],
   );
   // Read on first render, not at module load: the browser reads the runtime config script.
   const config = useMemo<Partial<UiHostConfig>>(
@@ -195,6 +210,7 @@ export function KortixUiProvider({ children }: { children: ReactNode }) {
       commandPaletteShortcut: true,
       // apps/web/public/provider-icons holds the provider logos.
       sessionAttachmentMediaPath: '/api/session-attachment-media',
+      sessionWorkspaceMediaPath: '/api/session-workspace-media',
       providerIconBaseUrl: '/provider-icons',
       settingsShortcut: true,
     }),

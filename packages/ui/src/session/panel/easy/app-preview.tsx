@@ -559,7 +559,7 @@ function AppPreviewToolbar({
   const isMobile = useIsMobile();
   return (
     <div className={cn(SESSION_BAR_CLASS, 'gap-0.5 px-2')}>
-      <DetailSidebarToggle />
+      <DetailSidebarToggle className="ml-1.5" />
       <SandboxAddressBar
         {...address}
         hasPreview={!!previewUrl}

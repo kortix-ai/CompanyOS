@@ -4,6 +4,7 @@
  * query keys colocated with the rest of the file-explorer caches.
  */
 
+import { retryWhileGitIsBusy } from '../merge-retry';
 import {
   closeChangeRequest,
   getChangeRequest,
@@ -85,14 +86,20 @@ export async function createChangeRequest(
  * Merge `crId`. `expectedRevision`: the revision paired with the diff the
  * reviewer saw (`ChangeRequestDiffWithRevision.revision`). Without one (a git
  * change request; a held change with `path_access` off) the body is `{}`, as
- * before.
+ * before. `options.max_risk: 'low'` asks the server to refuse the merge when
+ * the change's risk is not low (Merge all in the Low risk section).
  */
-export async function performMerge(projectId: string, crId: string, expectedRevision?: number) {
-  return mergeChangeRequest(
-    projectId,
-    crId,
-    expectedRevision === undefined ? undefined : { expected_revision: expectedRevision },
-  );
+export async function performMerge(
+  projectId: string,
+  crId: string,
+  expectedRevision?: number,
+  options?: { max_risk?: 'low' },
+) {
+  const body = {
+    ...(expectedRevision === undefined ? {} : { expected_revision: expectedRevision }),
+    ...(options?.max_risk ? { max_risk: options.max_risk } : {}),
+  };
+  return retryWhileGitIsBusy(() => mergeChangeRequest(projectId, crId, Object.keys(body).length ? body : undefined));
 }
 
 export async function performClose(projectId: string, crId: string) {

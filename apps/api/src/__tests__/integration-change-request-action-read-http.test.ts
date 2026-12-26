@@ -113,6 +113,10 @@ const queuedFor = (sessionId: string, crId: string) =>
 const checksSender = (row: { payload: unknown } | undefined) =>
   (row?.payload as { checkSenderAgent?: unknown } | null)?.checkSenderAgent === true;
 
+/** The session the queued note names as its author; undefined for a person's note. */
+const authorSession = (row: { payload: unknown } | undefined) =>
+  (row?.payload as { authorSessionId?: unknown } | null)?.authorSessionId;
+
 beforeAll(async () => {
   world = await createAutomergeWorld('cr-action-read');
   const accountId = world.project.account_id;
@@ -176,7 +180,7 @@ describe("a caller with the permission who may not read the request gets GET's 4
 
   test('close: the request stays open', async () => {
     await request(3, 'foreign');
-    const res = await send('POST', '3/close', writer);
+    const res = await send('POST', '3/close', writer, {});
     await expectAnswerOfGet(res, 3);
     const row = await world.row(3);
     expect(row.status).toBe('open');
@@ -229,7 +233,7 @@ describe('a caller who may read the request', () => {
     expect(world.fileOnMain('notes/cr-11.md')).toBeNull();
 
     await request(12, 'own');
-    const closed = await send('POST', '12/close', writer);
+    const closed = await send('POST', '12/close', writer, {});
     expect(closed.status, await closed.clone().text()).toBe(200);
     expect((await world.row(12)).status).toBe('closed');
 
@@ -280,7 +284,7 @@ describe('a caller who may read the request', () => {
     expect(mergedRow.mergedBy).toBe(world.MANAGER);
     expect(world.fileOnMain('notes/colleague-0.md')).toBe('colleague 0\n');
 
-    const closed = await send('POST', `${toClose}/close`, mine.secret);
+    const closed = await send('POST', `${toClose}/close`, mine.secret, {});
     expect(closed.status, await closed.clone().text()).toBe(200);
     expect((await world.row(toClose)).status).toBe('closed');
   });
@@ -337,6 +341,7 @@ describe('the origin session gets a message only from a caller who may prompt it
     expect(queued).toHaveLength(1);
     // A person's note: delivery checks again that they may run the agent it runs.
     expect(checksSender(queued[0])).toBe(true);
+    expect(authorSession(queued[0])).toBeUndefined();
   });
 
   test("a person who opens a request naming another member's private session: 403 CR_SESSION_CANNOT_PROMPT, and no request is written", async () => {
@@ -414,6 +419,19 @@ describe("a session token's note reaches only a session the token may read", () 
     expect(queued).toHaveLength(1);
     // A session token's note is checked again at delivery too, as its person.
     expect(checksSender(queued[0])).toBe(true);
+    expect(authorSession(queued[0])).toBe(token.sessionId);
+  });
+
+  test("request-changes from a session token on another session's request it may read: the note names the token's session as its author", async () => {
+    const other = await world.session('builder', world.MANAGER);
+    const { number, crId } = await openedBy(other, 'other-35');
+    const res = await send('POST', `${number}/request-changes`, token.secret, { feedback: 'Please split the file.' });
+    const body = (await res.json()) as { delivering?: boolean };
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    expect(body.delivering).toBe(true);
+    const queued = await queuedFor(other.sessionId, crId);
+    expect(queued).toHaveLength(1);
+    expect(authorSession(queued[0])).toBe(token.sessionId);
   });
 
   test("request-changes from the person on the backend sibling's request: queued, since the person may prompt it", async () => {
@@ -571,7 +589,7 @@ describe('a request a person opened with no origin session is read only by its c
       ['GET', '51/merge-preview', undefined],
       ['POST', '51/merge', {}],
       ['POST', '51/revert', {}],
-      ['POST', '51/close', undefined],
+      ['POST', '51/close', {}],
       ['POST', '51/reopen', undefined],
       ['PATCH', '51', { title: 'Renamed by another member' }],
       ['POST', '51/request-changes', { feedback: 'Please rename the file.' }],

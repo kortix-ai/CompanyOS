@@ -2,7 +2,6 @@
 
 import { Button } from '@kortix/ui/button';
 import { Field, FieldLabel } from '@kortix/ui/field';
-import { Alert as BannerAlert, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '@kortix/ui/alert';
 import Loading from '@kortix/ui/loading';
 import {
   Modal,
@@ -13,33 +12,35 @@ import {
   ModalHeader,
   ModalTitle,
 } from '@kortix/ui/modal';
-import { RadioGroup, RadioGroupItem } from '@kortix/ui/radio-group';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { useAuth } from '@/features/providers/auth-provider';
 import {
   EMPTY_PRINCIPAL_SELECTION,
   type PrincipalSelection,
 } from '@kortix/ui/access/access/principal-picker';
-import { PrincipalPicker } from '@kortix/ui/access';
+import { AudienceChoice, PrincipalPicker } from '@kortix/ui/access';
 import { useFolderAccess } from '@kortix/ui/files';
 import { useTranslations } from '@/i18n/use-translations';
-import type { FolderGrant, FolderLevel } from '@kortix/sdk';
+import type { FolderAccessView, FolderGrant } from '@kortix/sdk';
 import { useFeatureFlag } from '@kortix/sdk/react';
-import { LockIcon, XIcon } from '@phosphor-icons/react';
+import { EntityAvatar } from '@kortix/ui/entity-avatar';
+import { LockIcon, UsersThreeIcon, XIcon } from '@phosphor-icons/react';
 import { useId, useMemo, useState } from 'react';
 
-import { AccessRow, DerivedAccessRow, GrantAvatar, LevelSelect, NotGrantableNote, folderName } from './access-rows';
+import { AccessRow, DerivedAccessRow, GrantAvatar, LevelSelect, NotGrantableNote, folderName, levelKey } from './access-rows';
 import { ConfigAccessForm } from './config-access-form';
 import {
   type FolderAccessDraft,
   type FolderShareMode,
   type NamedAccess,
   type SharePrincipalKind,
+  filesListAudience,
   folderAudience,
   grantKey,
   isConfigAccess,
   isConfigTreePath,
   namedKey,
+  planFilesList,
   planFolderAccess,
   sharePrincipalKinds,
 } from './folder-audience';
@@ -57,7 +58,7 @@ export { AccessRow, DerivedAccessRow, GrantAvatar, NotGrantableNote, folderName 
  *   and everyone who may use that agent can open it.
  * - `path_access` on, a Files folder: people and teams too (agents while
  *   `shared_drives` is on). `/Project` follows repository access: agents only.
- * - `path_access` on, a config path (`/Agents`, `/Skills`, `/Config`): its
+ * - `path_access` on, a config path (`/Config` and everything in it): its
  *   people, teams and agents, and its general access ({@link ConfigAccessForm}).
  *
  * Nothing is written until Save, and the server checks every write.
@@ -93,7 +94,7 @@ export function FolderAccessDialog({
       {/* `path_access` off keeps the dialog as it was; on, it takes the Modal defaults (kortix-design-system overlays.md). */}
       <ModalContent className={pathAccess ? undefined : 'sm:max-w-lg'}>
         <ModalHeader>
-          <ModalTitle>{t('shareTitle', { name: folderName(path, t('files')) })}</ModalTitle>
+          <ModalTitle>{t('shareTitle', { name: folderName(path, t) })}</ModalTitle>
           <ModalDescription>
             {config ? t('folderShare.configDescription') : people ? t('folderShare.description') : t('folderAccessDescription')}
           </ModalDescription>
@@ -117,6 +118,7 @@ export function FolderAccessDialog({
             projectId={projectId}
             path={path}
             grants={access.data!.grants}
+            view={access.data!}
             canManage={access.data!.access === 'manage' && access.data!.grantable}
             grantable={access.data!.grantable}
             kinds={kinds}
@@ -138,6 +140,7 @@ function FolderAccessForm({
   projectId,
   path,
   grants,
+  view,
   canManage,
   grantable,
   kinds,
@@ -148,6 +151,8 @@ function FolderAccessForm({
   projectId: string;
   path: string;
   grants: FolderGrant[];
+  /** The access read: its "Can list" rows (AD82) when the folder takes general access. */
+  view: FolderAccessView;
   canManage: boolean;
   grantable: boolean;
   /** Whom the picker offers. */
@@ -177,7 +182,13 @@ function FolderAccessForm({
   const people = kinds.includes('member');
   const withAgents = kinds.includes('agent');
 
-  const plan = planFolderAccess(current, draft);
+  // AD82: "Can list" for everyone in the workspace, on a folder that takes general access.
+  const list = useMemo(() => filesListAudience(view), [view]);
+  const [listed, setListed] = useState<boolean | null>(null);
+  const listedNow = listed ?? !!(list.own ?? list.inherited);
+  const listPlan = planFilesList(list, listedNow);
+  const named = planFolderAccess(current, draft);
+  const plan = { put: [...named.put, ...listPlan.put], remove: [...named.remove, ...listPlan.remove] };
   const dirty = plan.put.length + plan.remove.length > 0;
   const locked = !canManage || saving;
 
@@ -222,37 +233,22 @@ function FolderAccessForm({
           <NotGrantableNote path={path} grants={grants} textClassName="text-muted-foreground text-sm" />
         ) : (
           <>
-            <Field className="gap-1.5">
-              <FieldLabel>{t('whoCanAccess')}</FieldLabel>
-              <RadioGroup
-                value={draft.mode}
-                onValueChange={(mode) => setDraft((d) => ({ ...d, mode: mode as FolderShareMode }))}
-                className="space-y-2"
-              >
-                <RadioGroupItem
-                  value="restricted"
-                  id={`${id}-restricted`}
-                  label={restrictedLabel}
-                  description={restrictedDescription}
-                  size="lg"
-                  variant="outline"
-                  disabled={locked}
-                />
-                <RadioGroupItem
-                  value="specific"
-                  id={`${id}-specific`}
-                  label={people ? t('folderShare.audienceSpecific') : t('audienceSpecific')}
-                  description={
-                    people
-                      ? t(withAgents ? 'folderShare.audienceSpecificDescription' : 'folderShare.audienceSpecificPeopleDescription')
-                      : t('audienceSpecificDescription')
-                  }
-                  size="lg"
-                  variant="outline"
-                  disabled={locked}
-                />
-              </RadioGroup>
-            </Field>
+            <AudienceChoice<FolderShareMode>
+              label={t('whoCanAccess')}
+              value={draft.mode}
+              onChange={(mode) => setDraft((d) => ({ ...d, mode }))}
+              disabled={locked}
+              options={[
+                { value: 'restricted', label: restrictedLabel, description: restrictedDescription },
+                {
+                  value: 'specific',
+                  label: people ? t('folderShare.audienceSpecific') : t('audienceSpecific'),
+                  description: people
+                    ? t(withAgents ? 'folderShare.audienceSpecificDescription' : 'folderShare.audienceSpecificPeopleDescription')
+                    : t('audienceSpecificDescription'),
+                },
+              ]}
+            />
 
             {current.derived.length > 0 ? (
               <ul className="space-y-2">
@@ -304,7 +300,7 @@ function FolderAccessForm({
                               </Button>
                             </div>
                           ) : (
-                            <span className="text-muted-foreground shrink-0 text-xs">{t(`level.${n.level}`)}</span>
+                            <span className="text-muted-foreground shrink-0 text-xs">{t(levelKey(n.level, isConfigTreePath(path)))}</span>
                           )
                         }
                       />
@@ -330,6 +326,37 @@ function FolderAccessForm({
               </Field>
             ) : null}
 
+            {list.takes ? (
+              <Field className="gap-1.5">
+                <FieldLabel>{t('folderShare.generalTitle')}</FieldLabel>
+                <ul className="space-y-2" data-testid="files-general-access">
+                  <AccessRow
+                    avatar={<EntityAvatar icon={UsersThreeIcon} label={t('folderShare.everyone')} size="sm" />}
+                    label={t('folderShare.everyone')}
+                    // A folder above lists it: a folder below cannot take that away.
+                    meta={list.inherited ? t('inheritedFrom', { path: list.inherited.path }) : undefined}
+                    action={
+                      canManage && !list.inherited ? (
+                        <LevelSelect<'list' | 'none'>
+                          allowNone
+                          allowList
+                          only={['none', 'list']}
+                          value={listedNow ? 'list' : 'none'}
+                          disabled={locked}
+                          label={t('levelFor', { name: t('folderShare.everyone') })}
+                          onChange={(level) => setListed(level === 'list')}
+                        />
+                      ) : (
+                        <span className="text-muted-foreground shrink-0 text-xs">
+                          {listedNow ? t('level.list') : t('folderShare.noAccess')}
+                        </span>
+                      )
+                    }
+                  />
+                </ul>
+              </Field>
+            ) : null}
+
             {current.inherited.length > 0 ? (
               <Field className="gap-1.5">
                 <FieldLabel>{t('inheritedTitle')}</FieldLabel>
@@ -341,29 +368,29 @@ function FolderAccessForm({
                       avatar={<GrantAvatar type={g.principalType} label={g.label} />}
                       label={g.principalType === 'agent' ? t('agentLabel', { name: g.label }) : g.label}
                       meta={t('inheritedFrom', { path: g.path })}
-                      action={<span className="text-muted-foreground shrink-0 text-xs">{t(`level.${g.level}`)}</span>}
+                      action={<span className="text-muted-foreground shrink-0 text-xs">{t(levelKey(g.level, isConfigTreePath(path)))}</span>}
                     />
                   ))}
                 </ul>
               </Field>
             ) : null}
 
-            <BannerAlert variant="default" ><BannerAlertMedia><LockIcon /></BannerAlertMedia><BannerAlertDescription>
-              <span data-testid="folder-access-result">{result}</span>
-            </BannerAlertDescription></BannerAlert>
+            <p className="text-muted-foreground text-xs" data-testid="folder-access-result">
+              {result}
+            </p>
             {!canManage ? (
               <p className="text-muted-foreground text-xs">{people ? t('folderShare.viewOnly') : t('viewOnlyAccess')}</p>
             ) : null}
           </>
         )}
       </ModalBody>
-      <ModalFooter className={pathAccess ? undefined : 'sm:justify-between'}>
+      <ModalFooter>
         <Button type="button" variant="outline" disabled={saving} onClick={onDone}>
           {t('cancel')}
         </Button>
         {canManage ? (
           <Button type="button" className="gap-1.5" disabled={!dirty || saving} onClick={() => void save(plan, onDone)}>
-            {saving ? <Loading className="size-3.5 shrink-0" /> : null}
+            {saving ? <Loading /> : null}
             {t('save')}
           </Button>
         ) : null}

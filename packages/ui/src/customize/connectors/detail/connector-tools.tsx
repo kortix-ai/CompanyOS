@@ -1,6 +1,7 @@
 'use client';
 import { ConnectorAdvancedTools } from './connector-advanced-tools';
 import { AgentBoundaryRows } from './agent-boundary-rows';
+import { AgentRulesSkeleton } from './agent-rules-skeleton';
 import { ConnectorPolicySetBar } from './connector-policy-sets';
 import { LeaveDialog, SaveBar } from '../../agents/agent-page-chrome';
 import { useUnsavedChangesGuard } from '../../shared/leave-guard';
@@ -71,7 +72,7 @@ import {
 } from '../tools/tool-policy';
 import { agentBlockFile, connectorPoliciesKey, isAgentOwnStoredSet, supportsPolicySets } from '../tools/policy-sets';
 import { groupByKortixTopic } from '../tools/kortix-topics';
-import { ToolPolicyControl } from '../tools/tool-policy-control';
+import { AllowAskBlockControl } from '../../shared/allow-ask-block-control';
 import { CatalogNoMatch } from '../../shared/catalog/catalog-empty-state';
 import { UiLink as Link } from '../../../providers/ui-provider';
 import { rulesHref } from '../connector-routes';
@@ -601,11 +602,7 @@ export function ConnectorTools({
         listQuery.isError ? (
           listError
         ) : listQuery.isLoading ? (
-          <div className="space-y-2">
-            {[0, 1, 2].map((row) => (
-              <Skeleton key={row} className="h-12 rounded-lg" />
-            ))}
-          </div>
+          <AgentRulesSkeleton agentLabel={agent.label} toolbar={false} />
         ) : null
       ) : null}
 
@@ -639,7 +636,9 @@ export function ConnectorTools({
         </BannerAlertDescription></BannerAlert>
       ) : null}
 
-      {part === 'agents' ? null : listQuery.isPending ? (
+      {part === 'agents' ? null : listQuery.isPending && isKortix && agent?.otherAgents && part !== 'operations' ? (
+        <AgentRulesSkeleton agentLabel={agent.label} />
+      ) : listQuery.isPending ? (
         <div className="space-y-2">
           {[0, 1, 2].map((row) => (
             <Skeleton key={row} className="h-14 rounded-lg" />
@@ -710,7 +709,7 @@ export function ConnectorTools({
                     {groupNote ? <span className="text-muted-foreground truncate text-xs font-normal">{groupNote}</span> : null}
                   </Button>
                 </DisclosureTrigger>
-                <ToolPolicyControl
+                <AllowAskBlockControl
                   label={t('toolsGroupControl', { group: group.label })}
                   value={groupChoice}
                   mixed={choices.size > 1}
@@ -771,7 +770,7 @@ export function ConnectorTools({
 
                           </div>
                         </div>
-                        <ToolPolicyControl
+                        <AllowAskBlockControl
                           label={tI18nComplete('textb34f1e3c1569', {
                             value0: row.path ?? row.title,
                           })}

@@ -403,14 +403,14 @@ release, at Promote to Production, and nowhere else. The rules:
 |---|---|---|
 | T0 static | `tsc`, lint, architecture checks, migration lint | anytime, seconds per package |
 | Targeted | the one test file or flow that covers your change | on your box, seconds |
-| Release suite | contract lanes (flows, DB, packages) on the release tree, the deployed smoke and the browser journeys against staging, CI, CodeQL, scanners | once per release, on the pull request into `prod` |
+| Release suite | contract lanes (flows, DB, packages) on the release tree, CI, CodeQL, scanners; the staging-credential deployed smoke and browser journeys run only on the trusted `workflow_dispatch` path | once per release, on the pull request into `prod` |
 
 | Where | What runs | Blocks? |
 |---|---|---|
 | Your box | T0 for the packages you touched, the targeted test, and the real surface: the route with curl, the CLI process, the page with agent-browser | your judgment |
 | Pull request into `dev` | isolated authorization HTTP fixture; other test or preview lanes only when a person adds `test` or `preview` | no |
-| Push to `dev` | seconds-long guards: `secret-scan`, `secrets-guard`; path-gated `DB Migrations` / `i18n-catalogs` / `Terraform Apply Global` / `deploy-api-router-dev`; requested mobile-input-gated `Mobile TestFlight` build | no |
-| Nightly on `dev` | `Tests` `core` and `packages` lanes, no browser: a red night comments the failures on the commit, so they are ready to fix before a promote | no |
+| Push to `dev` | seconds-long guards: `secret-scan`, `secrets-guard`; path-gated `DB Migrations` / `i18n-catalogs` / `Terraform Apply Global` / `deploy-api-router-dev` | no |
+| Nightly on `dev` | `Tests` `core` and `packages` lanes, no browser: a red night comments the failures on the commit, so they are ready to fix before a promote. `Mobile TestFlight` (04:23 UTC): one iOS build when mobile app files changed since its last successful run | no |
 | Pull request into `staging` | nothing: Promote to Production opens and merges it | no |
 | Pull request into `prod` | the release suite, once (`full suite + quality gates`) | **yes, the only gate** |
 
@@ -500,9 +500,10 @@ run `node apps/mobile/scripts/set-version.mjs --next` once per mobile task.
 For example: `1.6.2` → `1.6.21` → `1.6.22` → `1.6.23`.
 Keep major and minor unchanged. Commit every synchronized native version copy.
 This also applies when shared-package changes alter mobile behavior.
-Mobile changes merged into `dev` automatically build iOS for TestFlight with
-the production API. This dedicated workflow does not submit App Review or
-release to the App Store. See `apps/mobile/BUILD_GUIDE.md`.
+Once a day (04:23 UTC), `Mobile TestFlight` builds iOS from `dev` for
+TestFlight with the production API, when mobile app files changed since its
+last successful run. Dispatch it for an urgent build. It does not submit App
+Review or release to the App Store. See `apps/mobile/BUILD_GUIDE.md`.
 
 ## Architecture: `@kortix/sdk` is the source of truth
 
@@ -617,7 +618,54 @@ mocked internals when a real surface exists.
   communicate** standard at the top of this file — numbered/bulleted, no fluff.
   Include exactly what changed, what was verified (with the command + output),
   what remains unverified or risky, and what the user should test next. Do not
-  bury the actionable testing path in a paragraph.
+  bury the actionable testing path in a paragraph. Show the result and end
+  with the PR block ("Show the result in the chat" below).
+
+### Show the result in the chat
+
+When you change something visible (a page, a component, a share card, an
+email, CLI output), show it in your final message. The user checks the
+result in the chat or terminal they use, without opening GitHub.
+
+- **Reuse the PR evidence.** Show the same screenshots and demo video that
+  you attach to the PR (the **contributing** skill, step 4). Keep them in
+  the gitignored `output/pr/`. Do not make a second set. After every push
+  that changes what users see, record them again and replace them in the PR
+  body, so the PR and the chat always show the PR head.
+- **Look first.** Read every screenshot and the video frames yourself before
+  you show them. When one is wrong, fix the change and record it again.
+- **Show the files right before your final message**, with the display tool
+  of your harness:
+
+  | Harness | Image | Demo video |
+  |---|---|---|
+  | Kortix chat (web, desktop, mobile) | `show` with `type: 'image'` and the absolute path. Several files: one `show` call with `items`. | `show` with `type: 'video'` and the `.mp4` path. The video plays in the chat. |
+  | Claude Code | `Read` on the `.png`. Terminals that can show images draw it. | `Read` on the frames from step 4 (`output/pr/frame-*.png`). |
+  | Codex | `view_image` on the `.png`. | `view_image` on the frames. |
+  | A tool that draws no images | `open <file>` (macOS), once, with all the files. | The same. |
+
+- **Keep it small.** One image per state, or before and after side by side
+  (`ffmpeg -i before.png -i after.png -filter_complex hstack
+  output/pr/before-after.png`, both the same height). At most 4 images and
+  1 video per message.
+- **Cover what changed.** Phone and desktop when the layout changed. Light
+  and dark when colors changed. Each language when the copy changed.
+- **Name each file.** Write its absolute path and the GitHub attachment URL
+  of the same file (`https://github.com/user-attachments/assets/<uuid>`).
+- **Synthetic data only.** No secrets, emails or customer data in a picture.
+  The rule is the same as for the PR attachments.
+- **No visible change** (API, infra, a skill): show the real command and its
+  output in a fenced block. Do not make a picture.
+
+End the final message with the PR block. Read the values live, never from
+memory:
+
+1. The PR link: `https://github.com/kortix-ai/CompanyOS/pull/<N>`.
+2. The PR status from `gh pr view <N> --json
+   state,isDraft,mergeable,mergeCommit`: `open`, `open, draft`, `open,
+   conflicting`, `merged at <SHA>`, or `closed`.
+3. The dev status: "Live on dev at `<SHA>`" from the deploy comment, or
+   "not on dev yet" with the reason.
 
 ### The stack (already wired)
 
@@ -717,24 +765,26 @@ See `tests/e2e/helpers/session-auth.ts` for the exact calls.
   request into `staging` run nothing. A red nightly run comments the failing
   lanes and suspect commits on the commit, once per new set of failing lanes.
 - The release suite (`tests-release.yml`, on the release PR into `prod`) runs
-  the contract lanes, the deployed API smoke (the flows tagged `deployed`, one
-  or two per deployment seam) and the browser journeys against deployed
-  staging, in parallel. `full suite + quality gates` requires all of them and
-  every other check on the release commit. A browser spec exists only for a
-  money-path journey (sign-in, onboarding, session load and streaming, desktop
-  parity, billing, connectors, invites); everything else is a REST flow or
-  nothing. CI records a video of every browser journey in the run's
-  `tests-release-browser-shard-N` artifact. A failed release-suite run reruns
-  its failed jobs once by itself (`rerun-failed-once.yml`): a job that passes
-  on the rerun is a flake to fix or delete.
+  the contract lanes and the secret-free checks. `full suite + quality gates`
+  requires all of them and every other check on the release commit. The
+  staging-credential jobs — the deployed API smoke (the flows tagged
+  `deployed`, one or two per deployment seam), the browser journeys against
+  deployed staging and the test-account sweeps — run only on the trusted
+  `workflow_dispatch` path, never on a pull request. A browser spec exists
+  only for a money-path journey (sign-in, onboarding, session load and
+  streaming, desktop parity, billing, connectors, invites); everything else
+  is a REST flow or nothing. CI records a video of every browser journey in
+  the run's `tests-release-browser-shard-N` artifact. A failed release-suite
+  run reruns its failed jobs once by itself (`rerun-failed-once.yml`): a job
+  that passes on the rerun is a flake to fix or delete.
 - `tests/unit/sandbox-workflow.test.ts` allows only `tests.yml` and
   `deploy-preview.yml` to trigger on pull requests into `dev`. It pins the
   full test and preview lanes to their label-added events. The isolated
   authorization HTTP fixture is the only check on normal PR updates.
 - The deployed half of the release suite (`--target-api-full`,
-  `--target-browser-full`) waits up to 15 min for staging to serve
-  `RELEASE_SOURCE_SHA`, then fails when any `deployed` flow is excluded or any
-  configured Playwright journey fails.
+  `--target-browser-full`), on the trusted `workflow_dispatch` path, waits up
+  to 15 min for staging to serve `RELEASE_SOURCE_SHA`, then fails when any
+  `deployed` flow is excluded or any configured Playwright journey fails.
 - The `preview` label is not part of the development flow. Adding it deploys a
   Platinum self-host environment for the PR (~7 min), once, and runs no tests.
   A push does not redeploy. Only `gh workflow run deploy-preview.yml -f

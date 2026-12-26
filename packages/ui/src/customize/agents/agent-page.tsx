@@ -5,7 +5,7 @@ import { MY_KORTIX_AGENT_NAME } from '@kortix/shared';
 import { KORTIX_CONNECTOR_SLUG } from '@kortix/shared/built-in-connectors';
 
 /**
- * /workspaces/[id]/admin/agents/[name]: one agent, as a page with a rail, in the Workspace settings pane.
+ * /workspaces/[id]/settings/agents/[name]: one agent, as a page with a rail, in the Workspace settings pane.
  *
  * Customize is agent-first. My Kortix is the one agent a person talks to; every
  * other agent is a work product with only the access its work needs. So the
@@ -58,6 +58,7 @@ import {
   readProjectFile,
 } from '@kortix/sdk';
 import { contract, qk, useBot, useFeatureFlag, useProjectAccountId } from '@kortix/sdk/react';
+import { isMyKortixAgentName } from '@kortix/shared';
 import { DotsThreeIcon, LockSimpleIcon, PlayIcon, StarIcon, TrashIcon } from '@phosphor-icons/react';
 import { Badge } from '../../primitives/badge';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -65,7 +66,12 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react
 
 import { useLocale, useTranslations as useI18nTranslations } from '../../i18n';
 import { AgentMark, agentDisplayName } from '../../internal/components/agent-mark';
-import { agentConfigQueryKey, useAgentConfig, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
+import {
+  agentConfigCanWrite,
+  agentConfigQueryKey,
+  useAgentConfig,
+  useUpdateAgentConfig,
+} from '../../internal/hooks/projects/use-agent-config';
 import { useNewProjectSession } from '../../internal/hooks/projects/use-new-project-session';
 import { AgentCallButton } from '../../session/voice/voice-call';
 import { agentHref, capabilityTabHref } from '../../internal/lib/capability-tab-routes';
@@ -105,19 +111,16 @@ import { useAgentGrant } from '../shared/agent-resource-scope';
 import { CapabilityShellEmbedProvider } from '../shared/capability-page-shell';
 import { LeaveGuardProvider, useUnsavedChangesGuard } from '../shared/leave-guard';
 import { toArray } from '../shared/utils';
-import { ExtensionsPage, SkillsPage, ToolsPage } from '../skills/skills-page';
-import { SecretsPage } from '../secrets/secrets-page';
-import { TriggersPage } from '../triggers/triggers-page';
 import { editConfigPrompt, useConfigureThread } from '../use-configure-thread';
 import { Switch } from '../../primitives/switch';
 import { AgentKortixView } from './agent-kortix-view';
 import { AgentChannels } from './agent-channels';
 import type { RulesDraftHost } from '../connectors/detail/connector-tools';
-import { AgentConnections } from '../access/agent-connections';
 import { agentGrantHref } from '../connectors/add-for-agent';
 import { useBuiltInConnectorRows } from './built-in-connector-rows';
 import { AgentModel, AgentScope } from './agent-detail-aside';
 import { AgentDrivesSection } from './agent-drives-section';
+import { ExtensionsPage, SkillsPage, ToolsPage, SecretsPage, TriggersPage, AgentConnections } from './lazy-agent-panels';
 import { AgentOverview } from './agent-overview';
 import {
   AgentBreadcrumbHeader,
@@ -131,6 +134,7 @@ import {
   SaveBar,
 } from './agent-page-chrome';
 import { AgentModelView } from './agent-model-view';
+import { AgentRoutingSection } from './agent-routing-section';
 import { AgentApprovalRules } from './agent-approval-rules';
 import { AgentShareControl } from './agent-share-control';
 import {
@@ -195,9 +199,14 @@ export function AgentPage({
     queryFn: () => getProjectDetail(projectId),
     ...contract('config'),
   });
+  // Agents = Bots (`kortix_v2_ux`): the one agent editor. Off: this page, unchanged.
+  const oneEditor = useFeatureFlag(projectId, 'kortix_v2_ux');
   const config = detailQuery.data?.config ?? null;
-  // A platform agent (My Kortix) has nothing to edit here: not found.
-  const agent = toArray(config?.agents).find((a) => a.name === agentName && !a.platform) ?? null;
+  // With `kortix_v2_ux` off, My Kortix has no page here. With it on, its page shows the General info & live reach section.
+  const isMyKortix = isMyKortixAgentName(agentName);
+  const agent =
+    toArray(config?.agents).find((a) => a.name === agentName && (!a.platform || (oneEditor.enabled && isMyKortix))) ??
+    null;
 
   // Every read starts on the first render, in parallel: the skeleton lasts as
   // long as the slowest single read, not three in a row.
@@ -207,7 +216,7 @@ export function AgentPage({
   // change (AD2). No level: the read names none, and the page answers as before.
   // Flag off (no `access`): `project.agent.write` decides, as before.
   const access = configQuery.data?.access;
-  const canWrite = access ? true : agentWrite;
+  const canWrite = agentConfigCanWrite(configQuery.data, agentWrite);
   const editorOptionQueries = agentEditorOptionQueries(projectId);
   useQueries({
     queries: [editorOptionQueries.secrets, editorOptionQueries.connectors, editorOptionQueries.environments].map(
@@ -215,10 +224,7 @@ export function AgentPage({
     ),
   });
 
-  // Agents = Bots (`kortix_bot`): the one agent editor. Off: this page, unchanged.
-  const oneEditor = useFeatureFlag(projectId, 'kortix_bot');
-
-  if (detailQuery.isLoading || (agent && configQuery.isLoading) || oneEditor.isLoading) {
+  if (detailQuery.isLoading || (agent && !isMyKortix && configQuery.isLoading) || oneEditor.isLoading) {
     return <AgentPageSkeleton />;
   }
 
@@ -305,7 +311,7 @@ export function AgentPage({
 
   // A writer whose agent-config read failed would otherwise land on the
   // read-only page with no word on why: say what failed, offer the retry.
-  if (canWrite && configQuery.isError) {
+  if (canWrite && !isMyKortix && configQuery.isError) {
     return (
       <AgentStatePage title={agentDisplayName(agent.name, agent.title)}>
         <ErrorState
@@ -322,7 +328,7 @@ export function AgentPage({
     );
   }
 
-  const editable = canWrite && configQuery.data?.editable === true;
+  const editable = !isMyKortix && canWrite && configQuery.data?.editable === true;
   if (oneEditor.enabled) {
     return (
       <AgentEditorPage
@@ -332,7 +338,7 @@ export function AgentPage({
         block={configQuery.data?.block ?? (editable ? {} : agentBlockFromScope(agent))}
         editable={editable}
         canWrite={canWrite}
-        configError={configQuery.isError ? { retry: () => void configQuery.refetch() } : null}
+        configError={!isMyKortix && configQuery.isError ? { retry: () => void configQuery.refetch() } : null}
         renderApps={renderApps}
       />
     );
@@ -388,7 +394,7 @@ function AgentEditorPage({
   configError: AgentConfigError | null;
   renderApps?: RenderAgentApps;
 }) {
-  const primary = isPrimaryAgent(agent);
+  const primary = isPrimaryAgent(agent) || isMyKortixAgentName(agent.name);
   const botQuery = useBot(projectId, agent.name, { enabled: primary });
   const share = useShareDialog(false);
   const agentRailOn = useFeatureFlag(projectId, 'agent_rail').enabled;
@@ -634,7 +640,7 @@ function AgentActions({
 
   return (
     <>
-      <AgentShareControl projectId={projectId} agentName={agent.name} open={share.open} onOpenChange={share.setOpen} />
+      <AgentShareControl projectId={projectId} agentName={agent.name} agentLabel={agentDisplayName(agent.name, agent.title)} open={share.open} onOpenChange={share.setOpen} />
       {/* A call starts its own session on this agent, so it is offered where Start session is. */}
       {startBlocked || compact ? null : <AgentCallButton projectId={projectId} agentName={agent.name} />}
       {compact ? null : startBlocked ? (
@@ -916,8 +922,8 @@ function EditableAgentPage({
                       rules={
                         <EditorSectionStyleProvider value="panel">
                           <ToolsSection
-                            permission={editor.oc.permission}
-                            onChange={(next) => editor.setOc('permission', next)}
+                            permission={editor.oc.tool_permissions}
+                            onChange={(next) => editor.setOc('tool_permissions', next)}
                             title={tCapabilities('rulesTitle')}
                           />
                         </EditorSectionStyleProvider>
@@ -995,7 +1001,12 @@ function EditableAgentPage({
               <AgentModelView
                 oc={editor.oc}
                 setOc={editor.setOc}
-                footer={<ProjectModelsLink projectId={projectId} />}
+                footer={
+                  <>
+                    <AgentRoutingSection projectId={projectId} agentName={agent.name} pinnedModel={editor.oc.model} />
+                    <ProjectModelsLink projectId={projectId} />
+                  </>
+                }
                 program={
                   programAgentsOn && typeof editor.draft.run === 'string'
                     ? {
@@ -1198,6 +1209,7 @@ function ReadOnlyAgentPage({
                 <div className="space-y-3">
                   <AgentModel projectId={projectId} agentName={agent.name} />
                   <p className="text-muted-foreground text-xs text-pretty">{tI18nComplete.raw('text9dee2a1acfd9')}</p>
+                  <AgentRoutingSection projectId={projectId} agentName={agent.name} pinnedModel={block.behavior?.model} />
                 </div>
               ) : (
                 <div className="space-y-8">

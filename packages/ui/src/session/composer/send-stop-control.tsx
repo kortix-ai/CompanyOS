@@ -5,8 +5,9 @@ import Hint from '../../primitives/hint';
 import { Kbd } from '../../primitives/kbd';
 import Loading from '../../primitives/loading';
 import { cn } from '../../lib/utils';
-import { ArrowUpIcon as ArrowUp, SquareIcon, WaveformIcon } from '@phosphor-icons/react';
+import { ArrowUpIcon as ArrowUp, SquareIcon, WaveformIcon, XIcon } from '@phosphor-icons/react';
 import { AnimatePresence, m } from 'motion/react';
+import { useRef, type MouseEvent } from 'react';
 import { useTranslations } from '../../i18n';
 import { NO_MODEL_AVAILABLE_ACTION_MESSAGE } from '../models/model-availability';
 import type { ComposerCall } from '../voice/composer-call';
@@ -23,6 +24,9 @@ const ICON_SWAP = {
   exit: { scale: 0.25, opacity: 0, filter: 'blur(4px)' },
   transition: { type: 'spring', duration: 0.3, bounce: 0 },
 } as const;
+
+/** The default double-click interval of Windows and macOS. */
+const DOUBLE_CLICK_MS = 500;
 
 /**
  * Does the Send slot offer the host's voice call? Only on an empty composer
@@ -43,6 +47,8 @@ export function offersComposerCall({
 
 export interface SendStopControlProps {
   isSending: boolean;
+  /** Take the send in flight back. Set only while the host still can: the spinner becomes Cancel. */
+  onCancelSend?: () => void;
   isBusy: boolean;
   onStop?: () => void;
   stopDisabled: boolean;
@@ -94,6 +100,7 @@ export interface SendStopControlProps {
 
 export function SendStopControl({
   isSending,
+  onCancelSend,
   isBusy,
   onStop,
   stopDisabled,
@@ -120,6 +127,16 @@ export function SendStopControl({
   const tCall = useTranslations('voiceCall');
   const tDesktop = useTranslations('sessionDesktop');
   const tAttachments = useTranslations('hardcodedUi.composerAttachments');
+  const tCommon = useTranslations('common');
+  // Send and Cancel swap in one place, so the second click of a double-click on
+  // one lands on the other. Only a repeat of a click that ran here is dropped:
+  // the first of two can also have closed a menu.
+  const ranAt = useRef(-Infinity);
+  const press = (event: MouseEvent, run?: () => void) => {
+    if (event.detail > 1 && event.timeStamp - ranAt.current < DOUBLE_CLICK_MS) return;
+    ranAt.current = event.timeStamp;
+    run?.();
+  };
   // One line, the same one the agent picker's tooltip carries — the two
   // controls are refusing for one reason and must not word it two ways.
   const refusal = agentUnavailable
@@ -160,7 +177,7 @@ export function SendStopControl({
                 ? (!canSubmit && !questionCanAct) || disabled
                 : !canSubmit || submitDisabled
           }
-          onClick={callOffered ? () => call?.onCall() : onSubmit}
+          onClick={callOffered ? () => call?.onCall() : (event) => press(event, onSubmit)}
           // The control's NAME stays "Send message" in every send state. The
           // refusal is a `aria-describedby`-style detail, not an identity —
           // swapping the name for it made a screen reader announce the button
@@ -189,14 +206,29 @@ export function SendStopControl({
   if (stopOnly && !canShowStop) return null;
 
   if (isSending && !lockForQuestion) {
+    const label = onCancelSend ? tCommon('cancel') : t('sending');
     return (
-      <Button size="icon" aria-label={t('sending')} disabled>
-        <AnimatePresence mode="popLayout" initial={false}>
-          <m.span key="pending" className="flex items-center" {...ICON_SWAP}>
-            <Loading className="size-4" />
-          </m.span>
-        </AnimatePresence>
-      </Button>
+      <Hint side="top" label={label}>
+        <Button
+          size="icon"
+          aria-label={label}
+          onClick={(event) => press(event, onCancelSend)}
+          disabled={!onCancelSend}
+        >
+          <AnimatePresence mode="popLayout" initial={false}>
+            <m.span key={onCancelSend ? 'cancel' : 'pending'} className="flex items-center" {...ICON_SWAP}>
+              {onCancelSend ? (
+                <span className="relative flex items-center justify-center">
+                  <Loading className="absolute size-6 [&_circle]:stroke-2" />
+                  <XIcon className="size-3" />
+                </span>
+              ) : (
+                <Loading className="size-4" />
+              )}
+            </m.span>
+          </AnimatePresence>
+        </Button>
+      </Hint>
     );
   }
 

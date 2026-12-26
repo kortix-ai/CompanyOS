@@ -108,6 +108,8 @@ export interface ComposerToolbarProps {
   noModel?: boolean;
 
   isSending: boolean;
+  /** See `SendStopControl`. */
+  onCancelSend?: () => void;
   isBusy: boolean;
   onStop?: () => void;
   stopDisabled: boolean;
@@ -167,6 +169,7 @@ export function ComposerToolbar({
   pickersInChatInput = false,
   noModel = false,
   isSending,
+  onCancelSend,
   isBusy,
   onStop,
   stopDisabled,
@@ -206,6 +209,7 @@ export function ComposerToolbar({
   const sendStop = (
     <SendStopControl
       isSending={isSending}
+      onCancelSend={onCancelSend}
       isBusy={isBusy}
       onStop={onStop}
       stopDisabled={stopDisabled}

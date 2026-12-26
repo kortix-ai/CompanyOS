@@ -31,6 +31,7 @@
  * or referenced folder or as a root file, is read as that file's bytes and
  * mode.
  */
+import { failureText } from '../../shared/error-cause';
 import { posix } from 'node:path';
 import {
   legacyOpencodeConfigDir,
@@ -67,7 +68,9 @@ import {
   referencePath,
   repositorySpecs,
   type ConfigPathClass,
+  type ConfigPathRules,
 } from './config-paths';
+import { configOneTreeFlag } from './one-tree';
 import { lazyGitProject, type AuthResolver, type ConfigStoreProject } from './git';
 
 /** One config file's bytes at most (plan decision D4); equal to the store's own cap (`CONFIG_FILE_MAX_BYTES`). */
@@ -75,7 +78,7 @@ export const CONFIG_IMPORT_FILE_MAX_BYTES = 5 * 1024 * 1024;
 /** One config tree's bytes at most (plan decision D4). */
 export const CONFIG_IMPORT_TREE_MAX_BYTES = 100 * 1024 * 1024;
 /** Links one symlink chain follows at most. */
-const MAX_LINK_HOPS = 8;
+export const MAX_LINK_HOPS = 8;
 /** Git file reads in flight per import. */
 const READ_CONCURRENCY = 8;
 /** Paths a refusal carries at most. */
@@ -84,6 +87,8 @@ const MAX_REFUSAL_PATHS = 200;
 export type ConfigImportRefusal =
   | 'project_not_found'
   | 'config_import_no_repository'
+  /** The repository answers, and its default branch has no commit. */
+  | 'config_import_no_commits'
   /** The flag is on (or stored on) and the volume holds a version git does not have yet (`importWorkspaceConfigFromGit`). */
   | 'config_volume_unexported'
   | 'config_import_use_script'
@@ -175,10 +180,19 @@ export interface GitConfigTip {
   /** Config symlinks whose file lies under `memory/` or `apps/<slug>/`: workspace content saved as config (plan task P6.1 moves that content). */
   contentLinks: number;
   executables: number;
+  /**
+   * One Tree Plan P1 (`config_one_tree`): repository files of class `tree`
+   * the volume cannot hold (a symlink that leads to no file, a file over the
+   * file limit, a path the volume refuses), sorted. They stay in git. A file
+   * a config reader reads is never skipped: the import refuses for it.
+   */
+  skipped: string[];
 }
 
 export interface GitConfigImportReader {
   tip(): Promise<GitConfigTip>;
+  /** The commit `tip()` reads and the paths of its config, whatever the volume could hold of them: for a workspace whose config no longer comes from git. */
+  paths(): Promise<{ sha: string; config: Set<string> }>;
   /** The exact bytes of every file of `tip`, in its order. */
   read(tip: GitConfigTip): Promise<Array<{ path: string; bytes: Uint8Array; mode: 0o644 | 0o755 }>>;
 }
@@ -189,6 +203,8 @@ export interface GitConfigImportOptions {
   resolveAuth?: AuthResolver;
   /** The tree cap in bytes; default {@link CONFIG_IMPORT_TREE_MAX_BYTES}. Tests lower it. */
   treeMaxBytes?: number;
+  /** The commit `tip()` reads, which the caller fetched (GitHub sync pins one commit for a pass); absent: the default-branch tip. */
+  at?: string;
 }
 
 /** One blob entry of a tree: its git mode (`100644`, `100755`, `120000`) and id. */
@@ -425,7 +441,7 @@ function storePathOk(path: string): boolean {
 }
 
 /** The text of each blob of `oids` (link targets: a few bytes each). */
-async function readSmallBlobs(repoPath: string, oids: readonly string[]): Promise<Map<string, string>> {
+export async function readSmallBlobs(repoPath: string, oids: readonly string[]): Promise<Map<string, string>> {
   await ensureStoreObjects(repoPath, oids, { maxBytes: 1024 * 1024 });
   const out = new Map<string, string>();
   await mapWithConcurrency([...new Set(oids)], READ_CONCURRENCY, async (oid) => {
@@ -479,7 +495,7 @@ interface LinkTarget {
  * most {@link MAX_LINK_HOPS} links; refuses a link to a folder, a dangling
  * link, a link out of the repository, and a loop.
  */
-async function resolveLinks(repoPath: string, sha: string, entries: Map<string, TreeEntry>, links: readonly string[]): Promise<Map<string, LinkTarget>> {
+async function resolveLinks(repoPath: string, sha: string, entries: Map<string, TreeEntry>, links: readonly string[], skip?: { may(path: string): boolean; skipped: string[] }): Promise<Map<string, LinkTarget>> {
   const targets = new Map<string, string>();
   const resolved = new Map<string, LinkTarget>();
   const bad: string[] = [];
@@ -498,6 +514,8 @@ async function resolveLinks(repoPath: string, sha: string, entries: Map<string, 
     }
     pending = next;
   }
+  // A tree file's link that leads to no file is left out, not refused (`GitConfigTip.skipped`).
+  if (skip) for (const path of bad.splice(0)) (skip.may(path) ? skip.skipped : bad).push(path);
   if (bad.length) {
     throw new ConfigImportRefusedError(
       'config_import_symlink_unsupported',
@@ -513,20 +531,37 @@ const emptyCounts = (): ConfigClassCounts => Object.fromEntries(CONFIG_PATH_CLAS
 
 export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConfigImportOptions = {}): GitConfigImportReader {
   const git = lazyGitProject(project, opts.resolveAuth ?? withProjectGitAuth);
+  /** The tree of the commit, and the rules that say which of its paths are config. `strict` refuses a path a reader opens by name through a symlink. */
+  const treeAndRules = async (strict: boolean) => {
+    const authed = await git();
+    // A forced refresh: the import copies the remote's tip, not this replica's last fetch.
+    const sha =
+      opts.at ??
+      (await resolveCommitSha(authed, undefined, true).catch((err: unknown) => {
+        // The refresh worked and the branch names no commit: an empty repository, not a git failure.
+        if (!isGitOperationError(err) || !err.message.includes('Needed a single revision')) throw err;
+        throw new ConfigImportRefusedError('config_import_no_commits', 409, `The default branch ${authed.defaultBranch} of the repository has no commit. Commit a kortix.yaml to it, then import again.`);
+      }));
+    const repoPath = await refreshMirror(authed, false, { freshRef: sha });
+    const entries = await treeEntries(repoPath, sha);
+    // Before the manifest read: a manifest under a symlinked folder reads as "no manifest" in git.
+    if (strict) refuseLinkedPaths(sha, entries, fixedConfigPaths(authed.manifestPath));
+    const manifest = await manifestAt(authed, sha);
+    const references = await referencesAt(authed, sha, manifest, opts.templateDockerfiles ?? []);
+    if (strict) refuseLinkedPaths(sha, entries, [...references.files, ...references.folders]);
+    const closure = await closureAt(authed, repoPath, sha);
+    const oneTree = await configOneTreeFlag(project);
+    const rules: ConfigPathRules = { manifestPath: authed.manifestPath, references, closure, ...(oneTree ? { oneTree } : {}) };
+    return { authed, sha, repoPath, entries, manifest, rules };
+  };
   return {
+    async paths() {
+      const { sha, entries, rules } = await treeAndRules(false);
+      return { sha, config: new Set([...entries.keys()].filter((path) => configPathClass(path, rules) && !isContentPath(path, rules))) };
+    },
     async tip() {
-      const authed = await git();
-      // A forced refresh: the import copies the remote's tip, not this replica's last fetch.
-      const sha = await resolveCommitSha(authed, undefined, true);
-      const repoPath = await refreshMirror(authed, false, { freshRef: sha });
-      const entries = await treeEntries(repoPath, sha);
-      // Before the manifest read: a manifest under a symlinked folder reads as "no manifest" in git.
-      refuseLinkedPaths(sha, entries, fixedConfigPaths(authed.manifestPath));
-      const manifest = await manifestAt(authed, sha);
-      const references = await referencesAt(authed, sha, manifest, opts.templateDockerfiles ?? []);
-      refuseLinkedPaths(sha, entries, [...references.files, ...references.folders]);
-      const closure = await closureAt(authed, repoPath, sha);
-      const rules = { manifestPath: authed.manifestPath, references, closure };
+      const { authed, sha, repoPath, entries, manifest, rules } = await treeAndRules(true);
+      const skipped: string[] = [];
 
       const picked: Array<{ path: string; entry: TreeEntry; class: ConfigPathClass }> = [];
       const conflicts: string[] = [];
@@ -534,8 +569,8 @@ export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConf
       for (const [path, entry] of entries) {
         const cls = configPathClass(path, rules);
         if (!cls) continue;
-        if (isContentPath(path)) conflicts.push(path);
-        else if (!storePathOk(path)) rejected.push(path);
+        if (isContentPath(path, rules)) conflicts.push(path);
+        else if (!storePathOk(path)) (cls === 'tree' ? skipped : rejected).push(path);
         else picked.push({ path, entry, class: cls });
       }
       if (conflicts.length) {
@@ -554,9 +589,12 @@ export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConf
           { git_sha: sha, paths: refusalPaths(rejected) },
         );
       }
-      const linked = await resolveLinks(repoPath, sha, entries, picked.filter((p) => p.entry.mode === '120000').map((p) => p.path));
+      const classOf = new Map(picked.map((p) => [p.path, p.class]));
+      const inTree = (path: string) => classOf.get(path) === 'tree';
+      const linked = await resolveLinks(repoPath, sha, entries, picked.filter((p) => p.entry.mode === '120000').map((p) => p.path), { may: inTree, skipped });
 
-      const sources = picked.map((p) => ({ ...p, source: linked.get(p.path)?.entry ?? p.entry }));
+      const unlinked = new Set(skipped);
+      let sources = picked.filter((p) => !unlinked.has(p.path)).map((p) => ({ ...p, source: linked.get(p.path)?.entry ?? p.entry }));
       const oids = [...new Set(sources.map((s) => s.source.oid))];
       const treeMax = opts.treeMaxBytes ?? CONFIG_IMPORT_TREE_MAX_BYTES;
       try {
@@ -569,7 +607,7 @@ export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConf
             limit_bytes: treeMax,
           });
         }
-        logger.warn(`[config-import] fetching ${oids.length} config blobs of project ${authed.projectId} at ${sha} failed`, { error: err instanceof Error ? err.message : String(err) });
+        logger.warn(`[config-import] fetching ${oids.length} config blobs of project ${authed.projectId} at ${sha} failed`, { error: failureText(err) });
         throw new ConfigImportRefusedError('config_import_fetch_failed', 502, `The git store could not fetch the ${oids.length} config files at ${sha}; run the import again.`, { git_sha: sha });
       }
       const sizes = await blobSizes(repoPath, oids);
@@ -580,7 +618,11 @@ export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConf
           paths: refusalPaths(missing),
         });
       }
-      const over = sources.filter((s) => sizes.get(s.source.oid)! > CONFIG_IMPORT_FILE_MAX_BYTES).map((s) => s.path);
+      const big = sources.filter((s) => sizes.get(s.source.oid)! > CONFIG_IMPORT_FILE_MAX_BYTES).map((s) => s.path);
+      const over = big.filter((path) => !inTree(path));
+      const left = new Set(big.filter(inTree));
+      skipped.push(...left);
+      sources = sources.filter((s) => !left.has(s.path));
       if (over.length) {
         throw new ConfigImportRefusedError(
           'config_import_file_too_large',
@@ -616,8 +658,9 @@ export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConf
         bytes,
         classes,
         links: files.filter((f) => f.link).length,
-        contentLinks: [...linked.values()].filter((target) => isContentPath(target.path)).length,
+        contentLinks: [...linked.values()].filter((target) => isContentPath(target.path, rules)).length,
         executables: files.filter((f) => f.mode === 0o755).length,
+        skipped: skipped.sort(),
       };
     },
     async read(tip) {

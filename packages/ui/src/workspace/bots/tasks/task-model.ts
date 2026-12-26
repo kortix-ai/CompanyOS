@@ -1,10 +1,12 @@
-import type { BotTask, BotTaskStatus } from '@kortix/sdk';
+import type { BotMessage, BotTask, BotTaskStatus } from '@kortix/sdk';
+
+import { plainTextFromMarkdown } from '../../../markdown/inline-code-text';
 
 /**
- * The pure rules of the Tasks page (flag `kortix_bot`): which group a task
- * sits in, the order of the groups and of their rows, the pager, the
- * keyboard map, the URL state and the "Remind me" presets. No React, no I/O:
- * `task-model.test.ts` reads them directly.
+ * The pure rules of an Agent's tasks (flag `kortix_v2_ux`): the tone of a
+ * task's status glyph, the groups of the Tasks panel and the order of their
+ * rows, a task's thread, the wait for suggestions, the modifier key label and
+ * the "Remind me" presets. No React, no I/O: `task-model.test.ts` reads them directly.
  */
 
 /** The longest task title the API takes (`BOT_TASK_LIMITS.title_chars` in the API contract). */
@@ -12,12 +14,6 @@ export const TASK_TITLE_MAX = 200;
 
 /** The tones of `STATUS_TEXT` (`@kortix/ui/status`). */
 export type TaskTone = 'success' | 'warning' | 'destructive' | 'info' | 'neutral';
-
-/** A list group, in the order the page draws them: what waits on the person first, resting work last. */
-export type TaskGroupId = 'needs_you' | 'failed' | 'ready' | 'working' | 'scheduled' | 'suggested' | 'done';
-
-/** Suggestions sit under the open work and over Done: the All tab offers them without putting them first. */
-export const TASK_GROUP_ORDER: readonly TaskGroupId[] = ['needs_you', 'failed', 'ready', 'working', 'scheduled', 'suggested', 'done'];
 
 /** The tone of a status: its glyph and its status word. Color only means state. */
 export function statusTone(status: BotTaskStatus): TaskTone {
@@ -34,6 +30,44 @@ export function statusTone(status: BotTaskStatus): TaskTone {
       return 'neutral';
   }
 }
+
+/** The modifier key's label: ⌘ on Apple platforms, Ctrl elsewhere. */
+export const MOD_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+
+/** A "Remind me" preset of a message's ⋯ menu. */
+export interface RemindPreset {
+  id: 'hour' | 'later' | 'tomorrow';
+  /** When it fires. */
+  at: Date;
+}
+
+/** "Later today" fires at this local hour, and is hidden from this hour minus two. */
+const LATER_TODAY_HOUR = 19;
+const TOMORROW_HOUR = 9;
+
+/**
+ * The presets at `now`, in local time: In 1 hour; Later today at 7:00 PM
+ * (hidden from 5:00 PM on, when it is less than two hours away); Tomorrow at
+ * 9:00 AM. Each carries its absolute time, which the menu shows on the right.
+ */
+export function remindPresets(now: Date): RemindPreset[] {
+  const hour = new Date(now.getTime() + 60 * 60_000);
+  const later = new Date(now);
+  later.setHours(LATER_TODAY_HOUR, 0, 0, 0);
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setHours(TOMORROW_HOUR, 0, 0, 0);
+  const presets: RemindPreset[] = [{ id: 'hour', at: hour }];
+  if (now.getHours() < LATER_TODAY_HOUR - 2) presets.push({ id: 'later', at: later });
+  presets.push({ id: 'tomorrow', at: tomorrow });
+  return presets;
+}
+
+/** A list group, in the order the panel draws them: what waits on the person first, resting work last. */
+export type TaskGroupId = 'needs_you' | 'failed' | 'ready' | 'working' | 'scheduled' | 'suggested' | 'done';
+
+/** Suggestions sit under the open work and over Done: the All tab offers them without putting them first. */
+export const TASK_GROUP_ORDER: readonly TaskGroupId[] = ['needs_you', 'failed', 'ready', 'working', 'scheduled', 'suggested', 'done'];
 
 /** The group a task belongs to. A reminder row (`kind: 'reminder'`) is Scheduled until it fired, then Done. */
 export function groupOf(task: Pick<BotTask, 'kind' | 'status'>): TaskGroupId {
@@ -107,145 +141,6 @@ export function groupTasks(tasks: readonly BotTask[]): TaskGroup[] {
   });
 }
 
-/** The Scheduled tab: the scheduled tasks and the chat reminders, the next fire first. */
-export function scheduledTasks(tasks: readonly BotTask[]): BotTask[] {
-  return groupTasks(tasks.filter((task) => groupOf(task) === 'scheduled')).flatMap((group) => group.tasks);
-}
-
-/**
- * The rows on screen, top to bottom: every group's rows, without the groups
- * the person folded. The pager and j/k walk this list.
- */
-export function visibleTasks(groups: readonly TaskGroup[], folded: ReadonlySet<TaskGroupId>): BotTask[] {
-  return groups.flatMap((group) => (folded.has(group.id) ? [] : group.tasks));
-}
-
-/** The pager of the detail header: "N of M", and the ids before and after. `index` is 1-based; 0 when the task is not in the list. */
-export function pagerOf(
-  ids: readonly string[],
-  taskId: string | null | undefined,
-): { index: number; total: number; prev: string | null; next: string | null } {
-  const at = taskId ? ids.indexOf(taskId) : -1;
-  if (at < 0) return { index: 0, total: ids.length, prev: null, next: null };
-  return { index: at + 1, total: ids.length, prev: ids[at - 1] ?? null, next: ids[at + 1] ?? null };
-}
-
-/**
- * The task to select after `taskId` leaves the list (Mark as done, Archive):
- * the one below it, else the one above, else none. `ids` is the list before it left.
- */
-export function nextAfterRemoval(ids: readonly string[], taskId: string): string | null {
-  const at = ids.indexOf(taskId);
-  if (at < 0) return ids[0] ?? null;
-  return ids[at + 1] ?? ids[at - 1] ?? null;
-}
-
-/**
- * The task j/k (↓/↑) moves to from `current`: the row below or above, held at
- * the ends. With no current row both keys go to the first row. `current` is
- * the selected task in the split layout and the focused row in the stack
- * layout (it has no selection while the list shows). Null: an empty list.
- */
-export function stepTask(ids: readonly string[], current: string | null | undefined, action: 'next' | 'prev'): string | null {
-  const at = current ? ids.indexOf(current) : -1;
-  if (at < 0) return ids[0] ?? null;
-  return ids[action === 'next' ? Math.min(ids.length - 1, at + 1) : Math.max(0, at - 1)] ?? null;
-}
-
-/** The rows the pager and j/k walk: the tasks on screen, without the chat reminder rows (they open no task). */
-export function walkableIds(tasks: readonly Pick<BotTask, 'kind' | 'task_id'>[]): string[] {
-  return tasks.filter((task) => task.kind === 'task').map((task) => task.task_id);
-}
-
-/**
- * A tab of the list pane. `all`: the open tasks and the folded Done group.
- * `suggested`: what the Bot proposes and the person has not started or dismissed.
- */
-export type TasksTab = 'all' | 'suggested' | 'scheduled';
-
-const VIEW_TABS: ReadonlySet<string> = new Set(['suggested', 'scheduled']);
-
-export interface TasksUrlState {
-  /** The selected task, or null. */
-  taskId: string | null;
-  tab: TasksTab;
-  /** `?view=done`: the Done group opens. */
-  doneOpen: boolean;
-  /** `?bot=<slug>`: one Bot's tasks. */
-  botId: string | null;
-}
-
-/** Read `?task`, `?view` and `?bot`. Anything unknown reads as the default. */
-export function readTasksUrl(params: { get(name: string): string | null }): TasksUrlState {
-  const view = params.get('view');
-  const task = params.get('task')?.trim() || null;
-  const bot = params.get('bot')?.trim() || null;
-  return { taskId: task, tab: view && VIEW_TABS.has(view) ? (view as TasksTab) : 'all', doneOpen: view === 'done', botId: bot };
-}
-
-/**
- * The URL of a state: `base` plus `?task`, `?view` and `?bot`, defaults
- * left out, in a fixed order so equal states give equal URLs. Other query
- * parameters already on `base` (`?pane=tasks` on a Bot page) are kept.
- */
-export function tasksUrl(base: string, state: Partial<TasksUrlState>): string {
-  const [path, query = ''] = base.split('?');
-  const params = new URLSearchParams(query);
-  for (const key of ['task', 'view', 'bot']) params.delete(key);
-  if (state.taskId) params.set('task', state.taskId);
-  if (state.tab && state.tab !== 'all') params.set('view', state.tab);
-  else if (state.doneOpen) params.set('view', 'done');
-  if (state.botId) params.set('bot', state.botId);
-  const out = params.toString();
-  return out ? `${path}?${out}` : path!;
-}
-
-/** The modifier key's label: ⌘ on Apple platforms, Ctrl elsewhere (`taskKeyAction` takes either). */
-export const MOD_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
-
-/** What a key press does on the Tasks page. */
-export type TaskKeyAction = 'focus-add' | 'next' | 'prev' | 'open' | 'done' | 'back';
-
-export interface TaskKey {
-  key: string;
-  metaKey?: boolean;
-  ctrlKey?: boolean;
-  altKey?: boolean;
-  shiftKey?: boolean;
-  /** The key went to a text field, an editor or a select: only Esc and ⌘⏎ act there. */
-  editable?: boolean;
-  /** An IME composition is in progress: nothing acts. */
-  composing?: boolean;
-}
-
-/**
- * The keyboard map: `c` focuses the add field, j/k or ↓/↑ move the
- * selection, ⏎ opens the selected task, ⌘⏎ (Ctrl+⏎) marks it as done, Esc
- * goes back (closes the detail in the stack layout). Typing in a field
- * never moves the list. Null: the page does nothing with the key.
- */
-export function taskKeyAction(event: TaskKey): TaskKeyAction | null {
-  if (event.composing) return null;
-  const mod = !!(event.metaKey || event.ctrlKey);
-  if (event.key === 'Enter' && mod && !event.altKey && !event.shiftKey) return event.editable ? null : 'done';
-  if (event.key === 'Escape') return event.editable ? null : 'back';
-  if (event.editable || mod || event.altKey) return null;
-  switch (event.key) {
-    case 'c':
-      return event.shiftKey ? null : 'focus-add';
-    case 'j':
-    case 'ArrowDown':
-      return 'next';
-    case 'k':
-    case 'ArrowUp':
-      return 'prev';
-    case 'Enter':
-      return 'open';
-    default:
-      return null;
-  }
-}
-
 /**
  * The time slot of a row, in the locale's narrow units: "now", "9m", "3h",
  * "2d", "5w" in English ("jetzt", "9min", "3h", "2d", "5W" in German). Pure;
@@ -264,40 +159,6 @@ export function shortAge(iso: string | null | undefined, now: number, locale = '
   const days = Math.floor(hours / 24);
   if (days < 7) return unit(days, 'day');
   return unit(Math.floor(days / 7), 'week');
-}
-
-/** The time a row shows: a scheduled row its next fire is on line 2, so the slot shows the last change like every row. */
-export function rowTime(task: Pick<BotTask, 'updated_at' | 'created_at'>): string {
-  return task.updated_at || task.created_at;
-}
-
-/** A "Remind me" preset of the detail ⋯ menu. */
-export interface RemindPreset {
-  id: 'hour' | 'later' | 'tomorrow';
-  /** When it fires. */
-  at: Date;
-}
-
-/** "Later today" fires at this local hour, and is hidden from this hour minus two. */
-const LATER_TODAY_HOUR = 19;
-const TOMORROW_HOUR = 9;
-
-/**
- * The presets at `now`, in local time: In 1 hour; Later today at 7:00 PM
- * (hidden from 5:00 PM on, when it is less than two hours away); Tomorrow at
- * 9:00 AM. Each carries its absolute time, which the menu shows on the right.
- */
-export function remindPresets(now: Date): RemindPreset[] {
-  const hour = new Date(now.getTime() + 60 * 60_000);
-  const later = new Date(now);
-  later.setHours(LATER_TODAY_HOUR, 0, 0, 0);
-  const tomorrow = new Date(now);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  tomorrow.setHours(TOMORROW_HOUR, 0, 0, 0);
-  const presets: RemindPreset[] = [{ id: 'hour', at: hour }];
-  if (now.getHours() < LATER_TODAY_HOUR - 2) presets.push({ id: 'later', at: later });
-  presets.push({ id: 'tomorrow', at: tomorrow });
-  return presets;
 }
 
 /** A quick-add title: the text trimmed, whitespace runs folded to one space, at most `max` characters. Empty: nothing to add. */
@@ -389,11 +250,9 @@ export function botAnsweredSince(post: BotPostMark | null, baseSeq: number, requ
   return !!post && post.seq > baseSeq && post.at > requestedAt - ANSWER_CLOCK_SLACK_MS;
 }
 
-/** How many connected apps the "looking" line names. */
-const LOOKING_APPS_MAX = 3;
-
-/** The connected apps a Bot looks through, for one line: the first three names, then how many more. */
-export function suggestionAppList(apps: readonly string[]): string {
-  const named = apps.slice(0, LOOKING_APPS_MAX).join(', ');
-  return apps.length > LOOKING_APPS_MAX ? `${named} +${apps.length - LOOKING_APPS_MAX}` : named;
+/** What the Agent said about the look the person asked for at `requestedAt`, as plain text; null while it said nothing. Pure. */
+export function suggestionAnswer(messages: readonly Pick<BotMessage, 'origin' | 'text' | 'created_at'>[], requestedAt: number | null): string | null {
+  if (requestedAt === null) return null;
+  const answer = messages.findLast((message) => message.origin?.kind === 'suggestions' && Date.parse(message.created_at) > requestedAt - ANSWER_CLOCK_SLACK_MS);
+  return (answer && plainTextFromMarkdown(answer.text).trim()) || null;
 }

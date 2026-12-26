@@ -15,7 +15,7 @@ import type { ApprovalCaller } from './approval-authority';
 import { approvalCallerOf } from './http-approval-caller';
 import { grantDeciderOf } from './http-grant-decider';
 import type { NeedsYouCaller } from './needs-you/stores';
-import { projectReadView } from './project-read-view';
+import { reviewReadView } from '../review-work-access';
 
 type LoadedProject = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
 
@@ -24,11 +24,12 @@ export async function needsYouCallerOf(c: Context<AppEnv>, loaded: LoadedProject
   const projectId = row.projectId;
   const boundSessionId = callerKortixSessionId(c);
   let approvalCaller: Promise<ApprovalCaller> | null = null;
-  const [reviewRead, reviewAct] = await Promise.all([
+  const [reviewRead, reviewAct, mayManageMembers] = await Promise.all([
     projectCapabilityAllowed(c, userId, row.accountId, projectId, PROJECT_ACTIONS.PROJECT_REVIEW_READ),
     projectCapabilityAllowed(c, userId, row.accountId, projectId, PROJECT_ACTIONS.PROJECT_REVIEW_ACT),
+    projectCapabilityAllowed(c, userId, row.accountId, projectId, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE),
   ]);
-  const reviewView = reviewRead ? await projectReadView(c, loaded) : null;
+  const reviewView = reviewRead ? await reviewReadView(c, loaded) : null;
   const goalUserId = resolveFeatureFlag(row.metadata, 'goals') && !isProjectSessionPrincipal(c) ? userId : null;
   return {
     projectId,
@@ -39,6 +40,7 @@ export async function needsYouCallerOf(c: Context<AppEnv>, loaded: LoadedProject
     approvalCaller: () => (approvalCaller ??= approvalCallerOf(c, loaded, projectId)),
     reviewView,
     reviewAct,
+    mayManageMembers,
     goalUserId,
     mayDecideGrant: grantDeciderOf(c, loaded, projectId),
   };

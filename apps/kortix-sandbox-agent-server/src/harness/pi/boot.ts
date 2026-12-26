@@ -9,7 +9,7 @@
  * (`config-release-proven`). The box never checks out the project repository.
  */
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { agentEnvDirIsTmpfs, writeAgentEnvFile } from '../shared/agent-env-file'
 import { relayBootTimelineToApi } from '../shared/boot-timeline-relay'
 import { pinEgressFamilies } from '../shared/egress-pin-relay'
@@ -39,6 +39,7 @@ import { startLlmProxy } from '@/services/llm-proxy/llm-proxy'
 import { logger } from '@/lib/log/logger'
 import { runSandboxOnBoot } from '../shared/on-boot'
 import { parseWorkspaceSetup, runWorkspaceSetup } from '../shared/workspace-setup'
+import { dropCopiedTree, sessionWorkspaceTree } from '@/services/workspace-tree'
 import { createProjectEnvStore } from '@/services/sandbox-env/project-env'
 import { configureRuntimeConvergence, scheduleRuntimeAssetsReconcile } from '@/services/runtime-assets/runtime-assets'
 import { configureRuntimeTruth, startRuntimeTruthTicker } from '@/services/runtime-assets/runtime-truth'
@@ -88,6 +89,9 @@ export async function startRuntimeAtBoot(lifecycle: { start(): Promise<void> }, 
 
 /** The first runtime-assets pass waits for the first turn to end, at most this long after ready. */
 const FIRST_ASSETS_PASS_MAX_DELAY_MS = 15_000
+
+/** The boot command and the agent's setup wait this long for the workspace's files. */
+const TREE_SETTLE_WAIT_MS = 60_000
 
 export async function runPi(context: HarnessBootContext & { cfg: PiConfig; bootState: PiBootState }): Promise<void> {
   const { cfg, bootState, bootMark, serve } = context
@@ -182,7 +186,21 @@ export async function runPi(context: HarnessBootContext & { cfg: PiConfig; bootS
       }
     },
   }
-  const harness = createPiHarnessService(cfg, projectEnv, { onStartupMark: bootMark, hooks, sessionId })
+  // The workspace's files in the session's own folder (`config_one_tree`). They land beside the boot; only
+  // the clean-up of a copied folder holds the runtime (`prepared`, a file open when there is nothing to clean).
+  const folder = cfg.projectTarget || cfg.workspace
+  const workspaceSetup = parseWorkspaceSetup(process.env.KORTIX_WORKSPACE_SETUP)
+  // An agent that clones the repository into the folder itself works with Git there.
+  const clonedThere = workspaceSetup?.repos.some((repo) => resolve(repo.path) === resolve(folder)) ?? false
+  // A workspace that moves to one tree while this box runs starts it then (config-release.ts `onFlags`).
+  const tree = sessionWorkspaceTree(
+    { dir: folder, cloned: clonedThere, apiUrl: cfg.apiUrl, workspaceId: cfg.projectId, sessionId, token: cfg.sandboxToken },
+    process.env,
+    () => harness.treeChanged(),
+  )
+  // Read after the release: its answer can start the tree.
+  const treePrepared = () => tree?.prepared ?? (cfg.projectId && sessionId ? dropCopiedTree(folder, cfg.projectId, sessionId) : Promise.resolve())
+  const harness: PiHarnessService = createPiHarnessService(cfg, projectEnv, { onStartupMark: bootMark, hooks, sessionId, tree })
   const { shutdown } = serve(harness, projectEnv)
   configureRuntimeConvergence({
     assets: harness.assets,
@@ -239,7 +257,7 @@ export async function runPi(context: HarnessBootContext & { cfg: PiConfig; bootS
     logger.error('[boot] session log restore failed; the session does not start', { err: bootState.initialRuntimeSessionError })
     return
   }
-  await gitReady
+  await Promise.all([gitReady, treePrepared()])
   if (!(await startRuntimeAtBoot(harness.lifecycle, bootState))) return
   const runtime = harness.runtime()!
   // A restore at boot means this box did not hold the conversation: on a volume session that is a new
@@ -263,17 +281,16 @@ export async function runPi(context: HarnessBootContext & { cfg: PiConfig; bootS
   assetsGate.start()
 
   // Everything below runs in the project: hooks, the first turn.
-  runSandboxOnBoot(cfg, undefined, harness.releases.projectRoot())
-  // The agent's `workspace: { repos, setup }`: detached, so it never holds readiness or the first turn.
-  const workspaceSetup = parseWorkspaceSetup(process.env.KORTIX_WORKSPACE_SETUP)
-  if (workspaceSetup) {
-    void runWorkspaceSetup(workspaceSetup, {
-      workspace: cfg.projectTarget || cfg.workspace,
-      repoUrl: cfg.repoUrl,
-      branch: cfg.branchName,
-      baseRef: cfg.defaultBranch,
-    })
+  const configRoot = harness.releases.projectRoot()
+  const startCommands = () => {
+    // With the workspace's files in the folder, its `kortix.yaml` can hold unsaved edits: the command comes from the release or not at all.
+    if (configRoot || !tree?.active()) runSandboxOnBoot(cfg, undefined, configRoot)
+    if (workspaceSetup) void runWorkspaceSetup(workspaceSetup, { workspace: folder, repoUrl: cfg.repoUrl, branch: cfg.branchName, baseRef: cfg.defaultBranch })
   }
+  // The agent's `workspace: { repos, setup }` and the boot command: detached, so they never hold readiness or
+  // the first turn. They work on the workspace's files, so they start once those landed, or after a while without.
+  if (tree?.active()) void Promise.race([tree.settled, Bun.sleep(TREE_SETTLE_WAIT_MS)]).then(startCommands)
+  else startCommands()
 
   if (!sessionId) {
     // A builder boot with no session (image warm-up): nothing to claim or pin.

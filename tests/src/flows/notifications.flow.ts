@@ -447,7 +447,7 @@ flow(
         (await read({ all: true }, ctx.client.as(ctx.P.ANON))).status(401);
       });
 
-      await ctx.step('GET preferences → the documented defaults for all eleven kinds (email opt-in except a failing automation, a down capture computer and a failing channel), and email_available', async () => {
+      await ctx.step('GET preferences → the documented defaults for all twelve kinds (email opt-in except a failing automation, a down capture computer and a failing channel), and email_available', async () => {
         const r = await asReader.get('/v1/notifications/preferences');
         r.status(200);
         const prefs = r.json<{ kinds: Record<string, { push: boolean; email: boolean }>; email_available: unknown }>();
@@ -464,6 +464,8 @@ flow(
           // A channel whose messages start no session, and the same channel working again.
           channel_failed: { push: true, email: true },
           channel_recovered: { push: true, email: false },
+          // Changes waiting for review (flag `review_automation`): push only by default.
+          review_waiting: { push: true, email: false },
           // A retired kind is never served: `message` (a Room post) left with Rooms (#11712),
           // `artifact_comment` with Artifact comments (2026-11-06), `mention` with the
           // calendar (2026-12-04).
@@ -751,7 +753,7 @@ flow(
 
       await ctx.step('the creator gets exactly one automation_failed row titled with the trigger; OWNER gets none', async () => {
         const [row] = await waitForInbox(ctx, creator, alert);
-        if (row.title !== name || row.session_id !== null || row.url !== `/projects/${project.id}/admin/triggers?notification=${row.id}`) {
+        if (row.title !== name || row.session_id !== null || row.url !== `/projects/${project.id}/settings/triggers?notification=${row.id}`) {
           throw new Error(JSON.stringify(row));
         }
         await settle();

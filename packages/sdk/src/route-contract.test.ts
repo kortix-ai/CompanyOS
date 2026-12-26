@@ -697,3 +697,9 @@ describe('route contract extractor', () => {
     ]);
   });
 });
+
+test('workspace volume operations declare session write authority separately from reads', () => {
+  const volume = OPERATION_CATALOG.filter((op) => op.id.startsWith('sessions.workspace_volume.'));
+  expect(volume.filter((op) => op.method !== 'GET')).toHaveLength(4);
+  for (const op of volume) expect(op.action).toBe(op.method === 'GET' ? 'project.read' : 'project.session.start');
+});

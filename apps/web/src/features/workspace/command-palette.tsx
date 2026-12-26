@@ -26,6 +26,7 @@ import {
 } from '@kortix/ui/command';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
 import { AgentMark } from '@kortix/ui/internal/components/agent-mark';
+import { BotMarkTile } from '@kortix/ui/internal/components/bot-mark';
 import { FadedScrollArea } from '@kortix/ui/faded-scroll-area';
 import { Kbd, KbdGroup } from '@kortix/ui/kbd';
 import { keyLabel, toAriaKeyshortcuts } from '@kortix/ui/action-bar';
@@ -67,7 +68,7 @@ import {
 } from '@kortix/ui/workspace';
 import { paletteRowPermitted } from '@/features/workspace/command-palette-visibility';
 import { useAppsRowVisible } from '@kortix/ui/workspace/sidebar/footer/project-apps-nav';
-import { ChannelGlyph, useMemoryPageHref, useWorkspaceMemory } from '@kortix/ui/workspace';
+import { ChannelGlyph, useMemoryPageHref } from '@kortix/ui/workspace';
 import { ModelCapabilityIcons } from '@kortix/ui/customize/sections/llm-provider/model-capability-icons';
 import { modelIdAddsInformation } from '@/features/workspace/model-id-display';
 import {
@@ -85,6 +86,7 @@ import {
   type SettingsTab,
   resolveSettingsOverlayHref,
 } from '@kortix/ui/customize/settings/settings-tabs';
+import { agentChatResults, agentChatText } from '@/features/workspace/palette-match';
 import {
   type WorkspacePaletteRow,
   buildWorkspacePaletteRows,
@@ -97,12 +99,14 @@ import { useAccountsList } from '@kortix/ui/internal/hooks/account/use-accounts-
 import { useDebounce } from '@kortix/ui';
 import { useNewProjectSession } from '@kortix/ui/internal/hooks/projects/use-new-project-session';
 import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
-import { useTranslations } from '@/i18n/use-translations';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
 import { copyToClipboard } from '@kortix/ui/internal/lib/utils/clipboard';
+import { timeAgo } from '@kortix/ui/internal/lib/relative-time';
 import { isDesktop } from '@kortix/ui/internal/lib/desktop';
 import { performSignOut } from '@/lib/auth/perform-sign-out';
 import { isAccountCreationRestricted, isBillingEnabled } from '@/lib/config';
 import { useAdminRole } from '@kortix/ui/internal/hooks/admin/use-admin-role';
+import { isSimpleSettingsPath, settingsPageHref, simpleSettingsHrefForAdminHref } from '@kortix/ui/workspace/admin/simple-settings';
 import {
   canCreateWorkspace,
 } from '@kortix/ui/workspace/project-selector/project-selector-model';
@@ -117,7 +121,6 @@ import { openCustomizeSidebar } from '@kortix/ui/internal/stores/sidebar-nav-sto
 import { cn, uiRoutes } from '@kortix/ui';
 import { DEFAULT_WALLPAPER_ID, getSelectableWallpaper } from '@kortix/ui/theme';
 import { hubTarget, openAccountPanel } from '@kortix/ui/internal/stores/account-panel-store';
-import { workspaceSettingsPath } from '@kortix/shared/workspace-settings';
 import { useChatSendStore } from '@kortix/ui/internal/stores/chat-send-store';
 import { firstChatHref, useFirstChatPending } from '@kortix/ui/internal/stores/first-chat-store';
 import { useCurrentAccountStore } from '@kortix/ui/internal/stores/current-account-store';
@@ -150,6 +153,7 @@ import {
   invalidateProject,
   modelProviderMode,
   qk,
+  useBots,
   useCreatePty,
   useCreateRuntimeSession,
   useModelStore,
@@ -161,12 +165,11 @@ import {
   useVisibleAgents,
   useFeatureFlags,
 } from '@kortix/sdk/react';
-import { agentDisplayName, capitalizeWords, formatRelativeTime } from '@kortix/shared';
+import { agentDisplayName, capitalizeWords } from '@kortix/shared';
 import { InlineCodeText } from '@kortix/ui/markdown';
 import {
   ArrowDownIcon as ArrowDown,
   ArrowUpIcon as ArrowUp,
-  RobotIcon as Bot,
   CheckIcon as Check,
   CaretLeftIcon as ChevronLeft,
   CaretRightIcon as ChevronRight,
@@ -197,11 +200,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import {
-  Copy,
-  SidebarGlyph as PanelLeftClose,
-  SidebarGlyph as PanelLeftIcon,
-} from '@kortix/ui/icons';
+import { Copy, SidebarGlyph as PanelLeftClose, SidebarGlyph as PanelLeftIcon, AgentIcon as Bot } from '@kortix/ui/icons';
 
 /**
  * The palette's pages. Every page except `root` is a **sub-command palette**:
@@ -1029,6 +1028,7 @@ export function CommandPalette({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tPalette = useTranslations('commandPalette');
   const tWorkspaces = useTranslations('workspaces.switcher');
+  const locale = useLocale();
   const { user } = useAuth();
   const tSettingsRail = useTranslations('settings.rail');
   const densityPageOptions = useLocalizedUiCatalog(DENSITY_PAGE_OPTIONS);
@@ -1202,12 +1202,11 @@ export function CommandPalette({
   // per-project feature flags this gates on.
   const { flags: projectFlags } = useFeatureFlags(open ? projectId : null);
 
-  // Memory pages (`chat` or `config_volume`): the server's search, at 2 characters
-  // or more. Hits of an older query stay in the hook while the next loads, so
-  // a query cut below 2 characters shows none.
+  // Legacy memory search: chat layers or the Wiki on a config volume.
+  // Hits of an older query stay in the hook while the next loads.
   const tMemory = useTranslations('spaces.memory');
-  const workspaceMemory = useWorkspaceMemory(open ? projectId : null).search;
-  const memoryOn = open && !!projectId && workspaceMemory && page === 'root';
+  const searchWiki = projectFlags.config_volume && !projectFlags.memory_v2;
+  const memoryOn = open && !!projectId && (projectFlags.chat || searchWiki) && page === 'root';
   const memorySearch = useProjectMemorySearch(
     projectId ?? '',
     { q: debouncedQuery, limit: 5 },
@@ -1219,17 +1218,16 @@ export function CommandPalette({
     () =>
       memoryOn && memoryQueryLongEnough
         ? (memorySearch.data?.hits ?? []).flatMap((hit) => {
-          const href = memoryHref({ scope: hit.scope, key: hit.layer_key }, hit.page_id);
-          const place =
-            hit.scope === 'company'
-              ? tMemory('used.company')
-              : hit.scope === 'dm'
-                ? capitalizeWords(hit.layer_name)
-                : hit.layer_name;
+          const workspace = hit.scope === 'company';
+          if (workspace && !searchWiki) return [];
+          const href = workspace
+            ? `/workspaces/${projectId}/memory?${new URLSearchParams({ page: hit.page_id })}`
+            : memoryHref({ scope: hit.scope, key: hit.layer_key }, hit.page_id);
+          const place = workspace ? tMemory('used.company') : hit.scope === 'dm' ? capitalizeWords(hit.layer_name) : hit.layer_name;
           return href ? [{ hit, href, place }] : [];
         })
         : [],
-    [memoryOn, memoryQueryLongEnough, memorySearch.data, memoryHref, tMemory],
+    [memoryOn, memoryQueryLongEnough, memorySearch.data, memoryHref, projectId, searchWiki, tMemory],
   );
 
   const allModels = useMemo(
@@ -1469,7 +1467,7 @@ export function CommandPalette({
       if (item.requiresRuntime && !runtimeSupports(runtimeCapabilities, item.requiresRuntime)) continue;
       if (item.requiresProject && !projectId) continue;
       if (item.requiresFlag && !projectFlags[item.requiresFlag]) continue;
-      if (item.hiddenByFlag && projectFlags[item.hiddenByFlag]) continue;
+      if (item.hiddenWhenFlag && projectFlags[item.hiddenWhenFlag]) continue;
       // Channels replace New session: a thread starts from a channel's composer.
       if (item.id === 'new-session' && projectFlags.chat) continue;
       // Token substitution. An href that still holds an UNRESOLVED token after
@@ -1492,6 +1490,9 @@ export function CommandPalette({
         // the same rule the sidebar row and the tab bar follow.
         const tab = activeCapabilityTab(href.split('?')[0]);
         if (tab && !customizeTabSet.has(tab)) continue;
+        // One settings page: a settings section opens on
+        // `/settings/<section>` directly, not through the `/admin` redirect.
+        href = simpleSettingsHrefForAdminHref(href) ?? href;
       }
       if (href?.includes('{accountId}')) {
         if (!activeAccountId) continue;
@@ -1960,6 +1961,17 @@ export function CommandPalette({
     const dms: typeof agents = [];
     return { channels, dms };
   }, [query, projectId, channelsOn, projectSpaces.data]);
+  // Agents (`kortix_v2_ux`): each one's chat, by name or by what it is for. "agents" lists them.
+  const agentsOn = projectFlags.kortix_v2_ux === true;
+  const projectBots = useBots(projectId, { enabled: open && agentsOn });
+  const agentsHeading = tSidebar('agents.title');
+  const rootAgentResults = useMemo(
+    () =>
+      hasQuery && projectId && agentsOn
+        ? agentChatResults(projectBots.data ?? [], query, agentsHeading).filter((bot) => uiRoutes().bots?.(projectId, bot.bot_id))
+        : [],
+    [hasQuery, projectId, agentsOn, projectBots.data, query, agentsHeading],
+  );
   const sessionsHeading = channelsOn ? tPalette('threads') : 'Sessions';
 
   const tFirstChat = useTranslations('firstChat');
@@ -2022,9 +2034,8 @@ export function CommandPalette({
     }
   }, [open, page, hasQuery, filteredNavItems, rootSuggestionItems, router]);
 
-  // Root — Settings rows. With a project open `openSettingsTab` opens the
-  // overlay in place and never routes, so only the project-less branch needs
-  // warming.
+  // Root — Settings rows. Only the project-less branch routes through
+  // `/settings/<tab>`, so only it needs warming.
   useEffect(() => {
     if (!open || page !== 'root' || projectId) return;
     for (const group of filteredSettingsGroups) {
@@ -2061,14 +2072,14 @@ export function CommandPalette({
     if (page === 'files' && projectId) router.prefetch(`/workspaces/${projectId}/files`);
     if (page === 'workspaces') {
       router.prefetch('/workspaces/new');
-      if (projectId) router.prefetch(`/workspaces/${projectId}/admin`);
+      if (projectId) router.prefetch(`/workspaces/${projectId}/settings`);
     }
   }, [open, page, projectId, router]);
 
   // "Invite people" and "Workspace members" open Members: warm its route.
   useEffect(() => {
     if (!open || !projectId) return;
-    router.prefetch(workspaceSettingsPath(projectId, 'members'));
+    router.prefetch(settingsPageHref(projectId, 'people'));
   }, [open, projectId, router]);
 
   /**
@@ -2187,6 +2198,7 @@ export function CommandPalette({
     hasNavResults ||
     hasSessionResults ||
     hasSpaceResults ||
+    rootAgentResults.length > 0 ||
     hasMemoryResults ||
     hasWorkspaceResults ||
     hasSessionActionResults ||
@@ -2295,19 +2307,11 @@ export function CommandPalette({
   /**
    * The ONE door every settings destination goes through.
    *
-   * **The rule: open the overlay only where it is mounted, otherwise
-   * navigate.** `SettingsPanel` has exactly two mounts — `ProjectShell`
-   * (`project-layout/project-shell.tsx`, every `/workspaces/*` route) and
-   * `StandaloneSettingsRoute` (`/settings`, which mounts no palette). This
-   * palette also mounts under `AppHeader`, whose only route group is
-   * `/accounts/**`, and that layout renders no panel. `projectId` is non-null
-   * exactly on `/workspaces/*` (see its definition above), so it is precisely
-   * the "is the panel mounted?" signal.
-   *
-   * Calling `openSettings()` where no panel is mounted did two things, both
-   * bad: the click did nothing, AND `open: true` stuck in the module-level
-   * store (`packages/ui/src/internal/stores/settings-panel-store.ts`), so the overlay sprang open
-   * unrequested on the next client-side navigation into a project.
+   * With a workspace open, `SettingsPanel` (mounted by `ProjectShell`) answers
+   * the request and goes to that workspace's settings page. This palette also
+   * mounts under `AppHeader`, where nothing answers and the request would stay
+   * pending until the next workspace opens, so there it follows `/settings/<tab>`,
+   * which picks the workspace.
    */
   const openSettingsTab = useCallback(
     (tab: SettingsTab) => {
@@ -2408,7 +2412,7 @@ export function CommandPalette({
   /** The one Members row: the Members section, which holds the Invite button. */
   const handleOpenProjectMembers = useCallback(() => {
     if (!projectId) return;
-    router.push(workspaceSettingsPath(projectId, 'members'));
+    router.push(settingsPageHref(projectId, 'people'));
     close();
   }, [close, projectId, router]);
 
@@ -2574,7 +2578,10 @@ export function CommandPalette({
           // See resolveSettingsOverlayHref's doc comment for why a stale
           // `/settings/<graduated-or-unknown-tab>` href must fall through
           // to router.push below instead of opening the overlay.
-          const overlayMatch = resolveSettingsOverlayHref(href);
+          // Workspace settings links always navigate.
+          const overlayMatch = isSimpleSettingsPath(href)
+            ? { opensOverlay: false as const }
+            : resolveSettingsOverlayHref(href);
           if (overlayMatch.opensOverlay) {
             // A tab-less `/settings` href resolves to `tab: undefined`, which
             // `openSettings` reads as "keep whatever was last open" — a
@@ -2693,6 +2700,7 @@ export function CommandPalette({
       (firstChatResult ? 1 : 0) +
       rootSpaceResults.channels.length +
       rootSpaceResults.dms.length +
+      rootAgentResults.length +
       rootMemoryResults.length +
       rootWorkspaceRows.length +
       sessionActionItems.length +
@@ -2707,6 +2715,7 @@ export function CommandPalette({
     rootSessionResults,
     firstChatResult,
     rootSpaceResults,
+    rootAgentResults,
     rootMemoryResults,
     rootWorkspaceRows,
     sessionActionItems,
@@ -2929,12 +2938,9 @@ export function CommandPalette({
         // to 0.99 and back (PAGE_PULSE_MS). Transform only, ease-out, and no
         // movement under reduced motion.
         //
-        // Translucent: the popover colour at 65% over a 40px backdrop blur, so
-        // the page reads through the panel. The inner command root drops its
-        // own opaque fill, and the scroll fades use the same 65%.
         className={cn(
           'top-[17vh] translate-y-0 sm:max-w-[600px]',
-          'bg-popover/65 overflow-hidden backdrop-blur-2xl backdrop-saturate-150 [&_[cmdk-root]]:bg-transparent',
+          'overflow-hidden',
           // `px-3` on rows and headings: the row icons and the heading start on
           // the same vertical line as the search icon in the input.
           '[&_[cmdk-group-heading]]:px-3! [&_[cmdk-item]]:px-3! [&_[cmdk-item]]:py-1!',
@@ -3183,11 +3189,7 @@ export function CommandPalette({
                             trailing={
                               (row.workspace.last_opened_at || row.workspace.updated_at) && (
                                 <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                                  {formatRelativeTime(
-                                    new Date(
-                                      row.workspace.last_opened_at || row.workspace.updated_at,
-                                    ).getTime(),
-                                  )}
+                                  {timeAgo(row.workspace.last_opened_at || row.workspace.updated_at, locale)}
                                 </span>
                               )
                             }
@@ -3201,6 +3203,23 @@ export function CommandPalette({
                 {hasQuery && (
                   <>
                     {namedChoicesFirst && namedChoicesBlock}
+                    {rootAgentResults.length > 0 && projectId && (
+                      <CommandGroup heading={agentsHeading} forceMount>
+                        {rootAgentResults.map((bot) => (
+                          <CommandItem
+                            key={bot.bot_id}
+                            value={sanitizeCmdkValue(agentChatText(bot, agentsHeading))}
+                            onSelect={() => {
+                              router.push(uiRoutes().bots!(projectId, bot.bot_id)!);
+                              close();
+                            }}
+                          >
+                            <BotMarkTile bot={bot} size={14} tile={20} animated={false} />
+                            <span className="flex-1 truncate">{bot.name}</span>
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    )}
                     {/* Channels and DMs lead: with Channels on they are where work lives. */}
                     {rootSpaceResults.channels.length > 0 && projectId && (
                       <CommandGroup heading={tSidebar('spaces.channels')} forceMount>
@@ -3291,11 +3310,7 @@ export function CommandPalette({
                             trailing={
                               (row.workspace.last_opened_at || row.workspace.updated_at) && (
                                 <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                                  {formatRelativeTime(
-                                    new Date(
-                                      row.workspace.last_opened_at || row.workspace.updated_at,
-                                    ).getTime(),
-                                  )}
+                                  {timeAgo(row.workspace.last_opened_at || row.workspace.updated_at, locale)}
                                 </span>
                               )
                             }
@@ -3371,9 +3386,7 @@ export function CommandPalette({
                               <Check className="text-primary h-3.5 w-3.5 shrink-0" />
                             )}
                             <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                              {formatRelativeTime(
-                                new Date(sessionLastActivityAt(session)).getTime(),
-                              )}
+                              {timeAgo(sessionLastActivityAt(session), locale)}
                             </span>
                           </CommandItem>
                         ))}
@@ -3682,7 +3695,7 @@ export function CommandPalette({
                       value={sanitizeCmdkValue(`workspace settings ${tWorkspaces('settings')}`)}
                       onSelect={() => {
                         // nav-contract: prefetch-only — a cmdk row activated by keyboard; the 'workspaces' page effect warms it.
-                        router.push(`/workspaces/${projectId}/admin`);
+                        router.push(`/workspaces/${projectId}/settings`);
                         close();
                       }}
                     >
@@ -3740,7 +3753,7 @@ export function CommandPalette({
                       <span className="flex-1 truncate">{getSessionDisplayTitle(session)}</span>
                       <SessionSharedIcon session={session} />
                       <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                        {formatRelativeTime(new Date(sessionLastActivityAt(session)).getTime())}
+                        {timeAgo(sessionLastActivityAt(session), locale)}
                       </span>
                       {session.session_id === params?.sessionId && (
                         <Check className="text-primary h-3.5 w-3.5 shrink-0" />

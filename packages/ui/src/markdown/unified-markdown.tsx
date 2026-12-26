@@ -3,11 +3,13 @@
 import { appLink } from './app-links';
 import { AppLinkHoverCard } from './app-link-hover-card';
 import { ArtifactLink, isArtifactLink } from './artifact-link';
+import { ChangeRequestLink, isChangeRequestLink } from './change-request-link';
+import { REQUEST_LINK_CLASS, SESSION_LINK_CLASS, SessionLink, WorkLinks, isSessionLink } from './session-link';
 import { Github } from '../internal/icons/github';
-import { SlackLogoIcon } from '@phosphor-icons/react';
+import { GitPullRequestIcon, SlackLogoIcon } from '@phosphor-icons/react';
 import { LinearMark, FigmaMark, NotionMark, GoogleDocsMark, GoogleSheetsMark, GoogleSlidesMark } from './app-link-icons';
 
-import { toSandboxAbsolutePath } from '@kortix/sdk';
+import { isProxiableLocalhostUrl, toSandboxAbsolutePath } from '@kortix/sdk';
 
 import { useTranslations } from '../i18n';
 
@@ -189,6 +191,30 @@ export function MarkdownLink({ href, children }: { href?: string; children?: Rea
       )}
     </ArtifactLink>;
   }
+  // Before the session link: a change request's link is its session's address with the request on it.
+  if (variant !== 'document' && href && isChangeRequestLink(href)) {
+    return <ChangeRequestLink href={href} raw={bareLinkText(children) === href}>
+      {(label, lead) => (
+        <PlainMarkdownLink href={href} lead={lead} linkClass={lead === undefined ? undefined : REQUEST_LINK_CLASS}>
+          {label ?? children}
+        </PlainMarkdownLink>
+      )}
+    </ChangeRequestLink>;
+  }
+  if (variant !== 'document' && href && isSessionLink(href)) {
+    return <SessionLink href={href} raw={bareLinkText(children) === href} text={bareLinkText(children)}>
+      {(label, lead) => (
+        <PlainMarkdownLink href={href} lead={lead} linkClass={lead === undefined ? undefined : SESSION_LINK_CLASS}>
+          {label ?? children}
+        </PlainMarkdownLink>
+      )}
+    </SessionLink>;
+  }
+  if (variant !== 'document' && href && appLink(href)?.kind === 'pullRequest') {
+    return <WorkLinks>
+      {(on) => <PlainMarkdownLink href={href} request={on} linkClass={on ? REQUEST_LINK_CLASS : undefined}>{children}</PlainMarkdownLink>}
+    </WorkLinks>;
+  }
   return <PlainMarkdownLink href={href}>{children}</PlainMarkdownLink>;
 }
 
@@ -196,12 +222,18 @@ function PlainMarkdownLink({
   href,
   children,
   lead,
+  linkClass,
+  request = false,
   ...anchorProps
 }: {
   href?: string;
   children?: React.ReactNode;
   /** A Kortix mark before the label (an artifact's kind glyph): an app link's shape. `null` keeps its slot empty. */
   lead?: React.ReactNode;
+  /** The anchor's class in place of the link ink (a session link). */
+  linkClass?: string;
+  /** A pull request wears the request glyph, not its host's mark: the one shape for a request in a reply. */
+  request?: boolean;
 } & React.ComponentPropsWithRef<'a'>) {
   const tAppLink = useTranslations('markdownAppLinks');
   const Link = useUiLink();
@@ -255,10 +287,12 @@ function PlainMarkdownLink({
     return <span className={cn(LINK_CLASS, 'group')}>{children}</span>;
   }
 
-  const resolvedHref = proxy(href) ?? href ?? '#';
+  const proxiedHref = proxy(href);
+  if (!proxiedHref && href && isProxiableLocalhostUrl(href)) return <span className={linkClass ?? LINK_CLASS}>{children}</span>;
+  const resolvedHref = proxiedHref ?? href ?? '#';
   const presentation = href === resolvedHref ? appLink(resolvedHref) : null;
   const Mark = presentation
-    ? {
+    ? request ? GitPullRequestIcon : {
         github: Github,
         slack: SlackMark,
         linear: LinearMark,
@@ -298,7 +332,7 @@ function PlainMarkdownLink({
     // centre sits on the capitals' centre, so it overhangs them by the same 0.04em at both ends.
     <>
       <span className="whitespace-nowrap">
-        <span aria-hidden="true" className="pointer-events-none mr-[0.3em] inline-block size-[0.9em] align-[-0.1em]">
+        <span aria-hidden="true" className={cn('pointer-events-none', linkClass ? 'mr-[0.25em] inline-block size-[1.1em] align-[-0.2em]' : 'mr-[0.3em] inline-block size-[0.9em] align-[-0.1em]')}>
           {lead}
         </span>
         {leadSplit ? leadSplit[0] : null}
@@ -308,7 +342,7 @@ function PlainMarkdownLink({
   ) : presentation && Mark ? (
     <>
       <span className="whitespace-nowrap">
-        <span aria-hidden="true" className="pointer-events-none mr-1 inline-block size-[1em] align-[-0.15em] text-muted-foreground">
+        <span aria-hidden="true" className={cn('text-muted-foreground pointer-events-none', request ? 'mr-[0.25em] inline-block size-[1.1em] align-[-0.2em]' : 'mr-1 inline-block size-[1em] align-[-0.15em]')}>
           <Mark className="block size-full" />
         </span>
         {!labelNamesApp && <span className="sr-only">{appName}: </span>}
@@ -317,7 +351,7 @@ function PlainMarkdownLink({
       {split ? split[1] : label}
     </>
   ) : children;
-  const anchorClass = (presentation && Mark) || lead !== undefined ? APP_LINK_CLASS : LINK_CLASS;
+  const anchorClass = linkClass ?? ((presentation && Mark) || lead !== undefined ? APP_LINK_CLASS : LINK_CLASS);
   const isHash = resolvedHref.startsWith('#');
   const isExternal = !isInternalUrl(resolvedHref);
   // A sandbox address under a host preview resolver: the proxied href would
@@ -336,7 +370,7 @@ function PlainMarkdownLink({
     return withCard(
       <a
         {...anchorProps}
-        href={href}
+        href={resolvedHref}
         className={anchorClass}
         target="_blank"
         rel="noopener noreferrer"
@@ -395,6 +429,20 @@ function PlainMarkdownLink({
 }
 
 /**
+ * Resolves an image address the way `MarkdownImage` does: through the sandbox proxy, and `blocked` while the
+ * policy holds a remote image back until a click.
+ */
+export function useMarkdownImage(): (src: string) => { src: string | null; blocked: boolean } {
+  const { proxy, policy } = useContext(MarkdownRenderContext);
+  return (src) => {
+    const proxied = proxy(src);
+    if (!proxied && isProxiableLocalhostUrl(src)) return { src: null, blocked: true };
+    const resolved = proxied ?? src;
+    return { src: resolved, blocked: policy.remoteImages === 'click-to-load' && Boolean(remoteImageHost(src, resolved)) };
+  };
+}
+
+/**
  * `flush`: no vertical margin, for an image inside a generative UI block that spaces its own children.
  * `compact`: the click-to-load placeholder is an icon-only button that fills its box, for a small thumbnail
  * whose box would clip the labelled button.
@@ -417,7 +465,9 @@ export function MarkdownImage({
   const tHardcodedUi = useTranslations('hardcodedUi');
   const [loadRequested, setLoadRequested] = useState(false);
   if (!src) return null;
-  const resolvedSrc = proxy(src) ?? src;
+  const proxiedSrc = proxy(src);
+  if (!proxiedSrc && isProxiableLocalhostUrl(src)) return null;
+  const resolvedSrc = proxiedSrc ?? src;
   const remoteHost = remoteImageHost(src, resolvedSrc);
   if (policy.remoteImages === 'click-to-load' && remoteHost && !loadRequested) {
     const label = tHardcodedUi('componentsMarkdownUnifiedMarkdown.loadRemoteImage', { host: remoteHost });

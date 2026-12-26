@@ -10,8 +10,10 @@ interface LogSyncStore {
   dropSessionLog(sessionId: string): void;
 }
 
+type SessionLogOwnership = { count: number; coveredThrough: Map<string, number>; firstSeen: Map<string, number>; pageRevision: number; appliedPageRevision: number };
+
 // Readers share a store entry; only its last reader may discard the transcript.
-const readers = new WeakMap<() => LogSyncStore, Map<string, { count: number; coveredThrough: Map<string, number>; firstSeen: Map<string, number>; pageRevision: number; appliedPageRevision: number }>>();
+const readers = new WeakMap<() => LogSyncStore, Map<string, SessionLogOwnership>>();
 
 // Hot in-memory LRU cache of stored pages scoped to the active SavedCopyStore
 // instance (automatically drops on sign-out / user change). Lets switching back
@@ -55,6 +57,44 @@ function dropHotStoredPage(copies: SavedCopyStore | null, scope: string): void {
 
 const DELTA_COALESCE_WINDOW_MS = 16;
 
+function claimSessionLog(store: () => LogSyncStore, sessionId: string): SessionLogOwnership {
+  let owners = readers.get(store);
+  if (!owners) {
+    owners = new Map();
+    readers.set(store, owners);
+  }
+  let ownership = owners.get(sessionId);
+  if (!ownership) {
+    ownership = { count: 0, coveredThrough: new Map(), firstSeen: new Map(), pageRevision: 0, appliedPageRevision: 0 };
+    owners.set(sessionId, ownership);
+  }
+  ownership.count += 1;
+  return ownership;
+}
+
+function releaseSessionLog(store: () => LogSyncStore, sessionId: string, ownership: SessionLogOwnership): void {
+  ownership.count -= 1;
+  if (ownership.count > 0) return;
+  readers.get(store)?.delete(sessionId);
+  store().dropSessionLog(sessionId);
+}
+
+/**
+ * Keeps a session's log, with every page read so far, while none of its readers runs: a
+ * session view kept hidden stops its reads and stream, and shown again finds the transcript
+ * where the reader left it (KRTX-5860). The returned release drops the log when nothing else
+ * holds it.
+ */
+export function retainSessionLog(store: () => LogSyncStore, sessionId: string): () => void {
+  const ownership = claimSessionLog(store, sessionId);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    releaseSessionLog(store, sessionId, ownership);
+  };
+}
+
 /** Owns one session log's reads and stream until its host disposes it. */
 export function startSessionLogSync({ projectId, sessionId, loader, store, copies, joinStream, schedule, readSchedule, onTabVisible, boxReady, onRead, setMissing, reloadRef }: {
   projectId: string; sessionId: string; loader: LoadSessionLogPage;
@@ -69,17 +109,7 @@ export function startSessionLogSync({ projectId, sessionId, loader, store, copie
   setMissing: (missing: boolean) => void;
   reloadRef?: { current: (() => void) | null };
 }) {
-    let owners = readers.get(store);
-    if (!owners) {
-      owners = new Map();
-      readers.set(store, owners);
-    }
-    let ownership = owners.get(sessionId);
-    if (!ownership) {
-      ownership = { count: 0, coveredThrough: new Map(), firstSeen: new Map(), pageRevision: 0, appliedPageRevision: 0 };
-      owners.set(sessionId, ownership);
-    }
-    ownership.count += 1;
+    const ownership = claimSessionLog(store, sessionId);
     const controller = new AbortController();
     let stream: { close: () => void } | null = null;
     let stopped = false;
@@ -448,11 +478,7 @@ export function startSessionLogSync({ projectId, sessionId, loader, store, copie
       cancelCoverageRetry?.();
       controller.abort();
       stream?.close();
-      ownership.count -= 1;
-      if (ownership.count === 0) {
-        owners.delete(sessionId);
-        store().dropSessionLog(sessionId);
-      }
+      releaseSessionLog(store, sessionId, ownership);
     };
     return { readLive, dispose };
 }

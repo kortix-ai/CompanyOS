@@ -19,8 +19,8 @@ import { grantPaidPeriod } from './period-grant';
 import { withAccountLock } from './webhook-concurrency';
 import Stripe from 'stripe';
 import { createHash } from 'node:crypto';
-import { config } from '../../config';
-import { freeCreditClaimAccount } from './free-credit-claims';
+import { signupTrialEligible } from './signup-trial-eligibility';
+import { recordSignupTrialCheckout } from './signup-trial-reminders';
 
 /**
  * True for Stripe's "No such <object>" (resource_missing): the id does not
@@ -339,18 +339,6 @@ async function convertTrial(params: {
  * priced from Stripe's own proration preview, so coupons and the exact period
  * length count; `credits_now` sums the same proration lines the grant sums.
  */
-/**
- * Whether `accountId` may start the signup trial: the trial is on, it is the
- * workspace that holds `userId`'s free credits (`free_credit_claims`, so once
- * per person), and it is on Free with no subscription ever (a cancelled trial
- * leaves its subscription id, so it never trials twice).
- */
-async function signupTrialEligible(accountId: string, userId: string): Promise<boolean> {
-  if (!config.KORTIX_SIGNUP_TRIAL_ENABLED) return false;
-  const [account, claimed] = await Promise.all([getCreditAccount(accountId), freeCreditClaimAccount(userId)]);
-  return claimed === accountId && account?.tier === 'free' && !account.stripeSubscriptionId;
-}
-
 /** The signup trial's terms, as the account state reports them (`signup_trial`). */
 export interface SignupTrialOffer {
   days: number;
@@ -370,6 +358,16 @@ export async function signupTrialOffer(accountId: string, userId: string): Promi
   return { days: SIGNUP_TRIAL.days, credits: Math.round(SIGNUP_TRIAL.creditsUsd * 100), monthly_usd: SIGNUP_TRIAL.monthlyUsd };
 }
 
+/** `custom` is newer than the types of the pinned Stripe package. */
+const embeddedCheckout = (returnUrl: string) =>
+  ({ ui_mode: 'custom', return_url: returnUrl }) as unknown as Stripe.Checkout.SessionCreateParams;
+
+/** What the browser opens the session with, or null when the session is of the other kind. */
+function checkoutAnswer(session: Stripe.Checkout.Session, embedded: boolean) {
+  if (embedded) return session.client_secret ? { status: 'checkout_created' as const, client_secret: session.client_secret } : null;
+  return session.url ? { status: 'checkout_created' as const, checkout_url: session.url } : null;
+}
+
 /**
  * THE signup trial: hosted Checkout for the smallest plan with a
  * `SIGNUP_TRIAL.days`-day trial. The card is required; nothing is charged
@@ -378,6 +376,11 @@ export async function signupTrialOffer(accountId: string, userId: string): Promi
  * (`grantSignupTrial`). A retry from any page or locale gets the account's
  * open trial Checkout, so it cannot open a second subscription. An
  * ineligible account gets `unavailable`, never an error.
+ *
+ * `embedded`: the card form shows inside our own page (Stripe Checkout
+ * `ui_mode: custom`), so the answer is a `client_secret`, not an address. The
+ * account still has one pending trial: a session of the other kind is expired
+ * before the new one is created.
  */
 export async function startSignupTrial(params: {
   accountId: string;
@@ -386,8 +389,9 @@ export async function startSignupTrial(params: {
   successUrl: string;
   cancelUrl: string;
   locale?: string;
+  embedded?: boolean;
 }) {
-  const { accountId, userId, email, successUrl, cancelUrl, locale } = params;
+  const { accountId, userId, email, successUrl, cancelUrl, locale, embedded = false } = params;
   // The account lock (cross-replica) serializes eligibility, the open-session
   // lookup and the create, so concurrent first requests open one Checkout.
   return withAccountLock(accountId, async () => {
@@ -403,27 +407,37 @@ export async function startSignupTrial(params: {
     // expired one can no longer start a subscription.
     const open = await stripe.checkout.sessions.list({ customer: customerId, status: 'open', limit: 100 });
     const pending = open.data.find((s) => s.metadata?.signup_trial === 'true' && s.metadata?.account_id === accountId);
-    if (pending?.url) return { status: 'checkout_created' as const, checkout_url: pending.url };
+    if (pending) {
+      // Stripe answers a custom session with its secret and no address, and a hosted one the other way round.
+      const reused = checkoutAnswer(pending, embedded);
+      if (reused) {
+        await recordSignupTrialCheckout(accountId, userId);
+        return reused;
+      }
+      await stripe.checkout.sessions.expire(pending.id);
+    }
     const metadata = { account_id: accountId, tier_key: 'credits', plan_key: 'credits', signup_trial: 'true' };
-    // Same request, same key: a retried create returns Stripe's first session.
-    const request = createHash('sha256').update(JSON.stringify([successUrl, cancelUrl, locale ?? ''])).digest('hex').slice(0, 16);
+    // Same request, same key: a retried create returns Stripe's first session. A
+    // replaced session is part of the key: its own key would return it, expired.
+    const request = createHash('sha256').update(JSON.stringify([successUrl, cancelUrl, locale ?? '', ...(embedded ? ['embedded'] : []), ...(pending ? [pending.id] : [])])).digest('hex').slice(0, 16);
     const session = await createHostedCheckout(stripe, {
       customer: customerId,
       mode: 'subscription',
       line_items: [{ price: resolveCreditsPriceId(), quantity: SIGNUP_TRIAL.monthlyUsd * 100 }],
-      success_url: successUrl,
-      cancel_url: cancelUrl,
+      ...(embedded ? embeddedCheckout(successUrl) : { success_url: successUrl, cancel_url: cancelUrl }),
       payment_method_collection: 'always',
       subscription_data: { trial_period_days: SIGNUP_TRIAL.days, metadata },
       metadata,
-      custom_text: {
+      // An embedded card form has no text of Stripe's: our page states the terms.
+      ...(embedded ? {} : { custom_text: {
         submit: {
           message: `No charge today. The trial includes ${Math.round(SIGNUP_TRIAL.creditsUsd * 100)} credits. After ${SIGNUP_TRIAL.days} days, $${SIGNUP_TRIAL.monthlyUsd} a month for ${Math.round(planCreditsUsd(SIGNUP_TRIAL.monthlyUsd) * 100).toLocaleString('en-US')} credits a month until you cancel. Upgrade or cancel anytime in Billing.`,
         },
-      },
+      } }),
       ...(locale ? { locale: locale as Stripe.Checkout.SessionCreateParams.Locale } : {}),
     }, { returnToBilling: false, idempotencyKey: `signup-trial:${accountId}:${request}` });
-    return { status: 'checkout_created' as const, checkout_url: session.url };
+    await recordSignupTrialCheckout(accountId, userId);
+    return checkoutAnswer(session, embedded) ?? { status: 'unavailable' as const };
   });
 }
 

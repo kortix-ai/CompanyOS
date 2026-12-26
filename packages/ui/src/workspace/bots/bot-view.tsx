@@ -1,34 +1,48 @@
 'use client';
 
-import { ApiError, type Bot, type BotChat as BotChatState } from '@kortix/sdk';
-import { qk, useBot, useBotChat, useBotRuns, useSession } from '@kortix/sdk/react';
-import { CaretLeftIcon, CaretRightIcon, GearSixIcon, ListChecksIcon } from '@phosphor-icons/react';
+import { ApiError, parseArtifactUrl, type Bot, type BotChat as BotChatState } from '@kortix/sdk';
+import { qk, useBot, useBotChat, useFeatureFlag, useSession } from '@kortix/sdk/react';
+import { CaretLeftIcon, CaretRightIcon, GearSixIcon, InfoIcon, ListChecksIcon } from '@phosphor-icons/react';
 import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 
+import { useDriveAvailability } from '../../files/drives/use-drives';
 import { useTranslations } from '../../i18n';
 import { markSessionOnScreen } from '../../internal/lib/web-notifications';
 import { ProjectScope } from '../../internal/project-scope';
+import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { uiRoutes } from '../../lib/routes';
+import { closeChatSidePanel } from '../../internal/stores/chat-side-panel-store';
 import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
 import { cn } from '../../lib/utils';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { Button } from '../../primitives/button';
 import { ErrorState } from '../../primitives/error-state';
+import Loading from '../../primitives/loading';
 import Hint from '../../primitives/hint';
 import { Kbd, KbdGroup } from '../../primitives/kbd';
-import Loading from '../../primitives/loading';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiPathname, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
 import { SessionPanelProvider, useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { useSessionPanelSessionSync } from '../../session/panel/use-session-panel-state';
+import { AgentPinBar, useAgentPins, useMoveBrowserTabs, type AgentPins } from './agent-pins';
+import { AGENT_SETTINGS_PARAM, agentSettingsFocusOf, agentSettingsRowOf } from './agent-sections';
+import { BotChatSkeleton } from './bot-chat-skeleton';
+import { AGENT_TINT_CLASS, agentBubbleStyle, agentMessageColor } from '../../internal/lib/agent-bubble';
 import { BotConversation } from './bot-conversation';
-import type { BotPanelTab } from './bot-panel';
+import { BotThreadedChat } from './bot-threaded-chat';
 import type { AgentEditorRow } from '../../customize/agents/agent-editor-dialog';
+import type { AgentEditorFocus } from '../../customize/agents/agent-tabs';
 import { BotMarkTile } from '../../internal/components/bot-mark';
-import { BotStatusDot, useBotStatusLabel } from './bot-status';
+import { isMyKortixBot } from '../../lib/bot-identity';
+import { MyKortixHoverCard } from './my-kortix-hover-card';
+import { agentLinkTarget } from './agent-page-link';
+import { chatTargetTab, openPanelTab, panelKey, usePanelTabs, type PanelTab } from './bot-panel-tabs';
+import { OriginPanelProvider } from './message-origin';
+import type { BotChatSessionRef } from './use-bot-browser';
+import { useChatSidePanel, usePanelFullScreen } from './use-chat-side-panel';
 import { MOD_KEY } from './tasks/task-model';
 
 const AgentEditorDialog = lazy(() =>
@@ -37,21 +51,17 @@ const AgentEditorDialog = lazy(() =>
 const BotPanel = lazy(() =>
   import('./bot-panel').then((m) => ({ default: m.BotPanel })),
 );
+const ChatSidePanel = lazy(() => import('./chat-side-panel').then((m) => ({ default: m.ChatSidePanel })));
+const BotTabPanel = lazy(() => import('./bot-tab-panel').then((m) => ({ default: m.BotTabPanel })));
 const SessionDetailPanel = lazy(() =>
   import('../../session/panel/session-detail-panel').then((m) => ({ default: m.SessionDetailPanel })),
 );
 
-const BOT_PANEL_TABS: ReadonlySet<BotPanelTab> = new Set(['tasks', 'folder']);
-
-/** The panel tab ⌘I and the panel button open on, per browser. */
-const PANEL_TAB_KEY = 'kortix:bot-panel-tab';
-
 /**
  * One Bot (`botId` is the agent's slug): the viewer's own one-to-one chat
- * with it (a DM), one right panel that shows either the Bot's details (Tasks,
- * Folder) or a file the chat opened, and the agent editor dialog the gear opens.
- * `?pane=tasks[&task=<task_id>]` opens the panel on Tasks (a task card's
- * header in the chat links there). The panel starts closed: the chat is the page. Below `xl` the open
+ * with it (a DM), one right panel (the Agent's panel of tabs, where what the chat
+ * opens takes a tab too), and the agent editor dialog the gear opens.
+ * The panel starts closed: the chat is the page. Below `xl` the open
  * panel takes the whole column; its close button brings the chat back.
  */
 export function BotView({ projectId, botId }: { projectId: string; botId: string }) {
@@ -93,13 +103,12 @@ export function BotView({ projectId, botId }: { projectId: string; botId: string
   return <BotChat projectId={projectId} bot={bot.data} chat={chat} layout={layout} />;
 }
 
-/** The Bot header's row: the session bar's height on the desktop title bar's row, without the bar's rule. */
-const BOT_BAR = 'kx-titlebar-row kx-capability-titlebar flex h-11 shrink-0 items-center';
+/** The Bot header's row: the session bar's height and rule, on the desktop title bar's row. */
+const BOT_BAR = 'kx-titlebar-row kx-capability-titlebar flex h-11 shrink-0 items-center border-b border-border';
 
 /**
  * A Bot page before its Bot loads: an empty bar of the header's height, then
- * the chat's spinner, so the spinner sits where every later loading stage
- * draws it.
+ * the chat's skeleton, on the lines every later loading stage draws it.
  */
 export function BotLoadingShell() {
   return (
@@ -110,13 +119,18 @@ export function BotLoadingShell() {
   );
 }
 
-/** Every loading stage of a Bot draws this one spinner, centred in the chat column, so it never jumps. */
-function ChatLoading() {
+/** The right panel while its code loads: it holds a file, an artifact or a list, so the chat's skeleton does not fit it. */
+function PanelLoading() {
   return (
     <div aria-busy className="flex min-h-0 flex-1 items-center justify-center">
       <Loading className="size-5" />
     </div>
   );
+}
+
+/** Every loading stage of a Bot draws this one skeleton, in the chat column, so nothing jumps between stages. */
+function ChatLoading() {
+  return <BotChatSkeleton />;
 }
 
 /**
@@ -128,7 +142,8 @@ function ChatLoading() {
  *
  * A cached chat paints at once, but sends only once this mount's read has
  * confirmed its session: a settings save can replace it. A refusal (403, 404)
- * or a failed read wins over the cached chat.
+ * wins over the cached chat. So does a failed read, except for a chat with
+ * threads: it holds no session that could have been replaced.
  */
 function BotChat({
   projectId,
@@ -144,15 +159,40 @@ function BotChat({
   const t = useTranslations('botPage');
   const status = chat.error instanceof ApiError ? chat.error.status : null;
   const failed = chat.isError && !chat.isFetching;
-  if (chat.data && !failed) {
+  const refused = status === 403 || status === 404;
+  if (chat.data && (!failed || (chat.data.workers && !refused))) {
     const confirmed = chat.isFetchedAfterMount && !chat.isFetching;
+    // A chat with threads (`workers`) is its stored messages: no session is mounted for it.
+    if (chat.data.workers)
+      return (
+        <BotThreadedChat
+          projectId={projectId}
+          bot={bot}
+          chat={chat.data}
+          // A latch: the chat polls while a thread works, and a refetch must not disable the composers. No session to replace here.
+          confirmed={chat.isFetchedAfterMount}
+          refetchChat={chat.refetch}
+          linkedThreadId={layout.linkedThreadId}
+          onThreadShown={layout.dropThreadLink}
+          layout={(main) => (
+            <BotLayout
+              projectId={projectId}
+              bot={bot}
+              layout={layout}
+              sessions={chat.data?.workers}
+            >
+              {main}
+            </BotLayout>
+          )}
+        />
+      );
     return <BotChatSession key={chat.data.session_id} projectId={projectId} bot={bot} chat={chat.data} confirmed={confirmed} layout={layout} />;
   }
 
   let body: ReactNode;
   if (!failed) {
     body = <ChatLoading />;
-  } else if (status === 403 || status === 404) {
+  } else if (refused) {
     // Final: the viewer may not use this Bot (`bot_forbidden`) or it is gone. A retry cannot change it.
     const botsHref = uiRoutes().bots?.(projectId);
     body = (
@@ -231,6 +271,10 @@ function BotChatSession({
   }, [session.isBusy, queryClient, projectId, botId]);
   const runtimeSessionId = session.runtimeSessionId ?? null;
   const panelSessionId = runtimeSessionId ?? session.sessionId;
+  const sessions = useMemo<BotChatSessionRef[]>(
+    () => [{ session_id: sessionId, created_at: '', status: session.isBusy ? 'running' : 'done' }],
+    [sessionId, session.isBusy],
+  );
   return (
     <ProjectScope projectId={projectId} sessionId={session.sessionId}>
       <SessionPanelProvider
@@ -241,7 +285,7 @@ function BotChatSession({
         booting={!session.switched || !runtimeSessionId}
       >
         <PanelSessionSync sessionId={panelSessionId} projectSessionId={session.sessionId} transient={!runtimeSessionId} />
-        <BotLayout projectId={projectId} bot={bot} layout={layout}>
+        <BotLayout projectId={projectId} bot={bot} layout={layout} sessions={sessions}>
           <BotConversation
             bot={bot}
             session={session}
@@ -261,25 +305,10 @@ function PanelSessionSync(props: { sessionId: string; projectSessionId: string; 
   return null;
 }
 
+/** `file`: what the chat opened over the panel. `details`: the Agent's own panel. */
 type PanelMode = 'details' | 'file';
 
-function readPanelTab(): BotPanelTab | null {
-  try {
-    const stored = window.localStorage.getItem(PANEL_TAB_KEY);
-    // A tab the panel no longer has (v0's Media, or Apps and Settings before the Bot modal) reads as none.
-    return BOT_PANEL_TABS.has(stored as BotPanelTab) ? (stored as BotPanelTab) : null;
-  } catch {
-    return null;
-  }
-}
-
-function writePanelTab(tab: BotPanelTab) {
-  try {
-    window.localStorage.setItem(PANEL_TAB_KEY, tab);
-  } catch {
-    // Storage off: the tab is remembered only while the page is open.
-  }
-}
+const NO_SESSIONS: readonly BotChatSessionRef[] = [];
 
 /** Whether a dialog, menu or popover is open: a page shortcut then belongs to it. */
 function overlayOpen(): boolean {
@@ -290,103 +319,140 @@ function overlayOpen(): boolean {
 interface BotLayoutState {
   detailsOpen: boolean;
   setDetailsOpen: Dispatch<SetStateAction<boolean>>;
-  tab: BotPanelTab;
-  setTabState: Dispatch<SetStateAction<BotPanelTab>>;
   settingsPane: AgentEditorRow | null;
-  setSettingsPane: (pane: AgentEditorRow | null) => void;
+  /** The sub-section a link named for the settings dialog (`?view=`); the dialog opens scrolled to it. */
+  settingsFocus: AgentEditorFocus | undefined;
+  setSettingsPane: (pane: AgentEditorRow | null, focus?: AgentEditorFocus) => void;
+  /** The thread a link or a notification names (`?thread=<root>`); null: none. The chat scrolls to it. */
+  linkedThreadId: string | null;
+  /** Drop `?thread=` from the URL: the chat showed it. */
+  dropThreadLink: () => void;
 }
 
 function useBotLayoutState(botId: string): BotLayoutState {
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [tab, setTabState] = useState<BotPanelTab>(() => readPanelTab() ?? 'tasks');
   // The settings dialog belongs to one Bot: a switch to another closes it.
-  const [settings, setSettings] = useState<{ botId: string; pane: AgentEditorRow | null }>({ botId, pane: null });
-  const setSettingsPane = useCallback((pane: AgentEditorRow | null) => setSettings({ botId, pane }), [botId]);
-  return { detailsOpen, setDetailsOpen, tab, setTabState, settingsPane: settings.botId === botId ? settings.pane : null, setSettingsPane };
+  const [settings, setSettings] = useState<{ botId: string; pane: AgentEditorRow | null; focus?: AgentEditorFocus }>({
+    botId,
+    pane: null,
+  });
+  const setSettingsPane = useCallback(
+    (pane: AgentEditorRow | null, focus?: AgentEditorFocus) => setSettings({ botId, pane, focus }),
+    [botId],
+  );
+  // A link or a notification names a thread (`?thread=<root>`): the chat scrolls to it, then the URL is the chat's own again.
+  const params = useUiSearchParams();
+  const pathname = useUiPathname();
+  const navigate = useUiShallowNavigate();
+  const linkedThreadId = params?.get('thread') || null;
+  const dropThreadLink = useCallback(() => {
+    const next = new URLSearchParams(params?.toString() ?? '');
+    if (!next.has('thread')) return;
+    next.delete('thread');
+    const query = next.toString();
+    navigate(query ? `${pathname}?${query}` : pathname, { replace: true });
+  }, [params, pathname, navigate]);
+  // A link opens the settings dialog on one row (`?settings=<row>`, `agent-sections.ts`), then the URL is the chat's own again.
+  const linkedSettingsRow = agentSettingsRowOf(params?.get(AGENT_SETTINGS_PARAM));
+  const linkedSettingsFocus = agentSettingsFocusOf(params?.get('view'));
+  useEffect(() => {
+    if (!params?.has(AGENT_SETTINGS_PARAM)) return;
+    if (linkedSettingsRow) setSettingsPane(linkedSettingsRow, linkedSettingsFocus);
+    const next = new URLSearchParams(params.toString());
+    next.delete(AGENT_SETTINGS_PARAM);
+    next.delete('view');
+    const query = next.toString();
+    navigate(query ? `${pathname}?${query}` : pathname, { replace: true });
+  }, [params, linkedSettingsRow, linkedSettingsFocus, setSettingsPane, pathname, navigate]);
+  return {
+    detailsOpen,
+    setDetailsOpen,
+    settingsPane: settings.botId === botId ? settings.pane : null,
+    settingsFocus: settings.botId === botId ? settings.focus : undefined,
+    setSettingsPane,
+    linkedThreadId,
+    dropThreadLink,
+  };
 }
 
 /**
- * The chat beside one right panel. The panel shows the details or a file,
- * never both: a file the chat opens takes the panel, and closing it brings
- * back the details if they were open before. The panel button and ⌘I open
- * the details, close them, or swap a file for them. The gear opens the agent
- * editor dialog on General (a viewer who may not configure the Bot has no gear).
+ * The chat beside one right panel. With `kortix_v2_ux` on, that is the Agent's
+ * panel of tabs (`BotTabPanel`): a file or an artifact the chat opens takes a
+ * tab in it, and the header's pins, Browser and Tasks open it on their tab.
+ * A chat on a mounted session still opens that session's files over it. Without
+ * the flag, a file the chat opens takes the panel, and closing it brings back
+ * the details if they were open before; the details are the Bot's own Drive folder, where the workspace has
+ * Drive and the Bot keeps one (My Kortix keeps none), and the chat's computer
+ * (Browser, Files, Terminal) once the chat mounts a session; with neither the
+ * chat has no details panel. The panel button and ⌘I open the details, close
+ * them, or swap a file for them. The gear opens the agent editor dialog on
+ * General (a viewer who may not configure the Bot has no gear).
  */
 function BotLayout({
   projectId,
   bot,
   layout,
+  sessions = NO_SESSIONS,
   children,
 }: {
   projectId: string;
   bot: Bot;
   layout: BotLayoutState;
+  /** The sessions that work for this chat: one of them may run a browser. */
+  sessions?: readonly BotChatSessionRef[];
   children: ReactNode;
 }) {
   const sessionPanel = useOptionalSessionPanel();
-  // A file, the browser, the files or the terminal holds the panel (the session panel's own views).
-  const fileOpen = !!sessionPanel?.detail || !!sessionPanel?.terminalOpen;
+  // A chat with threads mounts no session: a file or an artifact it opens shows here (`ChatSidePanel`).
+  const opened = useChatSidePanel(sessionPanel ? null : bot.bot_id);
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  // A file, an artifact, or the session panel's own views (the browser, the files, the terminal) hold the panel.
+  // In the panel of tabs, what the chat opens is one of its tabs.
+  const fileOpen = (!v2 && !!opened) || !!sessionPanel?.detail || !!sessionPanel?.terminalOpen;
   const closeDetail = sessionPanel?.closeDetail;
   const closeTerminal = sessionPanel?.closeTerminal;
   const closeFile = useCallback(() => {
+    closeChatSidePanel();
     closeDetail?.();
     closeTerminal?.();
   }, [closeDetail, closeTerminal]);
-  const { detailsOpen, setDetailsOpen, tab, setTabState, settingsPane, setSettingsPane } = layout;
+  const { detailsOpen: detailsWanted, setDetailsOpen, settingsPane, settingsFocus, setSettingsPane } = layout;
+  // The details: the Bot's own folder (where the workspace has Drive and the Bot keeps one) and the chat's computer.
+  const drive = useDriveAvailability(projectId);
+  const folder = drive.enabled && !bot.builtin && !!bot.drive_path;
+  // With `kortix_v2_ux` on, the details are the panel of tabs (`BotTabPanel`), which every Agent has.
+  const hasDetails = v2 || folder || !!sessionPanel;
+  const detailsOpen = hasDetails && detailsWanted;
   // Matches `canOpenAgentEditorDialog(bot)` without eagerly pulling the editor module graph.
+  // With `kortix_v2_ux` on, every viewer can also open My Kortix's read-only General info modal.
   const canConfigure = bot.access.configure;
-  // The gear opens the agent editor on General; a viewer who may not configure the agent has no gear.
-  const openSettings = useMemo(() => (canConfigure ? () => setSettingsPane('general') : undefined), [canConfigure, setSettingsPane]);
-  const connectApps = useMemo(() => (canConfigure ? () => setSettingsPane('connections') : undefined), [canConfigure, setSettingsPane]);
-  const setTab = useCallback(
-    (next: BotPanelTab) => {
-      setTabState(next);
-      writePanelTab(next);
-    },
-    [setTabState],
-  );
-  const mode: PanelMode | null = fileOpen ? 'file' : detailsOpen ? 'details' : null;
-  // Full screen (the viewer's expand button): the file panel covers the whole Bot page,
-  // as on a session page. It is the same panel, restyled, so a live shell keeps its
-  // connection. Closing the file, or leaving the page, ends full screen.
-  const isExpanded = useKortixComputerStore((state) => state.isExpanded);
-  const toggleExpanded = useKortixComputerStore((state) => state.toggleExpanded);
-  const expanded = isExpanded && mode === 'file';
-  useEffect(() => {
-    if (isExpanded && mode !== 'file') toggleExpanded();
-  }, [isExpanded, mode, toggleExpanded]);
-  useEffect(
-    () => () => {
-      if (useKortixComputerStore.getState().isExpanded) useKortixComputerStore.getState().toggleExpanded();
-    },
-    [],
-  );
-
-  // `?pane=tasks` (a task's chip in the chat, a link): the details open on Tasks, over a file if one held the panel.
-  // The task itself (`?task=`) is the Tasks view's own URL state.
-  const params = useUiSearchParams();
-  const pathname = useUiPathname();
-  const navigate = useUiShallowNavigate();
-  const pane = params?.get('pane') ?? null;
-  const linkedTask = params?.get('task') ?? null;
-  // Read through a ref: the effect runs when the link changes, never because the file panel's callbacks did.
-  const openTasksPane = useRef(() => {});
-  // Runs before the effect below (effects run in order), so it always calls the latest callbacks.
-  useEffect(() => {
-    openTasksPane.current = () => {
-      closeFile();
-      setTabState('tasks');
-      setDetailsOpen(true);
+  const canOpenSettings = canConfigure || (v2 && isMyKortixBot(bot));
+  // The gear opens the agent editor on General; a viewer who may not configure the agent has no gear (except My Kortix info).
+  const openSettings = useMemo(() => (canOpenSettings ? () => setSettingsPane('general') : undefined), [canOpenSettings, setSettingsPane]);
+  const pins = useAgentPins(projectId, bot.bot_id, canConfigure);
+  useMoveBrowserTabs(projectId, bot.bot_id, v2 && canConfigure);
+  const key = panelKey(projectId, bot.bot_id);
+  // What the chat opens takes a tab, before the page paints without it.
+  const tPanel = useTranslations('botPage.panel');
+  useLayoutEffect(() => {
+    if (!v2 || !opened) return;
+    const ownArtifact = (url: string) => {
+      const ref = parseArtifactUrl(url);
+      return ref?.projectId === projectId ? ref.artifactId : null;
     };
-  });
-  useEffect(() => {
-    if (pane === 'tasks') openTasksPane.current();
-  }, [pane, linkedTask]);
-  // Leaving Tasks (closing the panel, or Folder) drops the pane from the URL, so a reload opens the chat as left.
-  const leavePane = useCallback(() => {
-    if (pane) navigate(pathname, { replace: true });
-  }, [pane, navigate, pathname]);
-  // The last element that held focus outside the panel (a task's chip, the header's Tasks button, the composer):
+    openPanelTab(key, chatTargetTab(opened, ownArtifact, tPanel('artifact')));
+    closeChatSidePanel();
+    setDetailsOpen(true);
+  }, [v2, opened, key, projectId, tPanel, setDetailsOpen]);
+  const mode: PanelMode | null = fileOpen ? 'file' : detailsOpen ? 'details' : null;
+  const layer = mode === 'file';
+  // Full screen: the same panel, restyled, so a live shell keeps its connection.
+  const expanded = usePanelFullScreen(layer || (v2 && mode === 'details'));
+  const shownTab = usePanelTabs(key).active;
+  /** The key of the tab the Agent's panel shows now; null: the panel is closed, or shows something else. */
+  const panelTab = v2 && mode === 'details' ? shownTab : null;
+
+  // The last element that held focus outside the panel (the header's panel button, the composer):
   // closing the panel hands focus back to it, so the keyboard never lands on nothing.
   const beforePanel = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -402,34 +468,60 @@ function BotLayout({
     const inPanel = !focused || focused === document.body || !!focused.closest('[data-bot-panel]');
     if (inPanel && beforePanel.current?.isConnected) beforePanel.current.focus({ preventScroll: true });
     setDetailsOpen(false);
-    leavePane();
-  }, [setDetailsOpen, leavePane]);
-  const changeTab = useCallback(
-    (next: BotPanelTab) => {
-      setTab(next);
-      if (next !== 'tasks') leavePane();
+  }, [setDetailsOpen]);
+  // A link in the chat, or a waiting row in the sidebar, opens here when this page can show what it names: it never
+  // takes the person to another page. A change request opens over any page (`WorkspaceChangeRequest`). A modified click still opens the link's own page in a new tab.
+  useEffect(() => {
+    if (!v2) return;
+    const onClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest('a') : null;
+      const target = link && agentLinkTarget(link, projectId);
+      if (!target) return;
+      event.preventDefault();
+      closeFile();
+      openPanelTab(key, target);
+      setDetailsOpen(true);
+    };
+    // Capture: before the link's own handler, which navigates.
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [v2, projectId, closeFile, key, setDetailsOpen]);
+  /** The header's way to one tab of the panel; on the tab already shown it closes the panel. */
+  const togglePanelTab = useCallback(
+    (tab: PanelTab) => {
+      if (panelTab === tab.key) return closeDetails();
+      closeFile();
+      openPanelTab(key, tab);
+      setDetailsOpen(true);
     },
-    [setTab, leavePane],
+    [panelTab, closeDetails, closeFile, key, setDetailsOpen],
   );
-  // The header's Tasks button: the details on Tasks, or closed when they already show Tasks.
-  const tasksShown = mode === 'details' && tab === 'tasks';
-  const toggleTasks = useCallback(() => {
-    if (tasksShown) return closeDetails();
-    if (fileOpen) closeFile();
-    setTab('tasks');
-    setDetailsOpen(true);
-  }, [tasksShown, closeDetails, fileOpen, closeFile, setTab, setDetailsOpen]);
-
+  /** What a message came from opens beside it (`MessageOrigin`). */
+  const originPanel = useMemo(
+    () =>
+      v2
+        ? {
+            botId: bot.bot_id,
+            openTab: (tab: PanelTab) => {
+              closeFile();
+              openPanelTab(key, tab);
+              setDetailsOpen(true);
+            },
+          }
+        : null,
+    [v2, bot.bot_id, closeFile, key, setDetailsOpen],
+  );
   const toggleDetails = useCallback(() => {
     if (fileOpen) {
       closeFile();
-      setDetailsOpen(true);
+      setDetailsOpen(hasDetails);
     } else if (detailsOpen) {
       closeDetails();
-    } else {
+    } else if (hasDetails) {
       setDetailsOpen(true);
     }
-  }, [fileOpen, closeFile, setDetailsOpen, detailsOpen, closeDetails]);
+  }, [fileOpen, closeFile, setDetailsOpen, hasDetails, detailsOpen, closeDetails]);
 
   // ⌘I / Ctrl+I: the same rule as the panel button. The desktop shell sends it as a command from inside a preview frame.
   useEffect(() => {
@@ -453,19 +545,20 @@ function BotLayout({
   }, [toggleDetails]);
 
   // Esc closes the details when focus is not in a field, a menu or a dialog, and nothing in the panel took the key.
-  // A file closes on its own Esc (the viewer's).
+  // A file closes on its own Esc (the layer's). In full screen it ends full screen first.
   useEffect(() => {
     if (mode !== 'details') return;
+    const close = () => (useKortixComputerStore.getState().isExpanded ? useKortixComputerStore.getState().toggleExpanded() : closeDetails());
     let closeTimer: ReturnType<typeof setTimeout> | undefined;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"]')) return;
       if (document.querySelector('[role="dialog"][data-state="open"], [role="menu"][data-state="open"]')) return;
-      // After every listener has seen the key: the Tasks view's own Esc (a task's detail back to the list) wins.
+      // After every listener has seen the key: a listener in the panel that took it wins.
       clearTimeout(closeTimer);
       closeTimer = setTimeout(() => {
-        if (!event.defaultPrevented) closeDetails();
+        if (!event.defaultPrevented) close();
       }, 0);
     };
     window.addEventListener('keydown', onKey);
@@ -476,7 +569,7 @@ function BotLayout({
   }, [mode, closeDetails]);
 
   return (
-    <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:bot-panel-split" className="relative min-h-0 flex-1 overflow-hidden">
+    <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:bot-panel-split" className={cn('relative min-h-0 flex-1 overflow-hidden', AGENT_TINT_CLASS)} style={v2 ? agentBubbleStyle(bot.builtin ? bot.color : agentMessageColor(bot.bot_id, bot)) : undefined}>
       <ResizablePanel
         id="bot-chat"
         order={1}
@@ -490,45 +583,68 @@ function BotLayout({
           projectId={projectId}
           bot={bot}
           panelOpen={mode !== null}
-          tasksShown={tasksShown}
-          onToggleDetails={toggleDetails}
-          onToggleTasks={toggleTasks}
+          onToggleDetails={hasDetails ? toggleDetails : undefined}
           onOpenSettings={openSettings}
+          pins={pins}
+          panelTab={panelTab}
+          onTogglePanelTab={togglePanelTab}
         />
-        {children}
+        <div data-agent-links="chat" className="flex min-h-0 flex-1 flex-col">
+          <OriginPanelProvider value={originPanel}>{children}</OriginPanelProvider>
+        </div>
       </ResizablePanel>
       {mode ? (
         <>
-          {/* A 1px hairline with a 12px hit strip, as between a channel and its details. */}
+          {/* A 1px hairline with a 12px hit strip. */}
           <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
           <ResizablePanel
-            id="bot-details"
+            // With `kortix_v2_ux` on, one panel and one kept width: what a tab's row opens takes its place without a jump.
+            // Without it a file reads wider than the details: each its own panel.
+            key={layer || v2 ? 'file' : 'details'}
+            id={layer || v2 ? 'bot-beside' : 'bot-details'}
             order={2}
-            minSize={25}
-            maxSize={50}
-            defaultSize={35}
+            minSize={v2 ? 30 : layer ? 40 : 25}
+            maxSize={layer || v2 ? 65 : 50}
+            defaultSize={v2 ? 45 : layer ? 58 : 35}
             // Full screen: out of the split and over the chat, edge to edge.
             className={cn('bg-background flex min-w-0 flex-col', expanded && 'absolute inset-0 z-[35]')}
           >
-            {mode === 'file' ? (
-              <Suspense fallback={<ChatLoading />}>
-                <SessionDetailPanel />
+            {layer ? (
+              <Suspense fallback={<PanelLoading />}>
+                {opened ? (
+                  <ChatSidePanel target={opened} />
+                ) : (
+                  <SessionDetailPanel />
+                )}
+              </Suspense>
+            ) : v2 ? (
+              <Suspense fallback={<PanelLoading />}>
+                <BotTabPanel
+                  projectId={projectId}
+                  bot={bot}
+                  folder={folder}
+                  sessions={sessions}
+                  onClose={closeDetails}
+                  pins={pins}
+                  onOpenSettings={canConfigure ? setSettingsPane : undefined}
+                />
               </Suspense>
             ) : (
-              <Suspense fallback={<ChatLoading />}>
-                <BotPanel projectId={projectId} bot={bot} tab={tab} onTabChange={changeTab} onClose={closeDetails} onConnectApps={connectApps} />
+              <Suspense fallback={<PanelLoading />}>
+                <BotPanel projectId={projectId} bot={bot} folder={folder} onClose={closeDetails} />
               </Suspense>
             )}
           </ResizablePanel>
         </>
       ) : null}
-      {canConfigure && settingsPane !== null ? (
+      {canOpenSettings && settingsPane !== null ? (
         <Suspense fallback={null}>
           <AgentEditorDialog
             projectId={projectId}
             bot={bot}
             row={settingsPane}
-            onRowChange={setSettingsPane}
+            initialFocus={settingsFocus}
+            onRowChange={(row) => setSettingsPane(row)}
             onOpenChange={(open) => setSettingsPane(open ? (settingsPane ?? 'general') : null)}
           />
         </Suspense>
@@ -538,95 +654,138 @@ function BotLayout({
 }
 
 /**
- * The Bot's mark and name, and what the Bot does now (only while it works). The name is a heading, not a control: the gear opens the agent editor dialog.
+ * The Bot's mark and name at the leading edge, and what the Bot does now (only while it works).
  * A DM is one person and the Bot, so there are no faces, no lock and no
- * Share. At the right, in this order, all fixed: Tasks (the details panel on
- * Tasks), the gear, and the details panel button (⌘I). Tasks carries no
- * count: the sidebar's Tasks row is the one place that counts them.
+ * Share. At the right, in this order: the
+ * tasks (flag `kortix_v2_ux`), the gear and the details panel button
+ * (⌘I, only when the Bot has a details panel). Review is in the sidebar's
+ * bottom bar, not here.
  */
 function BotHeader({
   projectId,
   bot,
   panelOpen,
-  tasksShown,
   onToggleDetails,
-  onToggleTasks,
   onOpenSettings,
+  pins,
+  panelTab,
+  onTogglePanelTab,
 }: {
   projectId: string;
   bot: Bot;
-  /** The right panel is open: it holds its own close, so the toggle hides. */
+  pins: AgentPins;
+  /** The key of the tab the Agent's panel shows, or null. */
+  panelTab: string | null;
+  onTogglePanelTab: (tab: PanelTab) => void;
+  /** A file or the details hold the right panel, with their own close, so the toggle hides. */
   panelOpen: boolean;
-  /** The details panel shows Tasks: the Tasks button reads pressed. */
-  tasksShown: boolean;
-  onToggleDetails: () => void;
-  onToggleTasks: () => void;
+  /** Opens or closes the details panel; absent: the Bot has none. */
+  onToggleDetails?: () => void;
   /** Opens the agent editor dialog; absent: the viewer cannot configure the Bot. */
   onOpenSettings?: () => void;
 }) {
   const t = useTranslations('botPage');
-  const statusLabel = useBotStatusLabel(bot.status);
-  // What it works on now: each task that runs (a chat's own run never settles, so it does not count). The chat's own read of the runs, shared.
-  const botRuns = useBotRuns(projectId, bot.bot_id);
-  const running = useMemo(
-    () => (botRuns.data ?? []).filter((run) => run.trigger === 'child' && run.status === 'running').length,
-    [botRuns.data],
-  );
-  // Only "working": a Bot that waits shows one "Needs you", the button with the feed's count.
-  const liveStatus = running > 0 ? t('header.workingOn', { count: running }) : bot.status === 'working' ? statusLabel : null;
+  const tTasks = useTranslations('botTasks');
   const botsHref = uiRoutes().bots?.(projectId);
   const sidebar = useOptionalSidebar();
+  // The v2 Agent page: the name at the leading edge, then what is pinned. Without the flag the bar is as it was.
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  // The name opens the Agent's settings; a person who cannot change them gets the details panel, if the Bot has one.
+  const openName = onOpenSettings ?? onToggleDetails;
+  const nameLabel = onOpenSettings ? t('header.settings') : onToggleDetails ? t('chatHeader.details') : undefined;
   return (
-    // The session page's bar height, without its rule: the messages dissolve under the bar
-    // (the conversation's top fade). `kx-titlebar-row` clears the desktop window controls,
-    // as on the session header.
+    // The session page's bar: its height and its rule. `kx-titlebar-row` clears the desktop
+    // window controls, as on the session header.
     <div
-      className={cn(BOT_BAR, 'relative gap-2 px-2')}
+      className={cn(BOT_BAR, 'relative gap-2 px-2', !v2 && 'border-transparent')}
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-2 px-1">
-        {botsHref ? (
-          <Button asChild variant="ghost" size="icon" className="md:hidden">
-            <Link href={botsHref} aria-label={t('backToBots')}>
-              <CaretLeftIcon />
-            </Link>
-          </Button>
-        ) : null}
-        {/* What it works on now, at the bar's leading edge: the centre holds who it is. */}
-        {liveStatus ? (
-          <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 truncate text-xs tabular-nums">
-            <BotStatusDot status={bot.status} className="flex items-center" />
-            {liveStatus}
-          </span>
-        ) : null}
-      </div>
-      {/* Who the chat is with, centred and hanging below the bar: the mark, then its name in a pill that opens
-          the details. The messages dissolve under both (the conversation's top fade). */}
-      <div className="pointer-events-none absolute top-2 left-1/2 z-20 flex max-w-[50%] -translate-x-1/2 flex-col items-center gap-1">
-        <BotMarkTile bot={bot} size={21} tile={40} />
-        <button
-          type="button"
-          onClick={onToggleDetails}
-          aria-label={t('chatHeader.details')}
-          className="bg-background text-foreground hover:bg-hover focus-visible:ring-ring pointer-events-auto flex h-7 max-w-full min-w-0 items-center gap-0.5 rounded-full border pr-2 pl-3 text-sm font-medium outline-none transition-colors duration-(--duration-fast) select-none focus-visible:ring-2"
-        >
-          <h1 className="min-w-0 truncate">{bot.name}</h1>
-          <CaretRightIcon aria-hidden className="text-muted-foreground size-3 shrink-0" />
-        </button>
-      </div>
+      {v2 ? (
+          <div className="flex min-w-0 flex-1 items-center gap-1 px-1 md:pl-1.5">
+            {botsHref ? (
+              <Button asChild variant="ghost" size="icon" className="md:hidden">
+                <Link href={botsHref} aria-label={t('backToBots')}>
+                  <CaretLeftIcon />
+                </Link>
+              </Button>
+            ) : null}
+            {/* The way back to a collapsed sidebar: the chat has no other bar to hold it. */}
+            <SidebarToggle />
+            {/* Who the chat is with, at the bar's leading edge: the mark and the name. The name opens the
+                Agent's settings (`openName`). */}
+            {(() => {
+              const myKortix = isMyKortixBot(bot);
+              const nameButton = (
+                <button
+                  type="button"
+                  onClick={openName}
+                  disabled={!openName}
+                  aria-label={nameLabel}
+                  aria-haspopup={onOpenSettings ? 'dialog' : undefined}
+                  className="text-foreground hover:bg-hover disabled:pointer-events-none focus-visible:ring-ring duration-fast flex h-[29px] max-w-[60%] shrink-0 items-center gap-2 rounded-lg pr-2 pl-1 text-sm font-medium transition-colors outline-none select-none focus-visible:ring-2"
+                >
+                  <BotMarkTile bot={bot} size={14} tile={20} />
+                  {/* On a phone the pins take the bar: the mark alone names the Agent, not one letter of its name. */}
+                  <h1 className={cn('min-w-0 truncate', pins.pins.length > 0 && 'max-sm:sr-only')}>{bot.name}</h1>
+                  {myKortix ? <InfoIcon aria-hidden className="text-muted-foreground size-3.5 shrink-0" /> : null}
+                </button>
+              );
+              return myKortix ? (
+                <MyKortixHoverCard
+                  projectId={projectId}
+                  botId={bot.bot_id}
+                  side="bottom"
+                  align="start"
+                  onOpenReach={onOpenSettings}
+                >
+                  {nameButton}
+                </MyKortixHoverCard>
+              ) : (
+                nameButton
+              );
+            })()}
+            <AgentPinBar projectId={projectId} pins={pins} active={panelTab} onOpen={onTogglePanelTab} />
+          </div>
+      ) : (
+        <>
+          <div className="flex min-w-0 flex-1 items-center gap-2 px-1">
+            {botsHref ? (
+              <Button asChild variant="ghost" size="icon" className="md:hidden">
+                <Link href={botsHref} aria-label={t('backToBots')}>
+                  <CaretLeftIcon />
+                </Link>
+              </Button>
+            ) : null}
+            {/* The way back to a collapsed sidebar: the chat has no other bar to hold it. */}
+            <SidebarToggle />
+          </div>
+          {/* Who the chat is with, centred and hanging below the bar: the mark, then its name in a pill that opens
+              the settings. So this bar has no rule: the messages dissolve under it. */}
+          <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 top-full z-10 h-20 bg-linear-to-b to-transparent" />
+          <div className="pointer-events-none absolute top-2 left-1/2 z-20 flex max-w-[50%] -translate-x-1/2 flex-col items-center gap-1">
+            <BotMarkTile bot={bot} size={21} tile={40} />
+            <button
+              type="button"
+              onClick={openName}
+              disabled={!openName}
+              aria-label={nameLabel}
+              aria-haspopup={onOpenSettings ? 'dialog' : undefined}
+              className="bg-background text-foreground hover:bg-hover focus-visible:ring-ring pointer-events-auto disabled:pointer-events-none flex h-7 max-w-full min-w-0 items-center gap-0.5 rounded-full border pr-2 pl-3 text-sm font-medium outline-none transition-colors duration-(--duration-fast) select-none focus-visible:ring-2"
+            >
+              <h1 className="min-w-0 truncate">{bot.name}</h1>
+              <CaretRightIcon aria-hidden className="text-muted-foreground size-3 shrink-0" />
+            </button>
+          </div>
+        </>
+      )}
       <div className="flex shrink-0 items-center gap-px">
-        <Hint side="bottom" label={t('tabs.work')}>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t('tabs.work')}
-            aria-pressed={tasksShown}
-            className={cn(tasksShown && 'bg-active')}
-            onClick={onToggleTasks}
-          >
-            <ListChecksIcon />
-          </Button>
-        </Hint>
+        {v2 ? (
+          <Hint side="bottom" label={tTasks('title')}>
+            <Button variant="ghost" size="icon" aria-label={tTasks('title')} aria-pressed={panelTab === 'tasks'} className={cn(panelTab === 'tasks' && 'bg-active')} onClick={() => onTogglePanelTab({ key: 'tasks' })}>
+              <ListChecksIcon />
+            </Button>
+          </Hint>
+        ) : null}
         {onOpenSettings ? (
           <Hint side="bottom" label={t('header.settings')}>
             <Button variant="ghost" size="icon" aria-label={t('header.settings')} aria-haspopup="dialog" onClick={onOpenSettings}>
@@ -634,7 +793,7 @@ function BotHeader({
             </Button>
           </Hint>
         ) : null}
-        {panelOpen ? null : (
+        {panelOpen || !onToggleDetails ? null : (
           <Hint
             side="bottom"
             label={

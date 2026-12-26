@@ -1,16 +1,10 @@
-'use client';
-
-import { useParams } from 'next/navigation';
-
-import { TasksPage } from '@kortix/ui/workspace/bots/bots-page';
+import { redirect } from 'next/navigation';
 
 /**
- * /workspaces/[id]/tasks — the caller's Bot tasks (flag `kortix_bot`): the
- * list and one task's detail. `?task=<task_id>` opens a task,
- * `?view=scheduled|done` picks the view, `?bot=<slug>` keeps one Bot's. The
- * page renders the feature gate while the flag is off.
+ * /workspaces/[id]/tasks — the old Tasks page. Work goes through an Agent's
+ * chat, so the old address opens the Agents page.
  */
-export default function BotTasksPage() {
-  const { id } = useParams<{ id: string }>();
-  return <TasksPage projectId={id} />;
+export default async function TasksRoute({ params }: { params: Promise<{ id: string; locale: string }> }) {
+  const { id } = await params;
+  redirect(`/workspaces/${id}/agent`);
 }

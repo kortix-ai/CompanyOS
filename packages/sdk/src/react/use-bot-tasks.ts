@@ -26,7 +26,7 @@ import { contract } from './query-contracts';
 import { qk } from './query-keys';
 
 /*
- * Bot tasks (flag `kortix_bot`). Every hook takes `null` ids while the flag is
+ * Bot tasks (flag `kortix_v2_ux`). Every hook takes `null` ids while the flag is
  * off: nothing loads. No hook here calls `/start`: opening a task reads the
  * server only, so a done task never wakes its box. The writes send
  * `showErrors: false`; the caller shows the refusal (an `ApiError`).
@@ -309,9 +309,8 @@ export interface BotTaskDraft {
  * all Bots or this Bot at once, with status `working` and no steps ("Planning
  * the steps…"), and its own entry (`useBotTask`) is written too, so a detail
  * opened at once never reads before the task exists. A refusal takes both back
- * out (409 `bot_task_limit` carries `retry_at`); the caller shows it, with a
- * Retry that passes the same variables. Then the lists, the task and
- * needs-you read again.
+ * out; the caller shows it, with a Retry that passes the same variables. Then
+ * the lists, the task and needs-you read again.
  */
 export function useCreateBotTask(projectId: string, botId: string) {
   const queryClient = useQueryClient();
@@ -384,8 +383,8 @@ export function useCreateBotTask(projectId: string, botId: string) {
  *
  * A suggestion: `{ state: 'started' }` starts it (it leaves the suggested
  * lists and joins the open lists at once, as `working`) and
- * `{ state: 'archived' }` dismisses it. A refused start (409
- * `bot_task_limit` carries `retry_at`) puts it back among the suggestions.
+ * `{ state: 'archived' }` dismisses it. A refused start puts it back among
+ * the suggestions.
  * `{ state: 'suggested' }` is the Undo of a dismissal this page made: the
  * suggestion returns to the suggested lists at once, first, and a refusal
  * (409 `bot_suggestion_limit`) takes it out again.

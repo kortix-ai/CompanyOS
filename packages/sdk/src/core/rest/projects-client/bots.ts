@@ -1,5 +1,5 @@
 /**
- * Bots (project flag `kortix_bot`). Bots v1 (Bots = Agents): a Bot IS a
+ * Bots (project flag `kortix_v2_ux`). Bots v1 (Bots = Agents): a Bot IS a
  * primary agent of kortix.yaml (`agents.<slug>.primary: true`), and `bot_id`
  * is the agent's slug. Name, description and instructions are the agent's
  * title, description and prompt; who may use it is the agent's IAM grants.
@@ -58,7 +58,78 @@ export interface BotAccess {
   share: boolean;
 }
 
+interface ReviewRule {
+  mode: 'human' | 'agent' | 'automatic';
+  reviewer?: string;
+  instructions?: string;
+}
+
+/** Applies to future requests. Existing merge permissions remain in force. */
+export interface AgentReviewPolicy extends Partial<ReviewRule> {
+  /** An absent default preserves existing merge settings outside these workflows. */
+  workflows?: Record<string, ReviewRule>;
+}
+
+/**
+ * Sculptured Pixel Bot avatar configuration stored on `agents.<slug>.avatar`
+ * in `kortix.yaml`. Every field is optional and composes with deterministic
+ * defaults derived from the agent slug and `color`.
+ */
+export interface BotAvatar {
+  kind?: 'pixel-bot';
+  shape?:
+    | 'soft-pod'
+    | 'studio-pod'
+    | 'halo-crown'
+    | 'vinyl-neko'
+    | 'sprout-dome'
+    | 'fluted-arch'
+    | 'faceted-gem'
+    | 'puffy-pillow'
+    | 'astro-helmet'
+    | 'wavy-toy'
+    | 'jelly-frame'
+    | 'cloud-clover'
+    | 'crest-badge'
+    | 'stacked-totem'
+    | 'soft-diamond'
+    | 'aero-capsule'
+    | 'bear-vinyl'
+    | 'aero-wings'
+    | 'crown-crest'
+    | 'hex-pill'
+    | 'bunny-pod'
+    | 'fox-ears'
+    | 'dino-crest'
+    | 'owl-tuft'
+    | 'frog-dome'
+    | 'retro-tv'
+    | 'pocket-egg'
+    | 'deep-diver'
+    | 'cozy-beanie'
+    | 'boombox-pod'
+    | 'saturn-orb'
+    | 'crescent-moon'
+    | 'samurai-crest'
+    | 'star-plush'
+    | 'mecha-visor'
+    | 'wave-lantern'
+    | 'lotus-bloom'
+    | 'acorn-cap'
+    | 'ribbon-bow'
+    | 'twin-antenna';
+  color?: string;
+  finish?: 'ceramic' | 'voxel' | 'dither' | 'metal' | 'stealth' | 'flat2d';
+  grid_size?: 20 | 24 | 28 | 32 | 36;
+  led_color?: string;
+  display_mode?: 'eyes' | 'icon';
+  eye_style?: 'blocks' | 'ovals' | 'wink' | 'happy' | 'hearts' | 'cat' | 'visor' | 'chill';
+  work_style?: 'scan' | 'wave' | 'bounce' | 'sweep';
+  icon_name?: string;
+}
+
 export interface Bot {
+  review_policy?: AgentReviewPolicy;
   bot_id: string;
   project_id: string;
   name: string;
@@ -99,6 +170,8 @@ export interface Bot {
   // v1 (Bots = Agents): optional so a reader of an older server keeps compiling. A v1 server always sends them.
   /** The agent's color from kortix.yaml, for its mark. */
   color?: string | null;
+  /** The agent's Sculptured Pixel Bot avatar customization from kortix.yaml. */
+  avatar?: BotAvatar | null;
   /** My Kortix: the platform's own agent, listed first, not editable. */
   builtin?: boolean;
   /** The caller created it as a Personal Bot. */
@@ -129,6 +202,68 @@ export interface Bot {
   capabilities_limited?: boolean;
   /** The agent's model pin from kortix.yaml; null = the workspace default. */
   model?: string | null;
+  /**
+   * The Agent page's tabs after Chat, in order: the same for every member who
+   * opens the agent. Replace them with `setBotTabs`. Absent on older APIs (read it as `[]`).
+   */
+  tabs?: BotTab[];
+}
+
+/**
+ * What an Agent page's tab shows. `artifact`: an artifact id. `app`: an App
+ * id or slug. `goal`: a goal id. `page`: one of {@link BotTabPage}.
+ */
+export type BotTabKind = 'artifact' | 'app' | 'goal' | 'page';
+
+/** The sections a `page` tab opens in the Agent's panel. */
+export type BotTabPage = 'drive' | 'review' | 'skills' | 'triggers' | 'connectors' | 'artifacts' | 'apps' | 'goals';
+
+/** One tab of an Agent page after Chat. Chat is always the first tab and is never listed. */
+export interface BotTab {
+  /** Stable; 1–64 of `A-Za-z0-9_-`, once per list. */
+  id: string;
+  /** 1–60 characters. */
+  title: string;
+  kind: BotTabKind;
+  /** The target, once per list with its `kind`. A `page` tab: a {@link BotTabPage}. */
+  ref: string;
+}
+
+/** The answer of `deleteBot`. */
+export interface BotDeleteResponse {
+  bot_id: string;
+  /** The slugs of the kortix.yaml triggers that started the agent and went with it. */
+  removed_triggers: string[];
+}
+
+/** One section of the Agents list. The section `top` has no name: its Agents list above every heading. */
+export interface BotLayoutSection {
+  id: string;
+  name: string;
+  /** `bot_id`s. One that names no Agent any more is kept; skip it. */
+  agents: string[];
+}
+
+/** One person's own arrangement of the Agents list in one workspace. */
+export interface BotLayout {
+  /** In order. */
+  sections: BotLayoutSection[];
+  /** `top`: listed first in the Agents list. `rail`: shown on the icon rail. */
+  pins: { top: string[]; rail: string[] };
+}
+
+/** `getBotLayout`, `setBotLayout`: both null when the caller saved none. */
+export interface BotLayoutResponse {
+  layout: BotLayout | null;
+  updated_at: string | null;
+}
+
+/** The tabs of one Agent page (`setBotTabs`). */
+export interface BotTabsResponse {
+  bot_id: string;
+  tabs: BotTab[];
+  /** The caller may replace them: a person with `access.configure`, or the agent's own session. */
+  can_edit: boolean;
 }
 
 export interface BotCreateInput {
@@ -141,12 +276,15 @@ export interface BotCreateInput {
   visibility?: BotVisibility;
   /** v1: the agent's color, at most 32 characters. */
   color?: string | null;
+  /** v1: the agent's Sculptured Pixel Bot avatar customization. */
+  avatar?: BotAvatar | null;
   /** v1: the agent's model pin; null = the workspace default. */
   model?: string | null;
 }
 
 /** Every field optional. `visibility` needs `access.share`. */
 export type BotUpdateInput = Partial<BotCreateInput> & {
+  review_policy?: AgentReviewPolicy;
   /** The full new list of connector slugs the Bot may not use (replaces the old one). */
   blocked_connectors?: string[];
   /** v1: mount the Bot's own Drive folder in its sessions. Needs `access.configure`. */
@@ -155,15 +293,45 @@ export type BotUpdateInput = Partial<BotCreateInput> & {
   capabilities?: BotCapability[];
 };
 
-/** The caller's one-to-one chat with a Bot: the session to open. */
+/** `running`: the worker's turn runs now. `done` / `failed`: its last turn ended. */
+export type BotChatWorkerStatus = 'running' | 'done' | 'failed';
+
+/** A session working on one thread of a chat. A reply in the thread reaches it. */
+export interface BotChatWorker {
+  run_id: string;
+  session_id: string;
+  /** The thread it works on: the `message_id` of the thread's root message. */
+  thread_root_id: string;
+  status: BotChatWorkerStatus;
+  /** `running`, and no model works yet: its computer boots or its prompt is on the way. Absent otherwise and from an older server. */
+  starting?: boolean;
+  /** ISO 8601. */
+  created_at: string;
+}
+
+/**
+ * The caller's one-to-one chat with a Bot. A chat with threads (`workers`
+ * present) has no session of its own: each thread has its worker session, and
+ * a person writes with `sendBotMessage`. Without `workers` (an older server),
+ * `session_id` is the chat session to open.
+ */
 export interface BotChat {
   bot_id: string;
-  /** The current session. */
+  /**
+   * The current session. In a chat with threads: the newest worker's session
+   * (or the chat's session from before threads), `''` when there is none yet.
+   */
   session_id: string;
-  /** Starts at 1; +1 each time the API replaces a session that can no longer continue. */
+  /** Starts at 1; +1 each time the API replaces a session that can no longer continue. Always 1 in a chat with threads. */
   generation: number;
   /** The chat's older sessions, newest first, at most 20; read-only history. */
   previous_session_ids: string[];
+  /** The chat's id (`BotMessage.chat_id`). Absent from an older server. */
+  chat_id?: string;
+  /** The sessions working on the chat's threads: every running one, then the newest finished ones. Absent from an older server. */
+  workers?: BotChatWorker[];
+  /** The threads (their root messages) that wait for a worker to start, the first in line first. Absent from an older server. */
+  waiting_thread_root_ids?: string[];
   /** People in the chat. v1: always 1 (a one-to-one chat). */
   member_count: number;
 }
@@ -252,7 +420,7 @@ export interface BotChannel {
 }
 
 /**
- * A one-time pairing code for the caller and one Bot (flag `kortix_bot`, on a
+ * A one-time pairing code for the caller and one Bot (flag `kortix_v2_ux`, on a
  * server with an iMessage provider).
  * The person sends `Connect to <Bot>: <code>` from their phone to `line_handle`;
  * `sms_url` opens Messages with that text filled in. `qr_url` is the same link
@@ -322,6 +490,54 @@ export async function updateBot(projectId: string, botId: string, input: BotUpda
 }
 
 /**
+ * Delete a Bot (`access.configure`): the agent and the triggers that start it
+ * leave the workspace in one save. Its chats, sessions and files stay. Deletes
+ * sent at the same time never refuse each other: the API saves them together.
+ * A refusal rejects with an `ApiError`: 409 `bot_is_default` (the default agent
+ * while My Kortix is off), 403 `bot_triggers_need_delete`, 403 `bot_forbidden`.
+ */
+export async function deleteBot(projectId: string, botId: string): Promise<BotDeleteResponse> {
+  return unwrap(await backendApi.delete<BotDeleteResponse>(botPath(projectId, botId), { showErrors: false }), 'Bot delete failed');
+}
+
+/**
+ * Replace the Agent page's tabs after Chat with `tabs`, in order: add, remove,
+ * rename and reorder in one call (at most 20). Needs `access.configure`; the
+ * agent's own session may too. A refusal (403 `bot_forbidden`, 400
+ * `bot_invalid`) rejects with an `ApiError` and never reaches the host error
+ * handler. Resolves the tabs as stored.
+ */
+export async function setBotTabs(projectId: string, botId: string, tabs: BotTab[]): Promise<BotTabsResponse> {
+  return unwrap(await backendApi.put<BotTabsResponse>(`${botPath(projectId, botId)}/tabs`, { tabs }, { showErrors: false }), 'Bot tabs update failed');
+}
+
+const botLayoutPath = (projectId: string) => `/workspaces/${segment(projectId, 'workspace id')}/bot-layout`;
+
+/**
+ * The caller's own sections and pins of the Agents list. Nobody reads another
+ * person's. An API without the route rejects with a 404 `ApiError`. A
+ * background read: a refusal never reaches the host error handler.
+ */
+export async function getBotLayout(projectId: string): Promise<BotLayoutResponse> {
+  return unwrap(await backendApi.get<BotLayoutResponse>(botLayoutPath(projectId), { showErrors: false }), 'Bot layout request failed');
+}
+
+/**
+ * Replace the caller's own sections and pins of the Agents list; the last
+ * write wins. `keepalive`: the request outlives a page that is closing. A
+ * refusal never reaches the host error handler.
+ */
+export async function setBotLayout(projectId: string, layout: BotLayout, options?: { keepalive?: boolean }): Promise<BotLayoutResponse> {
+  return unwrap(
+    await backendApi.put<BotLayoutResponse>(botLayoutPath(projectId), layout, {
+      showErrors: false,
+      ...(options?.keepalive ? { keepalive: true } : {}),
+    }),
+    'Bot layout update failed',
+  );
+}
+
+/**
  * Archive a Bot (`access.configure`). Only people who can configure it still see it.
  * @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently.
  */
@@ -334,13 +550,26 @@ export async function unarchiveBot(projectId: string, botId: string): Promise<Bo
   return unwrap(await backendApi.post<Bot>(`${botPath(projectId, botId)}/unarchive`, {}), 'Bot unarchive failed');
 }
 
+/** How `openBotChat` opens the chat. */
+export interface BotChatOpenOptions {
+  /**
+   * Open the chat with threads (`?threads=1`): the API creates no session, and
+   * each thread gets its own worker (`BotChat.workers`). Post with
+   * `sendBotMessage`. Without it the API keeps the behavior an older client
+   * expects: it gets or creates the chat's one session (`session_id`).
+   */
+  threads?: boolean;
+}
+
 /**
- * Get or create the caller's chat with the Bot (`access.use`). Open `session_id` with
- * `useSession`. Safe to call on every mount: the same session comes back
- * until the API replaces it.
+ * Get or create the caller's chat with the Bot (`access.use`). Safe to call on
+ * every mount. With `threads: true` the chat comes back with its `workers` and
+ * no session is created. Without it, open `session_id` with `useSession`: the
+ * same session comes back until the API replaces it.
  */
-export async function openBotChat(projectId: string, botId: string): Promise<BotChat> {
-  return unwrap(await backendApi.post<BotChat>(`${botPath(projectId, botId)}/chat`, {}), 'Bot chat request failed');
+export async function openBotChat(projectId: string, botId: string, options?: BotChatOpenOptions): Promise<BotChat> {
+  const query = options?.threads ? '?threads=1' : '';
+  return unwrap(await backendApi.post<BotChat>(`${botPath(projectId, botId)}/chat${query}`, {}), 'Bot chat request failed');
 }
 
 /** The Bot's runs: the caller's own and channel runs, or all of them with `access.configure`. */
@@ -365,7 +594,7 @@ export async function listAllBotRuns(projectId: string): Promise<BotRun[]> {
 }
 
 /*
- * Bot chat messages (flag `kortix_bot`): the stored DM of the caller's chat
+ * Bot chat messages (flag `kortix_v2_ux`): the stored DM of the caller's chat
  * with a Bot, apart from the sessions that do the work. A `person` message is
  * stored when a prompt reaches the chat session (web, mobile and CLI alike).
  * An `agent` message is a post: `kortix board post` from the chat session or
@@ -376,13 +605,34 @@ export async function listAllBotRuns(projectId: string): Promise<BotRun[]> {
 
 /** `person`: a prompt the person sent. `agent`: a post of the Bot. */
 export type BotMessageAuthor = 'person' | 'agent';
-/** `person`: a prompt the person sent. `cli`: `kortix board post`. `auto`: the turn-end post. */
-export type BotMessageSource = 'person' | 'cli' | 'auto';
+/**
+ * `person`: a message the person sent. `cli`: `kortix board post`. `auto`: the
+ * turn-end post. `notice`: an outcome the Bot could not report itself (its
+ * work could not start, or failed); a host draws it as a quiet error row.
+ */
+export type BotMessageSource = 'person' | 'cli' | 'auto' | 'notice';
+
+/** What an agent's message came from, when that is not the person's message above it. */
+export interface BotMessageOrigin {
+  /** `task`: the report of work it ran in the background. `suggestions`: the person asked what it can do. The rest: what woke it. */
+  kind: 'task' | 'suggestions' | 'reminder' | 'trigger' | 'channel' | 'change_request';
+  /** The task's id, the trigger's slug, the channel (`slack`, `email`, …) or the change request's id. */
+  id: string | null;
+  /** The task's title, the trigger's slug or the change request's number. */
+  label: string | null;
+}
 
 /** A file a message carries: a path in the workspace of the session that posted it. */
 export interface BotMessageFile {
   path: string;
   kind: string;
+}
+
+/** A Kortix artifact a chat message hands over. */
+export interface BotMessageArtifact {
+  artifact_id: string;
+  /** `/workspaces/<project_id>/artifacts/<artifact_id>`. */
+  url: string;
 }
 
 /** One message of the DM. */
@@ -400,10 +650,24 @@ export interface BotMessage {
   run_id: string | null;
   /** The task whose session posted it; null when none. */
   task_id: string | null;
+  /**
+   * The thread the message belongs to: the `message_id` of its root. Null for
+   * a top-level message, which is itself a thread root. Absent from an older server.
+   */
+  thread_root_id?: string | null;
+  /**
+   * In a channel (`./board`): the agent a person addressed (person rows) or the
+   * agent that wrote it (agent rows). Null in a 1:1 chat. Absent from an older server.
+   */
+  agent_name?: string | null;
   /** Markdown. */
   text: string;
   files: BotMessageFile[];
+  /** Kortix artifacts the message hands over, oldest first. Each opens at `url`. */
+  artifacts?: BotMessageArtifact[];
   source: BotMessageSource;
+  /** What an agent message came from. Null: it answers the person, or its origin is not known. Absent outside a page of messages and from an older server. */
+  origin?: BotMessageOrigin | null;
   /** ISO 8601. */
   created_at: string;
 }
@@ -415,11 +679,15 @@ export interface BotMessagesResponse {
   has_more: boolean;
 }
 
-/** `before`: only messages with a lower `seq`. `limit`: 1–200, the server's default 50. `q`: only messages whose text contains it, case-insensitive. */
+/**
+ * `before`: only messages with a lower `seq`. `limit`: 1–200, the server's default 50. `q`: only messages whose text contains it, case-insensitive.
+ * `thread_root_id`: only one thread, its root message and every reply in it.
+ */
 export interface BotMessageListOptions {
   before?: number;
   limit?: number;
   q?: string;
+  thread_root_id?: string;
 }
 
 /**
@@ -433,12 +701,50 @@ export async function listBotMessages(projectId: string, botId: string, options?
   if (options?.before !== undefined) params.set('before', String(options.before));
   if (options?.limit !== undefined) params.set('limit', String(options.limit));
   if (options?.q) params.set('q', options.q);
+  if (options?.thread_root_id) params.set('thread_root_id', options.thread_root_id);
   const query = params.toString();
   return unwrap(
     // The caller decides what a refusal means (a host draws the chat without its DM): no toast here.
     await backendApi.get<BotMessagesResponse>(`${botPath(projectId, botId)}/messages${query ? `?${query}` : ''}`, { showErrors: false }),
     'Bot messages request failed',
   );
+}
+
+/** A person's message to their chat with a Bot (`sendBotMessage`). */
+export interface BotMessageSendInput {
+  /** A v4 UUID the client makes (`generateSessionId()`): a retry with the same id returns the same message and starts nothing new. */
+  message_id: string;
+  /** Markdown, at most 32,000 characters. */
+  text: string;
+  /** Files already uploaded to the workspace, by path; at most 10. */
+  files?: { path: string }[];
+  /** Reply in this thread: the `message_id` of a top-level message of the same chat. Absent: a new thread, or with `continue_thread` the chat's last thread. */
+  thread_root_id?: string;
+  /**
+   * True, with no `thread_root_id`: the server picks the thread. The message continues the chat's last thread
+   * when that thread can take it, or a recent thread it follows up on, and starts a new thread otherwise.
+   * The stored message's `thread_root_id` says where it went.
+   * Absent: a message with no `thread_root_id` always starts a new thread.
+   */
+  continue_thread?: boolean;
+}
+
+/**
+ * Send a person's message to the caller's chat with a Bot (`access.use`,
+ * `POST …/bots/:botId/messages`). The message is stored first and comes back
+ * at once; the Bot's work starts after: a top-level message starts a thread
+ * with its own worker session (`BotChat.workers`), a reply reaches the worker
+ * of its thread. The Bot answers in the chat. A retry with the same
+ * `message_id` resolves the same message. Rejects with an `ApiError`: 429
+ * `bot_thread_limit` (25 threads already work or wait; past 5 running, a new thread waits its turn), 409
+ * `message_id_conflict` (the id names another message), 404 `bot_not_found`,
+ * 403 `bot_forbidden` (a session token), 403 `feature_disabled` (flag off).
+ */
+export async function sendBotMessage(projectId: string, botId: string, input: BotMessageSendInput): Promise<BotMessage> {
+  return unwrap(
+    await backendApi.post<{ message: BotMessage }>(`${botPath(projectId, botId)}/messages`, input, { showErrors: false }),
+    'Bot message send failed',
+  ).message;
 }
 
 /**
@@ -519,7 +825,7 @@ export async function removeBotMember(projectId: string, botId: string, principa
 
 /**
  * Issue a pairing code so the caller can text the Bot over iMessage (`access.use`,
- * flag `kortix_bot`). The code lives 15 minutes; a new code past 3 live ones
+ * flag `kortix_v2_ux`). The code lives 15 minutes; a new code past 3 live ones
  * retires the oldest. With the flag off, rejects with an `ApiError` 403
  * `feature_disabled`; with no iMessage provider on the server, 404 `imessage_unavailable`.
  * @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently.
@@ -554,15 +860,14 @@ export async function removeBotImessageHandle(projectId: string, botId: string, 
 }
 
 /*
- * Bot tasks (flag `kortix_bot`): one unit of Bot work a person sees, opens,
+ * Bot tasks (flag `kortix_v2_ux`): one unit of Bot work a person sees, opens,
  * replies to and closes. Every task belongs to the caller's chat with one Bot
  * and is private to the caller, also on a Team Bot. Its child session
  * (`session_id`) is also its reply thread: reply with `createSessionPrompt`.
  * Opening a task never needs `/start`: `getBotTask` reads the server.
  *
  * Refusals reject with an `ApiError`: 404 `bot_task_not_found` (no such task,
- * or another person's), 409 `bot_task_limit` (the chat started too many
- * sessions; the body has `retry_at`), 409 `bot_task_exists` (`task_id` names
+ * or another person's), 409 `bot_task_exists` (`task_id` names
  * another chat's task), 400 `bot_invalid`, 404 `bot_not_found`, 403
  * `bot_forbidden`, 403 `feature_disabled` (flag off).
  */
@@ -675,7 +980,7 @@ export interface BotTaskCreateInput {
 
 /**
  * At least one field. `done` and `archived` close the task and cancel its session's active reminders; `started` re-opens it without a new turn.
- * On a suggestion (`state: 'suggested'`): `started` starts it in its own session (409 `bot_task_limit` with `retry_at` keeps it a suggestion),
+ * On a suggestion (`state: 'suggested'`): `started` starts it in its own session,
  * `archived` dismisses it, and `done` is 400 `bot_invalid`.
  * `suggested` undoes a dismissal: only a dismissed suggestion that was never started returns to the suggestions
  * (400 `bot_invalid` for any other task, 409 `bot_suggestion_limit` when the chat already holds 10).

@@ -52,7 +52,7 @@ export function SidebarToggle({
    * `'inline'` — in flow with the row that hosts it. The default, and the right
    * answer whenever there is a header, tab bar, or toolbar to sit in.
    *
-   * `'floating'` — `absolute top-2 left-2` over the surface, for the headerless
+   * `'floating'` — `absolute top-1.5 left-3.5` over the surface, for the headerless
    * full-screen states (boot loader, terminal error cards) that have no row to
    * join. The nearest positioned ancestor must be `relative`.
    */
@@ -89,7 +89,7 @@ export function SidebarToggle({
           // pointer target to ≈48px without changing the box in the header
           // rows this control renders into.
           'hit-area-3',
-          placement === 'floating' && 'absolute top-2 left-2 z-20',
+          placement === 'floating' && 'absolute top-1.5 left-3.5 z-20',
           className,
         )}
       >

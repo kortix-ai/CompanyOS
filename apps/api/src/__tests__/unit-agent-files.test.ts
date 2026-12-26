@@ -78,19 +78,20 @@ describe('planAgentSplit', () => {
 
     expect(plan.agents).toEqual(['alpha', 'beta', 'gamma', 'delta']);
     expect(plan.inlined).toEqual(['alpha', 'beta', 'gamma']);
-    // The root keeps its comments and every key that is not an agent; `agents/` replaces the emptied import.
+    // The root keeps its comments and every root key; `agents/` replaces the emptied import, and the trigger moves into
+    // its own file, imported by `triggers/` (AD91).
     expect(plan.file('kortix.yaml')).toBe(`# Synthetic workspace config.
 default_agent: alpha
 imports:
   - team/shared.yaml
   - agents/
+  - triggers/
 skills:
   triage: skills/triage # the triage skill
-triggers:
-  - slug: nightly
-    on: { cron: "0 3 * * *" }
-    run: { agent: alpha, prompt: Summarize the day. }
 `);
+    expect(parseManifestText(plan.file('triggers/nightly.yaml')!)).toEqual({ triggers: [{ slug: 'nightly', on: { cron: '0 3 * * *' }, run: { agent: 'alpha', prompt: 'Summarize the day.' } }] });
+    expect(plan.moves).toEqual([{ key: 'triggers', id: 'nightly', from: 'kortix.yaml', to: 'triggers/nightly.yaml' }]);
+    expect(plan.message).toBe('Move each agent, connector, trigger and other resource into its own file');
     // The prompt is the file's body: the frontmatter the compile ignores is not copied.
     expect(plan.file('agents/alpha.yaml')).toBe(`agents:
   alpha:
@@ -166,6 +167,16 @@ triggers:
     expect(plan.file('agents/ghost.yaml')).toContain('prompt_file: agents/ghost.md');
     expect(plan.inlined).toEqual([]);
     expect(plan.removes).toEqual([]);
+  });
+
+  test('an empty prompt file stays `prompt_file`: inline, an empty prompt would change the compiled config', () => {
+    const files = tree({ 'kortix.yaml': 'agents:\n  worker:\n    description: Works.\n    prompt_file: agents/worker.md\n' });
+    for (const empty of ['', '\n', '---\nname: worker\n---\n']) {
+      const plan = split(planAgentSplit({ rootPath: 'kortix.yaml', files, prompts: new Map([['agents/worker.md', empty]]) }));
+      expect(plan.file('agents/worker.yaml')).toContain('prompt_file: agents/worker.md');
+      expect(plan.inlined).toEqual([]);
+      expect(plan.removes).toEqual([]);
+    }
   });
 
   test('a manifest with no agent plans no version', () => {

@@ -73,7 +73,9 @@ folder: `kortix apps deploy <folder>`.
 
 `apps/<slug>` is the App's place in the workspace: the `path` in `kortix.yaml`,
 which never changes. The folder that holds its files depends on the workspace.
-**Ask the CLI; never guess:**
+**Ask the CLI; never guess.** Have the `kortix-workspace-files` skill? Load it:
+both commands below then print the same folder, and its rules replace the rest
+of this section up to Deploy.
 
 ```bash
 SRC=$(kortix apps source storefront)     # edit the source here
@@ -101,6 +103,8 @@ inside `$BUILD`, stage again with
 | flag `config_volume` off, or on before the project folder import ran | `<checkout>/apps/storefront` | the same folder |
 | project folder live (flag on, folder imported), mounted at `/drives/project` | `/drives/project/Apps/storefront` (Files: Project → Apps → storefront) | a copy in a stage folder outside the checkout, `~/.cache/kortix/build/storefront` |
 | project folder live, not mounted in this session | an error: the reason and the fix | the same error |
+| project folder read-only or not mounted for your agent, the App's folder shared with your agent at Can edit | the App folder's own read-write mount, for example `/drives/storefront` | a copy in the stage folder |
+| project folder not mounted for your agent, the App's folder not shared with it | an error that names the folders this session mounts | the same error |
 
 - **Edit in `$SRC`. Install and build in `$BUILD`.** Never run `npm install` or
   a build in the project folder: `node_modules` and build output would fill a
@@ -109,7 +113,10 @@ inside `$BUILD`, stage again with
   source without `node_modules`, replaces its copy on every run (build output
   too) and keeps the `node_modules` it installed before. Run it after each
   edit, before the build: never between a build and its deploy. It works when
-  the project folder is read-only; only the edit needs write access.
+  the project folder is read-only; only the edit needs write access. When the
+  project folder is read-only, `source` prints a read-only note. Ask a person
+  to share the App's folder with your agent at Can edit; `source` then prints
+  the folder's own read-write mount.
 - `stage` writes a `.kortix-stage` file in its folder and never empties a
   folder without one: `--to` a folder that is not empty and that `stage` did
   not make is refused, and so is a folder in a git work tree that does not
@@ -469,8 +476,7 @@ stage`), never in the source folder: nothing in the Drive ignores `node_modules`
 
 1. **Model the domain.** Tables, fields, relations, and the 5–10 actions
    people take. Write it down first, as `<app>.md` in workspace memory
-   (the `kortix-memory` skill's `<where>`: `/drives/project/Memory/` with a
-   project folder, else the repository's `memory/`).
+   (the `kortix-memory` skill's `<where>` says which folder).
 2. **Backend App.** `kortix apps launch --template convex`, then
    connect, discover and push as references/convex.md shows (`launch` writes
    the admin key to the workspace secret `BACKEND_ADMIN_KEY` and the dashboard's

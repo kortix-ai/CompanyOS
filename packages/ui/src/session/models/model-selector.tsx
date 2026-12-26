@@ -392,8 +392,10 @@ export interface ModelSelectorProps {
   /** The catalog failed to load: the empty list offers this retry instead of "No models available". */
   onRetryModels?: () => void;
   triggerLabelClassName?: string;
-  /** `secondary` for a page-level control; the composer keeps `ghost`. */
-  triggerVariant?: 'ghost' | 'secondary';
+  /** Extra classes for the chip trigger's Button (its radius, its hover fill). */
+  triggerClassName?: string;
+  /** `secondary` for a page-level control, `outline` for one that stands alone over the page; the composer keeps `ghost`. */
+  triggerVariant?: 'ghost' | 'secondary' | 'outline';
   /**
    * The chip trigger's Button size: `sm` (29px, the default and the height of a
    * default field) or `md` (33px) beside a `md` field.
@@ -455,6 +457,7 @@ export function ModelSelector({
   modelsLoading = false,
   onRetryModels,
   triggerLabelClassName,
+  triggerClassName,
   triggerVariant = 'ghost',
   triggerSize = 'sm',
   appearance = 'chip',
@@ -492,7 +495,9 @@ export function ModelSelector({
     modal: connectionModal,
     isSelectableModel,
     showUpgradeOption,
-  } = useModelConnectionGate(models);
+    trialOffer,
+  } = useModelConnectionGate(models, { offerTrial: true });
+  const tTrial = useTranslations('signupTrial');
 
   const projectId = useSessionIds().projectId ?? null;
   // Bring your own ChatGPT subscription. Any member
@@ -782,15 +787,14 @@ export function ModelSelector({
     <div className="px-3 py-5 text-center">
       <div className="text-foreground text-sm font-medium">{tModel('empty.title')}</div>
       <p className="text-muted-foreground mx-auto mt-1 max-w-[220px] text-xs leading-5">
-        {showUpgradeOption
-          ? tModel('empty.upgradeDescription')
-          : tModel('empty.description')}
+        {trialOffer?.line ??
+          (showUpgradeOption ? tModel('empty.upgradeDescription') : tModel('empty.description'))}
       </p>
       <div className="mt-4 flex items-center justify-center gap-2">
         {showUpgradeOption && (
           <Button type="button" onClick={handleUpgrade}>
             <CreditCard className="size-3.5" />
-            {tModel('upgrade')}
+            {trialOffer ? tTrial('startAction') : tModel('upgrade')}
           </Button>
         )}
         {canConnectProvider && (
@@ -1030,13 +1034,14 @@ export function ModelSelector({
           <Button
             type="button"
             aria-label={triggerLoading ? tModel('loading') : undefined}
+            disabled={disabled}
             variant={triggerVariant}
             size={triggerSize === 'md' ? 'lg' : 'default'}
             // `min-w-0 shrink`: in a narrow toolbar (a channel's thread panel) the
             // model name truncates; the controls beside it keep their width.
             // While models load, the button itself is the skeleton: the same
             // height and full rounding as the controls beside it, no caret.
-            className={cn('min-w-0 shrink', triggerLoading && 'bg-primary/10 w-24 animate-pulse')}
+            className={cn('min-w-0 shrink', triggerClassName, triggerLoading && 'bg-primary/10 w-24 animate-pulse')}
           >
             {triggerLoading ? null : (
               <>
@@ -1046,12 +1051,14 @@ export function ModelSelector({
                     {currentEffort ? effortLabel(currentEffort) : t('auto')}
                   </span>
                 )}
-                <ChevronDown
-                  className={cn(
-                    'duration-moderate size-3 transition-transform ease-out',
-                    open && 'rotate-180',
-                  )}
-                />
+                {disabled ? null : (
+                  <ChevronDown
+                    className={cn(
+                      'duration-moderate size-3 transition-transform ease-out',
+                      open && 'rotate-180',
+                    )}
+                  />
+                )}
               </>
             )}
           </Button>

@@ -14,7 +14,6 @@ import {
   type KortixSendError,
   type UseSessionResult,
 } from '@kortix/sdk/react';
-import { CaretDownIcon } from '@phosphor-icons/react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -29,8 +28,11 @@ import { randomUUID } from '../../internal/lib/utils/random-uuid';
 import { UiLink as Link, useUiViewerId } from '../../providers/ui-provider';
 import { SessionPanelFallback } from '../../session/panel/panel-fallback';
 import { useSessionAudit } from '../../session/panel/session-audit-shared';
+import { ScrollToLatestButton, type ScrollToLatestStatus } from '../../session/thread/scroll-to-latest-button';
 import { approvalNoticeRows } from '../../session/prompts/session-approval-review';
 import { markdownToPlainText } from '../spaces/space-timeline';
+import { BotAskCards, useBotAskPlan } from './bot-ask-cards';
+import { BotReviewCard } from './bot-review-card';
 import { BotAsks, useBotAsk } from './bot-asks';
 import { BotComposer, focusBotComposer, type BotOutgoing, type BotReplyTarget } from './bot-composer';
 import {
@@ -44,6 +46,7 @@ import {
   showSender,
   taskReports,
   withTasks,
+  workStepOf,
   type BotSender,
   type ConversationItem,
   type RetryFile,
@@ -60,13 +63,13 @@ import { needsYouHref } from './bot-needs-you-section';
  * the chat's own width (`@container/botchat`), not the window: the column
  * narrows when the right panel opens.
  */
-const COLUMN = 'mx-auto w-full max-w-3xl min-w-0 px-4 @xl/botchat:px-7';
+export const COLUMN = 'mx-auto w-full max-w-3xl min-w-0 px-4 @xl/botchat:px-7';
 /** How close to the end counts as "at the end" (px): a pixel of drift does not stop the follow. */
 const END_SLACK_PX = 64;
 /** The paced read of the live thread, as the session transcript paces it. */
 const THREAD_THROTTLE_MS = 50;
 /** How long the "New" line stays once it is on screen with the tab visible (ms). */
-const UNREAD_CLEAR_MS = 2000;
+const UNREAD_CLEAR_MS = 4000;
 /** The key of the bubble drawn for a prompt the server gave up delivering. */
 const FAILED_PROMPT_KEY = 'unsent:inbox';
 
@@ -164,11 +167,11 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
     seenMark.current = threadMark;
     void refetchRuns();
   }, [threadMark, refetchRuns]);
-  // The stored DM (`kortix_bot`): every prompt and every post of the chat, across its sessions.
+  // The stored DM (`kortix_v2_ux`): every prompt and every post of the chat, across its sessions.
   // With no stored message yet (a chat from before the DM, or the flag off), the chat draws the
   // session log exactly as before. The DM re-reads when the chat session's log says it may hold
   // something new, and every 5 s while the chat or one of its tasks works.
-  const dmFlag = useFeatureFlag(session.projectId, 'kortix_bot').enabled === true;
+  const dmFlag = useFeatureFlag(session.projectId, 'kortix_v2_ux').enabled === true;
   const taskRunning = useMemo(() => (runList ?? []).some((run) => run.trigger === 'child' && run.status === 'running'), [runList]);
   const dm = useBotMessages(session.projectId, bot.bot_id, { enabled: dmFlag, sessionId: session.sessionId, live: busy || taskRunning });
   // A failed re-read keeps the last good pages (react-query holds `data` on error): the stored chat stays on screen.
@@ -290,17 +293,31 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const waitingCount = outgoing.filter((send) => !drawn(send)).length;
   const working = session.isBusy || waitingCount > 0;
 
-  const { scrollRef, contentRef, onScroll, unseen, far, atEnd, follow, jump, keepPlace } = useConversationScroll(shown, working);
+  const dockRef = useComposerDock();
+  const { scrollRef, contentRef, onScroll, unseen, far, away, atEnd, follow, jump, keepPlace } = useConversationScroll(shown, working);
   // An example the person picked from the empty chat, or a clarification that failed to send:
   // it fills the composer, it does not send.
   const [draft, setDraft] = useState<{ id: number; text: string } | null>(null);
   const pick = useCallback((text: string) => setDraft((prev) => ({ id: (prev?.id ?? 0) + 1, text })), []);
   const ask = useBotAsk(session, { onRestoreDraft: pick });
+  // What waits in the Agent's other sessions; this chat draws its own session's asks.
+  const others = useBotAskPlan(session.projectId, bot.bot_id, undefined, canChat ? session.sessionId : null);
   // A new ask brings the end into view once, as on the session page.
   const askKey = ask.questionLive ? ask.question?.id : ask.waiting ? 'decision' : null;
   useEffect(() => {
     if (askKey) jump();
   }, [askKey, jump]);
+  const scrollStatus: ScrollToLatestStatus = ask.questionLive
+    ? 'question'
+    : ask.approvalShown || ask.permissions.length > 0
+      ? 'permission'
+      : ask.accessShown
+        ? 'access'
+        : working
+          ? 'working'
+          : canChat && others.work.length > 0
+            ? 'permission'
+            : 'idle';
   // The chat is on screen once its log is read, and its DM too when the flag is on: what is there
   // then is history (no fade, no "New" line), not messages that just arrived.
   const chatLoaded = thread !== null && !(dmFlag && dm.isLoading);
@@ -347,6 +364,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
     },
     [sendParts, follow, mintIds, readDm],
   );
+  // A starter card sends as the composer does.
+  const start = useCallback((text: string) => submit({ text, files: [] }), [submit]);
   const { retry: retryPrompt } = inbox;
   const resendUnsent = useCallback(
     (item: ConversationItem) => {
@@ -428,11 +447,9 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   }, [canChat, confirmed, working, shown, projectId, sessionId, viewerId, shared, submit]);
   const runtimeSessionId = session.runtimeSessionId ?? undefined;
   const onReply = canChat ? startReply : undefined;
-  // What the busy turn does now ("Reading files..."), under the live reply. Empty: the rotating working labels.
-  const statusText = liveReply?.activity || undefined;
   const groupProps = useMemo(
-    () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, botId: bot.bot_id, onReply, senderName }),
-    [enter, workHref, runtimeSessionId, session.sessionId, bot.bot_id, onReply, senderName],
+    () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, botId: bot.bot_id, agentName: bot.name, onReply, senderName }),
+    [enter, workHref, runtimeSessionId, session.sessionId, bot.bot_id, bot.name, onReply, senderName],
   );
 
   // A chat with older sessions draws them at once: a session just switched has no log yet
@@ -463,28 +480,42 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   }
 
   const lastItem = shown[shown.length - 1];
-  // Three dots in the Bot's lane while it works and no reply streams in. A turn held on
-  // the person (a question, an approval) shows the ask's own "needs you" line instead.
-  // In the DM, a step the turn runs after its text (a tool call) shows under the live reply.
-  const typing = working && !ask.waiting && (!(lastItem?.kind === 'bot' && lastItem.streaming) || !!statusText);
+  // Three dots in the Bot's lane until its first words: once it has answered, a step it still
+  // runs shows nothing. A turn held on the person (a question, an approval) shows the ask's
+  // own "needs you" line instead.
+  const typing = working && !ask.waiting && lastItem?.kind !== 'bot';
+  // The step the turn's log names, beside the dots (`liveReply` is null with the flag off).
+  const step = typing ? workStepOf(liveReply?.activity) : null;
   const lastRow = rows[rows.length - 1];
   const typingAlone = typing && !(lastRow?.type === 'group' && lastRow.side === 'bot');
   const history = previousSessionIds.length > 0;
 
   // The composer floats over the bottom of the conversation: no band behind it, the
   // messages scroll under it, and the column's bottom padding keeps the last one clear.
+  // What the Bot waits on: the last item, where the reply it waits for would land. An empty chat shows it too.
+  const askCards = (
+    <>
+      {canChat ? (
+        <BotAsks session={session} ask={ask} />
+      ) : null}
+      <BotAskCards projectId={session.projectId} plan={canChat ? others : { ...others, pages: [...others.work, ...others.pages] }} />
+      {canChat ? (
+        <div className="w-full empty:hidden">
+          <BotReviewCard projectId={session.projectId} items={others.work} />
+        </div>
+      ) : null}
+    </>
+  );
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-        {/* The top fade, the bottom fade mirrored: the page colour at the top, one plain ramp to clear a little
-            below the Bot's centred mark and name, so messages dissolve as they scroll under them. */}
-        <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 top-0 z-10 h-20 bg-linear-to-b to-transparent" />
+    <div data-composer-chat="" className="relative flex min-h-0 flex-1 flex-col">
         <div ref={scrollRef} onScroll={onScrollAndSee} className="min-h-0 flex-1 overflow-y-auto">
           {shown.length === 0 && !working && !history ? (
-            <div className={cn(COLUMN, 'pt-14 pb-40')}>
-              <BotConversationEmpty bot={bot} />
+            <div className={cn(COLUMN, 'flex flex-col gap-4 pt-14', DOCK_CLEARANCE)}>
+              <BotConversationEmpty bot={bot} empty ready={confirmed} onStart={canChat ? start : undefined} />
+              {askCards}
             </div>
           ) : (
-            <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-14 pb-40')}>
+            <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-14', DOCK_CLEARANCE)}>
               {/* The DM's older pages first; once all are in, the history from before the DM: the older
                   sessions sit above this one's own older pages, and load once those are all in. */}
               {dmMode && dm.hasOlder ? (
@@ -516,17 +547,15 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
                     row={row}
                     {...groupProps}
                     typing={typing && index === rows.length - 1}
-                    statusText={index === rows.length - 1 ? statusText : undefined}
+                    step={typing && index === rows.length - 1 ? step : null}
                     retry={retry}
                     resend={canChat && confirmed ? resendUnsent : undefined}
                     unread={unread}
                   />
                 </Fragment>
               ))}
-              {typingAlone ? <BotGroup {...groupProps} items={[]} typing statusText={statusText} retry={undefined} unread={unread} /> : null}
-              {/* What the Bot waits on: the last item, where the reply it waits for would land. */}
-              {canChat ? <BotAsks session={session} ask={ask} /> : null}
-              <ElsewhereAsks projectId={session.projectId} sessionId={canChat ? session.sessionId : null} botId={bot.bot_id} />
+              {typingAlone ? <BotGroup {...groupProps} items={[]} typing step={step} retry={undefined} unread={unread} /> : null}
+              {askCards}
             </div>
           )}
         </div>
@@ -537,8 +566,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
           aria-hidden
           className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t to-transparent"
         />
-        <div className={cn(COLUMN, 'relative pb-4')}>
-          <ScrollButton unseen={unseen} far={far} onClick={jump} />
+        <div ref={dockRef} className={cn(COLUMN, 'relative pb-4')}>
+          <ScrollButton unseen={unseen} far={far} away={away} status={scrollStatus} questionCount={ask.question?.questions.length} onClick={jump} />
           {canChat ? (
             <BotComposer
               session={session}
@@ -570,20 +599,21 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
  * the background, or a reader scrolled up, marks nothing. `useMarkBotRead`
  * clears the unread dot at once and puts it back if the server refuses.
  */
-function useMarkReadWhenSeen(
+export function useMarkReadWhenSeen(
   projectId: string,
-  bot: Pick<Bot, 'bot_id' | 'unread'>,
+  /** Null: nothing to mark. */
+  bot: Pick<Bot, 'bot_id' | 'unread'> | null,
   lastReplyKey: string | null,
   loaded: boolean,
   atEnd: { readonly current: boolean },
 ): () => void {
   const { mutate } = useMarkBotRead(projectId);
-  const botId = bot.bot_id;
-  const unread = bot.unread === true;
+  const botId = bot?.bot_id ?? '';
+  const unread = bot?.unread === true;
   // The last reply this view marked read through, and whether the Bot read as unread then; a Bot switch starts over.
   const marked = useRef<{ botId: string; key: string | null; unread: boolean } | null>(null);
   const mark = useCallback(() => {
-    if (!loaded || !atEnd.current) return;
+    if (!botId || !loaded || !atEnd.current) return;
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
     const fresh = marked.current?.botId !== botId || marked.current.key !== lastReplyKey;
     // Unread again with no new reply drawn: one more mark, never a loop on a refusal.
@@ -600,48 +630,8 @@ function useMarkReadWhenSeen(
   return mark;
 }
 
-/**
- * One quiet line for the Bot's asks this chat cannot show: an ask of an
- * earlier chat or of a task, a connector approval decided in Review, or an
- * ask of a chat the viewer cannot answer here. It reads the Bot's own feed
- * (`bot`), so the workspace feed's cap never drops one. An ask this chat
- * answers links to the Bot (`/bot/<slug>`) and draws as its card; every other
- * item with a link counts. A connector approval of this chat's session draws
- * as its approval card here, even when its link goes to Review: it is matched
- * by its execution id (`call:<execution_id>`) and does not count. Open goes to
- * the newest one. Nothing when there is none.
- */
-function ElsewhereAsks({ projectId, sessionId, botId }: { projectId: string; sessionId: string | null; botId: string }) {
-  const t = useTranslations('botPage');
-  const items = useNeedsYou(projectId, { bot: botId }).data?.items;
-  // The approvals the chat's approval card draws: the same audit read as `BotAsks`. No session: no card here.
-  const { data: audit } = useSessionAudit(projectId, sessionId ?? undefined);
-  const drawnHere = useMemo(() => new Set(approvalNoticeRows(audit?.actions ?? [], {}).map((row) => `call:${row.action.execution_id}`)), [audit]);
-  const elsewhere = useMemo(
-    () =>
-      (items ?? []).filter(
-        // A ready task is no ask: its task card header in this chat says it.
-        (item) =>
-          item.bot_id === botId && item.kind !== 'task_ready' && !item.href.startsWith('/bot/') && !drawnHere.has(item.id) && needsYouHref(projectId, item) !== null,
-      ),
-    [items, botId, projectId, drawnHere],
-  );
-  const first = elsewhere[0];
-  const href = first ? needsYouHref(projectId, first) : null;
-  if (!href) return null;
-  return (
-    <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-      <span className="text-pretty">{t('chat.waitsElsewhere', { count: elsewhere.length })}</span>
-      <span aria-hidden>·</span>
-      <Link href={href} className="text-foreground hover:underline">
-        {t('chat.openAsk')}
-      </Link>
-    </p>
-  );
-}
-
 /** The composer slot of a chat the viewer can no longer write to. */
-function ClosedComposer() {
+export function ClosedComposer() {
   const t = useTranslations('botPage');
   return (
     <div className="bg-background text-muted-foreground flex min-h-11 items-center justify-center gap-3 rounded-2xl border px-3.5 text-sm">
@@ -650,29 +640,63 @@ function ClosedComposer() {
   );
 }
 
-/** "New messages" after one arrived while the reader was away from the end; "Jump to latest" a screen or more up. */
-function ScrollButton({ unseen, far, onClick }: { unseen: boolean; far: boolean; onClick: () => void }) {
+/** The bottom padding that keeps the last message clear of the composer floating over it, whatever its height. */
+export const DOCK_CLEARANCE = 'pb-[calc(var(--composer-dock,5rem)+--spacing(16))]';
+
+/**
+ * The ref of the slot the composer floats in: its height goes to the chat
+ * around it as `--composer-dock`, so attachments, a quote or many lines of
+ * text never cover the last message.
+ */
+export function useComposerDock() {
+  return useCallback((node: HTMLDivElement | null) => {
+    const chat = node?.closest<HTMLElement>('[data-composer-chat]');
+    if (!node || !chat) return undefined;
+    const observer = new ResizeObserver(() => chat.style.setProperty('--composer-dock', `${node.offsetHeight}px`));
+    observer.observe(node, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, []);
+}
+
+/**
+ * The way back to the end of the chat: the session page's button, with its
+ * statuses. It shows once a message arrived while the reader was away, or a
+ * screen or more up; while the Agent works or waits on the person, as soon as
+ * the reader left the end. `status`: the blue ring while it works, the amber
+ * pill that names what it waits for.
+ */
+export function ScrollButton({
+  unseen,
+  far,
+  away,
+  status,
+  questionCount,
+  onClick,
+}: {
+  unseen: boolean;
+  far: boolean;
+  away: boolean;
+  status: ScrollToLatestStatus;
+  questionCount?: number;
+  onClick: () => void;
+}) {
   const t = useTranslations('botPage');
-  if (!unseen && !far) return null;
   return (
     // 12px above the composer card, whatever its height: the button hangs off the composer slot's top edge.
     <div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-3">
-      {/* The session page's scroll button: an icon-only round outline button. */}
-      <Button
-        variant="outline"
-        size="icon"
-        aria-label={unseen ? t('chat.newMessages') : t('chat.jumpToLatest')}
-        className="hit-area-2 bg-background hover:bg-muted pointer-events-auto rounded-full active:scale-[0.96] motion-reduce:scale-100"
+      <ScrollToLatestButton
+        visible={unseen || far || (away && status !== 'idle')}
+        status={status}
+        questionCount={questionCount}
+        idleLabel={unseen ? t('chat.newMessages') : t('chat.jumpToLatest')}
         onClick={onClick}
-      >
-        <CaretDownIcon />
-      </Button>
+      />
     </div>
   );
 }
 
 /** "Earlier": the next older page (the session log's, or the DM's), with the messages on screen kept in place. */
-function EarlierButton({ loading, load, keepPlace }: { loading: boolean; load: () => Promise<void>; keepPlace: ConversationScroll['keepPlace'] }) {
+export function EarlierButton({ loading, load, keepPlace }: { loading: boolean; load: () => Promise<void>; keepPlace: ConversationScroll['keepPlace'] }) {
   const t = useTranslations('botPage');
   return (
     <div className="flex justify-center">
@@ -683,7 +707,7 @@ function EarlierButton({ loading, load, keepPlace }: { loading: boolean; load: (
   );
 }
 
-interface ConversationScroll {
+export interface ConversationScroll {
   scrollRef: (node: HTMLDivElement | null) => void;
   contentRef: (node: HTMLDivElement | null) => void;
   onScroll: () => void;
@@ -691,6 +715,8 @@ interface ConversationScroll {
   unseen: boolean;
   /** The reader is more than one screen above the end. */
   far: boolean;
+  /** The reader left the end. */
+  away: boolean;
   /** The reader is at the end (a ref: read it in effects, not in render). */
   atEnd: { readonly current: boolean };
   /** Stick to the end again (the person just sent). */
@@ -698,6 +724,12 @@ interface ConversationScroll {
   jump: () => void;
   /** Run a load that adds messages above, and keep the ones on screen where they are. */
   keepPlace: (load: () => Promise<void>) => Promise<void>;
+  /**
+   * Stop following the end and scroll `node` into view, again on each resize
+   * while the layout settles (a panel opening beside the list). Returns the
+   * stop, for an effect's cleanup.
+   */
+  reveal: (node: HTMLElement) => () => void;
 }
 
 /**
@@ -705,9 +737,14 @@ interface ConversationScroll {
  * list stays put and "New messages" offers the way back once a message
  * arrives after the reader left the end.
  */
-function useConversationScroll(items: ConversationItem[], working: boolean): ConversationScroll {
+/** How long `reveal` keeps a node in view while the list resizes (ms): a panel's open settles well inside it. */
+const REVEAL_SETTLE_MS = 1_000;
+
+export function useConversationScroll(items: ConversationItem[], working: boolean): ConversationScroll {
   const scroller = useRef<HTMLDivElement | null>(null);
   const atEnd = useRef(true);
+  // Where the list stood at its last scroll event.
+  const lastTop = useRef(0);
   const [content, setContent] = useState<HTMLDivElement | null>(null);
   const lastKey = items[items.length - 1]?.key ?? null;
   const lastKeyRef = useRef(lastKey);
@@ -734,7 +771,8 @@ function useConversationScroll(items: ConversationItem[], working: boolean): Con
     const observer = new ResizeObserver(() => {
       if (atEnd.current) toEnd();
     });
-    observer.observe(content);
+    // Its padding too: the composer below it grew (`useComposerDock`).
+    observer.observe(content, { box: 'border-box' });
     return () => observer.disconnect();
   }, [content, toEnd]);
 
@@ -746,9 +784,12 @@ function useConversationScroll(items: ConversationItem[], working: boolean): Con
     const el = scroller.current;
     if (!el) return;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const end = distance < END_SLACK_PX;
+    // Only a move up leaves the end. The event of the list's own scroll comes a frame late: a table row or a
+    // card that landed in the meantime puts the end further away, and the reader did nothing.
+    const end = distance < END_SLACK_PX || (atEnd.current && el.scrollTop >= lastTop.current);
+    lastTop.current = el.scrollTop;
     atEnd.current = end;
-    setFar(distance > el.clientHeight);
+    setFar(!end && distance > el.clientHeight);
     setLeftAt((prev) => (end ? undefined : prev === undefined ? lastKeyRef.current : prev));
   }, []);
 
@@ -772,6 +813,38 @@ function useConversationScroll(items: ConversationItem[], working: boolean): Con
   const scrollRef = useCallback((node: HTMLDivElement | null) => {
     scroller.current = node;
   }, []);
+  const reveal = useCallback(
+    (node: HTMLElement) => {
+      const el = scroller.current;
+      if (!el) return () => {};
+      // At once, so a resize in the meantime does not pull the list back to the end.
+      atEnd.current = false;
+      // A panel that opens beside the list resizes it over several frames: place the node again on each
+      // resize for `REVEAL_SETTLE_MS`, or until the reader scrolls by hand.
+      const place = () => {
+        atEnd.current = false;
+        node.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      };
+      const observer = new ResizeObserver(place);
+      observer.observe(el);
+      let done = false;
+      const stop = () => {
+        if (done) return;
+        done = true;
+        observer.disconnect();
+        clearTimeout(timer);
+        el.removeEventListener('wheel', stop);
+        el.removeEventListener('touchstart', stop);
+        // Where it stopped decides: at the end it follows again, above it stays put.
+        onScroll();
+      };
+      const timer = setTimeout(stop, REVEAL_SETTLE_MS);
+      el.addEventListener('wheel', stop, { passive: true });
+      el.addEventListener('touchstart', stop, { passive: true });
+      return stop;
+    },
+    [onScroll],
+  );
 
   const unseen = leftAt !== undefined && lastKey !== leftAt;
   return {
@@ -780,20 +853,22 @@ function useConversationScroll(items: ConversationItem[], working: boolean): Con
     onScroll,
     unseen,
     far,
+    away: leftAt !== undefined,
     atEnd,
     follow,
     jump,
     keepPlace,
+    reveal,
   };
 }
 
 /**
  * The first message of the Bot that arrived while the reader was away (the
  * tab hidden, or scrolled up from the end). The "New" line sits above it and
- * clears 2 s after it is on screen with the tab visible. Client only: a
+ * clears 4 s after it is on screen with the tab visible. Client only: a
  * reload forgets it.
  */
-function useUnreadMarker(items: ConversationItem[], loaded: boolean, atEnd: { readonly current: boolean }) {
+export function useUnreadMarker(items: ConversationItem[], loaded: boolean, atEnd: { readonly current: boolean }) {
   const [key, setKey] = useState<string | null>(null);
   const known = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -851,7 +926,7 @@ function useUnreadMarker(items: ConversationItem[], loaded: boolean, atEnd: { re
  * second time: each person message that leaves lets the next new one in
  * without the animation.
  */
-function useEnteringKeys(items: ConversationItem[], loaded: boolean): ReadonlySet<string> {
+export function useEnteringKeys(items: ConversationItem[], loaded: boolean): ReadonlySet<string> {
   const signature = loaded ? items.map((item) => item.key).join('\n') : null;
   const [state, setState] = useState<{
     signature: string | null;
@@ -885,7 +960,8 @@ function useEnteringKeys(items: ConversationItem[], loaded: boolean): ReadonlySe
       for (const key of state.people) if (!people.has(key)) left += 1;
       let lastKnown = -1;
       items.forEach((item, index) => {
-        if (known.has(item.key)) lastKnown = index;
+        // The working row stays last under one key: a message that lands above it is new, not history.
+        if (known.has(item.key) && item.kind !== 'working') lastKnown = index;
       });
       let added = false;
       items.forEach((item, index) => {

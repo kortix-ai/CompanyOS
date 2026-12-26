@@ -42,7 +42,7 @@ import { configVolumeUnavailableBody, volumeReadUnavailable } from './config-sou
 import { saveStarterConfigVersion } from './config-volume/starter';
 import { startPathAccess } from './path-access-seed';
 import { DriveStorageError } from '../drives/volumes';
-import { resolveFeatureFlag } from '../feature-flags/registry';
+import { pathAccessFoldsIn, resolveFeatureFlag } from '../feature-flags/registry';
 import { config } from '../config';
 import { logger as appLogger } from '../lib/logger';
 import { db } from '../shared/db';
@@ -93,7 +93,7 @@ import {
   newWorkspaceConflict,
   resolveNewWorkspaceAccount,
 } from './new-workspace';
-import { deleteProjectRows, insertProjectRow, metadataMergeGitSeed, type ProjectRowInsert, projectsView, updateProjectRows } from '../workspaces/rows';
+import { deleteProjectRows, insertProjectRow, metadataMergeGitSeed, metadataMergeSubtree, type ProjectRowInsert, projectsView, updateProjectRows } from '../workspaces/rows';
 
 /** The 400 body text for a create that still sends the removed `source_item_id`. */
 export const SOURCE_ITEM_ID_REMOVED =
@@ -600,15 +600,25 @@ async function provisionWithoutRepository(
   emit('seeding');
   try {
     await grantProjectRole({ accountId: scope.accountId, projectId: row.projectId, userId: scope.userId, role: 'manager', grantedBy: scope.userId });
+    // Created on the config volume, so with Drive-style access (the fold, A8.5): the starter is saved with each agent
+    // in its own file, and the workspace starts closed to everyone but its admins and its creator (AD55). Not under
+    // the kill switch, nor when an operator stored it off.
+    const switched = resolveFeatureFlag(row.metadata, 'config_volume') && pathAccessFoldsIn(row.metadata);
+    // One tree needs Drive-style access, which this create stores below.
+    const oneTree = switched && resolveFeatureFlag({ experimental: { ...((row.metadata?.experimental as Record<string, unknown>) ?? {}), path_access: true } }, 'config_one_tree');
     const starter = await saveStarterConfigVersion({
+      accountId: scope.accountId,
       projectId: row.projectId,
       projectName: name,
       repoFullName: repoSlug,
       template: starterTemplate,
       manifestPath: row.manifestPath,
+      splitAgents: switched,
+      oneTree,
     });
-    // Created with `path_access` on: the workspace starts closed to everyone but its admins and its creator (AD55).
-    if (resolveFeatureFlag(row.metadata, 'path_access')) await startPathAccess(row, scope.userId);
+    if (switched) await startPathAccess(row, scope.userId);
+    // Stored: its files are where one tree keeps them, whatever the default becomes later.
+    if (oneTree) await updateProjectRows(eq(projectsView.projectId, row.projectId), { metadata: metadataMergeSubtree('experimental', { config_one_tree: true }) });
     const seed = buildManagedRepoSeedState({ seeded: true, expected: true, reason: 'seeded', at: new Date().toISOString(), template: starterTemplate });
     const defaultAgent = starter.defaultAgent ? { default_agent: starter.defaultAgent } : {};
     await updateProjectRows(eq(projectsView.projectId, row.projectId), { metadata: metadataMergeGitSeed(seed, defaultAgent), updatedAt: new Date() });
@@ -1208,7 +1218,7 @@ async function seedProvisionedRepo(
       // project.metadata (see defaultAgentFromSeedFiles in ../seed-files.ts)
       // so session creation resolves it from birth instead of falling back
       // to the non-binding 'default' sentinel — see
-      // llm-gateway/resolution/default-model.ts's cachedSessionAgent for the
+      // llm-gateway/resolution/default-model.ts's agentNameOfSession for the
       // defense-in-depth fallback that also covers pre-existing/CLI-created
       // projects where this mirror is still stale.
       const seededDefaultAgent = defaultAgentFromSeedFiles(seed.files, row.manifestPath);

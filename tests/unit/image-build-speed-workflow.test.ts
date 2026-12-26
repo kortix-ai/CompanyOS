@@ -26,6 +26,7 @@ const DOCKERFILE: Record<(typeof IMAGES)[number], string> = {
 // Blacksmith was the default from 2026-08-26 to 2026-10-08 and billed ~$2.7k in
 // September for minutes GitHub gives this repo for free.
 const RUNNER_L = "${{ vars.CI_RUNNER_L || 'ubuntu-24.04' }}";
+const RUNNER_XL = "${{ vars.CI_RUNNER_XL || 'ubuntu-24.04' }}";
 const RUNNER_L_ARM = "${{ vars.CI_RUNNER_L_ARM || 'ubuntu-24.04-arm' }}";
 const BUILDX = 'uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1';
 const BUILD_PUSH = 'uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0';
@@ -47,6 +48,33 @@ const jobBlock = (workflow: string, jobId: string): string => {
   return next === -1 ? rest : rest.slice(0, next);
 };
 
+// Each Next.js process inherits the 6 GB heap, and Next starts one static-page
+// worker per CPU - 1. Uncapped, the 32 GB runner has no more memory per process
+// than the 16 GB one, and the kernel kills the build (2026-12-16, 2026-12-19).
+describe('the web build on the release path has memory for every Next.js process', () => {
+  it.each([
+    ['ci.yml', 'frontend-build'],
+    ['build-staging.yml', 'build-frontend'],
+    ['deploy-dev.yml', 'build-frontend'],
+  ])('%s %s runs on the 32 GB tier with 3 page workers', (workflow, jobId) => {
+    const job = jobBlock(read(workflow), jobId);
+    expect(job).toContain('run: pnpm --filter ./apps/web build');
+    expect(job).toContain(RUNNER_XL);
+    expect(job).toContain('CIRCLE_NODE_TOTAL: "4"');
+  });
+
+  // The staging and prod web deploys build with `vercel build` on the runner.
+  it.each([
+    ['deploy-staging.yml', 'deploy-web-vercel'],
+    ['deploy-prod.yml', 'deploy-web-vercel'],
+  ])('%s %s builds on the 32 GB tier with 3 page workers', (workflow, jobId) => {
+    const job = jobBlock(read(workflow), jobId);
+    expect(job).toContain('infra/scripts/vercel-deploy-prebuilt.sh');
+    expect(job).toContain(RUNNER_XL);
+    expect(job).toContain('CIRCLE_NODE_TOTAL: "4"');
+  });
+});
+
 describe('staging image builds are native per-arch, cached, and merged', () => {
   const source = read('build-staging.yml');
 
@@ -63,7 +91,9 @@ describe('staging image builds are native per-arch, cached, and merged', () => {
     expect(job).toContain('runs-on: ${{ matrix.runner }}');
     // Each leg's runner architecture must match the platform it produces, and
     // both legs keep the kill-switch fallback (see RUNNER_* above).
-    expect(job).toContain(`platform: linux/amd64\n            runner: ${RUNNER_L}`);
+    // The frontend leg runs `next build`, which does not fit the 16 GB tier.
+    const amd64 = image === 'frontend' ? RUNNER_XL : RUNNER_L;
+    expect(job).toContain(`platform: linux/amd64\n            runner: ${amd64}`);
     expect(job).toContain(`platform: linux/arm64\n            runner: ${RUNNER_L_ARM}`);
     // Emulating both arches in one job is exactly what this replaced.
     expect(job).not.toContain('platforms: linux/amd64,linux/arm64');
@@ -144,7 +174,7 @@ describe('every Linux job defaults to a free runner behind the runner switch', (
     (name) => name.endsWith('.yml'),
   );
   const tiered =
-    /^\$\{\{ vars\.CI_RUNNER_(S|M|L|L_ARM|M_2204) \|\| 'ubuntu-2(2|4)\.04(-arm)?' \}\}$/;
+    /^\$\{\{ vars\.CI_RUNNER_(S|M|L|XL|L_ARM|M_2204) \|\| 'ubuntu-2(2|4)\.04(-arm)?' \}\}$/;
   const githubHostedRunnerJobs = new Set([
     'deploy-prod.yml:publish-llm-catalog',
     'deploy-prod.yml:publish-sdk',

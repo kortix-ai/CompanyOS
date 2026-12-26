@@ -71,6 +71,7 @@ import {
 } from '@kortix/sdk';
 import { findCachedProjectSession, qk } from '@kortix/sdk/react';
 import type { QueryClient } from '@tanstack/react-query';
+import { openChangeRequestHere } from '../stores/change-request-store';
 
 // ============================================================================
 // Types
@@ -793,8 +794,9 @@ function showSingleSessionToast(item: ShownSessionToast, onClose: () => void) {
   const openLabel = payload.actionLabel ?? 'Open';
   const id = singleSessionToastId(sessionId);
   const cr = payload.changeRequest;
-  // `?cr=` opens the change request's review dialog on the session page.
+  // Over the page on screen; from another workspace, `?cr=` opens it on the session page.
   const review = () => {
+    if (cr && openChangeRequestHere(payload.projectId, cr.crId)) return void payload.onClick?.();
     navigateToSession(sessionId, payload.body, {
       projectId: payload.projectId,
       search: cr ? `?cr=${encodeURIComponent(cr.crId)}` : undefined,

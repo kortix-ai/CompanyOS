@@ -1,3 +1,5 @@
+import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
+
 /**
  * The host's URL for every page the components link to or navigate to.
  * Module-level, like `setUiHostEnv`: plain functions (review deep links, the
@@ -51,7 +53,7 @@ export interface UiRoutes {
   channel: (projectId: string, slug: string) => string;
   /** The caller's direct messages with one agent, by agent name (`chat` flag). */
   dm: (projectId: string, agentName: string) => string;
-  /** The project's Company memory (`chat` flag); a page is `?page=<page_id>`. */
+  /** @deprecated Use the Files route. Kept until the next major version. */
   memory: (projectId: string) => string | null;
   /**
    * Review: the workspace's Review queue, beside the app sidebar. Since
@@ -75,23 +77,37 @@ export interface UiRoutes {
   sessionSpaces?: (projectId: string) => string | null;
   sessionSpace?: (projectId: string, groupId: string) => string | null;
   /**
-   * The workspace's Bots (flag `kortix_bot`), and one Bot's page (its private
+   * The workspace's Bots (flag `kortix_v2_ux`), and one Bot's page (its private
    * chat) with `botId`. An apps/web page: a host that maps any route links it
    * only when it maps `bots` too.
    */
   bots?: (projectId: string, botId?: string) => string | null;
   /**
-   * The Bot template library (flag `kortix_bot`). Its own top-level segment,
-   * so no template path is read as a `/bot/<botId>`. An apps/web page: a host
-   * that maps any route links it only when it maps `botTemplates` too.
+   * @deprecated The Agent template library is gone (2026-12-16): no component
+   * links it, and the old address redirects to `bots`. Kept so a host that
+   * still passes it compiles.
    */
   botTemplates?: (projectId: string) => string | null;
   /**
-   * The caller's Bot tasks (flag `kortix_bot`), and one task open in it with
+   * The caller's Bot tasks (flag `kortix_v2_ux`), and one task open in it with
    * `taskId` (`?task=<task_id>`). An apps/web page: a host that maps any route
    * links it only when it maps `tasks` too.
    */
   tasks?: (projectId: string, taskId?: string) => string | null;
+}
+
+/** The settings pages whose name is not the name of the section they open on (`SETTINGS_PAGES`, held equal by its test). */
+export const SETTINGS_PAGE_OF_SECTION: Readonly<Record<string, string>> = {
+  members: 'people',
+  repo: 'code',
+  drives: 'folders',
+  'api-keys': 'keys',
+  plan: 'billing',
+};
+
+/** `members?invite=1` → `people?invite=1`: the page's own address, so opening it never moves again. */
+function settingsPagePath(path: string): string {
+  return path.replace(/^[a-z-]+(?=$|[?#])/, (section) => SETTINGS_PAGE_OF_SECTION[section] ?? section);
 }
 
 const DEFAULT_ROUTES = {
@@ -105,19 +121,19 @@ const DEFAULT_ROUTES = {
   artifacts: (p: string) => `/workspaces/${p}/artifacts`,
   space: (p: string, slug: string) => `/workspaces/${p}/spaces/${encodeURIComponent(slug)}`,
   members: (p: string) => `/workspaces/${p}/members`,
-  sandboxSettings: (p: string) => `/workspaces/${p}/admin/sandbox`,
+  sandboxSettings: (p: string) => `/workspaces/${p}/settings/sandbox`,
   customize: (p: string, path?: string) => `/workspaces/${p}/customize${path ? `/${path}` : ''}`,
-  admin: (p: string, path?: string) => `/workspaces/${p}/admin${path ? `/${path}` : ''}`,
+  // Workspace settings. `/workspaces/<id>/admin/**`, its address until 2026-12-24, redirects here.
+  admin: (p: string, path?: string) => `/workspaces/${p}/settings${path ? `/${settingsPagePath(path)}` : ''}`,
   channel: (p: string, slug: string) => `/workspaces/${p}/c/${slug}`,
   dm: (p: string, agentName: string) => `/workspaces/${p}/dm/${encodeURIComponent(agentName)}`,
-  memory: (p: string) => `/workspaces/${p}/memory`,
+  memory: (p: string) => `/workspaces/${p}/drive?path=${PROJECT_FOLDER_DIR.slice(1)}/${PROJECT_FOLDER_MEMORY_DIR}`,
   // The workspace Review queue has its own page.
   review: (p: string) => `/workspaces/${p}/review`,
   inbox: () => '/inbox',
   sessionSpaces: (p: string) => `/workspaces/${p}/spaces`,
   sessionSpace: (p: string, groupId: string) => `/workspaces/${p}/space/${encodeURIComponent(groupId)}`,
-  bots: (p: string, botId?: string) => `/workspaces/${p}/bot${botId ? `/${encodeURIComponent(botId)}` : ''}`,
-  botTemplates: (p: string) => `/workspaces/${p}/bot-templates`,
+  bots: (p: string, botId?: string) => `/workspaces/${p}/agent${botId ? `/${encodeURIComponent(botId)}` : ''}`,
   tasks: (p: string, taskId?: string) => `/workspaces/${p}/tasks${taskId ? `?task=${encodeURIComponent(taskId)}` : ''}`,
 };
 
@@ -141,7 +157,6 @@ export function setUiRoutes(overrides: Partial<UiRoutes>): void {
   const sessionSpaces = overrides.sessionSpaces ?? (ownsAll ? DEFAULT_ROUTES.sessionSpaces : undefined);
   const sessionSpace = overrides.sessionSpace ?? (ownsAll ? DEFAULT_ROUTES.sessionSpace : undefined);
   const bots = overrides.bots ?? (ownsAll ? DEFAULT_ROUTES.bots : undefined);
-  const botTemplates = overrides.botTemplates ?? (ownsAll ? DEFAULT_ROUTES.botTemplates : undefined);
   const tasks = overrides.tasks ?? (ownsAll ? DEFAULT_ROUTES.tasks : undefined);
   routes = {
     ...DEFAULT_ROUTES,
@@ -152,9 +167,20 @@ export function setUiRoutes(overrides: Partial<UiRoutes>): void {
     sessionSpaces,
     sessionSpace,
     bots,
-    botTemplates,
     tasks,
   };
+}
+
+/**
+ * The shareable link to one Review item or open ask: the Review page with the
+ * item's id (`?id=call:…`, `?id=question:…`). It points at the item and
+ * grants nothing: the reader still signs in, and the API decides what they
+ * may see and decide. `reviewPath` is the host's Review page path.
+ */
+export function reviewItemLink(reviewPath: string, id: string): string {
+  // Absolute in the browser; a server render (no window) keeps the path.
+  const origin = typeof window === 'undefined' ? '' : window.location.origin;
+  return `${origin}${reviewPath}?${new URLSearchParams({ id })}`;
 }
 
 export function uiRoutes(): UiRoutes {

@@ -4,7 +4,8 @@ import { memo, useCallback, useState } from 'react';
 import { Badge } from '../../../primitives/badge';
 import { Button } from '../../../primitives/button';
 import type { DroppedEntry } from '../drop-tree';
-import { type DriveListingProps, listingWriteHandlers } from './explorer-listing';
+import { type DriveListingProps, itemHandlers, listingWriteHandlers } from './explorer-listing';
+import { ListedMark } from './listed-item';
 import { useItemSelection } from './drive-selection';
 import { SelectionCheck, SelectMenuItem } from './drive-selection-ui';
 import {
@@ -69,6 +70,7 @@ function ChalkBadge({ label }: { label: string }) {
 }
 interface ListRowProps {
   node: FileNode;
+  displayName?: string;
   onClick: (node: FileNode) => void;
   onDoubleClick?: (node: FileNode) => void;
   onDownload?: (node: FileNode) => void;
@@ -91,10 +93,13 @@ interface ListRowProps {
   uploading?: boolean;
   /** A drive, not a folder: a drive glyph and the Drive type. */
   drive?: boolean;
+  /** The item is at "Can list" (`node.listOnly`): its menu asks for access. */
+  onRequestAccess?: (node: FileNode) => void;
 }
 
 const ListRow = memo(function ListRow({
   node,
+  displayName,
   onClick,
   onDoubleClick,
   onDownload,
@@ -111,6 +116,7 @@ const ListRow = memo(function ListRow({
   isCopied,
   uploading,
   drive = false,
+  onRequestAccess,
 }: ListRowProps) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   const tDrives = useTranslations('drives');
@@ -164,6 +170,7 @@ const ListRow = memo(function ListRow({
     isDownloadingItem,
     openFolderLabel,
     copyPathLabel,
+    onRequestAccess,
   };
 
   const { selection, selected, selectMode, onClick: onItemClick } = useItemSelection(node, open);
@@ -180,13 +187,14 @@ const ListRow = memo(function ListRow({
     startRenaming,
     checkpointHistoryLabel,
     copyPathLabel,
+    onRequestAccess,
   };
 
   return (
     <ContextMenu onOpenChange={setContextOpen}>
       <ContextMenuTrigger asChild>
         <TableRow
-          draggable={!isRenaming}
+          draggable={!isRenaming && !node.listOnly}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
           onDragOver={handleDragOver}
@@ -245,9 +253,10 @@ const ListRow = memo(function ListRow({
                     node.name.startsWith('.') && 'text-muted-foreground',
                   )}
                 >
-                  {node.name}
+                  {displayName ?? node.name}
                 </span>
               )}
+              {!isRenaming ? <ListedMark node={node} /> : null}
               {!isDir && !isRenaming ? <ManifestIssueMark path={node.path} name={node.name} /> : null}
               {uploading ? (
                 <span role="status" aria-label={tDrives('uploadingFile', { name: node.name })} className="shrink-0">
@@ -359,6 +368,8 @@ export function DriveListView(props: DriveListViewProps) {
     sortDisabled = false,
     onShare,
     canShare,
+    onRequestAccess,
+    pathLabel,
   } = props;
   const shareOf = (node: FileNode) => (canShare?.(node.path) ? onShare : undefined);
   // Drives first, then folders, then files: a drive is never one of the folders.
@@ -425,17 +436,21 @@ export function DriveListView(props: DriveListViewProps) {
             <ListRow
               key={node.path}
               node={node}
+              displayName={pathLabel?.(node.path)}
               drive={i < drives.length}
               onClick={onNavigateToDir}
-              onDownload={onDownloadDir}
-              onShare={shareOf(node)}
+              {...itemHandlers(node, {
+                onDownload: onDownloadDir,
+                onShare: shareOf(node),
+                onRename: isFixed?.(node.path) ? undefined : onRename,
+                onDelete: isFixed?.(node.path) ? undefined : onDelete,
+                onCopy,
+                onCut: isFixed?.(node.path) ? undefined : onCut,
+                onDropMove,
+                onDropUpload,
+              })}
+              onRequestAccess={onRequestAccess}
               isDownloadingItem={isDirDownloading(node.path)}
-              onRename={isFixed?.(node.path) ? undefined : onRename}
-              onDelete={isFixed?.(node.path) ? undefined : onDelete}
-              onCopy={onCopy}
-              onCut={isFixed?.(node.path) ? undefined : onCut}
-              onDropMove={onDropMove}
-              onDropUpload={onDropUpload}
               isCut={clipboardOperation === 'cut' && clipboardPath === node.path}
               isCopied={clipboardOperation === 'copy' && clipboardPath === node.path}
             />
@@ -447,13 +462,16 @@ export function DriveListView(props: DriveListViewProps) {
               node={node}
               onClick={onPreviewFile}
               onDoubleClick={onOpenFile}
-              onDownload={onDownload}
-              onRename={onRename}
-              onDelete={onDelete}
-              onHistory={onHistory}
-              onShare={shareOf(node)}
-              onCopy={onCopy}
-              onCut={onCut}
+              {...itemHandlers(node, {
+                onDownload,
+                onRename,
+                onDelete,
+                onHistory,
+                onShare: shareOf(node),
+                onCopy,
+                onCut,
+              })}
+              onRequestAccess={onRequestAccess}
               gitStatus={gitStatusMap.get(node.path)}
               isCut={clipboardOperation === 'cut' && clipboardPath === node.path}
               isCopied={clipboardOperation === 'copy' && clipboardPath === node.path}

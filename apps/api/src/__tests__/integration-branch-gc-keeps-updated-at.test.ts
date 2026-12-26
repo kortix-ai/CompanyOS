@@ -27,6 +27,8 @@ const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
 const SESSION = crypto.randomUUID();
 const FOREIGN_MARK = { at: IDLE_SINCE.toISOString() };
+const GONE_PROJECT = crypto.randomUUID();
+const GONE_SESSION = crypto.randomUUID();
 
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 let root = '';
@@ -58,17 +60,37 @@ beforeAll(async () => {
     createdAt: IDLE_SINCE,
     updatedAt: IDLE_SINCE,
   });
+  // A deleted project: archived, its repository gone.
+  await db.insert(projects).values({
+    projectId: GONE_PROJECT,
+    accountId: ACCOUNT,
+    name: 'branch-gc-deleted',
+    repoUrl: join(root, 'deleted.git'),
+    defaultBranch: 'main',
+    status: 'archived',
+  });
+  await db.insert(projectSessions).values({
+    sessionId: GONE_SESSION,
+    accountId: ACCOUNT,
+    projectId: GONE_PROJECT,
+    branchName: `session/${GONE_SESSION}`,
+    createdBy: crypto.randomUUID(),
+    status: 'stopped',
+    createdAt: IDLE_SINCE,
+    updatedAt: IDLE_SINCE,
+  });
 });
 
 afterAll(async () => {
   await db.delete(projects).where(eq(projects.projectId, PROJECT));
+  await db.delete(projects).where(eq(projects.projectId, GONE_PROJECT));
   await db.delete(accounts).where(eq(accounts.accountId, ACCOUNT));
   await rm(root, { recursive: true, force: true });
 });
 
 describe('branch sweep of an idle session', () => {
   test('deletes the branch, records the marker, drops the pushed tip, and keeps the foreign mark and updated_at', async () => {
-    expect(await sweepExpiredSessionBranches(NOW)).toMatchObject({ deleted: 1, errors: 0 });
+    expect(await sweepExpiredSessionBranches(NOW)).toMatchObject({ deleted: 1, skipped: 1, errors: 0 });
     expect(git('ls-remote', '--heads', remote)).not.toContain(`session/${SESSION}`);
 
     const [row] = await db
@@ -80,5 +102,11 @@ describe('branch sweep of an idle session', () => {
     expect(metadata.auto_merge_pushed_tip).toBeUndefined();
     expect(metadata.auto_merge_foreign_push).toEqual(FOREIGN_MARK);
     expect(row!.updatedAt.toISOString()).toBe(IDLE_SINCE.toISOString());
+  });
+
+  test('a deleted project whose repository is gone is recorded done once, not an error every day', async () => {
+    const [row] = await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, GONE_SESSION));
+    expect((row!.metadata as Record<string, unknown>).branch_gc).toMatchObject({ remote_deleted: false, unreachable: true });
+    expect(await sweepExpiredSessionBranches(NOW)).toMatchObject({ candidates: 0, errors: 0 });
   });
 });

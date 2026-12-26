@@ -2,6 +2,7 @@ import { mayReadTriggerSession, triggerReaderPrincipal, triggerReaderSpaceKinds 
 import type { TriggerReaderPrincipal } from '../trigger-reader-policy';
 import {
   agentSessionStanding,
+  isHumanCaller,
   isSessionTargetVisibleToCaller,
   isProjectSessionVisibleTo,
   isTriggerRunSession,
@@ -19,6 +20,7 @@ import { actorForUser, credentialAgentGrant, isAgentPrincipalActor, type Actor }
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { toWorkspaceAction } from '@kortix/shared/workspace-actions';
 import { agentListAllows as agentMayPerform } from '../../iam/kortix-rules';
+import { accountMembersAmong } from '../../iam/membership-read';
 import { hasAccountSessionOversight } from '../../iam/session-oversight';
 import { sessionSharedThroughGroup } from '../../shared/session-group-access';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
@@ -30,6 +32,7 @@ import { ttlMemo } from '../../shared/ttl-memo';
 import { foreignDmSpaceIds, myKortixPersonId } from './my-kortix-person';
 import type { ProjectRow, ProjectSessionRow } from './serializers';
 import { hiddenSpaceIds, spaceVisibleFor } from '../../shared/space-access';
+import { privateSpaceOfSession } from './session-group-viewer';
 
 async function loadProjectSessionRow(
   loaded: { row: ProjectRow },
@@ -133,21 +136,37 @@ export async function isSpawnAncestor(projectId: string, boundCredentialSessionI
 
 /**
  * Is the target an earlier session of the caller's own Bot chat (Bots v1, flag
- * `kortix_bot`)? A rotated chat tells its new session to read the sessions it
+ * `kortix_v2_ux`)? A rotated chat tells its new session to read the sessions it
  * replaced (`kortix sessions log <id>`, agent-bots/chat-note.ts). Both rows are
- * `agent_chat_runs` of trigger `chat` with one `chat_id`, and the target run is
- * older. A read only, like `isSpawnAncestor`: never a `child` run, never a later
- * session, never another chat.
+ * `agent_chat_runs` of one `chat_id`, and the target run is older. The caller
+ * is a `chat` run or a `thread` worker. The target is a `chat` run, or an
+ * earlier worker of the caller's own thread (a worker that replaced a gone
+ * one). A read only, like `isSpawnAncestor`: never a `child` run, never a later
+ * session, never another chat, never another thread's worker. In a channel
+ * (`agent_chats.kind = 'channel'`) a worker runs as the person who started it,
+ * so the target must also be requested by the person the caller's credential
+ * acts for now (`actorUserId`), and by the caller run's person. A reply rebinds
+ * the worker's turn to whoever posted it, so the run's creator alone is not the
+ * person reading: one person never reads another person's earlier worker.
  */
-export async function isEarlierChatGeneration(projectId: string, boundCredentialSessionId: string | null, sessionId: string): Promise<boolean> {
+export async function isEarlierChatGeneration(
+  projectId: string,
+  boundCredentialSessionId: string | null,
+  sessionId: string,
+  actorUserId: string,
+): Promise<boolean> {
   if (!boundCredentialSessionId || boundCredentialSessionId === sessionId) return false;
   const result = await db.execute<{ hit: number }>(sql`
     SELECT 1 AS hit
       FROM kortix.agent_chat_runs target
       JOIN kortix.agent_chat_runs caller ON caller.chat_id = target.chat_id
       JOIN kortix.agent_chats chat ON chat.chat_id = caller.chat_id
-     WHERE caller.session_id = ${boundCredentialSessionId} AND caller.trigger = 'chat'
-       AND target.session_id = ${sessionId} AND target.trigger = 'chat'
+     WHERE caller.session_id = ${boundCredentialSessionId} AND caller.trigger IN ('chat', 'thread')
+       AND target.session_id = ${sessionId}
+       AND (target.trigger = 'chat'
+            OR (target.trigger = 'thread' AND caller.trigger = 'thread' AND target.thread_root_id = caller.thread_root_id))
+       AND (chat.kind <> 'channel'
+            OR (target.requested_by_user_id = caller.requested_by_user_id AND target.requested_by_user_id = ${actorUserId}::uuid))
        AND target.created_at < caller.created_at
        AND chat.project_id = ${projectId}::uuid
      LIMIT 1
@@ -616,8 +635,8 @@ async function sessionReadAccess(
     spaceVisible &&
     ((await isSpawnAncestor(loaded.row.projectId, boundCredentialSessionId, sessionId)) ||
       // A Bot chat's session reads the chat's earlier sessions, on the same read routes.
-      (resolveFeatureFlag(loaded.row.metadata, 'kortix_bot') &&
-        (await isEarlierChatGeneration(loaded.row.projectId, boundCredentialSessionId, sessionId))));
+      (resolveFeatureFlag(loaded.row.metadata, 'kortix_v2_ux') &&
+        (await isEarlierChatGeneration(loaded.row.projectId, boundCredentialSessionId, sessionId, loaded.userId))));
   if (ancestor) visible = true;
   // A session token reads what it may message: the `peer-messages` rule, one predicate.
   // Asked only when every rule above refused the row, never across a hidden channel
@@ -692,6 +711,29 @@ async function finalizeVisibleAccess(
     canManageSharing: mayManageSessionSharing({ isOwner, canManageProject, ownerIsMachine }),
     ownerIsMachine,
   };
+}
+
+/** Content-only reads need neither the sharing editor's full grant list nor
+ * lifecycle capabilities. Only restricted non-owner reads can depend on grants. */
+export async function loadVisibleSessionRow(
+  loaded: VisibleSessionRequest,
+  sessionId: string,
+  callerSessionId: string | null,
+  boundCredentialSessionId: string | null,
+  opts: SessionReadOptions,
+): Promise<ProjectSessionRow | null> {
+  const row = await loadProjectSessionRow(loaded, sessionId);
+  if (!row) return null;
+  const needsGrants = row.visibility === 'restricted' && row.createdBy !== loaded.userId;
+  const [subject, grants, hidden] = await Promise.all([
+    needsGrants ? resolveShareSubject(loaded.userId) : { userId: loaded.userId, groupIds: [] },
+    needsGrants ? loadSessionGrants([sessionId]) : null,
+    hiddenSpaceIds(loaded.row.projectId, loaded.userId, boundCredentialSessionId),
+  ]);
+  const access = await sessionReadAccess(
+    loaded, row, sessionId, subject, grants?.get(sessionId) ?? [], callerSessionId, boundCredentialSessionId, hidden, opts,
+  );
+  return access ? row : null;
 }
 
 export async function loadVisibleSession(
@@ -769,6 +811,33 @@ export async function readableSession(
 ): Promise<VisibleSessionAccess | null> {
   const session = await loadVisibleSession(loaded, sessionId, binding, binding);
   return session && !sessionIsTombstoned(session.row) ? session : null;
+}
+
+/**
+ * Whether a person whose read of `sessionId` was refused may ask for it
+ * (`request_access`, ./grant-requests.ts). Never a grant. False for a machine
+ * caller, for an unknown or deleted session, for one no share can open to
+ * them (another member's private channel or direct chat, or a private Space),
+ * and for one nobody could decide (its person left; a machine's session that
+ * managers cannot open). Those stay a plain 404, so the answer tells nothing
+ * about them.
+ */
+export async function sessionAccessRequestable(
+  loaded: VisibleSessionRequest,
+  sessionId: string,
+  boundCredentialSessionId: string | null,
+): Promise<boolean> {
+  if (!isHumanCaller({ credentialKind: loaded.actor?.credential.kind, boundSessionId: boundCredentialSessionId })) return false;
+  const row = await loadProjectSessionRow(loaded, sessionId);
+  if (!row || sessionIsTombstoned(row)) return false;
+  const [hidden, foreignDms, privateSpace, owners] = await Promise.all([
+    hiddenSpaceIds(loaded.row.projectId, loaded.userId, boundCredentialSessionId),
+    foreignDmSpaceIds(loaded.row.projectId, loaded.userId),
+    privateSpaceOfSession(loaded.row.projectId, sessionId),
+    row.createdBy ? accountMembersAmong(loaded.row.accountId, [row.createdBy]) : [],
+  ]);
+  if (!spaceVisibleFor(hidden, row.spaceId) || !spaceVisibleFor(foreignDms, row.spaceId) || privateSpace !== null) return false;
+  return owners.length > 0 || (isTriggerRunSession(row) && (await sessionOwnerIsMachine(loaded.row.accountId, row.createdBy)));
 }
 
 /**

@@ -128,7 +128,8 @@ for t in 1 5 10 15; do ffmpeg -v error -y -ss $t -i output/pr/demo.mp4 -frames:v
 Blank frames mean the page had not rendered. An oversized pointer means the page's CSS
 broke the `--cursor` overlay: record that page without `--cursor`.
 
-Done when the frames show the change from start to result, with only synthetic data.
+Done when the frames show the change from start to result, with only synthetic data. Keep
+the frames and screenshots: the final message shows the same files (step 8).
 
 ### 5. Open the PR
 
@@ -179,7 +180,8 @@ gh pr view <pr> --json body --jq .body | grep -cE '\]\(\./output/'              
 
 - Keep the PR mergeable: `gh pr view <pr> --json mergeable` must not say `CONFLICTING`.
   Merge `origin/dev` into the branch and push.
-- When the behaviour in the video changes, record the video again and repeat step 6.
+- When the behaviour in the video or a screenshot changes, record it again and repeat step 6.
+  Replace the old file in the body; do not append. The body always shows the PR head.
 - Edit the body after an upload from the live copy (**create-pr** → "Update an existing
   PR").
 - Merge `origin/dev` into the branch daily. Git's rename detection carries `dev`'s edits
@@ -217,7 +219,9 @@ gh pr view <pr> --json body --jq .body | grep -cE '\]\(\./output/'              
   never rolls the dev API. Follow the
   run to the "Live on dev" comment, then verify the change on dev.
 - Report the PR URL, the merge SHA, the local test commands and their results, the dev
-  verification, and anything still unverified.
+  verification, and anything still unverified. Show the screenshots and the demo video from
+  `output/pr/` in the final message, and end it with the PR link, the PR status and the dev
+  status (`AGENTS.md` → "Show the result in the chat").
 - Merging into `staging` or `prod`, and every release step, still needs the user's explicit
   approval (the **kortix-release** skill).
 
@@ -226,10 +230,10 @@ gh pr view <pr> --json body --jq .body | grep -cE '\]\(\./output/'              
 | Event | Workflows | Blocks? |
 | --- | --- | --- |
 | PR into `dev` | isolated authorization HTTP fixture. Adding `test` runs the full `Tests` lanes once (~20 min); adding `preview` deploys once (~7 min), with no tests. A push re-runs neither labeled lane. | no |
-| Push to `dev` (the merge) | no `Tests` lane. `secret-scan`, `secrets-guard`, path-gated `DB Migrations`, `i18n-catalogs`, `deploy-api-router-dev`, `Terraform Apply Global`; requested mobile-input-gated `Mobile TestFlight` build (production API, TestFlight only). | no |
-| Dispatch / schedule on `dev` | `Deploy Dev` and `Desktop`: dispatch only. `Tests`: nightly (a red night comments on the commit). `drata`: daily. `CI`, `CodeQL`: weekly. | no |
+| Push to `dev` (the merge) | no `Tests` lane. `secret-scan`, `secrets-guard`, path-gated `DB Migrations`, `i18n-catalogs`, `deploy-api-router-dev`, `Terraform Apply Global`. | no |
+| Dispatch / schedule on `dev` | `Deploy Dev` and `Desktop`: dispatch only. `Tests`: nightly (a red night comments on the commit). `drata`: daily. `Mobile TestFlight`: daily at 04:23 UTC, one iOS build when mobile app files changed (production API, TestFlight only). `CI`, `CodeQL`: weekly. | no |
 | PR into `staging` | none: Promote to Production opens and merges it | no |
-| PR into `prod` (release PR) | the release suite, once: `tests-release.yml` (contract lanes, deployed API smoke, browser journeys against staging) plus `CI`, `CodeQL`, `secret-scan`, `secrets-guard`, path-gated `DB Migrations`, `Terraform CI`, `Security Scan`, `i18n-catalogs`, `drata`. `full suite + quality gates` requires every one green and is the only required check in the repo. | **yes, the only gate** |
+| PR into `prod` (release PR) | the release suite, once: `tests-release.yml` (contract lanes; no staging credential) plus `CI`, `CodeQL`, `secret-scan`, `secrets-guard`, path-gated `DB Migrations`, `Terraform CI`, `Security Scan`, `i18n-catalogs`, `drata`. The staging-credential deployed jobs run only on the trusted `workflow_dispatch` path. `full suite + quality gates` requires every one green and is the only required check in the repo. | **yes, the only gate** |
 
 `tests/unit/sandbox-workflow.test.ts` allows only `tests.yml` and `deploy-preview.yml`
 on pull requests into `dev`, with the isolated authorization fixture as the only

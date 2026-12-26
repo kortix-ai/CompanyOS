@@ -1,3 +1,4 @@
+import { cliCommand } from '../__tests__/support/cli-command.ts';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -89,7 +90,7 @@ beforeAll(() => {
 afterAll(() => server.stop(true));
 
 async function cli(args: string[], run: { session?: string; flags?: string } = {}) {
-  const proc = Bun.spawn(['bun', join(import.meta.dir, '..', 'index.ts'), 'board', 'remind', ...args], {
+  const proc = Bun.spawn([...cliCommand, 'board', 'remind', ...args], {
     cwd: home,
     env: {
       ...process.env,
@@ -99,7 +100,7 @@ async function cli(args: string[], run: { session?: string; flags?: string } = {
       KORTIX_TOKEN: 'agent-token',
       KORTIX_PROJECT_ID: 'p1',
       KORTIX_SESSION_ID: run.session ?? 'sess-1',
-      KORTIX_FEATURE_FLAGS: run.flags ?? 'kortix_bot,reminders',
+      KORTIX_FEATURE_FLAGS: run.flags ?? 'kortix_v2_ux,reminders',
       NO_COLOR: '1',
     },
     stdin: 'ignore',
@@ -183,7 +184,7 @@ describe('kortix board remind input', () => {
     expect(requests.length).toBe(before);
   });
 
-  test('outside a session it is refused without a reminder request; a workspace without kortix_bot exits 1', async () => {
+  test('outside a session it is refused without a reminder request; a workspace without kortix_v2_ux exits 1', async () => {
     // A shell with a token asks the API which session the token belongs to (`/me`); it sends no reminder request.
     const reminderRequests = () => requests.filter((request) => request.path.includes('/chat-reminders')).length;
     const before = reminderRequests();
@@ -192,7 +193,7 @@ describe('kortix board remind input', () => {
     expect(outside.stderr).toContain('Only an agent sets a reminder on its chat');
     const off = await cli(['Check the build.', '--in', '5m'], { flags: 'reminders' });
     expect(off.code).toBe(1);
-    expect(off.out).toContain('is behind the `kortix_bot` feature flag');
+    expect(off.out).toContain('is behind the `kortix_v2_ux` feature flag');
     expect(reminderRequests()).toBe(before);
   });
 

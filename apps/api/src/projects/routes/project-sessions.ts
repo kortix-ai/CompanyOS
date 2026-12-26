@@ -13,6 +13,7 @@ import {
   sharingChangeKeepsEditorAccess,
 } from '../../connectors/share';
 import { PROJECT_ACTIONS } from '../../iam';
+import { requestAccessFields } from '../../iam/request-access';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { isAgentPrincipalActor } from '../../iam/actor';
 import { supabaseAuth } from '../../middleware/auth';
@@ -26,7 +27,7 @@ import { HTTPException } from 'hono/http-exception';
 import { projectSessions } from '@kortix/db';
 import { SessionUpdateInputSchema } from '@kortix/api-contract';
 import { and, eq, sql } from 'drizzle-orm';
-import { agentSessionReadRefusal, callerHasManagerStanding, loadProjectForUser, loadVisibleSession, resolveSessionOwnerIdentities, assertProjectCapability, projectCapabilityAllowed, sessionIsTombstoned, sessionProjectId } from '../lib/access';
+import { agentSessionReadRefusal, callerHasManagerStanding, loadProjectForUser, loadVisibleSession, resolveSessionOwnerIdentities, assertProjectCapability, projectCapabilityAllowed, sessionAccessRequestable, sessionIsTombstoned, sessionProjectId } from '../lib/access';
 import { OkSchema, SessionCreateAcceptedSchema, SessionCreateInputSchema, SessionDeleteResultSchema, SessionSchema, projectsApp, sessionsApp } from '../lib/app';
 import {
   hasOwn,
@@ -40,9 +41,9 @@ import { projectSessionMetadataMerge } from '../lib/session-metadata-merge';
 import { resolveAndAuthorizeAgent } from '../lib/agent-access';
 import { SESSION_CREATE_ERROR_STATUSES, sendSessionCreateError } from '../lib/sessions';
 import { sessionHasPersonalConnectorBinding } from '../lib/session-connector-bindings';
-import { sessionPersonOnlyPlaintextSecrets } from '../lib/secret-audience';
+import { personalSecretRefusal, sessionHoldingPersonOnlySecretsIn } from '../lib/secret-audience';
 import { notifySessionShared } from '../lib/notification-recipients';
-import { createSession, deleteSession, restoreSession } from '../session-lifecycle';
+import { cancelCreateSessionCommand, createSession, deleteSession, restoreSession } from '../session-lifecycle';
 import { sessionRestoreUntil } from '../session-log-purge';
 import { readSessionConversationModels } from '../session-log-read';
 import { validateProviderSecretPool } from './provider-secret-pools';
@@ -55,8 +56,8 @@ import { admitSessionSharingChange } from '../lib/session-model-keys';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { loadLifecycleSession, readOnlySessionResponse } from './lib/route-bindings';
 import { projectReadView } from '../lib/project-read-view';
-import { getImpersonationContext } from '../../shared/impersonation';
-import { peekSessionListPollEtag, storeSessionListPollEtag } from '../lib/session-list-poll-memo';
+import { getImpersonationContext, IMPERSONATION_INVALID_CODE, sessionCreateSharesBeyondCreator } from '../../shared/impersonation';
+import { joinSessionListRead, peekSessionListPollEtag, storeSessionListPollEtag } from '../lib/session-list-poll-memo';
 import type { ProjectSessionListScope } from '../lib/session-inventory';
 import { loadProjectSessionInventory, sessionRowMatchesSearch } from '../lib/session-list';
 import { SESSION_PAGE_MAX_LIMIT } from '../lib/session-inventory';
@@ -98,9 +99,10 @@ function serverManagedSessionMetadataKey(
  * One session read by id: the body and the access check of
  * `GET /v1/projects/:projectId/sessions/:sessionId`. The account-scoped
  * `GET /v1/sessions/:sessionId` answers through it too, so the two routes
- * cannot disagree on who may read a session.
+ * cannot disagree on who may read a session. `offerRequest`: the 404 of a
+ * session the person may ask for carries `request_access`.
  */
-async function sessionReadResponse(c: Context<AppEnv>, projectId: string, sessionId: string) {
+async function sessionReadResponse(c: Context<AppEnv>, projectId: string, sessionId: string, offerRequest: boolean) {
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return c.json({ error: 'Not found' }, 404);
   await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_READ);
@@ -115,7 +117,9 @@ async function sessionReadResponse(c: Context<AppEnv>, projectId: string, sessio
   });
   if (!visible) {
     const refusal = await agentSessionReadRefusal(loaded, sessionId, callerKortixSessionId(c));
-    return refusal ? c.json(refusal, 403) : c.json({ error: 'Not found' }, 404);
+    if (refusal) return c.json(refusal, 403);
+    const requestable = offerRequest && (await sessionAccessRequestable(loaded, sessionId, callerKortixSessionId(c)));
+    return c.json({ error: 'Not found', ...(requestable ? requestAccessFields('session', sessionId, 'read') : {}) }, 404);
   }
   // A soft-deleted session is gone for a read-by-id, exactly as it is for the
   // default list. `deleteSession` only stamps `metadata.deletedAt`
@@ -164,7 +168,7 @@ async function sessionReadResponse(c: Context<AppEnv>, projectId: string, sessio
  * project gate's `403` (no member of the account, no access to the project, no
  * session read) is `404` here. The id alone must not tell a caller that a
  * session exists, so an unknown id, a session the caller may not see and a
- * deleted one are all `404`. A project-scoped token is refused before this
+ * deleted one are all the same `404`, with no `request_access`. A project-scoped token is refused before this
  * handler (`enforceTokenProjectScope`: no project in the path).
  */
 export function registerSessionLookupRoutes(): void {
@@ -194,7 +198,7 @@ export function registerSessionLookupRoutes(): void {
       const projectId = await sessionProjectId(sessionId);
       if (!projectId) return c.json({ error: 'Not found' }, 404);
       try {
-        return await sessionReadResponse(c, projectId, sessionId);
+        return await sessionReadResponse(c, projectId, sessionId, false);
       } catch (error) {
         if (error instanceof HTTPException && error.status === 403) return c.json({ error: 'Not found' }, 404);
         throw error;
@@ -240,6 +244,10 @@ export function registerProjectSessionsRoutes(): void {
     }
     const loaded = await loadProjectForUser(c, projectId, 'session');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
+    // Act-as: a session filed into a Space or a group, a fork or a child shares past the hour (shared/impersonation.ts).
+    if (getImpersonationContext() && sessionCreateSharesBeyondCreator({ body })) {
+      return c.json({ error: 'Impersonated requests cannot file a session into a Space, fork one or start a child', code: IMPERSONATION_INVALID_CODE }, 403);
+    }
     // A child's multi-agent metadata (`agent_handle`, `team_lead`): a session
     // names only its own teammates, and a handle is unique among its children.
     const teamError = await teamCreateMetadataError({
@@ -478,6 +486,44 @@ export function registerProjectSessionsRoutes(): void {
   },
   );
 
+  // POST /v1/projects/:projectId/session-create-commands/cancel
+  // Cancel a keyed create that is still queued or running (the sandbox child
+  // launch calls this when its parent aborts or passes the wait ceiling).
+  projectsApp.openapi(
+    createRoute({
+      method: 'post',
+      path: '/{workspaceId}/session-create-commands/cancel',
+      operationId: 'sessions.cancelCreate',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
+      tags: ['sessions'],
+      summary: 'Cancel a pending keyed session create',
+      ...auth,
+      request: { params: z.object({ workspaceId: z.string() }) },
+      responses: {
+        200: json(z.object({ cancelled: z.boolean(), session_id: z.string().nullable() }), 'The keyed create is cancelled, or its session id if it already exists'),
+        ...errors(400, 403, 404),
+      },
+    }),
+    async (c) => {
+      const projectId = workspaceIdParam(c);
+      const loaded = await loadProjectForUser(c, projectId, 'session');
+      if (!loaded) return c.json({ error: 'Not found' }, 404);
+      const idempotencyKey = c.req.header('idempotency-key') ?? null;
+      if (idempotencyKey === null || !/^[\w.:+/=-]{1,255}$/.test(idempotencyKey)) {
+        return c.json({ error: 'idempotency-key header is required', code: 'INVALID_IDEMPOTENCY_KEY' }, 400);
+      }
+      const result = await cancelCreateSessionCommand({
+        accountId: loaded.row.accountId,
+        projectId,
+        idempotencyKey,
+        userId: loaded.userId,
+        allowForeign: await callerHasManagerStanding(loaded, callerKortixSessionId(c)),
+      });
+      return c.json({ cancelled: result.cancelled, session_id: result.sessionId });
+    },
+  );
+
   // GET /v1/projects/:projectId/sessions
 
   projectsApp.openapi(
@@ -627,108 +673,112 @@ export function registerProjectSessionsRoutes(): void {
     if (group !== null && group !== 'none' && !isUuid(group)) {
       return c.json({ error: 'group must be a group id or none' }, 400);
     }
-    const inventory = await loadProjectSessionInventory({
-      actor: loaded.actor,
-      canListSessions,
-      projectId,
-      accountId: loaded.row.accountId,
-      userId: loaded.userId,
-      scope,
-      orderByActivity: loaded.row.metadata?.session_list_order === 'activity',
-      limit: query.limit,
-      cursor: query.cursor ?? null,
-      filter: {
-        parent: query.parent ?? null,
-        startedBy: query.started_by ?? null,
-        q: query.q ?? null,
-        labels: query.label === undefined ? null : [query.label].flat(),
-        personId,
-        view: query.pinned ? 'pinned' : query.archived ? 'archived' : null,
-        deleted: query.deleted === 'only',
-        spaceId,
-        group,
-        createdBy: query.created_by ?? null,
-        agent: query.agent ?? null,
-        updatedAfter: query.updated_after ? new Date(query.updated_after) : null,
-        teamLead: query.team_lead ?? null,
-        working: query.working === 'only',
-      },
-      boundCredentialSessionId: callerKortixSessionId(c),
-      agentPrincipal: loaded.actor ? isAgentPrincipalActor(loaded.actor) : false,
-      probeManageCapability: () =>
-        projectCapabilityAllowed(
-          c,
-          loaded.userId,
-          loaded.row.accountId,
-          projectId,
-          'project.members.manage',
-        ),
-    });
-    if (!inventory.authorized) {
-      return c.json({ error: 'Project manager access is required to list every session' }, 403);
-    }
+    // Each request passes the project and session gates above. Only identical
+    // actors and views may share the in-flight computation, never a Response.
+    const readKey = `|${projectId}|${JSON.stringify([pollMemoKey, c.req.url, loaded.actor, loaded.userId, loaded.row.accountId, personId, canListSessions, loaded.row.metadata?.session_list_order, spaceId, group])}`;
+    const page = await joinSessionListRead(readKey, async () => {
+      const inventory = await loadProjectSessionInventory({
+        actor: loaded.actor,
+        canListSessions,
+        projectId,
+        accountId: loaded.row.accountId,
+        userId: loaded.userId,
+        scope,
+        orderByActivity: loaded.row.metadata?.session_list_order === 'activity',
+        limit: query.limit,
+        cursor: query.cursor ?? null,
+        filter: {
+          parent: query.parent ?? null,
+          startedBy: query.started_by ?? null,
+          q: query.q ?? null,
+          labels: query.label === undefined ? null : [query.label].flat(),
+          personId,
+          view: query.pinned ? 'pinned' : query.archived ? 'archived' : null,
+          deleted: query.deleted === 'only',
+          spaceId,
+          group,
+          createdBy: query.created_by ?? null,
+          agent: query.agent ?? null,
+          updatedAfter: query.updated_after ? new Date(query.updated_after) : null,
+          teamLead: query.team_lead ?? null,
+          working: query.working === 'only',
+        },
+        boundCredentialSessionId: callerKortixSessionId(c),
+        agentPrincipal: loaded.actor ? isAgentPrincipalActor(loaded.actor) : false,
+        probeManageCapability: () =>
+          projectCapabilityAllowed(
+            c,
+            loaded.userId,
+            loaded.row.accountId,
+            projectId,
+            'project.members.manage',
+          ),
+      });
+      if (!inventory.authorized) return null;
 
-    const conversationModels = await readSessionConversationModels(
-      inventory.items.filter((item) => item.canAccess).map((item) => item.row.sessionId),
-    );
-    const accessibleIds = inventory.items.filter((item) => item.canAccess).map((item) => item.row.sessionId);
-    // A space list draws "N replies" under each thread; no other list pays for the count.
-    // A space list also says which thread has a hidden worker running (`active_child_agent`).
-    const [working, replyCounts, activeChildren] = await Promise.all([
-      readSessionsWorking(accessibleIds),
-      spaceId ? readSessionReplyCounts(accessibleIds) : Promise.resolve(null),
-      spaceId ? readActiveChildAgents(accessibleIds) : Promise.resolve(null),
-    ]);
-    const boards = await readSessionBoards(inventory.items.filter((item) => item.canAccess).map((item) => item.row), working);
-    // `working=only`: the SQL read every session with a live turn on its box; a
-    // turn the runtime already reported ended is not working, and a row the
-    // caller cannot open carries no work state.
-    const listed = query.working === 'only'
-      ? inventory.items.filter((item) => item.canAccess && working.get(item.row.sessionId)?.state === 'working')
-      : inventory.items;
-    const body = listed.map((item) => {
-      const row = item.row;
-      const owner = row.createdBy ? inventory.ownerIdentities.get(row.createdBy) : null;
-      const serialized = { ...serializeSession(row, {
-        initiatorName: row.initiatorId ? (inventory.initiatorNames.get(row.initiatorId) ?? null) : null,
-        grants: inventory.grantsBySession.get(row.sessionId) ?? [],
-        viewerId: loaded.userId,
-        canManageProject: inventory.canManageProject,
-        // Only a RESOLVED service account counts as machine-owned. 'unknown'
-        // (a stale principal) keeps the session owner-only — fail closed.
-        ownerIsMachine: !row.createdBy || owner?.type === 'service_account',
-        ownerEmail: owner?.email ?? null,
-        ownerName: owner?.name ?? null,
-        ownerAvatarUrl: owner?.avatarUrl ?? null,
-        ownerType: owner?.type ?? (row.createdBy ? 'unknown' : null),
-        canAccess: item.canAccess,
-        runtimeStatus: item.runtimeStatus,
-        deletedAt: item.deletedAt,
-        deletedBy: item.deletedBy,
-        userState: personId ? (inventory.userStates.get(row.sessionId) ?? NO_USER_STATE) : undefined,
-        // The inventory listing drops the write-only heavy metadata keys. The
-        // single-session read below still returns metadata whole.
-        trimListMetadata: true,
-        conversationModel: conversationModels.get(row.sessionId),
-        replyCount: replyCounts?.get(row.sessionId) ?? null,
-        ...(activeChildren ? { activeChildAgent: activeChildren.get(row.sessionId) ?? null } : {}),
-      }), working: working.get(row.sessionId), ...(boards.get(row.sessionId) ?? HIDDEN_SESSION_BOARD) };
-      if (query.parent !== 'root') return serialized;
-      return {
-        ...serialized,
-        child_count: inventory.childCounts.get(row.sessionId) ?? 0,
-        ...(query.q ? { search_match: sessionRowMatchesSearch(row, query.q, [owner?.email, owner?.name].filter((v): v is string => Boolean(v))) ? 'self' : 'child' } : {}),
-      };
-    });
+      const accessible = inventory.items.filter((item) => item.canAccess).map((item) => item.row);
+      const accessibleIds = accessible.map((row) => row.sessionId);
+      const workingRead = readSessionsWorking(accessibleIds);
+      const [conversationModels, working, replyCounts, activeChildren, boards] = await Promise.all([
+        readSessionConversationModels(accessibleIds),
+        workingRead,
+        spaceId ? readSessionReplyCounts(accessibleIds) : Promise.resolve(null),
+        spaceId ? readActiveChildAgents(accessibleIds) : Promise.resolve(null),
+        readSessionBoards(accessible, workingRead),
+      ]);
+      // `working=only`: the SQL read every session with a live turn on its box; a
+      // turn the runtime already reported ended is not working, and a row the
+      // caller cannot open carries no work state.
+      const listed = query.working === 'only'
+        ? inventory.items.filter((item) => item.canAccess && working.get(item.row.sessionId)?.state === 'working')
+        : inventory.items;
+      const body = listed.map((item) => {
+        const row = item.row;
+        const owner = row.createdBy ? inventory.ownerIdentities.get(row.createdBy) : null;
+        const serialized = { ...serializeSession(row, {
+          initiatorName: row.initiatorId ? (inventory.initiatorNames.get(row.initiatorId) ?? null) : null,
+          grants: inventory.grantsBySession.get(row.sessionId) ?? [],
+          viewerId: loaded.userId,
+          canManageProject: inventory.canManageProject,
+          // Only a RESOLVED service account counts as machine-owned. 'unknown'
+          // (a stale principal) keeps the session owner-only — fail closed.
+          ownerIsMachine: !row.createdBy || owner?.type === 'service_account',
+          ownerEmail: owner?.email ?? null,
+          ownerName: owner?.name ?? null,
+          ownerAvatarUrl: owner?.avatarUrl ?? null,
+          ownerType: owner?.type ?? (row.createdBy ? 'unknown' : null),
+          canAccess: item.canAccess,
+          runtimeStatus: item.runtimeStatus,
+          deletedAt: item.deletedAt,
+          deletedBy: item.deletedBy,
+          userState: personId ? (inventory.userStates.get(row.sessionId) ?? NO_USER_STATE) : undefined,
+          // The inventory listing drops the write-only heavy metadata keys. The
+          // single-session read below still returns metadata whole.
+          trimListMetadata: true,
+          conversationModel: conversationModels.get(row.sessionId),
+          replyCount: replyCounts?.get(row.sessionId) ?? null,
+          ...(activeChildren ? { activeChildAgent: activeChildren.get(row.sessionId) ?? null } : {}),
+        }), working: working.get(row.sessionId), ...(boards.get(row.sessionId) ?? HIDDEN_SESSION_BOARD) };
+        if (query.parent !== 'root') return serialized;
+        return {
+          ...serialized,
+          child_count: inventory.childCounts.get(row.sessionId) ?? 0,
+          ...(query.q ? { search_match: sessionRowMatchesSearch(row, query.q, [owner?.email, owner?.name].filter((v): v is string => Boolean(v))) ? 'self' : 'child' } : {}),
+        };
+      });
 
-    // The sidebar re-fetches this list several times per session open (six in the
-    // measured SampleCo corpus, 2026-08-26) and the answer is usually byte-identical
-    // between them. A weak ETag lets those repeats end as a 304 with no body.
-    const serialized = JSON.stringify(body);
-    // The cursor is part of the response identity: two pages of the same length
-    // whose rows happen to hash alike must not 304 each other into the wrong
-    // continuation. Hash it with the body.
-    const etag = `W/"${Bun.hash(`${inventory.nextCursor ?? ''}:${serialized}`).toString(36)}-${body.length}"`;
+      // The sidebar re-fetches this list several times per session open (six in the
+      // measured SampleCo corpus, 2026-08-26) and the answer is usually byte-identical
+      // between them. A weak ETag lets those repeats end as a 304 with no body.
+      const serialized = JSON.stringify(body);
+      // The cursor is part of the response identity: two pages of the same length
+      // whose rows happen to hash alike must not 304 each other into the wrong
+      // continuation. Hash it with the body.
+      const etag = `W/"${Bun.hash(`${inventory.nextCursor ?? ''}:${serialized}`).toString(36)}-${body.length}"`;
+      return { serialized, etag, nextCursor: inventory.nextCursor };
+    });
+    if (!page) return c.json({ error: 'Project manager access is required to list every session' }, 403);
+    const { serialized, etag, nextCursor } = page;
     const headers: Record<string, string> = {
       // `no-cache` — not `no-store` — is what makes a client revalidate rather
       // than serve a stale inventory: the response is private and always
@@ -741,10 +791,10 @@ export function registerProjectSessionsRoutes(): void {
       // all of them.
       'Access-Control-Expose-Headers': 'X-Next-Cursor',
     };
-    if (inventory.nextCursor) headers['X-Next-Cursor'] = inventory.nextCursor;
+    if (nextCursor) headers['X-Next-Cursor'] = nextCursor;
     storeSessionListPollEtag(pollMemoKey, {
       etag,
-      nextCursor: inventory.nextCursor,
+      nextCursor,
       accountId: loaded.row.accountId,
     });
     if (c.req.header('if-none-match') === etag) return claim(c.body(null, 304, headers));
@@ -761,6 +811,7 @@ export function registerProjectSessionsRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Get a session',
+      description: 'A workspace member who may not read the session gets 404 with `request_access`: the body to ask its owner for access (`POST /grant-requests`). A session that is gone, or that no share can open to them, is a plain 404.',
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string(), sessionId: z.string() }),
@@ -773,7 +824,7 @@ export function registerProjectSessionsRoutes(): void {
     async (c) => {
     const sessionId = c.req.param('sessionId');
     if (!isUuid(sessionId)) return c.json({ error: 'Invalid session id' }, 400);
-    return sessionReadResponse(c, workspaceIdParam(c), sessionId);
+    return sessionReadResponse(c, workspaceIdParam(c), sessionId, true);
   },
   );
 
@@ -787,7 +838,7 @@ export function registerProjectSessionsRoutes(): void {
       tags: ['sessions'],
       summary: 'Set who can see a session',
       description:
-        'A personal drive leaves the sandbox of the session, and of each session it started, before a share is written: 409 `PERSONAL_DRIVE_DETACH_FAILED` when one stays, and the session stays private. A session that started a chain of more than 32 sessions: 409 `SESSION_CHAIN_TOO_DEEP`, and the session stays private. Once another person could reach a session, it never mounts its creator\'s personal folders again, even after it is made private.',
+        'A personal drive leaves the sandbox of the session, and of each session it started, before a share is written: 409 `PERSONAL_DRIVE_DETACH_FAILED` when one stays, and the session stays private. A session that started a chain of more than 32 sessions: 409 `SESSION_CHAIN_TOO_DEEP`, and the session stays private. Once another person could reach a session, it never mounts its creator\'s personal folders again, even after it is made private. A session that holds a value only its person may use (narrowed to them, their own value of a secret, or their own secret added on top of the agent\'s), or that started a session that does: 409 `PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`, with `session_id` and `secrets` only for the person who created that session.',
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string(), sessionId: z.string() }),
@@ -866,25 +917,17 @@ export function registerProjectSessionsRoutes(): void {
       );
     }
 
-    // A value shared only with this session's person sits in the sandbox as
+    // A value only this session's person may use sits in the sandbox as
     // plaintext; sharing the session would hand it to every new viewer, and an
     // env var cannot be taken back out of a running box (secret-audience.ts).
+    // Others then prompt the sessions it started through its agent too.
     if (intent.mode !== 'private') {
-      const held = await sessionPersonOnlyPlaintextSecrets({
+      const held = await sessionHoldingPersonOnlySecretsIn({
         accountId: loaded.row.accountId,
         projectId,
-        sessionId,
+        scope: { sessionAndStarted: sessionId, projectId },
       });
-      if (held.length > 0) {
-        return c.json(
-          {
-            error: `This session holds ${held.join(', ')}, shared only with you. Sharing it would let others read ${held.length === 1 ? 'it' : 'them'}. Start a new session to share, or share ${held.length === 1 ? 'that secret' : 'those secrets'} with everyone first.`,
-            code: 'PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION',
-            secrets: held,
-          },
-          409,
-        );
-      }
+      if (held) return c.json(personalSecretRefusal(held, loaded.userId, sessionId), 409);
     }
 
     // Sharing takes the owner's personal keys away from the session (spec

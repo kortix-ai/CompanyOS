@@ -5,7 +5,7 @@ import { useChromeConnections, useDeleteChromeConnection, useUpdateChromeConnect
 import { PencilSimpleIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 
-import { Alert, AlertActions, AlertDescription } from '../../../primitives/alert';
+import { Alert, AlertDescription } from '../../../primitives/alert';
 import { Button } from '../../../primitives/button';
 import { ConfirmDialog } from '../../../primitives/confirm-dialog';
 import { InlineMeta } from '../../../primitives/inline-meta';
@@ -19,7 +19,8 @@ import {
 } from '../../../primitives/select';
 import { SettingsRow, SettingsRowGroup } from '../../../primitives/settings-row';
 import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
-import { Skeleton } from '../../../primitives/skeleton';
+import { SkeletonText } from '../../../primitives/skeleton';
+import { SettingsRowsSkeleton } from '../../shared/capability-skeleton';
 import { errorToast, successToast } from '../../../primitives/toast';
 import { ErrorState } from '../../../primitives/error-state';
 import { SettingsTabHeader } from '../settings-tab-header';
@@ -28,10 +29,8 @@ import { relativeTime } from '../../../internal/lib/relative-time';
 import {
   ChromeButtonMark,
   ChromeConnectModal,
-  ChromeConnectSteps,
-  ChromeCopyLink,
-  ChromeInstallActions,
   ChromeOnlineDot,
+  ChromeNextStep,
   useChromeConnect,
 } from '../../../internal/chrome/chrome-connect';
 import { BrowserLogoTile } from '../../../internal/chrome/browser-icon';
@@ -47,8 +46,8 @@ const LAST_SEEN_AFTER_MS = 10 * 60_000;
 
 /**
  * Settings → Kortix in Chrome: the browsers this person connected with the
- * Kortix extension. With none, the three connect steps stand inline and the
- * connect action sits in the page header.
+ * Kortix extension. With none, a short scene of it at work and the
+ * next step to connect one.
  */
 export function ChromeConnectionsTab() {
   const t = useTranslations('chrome');
@@ -64,6 +63,8 @@ export function ChromeConnectionsTab() {
     <div className="mx-auto w-full max-w-2xl space-y-5">
       <SettingsTabHeader
         tab="chrome"
+        hideDescription
+        actionInTabs
         action={
           list.length > 0 ? (
             <Button
@@ -79,9 +80,12 @@ export function ChromeConnectionsTab() {
       />
 
       {connections.isPending ? (
-        <div className="space-y-2">
-          <Skeleton className="h-24 rounded-lg" />
-        </div>
+        // The list's frame: its heading, then one browser's keyline card
+        // (the browser, Access, Tabs).
+        <section className="space-y-3" aria-hidden>
+          <SkeletonText className="text-sm" barClassName="w-36" />
+          <SettingsRowsSkeleton rows={3} />
+        </section>
       ) : connections.isError ? (
         <ErrorState
           size="sm"
@@ -93,25 +97,14 @@ export function ChromeConnectionsTab() {
           }
         />
       ) : (
-        <>
-          <section className="space-y-3">
-            <SettingsSubsectionHeader title={t('listTitle')} />
-            <ul className="space-y-3">
-              {list.map((chrome) => (
-                <ChromeRow key={chrome.id} chrome={chrome} displayName={names.get(chrome.id) ?? chrome.name} />
-              ))}
-            </ul>
-          </section>
-
-          <section className="space-y-2">
-            <SettingsSubsectionHeader title={t('how.title')} />
-            <ul className="text-muted-foreground list-disc space-y-1 pl-5 text-sm text-pretty">
-              <li>{t('how.group')}</li>
-              <li>{t('how.control')}</li>
-              <li>{t('how.own')}</li>
-            </ul>
-          </section>
-        </>
+        <section className="space-y-3">
+          <SettingsSubsectionHeader title={t('listTitle')} />
+          <ul className="space-y-3">
+            {list.map((chrome) => (
+              <ChromeRow key={chrome.id} chrome={chrome} displayName={names.get(chrome.id) ?? chrome.name} />
+            ))}
+          </ul>
+        </section>
       )}
 
       <ChromeConnectModal open={connectOpen} onOpenChange={setConnectOpen} fresh />
@@ -119,32 +112,14 @@ export function ChromeConnectionsTab() {
   );
 }
 
-/**
- * No browser yet. In a browser that runs the extension the steps stand inline
- * and the one action is in the header. In any other browser (or the desktop
- * app) the page says so first, with the link to carry over.
- */
+/** No browser yet: what it does, then the step that is next. */
 function ChromeEmptyTab() {
-  const t = useTranslations('chrome');
   const state = useChromeConnect();
-  const unsupported = state.environment === 'unsupported';
   return (
     <div className="mx-auto w-full max-w-2xl space-y-5">
-      <SettingsTabHeader tab="chrome" action={unsupported ? undefined : <ChromeInstallActions state={state} />} />
-      {unsupported ? (
-        <Alert>
-          <AlertDescription>{t('unsupported')}</AlertDescription>
-          <AlertActions>
-            <ChromeCopyLink variant="outline" />
-          </AlertActions>
-        </Alert>
-      ) : null}
+      <SettingsTabHeader tab="chrome" hideDescription actionInTabs />
       <ChromeMock />
-      {unsupported ? null : (
-        <div className="bg-popover flex flex-col gap-5 rounded-lg border px-4 py-5">
-          <ChromeConnectSteps state={state} showActions={false} />
-        </div>
-      )}
+      <ChromeNextStep state={state} />
     </div>
   );
 }

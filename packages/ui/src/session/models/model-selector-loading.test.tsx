@@ -98,3 +98,15 @@ test('a failed catalog offers a retry instead of "No models available"', () => {
 
   expect(render({ appearance: 'inline' })).toContain('No models available');
 });
+
+test('a disabled chip picker renders a disabled trigger without a caret', () => {
+  const html = render({
+    disabled: true,
+    models: [SYNTHETIC_MODEL],
+    selectedModel: { providerID: 'kortix', modelID: 'synthetic/model-one' },
+  });
+  const trigger = html.match(/<button[^>]*disabled=""[^>]*>[\s\S]*?<\/button>/)?.[0];
+  expect(trigger).toBeDefined();
+  expect(trigger).toContain('Synthetic Model One');
+  expect(trigger).not.toContain('<svg');
+});

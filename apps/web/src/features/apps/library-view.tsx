@@ -42,10 +42,10 @@ import {
 } from '@kortix/ui/input-group';
 import Loading from '@kortix/ui/loading';
 import { useUiViewerId } from '@kortix/ui/providers/ui-provider';
-import { Skeleton } from '@kortix/ui/skeleton';
+import { useLoadReveal } from '@kortix/ui/load-reveal';
 import { useStoredSort } from '@kortix/ui/sort-menu';
 import { Tabs, TabsList, TabsTrigger } from '@kortix/ui/tabs';
-import { errorToast, successToast } from '@kortix/ui/toast';
+import { errorToast } from '@kortix/ui/toast';
 import {
   ALL_SPACES,
   PROJECT_ACTIONS,
@@ -86,15 +86,23 @@ import {
   ArtifactCard,
   ArtifactRow,
   CreatingCard,
+  type FolderPreviewItem,
 } from '@/features/artifacts/artifact-card';
 import { folderChildren, folderPath } from '@/features/artifacts/artifact-folder-tree';
-import type { FolderPreviewItem } from '@/features/artifacts/artifact-folders';
+import {
+  ReviewCrumb,
+  ReviewFolders,
+  ReviewOutputs,
+  useReviewFolders,
+} from '@/features/artifacts/review-library';
+import { narrowReviewFolders } from '@/features/artifacts/review-folders';
 import { artifactHref } from '@/features/artifacts/artifact-meta';
 import { ImportDialog } from '@/features/artifacts/import/import-dialog';
 import { useTranslations } from '@/i18n/use-translations';
 
 import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
 import { BackgroundApps, useBackgroundOpen } from './app-background-list';
+import { LIBRARY_PAGE as PAGE, LibraryBodySkeleton } from './library-skeleton';
 import { APP_GRID_COLUMN_OPTIONS, APP_GRID_CONTAINER, useAppGridColumns } from './app-density';
 import {
   LIBRARY_TABS,
@@ -148,14 +156,10 @@ const ARTIFACT_PAGE = 200;
  * `/apps/new`, set to that kind. Slides are a blank deck (its empty page offers Ask Kortix).
  */
 const SESSION_KINDS = ['app'] as const;
-/** The Artifacts page (`library` off): every kind but Apps. */
+/** The Artifacts page: every kind but Apps. */
 const ARTIFACT_TABS: readonly LibraryTab[] = LIBRARY_TABS.filter((tab) => tab !== 'app');
-/**
- * Which page this is. `library` (flag on): Apps and artifacts together at `/apps`. With the flag
- * off, `apps` (`/apps`, the project's Apps) and `artifacts` (`/artifacts`, with their folders) are
- * two pages; the Artifacts page's Create offers a doc, slides and a sheet.
- */
-export type LibrarySection = 'library' | 'apps' | 'artifacts';
+/** Which page this is: `apps` (`/apps`, the project's Apps) or `artifacts` (`/artifacts`, with their folders). */
+export type LibrarySection = 'apps' | 'artifacts';
 
 /** The artifact list route's own filters (`listArtifacts` in the API), applied in the browser. */
 function matchesArtifact(
@@ -194,15 +198,17 @@ const failed = (query: { isError: boolean; error: unknown }) =>
   query.isError && !(query.error instanceof ApiError && query.error.status === 403);
 
 /**
- * `/workspaces/<id>/apps`: everything agents make, in one Library. The Apps they
- * deploy and the docs, decks, sheets, PDFs and pages they publish share one grid (or list), one
- * order, one search and one set of folders. A tab per kind narrows it; a folder holds any kind.
+ * The gallery of the Apps page and the Artifacts page. `section` picks the page: `apps`
+ * (`/workspaces/<id>/apps`) lists the Apps, with no folders and no kind tabs; `artifacts`
+ * (`/workspaces/<id>/artifacts`) lists the docs, decks, sheets, PDFs and pages agents publish, with
+ * their folders and a tab per kind.
+ *
+ * Artifacts has a Review tab too: what agents handed in for review, a folder per session
+ * (`review-library.tsx`).
  *
  * At the root, All shows the folders and what is filed in none of them. A kind tab, a search or a
- * scope searches every folder. Inside a folder, everything narrows that folder.
- *
- * The one Library is behind the `library` flag. Off, `section` picks the page: `apps` lists the
- * Apps (no folders, no kind tabs), `artifacts` the artifacts with their folders and kind tabs.
+ * scope searches every folder. Inside a folder, everything narrows that folder. Artifacts opens on
+ * Yours, and a folder link on All.
  */
 export function LibraryView({
   projectId,
@@ -215,8 +221,8 @@ export function LibraryView({
   section = 'apps',
 }: {
   projectId: string;
-  /** The page with the `library` flag off: `/apps` (Apps) or `/artifacts`. On, it is the Library. */
-  section?: Exclude<LibrarySection, 'library'>;
+  /** The page: `/apps` (Apps) or `/artifacts`. */
+  section?: LibrarySection;
   /** The project's App list and its mutations (`useWorkspaceApps`), owned by the page with the App detail. */
   apps: ReturnType<typeof useWorkspaceApps>;
   onOpenApp: (appId: string) => void;
@@ -242,20 +248,12 @@ export function LibraryView({
   // shows, not what loads. It loads whatever the flag says, as the Apps page always did: where the
   // project has no artifacts (no Files storage, or no artifact read) the API answers 403, and the
   // library is the project's Apps: no folder, no kind tab but Apps.
-  const libraryFlag = useFeatureFlag(projectId, 'library');
-  const editorsFlag = useFeatureFlag(projectId, 'artifact_feature_flag');
-  const editorsOn = editorsFlag.enabled === true;
   // Canvases exist only where the `canvas` flag is on: no tab, no Create entry otherwise.
   const canvasOn = useFeatureFlag(projectId, 'canvas').enabled === true;
-  const mode: LibrarySection = libraryFlag.enabled === true ? 'library' : section;
-  const showsApps = mode !== 'artifacts';
-  const showsArtifacts = mode !== 'apps';
-  const pageTitle =
-    mode === 'library'
-      ? tApps('library')
-      : mode === 'apps'
-        ? tI18nComplete.raw('text89dd748442c1')
-        : t('title');
+  const mode: LibrarySection = section;
+  const showsApps = mode === 'apps';
+  const showsArtifacts = mode === 'artifacts';
+  const pageTitle = mode === 'apps' ? tI18nComplete.raw('text89dd748442c1') : t('title');
   const flag = useFeatureFlag(projectId, 'artifacts');
   const artifacts = useArtifacts(showsArtifacts ? projectId : null, {
     scope: 'all',
@@ -268,13 +266,52 @@ export function LibraryView({
   const artifactWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE);
   const canWriteArtifacts = artifactWrite.allowed === true;
 
+  // Review lists what agents handed in for review, one folder per session (`?scope=review`, and
+  // `&session=<id>` for an open one). It reads the review list, not the artifact list: an output
+  // may be a file, and the server leaves an artifact made for a review out of the other tabs.
+  // Without review access there is no such tab, and a link to it opens the artifacts.
+  const reviewRead = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_REVIEW_READ);
+  const canReview = reviewRead.allowed === true;
+  const inReview = showsArtifacts && (canReview || reviewRead.isLoading) && searchParams.get('scope') === REVIEW;
+  const reviewFlag = useFeatureFlag(projectId, 'review_outcome');
+  const review = useReviewFolders(projectId, {
+    enabled: canReview && (inReview || (showsArtifacts && !reviewFlag.isLoading && reviewFlag.enabled !== true)),
+    all: inReview,
+  });
+  const reviewLoading = reviewRead.isLoading || review.loading;
+  const showsReview = inReview || (showsArtifacts && canReview && (reviewFlag.enabled === true || review.any));
+  const reviewKey = inReview ? searchParams.get('session') : null;
+  const reviewFolder = reviewKey ? review.folders.find((f) => f.key === reviewKey) : undefined;
+  const openReview = (session: string | null) => {
+    const params = new URLSearchParams({ scope: REVIEW });
+    if (session) params.set('session', session);
+    router.push(`${pathname}?${params}`, { scroll: false });
+  };
+
   // The open folder is `?folder=<id>`: a reload, Back and a copied link keep it.
-  const folderId = artifactsOn ? searchParams.get('folder') : null;
+  const folderId = artifactsOn && !inReview ? searchParams.get('folder') : null;
   const setFolderId = (id: string | null) => {
     const params = new URLSearchParams(searchParams.toString());
+    params.set('scope', scope);
     if (id) params.set('folder', id);
     else params.delete('folder');
-    router.push(`${pathname}${params.size ? `?${params}` : ''}`, { scroll: false });
+    router.push(`${pathname}?${params}`, { scroll: false });
+  };
+  // The picked tab is `?scope=<tab>`, for the same reason. With none picked, the page opens on
+  // Yours, and a folder link shows the whole folder.
+  // Without artifacts there is no scope menu, so no scope may hide every App.
+  const scope: ArtifactListScope = artifactsOn
+    ? (SCOPES.find((value) => value === searchParams.get('scope')) ?? (folderId ? 'all' : 'mine'))
+    : 'all';
+  const shownTab: ArtifactListScope | typeof REVIEW = inReview ? REVIEW : scope;
+  const setScope = (next: ArtifactListScope | typeof REVIEW) => {
+    if (next === shownTab) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('scope', next);
+    // An open folder belongs to its side: a review folder closes on leaving Review, and the reverse.
+    params.delete(next === REVIEW ? 'folder' : 'session');
+    // Next syncs `useSearchParams` from this without a request.
+    window.history.replaceState(null, '', `?${params}`);
   };
   const folders = useArtifactFolders(artifactsOn ? projectId : null);
   const allFolders = folders.data ?? EMPTY_FOLDERS;
@@ -296,7 +333,6 @@ export function LibraryView({
   const [fileOver, setFileOver] = useState(false);
 
   const [pickedTab, setTab] = useState<LibraryTab>('all');
-  const [pickedScope, setScope] = useState<ArtifactListScope>('all');
   const [q, setQ] = useState('');
   const deferredQ = useDeferredValue(q);
   const [debouncedQ, setDebouncedQ] = useState('');
@@ -325,20 +361,11 @@ export function LibraryView({
   );
   const tabs = useMemo(
     () =>
-      (mode === 'artifacts'
-        ? ARTIFACT_TABS
-        : mode === 'apps'
-          ? APP_TABS
-          : artifactsOn || flag.isLoading
-            ? LIBRARY_TABS
-            : APP_TABS
-      ).filter((t) => t !== 'canvas' || canvasOn),
-    [mode, artifactsOn, flag.isLoading, canvasOn],
+      (mode === 'artifacts' ? ARTIFACT_TABS : APP_TABS).filter((t) => t !== 'canvas' || canvasOn),
+    [mode, canvasOn],
   );
   // A project without artifacts has no kind tab to stay on.
   const tab: LibraryTab = tabs.includes(pickedTab) ? pickedTab : 'all';
-  // Nor a scope: the scope menu is gone, so a scope picked earlier must not hide every App.
-  const scope: ArtifactListScope = artifactsOn ? pickedScope : 'all';
   const query = deferredQ.trim().toLowerCase();
   const serverQuery = debouncedQ.toLowerCase();
   const filtered = !!query || scope !== 'all';
@@ -419,6 +446,13 @@ export function LibraryView({
       sort,
     );
   }, [shownApps, shownArtifacts, space, spaceOf, tab, sort]);
+  const reviewFolders = useMemo(
+    () => (inReview ? narrowReviewFolders(review.folders, { query, tab, sort }) : []),
+    [inReview, review.folders, query, tab, sort],
+  );
+  const reviewOutputs = reviewKey
+    ? (reviewFolders.find((f) => f.key === reviewKey)?.outputs ?? [])
+    : [];
   const showFolders = artifactsOn && !filtered && tab === 'all';
   const shownFolders = showFolders ? childFolders : EMPTY_FOLDERS;
   // The Apps that run in the background: at the root, under All and Apps.
@@ -509,23 +543,6 @@ export function LibraryView({
       errorToast(t('deckCreateFailed'));
     }
   };
-  // Filing is grouping only: it changes neither the App nor its `updated_at`.
-  const updateApp = apps.update.mutate;
-  const moveAppHandler = useCallback(
-    (app: App, target: string | null) => {
-      if ((app.folder_id ?? null) === target) return;
-      const name = target ? allFolders.find((f) => f.folder_id === target)?.name : pageTitle;
-      updateApp(
-        { appId: app.app_id, input: { folder_id: target } },
-        {
-          onSuccess: () => successToast(name ? t('movedToFolder', { name }) : t('moved')),
-          onError: () => errorToast(t('moveFailed')),
-        },
-      );
-    },
-    [allFolders, pageTitle, updateApp, t],
-  );
-  const moveApp = canWrite && mode === 'library' ? moveAppHandler : undefined;
 
   const appsByParent = useMemo(() => {
     const map = new Map<string, App[]>();
@@ -549,7 +566,6 @@ export function LibraryView({
   // a scope other than All lists no App, so the App list neither holds nor fails that view.
   const appsInView = showsApps && scope === 'all' && (tab === 'all' || tab === 'app');
   const loading =
-    libraryFlag.isLoading ||
     (appsInView && apps.isLoading) ||
     (showsArtifacts && (flag.isLoading || artifacts.isLoading)) ||
     (!!folderId && folders.isLoading);
@@ -559,17 +575,21 @@ export function LibraryView({
     (showsApps && !!apps.data?.length) || !!artifacts.data?.length || allFolders.length > 0;
   const clearFilters = () => {
     setQ('');
-    setScope('all');
+    if (!inReview) setScope('all');
   };
 
+  const reveal = useLoadReveal(inReview ? reviewLoading : loading);
   const folderMissing = !!folderId && (folders.isError || (folders.isSuccess && !currentFolder));
   const empty = !items.length && !shownFolders.length && !background.length && !create.isPending;
+  // Yours is where the page opens, not a filter the reader set: empty, it reads as a first visit.
+  const landing = scope === 'mine' && !query && !folderId;
 
   // The toolbar sticks under the scrolled-away title; its hairline shows only once it sticks.
   // Cache the title's height via ResizeObserver so scroll never triggers forced synchronous layout.
   const [stuck, setStuck] = useState(false);
   const stuckRef = useRef(false);
-  const titleInBar = !folderId && mode === 'apps';
+  const inFolder = !!folderId || !!reviewKey;
+  const titleInBar = !inFolder && mode === 'apps';
   const titleRef = useRef<HTMLDivElement>(null);
   const titleHeightRef = useRef(0);
   useEffect(() => {
@@ -588,7 +608,7 @@ export function LibraryView({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [titleInBar, folderId]);
+  }, [titleInBar, folderId, reviewKey]);
   const handleScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     const next = event.currentTarget.scrollTop > titleHeightRef.current;
     if (stuckRef.current !== next) {
@@ -615,18 +635,18 @@ export function LibraryView({
   }, [hidden]);
 
   // A blank doc or sheet opens in its editor: Create makes them only while the editors are on.
-  const onDoc = canFile && editorsOn ? newDoc : undefined;
-  const onSheet = canFile && editorsOn ? newSheet : undefined;
+  const onDoc = canFile ? newDoc : undefined;
+  const onSheet = canFile ? newSheet : undefined;
   const onCanvas = canFile && canvasOn ? newCanvas : undefined;
-  const onDeck = canFile && editorsOn ? () => void newDeck() : undefined;
+  const onDeck = canFile ? () => void newDeck() : undefined;
   // Import makes a doc, a sheet or a deck: it shows where those editors do.
-  const onImport = canFile && editorsOn ? () => setImporting({ file: null }) : undefined;
+  const onImport = canFile ? () => setImporting({ file: null }) : undefined;
   // The sidebar's Create → Slides lands here as `?create=deck`: make the deck once, in its place.
   // Where it cannot run (no write, no artifacts, the editors off), the parameter just goes away.
   const createParam = searchParams.get('create');
   const createdFromParam = useRef(false);
-  const canDeck = canFile && editorsOn;
-  const createDecided = !loading && !editorsFlag.isLoading && !artifactWrite.isLoading;
+  const canDeck = canFile;
+  const createDecided = !loading && !artifactWrite.isLoading;
   useEffect(() => {
     if (createParam !== 'deck' || createdFromParam.current) return;
     if (canDeck) {
@@ -641,6 +661,16 @@ export function LibraryView({
     router.replace(`${pathname}${params.size ? `?${params}` : ''}`, { scroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [createParam, canDeck, createDecided]);
+  // `?create=import` (the Agent page's "+" → Import): the import dialog opens once, where it may.
+  useEffect(() => {
+    if (createParam !== 'import' || createdFromParam.current || !createDecided) return;
+    createdFromParam.current = true;
+    if (onImport) onImport();
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('create');
+    router.replace(`${pathname}${params.size ? `?${params}` : ''}`, { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createParam, createDecided]);
   // Apps start in a session; artifacts never do (Slides are a blank deck above).
   const sessionKinds = showsApps ? SESSION_KINDS : [];
   const sessionHref =
@@ -652,7 +682,13 @@ export function LibraryView({
     onCanvas,
     onDeck,
     onImport,
-    onFolder: canFile ? () => setCreatingFolder(true) : undefined,
+    onFolder: canFile
+      ? () => {
+          // Only All shows folders: the new one shows where it lands.
+          setScope('all');
+          setCreatingFolder(true);
+        }
+      : undefined,
     sessionHref,
     sessionKinds,
   };
@@ -741,7 +777,35 @@ export function LibraryView({
           <span className="text-sm font-medium">{t('import.dropTitle')}</span>
         </div>
       ) : null}
-      {folderId ? (
+      {reviewKey ? (
+        <ProjectPageHeader
+          // A review folder's path: Artifacts › Review › the session.
+          title={reviewFolder?.name ?? (reviewLoading ? '' : t('folderUnavailable'))}
+          breadcrumb={
+            <nav
+              aria-label={t('folderNavigation')}
+              className="me-0.5 flex min-w-0 shrink items-center gap-2"
+            >
+              <span className="hidden min-w-0 shrink items-center gap-2 sm:flex">
+                <ReviewCrumb name={pageTitle} onOpen={() => router.push(pathname, { scroll: false })} />
+                <CaretRightIcon className="text-muted-foreground size-3 shrink-0" aria-hidden />
+              </span>
+              <ReviewCrumb name={t('scope.review')} onOpen={() => openReview(null)} back />
+              <CaretRightIcon
+                className="text-muted-foreground hidden size-3 shrink-0 sm:block"
+                aria-hidden
+              />
+            </nav>
+          }
+          titleAccessory={
+            reviewLoading ? (
+              <span role="status" aria-label={tCommon('loading')}>
+                <Loading className="size-3.5" />
+              </span>
+            ) : undefined
+          }
+        />
+      ) : folderId ? (
         <ProjectPageHeader
           // In a folder the header is its path: Artifacts › parents › the folder (the h1), then its menu.
           title={
@@ -818,7 +882,7 @@ export function LibraryView({
       ) : (
         // No header bar at the root: the page title is the heading, and the sidebar opener floats
         // in the page's top-left corner (shown only while the sidebar is hidden).
-        <div className="absolute start-3 top-2 z-20">
+        <div className="absolute start-3.5 top-1.5 z-20">
           <SidebarToggle />
         </div>
       )}
@@ -829,7 +893,7 @@ export function LibraryView({
             so the title never jumps between the two places. */}
         {titleInBar ? (
           <div ref={titleRef} className="pt-12" />
-        ) : !folderId ? (
+        ) : !inFolder ? (
           <div ref={titleRef} className={cn(PAGE, 'pt-14 pb-1')}>
             <h1 className="text-foreground text-2xl font-medium tracking-tight">{pageTitle}</h1>
           </div>
@@ -848,7 +912,7 @@ export function LibraryView({
             className={cn(
               PAGE,
               'flex min-h-12 items-center gap-x-3 gap-y-1.5 py-2 max-sm:flex-wrap',
-              !folderId && 'max-md:group-data-[stuck]/bar:ps-12',
+              !inFolder && 'max-md:group-data-[stuck]/bar:ps-12',
             )}
           >
             {titleInBar ? (
@@ -861,13 +925,13 @@ export function LibraryView({
                 {pageTitle}
               </h1>
             ) : null}
-            {artifactsOn ? (
+            {artifactsOn || showsReview ? (
               <Tabs
-                value={scope}
-                onValueChange={(next) => setScope(next as ArtifactListScope)}
+                value={shownTab}
+                onValueChange={(next) => setScope(next as ArtifactListScope | typeof REVIEW)}
                 className={cn('min-w-0 shrink-[4]', showSearch && 'max-sm:hidden')}
               >
-                {/* Narrower than the three tabs (under ~300px): they scroll sideways instead of clipping. */}
+                {/* Narrower than the tabs (a phone in some languages): they scroll sideways instead of clipping. */}
                 <div className="[scrollbar-width:none] overflow-x-auto">
                   <TabsList
                     type="secondary"
@@ -875,7 +939,7 @@ export function LibraryView({
                     aria-label={tApps('showSection')}
                     className="w-max"
                   >
-                    {SCOPE_TABS.map((value) => (
+                    {[...(artifactsOn ? SCOPE_TABS : ALL_TAB), ...(showsReview ? REVIEW_TAB : [])].map((value) => (
                       <TabsTrigger key={value} value={value} data-testid={`library-scope-${value}`}>
                         {t(`scope.${value}`)}
                       </TabsTrigger>
@@ -935,7 +999,7 @@ export function LibraryView({
                   </Button>
                 </Hint>
               )}
-              {anything ? (
+              {anything || review.any ? (
                 <FilterMenu
                   sort={sort}
                   onSortChange={setSort}
@@ -943,11 +1007,11 @@ export function LibraryView({
                   tab={tab}
                   tabs={typeTabs}
                   onTabChange={setTab}
-                  pinned={artifactsOn ? scope === 'pinned' : undefined}
+                  pinned={artifactsOn && !inReview ? scope === 'pinned' : undefined}
                   onPinnedChange={(on) => setScope(on ? 'pinned' : 'all')}
                 />
               ) : null}
-              {anything ? <LayoutToggle value={layout} onChange={setLayout} /> : null}
+              {anything || review.any ? <LayoutToggle value={layout} onChange={setLayout} /> : null}
               <CreateMenu {...createProps} />
             </div>
           </div>
@@ -956,9 +1020,12 @@ export function LibraryView({
         {/* The grid measures this column (`@container/apps`), not the window. `min-h-full flex-col`
             lets an empty or error state centre in the space below. */}
         <div className={cn(PAGE, 'flex flex-col gap-10 pt-6 pb-20', APP_GRID_CONTAINER)}>
-          <SpaceFilterTabs spaces={spaces} groups={groups} value={space} onValueChange={setSpace} />
+          {/* A review folder is a session's, not a channel's. */}
+          {inReview ? null : (
+            <SpaceFilterTabs spaces={spaces} groups={groups} value={space} onValueChange={setSpace} />
+          )}
 
-          {!folderId && failed(folders) ? (
+          {!inReview && !folderId && failed(folders) ? (
             <ErrorState
               size="sm"
               title={t('folderLoadFailed')}
@@ -969,7 +1036,74 @@ export function LibraryView({
               }
             />
           ) : null}
-          {folderMissing ? (
+          {inReview ? (
+            reviewLoading ? (
+              <div aria-busy>
+                <LibraryBodySkeleton layout={layout} grid={APP_GRID_COLUMN_OPTIONS[gridColumns].grid} />
+              </div>
+            ) : (
+              <div className={cn('flex flex-col gap-10', reveal)}>
+                {review.error ? (
+                  <ErrorState
+                    size="sm"
+                    title={t('reviewLoadFailed')}
+                    action={
+                      <Button variant="outline" onClick={review.retry}>
+                        {t('retry')}
+                      </Button>
+                    }
+                  />
+                ) : null}
+                {reviewKey && !reviewFolder ? (
+                  review.error ? null : (
+                    <ErrorState
+                      title={t('folderUnavailable')}
+                      action={
+                        <Button variant="outline" onClick={() => openReview(null)}>
+                          {t('scope.review')}
+                        </Button>
+                      }
+                    />
+                  )
+                ) : (reviewKey ? reviewOutputs : reviewFolders).length ? (
+                  reviewKey ? (
+                    <ReviewOutputs
+                      projectId={projectId}
+                      outputs={reviewOutputs}
+                      layout={layout}
+                      grid={APP_GRID_COLUMN_OPTIONS[gridColumns].grid}
+                    />
+                  ) : (
+                    <ReviewFolders
+                      folders={reviewFolders}
+                      layout={layout}
+                      grid={APP_GRID_COLUMN_OPTIONS[gridColumns].grid}
+                      onOpen={openReview}
+                    />
+                  )
+                ) : review.any ? (
+                  <EmptyState
+                    size="sm"
+                    icon={MagnifyingGlassIcon}
+                    title={t('emptyFiltered')}
+                    action={
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          clearFilters();
+                          setTab('all');
+                        }}
+                      >
+                        {t('clearFilters')}
+                      </Button>
+                    }
+                  />
+                ) : review.error ? null : (
+                  <EmptyState size="sm" title={t('reviewEmpty')} />
+                )}
+              </div>
+            )
+          ) : folderMissing ? (
             folders.isError ? (
               <ErrorState
                 title={t('folderLoadFailed')}
@@ -990,9 +1124,12 @@ export function LibraryView({
               />
             )
           ) : loading ? (
-            <LibrarySkeleton layout={layout} columns={gridColumns} />
+            <div aria-busy>
+              <LibraryBodySkeleton layout={layout} grid={APP_GRID_COLUMN_OPTIONS[gridColumns].grid} />
+            </div>
           ) : (
-            <>
+            // One element from the first load on: a tab, a filter or a refetch keeps it, so the fade runs once.
+            <div className={cn('flex flex-col gap-10', reveal)}>
               {appsFailed || artifactsFailed ? (
                 <ErrorState
                   size="sm"
@@ -1012,7 +1149,7 @@ export function LibraryView({
                 />
               ) : null}
               {empty && !appsFailed && !artifactsFailed ? (
-                filtered || tab !== 'all' ? (
+                (filtered && !landing) || tab !== 'all' ? (
                   <EmptyState
                     size="sm"
                     icon={MagnifyingGlassIcon}
@@ -1044,7 +1181,18 @@ export function LibraryView({
                 ) : folderId ? (
                   <EmptyState size="sm" title={t('emptyFolder')} />
                 ) : artifactsOn || mode === 'artifacts' ? (
-                  <EmptyState size="sm" title={t('empty')} description={t('emptyHint')} />
+                  <EmptyState
+                    size="sm"
+                    title={t('empty')}
+                    description={t('emptyHint')}
+                    action={
+                      landing && anything ? (
+                        <Button variant="outline" onClick={() => setScope('all')}>
+                          {t('showAll')}
+                        </Button>
+                      ) : undefined
+                    }
+                  />
                 ) : (
                   // Apps only: no doc to start, so the Apps copy.
                   <EmptyState
@@ -1073,7 +1221,6 @@ export function LibraryView({
                         app={item.app}
                         folders={allFolders}
                         onOpen={onOpenApp}
-                        onMoveToFolder={moveApp}
                       />
                     ) : (
                       <ArtifactRow
@@ -1125,7 +1272,6 @@ export function LibraryView({
                         space={chip(item.app)}
                         folders={allFolders}
                         onOpen={onOpenApp}
-                        onMoveToFolder={moveApp}
                       />
                     ) : (
                       <ArtifactCard
@@ -1162,7 +1308,7 @@ export function LibraryView({
                   />
                 </section>
               ) : null}
-            </>
+            </div>
           )}
         </div>
       </div>
@@ -1170,10 +1316,14 @@ export function LibraryView({
   );
 }
 
-/** The page column: the title, the sticky toolbar and the content share its edges. */
-const PAGE = 'mx-auto w-full max-w-5xl px-4 md:px-10';
 /** Whose items show: the toolbar's tabs. Pinned is a filter in the filter menu. */
 const SCOPE_TABS: ArtifactListScope[] = ['all', 'mine', 'shared'];
+const SCOPES: ArtifactListScope[] = [...SCOPE_TABS, 'pinned'];
+/** The outputs handed in for review. Not a scope of the artifact list: its own source. */
+const REVIEW = 'review';
+const REVIEW_TAB = [REVIEW] as const;
+/** Without artifacts there is nothing to split by owner. */
+const ALL_TAB: ArtifactListScope[] = ['all'];
 
 /**
  * Create: a blank doc, sheet or deck (Slides) where you are, an App (it starts a session on
@@ -1411,43 +1561,5 @@ function LayoutToggle({
         <Glyph />
       </Button>
     </Hint>
-  );
-}
-
-/** The placeholder in the shape of what loads: the same grid and card (well plus two caption lines), or the list's rows. */
-function LibrarySkeleton({
-  layout,
-  columns,
-}: {
-  layout: LibraryLayout;
-  columns: keyof typeof APP_GRID_COLUMN_OPTIONS;
-}) {
-  if (layout === 'list') {
-    return (
-      <div className="flex flex-col">
-        {Array.from({ length: 6 }).map((_, index) => (
-          <div key={index} className="flex h-14 items-center gap-3">
-            <Skeleton className="size-8 rounded-lg py-0" />
-            <Skeleton
-              className={cn('h-3.5 rounded-md py-0', ['w-48', 'w-32', 'w-56'][index % 3])}
-            />
-            <Skeleton className="ms-auto h-3 w-24 rounded-md py-0" />
-          </div>
-        ))}
-      </div>
-    );
-  }
-  return (
-    <div className={cn('grid gap-x-8 gap-y-10', APP_GRID_COLUMN_OPTIONS[columns].grid)}>
-      {Array.from({ length: 6 }).map((_, index) => (
-        <div key={index} className="flex flex-col gap-3">
-          <Skeleton className="aspect-[16/9] w-full rounded-2xl" />
-          <div className="flex flex-col gap-1.5 px-1">
-            <Skeleton className={cn('h-3.5 rounded-md', ['w-1/2', 'w-2/5', 'w-3/5'][index % 3])} />
-            <Skeleton className="h-3 w-1/4 rounded-md" />
-          </div>
-        </div>
-      ))}
-    </div>
   );
 }

@@ -5,9 +5,17 @@ import { claudeSubscriptionRequiredBody, missingClaudeSubscription, promptModelR
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { createRoute, z } from '@hono/zod-openapi';
 import { assertProjectCapability, loadProjectForUser, loadVisibleSession, sessionIsTombstoned } from '../lib/access';
-import { resolveAndAuthorizeAgent } from '../lib/agent-access';
-import { viewAgentSwitchRefusal } from '../../config-releases/view';
+import { namedAgent, resolveAndAuthorizeAgent } from '../lib/agent-access';
+import { switchSessionAgentForRequest } from '../lib/http-agent-access';
+import { promptAccepted, SessionAgentMoved } from '../lib/session-agent-lock';
 import { promptModelOverride } from '../lib/prompt-model';
+import { canChangeSessionModel, mayChangeSessionModel, validateModelChangeShape } from '../lib/session-model-change';
+import { admitSessionModelChange } from '../lib/session-model-keys';
+import { saveSessionModelPin } from '../lib/session-model-switch-store';
+import { validateProviderSecretPool } from './provider-secret-pools';
+import { accountMayUseManagedModels } from '../../billing/services/entitlements';
+import { toSessionModelRef } from '../../llm-gateway/resolution/effective';
+import { DEFAULT_AGENT_SENTINEL } from '../agents';
 import { clearRestoredModelPin } from '../lib/session-model-fallback-revert';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { PROJECT_ACTIONS } from '../../iam';
@@ -172,7 +180,8 @@ export function registerSessionPromptsRoutes(): void {
             parts: z.array(z.object({ type: z.enum(['text', 'file', 'agent']).optional(), text: z.string().optional(), mime: z.string().optional(), url: z.string().optional(), filename: z.string().optional(), attachment_id: z.string().optional() }).passthrough()).openapi({ description: '1 or more parts. Text prompt: [{"type":"text","text":"..."}].' }),
             placement: z.enum(['transcript', 'composer']).optional().openapi({ description: 'transcript sends now; composer stages it as a draft.' }),
             delivery: SessionPromptDeliverySchema.optional().openapi({ description: 'Accepted for older clients and ignored for delivery: a prompt sent while a turn runs always steers it (read at its next step; the turn does not stop). steer, queue and interrupt are all served as steer.' }),
-            overrides: z.object({ agent: z.string().optional(), model: z.object({ providerID: z.string(), modelID: z.string() }).optional(), variant: z.string().optional(), directory: z.string().optional() }).passthrough().optional().optional().openapi({ description: 'Per-prompt agent or model override.' }),
+            overrides: z.object({ agent: z.string().optional(), model: z.object({ providerID: z.string(), modelID: z.string() }).optional(), variant: z.string().optional(), directory: z.string().optional() }).passthrough().optional().optional().openapi({ description: 'An `agent` other than the session\'s switches the session to it first, as `PUT …/sessions/{sessionId}/agent` does: the next prompts run it too, and a refused switch (`409 SESSION_BUSY` while the session works, starts or does not answer, or a message waits) queues nothing. `model` and `variant` apply to this prompt.' }),
+            save_model: z.boolean().optional().openapi({ description: 'Also save `overrides.model` as the session model (`metadata.model`, source explicit), under the same checks as `PUT …/sessions/{sessionId}/model`. Off by default: a per-prompt model override stays one prompt.' }),
             remint_on_delivery: z.boolean().optional().openapi({ description: 'Assign a fresh wire id when the prompt is delivered.' }),
             client_sent_at_ms: z.number().optional().openapi({ description: 'Client send time, epoch milliseconds.' }),
           }) } }, required: true },
@@ -318,11 +327,8 @@ export function registerSessionPromptsRoutes(): void {
       // at create would let a member send the first message as their granted
       // agent and every one after it as any other agent in the manifest. Falls
       // back to the session's own agent when the prompt names none. A Bot's
-      // chat also runs for whoever may use the Bot (the session id, flag `kortix_bot`).
+      // chat also runs for whoever may use the Bot (the session id, flag `kortix_v2_ux`).
       await resolveAndAuthorizeAgent(c, loaded, projectId, overrides.agent, visible.row.agentName, undefined, visible.row.spaceId, visible.row.sessionId);
-      // `path_access` on (OQ2, AD32): the box holds its agent's view of the config; another agent runs in a new session.
-      const switchRefused = await viewAgentSwitchRefusal(loaded.row, visible.row.agentName, overrides.agent, 'turn');
-      if (switchRefused) return c.json(switchRefused, 409);
 
       // NO connector pre-flight here. A prompt used to be refused 409
       // `CONNECTOR_CONNECTION_REQUIRED` when a connector the session declared had
@@ -375,6 +381,26 @@ export function registerSessionPromptsRoutes(): void {
       // clientMessageId = same row" contract — enforced by the database, not by a
       // cache that a second pod would not share.
       const idempotencyKey = `prompt:${sessionId}:${clientMessageId}`;
+      // A prompt that names another agent switches the session first, through
+      // the one contract of `PUT …/agent` (KRTX-5912): the session's saved
+      // agent moves, and this prompt and every later one run it. A refused
+      // switch queues nothing and names why; it never falls back to the
+      // session's agent. Last of the refusals, because a switch restarts the box.
+      // A retry of a prompt already accepted switches nothing: the first send
+      // did, and the session may run another agent since.
+      const requestedAgent = namedAgent(overrides.agent);
+      const currentAgent = namedAgent(visible.row.agentName) ?? namedAgent(loaded.row.metadata?.default_agent);
+      let runsAgent = visible.row.agentName;
+      if (requestedAgent && requestedAgent !== currentAgent && !(await promptAccepted(idempotencyKey))) {
+        const switched = await switchSessionAgentForRequest(c, loaded, visible, projectId, sessionId, requestedAgent, idempotencyKey);
+        if (switched.ok) runsAgent = switched.agent_name;
+        // The first send can be accepted while its retry is refused here.
+        else if (!(await promptAccepted(idempotencyKey))) return c.json(switched.body, switched.status);
+      }
+      // The row names no agent: it runs the session's saved agent, which now is
+      // the one asked for. A retry after a later switch never runs the old one.
+      const queuedOverrides = { ...overrides, agent: null };
+
       // Sending anything NEW lifts a hold the stop button left on this session's
       // queue — the same rule the browser-local queue always had, and the reason
       // stop cannot wedge a session: everything typed afterwards would otherwise
@@ -422,12 +448,89 @@ export function registerSessionPromptsRoutes(): void {
           ? { clientSentAtMs: Math.trunc(body.client_sent_at_ms) }
           : {}),
         parts,
-        overrides,
+        overrides: queuedOverrides,
         authorSessionId,
       };
-      // Write first: the message is an event (`session.message.received`), and
-      // delivering it to this session is its handler, right below. Any
-      // `on: { event: session.message.received }` trigger hears it too.
+      // Accepted only while the session runs the agent the sender was checked
+      // for. A switch between that check and here: a prompt that named its agent
+      // is refused, any other is checked for the agent the session runs now.
+      let enqueued: Awaited<ReturnType<typeof enqueueContinueSessionCommand>> | null = null;
+      while (!enqueued) {
+        try {
+          enqueued = await enqueueReleasingHold(
+            sessionId,
+            (hold) => enqueueContinueSessionCommand({ ...send, runsAgent, ...hold }),
+            undefined,
+            sendState.then((state) => state.held),
+          );
+        } catch (error) {
+          if (!(error instanceof SessionAgentMoved)) throw error;
+          if (!error.agentName) return c.json({ error: `${error.message} Send the message again in a moment.`, code: 'SESSION_BUSY' }, 409);
+          if (requestedAgent && requestedAgent !== error.agentName) return c.json({ error: error.message, code: 'AGENT_CHANGED' }, 409);
+          runsAgent = error.agentName;
+          await resolveAndAuthorizeAgent(c, loaded, projectId, null, runsAgent, undefined, visible.row.spaceId, visible.row.sessionId);
+        }
+      }
+      // `save_model: true` (the web composer sends it with `overrides.model`)
+      // moves the session pin when the prompt is ACCEPTED, under the same
+      // checks as `PUT …/sessions/:sessionId/model`, without a live push or an
+      // audit event. A member who may not change the model keeps the one-prompt
+      // override; the pin stays where it was.
+      if (
+        !enqueued.deduped &&
+        body.save_model === true &&
+        model &&
+        typeof model.providerID === 'string' &&
+        typeof model.modelID === 'string' &&
+        mayChangeSessionModel(visible)
+      ) {
+        const requested = `${model.providerID}/${model.modelID}`;
+        if (!validateModelChangeShape(requested) && !canChangeSessionModel(visible.row)) {
+          try {
+            const owner = visible.row.createdBy ?? loaded.userId;
+            const servable = await admitSessionModelChange({
+              accountId: loaded.row.accountId,
+              projectId,
+              sessionId,
+              owner,
+              caller: loaded.userId,
+              freeModelsOnly: !(await accountMayUseManagedModels(loaded.row.accountId)),
+              model: requested.trim(),
+              mayPool: !visible.ownerIsMachine && Boolean(visible.row.createdBy),
+              callerMaySelect: async (providerId, secretIds) =>
+                !(await validateProviderSecretPool({
+                  accountId: loaded.row.accountId,
+                  projectId,
+                  repoUrl: loaded.row.repoUrl,
+                  defaultBranch: loaded.row.defaultBranch,
+                  manifestPath: loaded.row.manifestPath,
+                  agentName: visible.row.agentName ?? DEFAULT_AGENT_SENTINEL,
+                  userId: loaded.userId,
+                  providerId,
+                  ids: secretIds,
+                })),
+            });
+            if (servable) {
+              await saveSessionModelPin({
+                projectId,
+                sessionId,
+                model: toSessionModelRef(requested.trim()),
+              });
+            }
+          } catch (error) {
+            // The prompt is already accepted; a pin write must not turn that
+            // acceptance into a 500 and invite a retry that is a no-op.
+            logger.warn('[prompts] save_model failed', {
+              sessionId,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+      }
+
+      // The accepted message is an event (`session.message.received`): any
+      // `on: { event: session.message.received }` trigger hears it. A refused one
+      // is none. Its key makes a retry record it once.
       await produce(
         projectId,
         sessionMessageEvent({
@@ -437,12 +540,6 @@ export function registerSessionPromptsRoutes(): void {
           author: authorSessionId ? { type: 'session', id: authorSessionId } : { type: 'person', id: loaded.userId },
           audience: sessionAudience(visible.row),
         }),
-      );
-      const enqueued = await enqueueReleasingHold(
-        sessionId,
-        (hold) => enqueueContinueSessionCommand({ ...send, ...hold }),
-        undefined,
-        sendState.then((state) => state.held),
       );
       // This prompt runs on the pin the revert restored: drop the marker.
       if ((visible.row.metadata as Record<string, unknown> | null)?.model_restored === true) {
@@ -480,10 +577,10 @@ export function registerSessionPromptsRoutes(): void {
         });
       }
 
-      // A reply into a Bot task's session re-opens its run, and a done task (`kortix_bot`). Never throws.
+      // A reply into a Bot task's session re-opens its run, and a done task (`kortix_v2_ux`). Never throws.
       if (!enqueued.deduped) await reopenAgentChatRun(loaded.row.metadata, sessionId);
 
-      // A person's prompt into a Bot chat's own session joins the chat's DM (`kortix_bot`): web, mobile and the CLI
+      // A person's prompt into a Bot chat's own session joins the chat's DM (`kortix_v2_ux`): web, mobile and the CLI
       // all send here, and so do an OAuth app (the Kortix MCP `send_message`) and an API key acting for the person.
       // Keyed on the prompt's own id, so a retry (deduped) stores it once; awaited, so the person's row takes its
       // place before any post of the turn it starts. A session-bound credential (an agent's task report, a pointer
@@ -541,7 +638,7 @@ export function registerSessionPromptsRoutes(): void {
       });
 
       // A person's prompt; an agent's session token or an API key is not a person.
-      // `target`: a Bot chat, a Bot task or any other session (one read, only while `kortix_bot` is on). Not awaited.
+      // `target`: a Bot chat, a Bot task or any other session (one read, only while `kortix_v2_ux` is on). Not awaited.
       const promptModel =
         promptModelRef(overrides.model) ??
         (typeof (visible.row.metadata as Record<string, unknown> | null)?.model === 'string'
@@ -687,7 +784,7 @@ export function registerSessionPromptsRoutes(): void {
       const actor = { userId: loaded.userId, managesSession: visible.canManageLifecycle };
       // The audit row names whose prompt was removed, not only who removed it.
       const removed = async (row: Parameters<typeof serializeRemovedPrompt>[0]) => {
-        // A Bot chat's DM drops the person's message with its prompt (`kortix_bot`). Never throws.
+        // A Bot chat's DM drops the person's message with its prompt (`kortix_v2_ux`). Never throws.
         await deletePersonMessage(loaded.row.metadata, row.commandId);
         annotateAuditEvent({
           resourceType: 'session_prompt',
@@ -783,6 +880,9 @@ export function registerSessionPromptsRoutes(): void {
       if (body.text === undefined && body.delivery === undefined) {
         return c.json({ error: 'text or delivery is required' }, 400);
       }
+      const agent = await deliveredAgent(sessionId, await inboxPromptOverrides(sessionId, promptId));
+      await resolveAndAuthorizeAgent(c, loaded, projectId, agent, visible.row.agentName, undefined, visible.row.spaceId, visible.row.sessionId);
+
       let outcome: Awaited<ReturnType<typeof editInboxPrompt>> | null = null;
       if (body.text !== undefined) {
         // The same limits a sent text part meets.
@@ -792,10 +892,13 @@ export function registerSessionPromptsRoutes(): void {
         if (!text.trim()) return c.json({ error: 'text is required' }, 400);
         // No drain kick and no hold release: an edit changes a waiting message,
         // it does not send one. `POST /prompts` would do both.
-        outcome = await editInboxPrompt(sessionId, promptId, text, { userId: loaded.userId });
-        // A Bot chat's DM shows the person's message as edited (`kortix_bot`), also when the interrupt below
-        // finds the row already with the agent: the text changed. Never throws.
-        if (outcome.outcome === 'edited') await editPersonMessage(loaded.row.metadata, outcome.row.commandId, text);
+        // An agent's text is its session's, from the credential, never the person's it acts for.
+        const agentSessionId = callerKortixSessionId(c) ?? undefined;
+        outcome = await editInboxPrompt(sessionId, promptId, text, { userId: loaded.userId, agentSessionId });
+        // A Bot chat's DM shows the person's message as edited (`kortix_v2_ux`), also when the interrupt below
+        // finds the row already with the agent: the text changed. An agent's edit is not the person's message.
+        // Never throws.
+        if (outcome.outcome === 'edited' && !agentSessionId) await editPersonMessage(loaded.row.metadata, outcome.row.commandId, text);
       }
       if (body.delivery === 'interrupt' && (!outcome || outcome.outcome === 'edited')) {
         outcome = await interruptInboxPrompt(sessionId, promptId, { userId: loaded.userId });
@@ -832,7 +935,7 @@ export function registerSessionPromptsRoutes(): void {
       },
       responses: {
         200: json(SessionPromptSchema, 'Prompt re-queued'),
-        ...errors(400, 403, 404),
+        ...errors(400, 403, 404, 409),
       },
     }),
     async (c) => {
@@ -861,7 +964,13 @@ export function registerSessionPromptsRoutes(): void {
       // its wire id. When the release frees OTHER held rows, "send now" is a
       // Stop release: the row joins that batch, is NOT promoted, and the batch is
       // answered in one turn in queue order (KRTX-683).
-      const requeued = await retryInboxPrompt(sessionId, promptId, { userId: loaded.userId });
+      let requeued: Awaited<ReturnType<typeof retryInboxPrompt>>;
+      try {
+        requeued = await retryInboxPrompt(sessionId, promptId, { userId: loaded.userId });
+      } catch (error) {
+        if (error instanceof SessionAgentMoved) return c.json({ error: `${error.message} Try again in a moment.`, code: 'SESSION_BUSY' }, 409);
+        throw error;
+      }
       if (!requeued) return c.json({ error: 'Not found' }, 404);
       if ('outcome' in requeued) return c.json(NOT_PROMPT_AUTHOR, 403);
 

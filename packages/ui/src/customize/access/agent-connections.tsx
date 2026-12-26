@@ -20,7 +20,7 @@
 
 import { connectorAccountVisibility, getProjectDetail, listConnectors, type AdminConnector, type AgentConfigBlock } from '@kortix/sdk';
 import { contract, qk, useFeatureFlag, useProjectAccountId } from '@kortix/sdk/react';
-import { CaretRightIcon, DotsThreeIcon, LockSimpleIcon, MagnifyingGlassIcon, PlusIcon, UsersThreeIcon } from '@phosphor-icons/react';
+import { CaretRightIcon, DotsThreeIcon, GearSixIcon, LockSimpleIcon, MagnifyingGlassIcon, PlusIcon, UsersThreeIcon } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -32,6 +32,8 @@ import { AgentMark, agentDisplayName } from '../../internal/components/agent-mar
 import { agentHref } from '../../internal/lib/capability-tab-routes';
 import { useTranslations } from '../../i18n';
 import { ConnectorLogo } from '../../internal/connector-logo/connector-logo';
+import { resolveConnectorLogo, type ConnectorLogoSource } from '../../internal/connector-logo/connector-logo-source';
+import { cn } from '../../internal/lib/utils';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectCan } from '../../internal/lib/use-project-can';
 import { UiLink as Link, useUiPathname, useUiRouter, useUiSearchParams, useUiViewer } from '../../providers/ui-provider';
@@ -43,7 +45,10 @@ import { ErrorState } from '../../primitives/error-state';
 import { Input } from '../../primitives/input';
 import { Label } from '../../primitives/label';
 import { Modal, ModalBody, ModalContent, ModalDescription, ModalHeader, ModalTitle } from '../../primitives/modal';
+import { SETTINGS_ROW_GROUP_CLASS } from '../../primitives/settings-row';
+import { SettingsSectionHeader } from '../../primitives/settings-section-header';
 import { Skeleton } from '../../primitives/skeleton';
+import { ConnectionsSkeleton } from '../agents/agent-editor-skeleton';
 import { successToast } from '../../primitives/toast';
 import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { agentLocationHref } from '../agents/agent-tabs';
@@ -52,6 +57,7 @@ import { connectorHref } from '../connectors/connector-routes';
 import { AddConnectorDialog } from '../connectors/connectors-page';
 import { useAgentAccess } from '../connectors/use-agent-access';
 import { SetCredentialModal } from '../sections/connectors-view';
+import { SettingLabel } from '../sections/view/agent-editor-primitives';
 import { AccountAudience, withAgentDisplayNames } from '../sections/view/audience-badge';
 import { AccessLevelMenu, GiveAccessButton } from './access-level-menu';
 import type { AccessLevel } from './access-level';
@@ -62,7 +68,7 @@ import { humanizeToolName } from '../connectors/tools/tool-groups';
 import { agentBlockFile, isAgentOwnStoredSet } from '../connectors/tools/policy-sets';
 import { declaredAccessRows, type DeclaredRules } from './declared-access';
 import { useConnectorLogos } from './use-connector-logos';
-import { useAgentConnections, useConnectorAgents, type ConnectionRow, type ConnectorAccount, type LevelPick } from './use-agent-connections';
+import { useAgentConnections, useConnectorAgents, type ConnectionRow, type ConnectorAccount, type LevelPick, type RowSaving } from './use-agent-connections';
 import { useHiddenDefaultConnectors } from './use-connector-access';
 
 type Preset = Exclude<AccessLevel, 'custom'> | 'base';
@@ -89,6 +95,7 @@ export function AgentConnections({
   canEdit,
   onSaved,
   block,
+  simple = false,
 }: {
   projectId: string;
   agentName: string;
@@ -101,8 +108,11 @@ export function AgentConnections({
   onSaved?: () => void;
   /** The agent's block as the page loaded it: what it declares is listed read-only. */
   block?: AgentConfigBlock | null;
+  /** The agent editor with `kortix_v2_ux` on: its row grid, no card, and a gear instead of the three dots. */
+  simple?: boolean;
 }) {
   const t = useTranslations('agentConnections');
+  const tNav = useTranslations('agentSettings.nav');
   const agentAccess = useAgentAccess(projectId);
   const accessInYaml = useFeatureFlag(projectId, 'path_access').enabled;
   const editable = canEdit ?? agentAccess.canEdit;
@@ -125,43 +135,47 @@ export function AgentConnections({
   const openCustomize = (row: ConnectionRow, giving: boolean) =>
     setCustomizing({ row, agentLabel, assign: (set) => (giving ? data.give : data.setLevel).mutateAsync({ row, pick: { set } }).then(() => successToast(t('levelSaved', { account: row.label })), fail) });
 
+  const addButton = editable ? (
+    <Button variant="secondary" onClick={() => setAdding(true)} data-testid="add-connection">
+      <PlusIcon className="size-4 shrink-0" />
+      {t('addConnection')}
+    </Button>
+  ) : null;
+
   return (
-    <section className="space-y-4" data-testid="agent-connections">
-      <header className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h2 className="text-sm font-medium">{t('title')}</h2>
-          <p className="text-muted-foreground text-sm text-pretty">
-            {t('description', { agent: agentLabel })}
-          </p>
-        </div>
-        {editable ? (
-          <Button variant="secondary" onClick={() => setAdding(true)} data-testid="add-connection">
-            <PlusIcon className="size-4 shrink-0" />
-            {t('addConnection')}
-          </Button>
-        ) : null}
-      </header>
+    <section className={simple ? 'space-y-6' : 'space-y-4'} data-testid="agent-connections">
+      {simple ? (
+        <SettingsSectionHeader title={tNav('rows.connections')} action={addButton} className="pb-1" />
+      ) : (
+        <header className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="text-sm font-medium">{t('title')}</h2>
+            <p className="text-muted-foreground text-sm text-pretty">
+              {t('description', { agent: agentLabel })}
+            </p>
+          </div>
+          {addButton}
+        </header>
+      )}
 
       {data.isLoading ? (
-        <div className="space-y-2">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-14 rounded-xl" />
-          ))}
-        </div>
+        <ConnectionsSkeleton />
       ) : data.error ? (
         <ErrorState title={t('loadFailed')} />
       ) : (
-        <ul className="divide-y rounded-xl border">
+        <ul className={simple ? SETTINGS_ROW_GROUP_CLASS : 'divide-y rounded-xl border'}>
           {data.given.map((row) => (
             <GivenRow
+              simple={simple}
               key={row.key}
               projectId={projectId}
               row={row}
-              leading={<ConnectorLogo source={logoOf(row.slug)} size="md" />}
+              leading={<RowLogo source={logoOf(row.slug)} simple={simple} />}
               title={row.connectorName}
               secondary={secondaryOf(row, t('runsAs', { agent: agentLabel }), row.connectorName)}
               kortixHref={kortixHref}
               canEdit={editable}
+              saving={data.savingOf(row)}
               onPick={(level) => void pick(row, level, false)}
               onCustomize={() => openCustomize(row, false)}
               onDefault={() => data.makeDefault.mutateAsync(row).catch(fail)}
@@ -170,13 +184,7 @@ export function AgentConnections({
           ))}
           {hiddenDefaults.map((cell) => (
             <li key={`hidden-${cell.slug}`} className="flex items-center gap-3 px-4 py-3" data-testid={`runs-as-hidden-${cell.slug}`}>
-              <span className="shrink-0">
-                <ConnectorLogo source={logoOf(cell.slug)} size="md" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{cell.name}</span>
-                <span className="text-muted-foreground block truncate text-xs">{t('runsAsHidden')}</span>
-              </span>
+              <RowName simple={simple} leading={<RowLogo source={logoOf(cell.slug)} simple={simple} />} title={cell.name} secondary={t('runsAsHidden')} />
             </li>
           ))}
           {data.given.every((row) => row.builtIn) && hiddenDefaults.length === 0 ? (
@@ -188,13 +196,14 @@ export function AgentConnections({
       )}
 
       {/* Path access on: the list above is what the block declares, and it edits it. */}
-      {block && !accessInYaml ? <DeclaredAccess agentName={agentName} block={block} rows={[...data.given, ...data.available]} logoOf={logoOf} /> : null}
+      {block && !accessInYaml ? <DeclaredAccess agentName={agentName} block={block} rows={[...data.given, ...data.available]} logoOf={logoOf} simple={simple} /> : null}
 
       {adding ? (
         <AddConnectionDialog
           projectId={projectId}
           agentLabel={agentLabel}
           available={data.available}
+          savingOf={data.savingOf}
           logoOf={logoOf}
           onGive={(row, level) => void pick(row, level, true)}
           onCustomize={(row) => openCustomize(row, true)}
@@ -241,8 +250,10 @@ function DeclaredAccess({
   block,
   rows,
   logoOf,
+  simple,
 }: {
   agentName: string;
+  simple: boolean;
   block: AgentConfigBlock;
   /** The view's rows, for each connector's name. */
   rows: readonly ConnectionRow[];
@@ -250,28 +261,26 @@ function DeclaredAccess({
 }) {
   const t = useTranslations('agentConnections');
   const tSets = useTranslations('connectorPolicySets');
+  const tAccess = useTranslations('agentAccess');
   // Path access off: the block's accounts have no effect, so only its inline sets are listed.
   const declared = useMemo(() => declaredAccessRows(block, { accounts: false }), [block]);
   if (declared.length === 0) return null;
   const nameOf = (slug: string) => rows.find((row) => row.slug === slug)?.connectorName ?? slug;
   const rulesOf = (rules: DeclaredRules) =>
-    rules.kind === 'own' ? t('declaredOwnRules', { count: rules.count }) : rules.kind === 'set' ? humanizeToolName(rules.name) : tSets('baseRules');
+    rules.kind === 'own' ? (simple && rules.count === 0 ? tAccess('ownRules') : t('declaredOwnRules', { count: rules.count })) : rules.kind === 'set' ? humanizeToolName(rules.name) : tSets('baseRules');
   return (
     <section className="space-y-2" data-testid="agent-declared-access">
       <h3 className="text-sm font-medium">{t('declaredTitle', { file: agentBlockFile(agentName, false) })}</h3>
-      <ul className="divide-y rounded-xl border">
+      <ul className={simple ? SETTINGS_ROW_GROUP_CLASS : 'divide-y rounded-xl border'}>
         {declared.map((row) => (
           <li key={row.key} className="flex items-center gap-3 px-4 py-3" data-testid={`declared-${row.key}`}>
-            <span className="shrink-0">
-              <ConnectorLogo source={logoOf(row.slug)} size="md" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-2">
-                <span className="truncate text-sm font-medium">{nameOf(row.slug)}</span>
-                {row.isDefault ? <span className="text-muted-foreground shrink-0 text-xs">{t('default')}</span> : null}
-              </span>
-              {row.account ? <span className="text-muted-foreground block truncate text-xs">{row.account}</span> : null}
-            </span>
+            <RowName
+              simple={simple}
+              leading={<RowLogo source={logoOf(row.slug)} simple={simple} />}
+              title={nameOf(row.slug)}
+              mark={row.isDefault ? t('default') : null}
+              secondary={row.account}
+            />
             <span className="text-muted-foreground hidden w-48 shrink-0 text-xs sm:block">
               {row.account ? t(row.private ? 'reachPrivate' : 'reachShared') : null}
             </span>
@@ -302,7 +311,53 @@ function ReachLabel({ row }: { row: ConnectionRow }) {
   );
 }
 
-function GivenRow({
+/** The level a pick reads as in the menu; null: the workspace's rules. */
+function shownLevel(pick: LevelPick): AccessLevel | null {
+  if (pick === 'base') return null;
+  return typeof pick === 'string' ? pick : 'custom';
+}
+
+/** The connector's logo alone, as tall as the row's two lines (`simple`): no tile, no border around a mark. */
+function RowLogo({ source, simple }: { source: ConnectorLogoSource; simple: boolean }) {
+  return <ConnectorLogo source={source} size={simple ? 'lg' : 'md'} bare={simple && resolveConnectorLogo(source).kind !== 'image'} />;
+}
+
+/** A row's mark, its name and its second line. `simple`: the agent editor's own label grid (`SettingLabel`). */
+function RowName({
+  simple,
+  leading,
+  title,
+  mark,
+  secondary,
+}: {
+  simple: boolean;
+  leading: React.ReactNode;
+  title: string;
+  /** A quiet word after the name. */
+  mark?: string | null;
+  secondary?: string | null;
+}) {
+  const name = (
+    <span className="flex items-center gap-2">
+      <span className="truncate text-sm font-medium">{title}</span>
+      {mark ? <span className="text-muted-foreground shrink-0 text-xs font-normal">{mark}</span> : null}
+    </span>
+  );
+  if (simple) return <SettingLabel icon={leading} label={name} help={secondary ? <span className="block truncate">{secondary}</span> : null} />;
+  return (
+    <>
+      <span className="shrink-0">{leading}</span>
+      <span className="min-w-0 flex-1">
+        {name}
+        {secondary ? <span className="text-muted-foreground block truncate text-xs">{secondary}</span> : null}
+      </span>
+    </>
+  );
+}
+
+/** Exported for its test. */
+export function GivenRow({
+  simple = false,
   projectId,
   row,
   leading,
@@ -311,11 +366,13 @@ function GivenRow({
   showReach = true,
   kortixHref,
   canEdit,
+  saving,
   onPick,
   onCustomize,
   onDefault,
   onRemove,
 }: {
+  simple?: boolean;
   projectId: string;
   row: ConnectionRow;
   leading: React.ReactNode;
@@ -328,6 +385,8 @@ function GivenRow({
   /** The row's agent's Kortix view: its switch, role and rules. */
   kortixHref: string;
   canEdit: boolean;
+  /** A save of this agent's connector is running. */
+  saving: RowSaving | null;
   onPick: (level: Preset) => void;
   onCustomize: () => void;
   onDefault: () => void;
@@ -338,16 +397,12 @@ function GivenRow({
   const tSets = useTranslations('connectorPolicySets');
   const isKortix = row.slug === KORTIX_CONNECTOR_SLUG;
   const toolbox = row.builtIn && !isKortix;
+  // The one action a row has when nothing else may change it: the gear is that link.
+  const onlyLink = isKortix || !canEdit;
+  const moreLabel = t('moreFor', { account: row.label });
   return (
     <li className="flex items-center gap-3 px-4 py-3" data-testid={`connection-${row.key}`}>
-      <span className="shrink-0">{leading}</span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="truncate text-sm font-medium">{title}</span>
-          {row.siblings > 0 && row.isDefault ? <span className="text-muted-foreground shrink-0 text-xs">{t('default')}</span> : null}
-        </span>
-        {secondary ? <span className="text-muted-foreground block truncate text-xs">{secondary}</span> : null}
-      </span>
+      <RowName simple={simple} leading={leading} title={title} mark={row.siblings > 0 && row.isDefault ? t('default') : null} secondary={secondary} />
       <span className="hidden w-48 shrink-0 sm:block">{showReach ? <ReachLabel row={row} /> : null}</span>
       <span className="flex w-40 shrink-0 justify-end">
         {toolbox ? (
@@ -362,26 +417,37 @@ function GivenRow({
           </Button>
         ) : (
           <AccessLevelMenu
-            value={row.level}
-            ruleSet={row.policySet}
+            // The pick shows at once; the server's answer replaces it.
+            value={saving?.level ? shownLevel(saving.level) : row.level}
+            ruleSet={saving?.level ? null : row.policySet}
             label={row.label}
-            disabled={!canEdit}
+            disabled={!canEdit || saving !== null}
+            saving={!!saving?.here}
             onPick={onPick}
             onCustomize={onCustomize}
           />
         )}
       </span>
-      <span className="w-8 shrink-0">
-        {toolbox ? null : (
+      <span className={cn('w-8 shrink-0', simple && 'flex justify-end')}>
+        {toolbox ? null : simple && onlyLink ? (
+          <Button asChild variant="ghost" size="icon">
+            <Link
+              href={isKortix ? kortixHref : connectorHref(projectId, row.slug)}
+              aria-label={isKortix ? t('kortixSettings') : t('openConnector', { connector: row.connectorName })}
+            >
+              <GearSixIcon />
+            </Link>
+          </Button>
+        ) : (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label={t('moreFor', { account: row.label })}>
-                <DotsThreeIcon className="size-4" />
+              <Button variant="ghost" size="icon" aria-label={moreLabel}>
+                {simple ? <GearSixIcon /> : <DotsThreeIcon className="size-4" />}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-48">
-              {canEdit && !isKortix ? <DropdownMenuItem onSelect={onCustomize}>{t('customize')}</DropdownMenuItem> : null}
-              {canEdit && row.siblings > 0 && !row.isDefault ? <DropdownMenuItem onSelect={onDefault}>{t('makeDefault')}</DropdownMenuItem> : null}
+              {canEdit && !isKortix ? <DropdownMenuItem disabled={saving !== null} onSelect={onCustomize}>{t('customize')}</DropdownMenuItem> : null}
+              {canEdit && row.siblings > 0 && !row.isDefault ? <DropdownMenuItem disabled={saving !== null} onSelect={onDefault}>{t('makeDefault')}</DropdownMenuItem> : null}
               {isKortix ? (
                 <DropdownMenuItem asChild>
                   <Link href={kortixHref}>{t('kortixSettings')}</Link>
@@ -394,7 +460,7 @@ function GivenRow({
               {canEdit && !row.builtIn ? (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem variant="destructive" onSelect={onRemove}>
+                  <DropdownMenuItem variant="destructive" disabled={saving !== null} onSelect={onRemove}>
                     {t('removeAccess')}
                   </DropdownMenuItem>
                 </>
@@ -411,6 +477,7 @@ function AddConnectionDialog({
   projectId,
   agentLabel,
   available,
+  savingOf,
   logoOf,
   onGive,
   onCustomize,
@@ -421,6 +488,7 @@ function AddConnectionDialog({
   projectId: string;
   agentLabel: string;
   available: ConnectionRow[];
+  savingOf: (row: ConnectionRow) => RowSaving | null;
   logoOf: ReturnType<typeof useConnectorLogos>;
   onGive: (row: ConnectionRow, level: Preset) => void;
   onCustomize: (row: ConnectionRow) => void;
@@ -467,7 +535,7 @@ function AddConnectionDialog({
                   <span className="hidden w-48 shrink-0 sm:block">
                     <ReachLabel row={row} />
                   </span>
-                  <GiveAccessButton label={row.label} onPick={(level) => onGive(row, level)} onCustomize={() => onCustomize(row)} />
+                  <GiveAccessButton label={row.label} disabled={savingOf(row) !== null} saving={!!savingOf(row)?.here} onPick={(level) => onGive(row, level)} onCustomize={() => onCustomize(row)} />
                 </li>
               ))}
             </ul>
@@ -706,6 +774,7 @@ export function ConnectorAgents({ projectId, slug, canEdit: canEditAccess }: { p
       showReach={!grouped}
       kortixHref={kortixHrefOf(row.agent)}
       canEdit={canEdit}
+      saving={data.savingOf(row)}
       onPick={(level) => void pick(row, level, false)}
       onCustomize={() => openCustomize(row, false)}
       onDefault={() => data.makeDefault.mutateAsync(row).catch(fail)}
@@ -790,6 +859,7 @@ export function ConnectorAgents({ projectId, slug, canEdit: canEditAccess }: { p
               <GiveList
                 rows={data.available.filter((row) => row.connectionId === giving.connectionId)}
                 empty={t('giveAgentNoneAccount', { account: giving.label })}
+                savingOf={data.savingOf}
                 onGive={(row, level) => void pick(row, level, true)}
                 onCustomize={(row) => openCustomize(row, true)}
               />
@@ -898,11 +968,13 @@ function useShareTarget(projectId: string) {
 function GiveList({
   rows,
   empty,
+  savingOf,
   onGive,
   onCustomize,
 }: {
   rows: ConnectionRow[];
   empty: string;
+  savingOf: (row: ConnectionRow) => RowSaving | null;
   onGive: (row: ConnectionRow, level: Preset) => void;
   onCustomize: (row: ConnectionRow) => void;
 }) {
@@ -915,7 +987,7 @@ function GiveList({
             <AgentMark slug={row.agent} />
           </LeadSlot>
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{agentDisplayName(row.agent)}</span>
-          <GiveAccessButton label={`${agentDisplayName(row.agent)} · ${row.label}`} onPick={(level) => onGive(row, level)} onCustomize={() => onCustomize(row)} />
+          <GiveAccessButton label={`${agentDisplayName(row.agent)} · ${row.label}`} disabled={savingOf(row) !== null} saving={!!savingOf(row)?.here} onPick={(level) => onGive(row, level)} onCustomize={() => onCustomize(row)} />
         </li>
       ))}
     </ul>

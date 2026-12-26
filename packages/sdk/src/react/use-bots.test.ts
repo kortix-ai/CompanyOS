@@ -20,6 +20,9 @@ const client = {
   cancelQueries: async (opts: { queryKey: unknown[] }) => {
     cancelled.push(opts.queryKey);
   },
+  removeQueries: (opts: { queryKey: unknown[] }) => {
+    for (const e of [...store.values()].filter((entry) => under(entry.key, opts.queryKey))) store.delete(id(e.key));
+  },
   prefetchQuery: async (opts: { queryKey: readonly unknown[]; queryFn: () => unknown }) => {
     prefetched.push(opts);
   },
@@ -63,6 +66,7 @@ const {
   useBots,
   useCreateBot,
   useCreateBotImessagePairing,
+  useDeleteBot,
   useMarkBotRead,
   useNeedsYou,
   useRemoveBotChannel,
@@ -148,19 +152,20 @@ describe('bot reads', () => {
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(reads.map((r) => r[2]));
   });
 
-  test('useBotChat POSTs the chat route on mount and keeps the chat for the session', async () => {
+  test('useBotChat POSTs the threaded chat route (`?threads=1`) on mount and keeps the chat', async () => {
     response = { bot_id: 'B1', user_id: 'u1', session_id: 'S1', generation: 2 };
     const chat = useBotChat('P1', 'B1') as any;
     expect(chat.queryKey).toEqual(qk.project.botChat('P1', 'B1'));
     expect(chat.enabled).toBe(true);
     expect((await chat.queryFn()).session_id).toBe('S1');
-    expect(calls).toEqual([{ method: 'POST', url: `${base}/B1/chat`, body: {} }]);
+    // `threads=1`: the API opens the chat without creating a session; without it, an old client keeps its session.
+    expect(calls).toEqual([{ method: 'POST', url: `${base}/B1/chat?threads=1`, body: {} }]);
     // A refocus must not swap the session under an open thread; a remount asks again.
     expect(chat.refetchOnWindowFocus).toBe(false);
     expect(chat.staleTime).toBe(0);
   });
 
-  test('a read is disabled without its ids (the host passes null while kortix_bot is off) or when the caller disables it', () => {
+  test('a read is disabled without its ids (the host passes null while kortix_v2_ux is off) or when the caller disables it', () => {
     expect((useBots(null) as any).enabled).toBe(false);
     expect((useBots('P1', { enabled: false }) as any).enabled).toBe(false);
     expect((useBot('P1', null) as any).enabled).toBe(false);
@@ -183,6 +188,60 @@ describe('bot mutations', () => {
     expect(read(qk.project.bot('P1', 'B1'))).toEqual(BOT);
     expect(read(qk.project.botList('P1', false))).toEqual([BOT, { bot_id: 'B0', name: 'Old' }]);
     expect(invalidated).toEqual([[...qk.project.botLists('P1')]]);
+  });
+
+  test('delete takes the Bot out of every list at once and DELETEs it', async () => {
+    seed(qk.project.botList('D1', false), [{ bot_id: 'b0' }, { bot_id: 'b1' }, { bot_id: 'b2' }]);
+    seed(qk.project.bot('D1', 'b1'), { bot_id: 'b1' });
+    response = { bot_id: 'b1', removed_triggers: [] };
+    const del = useDeleteBot('D1') as any;
+    const context = await del.onMutate('b1');
+    expect(read(qk.project.botList('D1', false))).toEqual([{ bot_id: 'b0' }, { bot_id: 'b2' }]);
+    await del.mutationFn('b1');
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', url: 'http://test.local/workspaces/D1/bots/b1' });
+    del.onSuccess(undefined, 'b1', context);
+    del.onSettled(undefined, null, 'b1');
+    expect(read(qk.project.bot('D1', 'b1'))).toBeUndefined();
+    expect(invalidated).toContainEqual([...qk.project.botLists('D1')]);
+  });
+
+  test('several deletes in a row: a list read that lands in between never brings a deleted Bot back', async () => {
+    seed(qk.project.botList('D2', false), [{ bot_id: 'b0' }, { bot_id: 'b1' }, { bot_id: 'b2' }]);
+    const del = useDeleteBot('D2') as any;
+    const first = await del.onMutate('b1');
+    await del.onMutate('b2');
+    del.onSuccess(undefined, 'b1', first);
+    del.onSettled(undefined, null, 'b1');
+    // b2 still runs: nothing reads the lists again yet.
+    expect(invalidated).toEqual([]);
+    // The server still lists b2 (its delete runs) and an old read still lists b1.
+    response = { bots: [{ bot_id: 'b0' }, { bot_id: 'b1' }, { bot_id: 'b2' }] };
+    expect(await (useBots('D2') as any).queryFn()).toEqual([{ bot_id: 'b0' }]);
+    del.onSuccess(undefined, 'b2');
+    del.onSettled(undefined, null, 'b2');
+    expect(invalidated).toContainEqual([...qk.project.botLists('D2')]);
+  });
+
+  test('a refused delete puts back only its own Bot, in its place, while the others stay gone', async () => {
+    seed(qk.project.botList('D3', false), [{ bot_id: 'b0' }, { bot_id: 'b1' }, { bot_id: 'b2' }, { bot_id: 'b3' }]);
+    const del = useDeleteBot('D3') as any;
+    const b1 = await del.onMutate('b1');
+    await del.onMutate('b2');
+    del.onError(new Error('refused'), 'b1', b1);
+    expect(read(qk.project.botList('D3', false))).toEqual([{ bot_id: 'b0' }, { bot_id: 'b1' }, { bot_id: 'b3' }]);
+    response = { bots: [{ bot_id: 'b0' }, { bot_id: 'b1' }, { bot_id: 'b2' }, { bot_id: 'b3' }] };
+    expect(await (useBots('D3') as any).queryFn()).toEqual([{ bot_id: 'b0' }, { bot_id: 'b1' }, { bot_id: 'b3' }]);
+  });
+
+  test('a Bot that is gone already (404) deletes as done; any other refusal rejects', async () => {
+    const del = useDeleteBot('D4') as any;
+    const answer = (status: number, code: string) => {
+      globalThis.fetch = mock(async () => new Response(JSON.stringify({ error: code, code }), { status, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+    };
+    answer(404, 'bot_not_found');
+    expect(await del.mutationFn('b1')).toEqual({ bot_id: 'b1', removed_triggers: [] });
+    answer(409, 'bot_is_default');
+    await expect(del.mutationFn('b1')).rejects.toMatchObject({ status: 409 });
   });
 
   test('update, archive and unarchive store the returned Bot, refresh the lists, and never re-read the Bot they just got', async () => {

@@ -5,7 +5,7 @@
  * in all, and its message holds at most `CONFIG_CHANGE_MAX_MESSAGE_BYTES`.
  */
 import { describe, expect, test } from 'bun:test';
-import { CONFIG_CHANGE_MAX_BYTES, CONFIG_CHANGE_MAX_MESSAGE_BYTES, CONFIG_CHANGE_MAX_PATHS, ConfigChangeRequestSchema } from '../config-change';
+import { CONFIG_CHANGE_MAX_BYTES, CONFIG_CHANGE_MAX_MESSAGE_BYTES, CONFIG_CHANGE_MAX_PATHS, ConfigChangeRequestSchema, configChangeBytes } from '../config-change';
 
 const change = (files: Array<{ path: string; content: string }>, removes: string[] = []) => ({ files, removes, base: 'vc_base', message: 'synthetic' });
 const ok = (value: unknown) => ConfigChangeRequestSchema.safeParse(value).success;
@@ -20,6 +20,13 @@ describe('ConfigChangeRequestSchema', () => {
 
   test('a path with a space, a quote or a non-ASCII letter passes', () => {
     expect(ok(change([{ path: 'agents/my "quoted" agent.md', content: 'x' }], ['agents/café.md']))).toBe(true);
+  });
+
+  test('a file holds its text or its bytes in base64, one of the two; the bytes count, not their base64', () => {
+    const file = (extra: object) => ok({ files: [{ path: 'apps/site/logo.png', ...extra }], removes: [], base: 'vc_base', message: 'synthetic' });
+    expect([file({ content: '' }), file({ content_base64: 'iVD/' }), file({ content_base64: '', mode: '100755' })]).toEqual([true, true, true]);
+    expect([file({}), file({ content: 'x', content_base64: 'eA==' }), file({ content_base64: 'eA=' }), file({ content: 'x', mode: '100600' })]).toEqual([false, false, false, false]);
+    expect(configChangeBytes([{ content: 'é' }, { content_base64: 'eA==' }, { content_base64: 'eHg=' }, { content_base64: 'eHh4' }])).toBe(2 + 1 + 2 + 3);
   });
 
   test(`at most ${CONFIG_CHANGE_MAX_PATHS} paths, files and removes together`, () => {

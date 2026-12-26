@@ -75,9 +75,9 @@ import {
 import { logger } from '../../lib/logger';
 import { resolveProjectSandboxRegion } from '../../platform/services/sandbox-region';
 import { db } from '../../shared/db';
-import { errorSqlstate } from '../../shared/error-cause';
+import { errorSqlstate, failureText, failureNames } from '../../shared/error-cause';
 import { canonicalTreePath } from '../../shared/config-folders';
-import { sortUtf8By } from '../../shared/utf8-order';
+import { compareUtf8, sortUtf8By } from '../../shared/utf8-order';
 import { projectsView } from '../../workspaces/rows';
 import { ConfigPathInvalidError, ConfigVersionInvalidError, type ConfigTreeEntry, type ConfigWrite, type ConfigWriteResult } from '../config-source/types';
 import { RepoFileNotFoundError } from '../git/files';
@@ -348,14 +348,14 @@ async function openUnqueuedConfigVolume(projectId: string, region: string | null
   try {
     await deleteDriveVolume({ name: opened.volume.name, region: queued.region, unfenced: true });
   } catch (cause) {
-    logger.warn(`[config-volume] deleting the queued volume ${opened.volume.name} before a new first use failed`, { projectId, error: String(cause) });
+    logger.warn(`[config-volume] deleting the queued volume ${opened.volume.name} before a new first use failed`, { projectId, error: failureText(cause) });
     throw deleting('and deleting it failed now');
   }
   const fresh = await openBlockVolume(name, region);
   if (fresh.volume.name === opened.volume.name) throw deleting('and Platinum opened it again');
   // The volume is gone: a queue row left by a failed drop only makes the drain send one more delete (`missing_ok`).
   await dropQueuedVolumeDeletion(opened.volume.name).catch((cause: unknown) => {
-    logger.warn(`[config-volume] dropping the queued deletion of ${opened.volume.name} failed; the drain deletes it again`, { error: String(cause) });
+    logger.warn(`[config-volume] dropping the queued deletion of ${opened.volume.name} failed; the drain deletes it again`, { error: failureText(cause) });
   });
   logger.info(`[config-volume] deleted the queued volume ${opened.volume.name} of project ${projectId}; opened ${fresh.volume.name} in its place`);
   return fresh;
@@ -388,7 +388,7 @@ export async function ensureConfigVolume(projectId: string): Promise<ConfigVolum
   } catch (err) {
     if (errorSqlstate(err) === '23503' && !(await findConfigVolumeRow(projectId)) && (await holdsNoVersion(volume))) {
       await deleteDriveVolume(volume).catch((cause: unknown) => {
-        logger.warn(`[config-volume] removing the volume of a vanished workspace failed: ${volume.name}`, { error: String(cause) });
+        logger.warn(`[config-volume] removing the volume of a vanished workspace failed: ${volume.name}`, { error: failureText(cause) });
       });
     }
     throw err;
@@ -483,7 +483,7 @@ async function fillPathIndex(cv: ConfigVolume, projectId: string, head: string, 
     }
   } catch (err) {
     logger.warn(`[config-volume] filling the path index of ${cv.volume.name} failed; the next reconcile tries again`, {
-      error: err instanceof Error ? err.name : typeof err,
+      error: failureNames(err),
       code: (err as { code?: unknown } | null)?.code ?? null,
     });
   }
@@ -646,6 +646,82 @@ const treeEntry = (e: ListedEntry): ConfigTreeEntry => ({
   size: Number(e.size),
   ...(Number.isInteger(e.mode) ? { mode: (e.mode as number) & 0o777 } : {}),
 });
+
+/**
+ * The names of the entries at the top of the config at version `at`: its
+ * files and its folders, one level, no symlink (decision AD81: the seed
+ * gives the rest of the config its level entry by entry). Pages until the
+ * listing ends; each page stops with its own 60 s timeout. Throws
+ * `ConfigVersionInvalidError` for an unknown version.
+ */
+export async function listConfigTopEntries(cv: ConfigVolume, at: string): Promise<string[]> {
+  const names = new Set<string>();
+  let cursor: string | undefined;
+  try {
+    do {
+      const signal = AbortSignal.timeout(60_000);
+      const page = await whileIndexPending(() => listVolumeFilesPage(cv.volume, '/', { recursive: false, cursor, at, signal, limit: CONFIG_LIST_PAGE_ENTRIES }));
+      for (const e of page.entries as ListedEntry[]) {
+        const name = e.path.replace(/^\/+/, '').split('/')[0];
+        if (name && (e.type === 'file' || e.type === 'dir')) names.add(name);
+      }
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor);
+  } catch (err) {
+    if (isUnknownVersion(err)) throw unknownVersionError(at, err);
+    if (isMissingPath(err)) return [];
+    throw err;
+  }
+  return sortUtf8By([...names], (name) => name);
+}
+
+/**
+ * The first `limit` files of version `at` that `keep` keeps, in byte order,
+ * after the path `after` (null: from the first), and whether the version
+ * holds more. It reads the whole listing, in pages of
+ * {@link CONFIG_LIST_PAGE_ENTRIES} entries (folders count), and past
+ * {@link CONFIG_LIST_MAX_PAGES} pages throws {@link CONFIG_LISTING_TOO_LARGE_CODE}.
+ * It holds at most one page and `limit` + 1 files, and never depends on the
+ * order or the form of Platinum's cursor: that cursor never leaves the API,
+ * so a caller never learns a path `keep` drops. A macrotask runs between two
+ * pages. Each page waits while Platinum builds an index, and stops with
+ * `signal` or its own 60 s timeout. Throws `ConfigVersionInvalidError` for
+ * an unknown version.
+ */
+export async function configFilesAfter(
+  cv: ConfigVolume,
+  opts: { at: string; after: string | null; limit: number; keep: (path: string) => boolean; signal?: AbortSignal },
+): Promise<{ files: ConfigTreeEntry[]; more: boolean }> {
+  let kept: ConfigTreeEntry[] = [];
+  let cursor: string | undefined;
+  try {
+    for (let pages = 0; pages === 0 || cursor; pages++) {
+      if (pages === CONFIG_LIST_MAX_PAGES) {
+        throw new DriveStorageError(400, `The config at ${opts.at} holds more than ${CONFIG_LIST_MAX_PAGES} pages of ${CONFIG_LIST_PAGE_ENTRIES} entries`, CONFIG_LISTING_TOO_LARGE_CODE);
+      }
+      if (pages > 0) await new Promise<void>((resolve) => setImmediate(resolve));
+      const pageTimeout = AbortSignal.timeout(60_000);
+      const signal = opts.signal ? AbortSignal.any([opts.signal, pageTimeout]) : pageTimeout;
+      const page = await whileIndexPending(
+        () => listVolumeFilesPage(cv.volume, '/', { recursive: true, cursor, at: opts.at, signal, limit: CONFIG_LIST_PAGE_ENTRIES }),
+        opts.signal,
+      );
+      for (const e of page.entries as ListedEntry[]) {
+        if (e.type !== 'file') continue;
+        const entry = treeEntry(e);
+        if ((opts.after === null || compareUtf8(entry.path, opts.after) > 0) && opts.keep(entry.path)) kept.push(entry);
+      }
+      if (kept.length > opts.limit + 1) kept = sortedByPath(kept).slice(0, opts.limit + 1);
+      cursor = page.next_cursor ?? undefined;
+    }
+  } catch (err) {
+    if (isUnknownVersion(err)) throw unknownVersionError(opts.at, err);
+    if (isMissingPath(err)) return { files: [], more: false };
+    throw err;
+  }
+  const sorted = sortedByPath(kept);
+  return { files: sorted.slice(0, opts.limit), more: sorted.length > opts.limit };
+}
 
 /** Sorts `files` in byte order of the UTF-8 paths, as git lists a tree (`localeCompare` would put `B.md` after `a.md`), with no allocation per comparison. */
 const sortedByPath = (files: ConfigTreeEntry[]) => sortUtf8By(files, (file) => file.path);
@@ -840,7 +916,7 @@ async function recordHead(cv: ConfigVolume, from: string | null, to: string): Pr
           CONFIG_SAVE_MAY_HAVE_LANDED.headNotRecorded,
         );
       }
-      logger.warn(`[config-volume] recording head ${to} of ${cv.volume.name} failed; trying again`, { error: err instanceof Error ? err.message : String(err) });
+      logger.warn(`[config-volume] recording head ${to} of ${cv.volume.name} failed; trying again`, { error: failureText(err) });
     }
   }
 }
@@ -993,7 +1069,11 @@ async function repeatCommit(cv: ConfigVolume, uploadId: string, base: string | u
  * ({@link repeatCommit}).
  */
 async function commitFiles(cv: ConfigVolume, save: StagedSave, blocks: Map<string, Uint8Array<ArrayBuffer>>, said: VolumeAttribution): Promise<VolumeWriteCommit> {
-  const uploadId = await stageUpload(cv, save, blocks, said);
+  return commitStaged(cv, save, await stageUpload(cv, save, blocks, said));
+}
+
+/** The commit half of {@link commitFiles}, for an upload whose blocks are at the store. */
+async function commitStaged(cv: ConfigVolume, save: Pick<StagedSave, 'base'>, uploadId: string): Promise<VolumeWriteCommit> {
   let raw: unknown;
   try {
     raw = await commitVolumeUpload(cv.volume, uploadId, save.base !== undefined ? { base_id: save.base } : undefined);
@@ -1059,9 +1139,19 @@ export async function saveConfigVersionBytes(
   const files = planFiles(write.files, blocks);
   const head = await reconcileConfigHead(cv);
   if (write.base !== undefined && write.base !== head) return { status: 'head_moved' };
+  return landSave(cv, write, head, () => commitFiles(cv, { files, removes, ...(write.base !== undefined ? { base: write.base } : {}) }, blocks, configAttribution(write.author, write.message)));
+}
+
+/** Run `commitSave` and record the head it leaves; `head` is the one read before it. */
+async function landSave(
+  cv: ConfigVolume,
+  write: { base?: string; author: ConfigWrite['author']; message: string },
+  head: string | null,
+  commitSave: () => Promise<VolumeWriteCommit>,
+): Promise<ConfigWriteResult> {
   let commit: VolumeWriteCommit;
   try {
-    commit = await commitFiles(cv, { files, removes, ...(write.base !== undefined ? { base: write.base } : {}) }, blocks, configAttribution(write.author, write.message));
+    commit = await commitSave();
   } catch (err) {
     if (write.base !== undefined && isHeadMoved(err)) return { status: 'head_moved', ...(err instanceof DriveHeadMovedError && err.mergePending ? { merge_pending: true as const } : {}) };
     throw err;
@@ -1090,6 +1180,37 @@ export async function saveConfigVersionBytes(
   return {
     status: 'applied',
     version: { id: commit.commit_id, author: write.author, message: write.message, created_at: new Date().toISOString() },
+  };
+}
+
+/** A save whose bytes are at the store and that nobody sees yet. */
+export interface StagedConfigSave {
+  /** Land it on its base: `head_moved` when another write came first. Once. */
+  commit(): Promise<ConfigWriteResult>;
+  /** Give the upload back. Never throws. */
+  cancel(): Promise<void>;
+}
+
+/**
+ * The two halves of {@link saveConfigVersionBytes} apart, for a large save
+ * that must land at one moment (the `config_one_tree` switch): this sends the
+ * bytes, `commit()` makes the version. An upload the store holds lapses after
+ * minutes: commit it at once.
+ */
+export async function stageConfigVersionBytes(
+  cv: ConfigVolume,
+  write: { files: ConfigFileBytes[]; base: string; author: ConfigWrite['author']; message: string },
+): Promise<StagedConfigSave> {
+  const blocks = new Map<string, Uint8Array<ArrayBuffer>>();
+  const files = planFiles(write.files, blocks);
+  const uploadId = await stageUpload(cv, { files, removes: [], base: write.base }, blocks, configAttribution(write.author, write.message));
+  return {
+    commit: async () => {
+      const head = await reconcileConfigHead(cv);
+      if (head !== write.base) return { status: 'head_moved' };
+      return landSave(cv, write, head, () => commitStaged(cv, write, uploadId));
+    },
+    cancel: () => cancelVolumeUpload(cv.volume, uploadId).then(() => undefined, () => undefined),
   };
 }
 

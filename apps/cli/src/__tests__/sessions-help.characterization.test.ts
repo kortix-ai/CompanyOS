@@ -1,8 +1,9 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 /**
  * Characterization of the sessions family's help decision (KRTX-4804): for
@@ -20,8 +21,6 @@ import { join, resolve } from 'node:path';
  * stdout — the pins hold both shapes.
  */
 
-const CLI_ROOT = resolve(import.meta.dir, '..', '..');
-const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
 
 const dir = mkdtempSync(join(tmpdir(), 'sessions-help-characterization-'));
 
@@ -37,7 +36,8 @@ const trailingNewlines = (s: string) => /(\n+)$/.exec(s)?.[1].length ?? 0;
 type Pin = [number, string, number, ('help' | 'empty')?];
 
 const PINS: Record<string, Pin> = {
-  chat: [1, '53ac2cd37bf635481e1db17ddd449b5f5d798700d8c70939731c099a8c6102d9', 2, 'empty'],
+  // `--agent` switches the session (KRTX-5912).
+  chat: [1, '957720a021092b660a130217f252af7fa8065c414d72a0f3ba0669fe078a97a0', 2, 'empty'],
   log: [1, '1c2aa839ede4a9bb2df73c8a8574f6fd150d27e4008de41e9534f4783669f1c1', 2, 'empty'],
   status: [1, '5f209fc572d0a7acb8d95907588435959c13c2cdf13b74503b603524afdb59a3', 2, 'empty'],
   digest: [1, '1b98706b9b37fff00642271c6dab8ed12e0c236d4cf58cf3c05a80835803e029', 2, 'empty'],
@@ -50,16 +50,17 @@ const PINS: Record<string, Pin> = {
   approve: [2, 'dc12cdc172d1c4613cc155486dec12b0ea68ecb00c96c03991c7edccb943d7e4', 2],
   answer: [2, 'f56c86211bced1c3d7531eb3b82b0889251de89b3c98c0ee95658605f92634e1', 2],
   approvals: [2, '65b3a5675a051f2a856d00c24e56d5214a0905bb653ed7ac3724678c77de3fd8', 2],
-  cp: [2, 'd7a53a21e6591c386a5af4c868dc69cff0ec084f2e76fd5f6b641fff1b5a0ec9', 2, 'help'],
+  cp: [2, '79138f1762aea07a8701ce3a9094e2b96d6233416c59b6a36487862553dae407', 2, 'help'],
   stop: [2, 'd7f06d7a478438a30a1f30136969082e740a0cf197ba650a9435a24436248738', 2],
   resize: [2, '6222f387af4bc959f07b75da773e04df30b9ed6d38af49596e30a3b16af753a3', 2, 'help'],
   start: [2, 'fc37a9895a4033ce54aac8cfe7279c937dbe1e7e746d51de062dad5ee32af342', 2],
   restore: [2, '4ef80b50c8cd6ab9e2ca1523a8dc863c7af7dfcab6bc0b9770e1fd7fb23369ee', 2],
   recover: [2, '830ab1b89ca9a3907a29e2329b3b04f5dc6c61c97a9f39aa2d41157fdda35080', 2],
   model: [2, '771511ba280e0a606b36a83cd0cba29dba939cb134470f81bada615b27539884', 2],
+  agent: [2, '511ee5e5b0d36f45f20d1cd1ede0453eb37458997df7834b872beeed50286064', 2],
   compact: [2, 'a5d0b1abfd4003235499140032d54cdbf0c181a08718b80fdc1ffd498d6fd4cb', 2],
   queue: [2, '165125be3cb823515f69e2a44143ac1d80d646d39832382d974066a2247729af', 2],
-  files: [2, '49f8fa5645ff956545afdcbec8a577c8de1b127a1abcff4fcab39a9e0308aaf7', 2],
+  files: [2, 'b2019aa205bb81dbe0eebfd6a1bb9f9781ac0dd148cb745e8e2edf7769b5e2c9', 2],
   share: [2, '2f62b3b7ab54ef4ac12f1523577964169e55f67c844ef947b77ab860191e5386', 2],
   links: [2, '6880e58aa8160b7d36c4c24e064fa1ed277c34638cd966f94b7742681e1caf31', 2],
   'wait-for': [2, '1f8f17ba3961f6deecace824b589c9943f6748ac62fbd64f953c3714ddda8d18', 2, 'help'],
@@ -73,7 +74,8 @@ const PINS: Record<string, Pin> = {
  *  guard and the group's own `--help` all print the same bytes. */
 // PR #12798 added space-related session flags to the group help. The terminal
 // protocol with resume added `shell -- <command>`. `resize` added its line.
-const GROUP_HELP_SHA = '408abe51cb25af78f3ad3cc9ae2822e0d015c51826ef2ea04eb636079926ea3c';
+// `agent` added its line (KRTX-5912).
+const GROUP_HELP_SHA = '58487191a5cf28c59c8dbee7e4113fd77cff4844c8f2d4a1b3daeed162f52f69';
 
 async function runCli(args: string[]) {
   const env: Record<string, string | undefined> = {
@@ -96,7 +98,7 @@ async function runCli(args: string[]) {
     delete env[key];
   }
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...cliCommand, ...args],
     cwd: dir,
     env: env as Record<string, string>,
     stdin: 'ignore',

@@ -7,7 +7,7 @@ import { db } from '../../shared/db';
 import { isAccountManager } from '../access';
 import { createRoute, z } from '@hono/zod-openapi';
 import { projectAccessRequests } from '@kortix/db';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import {
   ensureOrgMembership,
   grantProjectRole,
@@ -15,6 +15,7 @@ import {
   assertProjectCapability,
 } from '../lib/access';
 import {
+  listPendingJoinRequests,
   notifyProjectAccessRequestManagers,
   releaseProjectAccessApproval,
   reviewProjectAccessRequest,
@@ -152,6 +153,7 @@ export function registerAccessRequestsRoutes(): void {
       accountId: project.accountId,
       projectId,
       requesterUserId: userId,
+      requestId: created.requestId,
       requesterEmail: created.requesterEmail,
       message,
     });
@@ -161,7 +163,7 @@ export function registerAccessRequestsRoutes(): void {
   );
 
   // GET /v1/projects/:projectId/access-requests
-  // Managers review pending "request access" asks from the Members screen.
+  // Managers review pending "request access" asks in Review.
 
   projectsApp.openapi(
     createRoute({
@@ -191,14 +193,7 @@ export function registerAccessRequestsRoutes(): void {
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE);
 
-    const rows = await db
-      .select()
-      .from(projectAccessRequests)
-      .where(and(
-        eq(projectAccessRequests.projectId, projectId),
-        eq(projectAccessRequests.status, 'pending'),
-      ))
-      .orderBy(desc(projectAccessRequests.createdAt));
+    const rows = await listPendingJoinRequests(projectId);
 
     return c.json({ requests: rows.map(serializeProjectAccessRequest) });
   },

@@ -16,10 +16,11 @@ import { actorOf } from '../../iam/actor';
 import { auth, boundedIssues, errors, json } from '../../openapi';
 import { getRequestOnBehalfOf } from '../../middleware/on-behalf-of';
 import { isProjectSessionPrincipal } from '../../middleware/agent-scope';
+import { callerKortixSessionId } from '../../middleware/caller-session';
 import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
 import type { AppEnv } from '../../types';
-import { loadProjectForUser } from '../lib/access';
+import { assertProjectCapability, loadProjectForUser, readableSession, sessionAccessRequestable } from '../lib/access';
 import { readAccessManifest } from '../lib/config-volume-head';
 import { credentialHeadersOf, grantDeciderOf } from '../lib/http-grant-decider';
 import { projectsApp } from '../lib/app';
@@ -29,36 +30,45 @@ import {
   createGrantRequest,
   decideGrantRequest,
   getGrantRequest,
+  grantRequestNames,
   agentListRequestError,
   grantRequestShapeError,
   grantRequestTargetError,
   grantRequestTitle,
   listOpenGrantRequests,
   type GrantLevel,
+  type GrantRequestNames,
   type GrantRequestRow,
   type GrantRequester,
   type GrantResourceType,
 } from '../lib/grant-requests';
+import { notifySessionAccessRequested } from '../lib/notification-recipients';
 import { askReviewUrl, surfaceSessionIdOf } from '../lib/session-asks';
+
+/** Postgres text holds no zero byte: the insert would answer 500 (22021). */
+const noZeroByte = (text: string) => !text.includes('\u0000');
+const ZERO_BYTE = 'must not contain a zero byte';
 
 const CreateBody = z.object({
   resource_type: z.enum(GRANT_RESOURCE_TYPES),
-  resource_id: z.string().trim().min(1).max(512),
+  resource_id: z.string().trim().min(1).max(512).refine(noZeroByte, ZERO_BYTE),
   level: z.enum(GRANT_LEVELS).default('use'),
-  reason: z.string().trim().max(1000).optional(),
+  reason: z.string().trim().max(1000).refine(noZeroByte, ZERO_BYTE).optional(),
 });
 
 const RequestView = z.object({
   request_id: z.string(),
   ask_id: z.string().nullable(),
-  /** The ask's Review link to pass to whoever decides; null for a request no session carries. */
-  review_url: z.string().nullable(),
+  /** Its Review link, to pass to whoever decides. */
+  review_url: z.string(),
   requester_type: z.enum(['agent', 'user']),
   agent_name: z.string().nullable(),
   requester_user_id: z.string().nullable(),
+  requester_name: z.string().nullable().openapi({ description: 'The person who asks, for a person who may decide the request; else null.' }),
   session_id: z.string().nullable(),
   resource_type: z.string(),
   resource_id: z.string(),
+  resource_name: z.string().nullable().openapi({ description: 'The title of a session asked for, for a person who may decide the request; else null.' }),
   level: z.string(),
   reason: z.string().nullable(),
   title: z.string(),
@@ -67,20 +77,24 @@ const RequestView = z.object({
   expires_at: z.string(),
 }).openapi('GrantRequest');
 
-export function serializeGrantRequest(row: GrantRequestRow) {
+/** `names` only for a person who may decide `row` (`grantRequestNames`). */
+function serializeGrantRequest(row: GrantRequestRow, names?: GrantRequestNames) {
   return {
     request_id: row.id,
     ask_id: row.sessionId ? `grant:${row.id}` : null,
-    review_url: row.sessionId ? askReviewUrl(row.projectId, `grant:${row.id}`) : null,
+    // Review lists a session's request as that session's ask, any other one as `request:<id>`.
+    review_url: askReviewUrl(row.projectId, `${row.sessionId ? 'grant' : 'request'}:${row.id}`),
     requester_type: row.requesterType as 'agent' | 'user',
     agent_name: row.agentName,
     requester_user_id: row.requesterUserId,
+    requester_name: names?.requester ?? null,
     session_id: row.sessionId,
     resource_type: row.resourceType,
     resource_id: row.resourceId,
+    resource_name: names?.resource ?? null,
     level: row.level,
     reason: row.reason,
-    title: grantRequestTitle(row),
+    title: grantRequestTitle(row, names),
     status: (row.decision === 'allow' ? 'allowed' : row.decision === 'deny' ? 'denied' : 'open') as 'open' | 'allowed' | 'denied',
     asked_at: isoTimestamp(row.askedAt),
     expires_at: isoTimestamp(row.expiresAt),
@@ -124,6 +138,18 @@ async function requesterOf(c: Context<AppEnv>, accountId: string, userId: string
   return { type: 'user', userId };
 }
 
+/** Null when this person may ask for the session; else the refusal. A member without session read gets that 403. */
+async function sessionRequestRefusal(c: Context<AppEnv>, loaded: NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>, sessionId: string) {
+  const binding = callerKortixSessionId(c);
+  if (binding !== null) return { status: 400, body: { error: 'A person asks for a session themselves, not through an agent', code: 'grant_request_unsupported' } } as const;
+  await assertProjectCapability(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, PROJECT_ACTIONS.PROJECT_SESSION_READ);
+  if (await readableSession(loaded, sessionId, binding)) {
+    return { status: 400, body: { error: 'You may already open this session', code: 'grant_already_held' } } as const;
+  }
+  if (await sessionAccessRequestable(loaded, sessionId, binding)) return null;
+  return { status: 404, body: { error: `No session "${sessionId}" in this workspace`, code: 'grant_resource_not_found' } } as const;
+}
+
 export function registerGrantRequestRoutes(): void {
   projectsApp.openapi(
     createRoute({
@@ -139,7 +165,7 @@ export function registerGrantRequestRoutes(): void {
         'or `manage` for a folder). An agent asks for an `app` (slug), `connector` (slug, or a shared account\'s connection id), ' +
         '`secret` (name), `permission` (workspace action), `skill`, `command`, `extension`, `tool` (name) or `folder` ' +
         '(`<drive id>:<path>`). A person asks for an `app`, a shared account (`connector`, its connection id), a shared `secret`, ' +
-        'a `folder`, an `agent` to run, or the `role` `manager`. Every refusal a grant can fix carries the exact body as ' +
+        'a `folder`, an `agent` to run, the `role` `manager`, or a `session` they may not read (its id, level `read`). Every refusal a grant can fix carries the exact body as ' +
         '`request_access`. Whoever could grant it decides it (Needs you, Review, `kortix access asks`); an agent\'s session ' +
         'hears the decision. Asking again for the same thing returns the open request. 404 `grant_resource_not_found`: no such resource.',
       ...auth,
@@ -159,6 +185,10 @@ export function registerGrantRequestRoutes(): void {
       const requester = await requesterOf(c, loaded.row.accountId, loaded.userId);
       const shape = grantRequestShapeError(requester.type, resource_type, level, resource_id);
       if (shape) return c.json({ error: shape, code: 'grant_request_unsupported' }, 400);
+      if (resource_type === 'session') {
+        const refusal = await sessionRequestRefusal(c, loaded, resource_id);
+        if (refusal) return c.json(refusal.body, refusal.status);
+      }
       const missing = await grantRequestTargetError({ projectId, requesterType: requester.type, resourceType: resource_type, resourceId: resource_id });
       if (missing) return c.json(missing, 404);
       if (requester.type === 'agent') {
@@ -167,7 +197,7 @@ export function registerGrantRequestRoutes(): void {
         const invalid = agentListRequestError(manifest, requester.agentName, resource_type as GrantResourceType, resource_id);
         if (invalid) return c.json({ error: invalid, code: 'grant_request_invalid' }, 400);
       }
-      const { row } = await createGrantRequest({
+      const { row, created } = await createGrantRequest({
         accountId: loaded.row.accountId,
         projectId,
         requester,
@@ -176,6 +206,8 @@ export function registerGrantRequestRoutes(): void {
         level: level as GrantLevel,
         reason: reason ?? null,
       });
+      // Fire-and-forget: it never throws and never delays or fails the request.
+      if (created && resource_type === 'session') void notifySessionAccessRequested(row);
       return c.json(serializeGrantRequest(row), 202);
     },
   );
@@ -202,12 +234,14 @@ export function registerGrantRequestRoutes(): void {
       // A session sees its own agent's (or its person's) requests; a person sees their own and the ones they may decide.
       const requester = isProjectSessionPrincipal(c) ? await requesterOf(c, loaded.row.accountId, loaded.userId) : null;
       const mayDecide = grantDeciderOf(c, loaded, projectId);
+      const isOwn = (row: GrantRequestRow) => row.requesterType === 'user' && row.requesterUserId === loaded.userId;
       const visible = requester
         ? rows.filter((row) => (requester.type === 'agent' ? row.agentName === requester.agentName : row.requesterType === 'user' && row.requesterUserId === requester.userId))
-        : (await Promise.all(rows.map(async (row) => ((row.requesterType === 'user' && row.requesterUserId === loaded.userId) || (await mayDecide(row)) ? row : null)))).filter(
+        : (await Promise.all(rows.map(async (row) => (isOwn(row) || (await mayDecide(row)) ? row : null)))).filter(
             (row): row is GrantRequestRow => row !== null,
           );
-      return c.json({ requests: visible.map(serializeGrantRequest) }, 200);
+      const names = await grantRequestNames(requester ? [] : visible.filter((row) => !isOwn(row)));
+      return c.json({ requests: visible.map((row) => serializeGrantRequest(row, names.get(row.id))) }, 200);
     },
   );
 

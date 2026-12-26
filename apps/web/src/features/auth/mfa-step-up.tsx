@@ -46,6 +46,7 @@ import { successToast } from '@kortix/ui/toast';
 import { performSignOut } from '@/lib/auth/perform-sign-out';
 import { invalidateTokenCache } from '@/lib/auth-token';
 import { type AALResponse, mfaChallengeRequired, supabaseMFAService } from '@/lib/supabase/mfa';
+import { ProjectPendingScreen } from '@/components/projects/project-pending-screen';
 import { useAuth } from '@/features/providers/auth-provider';
 import { MFA_AAL_QUERY_KEY, MFA_FACTORS_QUERY_KEY } from '@/hooks/account/use-mfa';
 import { useTranslations } from '@/i18n/use-translations';
@@ -135,6 +136,9 @@ export function MfaChallengeDialog({ open, dismissible, onDismiss, onVerified }:
       onVerified?.();
       window.dispatchEvent(new CustomEvent(MFA_VERIFIED_EVENT));
     },
+    // The inline alert under the code shows a wrong code. Without this no-op the
+    // QueryClient's default mutation `onError` adds a second, raw toast.
+    onError: () => {},
   });
   const canVerify = code.length === 6 && !verify.isPending;
   const noFactor = !factorsQuery.isLoading && !factor;
@@ -188,7 +192,7 @@ export function MfaChallengeDialog({ open, dismissible, onDismiss, onVerified }:
                 }}
               />
               {verify.isError ? (
-                <p role="alert" className="text-destructive mt-2 text-sm">
+                <p id="mfa-code-error" role="alert" className="text-destructive mt-2 text-sm">
                   {t('invalidCode')}
                 </p>
               ) : null}
@@ -259,8 +263,11 @@ function CodeCells({
       id="mfa-code"
       maxLength={6}
       pattern={REGEXP_ONLY_DIGITS}
+      pasteTransformer={(pasted) => pasted.replace(/[\s-]/g, '')}
       value={code}
       onChange={onChange}
+      aria-invalid={invalid || undefined}
+      aria-describedby={invalid ? 'mfa-code-error' : undefined}
       autoFocus
       containerClassName="mt-2 gap-2 self-start"
     >
@@ -320,7 +327,7 @@ export function MfaStepUpProvider({ children }: { children?: React.ReactNode }) 
  * ends in the provider's bootstrapError path, same as before this gate.
  */
 export function MfaGate({ children }: { children?: React.ReactNode }) {
-  const { session, isLoading } = useAuth();
+  const { session, isLoading, bootstrapError } = useAuth();
   const aalQuery = useQuery({
     queryKey: MFA_AAL_QUERY_KEY,
     queryFn: () => supabaseMFAService.getAAL(),
@@ -332,6 +339,8 @@ export function MfaGate({ children }: { children?: React.ReactNode }) {
   // the signed-out document.
   const enforced = !!session && !isLoading && mfaChallengeRequired(aalQuery.data);
   const deciding = isLoading || (!!session && aalQuery.isPending);
+
+  if (bootstrapError) return <ProjectPendingScreen />;
 
   return (
     <>

@@ -1,4 +1,5 @@
 /** Change request resolution: merge, revert, close, and reopen. Each reads the request first, as GET does (`readableCr`). */
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { createRoute, z } from '@hono/zod-openapi';
 import { PROJECT_ACTIONS } from '../../iam';
 import { getAgentGrant, isProjectSessionPrincipal } from '../../iam/agent-scope';
@@ -16,11 +17,13 @@ import { mayAcceptSuggestion } from '../../iam/path-access';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { mergeNoticeFilterFor } from '../lib/change-request-prompt';
-import { changeRequestHideAt, changeRequestReadFilter, heldChangeScope, readableCr } from '../lib/change-request-read';
+import { changeRequestHideAt, changeRequestReadFilter, heldChangeScope, ownHeldChangeRequest, readableCr } from '../lib/change-request-read';
+import { sessionReadsConfigOnly } from '../lib/http-project-access';
 import { viewHeldRecordHides, viewHistoryHides } from '../lib/workspace-git-access';
 import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
+import { DISMISS_REASONS, dismissalOf, parseDismissInput } from '../change-request-dismissal';
 
 export function registerChangeRequestActionsRoutes(): void {
   // POST /v1/projects/:projectId/change-requests/:crId/merge
@@ -40,6 +43,10 @@ export function registerChangeRequestActionsRoutes(): void {
         params: z.object({ workspaceId: z.string(), crId: z.string() }),
         body: { content: { 'application/json': { schema: lenientBody({
             message: z.string().optional().openapi({ description: 'Merge commit message. Optional; the body itself is optional.' }),
+            max_risk: z.enum(['low']).optional().openapi({
+              description:
+                "Merge only if the server rates the change low risk for the exact commits it lands; else 409 `CR_RISK_NOT_LOW` and nothing is merged. Review's Merge all sends it.",
+            }),
             allow_secrets: z.boolean().optional().openapi({
               description:
                 'Merge although the secret check flags what the change adds (409 `CR_SECRET_DETECTED`). A person only: any other credential gets 403 `CR_SECRET_OVERRIDE_REFUSED`. A change the check could not read in full needs no override from a person; it is recorded in `metadata.secret_scan_skipped`.',
@@ -68,6 +75,9 @@ export function registerChangeRequestActionsRoutes(): void {
       // With `path_access` on, a person's merge of a held change (a suggestion) is
       // decided by their level on every held path instead (AD17, held-changes.ts):
       // the gate's refusal waits until the request is read.
+      // In view mode a session reaches its own held config change (A4.6), which lives on the config volume and in
+      // Postgres, never in git: it gets the answer below that a person merges it, never git's refusal (M1).
+      const ownHeld = ownHeldChangeRequest(c, loaded, crId);
       let mergeGate: unknown = null;
       try {
         await assertProjectCapability(
@@ -76,9 +86,13 @@ export function registerChangeRequestActionsRoutes(): void {
           loaded.row.accountId,
           projectId,
           PROJECT_ACTIONS.PROJECT_GITOPS_MERGE,
+          undefined,
+          undefined,
+          ownHeld,
         );
       } catch (err) {
-        if (!personSuggests(loaded.row) || isProjectSessionPrincipal(c) || !actsAsPerson(await actorOf(c, loaded.row.accountId))) throw err;
+        const ownHeldRead = sessionReadsConfigOnly(c);
+        if (!ownHeldRead && (!personSuggests(loaded.row) || isProjectSessionPrincipal(c) || !actsAsPerson(await actorOf(c, loaded.row.accountId)))) throw err;
         mergeGate = err;
       }
 
@@ -90,7 +104,7 @@ export function registerChangeRequestActionsRoutes(): void {
       // `canonicalizeGrantActions`. Non-agent tokens (human dashboard / laptop
       // CLI) pass through.
 
-      const cr = await readableCr(c, loaded, crId);
+      const cr = await readableCr(c, loaded, crId, ownHeld);
       // A request the caller does not read answers 404 (a suggestion they may not accept, AD17); any other the gate's 403.
       if (mergeGate && cr && !isHeldChangeRequest(cr)) throw mergeGate;
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
@@ -143,6 +157,25 @@ export function registerChangeRequestActionsRoutes(): void {
         );
       }
 
+      if (!held && cr.originSessionId && resolveFeatureFlag(loaded.row.metadata, 'review_outcome') && (isProjectSessionPrincipal(c) || !actsAsPerson(await actorOf(c, loaded.row.accountId)))) {
+        const { requiresMergeReview } = await import('../review-automation');
+        if (await requiresMergeReview(projectId, cr.originSessionId, cr.metadata)) {
+          return c.json({ code: 'CR_REVIEW_REQUIRED', error: 'This change needs review before it can merge.' }, 403);
+        }
+      }
+
+      // `max_risk: 'low'` (Review's Merge all): a held config change is a config change, never rated low.
+      if (held && body.max_risk === 'low') {
+        return c.json(
+          {
+            error: `Change request #${cr.number} is no longer low risk. Nothing was merged.`,
+            code: 'CR_RISK_NOT_LOW',
+            level: 'medium',
+            reasons: [{ code: 'config', count: 0, paths: [] }],
+          },
+          409,
+        );
+      }
       // In view mode, for a caller without `project.file.read` (M1, `viewHistoryHides`): no answer names a path, an
       // agent or a skill the request's diff or record leaves out for them. Null, with no query, outside view mode.
       const viewHides = await viewHistoryHides(loaded.actor, loaded.row);
@@ -176,6 +209,7 @@ export function registerChangeRequestActionsRoutes(): void {
             cr,
             message: normalizeString(body.message),
             allowSecrets: body.allow_secrets === true,
+            ...(body.max_risk === 'low' ? { maxRisk: 'low' as const } : {}),
             mode: 'manual',
             mergedBy: loaded.userId,
             // A session token's merge notice reaches only a session it may message.
@@ -336,29 +370,44 @@ export function registerChangeRequestActionsRoutes(): void {
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string(), crId: z.string() }),
+        body: { content: { 'application/json': { schema: lenientBody({
+            reason: z.enum(DISMISS_REASONS).optional().openapi({
+              description: 'Why it did not need the person. Stored in `metadata.dismissal` with the close.',
+            }),
+            note: z.string().max(500).optional(),
+          }) } } },
       },
       responses: {
-        200: json(z.any(), 'OK'),
-        ...errors(404, 409),
+        200: json(
+          z.any(),
+          'The change request. A `reason` or `note` is stored in `metadata.dismissal`.',
+        ),
+        ...errors(400, 404, 409),
       },
     }),
     async (c) => {
       const projectId = workspaceIdParam(c);
       const crId = c.req.param('crId');
+      const dismiss = parseDismissInput(await readJsonObject(c));
+      if (!dismiss.ok) return c.json({ error: dismiss.error, code: 'CR_DISMISS_INVALID' }, 400);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       // Managing a CR's lifecycle is part of the change-request capability,
-      // `project.gitops.push`, for humans and agents alike.
-      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH);
+      // `project.gitops.push`, for humans and agents alike. In view mode a session closes its own held config change
+      // (A4.6, no git), and only that one (M1).
+      const ownHeld = ownHeldChangeRequest(c, loaded, crId);
+      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH, undefined, undefined, ownHeld);
 
-      const cr = await readableCr(c, loaded, crId);
+      const cr = await readableCr(c, loaded, crId, ownHeld);
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
       if (cr.status === 'merged') {
-        return c.json({ error: 'Cannot close a merged change request' }, 409);
+        return c.json({ error: 'Cannot close a merged change request', code: 'CR_NOT_OPEN', status: cr.status }, 409);
       }
 
+      // The reason is stored with the close, in the same statement.
+      const dismissal = dismissalOf(dismiss, loaded.userId);
       // Bind the write to the resolved row's canonical id (see the merge route).
-      const closed = await closeChangeRequest(cr.crId, loaded.userId);
+      const closed = await closeChangeRequest(cr.crId, loaded.userId, dismissal ? { metadataPatch: { dismissal } } : {});
       if (!closed.applied) {
         // The row moved after the read: a merge that raced the close wins,
         // and a close that raced another close answers with that close.
@@ -374,7 +423,7 @@ export function registerChangeRequestActionsRoutes(): void {
             409,
           );
         }
-        return c.json({ error: 'Cannot close a merged change request' }, 409);
+        return c.json({ error: 'Cannot close a merged change request', code: 'CR_NOT_OPEN', status: now?.status ?? null }, 409);
       }
       const row = closed.row;
       return c.json(serializeChangeRequest(row, null, await viewHeldRecordHides(loaded.actor, loaded.row)));

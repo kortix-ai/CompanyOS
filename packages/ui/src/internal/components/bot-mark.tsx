@@ -1,12 +1,13 @@
 'use client';
 
-import type { Bot } from '@kortix/sdk';
-import type { CSSProperties } from 'react';
+import type { Bot, BotAvatar } from '@kortix/sdk';
+import type { ComponentProps, CSSProperties } from 'react';
 
 import { isMyKortixBot } from '../../lib/bot-identity';
 import { cn } from '../../lib/utils';
 import { KortixLogo } from '../../primitives/kortix-logo';
-import { AgentMarkGlyph, agentMarkTileClass, agentMarkVars, type AgentMarkSize } from './agent-mark';
+import { AgentMarkGlyph, agentMarkTileClass, agentMarkVars, type AgentMarkSize } from './agent-glyph';
+import { PixelBotAvatar } from './pixel-bot/react/PixelBotAvatar';
 
 /** Mark size to tile edge in px, as `AgentMark` pairs them (whole-pixel cells). */
 const BOT_TILE = { 14: 20, 21: 28, 28: 40, 42: 56 } as const;
@@ -19,7 +20,7 @@ const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
  * a faint mix of it paints the tile. Undefined when the agent has no valid
  * color, so the slug's own tone stays.
  */
-function agentColorVars(color: string | null | undefined): CSSProperties | undefined {
+export function agentColorVars(color: string | null | undefined): CSSProperties | undefined {
   if (!color || !HEX_COLOR.test(color)) return undefined;
   return {
     '--mark-ink': color,
@@ -40,15 +41,16 @@ export function PixelMarkTile({
   tile,
   color,
   className,
+  ...props
 }: {
   slug: string;
   size: AgentMarkSize;
   tile: number;
   color?: string | null;
-  className?: string;
-}) {
+} & Omit<ComponentProps<'span'>, 'color' | 'style' | 'children'>) {
   return (
     <span
+      {...props}
       aria-hidden
       data-slot="agent-mark"
       style={{ ...agentMarkVars(slug), ...agentColorVars(color), width: tile, height: tile }}
@@ -70,24 +72,35 @@ export function PixelMarkTile({
  * hero): the one Bot face on every surface. 14px on a 20px tile by default;
  * 21px on 28px, 28px on 40px, 42px on 56px, or on `tile` px when it is set. My Kortix
  * shows the Kortix logo on the sidebar-accent tile, as the agent rail draws it;
- * every other Bot shows its pixel mark in its own color.
+ * every other Bot shows its Sculptured Pixel Bot avatar. Span props pass
+ * through, so a hint can wrap the tile.
  */
 export function BotMarkTile({
   bot,
   size = 14,
   tile,
+  animated = true,
+  interactive = false,
   className,
+  ...props
 }: {
-  bot: Pick<Bot, 'bot_id'> & { color?: string | null; builtin?: boolean };
+  bot: Pick<Bot, 'bot_id'> & {
+    color?: string | null;
+    avatar?: BotAvatar | null;
+    status?: Bot['status'];
+    builtin?: boolean;
+  };
   size?: keyof typeof BOT_TILE;
   tile?: number;
-  className?: string;
-}) {
+  animated?: boolean;
+  interactive?: boolean;
+} & Omit<ComponentProps<'span'>, 'style' | 'children'>) {
   const edge = tile ?? BOT_TILE[size];
   if (isMyKortixBot(bot)) {
     const glyph = edge >= 56 ? 24 : edge >= 28 ? 14 : 10;
     return (
       <span
+        {...props}
         aria-hidden
         data-slot="agent-mark"
         style={{ width: edge, height: edge }}
@@ -104,5 +117,23 @@ export function BotMarkTile({
       </span>
     );
   }
-  return <PixelMarkTile slug={bot.bot_id} size={size} tile={edge} color={bot.color} className={className} />;
+  return (
+    <span
+      {...props}
+      aria-hidden
+      data-slot="agent-mark"
+      style={{ width: edge, height: edge }}
+      className={cn('inline-flex shrink-0 items-center justify-center', className)}
+    >
+      <PixelBotAvatar
+        slug={bot.bot_id}
+        color={bot.color}
+        avatar={bot.avatar}
+        status={bot.status ?? 'idle'}
+        size={edge}
+        animated={animated}
+        interactive={interactive}
+      />
+    </span>
+  );
 }

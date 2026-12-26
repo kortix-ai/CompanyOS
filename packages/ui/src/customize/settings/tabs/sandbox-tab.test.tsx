@@ -223,13 +223,10 @@ describe('SandboxTabView', () => {
     expect(out).toContain('permission denied');
   });
 
-  test('loading state shows a skeleton, not the manifest hint', () => {
-    // Pinned to the live lead sentence, not a stale one — a `not.toContain` on
-    // copy the component no longer renders passes for the wrong reason and can
-    // never fail again. Assert the positive case too so the pairing is real.
+  test('the manifest hint is the header description, so it stays put while the list loads', () => {
     const lead = 'Add one below or declare it as';
     expect(renderToStaticMarkup(<SandboxTabView isEmpty={false} />)).toContain(lead);
-    expect(renderToStaticMarkup(<SandboxTabView isLoading />)).not.toContain(lead);
+    expect(renderToStaticMarkup(<SandboxTabView isLoading />)).toContain(lead);
   });
 
   test('the loading state is flat frames — no skeleton nested inside a skeleton', () => {

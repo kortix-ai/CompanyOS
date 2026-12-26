@@ -290,6 +290,12 @@ async function startReplicaServices(kind: ProcessKind) {
   // the workspaces active in the last hour find their config mirror warm
   // (replica/session-path-warm.ts). Readiness waits for it, at most its budget.
   if (serving) await warmSessionPath();
+  // A pooler can drop the statement limit a pool asks for, silently. Not awaited: a report, not a gate.
+  if (config.DATABASE_URL) {
+    void Promise.all([import('./shared/db-connection-settings'), import('./shared/db'), import('./shared/audit-db')])
+      .then(([settings, { db }, { auditDb }]) => settings.reportConnectionSettings({ request: db, audit: auditDb() }))
+      .catch(() => {});
+  }
   // Then readiness also waits for one logged-in read on this process, and keeps
   // waiting while it fails. Not awaited: boot's other work does not wait for it.
   // A process the load balancer does not route to has nothing to prove.

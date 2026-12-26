@@ -195,6 +195,7 @@ import {
   type ConfigVersionDiffFile,
   type ConfigVersionEntry,
   type ConfigVersionFile,
+  type ConfigVersionFilesPage,
   type ConfigVersionList,
 } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
@@ -216,15 +217,20 @@ import {
   type ConfigChangeHoldRule,
   type ConfigChangeOutcome,
 } from '../config-source/apply-change';
-import { isContentPath } from '../config-source/config-paths';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { isContentPath, type ConfigPathRules } from '../config-source/config-paths';
+import { configOneTreeFlag } from '../config-source/one-tree';
 import { ConfigVersionInvalidError, VOLUME_VERSION_ID, type ConfigTreeEntry } from '../config-source/types';
 import {
   CONFIG_SAVE_MAY_HAVE_LANDED,
   ConfigBaseUnsupportedError,
   ConfigRemovesUnsupportedError,
   authorKindOf,
+  CONFIG_LIST_PAGE_ENTRIES,
+  CONFIG_LISTING_TOO_LARGE_CODE,
   configFileChanges,
   configFileExistsAt,
+  configFilesAfter,
   firstConfigFiles,
   readConfigFileBytes,
   type ConfigFileChange,
@@ -365,6 +371,13 @@ export interface ConfigWriter {
    * the write then answers 404 as a hidden path. Unset while the flag is off.
    */
   undecidedRefusal?: (versions: readonly string[]) => Promise<ConfigRouteRefusal | null>;
+  /**
+   * A check before the write path refused this agent session's change (the
+   * agent boundary in view mode, middleware/agent-operation-gate.ts
+   * `configBoundaryHold`): the change is held for a person with this reason,
+   * never saved. A writer that cannot hold it answers this refusal.
+   */
+  needsPerson?: ConfigChangeRefused | null;
 }
 
 /** The write path's options for `writer`: the restore's `guard`, and the request's deadline (no save once it answered). */
@@ -436,9 +449,14 @@ async function writeChange(
   // may automerge. A restore and a revert write through here too, so a trigger they bring back is asked as well.
   const check = triggerSaveCheck(writer.actor, { binding: writer.sessionId, onBehalfOfUserId: writer.onBehalfOfUserId }, async () => project, new Set(change.files.map((f) => f.path)));
   const options: ApplyConfigChangeOptions = { ...writeOptions(writer, guard, deadline), check, ...(callerText ? { callerText } : {}) };
-  if (!writer.hold) return answerOutcome(await applyConfigChange(writer.actor, project, change, options));
+  const refusedBefore = writer.needsPerson ?? null;
+  if (!writer.hold) return refusedBefore ? writeRefusal(refusedBefore) : answerOutcome(await applyConfigChange(writer.actor, project, change, options));
   const joins = await heldChangeHolds(project.projectId, writerHeldKey(writer, personSuggests(project)) ?? writer.sessionId, [...change.files.map((f) => f.path), ...change.removes]);
-  const outcome = await applyOrHoldConfigChange(writer.actor, project, change, { ...options, hold: joins ? joiningHold(writer.hold) : writer.hold, ...(joins ? { joinsHeld: true } : {}) });
+  // A change a check before the write path refused is held whole (`joiningHold`), as `saveConfigChange` holds it.
+  let outcome = await applyOrHoldConfigChange(writer.actor, project, change, { ...options, hold: joins || refusedBefore ? joiningHold(writer.hold) : writer.hold, ...(joins ? { joinsHeld: true } : {}) });
+  if (outcome.status === 'held' && refusedBefore && !outcome.needs_person) outcome = { ...outcome, needs_person: refusedBefore };
+  // A change equal to its base holds nothing: the refused check answers, as it did before.
+  if (outcome.status === 'applied' && refusedBefore) return writeRefusal(refusedBefore);
   if (outcome.status !== 'held') return answerOutcome(outcome);
   return heldAnswer(await storeHeldChange(writer, project, outcome, change.message));
 }
@@ -849,16 +867,21 @@ function diffReads(changed: readonly string[], sides: Map<string, DiffSides>) {
  * `detail-diff.ts`; the others are `too_large` unread. Every listing, diff
  * and read stops with `signal`.
  */
-async function readVersionContent(cv: ConfigVolume, id: string, parent: string | null, changed: string[], signal: AbortSignal): Promise<VersionContent> {
-  const listing = await firstConfigFiles(cv, { at: id, maxFiles: CONFIG_VERSION_FILES_MAX + 1, signal });
-  const listed = listing.files.slice(0, CONFIG_VERSION_FILES_MAX);
+/** `listed` (files of version `id`) as a version read names them: each file hashed while their listed sizes fit ({@link filesToHash}), the rest with `sha256: null`. */
+async function versionFiles(cv: ConfigVolume, id: string, listed: readonly ConfigTreeEntry[], signal: AbortSignal): Promise<ConfigVersionFile[]> {
   const hashed = filesToHash(listed);
-  const files = await mapWithConcurrency(listed, READ_CONCURRENCY, async (entry): Promise<ConfigVersionFile> => {
+  return mapWithConcurrency([...listed], READ_CONCURRENCY, async (entry): Promise<ConfigVersionFile> => {
     const mode = entry.mode ?? null;
     if (!hashed.has(entry.path)) return { path: entry.path, sha256: null, size: listedSize(entry), mode };
     const bytes = await fileAt(cv, id, entry.path, signal);
     return { path: entry.path, sha256: sha256(bytes), size: bytes.byteLength, mode };
   });
+}
+
+async function readVersionContent(cv: ConfigVolume, id: string, parent: string | null, changed: string[], signal: AbortSignal): Promise<VersionContent> {
+  const listing = await firstConfigFiles(cv, { at: id, maxFiles: CONFIG_VERSION_FILES_MAX + 1, signal });
+  const listed = listing.files.slice(0, CONFIG_VERSION_FILES_MAX);
+  const files = await versionFiles(cv, id, listed, signal);
   const { sides, truncated: sidesTruncated } = await changedSides(cv, id, parent, changed, listing, signal);
   const plan = diffReads(changed, sides);
   const { diff, timeBound } = await diffVersionFiles(plan.read, READ_CONCURRENCY, async (path) => {
@@ -923,6 +946,45 @@ export async function readConfigVersionDetail(
   };
 }
 
+/** The paths one page of {@link readConfigVersionFiles} holds while it loads: one listing page and the files it keeps. */
+const FILES_PAGE_PATHS = (limit: number) => CONFIG_LIST_PAGE_ENTRIES + limit + 1;
+
+/**
+ * `GET /config/versions/:id/files`: one page of the files version `id` holds
+ * (sha256, size, mode, as the detail names them), at most `limit`, in byte
+ * order after the path `cursor`, without the paths the caller's scope hides
+ * at the head or at the version (all of them when the config at the version
+ * cannot be read). `next_cursor` is the page's last path while the version
+ * holds more files the caller may read: never a path the scope hides. The
+ * page reads the whole listing (at most 10 pages of 5,000 entries, else 400
+ * `listing_too_large`) and holds {@link FILES_PAGE_PATHS} paths of the
+ * per-process budget while it loads. Every Platinum call, and the wait for
+ * the budget, stops with `deadline`.
+ */
+export async function readConfigVersionFiles(
+  cv: ConfigVolume,
+  projectId: string,
+  id: string,
+  hiddenAt: ScopeAt,
+  page: { cursor: string | null; limit: number },
+  deadline?: AbortSignal,
+): Promise<ConfigRouteAnswer<ConfigVersionFilesPage>> {
+  const commit = await readVersion(cv, id, deadline);
+  if (!commit) return versionNotFound(id);
+  const hidden = await hiddenAt([id]);
+  const signal = deadline ?? AbortSignal.timeout(5 * 60_000);
+  try {
+    return await holdingPaths(projectId, FILES_PAGE_PATHS(page.limit), signal, async () => {
+      const listed = await configFilesAfter(cv, { at: id, after: page.cursor, limit: page.limit, keep: (path) => !hidden?.(path), signal });
+      const files = await versionFiles(cv, id, listed.files, signal);
+      return { ok: true, body: { files, next_cursor: listed.more ? files.at(-1)!.path : null } };
+    });
+  } catch (err) {
+    if (err instanceof DriveStorageError && err.code === CONFIG_LISTING_TOO_LARGE_CODE) return refusal(400, CONFIG_LISTING_TOO_LARGE_CODE, `${err.message}: more than one request lists.`);
+    throw err;
+  }
+}
+
 /** The head version as a write answers it when nothing changed (`noop`): its version and its record in the path index, no path; the read stops with `deadline`. */
 async function headAnswer(cv: ConfigVolume, projectId: string, head: string, deadline?: AbortSignal): Promise<ConfigRouteAnswer<ConfigChangeResult>> {
   const commit = await readVersion(cv, head, deadline);
@@ -944,6 +1006,9 @@ async function headAnswer(cv: ConfigVolume, projectId: string, head: string, dea
 export async function submitConfigChange(writer: ConfigWriter, project: ProjectRow, change: ConfigChange, deadline?: AbortSignal): Promise<ConfigWriteAnswer> {
   const tooLarge = changeBoundsRefusal(change);
   if (tooLarge) return writeRefusal(tooLarge);
+  const bytesRefused = await plainFilesOnly(project, change);
+  if ('ok' in bytesRefused) return bytesRefused;
+  change = bytesRefused;
   const hidden = await writer.hiddenAt(VOLUME_VERSION_ID.test(change.base) ? [change.base] : []);
   if (hidden && [...change.files.map((f) => f.path), ...change.removes].some(hidden)) return hiddenWriteRefusal(writer, hidden);
   // A session's removal of a file it may not read answers as one of a missing file: never whether the config holds it.
@@ -951,6 +1016,18 @@ export async function submitConfigChange(writer: ConfigWriter, project: ProjectR
   const unreadable = change.removes.length && writer.sessionPrincipal && writer.readHiddenAt ? await writer.readHiddenAt([]) : null;
   if (unreadable && change.removes.some(unreadable)) return hiddenWriteRefusal(writer, unreadable);
   return writeChange(writer, project, change, undefined, deadline, true);
+}
+
+/**
+ * `change` as `project` takes it: bytes and modes with `config_one_tree` on;
+ * else text only (422 `config_file_not_text` naming the others), each file
+ * with the mode it has.
+ */
+async function plainFilesOnly(project: ProjectRow, change: ConfigChange): Promise<ConfigChange | ({ ok: false } & ConfigRouteRefusal)> {
+  if (!change.files.some((f) => f.bytes || f.mode !== undefined) || (await configOneTreeFlag(project))) return change;
+  const binary = change.files.filter((f) => f.bytes && textOf(f.bytes) === null).map((f) => f.path);
+  if (binary.length) return refusal(422, CONFIG_FILE_NOT_TEXT_CODE, 'These files are not UTF-8 text; a config change writes text only. Nothing was saved.', { paths: binary });
+  return { ...change, files: change.files.map(({ path, content }) => ({ path, content })) };
 }
 
 /** UTF-8 text of `bytes`, or null when they are not valid UTF-8. A leading byte order mark stays. */
@@ -1064,17 +1141,17 @@ async function withinChangeBounds(count: () => Promise<void>): Promise<({ ok: fa
 }
 
 /** The request's restore paths, normalized; a refusal naming the ones that name no file or name workspace content (`memory/`, `apps/<slug>/`). */
-function restoreScope(paths: string[]): string[] | ({ ok: false } & ConfigRouteRefusal) {
+function restoreScope(paths: string[], tree: Pick<ConfigPathRules, 'oneTree'>): string[] | ({ ok: false } & ConfigRouteRefusal) {
   const normalized = paths.map((path) => {
     try {
       const p = normalizeTreePath(path);
-      return p && !isContentPath(p) ? p : null;
+      return p && !isContentPath(p, tree) ? p : null;
     } catch {
       return null;
     }
   });
   const bad = paths.filter((_, i) => !normalized[i]);
-  if (bad.length) return refusal(400, 'config_path_invalid', 'A restore path names one config file, relative to the config root; memory/ and apps/<slug>/ are workspace content.', { paths: bad });
+  if (bad.length) return refusal(400, 'config_path_invalid', `A restore path names one config file, relative to the config root; ${tree.oneTree ? 'memory/ is' : 'memory/ and apps/<slug>/ are'} workspace content.`, { paths: bad });
   return [...new Set(normalized as string[])];
 }
 
@@ -1108,7 +1185,8 @@ export async function restoreConfig(
   if (invalid) return { ok: false, ...invalid };
   const head = cv.head!;
   if (!(await readVersion(cv, request.version, deadline))) return versionNotFound(request.version);
-  const scope = request.paths ? restoreScope(request.paths) : null;
+  const tree = { oneTree: resolveFeatureFlag(project.metadata, 'config_one_tree') };
+  const scope = request.paths ? restoreScope(request.paths, tree) : null;
   if (scope && 'ok' in scope) return scope;
   const hidden = await writer.hiddenAt([request.version]);
   if (scope && hidden && scope.some(hidden)) return hiddenWriteRefusal(writer, hidden);
@@ -1116,7 +1194,7 @@ export async function restoreConfig(
   const unreadable = writer.readHiddenAt ? await writer.readHiddenAt([request.version]) : null;
   const left: HiddenPaths = unreadable ? (path) => !!hidden?.(path) || unreadable(path) : hidden;
   const given = scope ? new Set(unreadable ? scope.filter((path) => !unreadable(path)) : scope) : null;
-  const inScope = (path: string) => (given ? given.has(path) : !isContentPath(path) && !left?.(path));
+  const inScope = (path: string) => (given ? given.has(path) : !isContentPath(path, tree) && !left?.(path));
   const tally = new ChangeTally('restore', deadline);
   /** Each file of the scope the version and the head hold differently: its side at the version (`from`) and at the head (`to`). */
   const differ = new Map<string, ConfigFileChange>();

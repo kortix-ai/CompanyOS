@@ -41,6 +41,7 @@ import type { AccountInviteDescribeRedacted, KortixAccount } from './core/rest/p
 import type { RoleAssignment } from './core/rest/projects-client/assignments';
 import type { ChangeRequest } from './core/rest/projects-client/change-requests';
 import type { ConfigExportRunResult, ConfigExportState } from './core/rest/projects-client/config-export';
+import type { GitSyncRunResult, GitSyncState } from './core/rest/projects-client/git-sync';
 import type {
   ConfigChangeInput,
   ConfigChangeApplied,
@@ -108,8 +109,11 @@ import type {
 import type { CaptureSearchHit, CaptureSearchResult, CaptureWorkspace } from './core/rest/platform-client/capture';
 import type {
   Bot,
+  BotAvatar,
   BotChannel,
   BotChat,
+  BotChatWorker,
+  BotChatWorkerStatus,
   BotCreateInput,
   BotImessageHandle,
   BotImessageHandleList,
@@ -121,8 +125,12 @@ import type {
   BotRun,
   BotUpdateInput,
   BotCapability,
+  BotDeleteResponse,
   BotLastMessage,
   BotSuggestionsRequestResponse,
+  BotLayoutResponse,
+  BotTab,
+  BotTabsResponse,
   BotTask,
   BotTaskCounts,
   BotTaskCreateInput,
@@ -132,12 +140,22 @@ import type {
   BotTaskUpdateInput,
   BotTaskView,
   BotMessage,
+  BotMessageArtifact,
+  BotMessageOrigin,
   BotMessageAuthor,
   BotMessageListOptions,
+  BotMessageSendInput,
   BotMessageSource,
   BotMessagesResponse,
 } from './core/rest/projects-client/bots';
 import type { NeedsYouItem, NeedsYouKind, NeedsYouResponse } from './core/rest/projects-client/needs-you';
+import type {
+  BoardChannel,
+  BoardChannelCreateInput,
+  BoardChannelMessageInput,
+  BoardChannelUpdateInput,
+  BoardChannelWorker,
+} from './core/rest/projects-client/board';
 
 declare function fits<Sdk>(contract: Sdk): void;
 /** A parsed JSON body: `readonly` in a server-side type does not reach the wire. */
@@ -237,15 +255,37 @@ export function contractDrift(): void {
   noPhantom<NoPhantom<SessionMemoryUsage, C.MemoryUsage>>();
   noPhantom<NoPhantom<SessionMemoryUsage['layers'][number], C.MemoryUsage['layers'][number]>>();
 
-  // Bots (`/projects/:id/bots/*`, flag `kortix_bot`). Both directions for every record;
+  // Bots (`/projects/:id/bots/*`, flag `kortix_v2_ux`). Both directions for every record;
   // the inputs are checked the other way: what the SDK sends parses.
   fits<Bot>(wire<C.Bot>());
   fits<C.Bot>(wire<Bot>());
   noPhantom<NoPhantom<Bot, C.Bot>>();
   noPhantom<NoPhantom<C.Bot, Bot>>();
+  // The Agent page's tabs: the record and the response both ways.
+  fits<BotTab>(wire<C.BotTab>());
+  fits<C.BotTab>(wire<BotTab>());
+  fits<BotDeleteResponse>(wire<C.BotDeleteResponse>());
+  fits<C.BotDeleteResponse>(wire<BotDeleteResponse>());
+  noPhantom<NoPhantom<BotDeleteResponse, C.BotDeleteResponse>>();
+  noPhantom<NoPhantom<C.BotDeleteResponse, BotDeleteResponse>>();
+  // The person's arrangement of the Agents list.
+  fits<BotLayoutResponse>(wire<C.BotLayoutResponse>());
+  fits<C.BotLayoutResponse>(wire<BotLayoutResponse>());
+  noPhantom<NoPhantom<BotLayoutResponse, C.BotLayoutResponse>>();
+  noPhantom<NoPhantom<C.BotLayoutResponse, BotLayoutResponse>>();
+  fits<BotTabsResponse>(wire<C.BotTabsResponse>());
+  fits<C.BotTabsResponse>(wire<BotTabsResponse>());
+  noPhantom<NoPhantom<BotTabsResponse, C.BotTabsResponse>>();
+  noPhantom<NoPhantom<C.BotTabsResponse, BotTabsResponse>>();
   fits<BotChat>(wire<C.BotChat>());
   noPhantom<NoPhantom<BotChat, C.BotChat>>();
   noPhantom<NoPhantom<C.BotChat, BotChat>>();
+  fits<BotChatWorker>(wire<C.BotChatWorker>());
+  fits<C.BotChatWorker>(wire<BotChatWorker>());
+  noPhantom<NoPhantom<BotChatWorker, C.BotChatWorker>>();
+  noPhantom<NoPhantom<C.BotChatWorker, BotChatWorker>>();
+  fits<BotChatWorkerStatus>(wire<C.BotChatWorker['status']>());
+  fits<C.BotChatWorker['status']>(wire<BotChatWorkerStatus>());
   fits<BotRun>(wire<C.BotRun>());
   noPhantom<NoPhantom<BotRun, C.BotRun>>();
   noPhantom<NoPhantom<C.BotRun, BotRun>>();
@@ -277,7 +317,7 @@ export function contractDrift(): void {
   fits<NeedsYouResponse>(wire<C.NeedsYouResponse>());
   noPhantom<NoPhantom<NeedsYouResponse, C.NeedsYouResponse>>();
   noPhantom<NoPhantom<C.NeedsYouResponse, NeedsYouResponse>>();
-  // Bot chat messages (flag `kortix_bot`): the stored DM, both ways; the list options are the query's keys.
+  // Bot chat messages (flag `kortix_v2_ux`): the stored DM, both ways; the list options are the query's keys.
   fits<BotMessageAuthor>(wire<C.BotMessageAuthor>());
   fits<C.BotMessageAuthor>(wire<BotMessageAuthor>());
   fits<BotMessageSource>(wire<C.BotMessageSource>());
@@ -286,13 +326,43 @@ export function contractDrift(): void {
   fits<C.BotMessage>(wire<BotMessage>());
   noPhantom<NoPhantom<BotMessage, C.BotMessage>>();
   noPhantom<NoPhantom<C.BotMessage, BotMessage>>();
+  fits<BotMessageArtifact>(wire<C.BotMessageArtifact>());
+  fits<C.BotMessageArtifact>(wire<BotMessageArtifact>());
+  noPhantom<NoPhantom<BotMessageArtifact, C.BotMessageArtifact>>();
+  noPhantom<NoPhantom<C.BotMessageArtifact, BotMessageArtifact>>();
+  fits<BotMessageOrigin>(wire<C.BotMessageOrigin>());
+  fits<C.BotMessageOrigin>(wire<BotMessageOrigin>());
+  noPhantom<NoPhantom<BotMessageOrigin, C.BotMessageOrigin>>();
+  noPhantom<NoPhantom<C.BotMessageOrigin, BotMessageOrigin>>();
   fits<BotMessagesResponse>(wire<C.BotMessagesResponse>());
   noPhantom<NoPhantom<BotMessagesResponse, C.BotMessagesResponse>>();
   noPhantom<NoPhantom<C.BotMessagesResponse, BotMessagesResponse>>();
   fits<Partial<C.BotMessagesQuery>>(wire<BotMessageListOptions>());
   noPhantom<NoPhantom<BotMessageListOptions, C.BotMessagesQuery>>();
   noPhantom<NoPhantom<C.BotMessagesQuery, BotMessageListOptions>>();
-  // Bot tasks (flag `kortix_bot`): every record both ways, the inputs the way the SDK sends them.
+  // What `sendBotMessage` sends parses as the person-message body, and covers every key of it.
+  fits<C.PostPersonMessageBody>(wire<BotMessageSendInput>());
+  noPhantom<NoPhantom<BotMessageSendInput, C.PostPersonMessageBody>>();
+  noPhantom<NoPhantom<C.PostPersonMessageBody, BotMessageSendInput>>();
+  // Board channels (flag `kortix_v2_ux`): the records both ways, the inputs the way the SDK sends them.
+  fits<BoardChannel>(wire<C.BoardChannel>());
+  fits<C.BoardChannel>(wire<BoardChannel>());
+  noPhantom<NoPhantom<BoardChannel, C.BoardChannel>>();
+  noPhantom<NoPhantom<C.BoardChannel, BoardChannel>>();
+  fits<BoardChannelWorker>(wire<C.BoardChannelWorker>());
+  fits<C.BoardChannelWorker>(wire<BoardChannelWorker>());
+  noPhantom<NoPhantom<BoardChannelWorker, C.BoardChannelWorker>>();
+  noPhantom<NoPhantom<C.BoardChannelWorker, BoardChannelWorker>>();
+  fits<C.BoardChannelCreateInput>(wire<BoardChannelCreateInput>());
+  noPhantom<NoPhantom<BoardChannelCreateInput, C.BoardChannelCreateInput>>();
+  noPhantom<NoPhantom<C.BoardChannelCreateInput, BoardChannelCreateInput>>();
+  fits<C.BoardChannelUpdateInput>(wire<BoardChannelUpdateInput>());
+  noPhantom<NoPhantom<BoardChannelUpdateInput, C.BoardChannelUpdateInput>>();
+  noPhantom<NoPhantom<C.BoardChannelUpdateInput, BoardChannelUpdateInput>>();
+  fits<C.PostChannelMessageBody>(wire<BoardChannelMessageInput>());
+  noPhantom<NoPhantom<BoardChannelMessageInput, C.PostChannelMessageBody>>();
+  noPhantom<NoPhantom<C.PostChannelMessageBody, BoardChannelMessageInput>>();
+  // Bot tasks (flag `kortix_v2_ux`): every record both ways, the inputs the way the SDK sends them.
   fits<BotTaskStatus>(wire<C.BotTaskStatus>());
   fits<C.BotTaskStatus>(wire<BotTaskStatus>());
   fits<C.BotTaskView>(wire<BotTaskView>());
@@ -315,7 +385,7 @@ export function contractDrift(): void {
   fits<BotSuggestionsRequestResponse>(wire<C.BotSuggestionsRequestResponse>());
   noPhantom<NoPhantom<BotSuggestionsRequestResponse, C.BotSuggestionsRequestResponse>>();
   noPhantom<NoPhantom<C.BotSuggestionsRequestResponse, BotSuggestionsRequestResponse>>();
-  // iMessage (flag `kortix_bot`, with a configured provider).
+  // iMessage (flag `kortix_v2_ux`, with a configured provider).
   fits<BotImessagePairing>(wire<C.BotImessagePairing>());
   noPhantom<NoPhantom<BotImessagePairing, C.BotImessagePairing>>();
   noPhantom<NoPhantom<C.BotImessagePairing, BotImessagePairing>>();
@@ -429,6 +499,10 @@ export function contractDrift(): void {
   noPhantom<NoPhantom<ConfigExportState, C.ConfigExportState>>();
   fits<ConfigExportRunResult>(wire<C.ConfigExportRunResult>());
   noPhantom<NoPhantom<ConfigExportRunResult, C.ConfigExportRunResult>>();
+  fits<GitSyncState>(wire<C.GitSyncState>());
+  noPhantom<NoPhantom<GitSyncState, C.GitSyncState>>();
+  fits<GitSyncRunResult>(wire<C.GitSyncRunResult>());
+  noPhantom<NoPhantom<GitSyncRunResult, C.GitSyncRunResult>>();
 
   fits<KortixAccount>(wire<C.AccountSummary>());
   noPhantom<NoPhantom<KortixAccount, C.AccountSummary>>();
@@ -439,6 +513,11 @@ export function contractDrift(): void {
   fits<CaptureSearchResult>(wire<C.CaptureSearchResult>());
   noPhantom<NoPhantom<CaptureSearchResult, C.CaptureSearchResult>>();
   noPhantom<NoPhantom<CaptureSearchHit, C.CaptureSearchHit>>();
+
+  fits<BotAvatar>(wire<C.BotAvatar>());
+  fits<C.BotAvatar>(wire<BotAvatar>());
+  noPhantom<NoPhantom<BotAvatar, C.BotAvatar>>();
+  noPhantom<NoPhantom<C.BotAvatar, BotAvatar>>();
 
   // GET .../log (P4.2). `SessionLogPage` is written out in the SDK (no zod). Its envelope is
   // checked both ways here; the records inside (`SessionLogMessage`, the thread and session

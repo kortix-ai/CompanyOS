@@ -14,14 +14,14 @@
  *   `visibility: 'workspace'`, which grants the agent to the whole workspace.
  * - Team: one row. A Team agent the viewer created says they own it.
  *
- * "Manage access" opens the Share dialog (`AgentShareDialog`): the same grants,
- * the same rules. It needs `project.members.manage`. Every person who may use
+ * Under it, the access list itself (`AgentAccessList`): every grant, with Manage
+ * access and Edit, in place. It needs `project.members.manage`. Every person who may use
  * an agent gets their own one-to-one chat with it, so sharing never shows
  * anyone else's messages.
  */
 
 import type { Bot } from '@kortix/sdk';
-import { useFeatureFlag, useProjectAccountId, useUpdateBot } from '@kortix/sdk/react';
+import { useProjectAccountId, useUpdateBot } from '@kortix/sdk/react';
 import { useState } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -31,7 +31,7 @@ import { Button } from '../../primitives/button';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { SettingsRow, SettingsRowGroup } from '../../primitives/settings-row';
 import { errorToast, successToast } from '../../primitives/toast';
-import { AgentShareDialog } from './agent-share-dialog';
+import { AgentAccessList } from './agent-access-list';
 
 export function AgentPeople({
   projectId,
@@ -49,8 +49,6 @@ export function AgentPeople({
   peopleCount?: number;
 }) {
   const t = useTranslations('agentSettings.people');
-  // With `kortix_bot` on every agent is a Bot: the share copy says Bot.
-  const botWords = useFeatureFlag(projectId, 'kortix_bot').enabled;
   const accountId = useProjectAccountId(projectId);
   const mayWriteAgents = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE, { accountId }).allowed === true;
   // The share dialog edits agent grants, which needs `project.members.manage`; without it the dialog renders nothing.
@@ -59,18 +57,10 @@ export function AgentPeople({
   const update = useUpdateBot(projectId);
   const mayShareWithWorkspace = !!bot && mayWriteAgents && bot.access.share;
   const [confirming, setConfirming] = useState(false);
-  const [sharing, setSharing] = useState(false);
   const personal = !!bot?.personal && bot.visibility !== 'workspace';
-
-  const manage = mayManageAccess ? (
-    <Button variant={personal && mayShareWithWorkspace ? 'ghost' : 'secondary'} onClick={() => setSharing(true)}>
-      {t('manage')}
-    </Button>
-  ) : null;
 
   const row = personal ? (
     <SettingsRow label={t('personalTitle')} description={t('personalHint', { name: agentLabel })}>
-      {manage}
       {mayShareWithWorkspace ? (
         <Button variant="secondary" onClick={() => setConfirming(true)}>
           {t('shareWithWorkspace')}
@@ -78,28 +68,30 @@ export function AgentPeople({
       ) : null}
     </SettingsRow>
   ) : bot ? (
-    <SettingsRow label={t(botWords ? 'botTeamTitle' : 'teamTitle')} description={t(bot.personal ? 'ownedHint' : 'teamHint', { name: agentLabel })}>
-      {manage}
-    </SettingsRow>
+    <SettingsRow label={t('teamTitle')} description={t(bot.personal ? 'ownedHint' : 'teamHint', { name: agentLabel })} />
   ) : (
     <SettingsRow
       label={t('grantsTitle')}
       description={peopleCount === undefined ? t('grantsHint', { name: agentLabel }) : t('grantsCount', { count: peopleCount, name: agentLabel })}
-    >
-      {manage}
-    </SettingsRow>
+    />
   );
 
   return (
     <>
-      <SettingsRowGroup>{row}</SettingsRowGroup>
-      {mayManageAccess ? <AgentShareDialog projectId={projectId} agentName={agentName} open={sharing} onOpenChange={setSharing} /> : null}
+      <div className="flex flex-col gap-8">
+        {/* A manager sees the list itself, whose empty state says what a grant gives; the
+            Team row only repeated it. A Personal agent keeps its row: Share with workspace is there. */}
+        {personal || !mayManageAccess ? <SettingsRowGroup>{row}</SettingsRowGroup> : null}
+        {mayManageAccess ? (
+          <AgentAccessList projectId={projectId} agentName={agentName} agentLabel={agentLabel} />
+        ) : null}
+      </div>
       {bot ? (
         <ConfirmDialog
           open={confirming}
           onOpenChange={setConfirming}
           title={t('shareTitle', { name: agentLabel })}
-          description={t(botWords ? 'botShareDescription' : 'shareDescription', { name: agentLabel })}
+          description={t('shareDescription', { name: agentLabel })}
           confirmLabel={t('share')}
           isPending={update.isPending}
           onConfirm={() =>
@@ -108,9 +100,9 @@ export function AgentPeople({
               {
                 onSuccess: () => {
                   setConfirming(false);
-                  successToast(t(botWords ? 'botShared' : 'shared', { name: agentLabel }));
+                  successToast(t('shared', { name: agentLabel }));
                 },
-                onError: () => errorToast(t(botWords ? 'botShareFailed' : 'shareFailed')),
+                onError: () => errorToast(t('shareFailed')),
               },
             )
           }

@@ -23,7 +23,6 @@ import {
   ArrowUpIcon,
   BracketsCurlyIcon,
   CaretDownIcon,
-  CopyIcon,
   DotsThreeIcon,
   LinkSimpleIcon,
   MagnifyingGlassIcon,
@@ -103,6 +102,7 @@ import { CHAT_TAB, openTabId } from './space-tab-list';
 import { AddTabMenu, type SpaceFile, StoredTabPanel, StoredTabTrigger, useSpaceTabs } from './space-tabs';
 import { SpaceTimeline, useSpaceThreads, type SpaceThreads } from './space-timeline-view';
 import { SessionDriveFilesScope } from '../../internal/files/session-drive-files';
+import { Copy } from '../../icons';
 
 /** The search and filter keys of the Threads and Links tabs. */
 const TAB_FILTER_PARAMS = ['q', 'status', 'by', 'agent', 'active', 'pinned', 'added'] as const;
@@ -764,7 +764,7 @@ function SpaceHeader({
       className="kx-titlebar-row kx-capability-titlebar relative flex shrink-0 items-center gap-2 px-2"
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
-      <SidebarToggle />
+      <SidebarToggle className="ml-1.5" />
       <div className="kx-titlebar-tabs flex h-12 min-w-0 flex-1 items-center gap-2">
         {/* Slack's channel name: the space's tile, its name and a caret; it opens the details panel on the right. */}
         <h1 className="flex min-w-0 shrink-0">
@@ -924,7 +924,7 @@ function SpaceComposer({
         : { spaceId: space.space_id, onOpen: onOpenThread },
     [space.space_id, onOpenThread, onAutoOpenThread, oneChat],
   );
-  const { send, sending } = useProjectHomeSend(projectId, { beforeSend, space: spaceSend });
+  const { send, sending, cancelSend } = useProjectHomeSend(projectId, { beforeSend, space: spaceSend });
   const draftScope = useMemo<DraftScope>(() => ({ kind: 'space', spaceId: space.space_id }), [space.space_id]);
 
   // A prompt handed to project home (`?q=`, "start in chat") lands here, since home opens the default channel.
@@ -972,6 +972,7 @@ function SpaceComposer({
         projectId={projectId}
         draftScope={draftScope}
         isSending={sending}
+        onCancelSend={cancelSend}
         disabled={sending}
         // The box empties at the keypress; the thread on the right draws the attachments.
         clearOnSend="text-only"
@@ -1150,7 +1151,7 @@ function ThreadMoreMenu({
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void copied(threadAsText(entries()))}>
-          <CopyIcon />
+          <Copy />
           {t('copyThreadText')}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void copied(threadAsMarkdown(entries(), title))}>

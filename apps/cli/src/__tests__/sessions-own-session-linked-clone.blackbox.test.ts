@@ -1,7 +1,8 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 // An agent ran `kortix sessions chat $KORTIX_SESSION_ID --queue --prompt …`
 // from a clone linked to ANOTHER workspace (git config `kortix.workspace`).
@@ -14,7 +15,6 @@ import { join, resolve } from 'node:path';
 // The real CLI process against a fixture API that refuses the session token
 // outside its own workspace, as production does.
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const SESSION_PROJECT_ID = '5a1e0c0a-0000-4000-8000-0000000000a1';
 const LINKED_PROJECT_ID = '5a1e0c0a-0000-4000-8000-0000000000b2';
 const SESSION_ID = '5a1e0c0a-0000-4000-8000-0000000000c3';
@@ -60,7 +60,7 @@ afterEach(() => {
 
 async function runCli(args: string[]) {
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...cliCommand, ...args],
     cwd: tmp,
     env: {
       ...process.env,

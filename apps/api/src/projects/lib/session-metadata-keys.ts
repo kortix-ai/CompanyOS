@@ -136,6 +136,9 @@ export const SERVER_MANAGED_SESSION_METADATA_KEYS = [
   // Which of its person's own files the session sees (`file_scope` on create,
   // drives/own-files.ts): the Files access and the mount plan read it.
   'file_scope',
+  // A running agent switch (session-agent-lock.ts): prompts wait for it, so a
+  // client value would hold the session's queue.
+  'agent_switch',
 ] as const;
 
 /**

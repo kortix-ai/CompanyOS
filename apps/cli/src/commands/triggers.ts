@@ -4,12 +4,15 @@ import {
   WEBHOOK_SIGNATURE_HEADER,
   buildWebhookSampleRequest,
 } from '@kortix/shared';
-import type { ApiClient } from '../api/client.ts';
+import { triggerReadersPhrase } from '@kortix/shared/session-access';
+import { ApiError, createApiClient } from '../api/client.ts';
+import type { Auth } from '../api/auth.ts';
 import type {
   ProjectSession,
   ProjectTrigger,
   ProjectTriggersResponse,
   TriggerFireResponse,
+  TriggerRunOutcome,
 } from '../api/types.ts';
 import { splitHelp, fromWorkspaceAlias } from '../command-argv.ts';
 import {
@@ -119,6 +122,14 @@ Subcommands:
                            account.write. Manual \`fire\` still works.
   resume --account-wide    Resume them. A schedule slot missed while paused
                            fires once.
+  reconcile-readers [--apply] [--json]
+                           List the runs every member can still read although
+                           their trigger no longer allows it (session_readers;
+                           a run keeps the setting it started with). --apply
+                           ends that access. The agents named on a run and its
+                           own sharing stay. It cannot be undone in bulk, so
+                           only a person may --apply; an agent or a service
+                           account may preview.
   info <slug> [--json]     Show one trigger in full.
   events --apps [--json]   List apps that can trigger events: each app's
                            connectors (profiles) and their shared accounts
@@ -396,6 +407,8 @@ export async function runTriggers(argv: string[]): Promise<number> {
       return accountWide ? accountTriggersPause(true, hostFlag, projectFlag) : triggersActivation(ctxOpts, true);
     case 'resume':
       return accountWide ? accountTriggersPause(false, hostFlag, projectFlag) : triggersActivation(ctxOpts, false);
+    case 'reconcile-readers':
+      return triggersReconcileReaders(applyRemote, ctxOpts, json);
     case 'events':
       return triggersEvents({ apps, app: eventsApp, source: tf.source, connector: tf.connector, event: tf.event }, ctxOpts, json);
     case 'info':
@@ -548,6 +561,16 @@ async function triggersFire(
   payload?: Record<string, unknown>,
 ): Promise<number> {
   if (!slug) return missing('a trigger slug');
+  const waitSeconds =
+    waitFlag === undefined
+      ? FIRE_DEFAULT_WAIT_SECONDS
+      : waitFlag === '0'
+        ? 0
+        : parseDurationSeconds(waitFlag);
+  if (waitSeconds === null) {
+    return fail(`--wait must be a duration like 30s or 5m (got "${waitFlag}")`);
+  }
+
   const ctx = await resolveProjectContext(opts);
   if (!ctx) return 1;
 
@@ -580,22 +603,15 @@ async function triggersFire(
     }
   }
 
-  const waitSeconds =
-    waitFlag === undefined
-      ? FIRE_DEFAULT_WAIT_SECONDS
-      : waitFlag === '0'
-        ? 0
-        : parseDurationSeconds(waitFlag);
-  if (waitSeconds === null) {
-    return fail(`--wait must be a duration like 30s or 5m (got "${waitFlag}")`);
-  }
-
-  const watch = waitSeconds > 0 ? await triggerRunOutcome(ctx, slug, waitSeconds) : null;
+  // An App call or thread notice can finish in the fire request itself.
+  // Require explicit nulls so older responses still take the existing watch.
+  const completedInline = fired && resp.session_id === null && resp.command_id === null;
+  const watch = waitSeconds > 0 && !completedInline ? await triggerRunOutcome(ctx, slug, resp, waitSeconds) : null;
   if (watch?.outcome === 'failed') {
     process.stderr.write(
       `${status.err(`Trigger ${C.bold}${slug}${C.reset} run failed: ${watch.error}`)}\n`,
     );
-    if (fired && resp.session_id) {
+    if (fired && !resp.deduped && resp.command_id && resp.session_id && watch.cleanupSessionId === resp.session_id) {
       // The dead session's per-session API key only dies with the session
       // (deleteSession revokes it), so the failed run's fresh session is
       // cleaned up here instead of leaking a live bearer. A run queued into an
@@ -614,13 +630,13 @@ async function triggersFire(
     return 1;
   }
 
-  // What the wait observed — never more than that. A window that expired with
-  // the watch running is "no failure observed", never "succeeded"; a watch
-  // that never started (runtime state unreadable, no attempt stamp) says so
-  // instead of claiming a no-failure window it did not watch.
+  // Only an exact terminal receipt earns success or failure. A deadline or
+  // unreadable receipt is not a successful run.
   let note = '';
-  if (watch?.outcome === 'watched') {
-    note = ` ${C.dim}— no failure within ${formatDurationSeconds(waitSeconds)}; the run is still going or finished clean. \`kortix triggers ls\` shows the outcome.${C.reset}`;
+  if (watch?.outcome === 'running') {
+    note = ` ${C.dim}— still running after ${formatDurationSeconds(waitSeconds)}.${C.reset}`;
+  } else if (watch?.outcome === 'succeeded') {
+    note = ` ${C.dim}— run succeeded.${C.reset}`;
   } else if (watch?.outcome === 'unwatched') {
     note = ` ${C.dim}— could not watch the run outcome (${watch.reason}); \`kortix triggers ls\` shows it.${C.reset}`;
   }
@@ -634,76 +650,58 @@ async function triggersFire(
       `${status.info(`Queued ${C.bold}${slug}${C.reset}${run}${resp.reason ? `${C.dim} — ${resp.reason}${C.reset}` : ''}`)}${note}\n`,
     );
   } else {
-    process.stdout.write(`${status.ok(`Fired ${C.bold}${slug}${C.reset}${run}`)}\n`);
+    process.stdout.write(`${status.ok(`Fired ${C.bold}${slug}${C.reset}${run}`)}${note}\n`);
   }
   return 0;
 }
 
-/**
- * Watch the trigger's runtime row for the run's outcome. The fire's own write
- * stamps `last_attempt_at`; any later write is a run end, so a `failed` row
- * with a later attempt is THIS run's failure — never the stale one a fire over
- * a failing trigger keeps (keepRunFailure keeps the old failure under the
- * fire's own attempt stamp). A healthy run writes nothing, so a window that
- * expires with the watch running is `watched` — "no failure observed", never
- * "succeeded". A watch that never started is `unwatched`, so the caller cannot
- * print a no-failure claim it did not earn.
- */
+/** Watch only the execution returned by fire, within one deadline including reads. */
 async function triggerRunOutcome(
-  ctx: { client: ApiClient; projectId: string },
+  ctx: { auth: Auth; projectId: string },
   slug: string,
+  fire: TriggerFireResponse,
   waitSeconds: number,
 ): Promise<
-  | { outcome: 'failed'; error: string }
-  | { outcome: 'watched' }
+  | { outcome: 'failed'; error: string; cleanupSessionId: string | null }
+  | { outcome: 'running' | 'succeeded' }
   | { outcome: 'unwatched'; reason: string }
 > {
-  const readTrigger = async (): Promise<ProjectTrigger | undefined> => {
-    const resp = await ctx.client.get<ProjectTriggersResponse>(
-      `/workspaces/${ctx.projectId}/triggers`,
-    );
-    return resp.triggers.find((t) => t.slug === slug);
-  };
-  // The anchor is the fire's own attempt stamp: without it no later write can
-  // be told apart from the fire, so a transient read failure gets retried
-  // before the watch starts rather than silently disabling it.
-  let anchor: ProjectTrigger | undefined;
-  for (let attempt = 0; attempt < 3 && !anchor?.last_attempt_at; attempt += 1) {
-    try {
-      anchor = await readTrigger();
-    } catch {
-      if (attempt < 2) await Bun.sleep(500);
-    }
-  }
-  if (!anchor?.last_attempt_at) {
-    return {
-      outcome: 'unwatched',
-      reason: anchor ? 'the trigger row has no attempt stamp' : 'the trigger row was not readable',
-    };
-  }
-  if (anchor.last_status === 'failed' && anchor.last_error) {
-    // A fire over a failing trigger keeps the old failure until a run finishes.
-    process.stdout.write(`${C.dim}Previous run failed: ${anchor.last_error}${C.reset}\n`);
-  }
+  const unwatched = (reason: string) => ({ outcome: 'unwatched' as const, reason });
+  if (!fire.run_id) return unwatched('the server returned no run ID');
   const deadline = Date.now() + waitSeconds * 1000;
+  let failures = 0;
+  let readable = false;
   while (Date.now() < deadline) {
-    await Bun.sleep(Math.min(FIRE_POLL_INTERVAL_MS, Math.max(1, deadline - Date.now())));
-    let row: ProjectTrigger | undefined;
+    const client = createApiClient({
+      apiBase: ctx.auth.api_base,
+      token: ctx.auth.token,
+      signal: AbortSignal.timeout(Math.max(1, Math.min(5000, deadline - Date.now()))),
+    });
     try {
-      row = await readTrigger();
-    } catch {
-      continue; // a transient read error is not a run outcome
+      const row: TriggerRunOutcome = await client.get<TriggerRunOutcome>(
+        `/workspaces/${ctx.projectId}/triggers/${encodeURIComponent(slug)}/runs/${encodeURIComponent(fire.run_id)}/outcome`,
+      );
+      if (Date.now() >= deadline) return unwatched('the run read exceeded the watch deadline');
+      if (row.run_id !== fire.run_id || row.slug !== slug ||
+          (fire.session_id && row.session_id !== fire.session_id) ||
+          (fire.command_id && row.command_id !== fire.command_id)) {
+        return unwatched('the run identity did not match the fire');
+      }
+      if (row.outcome === 'failed') return { outcome: 'failed', error: row.error || 'No reason was reported.', cleanupSessionId: row.cleanup_session_id };
+      if (row.outcome === 'succeeded') return { outcome: 'succeeded' };
+      if (row.outcome !== 'running') return unwatched('the run has no proven terminal match');
+      readable = true;
+      failures = 0;
+    } catch (error) {
+      readable = false;
+      failures += 1;
+      if ((error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 429) || failures >= 3) {
+        return unwatched('the exact run was not readable');
+      }
     }
-    if (
-      row?.last_status === 'failed' &&
-      row.last_error &&
-      row.last_attempt_at &&
-      row.last_attempt_at > anchor.last_attempt_at
-    ) {
-      return { outcome: 'failed', error: row.last_error };
-    }
+    await Bun.sleep(Math.min(FIRE_POLL_INTERVAL_MS, Math.max(0, deadline - Date.now())));
   }
-  return { outcome: 'watched' };
+  return readable ? { outcome: 'running' } : unwatched('the exact run was not readable before the deadline');
 }
 
 // Server-side activation switch (cloud state in projects.metadata, NOT the
@@ -744,6 +742,36 @@ async function accountTriggersPause(paused: boolean, hostArg: string | undefined
       ? `${status.ok('All triggers PAUSED for this account')} ${C.dim}— no workspace's schedules, webhooks, connector events or App events auto-run. Manual \`fire\` still works.${C.reset}\n`
       : `${status.ok('All triggers RESUMED for this account')} ${C.dim}— a schedule slot missed while paused fires once.${C.reset}\n`,
   );
+  return 0;
+}
+
+/** End members' read of runs whose trigger no longer grants it. Previews unless `apply`. */
+async function triggersReconcileReaders(apply: boolean, opts: CtxOpts, json: boolean): Promise<number> {
+  const ctx = await resolveProjectContext(opts);
+  if (!ctx) return 1;
+  let result: { dry_run: boolean; sessions: number; triggers: Array<{ slug: string; sessions: number }> };
+  try {
+    result = await ctx.client.post(`/workspaces/${ctx.projectId}/triggers/session-readers/reconcile`, { dry_run: !apply });
+  } catch (err) {
+    return surfaceApiError(err);
+  }
+  if (json) {
+    emitJson(result);
+    return 0;
+  }
+  if (result.sessions === 0) {
+    process.stdout.write(`${status.ok('Nothing to change')} ${C.dim}— every run members can read through a trigger belongs to one that still allows it (session_readers).${C.reset}\n`);
+    return 0;
+  }
+  const runs = `${result.sessions} run${result.sessions === 1 ? '' : 's'}`;
+  process.stdout.write(
+    apply
+      ? `${status.ok(`Members can no longer read ${runs} through a trigger`)}\n`
+      : `${status.warn(`Every member can still read ${runs} whose trigger no longer allows it`)}\n`,
+  );
+  const width = Math.max(...result.triggers.map((trigger) => trigger.slug.length));
+  for (const trigger of result.triggers) process.stdout.write(`  ${pad(trigger.slug, width)}  ${trigger.sessions}\n`);
+  if (!apply) process.stdout.write(`  ${C.dim}Nothing changed yet. End that access: kortix triggers reconcile-readers --apply${C.reset}\n`);
   return 0;
 }
 
@@ -835,6 +863,8 @@ async function triggersInfo(
         : `kortix triggers enable ${t.slug} --apply`,
     ]);
   }
+  const readers = triggerReadersPhrase(t.session_readers);
+  if (readers) rows.push(['also_readable_by', readers]);
   rows.push(['last_fired', t.last_fired_at ?? 'never']);
   if (t.last_status)
     rows.push([

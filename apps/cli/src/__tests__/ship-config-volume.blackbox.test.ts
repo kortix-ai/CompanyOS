@@ -5,13 +5,13 @@
 // never a file in the folder: its state or .kortix/link.json only has to agree,
 // or ship exits 1 before any request (outside git) or any write (in a checkout). The flag off, and the flag
 // on before the volume serves (409 `config_volume_off`), keep today's git ship.
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
-const CLI = resolve(import.meta.dir, '../index.ts');
 const WS = 'ws_volume';
 /** A second workspace served from its config volume: the host default in the target tests. */
 const OTHER = 'ws_other';
@@ -79,7 +79,7 @@ beforeEach(() => {
               status: 'held',
               held: true,
               change_request: { cr_id: 'cr-1', number: 7, url: 'https://kortix.example.test/review?id=cr-1' },
-              reason: { code: 'read_only_path', text: 'Saving this change needs write on /Agents/a.yaml. Its author has read there.' },
+              reason: { code: 'read_only_path', text: 'Saving this change needs write on /Config/agents/a.yaml. Its author has read there.' },
               message: 'Nothing was saved yet: a person must merge change request #7.',
             },
             { status: 202 },
@@ -138,7 +138,7 @@ async function cli(args: string[]) {
     HOME: root,
   };
   for (const key of ['BASH_ENV', 'KORTIX_TOKEN', 'KORTIX_CLI_TOKEN', 'KORTIX_PROJECT_ID', 'KORTIX_API_URL']) delete env[key];
-  const proc = Bun.spawn([process.execPath, CLI, ...args], { cwd, env, stdout: 'pipe', stderr: 'pipe' });
+  const proc = Bun.spawn([...cliCommand, ...args], { cwd, env, stdout: 'pipe', stderr: 'pipe' });
   const timer = setTimeout(() => proc.kill(), 10_000);
   const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]).finally(() =>
     clearTimeout(timer),
@@ -210,7 +210,7 @@ test('config volume: a change that waits for a person exits 3 with why it waits 
   const r = await cli(SHIP);
   expect(r.code, r.all).toBe(3);
   expect(r.stdout).toContain('Nothing was saved yet');
-  expect(r.stdout).toContain('Why: Saving this change needs write on /Agents/a.yaml. Its author has read there.');
+  expect(r.stdout).toContain('Why: Saving this change needs write on /Config/agents/a.yaml. Its author has read there.');
   expect(r.stdout).toContain('#7');
   expect(r.stdout).not.toContain('Shipped');
   expect(state().version).toBe('vc_1');

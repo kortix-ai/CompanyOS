@@ -17,7 +17,7 @@ import { renderDriveNotes, type SessionDriveView } from './service';
 const PRIMARY = new Set(['sales', 'research', 'mykortix']);
 const NONE: ReadonlySet<string> = new Set();
 
-describe('agentFolderOwner: which agent folder a session mounts (kortix_bot on)', () => {
+describe('agentFolderOwner: which agent folder a session mounts (kortix_v2_ux on)', () => {
   test('a session of a primary agent mounts that agent’s folder', () => {
     expect(agentFolderOwner({ lineAgents: ['sales'], chatAgent: null, primary: PRIMARY, driveOff: NONE })).toBe('sales');
   });
@@ -132,8 +132,8 @@ describe('the agent folder in the mount plan', () => {
   });
 });
 
-describe('agentFolderGrants: a person’s computed reach (kortix_bot on)', () => {
-  const base = { userId: 'ana', primary: new Set(['sales', 'research', 'mykortix']), usable: new Set<string>(), mayWriteAgents: false, owners: new Map<string, string | null>() };
+describe('agentFolderGrants: a person’s computed reach (kortix_v2_ux on)', () => {
+  const base = { userId: 'ana', primary: new Set(['sales', 'research', 'mykortix']), usable: new Set<string>(), writable: new Set<string>(), owners: new Map<string, string | null>() };
 
   test('read for each primary agent the person may run, nothing for the others', () => {
     expect(agentFolderGrants({ ...base, usable: new Set(['sales', 'viewer']) })).toEqual([{ path: '/Agents/sales', level: 'read' }]);
@@ -144,8 +144,9 @@ describe('agentFolderGrants: a person’s computed reach (kortix_bot on)', () =>
     expect(agentFolderGrants({ ...base, owners: new Map([['research', 'ana'], ['sales', 'ben']]) })).toEqual([{ path: '/Agents/research', level: 'write' }]);
   });
 
-  test('write on every primary agent for a person who may write agents; never My Kortix', () => {
-    expect(agentFolderGrants({ ...base, mayWriteAgents: true })).toEqual([
+  test('write on each primary agent the person may write, nothing on the others; never My Kortix', () => {
+    expect(agentFolderGrants({ ...base, writable: new Set(['sales']) })).toEqual([{ path: '/Agents/sales', level: 'write' }]);
+    expect(agentFolderGrants({ ...base, writable: new Set(['sales', 'research', 'mykortix']) })).toEqual([
       { path: '/Agents/research', level: 'write' },
       { path: '/Agents/sales', level: 'write' },
     ]);

@@ -239,6 +239,28 @@ describe('useFeatureFlag', () => {
     expect(useFeatureFlag(null, 'secrets_egress').enabled).toBe(true);
   });
 
+  test('desktop_tabs graduated: the desktop tab strip is on for every project', () => {
+    // 2026-12-15. A stored `desktop_tabs: false` from the flag era is inert.
+    withDetail({ desktop_tabs: false });
+    expect(useFeatureFlag('p', 'desktop_tabs').enabled).toBe(true);
+
+    withDetail(undefined);
+    expect(useFeatureFlag('p', 'desktop_tabs').enabled).toBe(true);
+
+    expect(useFeatureFlag(null, 'desktop_tabs').enabled).toBe(true);
+  });
+
+  test('artifact_feature_flag graduated: the artifact editors are on for every project', () => {
+    // 2026-12-21. A stored `artifact_feature_flag: false` from the flag era is inert.
+    withDetail({ artifact_feature_flag: false });
+    expect(useFeatureFlag('p', 'artifact_feature_flag').enabled).toBe(true);
+
+    withDetail(undefined);
+    expect(useFeatureFlag('p', 'artifact_feature_flag').enabled).toBe(true);
+
+    expect(useFeatureFlag(null, 'artifact_feature_flag').enabled).toBe(true);
+  });
+
   test('desktop_toolbar graduated: the desktop title-bar toolbar is on for every project', () => {
     // 2026-12-07. A stored `desktop_toolbar: false` from the flag era is inert.
     withDetail({ desktop_toolbar: false });
@@ -248,6 +270,23 @@ describe('useFeatureFlag', () => {
     expect(useFeatureFlag('p', 'desktop_toolbar').enabled).toBe(true);
 
     expect(useFeatureFlag(null, 'desktop_toolbar').enabled).toBe(true);
+  });
+
+  test('workspace settings stay on even with an old opt-out or no project data', () => {
+    withDetail({ simple_workspace: false });
+    expect(useFeatureFlag('p', 'simple_workspace').enabled).toBe(true);
+    expect(useFeatureFlag(null, 'simple_workspace').enabled).toBe(true);
+  });
+
+  test('review_home graduated: Review is the workspace home for every project', () => {
+    // 2026-12-15. A stored `review_home: false` from the flag era is inert.
+    withDetail({ review_home: false });
+    expect(useFeatureFlag('p', 'review_home').enabled).toBe(true);
+
+    withDetail(undefined);
+    expect(useFeatureFlag('p', 'review_home').enabled).toBe(true);
+
+    expect(useFeatureFlag(null, 'review_home').enabled).toBe(true);
   });
 
   test('pooled_provider_secrets graduated: provider keys and key selection are on for every project', () => {
@@ -344,21 +383,22 @@ describe('useFeatureFlags', () => {
     'spaces_proactive',
     'program_agents',
     'evals',
-    'desktop_tabs',
     'review_swipe',
     'platinum_cache',
     'managed_pi',
     'sidebar_rail',
+    'kortix_v2_ux',
     'kortix_bot',
     'agent_rail',
     'config_volume',
+    'memory_v2',
     'change_request_automerge',
     'change_request_lifecycle',
     'path_access',
+    'config_one_tree',
     'agent_vault',
     'agent_payments',
     'platinum_browser',
-    'library',
     'volumes',
     'drives',
     'artifacts',
@@ -366,8 +406,10 @@ describe('useFeatureFlags', () => {
     'chrome',
     'session_log',
     'untrusted_sessions',
-    'artifact_feature_flag',
     'canvas',
+    'review_automation',
+    'review_outcome',
+    'google_ai_ultra',
   ] as const;
 
   test('reads the ONE bare project row, never the detail', () => {

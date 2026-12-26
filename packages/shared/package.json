@@ -9,12 +9,14 @@
     "./built-in-connectors": "./src/built-in-connectors.ts",
     "./audit-labels": "./src/audit-labels.ts",
     "./my-kortix-agent": "./src/my-kortix-agent.ts",
+    "./outcome-line": "./src/outcome-line.ts",
     "./channel-descriptors": "./src/channel-descriptors.ts",
     "./artifact-doc": "./src/artifact-doc.ts",
     "./canvas": "./src/canvas/index.ts",
     "./brand-css": "./src/brand-css.generated.ts",
     "./wordmark": "./src/wordmark.ts",
     "./pixel-mark": "./src/pixel-mark.ts",
+    "./pixel-bot-avatar": "./src/pixel-bot-avatar.ts",
     "./tools": "./src/tools/index.ts",
     "./utils": "./src/utils/index.ts",
     "./guards": "./src/utils/guards.ts",
@@ -27,6 +29,7 @@
     "./personal-email": "./src/personal-email.ts",
     "./posthog-projects": "./src/posthog-projects.ts",
     "./signup-source": "./src/signup-source.ts",
+    "./mobile-handoff": "./src/mobile-handoff.ts",
     "./sandbox": "./src/sandbox/index.ts",
     "./sandbox-runtime-artifact": "./src/sandbox-runtime-artifact.ts",
     "./connector-sections": "./src/connector-sections.ts",
@@ -53,6 +56,9 @@
     "./well-known": "./src/well-known.ts",
     "./workspace-actions": "./src/workspace-actions.ts",
     "./workspace-routes": "./src/workspace-routes.ts",
+    "./workspace-tree": "./src/workspace-tree.ts",
+    "./workspace-tree-fs": "./src/workspace-tree-fs.ts",
+    "./workspace-tree-client": "./src/workspace-tree-client.ts",
     "./change-request-links": "./src/change-request-links.ts",
     "./workspace-settings": "./src/workspace-settings.ts",
     "./session/attachment-tile": "./src/session/attachment-tile.ts",
@@ -67,6 +73,7 @@
     "test": "node ../../scripts/test-guard.mjs \"bun test --timeout ${KORTIX_TEST_TIMEOUT_MS:-15000}\""
   },
   "dependencies": {
+    "free-email-domains": "^1.16.43",
     "zod": "^4.6.7"
   },
   "devDependencies": {

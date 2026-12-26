@@ -1,5 +1,5 @@
 /**
- * Bots v1 (flag `kortix_bot`): a Bot is a primary agent of kortix.yaml. The
+ * Bots v1 (flag `kortix_v2_ux`): a Bot is a primary agent of kortix.yaml. The
  * names every agent-bots module shares: who calls (`BotActor`) and the errors
  * the routes answer. Pure: no I/O.
  */
@@ -45,18 +45,23 @@ export type AgentBotErrorCode =
   | 'bot_forbidden'
   | 'bot_invalid'
   | 'bot_exists'
+  | 'bot_is_default'
+  | 'bot_triggers_need_delete'
   | 'bot_route_retired'
   | 'bot_prompt_unreadable'
   | 'bot_reminder_limit'
   | 'bot_reminder_not_found'
   | 'bot_task_not_found'
   | 'bot_task_exists'
-  | 'bot_suggestion_limit';
+  | 'bot_suggestion_limit'
+  | 'bot_thread_limit'
+  | 'message_id_conflict'
+  | 'bot_chat_unavailable';
 
 /** A refusal the routes answer as `{ error, code }` with `status`. */
 export class AgentBotError extends Error {
   constructor(
-    readonly status: 400 | 403 | 404 | 409 | 410,
+    readonly status: 400 | 403 | 404 | 409 | 410 | 429 | 503,
     readonly code: AgentBotErrorCode,
     message: string,
   ) {

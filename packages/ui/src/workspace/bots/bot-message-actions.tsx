@@ -2,7 +2,7 @@
 
 import { useCreateSessionReminder, useFeatureFlag } from '@kortix/sdk/react';
 import { ArrowBendUpLeftIcon, ArrowUpRightIcon, BellSimpleIcon, DotsThreeIcon, MarkdownLogoIcon } from '@phosphor-icons/react';
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { AnimatedCopyIcon } from '../../animated-copy-icon';
 import { useLocale, useTranslations } from '../../i18n';
@@ -10,6 +10,7 @@ import { Copy } from '../../icons/copy';
 import { useCopy } from '../../internal/hooks/use-copy';
 import { SolidCheckIcon } from '../../internal/icons/solid-check-icon';
 import { cn } from '../../lib/utils';
+import { genuiCopyText, mayHoldGenui } from '../../markdown/genui/to-markdown';
 import { Button } from '../../primitives/button';
 import {
   DropdownMenu,
@@ -26,68 +27,34 @@ import {
 import Hint from '../../primitives/hint';
 import { errorToast, successToast } from '../../primitives/toast';
 import { useSessionIds } from '../../providers/session-ids';
+import { UiLink as Link } from '../../providers/ui-provider';
 import { markdownToPlainText } from '../spaces/space-timeline';
-import { messageTime, replyExcerpt } from './bot-conversation-items';
+import { postWords, replyExcerpt } from './bot-conversation-items';
 import { remindPresets, type RemindPreset } from './tasks/task-model';
 
 /** A small round ghost icon button beside a bubble. */
 const ACTION = 'text-muted-foreground hover:text-foreground rounded-full';
 
 /**
- * One clock for every age label on the page: a single 1s interval while any
- * label is mounted, so a long chat does not run a timer per message.
+ * A message as markdown a person can read: its ```openui blocks become tables
+ * and lists. Ready before the click, because a clipboard write must start in it.
  */
-const clockListeners = new Set<() => void>();
-let clockNow = Date.now();
-let clockTimer: ReturnType<typeof setInterval> | undefined;
-function subscribeClock(listener: () => void) {
-  clockListeners.add(listener);
-  if (!clockTimer) {
-    clockNow = Date.now();
-    clockTimer = setInterval(() => {
-      clockNow = Date.now();
-      clockListeners.forEach((l) => l());
-    }, 1000);
-  }
-  return () => {
-    clockListeners.delete(listener);
-    if (clockListeners.size === 0 && clockTimer) {
-      clearInterval(clockTimer);
-      clockTimer = undefined;
-    }
-  };
-}
-
-/**
- * How long ago a message was sent: "12 sec ago", "5 min ago", "3 hr ago",
- * "2 days ago", then the date past a month. English drops the abbreviation's
- * period ("sec." → "sec"); other languages keep their own short form.
- */
-export function messageAge(at: string, locale: string, now: number): string {
-  const then = Date.parse(at);
-  if (!Number.isFinite(then)) return '';
-  const s = Math.max(0, Math.round((now - then) / 1000));
-  const rtf = new Intl.RelativeTimeFormat(locale, { style: 'short', numeric: 'always' });
-  const [value, unit]: [number, Intl.RelativeTimeFormatUnit] =
-    s < 60 ? [s, 'second'] : s < 3600 ? [Math.floor(s / 60), 'minute'] : s < 86400 ? [Math.floor(s / 3600), 'hour'] : [Math.floor(s / 86400), 'day'];
-  if (unit === 'day' && value >= 30) return new Date(then).toLocaleDateString(locale, { month: 'short', day: 'numeric' });
-  const label = rtf.format(-value, unit);
-  return locale.toLowerCase().startsWith('en') ? label.replace(/\.(?=\s)/g, '') : label;
-}
-
-function MessageAge({ at, align }: { at: string; align: 'start' | 'end' }) {
-  const locale = useLocale();
-  const now = useSyncExternalStore(subscribeClock, () => clockNow, () => 0);
-  const iso = messageTime(at);
-  if (!now) return null;
-  return (
-    <time
-      dateTime={iso}
-      className={cn('text-muted-foreground px-1.5 text-xs leading-none whitespace-nowrap tabular-nums', align === 'end' && 'text-right')}
-    >
-      {messageAge(iso, locale, now)}
-    </time>
-  );
+function useReadable(text: string): string {
+  const [read, setRead] = useState<{ source: string; markdown: string } | null>(null);
+  useEffect(() => {
+    if (!mayHoldGenui(text)) return;
+    let cancelled = false;
+    genuiCopyText(text).then(
+      (markdown) => {
+        if (!cancelled) setRead({ source: text, markdown });
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [text]);
+  return read?.source === text ? read.markdown : text;
 }
 
 /**
@@ -96,7 +63,7 @@ function MessageAge({ at, align }: { at: string; align: 'start' | 'end' }) {
  * unmounted, so Tab reaches them. Copy and Reply on every message, in one order:
  * a reply copies as plain text, a person's message as
  * typed. A reply adds the More menu: Copy as Markdown and Remind me (three
- * preset times, a reminder on the chat session). Copying confirms in place,
+ * preset times, a reminder on the session that wrote the reply). Copying confirms in place,
  * the icon turns into a check; no toast.
  *
  * The parent row must carry `group/message`.
@@ -107,8 +74,9 @@ export function BotMessageActions({
   remind,
   onReply,
   time,
-  at,
   side = reply ? 'start' : 'end',
+  workHref,
+  remindSessionId,
 }: {
   text: string;
   /** A Bot reply (markdown): copy as plain text; its menu adds Copy as Markdown. */
@@ -119,14 +87,17 @@ export function BotMessageActions({
   onReply?: () => void;
   /** When the message was sent, shown as the first line of the More menu. */
   time?: ReactNode;
-  /** When the message was sent: its age ("12 sec ago") shows under the actions. */
-  at?: string;
   /** Which side of the bubble the actions sit on: `start` right of it (a reply, someone else's message), `end` left of it (your own). */
   side?: 'start' | 'end';
+  /** The page of the session that wrote this reply (the menu adds "View work"), or that works on your message (a button). Absent: no such session. */
+  workHref?: string;
+  /** The session "Remind me" sets its reminder on. Absent: the scope's session. */
+  remindSessionId?: string;
 }) {
   const t = useTranslations('botPage');
   // One copy state for the button and the menu: Copy as Markdown flips the same icon.
   const { copied, copy } = useCopy({ toast: false });
+  const readable = useReadable(text);
   const label = copied ? t('chat.copied') : t('chat.copy');
 
   const copyButton = (
@@ -136,10 +107,10 @@ export function BotMessageActions({
         size="icon-xs"
         className={ACTION}
         aria-label={label}
-        onClick={() => void copy(reply ? markdownToPlainText(text) : text)}
+        onClick={() => void copy(reply ? markdownToPlainText(readable) : text)}
       >
         <span className="relative inline-flex size-3.5 shrink-0 items-center justify-center">
-          <AnimatedCopyIcon copied={copied}>{copied ? <SolidCheckIcon /> : <Copy />}</AnimatedCopyIcon>
+          <AnimatedCopyIcon copied={copied}>{copied ? <SolidCheckIcon /> : <Copy className="size-3.5" />}</AnimatedCopyIcon>
         </span>
       </Button>
     </Hint>
@@ -168,7 +139,7 @@ export function BotMessageActions({
           </>
         ) : null}
         {reply ? (
-          <DropdownMenuItem onSelect={() => void copy(text)}>
+          <DropdownMenuItem onSelect={() => void copy(readable)}>
             <MarkdownLogoIcon />
             {t('chat.copyMarkdown')}
           </DropdownMenuItem>
@@ -178,13 +149,32 @@ export function BotMessageActions({
             {t('chat.copy')}
           </DropdownMenuItem>
         )}
-        {reply && remind ? <RemindMeMenu text={text} /> : null}
+        {reply && remind ? <RemindMeMenu text={text} sessionId={remindSessionId} /> : null}
+        {reply && workHref ? (
+          <DropdownMenuItem asChild>
+            <Link href={workHref}>
+              <ArrowUpRightIcon />
+              {t('chat.viewWork')}
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
   // One order on both sides, so the eye finds the same control in the same place:
   // Copy, Reply, More. A person's message has no More menu.
-  const actions = reply ? [copyButton, replyButton, moreMenu] : [copyButton, replyButton];
+  // Your own message opens the session that works on it: there is no More menu to hold the link.
+  const workButton =
+    !reply && workHref ? (
+      <Hint key="work" label={t('chat.viewWork')} side="top">
+        <Button asChild variant="ghost" size="icon-xs" className={ACTION}>
+          <Link href={workHref} aria-label={t('chat.viewWork')}>
+            <ArrowUpRightIcon />
+          </Link>
+        </Button>
+      </Hint>
+    ) : null;
+  const actions = reply ? [copyButton, replyButton, moreMenu] : [copyButton, replyButton, workButton];
   return (
     <div
       data-slot="message-actions"
@@ -197,7 +187,6 @@ export function BotMessageActions({
       )}
     >
       <div className="flex items-center">{actions}</div>
-      {at ? <MessageAge at={at} align={side} /> : null}
       {/* Announces the copy to a screen reader: the check is visual only. */}
       <span role="status" aria-live="polite" className="sr-only">
         {copied ? t('chat.copied') : ''}
@@ -208,15 +197,18 @@ export function BotMessageActions({
 
 /**
  * "Remind me ›": In 1 hour, Later today (before 17:00 only) and Tomorrow
- * (`remindPresets`, shared with the Tasks page), each
+ * (`remindPresets`), each
  * with its absolute local time on the right. A pick sets a one-time reminder
- * on the chat session (the scope's session, the current one) that fires as the
+ * on the session that wrote the reply (`sessionId`), else on the scope's
+ * session (the current one). It fires as the
  * viewer with "Remind me about: <the message>". The times are read when the
  * submenu opens. Nothing draws while the `reminders` flag is off or the scope
  * names no session.
  */
-function RemindMeMenu({ text }: { text: string }) {
-  const { projectId, sessionId } = useSessionIds();
+function RemindMeMenu({ text, sessionId: own }: { text: string; sessionId?: string }) {
+  const ids = useSessionIds();
+  const projectId = ids.projectId;
+  const sessionId = own || ids.sessionId;
   const flag = useFeatureFlag(projectId, 'reminders');
   if (!projectId || !sessionId || !flag.enabled) return null;
   return <RemindMeSub projectId={projectId} sessionId={sessionId} text={text} />;
@@ -254,7 +246,7 @@ function RemindMeSub({ projectId, sessionId, text }: { projectId: string; sessio
   const dayTime = (at: Date) => getRemindDayTimeFormat(locale).format(at);
   const labels: Record<RemindPreset['id'], string> = { hour: t('remindIn1Hour'), later: t('remindLaterToday'), tomorrow: t('remindTomorrow') };
   const set = (at: Date, shown: string) => {
-    const input = { prompt: t('remindPrompt', { text: replyExcerpt(markdownToPlainText(text), REMIND_EXCERPT_MAX) }), at: at.toISOString() };
+    const input = { prompt: t('remindPrompt', { text: replyExcerpt(markdownToPlainText(postWords(text)), REMIND_EXCERPT_MAX) }), at: at.toISOString() };
     const send = () =>
       create.mutate(input, {
         onSuccess: () => successToast(t('reminderSet', { time: shown }), { compact: true }),

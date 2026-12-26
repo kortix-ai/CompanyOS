@@ -21,6 +21,7 @@ import {
   SANDBOX_PARKED_REFETCH_INTERVAL_MS,
   SANDBOX_WAKING_REFETCH_INTERVAL_MS,
 } from './file-read-retry';
+import { FilesScopeChangedError } from './session-drive-files';
 
 /**
  * The missing-file gate's registry, unit-pinned: both file hooks call these
@@ -169,6 +170,11 @@ describe('file read retry policy', () => {
     );
   });
 
+  test('does not retry a read stopped by a session switch: the switch never clears', () => {
+    expect(shouldRetryFileRead('/workspace/src/x.ts', 0, new FilesScopeChangedError())).toBe(false);
+    expect(shouldRetryFileRead('/workspace/uploads/report.pdf', 0, new FilesScopeChangedError())).toBe(false);
+  });
+
   test('still retries a transient 5xx / 408 / 429', () => {
     const server = Object.assign(new Error('boom'), { status: 500 });
     expect(shouldRetryFileRead('/workspace/src/x.ts', 0, server)).toBe(true);
@@ -276,4 +282,10 @@ describe('a file in a session drive mount', () => {
   test('a 404 elsewhere is still final', () => {
     expect(shouldRetryFileRead('/workspace/a.pdf', 1, missing)).toBe(false);
   });
+});
+
+test('a volume that still saves the last writes of a stopping box is read again; another 409 is not', () => {
+  expect(shouldRetryFileRead('notes.md', 0, { status: 409, code: 'workspace_volume_sync_pending' })).toBe(true);
+  expect(shouldRetryFileRead('notes.md', 3, { status: 409, code: 'workspace_volume_sync_pending' })).toBe(false);
+  expect(shouldRetryFileRead('notes.md', 0, { status: 409, code: 'file_changed' })).toBe(false);
 });

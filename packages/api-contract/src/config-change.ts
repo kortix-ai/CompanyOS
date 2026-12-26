@@ -68,6 +68,33 @@ export const ConfigChangeFileSchema = z.object({
 });
 export type ConfigChangeFile = z.infer<typeof ConfigChangeFileSchema>;
 
+/** The mode of a saved file, as git writes it: a plain file, or one with its execute bit. */
+export const CONFIG_CHANGE_FILE_MODES = ['100644', '100755'] as const;
+
+/**
+ * One file of a change request, as it is sent: its text (`content`), or its
+ * bytes in base64 (`content_base64`) for a file that is not UTF-8 text.
+ * Exactly one of the two: an API that knows only `content` answers 400 to the
+ * other, and never saves the wrong bytes. `mode` omitted: the file keeps the
+ * mode it has. Bytes and modes save on a workspace whose whole repository is
+ * on the config volume; elsewhere bytes answer 422 `config_file_not_text` and
+ * a mode is ignored.
+ */
+export const ConfigChangeFileInputSchema = z
+  .object({
+    path: ConfigChangePathSchema,
+    content: z.string().optional(),
+    content_base64: z
+      .string()
+      .refine((text) => text.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(text), { message: 'content_base64 is not base64.' })
+      .optional(),
+    mode: z.enum(CONFIG_CHANGE_FILE_MODES).optional(),
+  })
+  .refine((file) => (file.content === undefined) !== (file.content_base64 === undefined), {
+    message: 'A file holds its text in `content`, or its bytes in `content_base64`: one of the two.',
+  });
+export type ConfigChangeFileInput = z.infer<typeof ConfigChangeFileInputSchema>;
+
 /** A change saved as the new head version. */
 export const ConfigChangeAppliedSchema = z.object({
   status: z.literal('applied'),
@@ -85,7 +112,7 @@ export type ConfigChangeApplied = z.infer<typeof ConfigChangeAppliedSchema>;
  */
 export const ConfigChangeRequestSchema = z
   .object({
-    files: z.array(ConfigChangeFileSchema),
+    files: z.array(ConfigChangeFileInputSchema),
     /** Repo-relative paths to remove; a rename is one remove plus one file. */
     removes: z.array(ConfigChangePathSchema),
     /** The version the writer read. */
@@ -105,11 +132,13 @@ export const ConfigChangeRequestSchema = z
   });
 export type ConfigChangeRequest = z.infer<typeof ConfigChangeRequestSchema>;
 
-/** The UTF-8 bytes the files of a change hold in all. */
-export function configChangeBytes(files: ReadonlyArray<{ content: string }>): number {
+/** The bytes the files of a change hold in all: of the text in UTF-8, or those the base64 names. */
+export function configChangeBytes(files: ReadonlyArray<Pick<ConfigChangeFileInput, 'content' | 'content_base64'>>): number {
   const encoder = new TextEncoder();
   let total = 0;
-  for (const file of files) total += encoder.encode(file.content).byteLength;
+  for (const { content, content_base64: base64 } of files) {
+    total += base64 === undefined ? encoder.encode(content ?? '').byteLength : (base64.length / 4) * 3 - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0);
+  }
   return total;
 }
 
@@ -156,6 +185,8 @@ export const ConfigChangeRefusedSchema = z.object({
   error: z.string(),
   action: z.string().optional(),
   paths: z.array(z.string()).optional(),
+  /** `config_resource_file_invalid` (AD91): the own file of the entry `paths` names, where the change must declare it. */
+  belongs_in: z.string().optional(),
   base: z.string().optional(),
   files: z.array(z.string()).optional(),
   issues: z.array(ConfigChangeIssueSchema).optional(),
@@ -178,7 +209,7 @@ export const CONFIG_VERSION_INVALID_CODE = 'config_version_invalid';
 export const CONFIG_VERSION_NO_PARENT_CODE = 'config_version_no_parent';
 /** A restore path that neither the version nor the head holds: 400. */
 export const CONFIG_PATH_NOT_FOUND_CODE = 'config_path_not_found';
-/** A restore or a revert would write bytes that are not UTF-8 text: 422, nothing saved. */
+/** Bytes that are not UTF-8 text, from a restore or a revert, or in a change where they may not be (`ConfigChangeFileInputSchema`; a file config reads as text): 422, nothing saved. */
 export const CONFIG_FILE_NOT_TEXT_CODE = 'config_file_not_text';
 /** Another write changed a path the change writes, removes or relies on since the version it read: 409, nothing saved. */
 export const CONFIG_CONFLICT_CODE = 'config_conflict';
@@ -310,6 +341,22 @@ export const ConfigVersionDetailSchema = z.object({
   diff: z.array(ConfigVersionDiffFileSchema),
 });
 export type ConfigVersionDetail = z.infer<typeof ConfigVersionDetailSchema>;
+
+/** The longest `cursor` `GET /config/versions/:id/files` takes: a config path at its longest (1,024 bytes) as UTF-16 code units. */
+export const CONFIG_VERSION_FILES_CURSOR_MAX = 1024;
+
+/**
+ * `GET /config/versions/:id/files`: one page of every file the version holds
+ * that the caller may read (sha256, size, mode as the detail names them), at
+ * most {@link CONFIG_VERSION_FILES_MAX}, in byte order. `next_cursor`: pass it
+ * as `cursor` for the next page; null on the last page. The cursor is the
+ * last path of the page, so it names only a path the caller may read.
+ */
+export const ConfigVersionFilesPageSchema = z.object({
+  files: z.array(ConfigVersionFileSchema),
+  next_cursor: z.string().nullable(),
+});
+export type ConfigVersionFilesPage = z.infer<typeof ConfigVersionFilesPageSchema>;
 
 /** A message a caller adds to a restore or a revert: after the generated first line. */
 const ConfigCallerMessageSchema = z.string().refine((message) => new TextEncoder().encode(message).byteLength <= CONFIG_CHANGE_MAX_MESSAGE_BYTES - 1024, {

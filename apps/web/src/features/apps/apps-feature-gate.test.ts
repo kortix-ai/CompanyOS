@@ -147,21 +147,11 @@ const doc: Artifact = {
   public_url: null, public_content_url: null, created_at: '2026-10-07T00:00:00.000Z', updated_at: '2026-10-07T00:00:00.000Z',
 };
 
-// App read and artifact read are separate leaves (KRTX-5370): the one Apps
-// row leads every reader of either kind to this page, so a caller denied one
-// inventory still gets the other, and a real failure still says so.
-test('a reader denied App read still sees the artifacts they may read', async () => {
-  failing.apps = 403;
-  const host = await mountAppsPage(projectCache({ artifacts: [doc] }, { library: true }));
-  expect(host.textContent).toContain('Launch plan');
-  expect(host.textContent).not.toContain('Could not load');
-});
-
 // A project without artifacts (the API answers 403) is a library of Apps: the
 // Apps tab only, and the Apps copy when it is empty, never "start a new doc".
 test('a reader denied artifact read still sees the Apps page', async () => {
   failing.artifacts = 403;
-  const host = await mountAppsPage(projectCache({ apps: [] }, { library: true }));
+  const host = await mountAppsPage(projectCache({ apps: [] }));
   expect(host.textContent).toContain('No Apps yet');
   expect(host.textContent).toContain('Apps agents deploy show up here.');
   expect(host.textContent).not.toContain('start a new doc');
@@ -172,28 +162,13 @@ test('a reader denied artifact read still sees the Apps page', async () => {
 // The flag does not outrank the API: a 403 on artifacts leaves no folders or kind tabs to open.
 test('a reader denied artifact read sees the Apps page with the artifacts flag on', async () => {
   failing.artifacts = 403;
-  const host = await mountAppsPage(projectCache({ apps: [] }, { artifacts: true, library: true }));
+  const host = await mountAppsPage(projectCache({ apps: [] }, { artifacts: true }));
   expect(host.textContent).toContain('No Apps yet');
   expect(host.querySelector('[data-testid="apps-tab-doc"]')).toBeNull();
 });
 
-// Read revoked after a load: the refetch answers 403, and the cached cards go with the kind tabs.
-test('artifacts a refetch denies leave the library', async () => {
-  const queryClient = projectCache({ apps: [], artifacts: [doc] }, { artifacts: true, library: true });
-  const host = await mountAppsPage(queryClient);
-  expect(host.textContent).toContain('Launch plan');
-  failing.artifacts = 403;
-  await act(async () => {
-    await queryClient.invalidateQueries({ queryKey: qk.project.artifacts(projectId) });
-    await new Promise((settle) => setTimeout(settle, 0));
-  });
-  expect(host.textContent).not.toContain('Launch plan');
-  expect(host.querySelector('[data-testid="apps-tab-doc"]')).toBeNull();
-});
-
-// `library` off (the default): Apps and Artifacts are two pages. `/apps` lists Apps only, with no
-// kind tabs and no artifacts, and Create offers an App only.
-test('library flag off: the Apps page lists Apps, not artifacts, and has no kind tabs', async () => {
+// Apps and Artifacts are two pages. `/apps` lists Apps only, with no kind tabs and no artifacts.
+test('the Apps page lists Apps, not artifacts, and has no kind tabs', async () => {
   const host = await mountAppsPage(projectCache({ apps: [], artifacts: [doc] }, { artifacts: true }));
   expect(host.querySelector('h1')?.textContent).toBe('Apps');
   expect(host.textContent).not.toContain('Launch plan');
@@ -202,17 +177,16 @@ test('library flag off: the Apps page lists Apps, not artifacts, and has no kind
   expect(host.querySelector('[data-testid="apps-tab-all"]')).toBeNull();
 });
 
-// A failed App list says so, and the artifacts that did load stay listed.
+// A failed App list says so.
 test('an App inventory that fails for another reason still shows the error', async () => {
   failing.apps = 500;
-  const host = await mountAppsPage(projectCache({ artifacts: [doc] }, { library: true }));
+  const host = await mountAppsPage(projectCache({ artifacts: [doc] }));
   expect(host.textContent).toContain('Could not load Apps');
-  expect(host.textContent).toContain('Launch plan');
 });
 
 for (const [name, experimental] of [
-  ['flagless', { library: true }],
-  ['stored apps:false', { apps: false, library: true }],
+  ['flagless', {}],
+  ['stored apps:false', { apps: false }],
 ] as const) {
   test(`${name} project renders the real Apps link and product empty state without a gate or switch`, async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
@@ -220,16 +194,13 @@ for (const [name, experimental] of [
     // Flags come from the bare project row (`useFeatureFlag`).
     queryClient.setQueryData(qk.project.summary(projectId), { project_id: projectId, experimental });
     queryClient.setQueryData(qk.project.apps(projectId), []);
-    // The page also lists artifacts: none here.
-    queryClient.setQueryData(qk.project.artifactList(projectId, JSON.stringify({ scope: 'all', limit: 200 })), []);
-    queryClient.setQueryData([...qk.project.artifacts(projectId), 'folders'], []);
     const host = await mountAppsPage(queryClient);
-    // One library, one name: the sidebar row and the page both say Library.
+    // The sidebar row and the page both say Apps.
     const link = host.querySelector('[data-testid="sidebar"] a');
     expect(link?.getAttribute('href')).toBe(`/workspaces/${projectId}/apps`);
-    expect(link?.textContent).toBe('Library');
-    expect(host.querySelector('h1')?.textContent).toBe('Library');
-    expect(host.textContent).toContain('No artifacts yet');
+    expect(link?.textContent).toBe('Apps');
+    expect(host.querySelector('h1')?.textContent).toBe('Apps');
+    expect(host.textContent).toContain('No Apps yet');
     expect(host.querySelector('[role="switch"], input[type="checkbox"]')).toBeNull();
     expect(host.textContent).not.toMatch(/Enable Apps|Feature flags|Experimental/);
     expect(host.querySelector('a[href*="settings"]')).toBeNull();
@@ -273,36 +244,6 @@ test('an App card shows the App, not a stock glyph standing in for it', () => {
   expect(view).not.toContain('size-9');
   // Status is the house dot.
   expect(view).toContain("dot: live ? 'bg-kortix-green'");
-});
-
-test("a card caption is the App's name and its state — not its hostname", () => {
-  const view = appsSource();
-  const card = view.slice(
-    view.indexOf('function AppCard('),
-    view.indexOf("\n'use client';", view.indexOf('function AppCard(')),
-  );
-
-  // Every App's URL is the same `<key>.apps.<domain>` shape, so a column of
-  // them differs only in a random token nobody reads or types — a third of the
-  // caption's height spent on noise, on the surface whose job is to show the
-  // App. Neither the derived host nor the raw URL belongs on a tile.
-  expect(card).not.toContain('appHost(');
-  expect(card).not.toContain('{app.url}');
-  expect(card).not.toContain('font-mono');
-
-  // The caption is ONE row now, not a stack — a leftover `space-y` wrapper
-  // would keep reserving the line the host used to occupy.
-  expect(card).toContain('className="mt-3 flex items-center gap-2"');
-  expect(card).not.toContain('mt-3 space-y-1');
-
-  // …and the skeleton loses its second bar with it, or the grid shifts the
-  // moment real data lands.
-  const skeleton = view.slice(view.indexOf('function AppGridSkeleton('));
-  expect(skeleton.slice(0, skeleton.indexOf('\n}'))).not.toContain('space-y-1');
-
-  // The URL is not gone from the product — the detail layer still names it on
-  // the control that opens the App.
-  expect(view).toContain('appHost(viewed.url)');
 });
 
 test('the Apps row matches the row contract of the group it sits in', () => {
@@ -422,5 +363,5 @@ test('internal infrastructure names are not shown to App owners', () => {
   // something the reader neither chose nor can change. It was
   // printed on every version row where the age should have been.
   expect(view).not.toContain('deployment.hosting_provider');
-  expect(view).toContain('relativeTime(deployment.created_at)');
+  expect(view).toContain('timeAgo(deployment.created_at, locale)');
 });

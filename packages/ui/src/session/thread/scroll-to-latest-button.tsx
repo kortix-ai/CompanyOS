@@ -1,7 +1,8 @@
 'use client';
 
 import { CaretDownIcon } from '@phosphor-icons/react';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
+import { useStore, type StoreApi } from 'zustand';
 
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
@@ -31,6 +32,8 @@ type ScrollToLatestButtonProps = {
   status: ScrollToLatestStatus;
   /** Questions in the pending asks; sets the plural of the pill label. */
   questionCount?: number;
+  /** What a click does while nothing waits ("New messages"). Default: "Scroll to bottom". */
+  idleLabel?: string;
   onClick: () => void;
 };
 
@@ -50,6 +53,7 @@ export function ScrollToLatestButton({
   visible,
   status,
   questionCount = 1,
+  idleLabel,
   onClick,
 }: ScrollToLatestButtonProps) {
   const t = useTranslations('threads');
@@ -62,7 +66,7 @@ export function ScrollToLatestButton({
         : status === 'access'
           ? t('scrollToLatestAccess')
           : null;
-  const ariaLabel = label ?? (status === 'working' ? t('scrollToLatestWorking') : t('scrollToBottom'));
+  const ariaLabel = label ?? (status === 'working' ? t('scrollToLatestWorking') : (idleLabel ?? t('scrollToBottom')));
   // The label column collapses over `duration-fast`; keep the last words in
   // it so the text slides out with the pill instead of vanishing at once.
   const [lastLabel, setLastLabel] = useState(label);
@@ -105,8 +109,9 @@ export function ScrollToLatestButton({
         'hit-area-2 bg-background dark:bg-background relative h-8 w-auto max-w-full min-w-8 gap-0 rounded-full',
         'transition-[opacity,scale,border-color,padding] active:scale-[0.96] motion-reduce:scale-100 motion-reduce:transition-opacity',
         EASE,
-        // The pill keeps its own amber hover (the wash below); grey would muddy it.
-        needsYou ? 'border-kortix-orange/40 hover:bg-background dark:hover:bg-background px-3' : 'hover:bg-muted dark:hover:bg-muted px-0',
+        // The fill stays the page's own on hover: a grey one matches the agent's bubble and disappears on it.
+        'hover:bg-background dark:hover:bg-background',
+        needsYou ? 'border-kortix-orange/40 px-3' : 'px-0',
         // While the agent works, the border takes the ring's blue too.
         status === 'working' && !showCaret && 'border-ring/50',
         visible
@@ -153,6 +158,17 @@ export function ScrollToLatestButton({
     </Button>
   );
 }
+
+/**
+ * The transcript's button, shown by its scroll state (`useAutoScroll`). It reads the store itself,
+ * so the button showing or hiding re-renders the button and not the chat around it.
+ */
+export const ScrollToLatestChevron = memo(function ScrollToLatestChevron({
+  chevron,
+  ...props
+}: Omit<ScrollToLatestButtonProps, 'visible'> & { chevron: StoreApi<boolean> }) {
+  return <ScrollToLatestButton visible={useStore(chevron)} {...props} />;
+});
 
 /**
  * One glyph of the slot. A `lazy` glyph (the animated dot matrices) mounts

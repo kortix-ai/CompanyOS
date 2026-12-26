@@ -27,7 +27,7 @@ import type { AgentConfigBlock, AgentGrantSetV2, WorkspaceEnvironment } from '@k
 import { useKortixRouteProjectId } from '@kortix/sdk/react';
 import { CaretDownIcon, CubeIcon } from '@phosphor-icons/react';
 import { UiLink as Link } from '../../../providers/ui-provider';
-import { EditorSection, SettingRow } from './agent-editor-primitives';
+import { EditorSection, SettingRow, useEditorSectionStyle } from './agent-editor-primitives';
 import { pruneRequiredConnectors } from './connectors-personal';
 import { plainGrant } from '../../shared/agent-resource-scope';
 import { type GrantOption, GrantSetField, KortixPermissionsField } from './grant-mode-field';
@@ -79,10 +79,13 @@ export function RequiredConnectorToggle({
 export function ManageButton({
   tab,
   href,
+  label,
 }: {
   tab?: 'skills' | 'connectors' | 'secrets';
   /** A page `tab` cannot name, such as Apps. */
   href?: (projectId: string) => string | null;
+  /** Names the destination when "Manage" would not. */
+  label?: string;
 }) {
   const tEditor = useI18nTranslations('agentEditor');
   const projectId = useKortixRouteProjectId();
@@ -97,7 +100,7 @@ export function ManageButton({
   return (
     <Button asChild variant="secondary">
       <Link href={target} prefetch>
-        {tEditor('manage')}
+        {label ?? tEditor('manage')}
       </Link>
     </Button>
   );
@@ -214,13 +217,18 @@ export function RegistryGrantSection({
   draft,
   set,
   options,
-}: GrantSectionProps & { grant: 'commands' | 'extensions' }) {
+  lead = true,
+}: GrantSectionProps & {
+  grant: 'commands' | 'extensions';
+  /** False: a later section of a pane (Commands under Skills), with the quieter heading. */
+  lead?: boolean;
+}) {
   const t = useI18nTranslations('agents.grants');
   return (
     <EditorSection
       title={t(`${grant}.title`)}
       description={t(`${grant}.description`)}
-      lead
+      lead={lead}
       bare
     >
       <GrantSetField
@@ -274,21 +282,38 @@ function networkSummary(
 /** The Kortix image: what `environment: default`, and an agent with no environment and no `default_environment`, runs in. */
 const KORTIX_IMAGE = 'default';
 
-export function WorkspaceSection({
-  draft,
-  set,
-  environments,
-  defaultEnvironment,
-}: {
+export interface EnvironmentRowsProps {
   draft: AgentConfigBlock;
   set: SetKortix;
   /** The `environments` kortix.yaml declares. */
   environments: WorkspaceEnvironment[];
   /** kortix.yaml `default_environment`, or null (the Kortix image). */
   defaultEnvironment: string | null;
-}) {
+}
+
+export function WorkspaceSection(props: EnvironmentRowsProps) {
+  const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
+  return (
+    <EditorSection
+      title={tI18nComplete.raw('text87bb59ba2f92')}
+      description={tI18nComplete.raw('text76a5e5a39b4a')}
+      lead
+    >
+      <EnvironmentRows {...props} />
+    </EditorSection>
+  );
+}
+
+/**
+ * The agent's sandbox environment (`environment`) and that environment's
+ * network, as two rows. The Workspace section holds them; the simple editor
+ * (`kortix_v2_ux` on) puts them in General's Properties.
+ */
+export function EnvironmentRows({ draft, set, environments, defaultEnvironment }: EnvironmentRowsProps) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const tTabs = useI18nTranslations('agentEditor.tabs');
+  // The one agent editor (`kortix_v2_ux` on) names no config file.
+  const flush = useEditorSectionStyle() === 'flush';
   const chosen = draft.environment ?? null;
   const pinned = chosen && chosen !== KORTIX_IMAGE ? environments.find((e) => e.name === chosen) : undefined;
   const projectDefault = defaultEnvironment ? environments.find((e) => e.name === defaultEnvironment) : undefined;
@@ -310,12 +335,9 @@ export function WorkspaceSection({
     set('environment', value ?? undefined);
   };
   return (
-    <EditorSection
-      title={tI18nComplete.raw('text87bb59ba2f92')}
-      description={tI18nComplete.raw('text76a5e5a39b4a')}
-      lead
-    >
-      <SettingRow label={tI18nComplete.raw('text9e471951a1b4')} help={help}>
+    <>
+      {/* A link to the old Workspace row (`?tab=workspace`) scrolls here. */}
+      <SettingRow label={tI18nComplete.raw('text9e471951a1b4')} help={help} focus="workspace">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -365,12 +387,12 @@ export function WorkspaceSection({
       </SettingRow>
 
       {/* The environment's `network` (kortix.yaml). The provider enforces it; it reads, never edits, here. */}
-      <SettingRow label={tTabs('network')} help={tTabs('networkHelp', { name: effective?.name ?? '<name>' })}>
+      <SettingRow label={tTabs('network')} help={flush ? undefined : tTabs('networkHelp', { name: effective?.name ?? '<name>' })}>
         <span className="text-muted-foreground text-sm text-pretty sm:text-right">
           {networkSummary(effective === undefined ? null : (effective?.network ?? null), tTabs)}
         </span>
       </SettingRow>
-    </EditorSection>
+    </>
   );
 }
 
@@ -389,7 +411,7 @@ function EnvironmentItem({
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   return (
-    <DropdownMenuItem className="flex items-start gap-2" onSelect={onSelect}>
+    <DropdownMenuItem className="items-start" onSelect={onSelect}>
       <CubeIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">

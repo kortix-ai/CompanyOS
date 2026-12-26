@@ -1,10 +1,9 @@
+import { cliCommand } from './support/cli-command.ts';
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { remoteShell } from '../commands/login.ts';
-
-const entry = join(import.meta.dir, '..', 'index.ts');
 
 describe('browser login target', () => {
   for (const scenario of [
@@ -52,7 +51,7 @@ describe('browser login target', () => {
       );
       const args = ['login', '--host', 'target', '--no-project'];
       if (scenario.override) args.push('--api', scenario.override);
-      const proc = Bun.spawn([process.execPath, entry, ...args], {
+      const proc = Bun.spawn([...cliCommand, ...args], {
         env: {
           PATH: process.env.PATH, HOME: tmpdir(),
           // A desktop session: the browser runs here, so the callback flow.
@@ -104,7 +103,7 @@ describe('token login target', () => {
     });
     try {
       const proc = Bun.spawn(
-        [process.execPath, entry, 'login', '--token', 'kortix_sa_synthetic', '--api', `http://127.0.0.1:${server.port}`, '--no-project'],
+        [...cliCommand, 'login', '--token', 'kortix_sa_synthetic', '--api', `http://127.0.0.1:${server.port}`, '--no-project'],
         {
           env: { PATH: process.env.PATH, HOME: tmpdir(), CI: '1', KORTIX_CONFIG_FILE: join(dir, 'config.json'), KORTIX_DISABLE_SANDBOX_ENV_FILE: '1', KORTIX_NO_UPDATE_CHECK: '1' },
           stdout: 'pipe', stderr: 'pipe',
@@ -131,7 +130,7 @@ describe('token login target', () => {
     });
     try {
       const proc = Bun.spawn(
-        [process.execPath, entry, 'login', '--token', 'kortix_pat_envtarget', '--no-project'],
+        [...cliCommand, 'login', '--token', 'kortix_pat_envtarget', '--no-project'],
         {
           env: {
             PATH: process.env.PATH, HOME: tmpdir(),
@@ -216,7 +215,7 @@ describe('login selects stored identity under delegation env', () => {
         KORTIX_NO_UPDATE_CHECK: '1',
       };
       const run = async (args: string[]) => {
-        const proc = Bun.spawn([process.execPath, entry, ...args], {
+        const proc = Bun.spawn([...cliCommand, ...args], {
           cwd: dir,
           env,
           stdout: 'pipe',
@@ -269,7 +268,7 @@ describe('callback-free device login', () => {
       return Response.json({ user_id: 'synthetic_user', email: '', accounts: [] });
     } });
     try {
-      const proc = Bun.spawn([process.execPath, entry, 'login', '--device', '--api', `http://127.0.0.1:${server.port}`, '--no-project'], {
+      const proc = Bun.spawn([...cliCommand, 'login', '--device', '--api', `http://127.0.0.1:${server.port}`, '--no-project'], {
         env: { PATH: process.env.PATH, HOME: tmpdir(), CI: '1', KORTIX_CONFIG_FILE: join(dir, 'config.json'), KORTIX_DISABLE_SANDBOX_ENV_FILE: '1', KORTIX_NO_UPDATE_CHECK: '1' },
         stdout: 'pipe', stderr: 'pipe',
       });
@@ -296,7 +295,7 @@ describe('callback-free device login', () => {
       return Response.json({ error: `unexpected ${path}` }, { status: 404 });
     } });
     try {
-      const proc = Bun.spawn([process.execPath, entry, 'login', '--device', '--api', `http://127.0.0.1:${server.port}`], {
+      const proc = Bun.spawn([...cliCommand, 'login', '--device', '--api', `http://127.0.0.1:${server.port}`], {
         env: { PATH: process.env.PATH, HOME: tmpdir(), CI: '1', NO_COLOR: '1', KORTIX_DASHBOARD_URL: 'http://web.example.test', KORTIX_CONFIG_FILE: join(dir, 'config.json'), KORTIX_DISABLE_SANDBOX_ENV_FILE: '1', KORTIX_NO_UPDATE_CHECK: '1' },
         stdout: 'pipe', stderr: 'pipe',
       });

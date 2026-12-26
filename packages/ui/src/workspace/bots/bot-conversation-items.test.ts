@@ -1,9 +1,9 @@
-import { SESSION_LOG_MINOR, SESSION_LOG_SCHEMA, type SessionLogBlock, type SessionLogMessage } from '@kortix/sdk';
+import { SESSION_LOG_MINOR, SESSION_LOG_SCHEMA, sessionLogActivityText, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
 import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN, reminderPromptText, stampBotSender } from '@kortix/shared';
 
-import { bubbleCorners, conversationItems, reminderMessage, reminderSet, runCorners, conversationRows, failedTurnPrompt, failureIsTransient, learnSendIds, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, sendFailureIsTransient, showSender, sideOf, taskReports, taskTitle, withReply, withTasks, type ConversationItem } from './bot-conversation-items';
+import { bubbleCorners, conversationItems, reminderMessage, reminderSet, runPartCorners, conversationRows, failedTurnPrompt, failureIsTransient, learnSendIds, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, postParts, postWords, REPLY_EXCERPT_MAX, replyExcerpt, sendFailureIsTransient, showSender, sideOf, taskReports, taskTitle, withReply, withTasks, workStepOf, type ConversationItem } from './bot-conversation-items';
 
 function message(
   id: string,
@@ -611,22 +611,63 @@ describe('replies', () => {
   });
 });
 
-describe('runCorners', () => {
+describe('postParts', () => {
+  const block = '```openui\nroot = Badge("New")\n```';
+
+  test('a post is cut where its blocks stand; a post without one is one part', () => {
+    expect(postParts('Pro fits best.')).toEqual([{ kind: 'words', text: 'Pro fits best.' }]);
+    expect(postParts('  ')).toEqual([]);
+    expect(postParts(`Pro fits best.\n\n${block}\n\nWant me to switch?`)).toEqual([
+      { kind: 'words', text: 'Pro fits best.' },
+      { kind: 'block', text: block },
+      { kind: 'words', text: 'Want me to switch?' },
+    ]);
+    // A fence of another language is words, also when it shows the block syntax.
+    expect(postParts('OpenUI:\n```ts\nconst a = 1;\n```')).toEqual([{ kind: 'words', text: 'OpenUI:\n```ts\nconst a = 1;\n```' }]);
+  });
+
+  test('a quote of a post is its words, never the source of a block', () => {
+    expect(postWords(`Pro fits best.\n\n${block}\n\nWant me to switch?`)).toBe('Pro fits best.\n\nWant me to switch?');
+    expect(postWords('Pro fits best.')).toBe('Pro fits best.');
+  });
+});
+
+describe('runPartCorners', () => {
+  test('a block stands on the page: the bubbles around it do not join across it', () => {
+    const post: ConversationItem = { ...bot('b1'), text: 'Pro fits best.\n\n```openui\nroot = Badge("New")\n```\n\nWant me to switch?' } as ConversationItem;
+    expect(runPartCorners([post, bot('b2')], 'start')).toEqual([['rounded-2xl', '', bubbleCorners(0, 2, 'start')], [bubbleCorners(1, 2, 'start')]]);
+  });
+
   const bot = (key: string): ConversationItem => ({ kind: 'bot', key, text: key, at: '2026-01-01T00:00:00Z', streaming: false });
   const chip: ConversationItem = { kind: 'remind', key: 'c', at: '2026-01-01T00:00:00Z', text: 'Stretch', reminderId: 'reminder.0123456789ab' };
   const fired: ConversationItem = { kind: 'reminder', key: 'r', at: '2026-01-01T00:00:00Z', text: 'Stretch', recurring: false };
 
   test('a chip joins nothing: the bubble under it is round all over', () => {
-    expect(runCorners([chip, bot('b1')])).toEqual(['', 'rounded-2xl']);
+    expect(runPartCorners([chip, bot('b1')], 'start')).toEqual([[], ['rounded-2xl']]);
   });
 
   test('a reminder caption ends the run above it and starts the run under it', () => {
-    expect(runCorners([bot('b1'), bot('b2'), fired, bot('b3')])).toEqual(['rounded-t-2xl rounded-b-md', 'rounded-t-md rounded-b-2xl', '', 'rounded-2xl']);
+    expect(runPartCorners([bot('b1'), bot('b2'), fired, bot('b3')], 'start')).toEqual([
+      ['rounded-2xl rounded-bl-md'],
+      ['rounded-2xl rounded-tl-md'],
+      [],
+      ['rounded-2xl'],
+    ]);
+  });
+
+  test('a file the Agent shows joins the words above it, card by card', () => {
+    const shown = (id: string, path: string) => ({ type: 'tool_call', id, call_id: id, name: 'show', kind: 'show', status: 'complete', input: { type: 'file', path, title: path }, result: { content: [], is_error: false } });
+    const files = (...paths: string[]): ConversationItem => ({ kind: 'result', key: 'f', at: '2026-01-01T00:00:00Z', calls: paths.map((path, i) => shown(`s${i}`, path)) }) as never;
+    expect(runPartCorners([bot('b1'), files('/workspace/brief.md')], 'start')).toEqual([['rounded-2xl rounded-bl-md'], ['rounded-2xl rounded-tl-md']]);
+    expect(runPartCorners([bot('b1'), files('/workspace/a.md', '/workspace/b.md')], 'start')).toEqual([
+      ['rounded-2xl rounded-bl-md'],
+      ['rounded-2xl rounded-l-md', 'rounded-2xl rounded-tl-md'],
+    ]);
   });
 
   test('a run of bubbles alone is the bubble corners', () => {
-    expect(runCorners([bot('b1'), bot('b2'), bot('b3')])).toEqual([0, 1, 2].map((i) => bubbleCorners(i, 3)));
-    expect(runCorners([])).toEqual([]);
+    expect(runPartCorners([bot('b1'), bot('b2'), bot('b3')], 'end')).toEqual([0, 1, 2].map((i) => [bubbleCorners(i, 3, 'end')]));
+    expect(runPartCorners([], 'start')).toEqual([]);
   });
 });
 
@@ -680,15 +721,11 @@ describe('a reminder the Bot set', () => {
 
 describe('bubbleCorners', () => {
   test('a bubble on its own is round all over', () => {
-    expect(bubbleCorners(0, 1)).toBe('rounded-2xl');
+    expect(bubbleCorners(0, 1, 'start')).toBe('rounded-2xl');
   });
-  test('a run keeps its outer corners round and its joins small', () => {
-    expect([0, 1, 2].map((i) => bubbleCorners(i, 3))).toEqual([
-      'rounded-t-2xl rounded-b-md',
-      'rounded-md',
-      'rounded-t-md rounded-b-2xl',
-    ]);
-    expect([0, 1].map((i) => bubbleCorners(i, 2))).toEqual(['rounded-t-2xl rounded-b-md', 'rounded-t-md rounded-b-2xl']);
+  test('a run joins only on the side of its speaker', () => {
+    expect([0, 1, 2].map((i) => bubbleCorners(i, 3, 'start'))).toEqual(['rounded-2xl rounded-bl-md', 'rounded-2xl rounded-l-md', 'rounded-2xl rounded-tl-md']);
+    expect([0, 1].map((i) => bubbleCorners(i, 2, 'end'))).toEqual(['rounded-2xl rounded-br-md', 'rounded-2xl rounded-tr-md']);
   });
 });
 
@@ -839,7 +876,7 @@ describe('tasks the Bot handed off', () => {
     const task = [run('r1', '2026-01-01T10:00:15Z')];
     expect(withTasks([person('p1', '2026-01-01T10:00:00Z')], task, 'chat-1').map((item) => item.key)).toEqual(['p1', 'task:r1']);
     expect(withTasks([person('p1', '2026-01-01T10:00:00Z'), bot('b1', '2026-01-01T10:00:20Z')], task, 'chat-1').map((item) => item.key)).toEqual(['p1', 'task:r1', 'b1']);
-    // Two tasks from the Tasks panel, no person message between: each chip stays above its own outcome.
+    // Two tasks, no person message between: each chip stays above its own outcome.
     const two = [run('r1', '2026-01-01T10:00:15Z'), run('r2', '2026-01-01T10:05:00Z')];
     const lines = [person('p1', '2026-01-01T10:00:00Z'), bot('b1', '2026-01-01T10:01:00Z'), bot('b2', '2026-01-01T10:06:00Z')];
     expect(withTasks(lines, two, 'chat-1').map((item) => item.key)).toEqual(['p1', 'task:r1', 'b1', 'task:r2', 'b2']);
@@ -913,6 +950,30 @@ describe('what a finished task delivered', () => {
   });
 });
 
+describe('an approval outcome in the chat', () => {
+  const outcome = 'Your approved call gmail.create_filter ran, but failed: upstream_403: {"error":"synthetic"}. Check its effect before you repeat it.';
+  const ada = { id: 'user-a', name: 'Synthetic Ada' };
+
+  test("is a status, never the approver's bubble, though it carries their sender line", () => {
+    const items = conversationItems([message('n', 'user', [text('t', stampBotSender(outcome, ada))])]);
+    expect(items).toEqual([
+      { kind: 'approval', key: 'n', at: '2026-01-01T00:00:00Z', notice: { state: 'failed', action: 'gmail.create_filter', reason: 'permission', message: null, note: null } },
+    ]);
+  });
+
+  test('starts its own run, and a failed reply to it offers no Retry of an older message', () => {
+    const items = conversationItems([
+      message('p', 'user', [text('t', 'Set up the synthetic filter')]),
+      message('b', 'assistant', [text('t', 'I asked for approval.')], { completed_at: '2026-01-01T00:00:31Z' }),
+      message('n', 'user', [text('t', outcome)], { created_at: '2026-01-01T00:01:00Z' }),
+      message('f', 'assistant', [], { status: 'error', created_at: '2026-01-01T00:01:01Z', completed_at: '2026-01-01T00:01:02Z' }),
+    ]);
+    const failed = items.find((item) => item.kind === 'failed')!;
+    expect(conversationRows(items).flatMap((row) => (row.type === 'time' ? [] : [row.items.map((item) => item.key)]))).toEqual([['p'], [items[1]!.key], ['n', failed.key]]);
+    expect(failedTurnPrompt(items, failed.key, { projectId: 'project', sessionId: 'session' })).toBeNull();
+  });
+});
+
 describe('a reminder that fired into the chat', () => {
   const ada = { id: 'user-a', name: 'Synthetic Ada' };
   const fired = (prompt: string, recurring = false) => reminderPromptText({ id: 'reminder.0123456789ab', recurring, prompt });
@@ -958,5 +1019,22 @@ describe('a reminder that fired into the chat', () => {
     const failed = items.find((item) => item.kind === 'failed');
     expect(failed).toBeDefined();
     expect(failedTurnPrompt(items, failed!.key, { projectId: 'p', sessionId: 's' })).toBeNull();
+  });
+});
+
+describe('workStepOf', () => {
+  const read = (name: string) => workStepOf(sessionLogActivityText({ blocks: [{ type: 'tool_call', id: 't', name, status: 'running', input: {} } as unknown as ToolCallBlock] }));
+  test('names the real step the SDK reads from the log', () => {
+    expect(['read', 'grep', 'webfetch', 'websearch', 'write', 'todowrite', 'show', 'task_update'].map(read)).toEqual([
+      'readFiles', 'searchFiles', 'readPage', 'searchWeb', 'change', 'planning', 'share', 'progress',
+    ]);
+    expect(workStepOf('Thinking about the budget...')).toBe('thinking');
+  });
+  test('filler is no step', () => {
+    expect(read('some_new_tool')).toBeNull();
+    // Any shell command: "Working on the computer" says nothing about the work.
+    expect(read('bash')).toBeNull();
+    expect(workStepOf(sessionLogActivityText({ blocks: [] }))).toBeNull();
+    expect(workStepOf('')).toBeNull();
   });
 });

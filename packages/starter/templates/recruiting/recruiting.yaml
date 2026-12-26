@@ -122,7 +122,7 @@ triggers:
         Load the `recruiting-loop` skill and read recruiting.json, then run one
         pass of references/sources/ats-poll.md. Write nothing when nothing is new.
 
-  # ── Loops: the work that keeps the pipeline moving ───────────────────────────
+  # ── Scheduled triggers: the work that keeps the pipeline moving ──────────────
 
   - slug: recruiting-decisions
     name: "Recruiting: act on the decisions a person made"

@@ -1,6 +1,6 @@
 // Session reminders — scheduled prompts into one session.
 //
-// The product calls a reminder a loop (the Loops page, `kortix loop`). The
+// The product calls a reminder a trigger (the Triggers page, `kortix triggers`). The
 // SDK names, the HTTP routes and the ids keep the wire name, reminder.
 //
 // A reminder wakes its session on a schedule with the same prompt ("did the email
@@ -20,7 +20,7 @@ export interface SessionReminder {
   /** `reminder.<hex>` — pass it to update/remove. */
   id: string;
   session_id: string | null;
-  /** What fires it: `schedule` (a loop) or another trigger source. Absent on an older API. */
+  /** What fires it: `schedule` or another trigger source. Absent on an older API. */
   source_type?: 'schedule' | 'webhook' | 'event' | 'app' | 'change_request';
   name: string | null;
   prompt: string;

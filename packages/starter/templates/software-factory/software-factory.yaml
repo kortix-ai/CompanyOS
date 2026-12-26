@@ -38,7 +38,7 @@ skills:
   software-factory: skills/software-factory
 
 triggers:
-  # ── Execution: the loops that turn tickets into merged pull requests ──────────
+  # ── Execution: the triggers that turn tickets into merged pull requests ───────
 
   - slug: factory-intake
     name: "Factory intake: claim ready tickets, start one worker per ticket"

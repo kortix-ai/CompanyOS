@@ -43,7 +43,7 @@ import {
   type GrantResourceType,
 } from '../lib/grant-requests';
 import { notifySessionAccessRequested } from '../lib/notification-recipients';
-import { surfaceSessionIdOf } from '../lib/session-asks';
+import { askReviewUrl, surfaceSessionIdOf } from '../lib/session-asks';
 
 /** Postgres text holds no zero byte: the insert would answer 500 (22021). */
 const noZeroByte = (text: string) => !text.includes('\u0000');
@@ -59,6 +59,8 @@ const CreateBody = z.object({
 const RequestView = z.object({
   request_id: z.string(),
   ask_id: z.string().nullable(),
+  /** Its Review link, to pass to whoever decides. */
+  review_url: z.string(),
   requester_type: z.enum(['agent', 'user']),
   agent_name: z.string().nullable(),
   requester_user_id: z.string().nullable(),
@@ -80,6 +82,8 @@ function serializeGrantRequest(row: GrantRequestRow, names?: GrantRequestNames) 
   return {
     request_id: row.id,
     ask_id: row.sessionId ? `grant:${row.id}` : null,
+    // Review lists a session's request as that session's ask, any other one as `request:<id>`.
+    review_url: askReviewUrl(row.projectId, `${row.sessionId ? 'grant' : 'request'}:${row.id}`),
     requester_type: row.requesterType as 'agent' | 'user',
     agent_name: row.agentName,
     requester_user_id: row.requesterUserId,

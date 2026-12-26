@@ -9,11 +9,13 @@ import { TargetIcon } from '@phosphor-icons/react';
 import { uiRoutes } from '../../../lib/routes';
 import { ProjectNavRow } from '../../../internal/layout/project-nav-row';
 import { useTranslations } from '../../../i18n';
-import { useUiPathname } from '../../../providers/ui-provider';
+import { useUiHostConfig, useUiPathname } from '../../../providers/ui-provider';
 
-/** The Goals row shows only with the `goals` flag on. */
-export function useGoalsRowVisible(projectId: string | undefined): boolean {
-  return useFeatureFlag(projectId, 'goals').enabled;
+/** The standalone UI is separate from the goal engine and goal detail links. */
+export function useStandaloneGoals(projectId: string | undefined): boolean {
+  const { standaloneGoalsEnabled } = useUiHostConfig();
+  const goals = useFeatureFlag(standaloneGoalsEnabled ? projectId : null, 'goals');
+  return standaloneGoalsEnabled === true && goals.enabled;
 }
 
 /** The Goals row. No count: only Review shows a count in the sidebar. */
@@ -21,7 +23,7 @@ export function ProjectGoalsNavItem({ projectId }: { projectId: string }) {
   const t = useTranslations('sidebar');
   const pathname = useUiPathname();
   const queryClient = useQueryClient();
-  const visible = useGoalsRowVisible(projectId);
+  const visible = useStandaloneGoals(projectId);
 
   const prefetchGoals = useCallback(() => {
     if (!projectId) return;

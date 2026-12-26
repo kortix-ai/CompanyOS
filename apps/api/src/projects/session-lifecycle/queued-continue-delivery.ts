@@ -52,7 +52,7 @@ async function settleDelivery(row: SessionLifecycleCommandRow, delivery: Exclude
     return 'failed';
   }
   const retryable = delivery === 'pending';
-  await markCommandFailed(row, DELIVERY_FAILURE_COPY[delivery], { retryable, attempts: row.attempts, sessionId: row.sessionId });
+  await markCommandFailed(row, DELIVERY_FAILURE_COPY[delivery], { retryable, attempts: row.attempts, sessionId: row.sessionId, deliveryOutcome: delivery });
   return retryable ? 'queued' : 'failed';
 }
 

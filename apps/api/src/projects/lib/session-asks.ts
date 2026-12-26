@@ -25,12 +25,15 @@
 
 import { accessGrantRequests, connectorCalls, projectSessions, sessionColleagueAccess, sessionPendingPermissions, sessionPendingQuestions } from '@kortix/db';
 import { and, desc, eq, gt, inArray, isNull, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
+import { dashboardBase } from '../../channels/core/display';
 import { isUnattendedSessionMetadata } from '../../channels/question-release';
+import { config } from '../../config';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { db } from '../../shared/db';
 import { isUnattendedSession } from '../session-lifecycle/unattended-runtime-recovery';
 import { describeColleagueAccess, listOpenColleagueAccessAsks } from './colleague-access';
 import { grantRequestTitle, listOpenGrantRequests } from './grant-requests';
+import { NEEDS_YOU_HREF, NEEDS_YOU_ID } from './needs-you/map';
 
 /** How long an ask holds its call while a person may be watching. Matches kortixd `DEFAULT_LIVE_WAIT_MS`. */
 export const ASK_LIVE_WAIT_MS = 180_000;
@@ -384,6 +387,18 @@ function toIso(value: unknown): string {
 export function parseAskId(askId: string): { kind: AskKind; id: string } | null {
   const match = /^(question|permission|approval|access|grant):([A-Za-z0-9_-]{1,128})$/.exec(askId);
   return match ? { kind: match[1] as AskKind, id: match[2]! } : null;
+}
+
+/**
+ * An ask's Review link: the workspace's Review page with the ask selected (a
+ * connector approval by its Review item, `call:<execution id>`). The agent
+ * passes it to whoever decides. It grants nothing: the reader signs in, and
+ * the asks routes decide what they may see and decide.
+ */
+export function askReviewUrl(projectId: string, askId: string): string {
+  const parsed = parseAskId(askId);
+  const reviewId = parsed?.kind === 'approval' ? NEEDS_YOU_ID.call(parsed.id) : askId;
+  return `${dashboardBase(config.FRONTEND_URL)}/workspaces/${projectId}${NEEDS_YOU_HREF.review(reviewId)}`;
 }
 
 /** Does this session have an ask that may still hold its call live (asked within the live window)? */

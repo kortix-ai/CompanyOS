@@ -1,3 +1,5 @@
+import type { SessionDeliveryOutcome } from './types';
+
 /**
  * Whose fault is a dead-lettered command?
  *
@@ -44,7 +46,10 @@ const CUSTOMER_STATE_PATTERNS: ReadonlyArray<RegExp> = [
 
 export type DeadLetterCause = 'customer_state' | 'platform';
 
-export function deadLetterCause(error: string | null | undefined): DeadLetterCause {
+export function deadLetterCause(error: string | null | undefined, deliveryOutcome?: SessionDeliveryOutcome): DeadLetterCause {
+  // The target was removed while its prompt waited. Keep the failed row,
+  // but do not page for a delivery the user explicitly made impossible.
+  if (deliveryOutcome === 'target-gone') return 'customer_state';
   const text = (error ?? '').trim();
   if (!text) return 'platform';
   return CUSTOMER_STATE_PATTERNS.some((pattern) => pattern.test(text))

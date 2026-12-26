@@ -20,7 +20,7 @@ import { Button } from '../../primitives/button';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import Hint from '../../primitives/hint';
 import { Skeleton } from '../../primitives/skeleton';
-import { UiLink, useUiComponents } from '../../providers/ui-provider';
+import { UiLink, useUiComponents, useUiHostConfig } from '../../providers/ui-provider';
 import { FilePreview } from '../../session/panel/easy/file-preview';
 import { AppsPanel } from './agent-panel-apps';
 import { AgentPanelProvider, type AgentPanel } from './agent-panel-context';
@@ -304,6 +304,7 @@ function SectionLoading() {
 
 function SectionBody({ section, panel }: { section: PanelSection | null; panel: AgentPanel }): ReactNode {
   const { projectId, bot, sessions, openSettings } = panel;
+  const { standaloneGoalsEnabled } = useUiHostConfig();
   switch (section) {
     case null:
       return <NewTabPage />;
@@ -318,7 +319,7 @@ function SectionBody({ section, panel }: { section: PanelSection | null; panel: 
     case 'review':
       return <BotPanelReview />;
     case 'goals':
-      return <GoalsPanel />;
+      return standaloneGoalsEnabled ? <GoalsPanel /> : <NewTabPage />;
     case 'drive':
       return <DrivePanel />;
     case 'triggers':

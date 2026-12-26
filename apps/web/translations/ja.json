@@ -22284,6 +22284,10 @@
       "undoNotAttributableHint": "代わりにその変更のマージを元に戻してください。",
       "undoEmpty": "ファイルはすでにこのマージ前の状態です。",
       "personOnly": "マージを元に戻せるのは人だけです。",
+      "busy": "Kortix は現在これを保存できませんでした。",
+      "outdated": "この変更は古すぎるためマージできません。",
+      "outdatedHint": "却下して、エージェントにもう一度作成を依頼してください。",
+      "recoveryFailed": "エージェントにこの変更の修正を依頼できませんでした。",
       "action": {
         "solveWithAgent": "エージェントで解決",
         "fixWithAgent": "エージェントで修正",
@@ -22717,7 +22721,8 @@
         "conflictsWhy": "エージェントが解決できます。解決後、ここに戻ります。",
         "nothing": "ワークスペースに反映済みです。閉じますか？",
         "nothingWhy": "閉じても何も変わりません。",
-        "merged": "ワークスペースにマージしました。"
+        "merged": "ワークスペースにマージしました。",
+        "replaced": "#{number} に置き換えられました"
       },
       "details": "詳細",
       "about": "概要",
@@ -24348,14 +24353,6 @@
     "agenda2Body": "実際の画面をご覧いただきながら、ご質問にお答えします。",
     "agenda3Title": "導入",
     "agenda3Body": "導入方法、セキュリティ、料金、今後の進め方をご相談いただけます。",
-    "securityLabel": "セキュリティ",
-    "proofSecurity": "SOC 2 Type II 検証済み",
-    "deploymentLabel": "導入環境",
-    "proofDeployment": "クラウド、VPC、オンプレミス対応",
-    "starsLabel": "オープンソース",
-    "proofStars": "GitHubスター2万件以上",
-    "microsoftLabel": "資金調達",
-    "proofMicrosoft": "Microsoftの出資を受けています",
     "contact": "メールをご希望ですか？",
     "contactLink": "お問い合わせ"
   },

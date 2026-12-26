@@ -181,7 +181,6 @@ import {
   CONFIG_VERSION_DIFF_READ_MAX_BYTES,
   CONFIG_VERSION_DIFF_TEXT_MAX_BYTES,
   CONFIG_VERSION_FILES_MAX,
-  CONFIG_VERSION_HASH_MAX_BYTES,
   CONFIG_VERSION_INVALID_CODE,
   CONFIG_VERSION_NO_PARENT_CODE,
   CONFIG_VERSION_NOT_FOUND_CODE,
@@ -199,7 +198,6 @@ import {
   type ConfigVersionList,
 } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
-import { createHash } from 'node:crypto';
 import { DriveStorageError, VOLUME_DIFF_PAGE_LIMIT, getVolumeCommit, listVolumeCommits, volumeCommitFirstChangedPaths, type VolumeCommit } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import type { Actor } from '../../iam/actor';
@@ -243,6 +241,7 @@ import { joiningHold, storeHeldChange, type ConfigSaveFailure, type ConfigSaveHe
 import { triggerSaveCheck } from '../lib/config-trigger-check';
 import type { ProjectRow } from '../lib/serializers';
 import { diffVersionFiles } from './detail-diff';
+import { hashVersionFiles } from './file-hashes';
 import { VersionMemo } from './memo';
 import { SharedPathBudget } from './path-budget';
 
@@ -748,31 +747,17 @@ export async function listConfigVersionPage(
 /** Files one version read fetches at once; the paths a restore or a revert compares at once. */
 const READ_CONCURRENCY = 8;
 
-/** The bytes of `path` at version `at`, stopped by `signal`. */
-const fileAt = (cv: ConfigVolume, at: string, path: string, signal: AbortSignal) => readConfigFileBytes(cv, path, { at, signal });
-
 /** A listed size, or null when the listing names none. */
 const listedSize = (entry: ConfigTreeEntry) => (entry.size !== null && Number.isFinite(entry.size) ? entry.size : null);
 
-const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-
-/**
- * The paths of `listed` (in byte order) whose listed sizes fit in
- * `CONFIG_VERSION_HASH_MAX_BYTES`, taken in order: a file that does not fit in
- * what is left is passed over, and a later one that fits is still taken. A
- * file the listing names no size for is never taken: its read could not be
- * counted.
- */
-function filesToHash(listed: readonly ConfigTreeEntry[]): Set<string> {
-  const taken = new Set<string>();
-  let left = CONFIG_VERSION_HASH_MAX_BYTES;
-  for (const entry of listed) {
-    const size = listedSize(entry);
-    if (size === null || size > left) continue;
-    left -= size;
-    taken.add(entry.path);
+/** Keep the caller's cancellation reason: the volume transport wraps aborts as storage outages. */
+async function fileAt(cv: ConfigVolume, at: string, path: string, signal: AbortSignal): Promise<Uint8Array> {
+  try {
+    return await readConfigFileBytes(cv, path, { at, signal });
+  } catch (err) {
+    signal.throwIfAborted();
+    throw err;
   }
-  return taken;
 }
 
 /** One side of a changed file as the detail's diff reads it: its size (null when nobody names it) and mode; null where the version holds no file there. */
@@ -867,21 +852,10 @@ function diffReads(changed: readonly string[], sides: Map<string, DiffSides>) {
  * `detail-diff.ts`; the others are `too_large` unread. Every listing, diff
  * and read stops with `signal`.
  */
-/** `listed` (files of version `id`) as a version read names them: each file hashed while their listed sizes fit ({@link filesToHash}), the rest with `sha256: null`. */
-async function versionFiles(cv: ConfigVolume, id: string, listed: readonly ConfigTreeEntry[], signal: AbortSignal): Promise<ConfigVersionFile[]> {
-  const hashed = filesToHash(listed);
-  return mapWithConcurrency([...listed], READ_CONCURRENCY, async (entry): Promise<ConfigVersionFile> => {
-    const mode = entry.mode ?? null;
-    if (!hashed.has(entry.path)) return { path: entry.path, sha256: null, size: listedSize(entry), mode };
-    const bytes = await fileAt(cv, id, entry.path, signal);
-    return { path: entry.path, sha256: sha256(bytes), size: bytes.byteLength, mode };
-  });
-}
-
 async function readVersionContent(cv: ConfigVolume, id: string, parent: string | null, changed: string[], signal: AbortSignal): Promise<VersionContent> {
   const listing = await firstConfigFiles(cv, { at: id, maxFiles: CONFIG_VERSION_FILES_MAX + 1, signal });
   const listed = listing.files.slice(0, CONFIG_VERSION_FILES_MAX);
-  const files = await versionFiles(cv, id, listed, signal);
+  const files = await hashVersionFiles(listed, (path, readSignal) => fileAt(cv, id, path, readSignal), signal);
   const { sides, truncated: sidesTruncated } = await changedSides(cv, id, parent, changed, listing, signal);
   const plan = diffReads(changed, sides);
   const { diff, timeBound } = await diffVersionFiles(plan.read, READ_CONCURRENCY, async (path) => {
@@ -976,7 +950,7 @@ export async function readConfigVersionFiles(
   try {
     return await holdingPaths(projectId, FILES_PAGE_PATHS(page.limit), signal, async () => {
       const listed = await configFilesAfter(cv, { at: id, after: page.cursor, limit: page.limit, keep: (path) => !hidden?.(path), signal });
-      const files = await versionFiles(cv, id, listed.files, signal);
+      const files = await hashVersionFiles(listed.files, (path, readSignal) => fileAt(cv, id, path, readSignal), signal);
       return { ok: true, body: { files, next_cursor: listed.more ? files.at(-1)!.path : null } };
     });
   } catch (err) {

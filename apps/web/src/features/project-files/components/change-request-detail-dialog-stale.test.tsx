@@ -39,7 +39,10 @@ const PERSON = '33333333-2222-4333-8444-555555555555';
 
 /** The refusal the next Merge answers, and the merge state the dialog reads. */
 let refusal: Error & { status?: number; code?: string } = new Error('unset');
-let mergeState: { error: unknown; variables: string | undefined } = { error: null, variables: undefined };
+let mergeState: { error: unknown; variables: string | undefined; submittedAt?: number } = { error: null, variables: undefined };
+/** The merge preview the dialog reads, and when it was read. */
+const READY = { data: { is_up_to_date: false, can_merge: true, conflicts: [] as string[] }, dataUpdatedAt: 0 };
+let preview = READY;
 const toasts: string[] = [];
 
 const changeRequests = await import('@kortix/ui/files/project/hooks/use-change-requests');
@@ -65,12 +68,12 @@ mock.module('@kortix/ui/files/project/hooks/use-change-requests', () => ({
     },
   }),
   useChangeRequestDiff: () => ({ data: { files: [], patch: '' }, isLoading: false }),
-  useChangeRequestMergePreview: () => ({ data: { is_up_to_date: false, can_merge: true, conflicts: [] } }),
+  useChangeRequestMergePreview: () => preview,
   useMergeChangeRequest: () => ({
     isPending: false,
     ...mergeState,
     mutate: (crId: string, options?: { onError?: (error: Error) => void }) => {
-      mergeState = { error: refusal, variables: crId };
+      mergeState = { error: refusal, variables: crId, submittedAt: 1_000 };
       options?.onError?.(refusal);
     },
   }),
@@ -145,6 +148,7 @@ afterEach(() => {
   root = null;
   host = null;
   mergeState = { error: null, variables: undefined };
+  preview = READY;
   toasts.length = 0;
   document.body.innerHTML = '';
 });
@@ -180,5 +184,20 @@ describe('an accept the API refuses', () => {
     expect(dialogText()).not.toContain(SENTENCE);
     // A 403 with no mapped code reads as the merge refusal, not the server text.
     expect(toasts).toEqual(['You do not have permission to merge here.']);
+  });
+
+  test('a conflict blocks the merge until a newer read says it is resolved', () => {
+    refusal = new ApiError('conflict', { status: 409, code: 'MERGE_CONFLICT', details: { conflicts: ['skills/notes/SKILL.md'] } });
+    Object.assign(refusal, { data: { conflicts: ['skills/notes/SKILL.md'] } });
+    const mergeButton = () => [...document.querySelectorAll('[role="dialog"] button')].some((b) => b.textContent?.trim() === 'Merge');
+    mount();
+    apply();
+    expect(dialogText()).toContain('skills/notes/SKILL.md');
+    expect(mergeButton()).toBe(false);
+    // The agent resolved it: the preview read after the refusal merges.
+    preview = { ...READY, dataUpdatedAt: 2_000 };
+    render();
+    expect(dialogText()).not.toContain('skills/notes/SKILL.md');
+    expect(mergeButton()).toBe(true);
   });
 });

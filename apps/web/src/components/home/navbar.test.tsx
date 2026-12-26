@@ -73,6 +73,21 @@ mock.module('next/link', () => ({
   },
 }));
 
+const brandMenuAt: Array<{ x: number; y: number }> = [];
+mock.module('@/components/home/brand-menu', () => ({
+  BrandMenu: ({ at }: { at: { x: number; y: number } }) => {
+    if (brandMenuAt.at(-1) !== at) brandMenuAt.push(at);
+    return React.createElement('div', { 'data-brand-menu': '' });
+  },
+}));
+mock.module('next/dynamic', () => ({
+  default: (load: () => Promise<React.ComponentType<object>>) => {
+    const Loaded = React.lazy(async () => ({ default: await load() }));
+    return (props: object) =>
+      React.createElement(React.Suspense, { fallback: null }, React.createElement(Loaded, props));
+  },
+}));
+
 const { Navbar } = await import('./navbar');
 
 let root: Root | undefined;
@@ -422,4 +437,51 @@ test('the drawer docs row stays a plain anchor: the tap marks it pending and lea
   expect(drawer()).not.toBeNull();
   expect(drawer()!.innerHTML).toContain('animate-spinner');
   expect(win.document.body.style.overflow).toBe('hidden');
+});
+
+/** Fires a DOM event of the page's own realm on the logo, and lets the menu's chunk load. */
+async function onLogo(type: string, init: object, waitMs = 0) {
+  const logo = header()!.querySelector('a[href="/"]')!;
+  const event = Object.assign(new win.Event(type, { bubbles: true, cancelable: true }), init) as unknown as Event;
+  await act(async () => {
+    logo.dispatchEvent(event);
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  });
+  await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+  return { logo, event };
+}
+const brandMenu = () => container!.querySelector('[data-brand-menu]');
+
+test('a right-click on the logo loads the brand menu at the pointer and keeps the same link', async () => {
+  brandMenuAt.length = 0;
+  await mountNavbar();
+  expect(brandMenu()).toBeNull();
+
+  const { logo, event } = await onLogo('contextmenu', { clientX: 120, clientY: 30 });
+  expect(event.defaultPrevented).toBe(true);
+  expect(brandMenu()).not.toBeNull();
+  expect(header()!.querySelector('a[href="/"]')).toBe(logo);
+
+  await onLogo('contextmenu', { clientX: 90, clientY: 20 });
+  expect(brandMenuAt).toEqual([
+    { x: 120, y: 30 },
+    { x: 90, y: 20 },
+  ]);
+});
+
+test('a long press opens the brand menu, also under a drifting finger; a tap or a scroll does not', async () => {
+  brandMenuAt.length = 0;
+  await mountNavbar();
+  const touches = [{ clientX: 40, clientY: 24 }];
+
+  await onLogo('touchstart', { touches });
+  await onLogo('touchend', { touches: [] }, 550);
+  await onLogo('touchstart', { touches });
+  await onLogo('touchmove', { touches: [{ clientX: 40, clientY: 44 }] }, 550);
+  expect(brandMenu()).toBeNull();
+
+  await onLogo('touchstart', { touches });
+  await onLogo('touchmove', { touches: [{ clientX: 43, clientY: 22 }] }, 550);
+  expect(brandMenu()).not.toBeNull();
+  expect(brandMenuAt).toEqual([{ x: 40, y: 24 }]);
 });

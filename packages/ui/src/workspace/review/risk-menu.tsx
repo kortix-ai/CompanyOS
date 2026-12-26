@@ -19,6 +19,7 @@ import {
 import { cn } from '../../internal/lib/utils';
 import { RiskBadge, RiskPendingBadge, RiskSignal } from '../../files/project/components/risk-badge';
 import { riskReasonLines } from '../../files/project/risk-copy';
+import { isHeldRef } from './map';
 import type { ReviewItem, ReviewRisk } from './types';
 
 type Change = Extract<ReviewItem, { kind: 'change' }>;
@@ -37,6 +38,8 @@ export function RiskMenu({
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const waiting = item.status === 'needs_you';
   const rated = item.detail.riskReasons !== undefined || item.detail.riskOverride !== undefined;
+  // Kortix rates git changes only: a held config change never gets a rating to wait for.
+  if (!rated && isHeldRef(item.detail.advanced.headRef)) return null;
   // Why the change is not low risk, strongest first: the badge names the
   // first reason, the menu lists them all.
   const reasons =

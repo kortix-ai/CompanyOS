@@ -40,6 +40,11 @@ export function agentInitials(name: string): string {
   return `${parts[0][0] ?? ''}${parts[1]?.[0] ?? ''}`.toUpperCase() || 'AI';
 }
 
+/** Whether `headRef` names a held config change (a session's or a person's): it is on no git branch. */
+export function isHeldRef(headRef: string | null | undefined): boolean {
+  return headRef?.startsWith('held:') === true;
+}
+
 /**
  * True for a person's suggestion: `head_ref` `held:person`. Only `path_access`
  * makes one, so with the flag off Review reads as before. An agent session's

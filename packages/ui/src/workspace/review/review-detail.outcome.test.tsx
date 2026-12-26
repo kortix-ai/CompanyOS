@@ -8,6 +8,7 @@ import { IntlTestProvider } from '../../test-utils/intl';
 import { TestUiHost } from '../../test-utils/ui-host';
 import type { ReviewActions } from './review-detail';
 import { ProjectFilesProvider } from '../../files/project/context';
+import { changeRequestKeys } from '../../internal/lib/change-request-keys';
 import type { ReviewItem } from './types';
 
 const win = new Window({ url: 'https://workspace.example.test/' });
@@ -67,13 +68,18 @@ function actions(over: Partial<ReviewActions> = {}): ReviewActions {
   return { resolve: () => undefined, decideAction: () => undefined, allows: () => true, connected: true, ...over };
 }
 
-async function mount(item: ReviewItem, acts: ReviewActions, projectId = 'p1') {
+async function mount(item: ReviewItem, acts: ReviewActions, projectId = 'p1', record?: Record<string, unknown>) {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // Review outcomes (flag review_outcome) is on: the artifact pane beside a change is part of it.
   qc.setQueryData(qk.project.summary(projectId), { project_id: projectId, experimental: { review_outcome: true } });
+  if (record) {
+    qc.setQueryData(changeRequestKeys.detail(projectId, String(record.cr_id)), { change_request: record });
+    // The merge check this page read while the change was open and in conflict.
+    qc.setQueryData(changeRequestKeys.preview(projectId, String(record.cr_id)), { is_up_to_date: false, can_merge: false, conflicts: ['src/a.ts'] });
+  }
   await act(async () =>
     root.render(
       <QueryClientProvider client={qc}>
@@ -556,6 +562,47 @@ test('an output whose link is a workspace artifact shows it in place, with its o
     expect(tabs[0]?.textContent).toBe('About');
     expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
     expect(host.querySelector('a[target="_blank"]')).toBeNull();
+  } finally {
+    unmount();
+  }
+});
+
+const HELD_REFS = { headRef: 'held:11111111-2222-4333-8444-555555555555', baseRef: 'main', headSha: '', baseSha: '', additions: 3, deletions: 1, files: [], mergeMode: 'merge' };
+
+test('a held config change names no internal reference and waits for no risk rating: Kortix does not rate it', async () => {
+  const { host, unmount } = await mount(change('needs_you', 'medium', { riskReasons: undefined, advanced: HELD_REFS }), actions({ setRisk: async () => undefined }));
+  try {
+    expect(host.textContent).not.toContain('Checking risk');
+    await openDetails(host);
+    expect(host.querySelector('[data-testid="change-refs"]')).toBeNull();
+    expect(host.textContent).not.toContain('held:');
+    expect(host.querySelector('[data-testid="risk-badge"]')).toBeNull();
+  } finally {
+    unmount();
+  }
+  // A git change still says its rating is on the way.
+  const git = await mount(change('needs_you', 'medium', { riskReasons: undefined }), actions());
+  try {
+    expect(git.host.textContent).toContain('Checking risk');
+  } finally {
+    git.unmount();
+  }
+});
+
+test('a change the agent replaced links to its replacement instead of asking for a fix', async () => {
+  const closed = change('dismissed', 'low', { advanced: HELD_REFS });
+  const { host, unmount } = await mount(closed, actions(), 'p1', {
+    cr_id: 'cr-7', number: 7, status: 'closed', head_ref: HELD_REFS.headRef, metadata: {}, superseded_by: { cr_id: 'cr-9', number: 9 },
+  });
+  try {
+    const link = host.querySelector('[data-testid="change-question"] a');
+    expect(link?.textContent).toBe('Replaced by #9');
+    expect(link?.getAttribute('href')).toContain('id=cr%3Acr-9');
+    expect(pill(host)).toBeNull();
+    // Replaced, not rejected; and the conflict it had is over.
+    expect(host.querySelector('[data-testid="change-status"]')).toBeNull();
+    await openDetails(host);
+    expect(host.querySelector('[data-pane-part="conflicts"]')).toBeNull();
   } finally {
     unmount();
   }

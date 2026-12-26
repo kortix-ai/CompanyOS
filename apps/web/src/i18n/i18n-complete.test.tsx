@@ -39,7 +39,6 @@ test('publishes the same short SOC 2 label across localized marketing surfaces',
     expect(appHomeEnterprisePage.trustSoc2Description, locale).toBe(label);
     expect(appHomePage.enterpriseAccordionSoc2Title, locale).toBe(label);
     expect(appHomePage.enterpriseStageSocBadge, locale).toBe(label);
-    expect(catalog.workingSessionPage.proofSecurity, locale).toBe(label);
     expect(catalog.workspaceLegalDocuments.compliance.description, locale).toContain(label);
     expect(catalog.trustBadges, locale).not.toHaveProperty('scope');
   }

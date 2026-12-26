@@ -302,8 +302,8 @@ export type ConfigVersionList = z.infer<typeof ConfigVersionListSchema>;
 /**
  * One file of a version: the sha256 of its bytes (hex), its size in bytes, and
  * its permission bits (null when the store names none). `sha256` is null for
- * a file past {@link CONFIG_VERSION_HASH_MAX_BYTES} or whose size the listing
- * does not name; `size` is then the listed size, null when there is none.
+ * a file past {@link CONFIG_VERSION_HASH_MAX_BYTES}, past the five-second
+ * content-hashing budget, or whose size the listing does not name; `size` is then the listed size, null when there is none.
  */
 export const ConfigVersionFileSchema = z.object({
   path: z.string(),

@@ -312,6 +312,18 @@ function gridPlacement(rows: number[], rects: number[], strip: boolean) {
   return { style: { gridTemplateRows: tracks.join(' '), width }, places };
 }
 
+/** Ignore the model so a successful provider switch can resolve the same image request. */
+function imageRequestSettings(input: unknown, view: ImageGenView): string | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const refs = 'reference_images' in input ? input.reference_images : undefined;
+  const references = Array.isArray(refs) && refs.length > 0 && refs.every((ref) => typeof ref === 'string') ? refs : null;
+  if (view.action === 'edit' && !references) return undefined;
+  const quality = 'quality' in input && typeof input.quality === 'string' ? input.quality : 'auto';
+  const transparent = 'transparent_background' in input && input.transparent_background === true;
+  const size = ('aspect_ratio' in input && input.aspect_ratio) || ('size' in input && input.size);
+  return JSON.stringify([view.action, references, typeof size === 'string' && size !== 'auto' ? view.aspectRatio : 'auto', quality, transparent]);
+}
+
 export function ImageGenTool({ call }: ToolProps) {
   const t = useTranslations('imageGen');
   // In a transcript turn, the turn says whether an open call still runs.
@@ -319,18 +331,39 @@ export function ImageGenTool({ call }: ToolProps) {
   const inTurn = useContext(InTranscriptTurnContext);
   // Consecutive image_gen calls of a turn draw as one grid, here, at the first (R38).
   const run = useContext(ImageGenRunsContext).get(call.id);
-  const { views, callIds } = useMemo(() => {
+  const { views, callIds, slots } = useMemo(() => {
     const calls = run ? run.map(sessionLogOpenCall) : [call];
-    const delivered = new Set<string>();
-    const current = calls.map((one) => ({ id: one.call_id, view: imageGenView(one, inTurn ? live : undefined) }))
-      .reverse().filter(({ view }) => {
-        // A later success for the same prompts supersedes a failed call, even
-        // when the agent switched providers. Keep failures for other images.
-        if (view.phase === 'failed' && view.prompts.length && view.prompts.every((prompt) => delivered.has(`${view.action}:${prompt}`))) return false;
-        for (const image of view.images) if (image.phase === 'ready' && image.prompt) delivered.add(`${view.action}:${image.prompt}`);
-        return true;
-      }).reverse();
-    return { views: current.map(({ view }) => view), callIds: current.map(({ id }) => id) };
+    const delivered = new Map<string, number>();
+    const current = calls.slice().reverse().flatMap((one) => {
+      const view = imageGenView(one, inTurn ? live : undefined);
+      const unchanged = { id: one.call_id, view, slots: view.images.map((_, i) => i) };
+      const settings = imageRequestSettings(one.input, view);
+      if (settings === undefined) return [unchanged];
+
+      // A newer delivery can clear an older failure, not another slot in the same batch.
+      const matched = new Map<string, number>();
+      const superseded = (prompt: string) => {
+        if (!prompt) return false;
+        const seen = (matched.get(prompt) ?? 0) + 1;
+        matched.set(prompt, seen);
+        return seen <= (delivered.get(`${settings}:${prompt}`) ?? 0);
+      };
+      if (view.phase === 'failed' && view.prompts.length && !view.error?.limit) {
+        const prompts = view.prompts.filter((prompt) => !superseded(prompt));
+        return prompts.length ? [{ ...unchanged, view: { ...view, prompts } }] : [];
+      }
+      if (!view.images.some((image) => image.phase === 'ready' || image.phase === 'failed')) return [unchanged];
+      const remaining = view.images.flatMap((image, i) => image.phase === 'failed' && superseded(image.prompt) ? [] : [{ image, i }]);
+      for (const image of view.images) {
+        if (image.phase !== 'ready' || !image.prompt) continue;
+        const key = `${settings}:${image.prompt}`;
+        delivered.set(key, (delivered.get(key) ?? 0) + 1);
+      }
+      if (!remaining.length) return [];
+      if (remaining.length === view.images.length) return [unchanged];
+      return [{ ...unchanged, view: { ...view, images: remaining.map(({ image }) => image) }, slots: remaining.map(({ i }) => i) }];
+    }).reverse();
+    return { views: current.map(({ view }) => view), callIds: current.map(({ id }) => id), slots: current.map((item) => item.slots) };
   }, [run, call, inTurn, live]);
   const grid = useMemo(() => imageGenGrid(views), [views]);
   // Calls refused before any image was requested (turn or session cap) draw nothing.
@@ -398,7 +431,10 @@ export function ImageGenTool({ call }: ToolProps) {
   // A tile is keyed by its call and place in it: it keeps its frame (and its
   // loaded image) while the run grows.
   // A call's tiles are contiguous, so its place is the distance to its first tile.
-  const tileKey = (tile: ImageGenGridTile, i: number) => `${callIds[tile.call]}:${i - grid.tiles.findIndex((other) => other.call === tile.call)}`;
+  const tileKey = (tile: ImageGenGridTile, i: number) => {
+    const index = i - grid.tiles.findIndex((other) => other.call === tile.call);
+    return `${callIds[tile.call]}:${slots[tile.call]?.[index] ?? index}`;
+  };
 
   if (solo) {
     return (

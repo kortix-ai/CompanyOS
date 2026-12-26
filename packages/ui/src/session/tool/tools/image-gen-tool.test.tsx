@@ -770,11 +770,14 @@ describe('one grid per turn (R38)', () => {
       },
     } as unknown as ToolPart);
   }
+  function imageCall(id: string, state: ToolPart['state']) {
+    return toolCallBlock({ type: 'tool', tool: 'image_gen', callID: id, id, sessionID: 'ses_test', messageID: 'msg_test', state });
+  }
   function refusedCall(id: string, model: string, error: string) {
-    return toolCallBlock({
-      type: 'tool', tool: 'image_gen', callID: id, id, sessionID: 'ses_test', messageID: 'msg_test',
-      state: { status: 'error', input: { model, prompts: ['a cube', 'a sphere'], aspect_ratio: '2:3' }, error, time: { start: 1, end: 2 } },
-    });
+    return imageCall(id, { status: 'error', input: { model, prompts: ['a cube', 'a sphere'], aspect_ratio: '2:3' }, error, time: { start: 1, end: 2 } });
+  }
+  function completedCall(id: string, input: Record<string, unknown>, output: string) {
+    return imageCall(id, { status: 'completed', input, output, title: '', metadata: {}, time: { start: 1, end: 2 } });
   }
 
   /** The run's first call, drawn in a live turn with the run in context. */
@@ -816,7 +819,8 @@ describe('one grid per turn (R38)', () => {
   const placesOf = (html: string) => tilesOf(html).map((tile) => /style="([^"]*)"/.exec(tile.tag)?.[1] ?? '');
   const gridOf = (html: string) => /data-image-gen-grid="([^"]+)"/.exec(html)?.[1] ?? null;
 
-  const GOOGLE_KEY = refusedCall('google', 'google/gemini-2.5-flash-image', 'Image generation failed (400): No google API key is connected for this project. Add a google API key in project settings, then retry. [provider:google] [provider_not_connected]');
+  const GOOGLE_ERROR = 'Image generation failed (400): No google API key is connected for this project. Add a google API key in project settings, then retry. [provider:google] [provider_not_connected]';
+  const GOOGLE_KEY = refusedCall('google', 'google/gemini-2.5-flash-image', GOOGLE_ERROR);
 
   test('failed image requests stay compact, and only the request missing a key offers setup', () => {
     const codex = refusedCall('codex', 'codex/gpt-image-2', 'Image generation failed (403): {"detail":"Forbidden"} Retry, or check the ChatGPT connection in project settings. [provider:openai-codex] [image_upstream_error]');
@@ -828,13 +832,46 @@ describe('one grid per turn (R38)', () => {
     expect(count(html, 'Open Google in Models')).toBe(1);
     expect(renderRun([codex])).not.toContain('Google');
     for (const prior of [[codex], [GOOGLE_KEY], [codex, GOOGLE_KEY]]) {
-      const retried = renderRun([...prior, genCall('retry', 2, true, '1:1', ['a cube', 'a sphere'])]);
+      const retried = renderRun([...prior, genCall('retry', 2, true, '2:3', ['a cube', 'a sphere'])]);
       expect(retried).toContain('Loading image');
       expect(retried).not.toContain('Forbidden');
       expect(retried).not.toContain('Open Google in Models');
     }
     expect(renderRun([GOOGLE_KEY, genCall('unrelated', 1, true)])).toContain('Open Google in Models');
-    expect(renderRun([genCall('delivered', 2, true, '1:1', ['a cube', 'a sphere']), GOOGLE_KEY])).toContain('Open Google in Models');
+    expect(renderRun([genCall('delivered', 2, true, '2:3', ['a cube', 'a sphere']), GOOGLE_KEY])).toContain('Open Google in Models');
+    expect(renderRun([GOOGLE_KEY, genCall('other-size', 2, true, '1:1', ['a cube', 'a sphere'])])).toContain('Open Google in Models');
+  });
+
+  test('retrying a failed image from a partial batch clears that failure and keeps the other results', () => {
+    const partial = completedCall('partial', { aspect_ratio: '1:1', prompts: ['a fox', 'a cube', 'a sphere'] }, batch(
+      [[FOX, '1024x1024', 'a fox']],
+      [{ prompt: 'a cube', error: GOOGLE_ERROR }, { prompt: 'a sphere', error: 'The request was refused.' }],
+    ));
+    const retried = renderRun([partial, genCall('retry', 1, true, '1:1', ['a cube'])]);
+    expect(tilesOf(retried)).toHaveLength(3);
+    expect(count(retried, 'Loading image')).toBe(2);
+    expect(retried).toContain('The request was refused.');
+    expect(retried).not.toContain('Open Google in Models');
+  });
+
+  test('one successful image clears only one of two failures for identical prompts in a batch', () => {
+    const failed = imageCall('failed', { status: 'error', input: { aspect_ratio: '1:1', prompts: ['a cube', 'a cube'] }, error: GOOGLE_ERROR, time: { start: 1, end: 2 } });
+    const retry = genCall('retry', 1, true, '1:1', ['a cube']);
+    const html = renderRun([failed, retry]);
+    expect(tilesOf(html)).toHaveLength(2);
+    expect(count(html, 'Open Google in Models')).toBe(1);
+  });
+
+  test('an edit success supersedes a failure only for the same ordered references', () => {
+    const prompts = ['make it blue'];
+    const reference_images = ['/workspace/a.png', '/workspace/b.png'];
+    const input = { action: 'edit', prompts, reference_images };
+    const denied = imageCall('denied', { status: 'error', input, error: GOOGLE_ERROR, time: { start: 1, end: 2 } });
+    const output = batch([[FOX, '1024x1024', 'make it blue']]);
+    const success = (references: string[]) => completedCall('retry', { ...input, reference_images: references }, output);
+    expect(renderRun([denied, success([...reference_images].reverse())])).toContain('Open Google in Models');
+    expect(renderRun([denied, success(['/workspace/c.png'])])).toContain('Open Google in Models');
+    expect(renderRun([denied, success(reference_images)])).not.toContain('Open Google in Models');
   });
 
   test('a Google setup action does not hide a different ChatGPT recovery action', () => {

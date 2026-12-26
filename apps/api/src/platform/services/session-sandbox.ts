@@ -157,8 +157,8 @@ export interface ProvisionSessionSandboxResult {
  * says missing. Detect that one specific race so we can rebuild and retry once.
  */
 function isSnapshotMissingOnProvider(error: unknown): boolean {
-  const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
   if (error instanceof SandboxTemplateNotFoundError) return true;
+  const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
   if (!message.includes('snapshot')) return false;
   return message.includes('not found') || message.includes('does not exist');
 }
@@ -1639,27 +1639,23 @@ async function healMissingSnapshot(
   bgErr: unknown,
 ): Promise<boolean> {
   const { opts, sandbox, providerCreateInput } = ctx;
-  // The selected provider dropped the image between resolve and create. Force a rebuild
-  // (delete the snapshot so the next ensureSandboxImage call rebuilds it)
-  // and retry once. Capped at one heal per session start.
+  // Re-resolve once per provider when create cannot use the selected image.
   if (isSnapshotMissingOnProvider(bgErr) && state.imageInfo && !state.healedStaleSnapshot) {
     state.healedStaleSnapshot = true;
-    // This process may still trust the image as ready (`forgetReadyMyKortixImages`).
     forgetReadyMyKortixImages(state.imageInfo.snapshotName);
-    // Delete the EXACT snapshot name the session booted — never re-derive it
-    // from the slug (a project template named `default-warm` that disappears
-    // mid-provision would re-resolve to the shared platform default and make
-    // this heal delete the image every tenant's next session boots from;
-    // KRTX-4465, Strix CWE-367).
-    await deleteSandboxImage(opts.gitProject, {
-      snapshotName: state.imageInfo.snapshotName,
-      provider: state.providerName,
-    }).catch((err: unknown) =>
-      console.warn(
-        `[session-sandbox] force-rebuild failed for ${state.imageInfo!.snapshotName}:`,
-        err,
-      ),
-    );
+    // A Platinum create can be routed to a different region from template
+    // deletion. Recheck readiness instead of deleting a potentially healthy copy.
+    if (!(bgErr instanceof SandboxTemplateNotFoundError)) {
+      await deleteSandboxImage(opts.gitProject, {
+        snapshotName: state.imageInfo.snapshotName,
+        provider: state.providerName,
+      }).catch((err: unknown) =>
+        console.warn(
+          `[session-sandbox] force-rebuild failed for ${state.imageInfo!.snapshotName}:`,
+          err,
+        ),
+      );
+    }
     console.warn(
       `[session-sandbox] healing missing image ${state.imageInfo.snapshotName} for ${sandbox.sandboxId} — retrying`,
     );

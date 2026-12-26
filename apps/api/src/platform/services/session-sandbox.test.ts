@@ -938,7 +938,8 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     await provisionSessionSandbox(baseOpts());
     await opened;
 
-    expect(standardImageDeleteCalls).toEqual([{ snapshotName: 'kortix-default-stale', provider: 'platinum' }]);
+    // A create refusal does not prove that no healthy copy exists elsewhere.
+    expect(standardImageDeleteCalls).toEqual([]);
     expect(imageRequests).toHaveLength(2);
     expect(imageRequests[1]).toMatchObject({ verifyProvider: true });
     expect(providerCreateOpts.at(-1)?.snapshot).toBe('kortix-default-rebuilt');

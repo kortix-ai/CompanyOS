@@ -1,8 +1,9 @@
-# Successful AWS root-account console logins are exceptional security events.
-# AWS Sign-In emits the CloudTrail-backed event in us-east-1, so forward it to
-# the central eu-west-2 event bus and deliver it through the confirmed
-# compliance alert topic there (SOC 2 DCF-90). us-west-2 keeps a forwarder for
-# a sign-in through its regional endpoint; it was the hub until 2026-10-12.
+# AWS documents root ConsoleLogin recording in us-east-1, us-east-2 and
+# us-west-2, independent of the region selected in the console. Keep these
+# service-defined source regions in sync with the CloudTrail documentation:
+# https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-event-reference-aws-console-sign-in-events.html#cloudtrail-console-sign-in-events-root-user
+# Both successful and failed ConsoleLogin events are write management events
+# (readOnly=false), so ENABLED is sufficient with an active management trail.
 
 locals {
   root_console_login_event_pattern = jsonencode({
@@ -14,9 +15,6 @@ locals {
       userIdentity = {
         type = ["Root"]
       }
-      responseElements = {
-        ConsoleLogin = ["Success"]
-      }
     }
   })
 }
@@ -24,7 +22,7 @@ locals {
 resource "aws_cloudwatch_event_rule" "root_login_use1" {
   provider      = aws.use1
   name          = "kortix-root-login-failures"
-  description   = "Forward successful AWS root-account console logins to operations"
+  description   = "Forward AWS root-account console sign-ins to operations"
   event_pattern = local.root_console_login_event_pattern
   state         = "ENABLED"
   tags          = merge(local.tags, { Control = "DCF-90" })
@@ -39,7 +37,7 @@ resource "aws_cloudwatch_event_target" "root_login_use1" {
 
 resource "aws_cloudwatch_event_rule" "root_login_usw2" {
   name          = "kortix-root-login-failures"
-  description   = "Forward successful AWS root-account console logins to operations"
+  description   = "Forward AWS root-account console sign-ins to operations"
   event_pattern = local.root_console_login_event_pattern
   state         = "ENABLED"
   tags          = merge(local.tags, { Control = "DCF-90" })
@@ -56,7 +54,7 @@ resource "aws_cloudwatch_event_target" "root_login_usw2" {
 resource "aws_cloudwatch_event_rule" "root_login_euw2" {
   provider      = aws.euw2
   name          = "kortix-root-login-failures"
-  description   = "Deliver successful AWS root-account console logins to operations"
+  description   = "Deliver AWS root-account console sign-ins to operations"
   event_pattern = local.root_console_login_event_pattern
   state         = "ENABLED"
   tags          = merge(local.tags, { Control = "DCF-90" })
@@ -66,4 +64,20 @@ resource "aws_cloudwatch_event_target" "root_login_euw2" {
   provider = aws.euw2
   rule     = aws_cloudwatch_event_rule.root_login_euw2.name
   arn      = data.aws_sns_topic.operations_alerts.arn
+}
+
+resource "aws_cloudwatch_event_rule" "root_login_use2" {
+  provider      = aws.use2
+  name          = "kortix-root-login-failures"
+  description   = "Forward AWS root-account console sign-ins to operations"
+  event_pattern = local.root_console_login_event_pattern
+  state         = "ENABLED"
+  tags          = merge(local.tags, { Control = "DCF-90" })
+}
+
+resource "aws_cloudwatch_event_target" "root_login_use2" {
+  provider = aws.use2
+  rule     = aws_cloudwatch_event_rule.root_login_use2.name
+  arn      = local.central_event_bus_arn
+  role_arn = aws_iam_role.guardduty_event_forwarder.arn
 }

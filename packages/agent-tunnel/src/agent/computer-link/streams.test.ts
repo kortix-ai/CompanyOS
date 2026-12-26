@@ -246,7 +246,7 @@ function setup(extra: { config?: TunnelConfig; refuseWith?: () => number | null;
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'computer-streams-')));
   mkdirSync(join(home, 'computer'));
   cleanups.push(() => rmSync(home, { recursive: true, force: true }));
-  const notices: string[] = [];
+  const launched: string[] = [];
   const lines: string[] = [];
   const opened: string[] = [];
   const system: ComputerSystem = {
@@ -256,7 +256,7 @@ function setup(extra: { config?: TunnelConfig; refuseWith?: () => number | null;
       opened.push([command, ...args].join(' '));
       return { code: 0, stdout: new Uint8Array() };
     },
-    launch: (_command, args) => void notices.push(args.slice(-2).join(' | ')),
+    launch: (command) => void launched.push(command),
   };
   const links = new ComputerLinks({
     config: extra.config ?? config(),
@@ -269,13 +269,13 @@ function setup(extra: { config?: TunnelConfig; refuseWith?: () => number | null;
     system,
     log: (line) => lines.push(line),
     limits: { pingMs: 50, ...(extra.limits ?? {}) },
-    portLimits: { dropAfterMs: 100, batchMs: 50, probeTries: 0 },
+    portLimits: { dropAfterMs: 100, probeTries: 0 },
     streamLimits: { linkWaitMs: extra.linkWaitMs ?? 400 },
   });
   cleanups.push(() => links.closeAll('test over'));
   const open = () =>
     links.open({ sessionId: 'ses_1', projectId: 'prj_1', runtimeUrl: `${daemon.url}/v1/p/ext-1/8000`, ticket: 'T'.repeat(43), sessionTitle: 'Dev server' });
-  return { daemon, links, notices, lines, opened, open };
+  return { daemon, links, launched, lines, opened, open };
 }
 
 /** Links, then offers sandbox port `port`; resolves once it is forwarded. */
@@ -353,13 +353,8 @@ describe('sandbox ports on this computer', () => {
     conn.end(2);
     expect(conn.received(2).equals(data)).toBe(true);
     expect(conn.stream(2).windowsFromComputer).toBeGreaterThanOrEqual(data.length - COMPUTER_STREAM_WINDOW);
-    expect(s.notices).toContain(`Kortix | A Kortix session connected to localhost:${echo.port} on this computer`);
     expect(s.lines.some((l) => l.includes(`localhost:${echo.port}`))).toBe(true);
-    // The second connection to the same port: no second notification.
-    conn.open(4, echo.port);
-    conn.end(4);
-    await until(() => conn.stream(4).ended);
-    expect(s.notices.filter((n) => n.includes(`localhost:${echo.port}`))).toHaveLength(1);
+    expect(s.launched).toEqual([]); // the log line only, no notification
   });
 
   test('a reset travels both ways', async () => {

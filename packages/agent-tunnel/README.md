@@ -135,7 +135,7 @@ Remote API URLs must use HTTPS. Plain HTTP is accepted only for `localhost`,
 | `access.json` | `{ mode: ask\|always\|off, grantedUntil, deniedUntil, keepAwake }`, mode `0600`. See "Access control". |
 | `access-request.json` | `{ id, requestedAt, capability, method, change? }`: the call, or the wider access asked for through Kortix (`change`), waiting for the owner. |
 | `desktop-app.json` | Written by the Kortix desktop app: how to start it to show an access prompt. |
-| `links.json` | `{ pid, links: [{ sessionId, sessionTitle, since, state, ports: [{ port, local, name? }] }] }`: the sessions linked to this computer now, and where each sandbox port is on this computer's `localhost`. `status --json` shows them as `links`. No credential, no ticket. |
+| `links.json` | `{ pid, links: [{ sessionId, projectId, sessionTitle, since, state, ports: [{ port, local, name?, web? }] }] }`: the sessions linked to this computer now, and where each sandbox port is on this computer's `localhost`. `status --json` shows them as `links`. No credential, no ticket. |
 | `ports.json` | The local number each session's port got when its own number was taken here, and the `localhost` ports sessions have connected to. |
 | `logs/` | Service output. |
 
@@ -197,8 +197,8 @@ is always a blocked path: no file or shell call can change these files.
 The agent reports its state to Kortix as the signed notification
 `tunnel.access.state` on connect and on every change: the access fields, the
 waiting request, and `desktopPermissions` (`{ accessibility, screenRecording }`
-as macOS answers for the agent process itself, checked every 60 s). Kortix
-shows exactly this.
+as macOS answers for the agent process itself, checked every 60 s), and `links`
+(the sessions linked now, each with its ports here). Kortix shows exactly this.
 
 `keep-awake on` keeps the computer from sleeping while the agent runs:
 `caffeinate -s` on macOS (on AC power only), `systemd-inhibit --what=sleep` on
@@ -224,8 +224,8 @@ What a session sees:
   the link read only.
 - Your clipboard (text and images, for example Ctrl+V of a screenshot in a
   coding agent), `open <url>` in your browser (`http`, `https` and `mailto`
-  only), and notifications. These need the `desktop` capability on this
-  computer.
+  only), and, on Linux and Windows, notifications a session sends. These need
+  the `desktop` capability on this computer.
 
 Which sessions: only your own private sessions. A shared session, or a
 session that runs for no person (a trigger, a channel), never links.
@@ -244,10 +244,11 @@ config, anything in `.git`, `.husky`, `.vscode`, `.idea`, `.claude`, `.codex`,
 cannot be moved or deleted. A refused request reaches the session as "your
 computer's settings do not allow read (or write) of this path".
 
-You see it: a notification the first time a session links in 12 hours
-("<session> can use this computer's files"), at most one notification per
-10 minutes per session when it reads your clipboard, and a log line for each
-link that opens or closes. A link with no request for 30 minutes closes. A
+You see it: the sessions linked now, each with its ports, in Kortix (Settings ›
+My computer), the desktop app's menu bar item and `status --json`. The log has
+a line for each link that opens or closes, and at most one per 10 minutes per
+session when it reads your clipboard. The agent posts no notifications of its
+own. A link with no request for 30 minutes closes. A
 stopped sandbox is never started by a link.
 
 ### Ports: the sandbox's servers on this computer's `localhost`
@@ -260,12 +261,11 @@ sandbox's Postgres on `localhost:5432`.
 - The same number when nothing on this computer answers on it, on
   `127.0.0.1` and `::1`. A program already listening here is never shadowed.
 - Taken here: the number this session got last time, else the next free one
-  up to 19 above (`5432` on `localhost:5433`). A notification says so. Every
+  up to 19 above (`5432` on `localhost:5433`). Every
   5 s the port moves back to its own number once that is free.
 - Several sessions: the first to take a number keeps it; the others move.
 - A port the sandbox closes closes here after 2 s.
-- A web server announces itself once: "localhost:3000 ready · <session>"
-  (several within 2 s are one notification, not again within 10 minutes).
+- A port that answers HTTP is marked `web`, and Kortix shows it as a link.
   Database ports (5432, 3306, 6379, 27017) are never probed.
 - `open http://localhost:3000` in the session opens this computer's port for
   3000.
@@ -278,10 +278,8 @@ it is refused. A link that carries ports or connections stays open; the
 
 A session can also connect to a program on this computer's `localhost` (a
 database, a dev server). This needs the `shell` capability on this computer:
-a program on `localhost` is about as powerful as running a command. The
-first time a session connects to a port, a notification says so ("A Kortix
-session connected to localhost:<n> on this computer"), and a log line names
-the session and the port. A connection to one of the sandbox's own ports
+a program on `localhost` is about as powerful as running a command. A log line
+names the session and the port. A connection to one of the sandbox's own ports
 forwarded here is refused (a loop).
 
 Turn it off:

@@ -50,7 +50,7 @@ wake-up is a promise nobody keeps: the session sleeps until someone types.
    | A reply from a person or a company | 2–4 h, in their working hours | 2–4 times a day: `--cron "0 0 10,14,17 * * 1-5" --timezone <their IANA zone>` |
    | A deploy, a CI run, a build | 10 min | every 10–30 min (`--every 15m`) |
    | A slow vendor, an approval, a delivery | 1 day | daily |
-   | A page, a status, a price | — | not a trigger: a watcher App ("Watch 24/7"), unless the wait ends within a day |
+   | A page, a status, a price | — | not a scheduled trigger: a watcher App ("Watch 24/7"), unless the wait ends within a day |
 
 4. **Write the trigger prompt for the turn that wakes.** That turn has the whole
    conversation, but the text is what it acts on. Name what was sent, to
@@ -246,9 +246,9 @@ whole conversation and workspace.
   <tz>` repeats (pass `--runtime` when using only `--every` or `--cron`). There is no end-date flag: the end date lives in the text.
 - `kortix triggers ls`; `kortix triggers pause|resume|run|rm <id>` (`run` fires
   once now).
-- A scheduled fire arrives as a prompt that starts `[REMINDER reminder.<id> — …]`;
-  an event trigger’s as `[REMINDER trigger.<id> — … trigger (<source>) …]`.
-  Neither is a user message.
+- On `403 agent_scope_insufficient`, run `kortix remind "<text>"` with the same flags: it needs only `workspace.session.start`.
+- A fire arrives as a prompt that starts `[REMINDER <id> — …]`; an event
+  trigger’s adds `trigger (<source>)`. It is never a user message.
 - `kortix triggers add "<text>" --on cr-merged|webhook|event|app|log …` wakes
   this session (`--session <id>` is the default inside one; `--agent <name>`
   starts a new session instead). `kortix triggers rm <id>` removes it.

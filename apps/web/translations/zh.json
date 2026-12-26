@@ -15295,7 +15295,7 @@
       "text7f8b8908c573": "无法发送该提示词",
       "text7f920bb639c9": "7 天",
       "text7fa5deaf333c": "# 潜客开发",
-      "text7fa8aef486d8": "了解团队如何让 AI 代理团队投入工作——他们设计的循环、交付的成果，以及让公司日益进步的审查后更改。",
+      "text7fa8aef486d8": "了解团队如何让 AI 代理团队投入工作——他们设置的触发器、交付的成果，以及让公司日益进步的审查后更改。",
       "text7fadfca18f08": "复制模型 ID",
       "text7fc00a40fb11": "Kortix vs Poetic：两者都将工作流转化为代码——区别在于谁拥有代码",
       "text7fda2b723187": "Initech Retail",
@@ -25410,9 +25410,9 @@
   },
   "automationsPause": {
     "groupTitle": "触发器",
-    "groupDescription": "此工作区中的计划、循环、Webhook、连接器事件和应用事件。",
+    "groupDescription": "此工作区中的计划、Webhook、连接器事件和应用事件。",
     "label": "暂停所有触发器",
-    "description": "此工作区中不会自动运行任何内容：没有计划、循环、Webhook、连接器事件或应用事件。手动运行触发器仍然可用。",
+    "description": "此工作区中不会自动运行任何内容：没有计划、Webhook、连接器事件或应用事件。手动运行触发器仍然可用。",
     "readOnlyDescription": "只有所有者或管理员可以暂停或恢复触发器。",
     "pausedSince": "自 {date} 起已暂停。",
     "pauseTitle": "暂停所有触发器？",
@@ -28585,7 +28585,7 @@
       "appsLoadError": "无法加载应用。",
       "triggers": {
         "loadError": "无法加载触发器。",
-        "privateNote": "触发器无法发布到私有空间。请改为在线程中设置触发器。"
+        "privateNote": "工作区触发器无法发布到私有空间。请改为在该空间的线程中让代理设置会话触发器。"
       },
       "reply": "回复",
       "rosterTitlePeople": "成员",

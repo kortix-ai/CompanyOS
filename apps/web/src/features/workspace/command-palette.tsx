@@ -880,6 +880,7 @@ function FeatureFlagsPage({
   // Fail-closed while the probe is in flight — the same rule `ExperimentalTab`
   // applies, so a slow probe never offers a toggle the server would reject.
   const canEdit = !writeCap.isLoading && writeCap.allowed === true;
+  const { standaloneGoalsEnabled } = useUiHostConfig();
 
   const [pendingValues, setPendingValues] = useState<Record<string, boolean>>({});
 
@@ -912,7 +913,7 @@ function FeatureFlagsPage({
   });
 
   const features = useMemo(() => {
-    const available = (projectQuery.data?.experimental_features ?? []).filter((f) => f.available && (f.key !== 'goals' || canEdit));
+    const available = (projectQuery.data?.experimental_features ?? []).filter((f) => f.available && (f.key !== 'goals' || standaloneGoalsEnabled || canEdit));
     const withPending = available.map((f) => ({
       ...f,
       enabled: pendingValues[f.key] ?? f.enabled,
@@ -928,7 +929,7 @@ function FeatureFlagsPage({
         f.key.toLowerCase().includes(q) ||
         (f.description ?? '').toLowerCase().includes(q),
     );
-  }, [projectQuery.data?.experimental_features, pendingValues, query, canEdit]);
+  }, [projectQuery.data?.experimental_features, pendingValues, query, standaloneGoalsEnabled, canEdit]);
 
   if (projectQuery.isLoading) {
     return (

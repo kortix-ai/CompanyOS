@@ -1511,7 +1511,7 @@
         },
         "automation": {
           "title": "Automatización",
-          "description": "Agentes que siguen trabajando por su cuenta: loops, objetivos, equipos y eventos."
+          "description": "Agentes que siguen trabajando por su cuenta: activadores, objetivos, equipos y eventos."
         },
         "platform": {
           "title": "Plataforma",
@@ -15295,7 +15295,7 @@
       "text7f8b8908c573": "No se pudo enviar ese prompt",
       "text7f920bb639c9": "7 días",
       "text7fa5deaf333c": "# Prospección",
-      "text7fa8aef486d8": "Cómo los equipos ponen a trabajar una fuerza laboral de agentes de IA: los ciclos que diseñan, los entregables que publican y los cambios revisados que mejoran la empresa cada día.",
+      "text7fa8aef486d8": "Cómo los equipos ponen a trabajar una fuerza laboral de agentes de IA: los activadores que configuran, los entregables que publican y los cambios revisados que mejoran la empresa cada día.",
       "text7fadfca18f08": "Copiar ID del modelo",
       "text7fc00a40fb11": "Kortix frente a Poetic: ambos convierten workflows en código; la diferencia es quién posee el código",
       "text7fda2b723187": "Initech Retail",
@@ -25410,9 +25410,9 @@
   },
   "automationsPause": {
     "groupTitle": "Activadores",
-    "groupDescription": "Horarios, bucles, webhooks, eventos de conector y eventos de app en este espacio de trabajo.",
+    "groupDescription": "Horarios, webhooks, eventos de conector y eventos de app en este espacio de trabajo.",
     "label": "Pausar todos los activadores",
-    "description": "Nada en este espacio de trabajo se ejecuta solo: ningún horario, bucle, webhook, evento de conector ni evento de app. Ejecutar un trigger a mano sigue funcionando.",
+    "description": "Nada en este espacio de trabajo se ejecuta solo: ningún horario, webhook, evento de conector ni evento de app. Ejecutar un trigger a mano sigue funcionando.",
     "readOnlyDescription": "Solo un propietario o administrador puede pausar o reanudar los activadores.",
     "pausedSince": "Pausado desde {date}.",
     "pauseTitle": "¿Pausar todos los activadores?",
@@ -28585,7 +28585,7 @@
       "appsLoadError": "No se pudieron cargar las apps.",
       "triggers": {
         "loadError": "No se pudieron cargar los activadores.",
-        "privateNote": "Los disparadores no pueden publicar en un espacio privado. Pide a un agente en un hilo que configure un activador."
+        "privateNote": "Los activadores del espacio de trabajo no pueden publicar en un espacio privado. Pide a un agente en un hilo de ese espacio que configure un activador de sesión."
       },
       "reply": "Responder",
       "rosterTitlePeople": "Personas",

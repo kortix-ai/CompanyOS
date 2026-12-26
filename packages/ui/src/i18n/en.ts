@@ -11718,7 +11718,7 @@ const catalog = {
       "appsLoadError": "Could not load the apps.",
       "triggers": {
         "loadError": "Could not load the triggers.",
-        "privateNote": "Triggers can't post into a private channel. Ask an agent in a session to set a trigger instead."
+        "privateNote": "Workspace triggers can't post into a private channel. Ask an agent in a thread there to set a session trigger instead."
       },
       "reply": "Reply",
       "rosterTitlePeople": "People",

@@ -1511,7 +1511,7 @@
         },
         "automation": {
           "title": "Automazione",
-          "description": "Agenti che continuano a lavorare da soli: loop, obiettivi, team ed eventi."
+          "description": "Agenti che continuano a lavorare da soli: trigger, obiettivi, team ed eventi."
         },
         "platform": {
           "title": "Piattaforma",
@@ -15295,7 +15295,7 @@
       "text7f8b8908c573": "Impossibile inviare quel prompt",
       "text7f920bb639c9": "7 giorni",
       "text7fa5deaf333c": "# Prospecting",
-      "text7fa8aef486d8": "Come i team mettono al lavoro una forza lavoro di agenti AI: i loop che progettano, i deliverable che consegnano e le modifiche revisionate che migliorano l’azienda ogni giorno.",
+      "text7fa8aef486d8": "Come i team mettono al lavoro una forza lavoro di agenti AI: i trigger che configurano, i deliverable che consegnano e le modifiche revisionate che migliorano l’azienda ogni giorno.",
       "text7fadfca18f08": "Copia ID modello",
       "text7fc00a40fb11": "Kortix vs Poetic: entrambi trasformano i workflow in codice; la differenza è chi possiede il codice",
       "text7fda2b723187": "Initech Retail",
@@ -25410,9 +25410,9 @@
   },
   "automationsPause": {
     "groupTitle": "Trigger",
-    "groupDescription": "Pianificazioni, loop, webhook, eventi del connettore ed eventi delle app in questo workspace.",
+    "groupDescription": "Pianificazioni, webhook, eventi del connettore ed eventi delle app in questo workspace.",
     "label": "Metti in pausa tutti i trigger",
-    "description": "In questo workspace nulla si avvia da solo: nessuna pianificazione, loop, webhook, evento del connettore o evento dell’app. Eseguire un trigger a mano funziona ancora.",
+    "description": "In questo workspace nulla si avvia da solo: nessuna pianificazione, webhook, evento del connettore o evento dell’app. Eseguire un trigger a mano funziona ancora.",
     "readOnlyDescription": "Solo un proprietario o un amministratore può mettere in pausa o riprendere i trigger.",
     "pausedSince": "In pausa dal {date}.",
     "pauseTitle": "Mettere in pausa tutti i trigger?",
@@ -28585,7 +28585,7 @@
       "appsLoadError": "Impossibile caricare le app.",
       "triggers": {
         "loadError": "Impossibile caricare i trigger.",
-        "privateNote": "I trigger non possono pubblicare in uno spazio privato. Chiedi invece a un agente, in un thread, di impostare un trigger."
+        "privateNote": "I trigger del workspace non possono pubblicare in uno spazio privato. Chiedi invece a un agente, in un thread di quello spazio, di impostare un trigger di sessione."
       },
       "reply": "Rispondi",
       "rosterTitlePeople": "Persone",

@@ -157,7 +157,7 @@ is left out of the sidebar.
 | `/artifacts` | Docs and pages the agents published: read, rename, pin, stop sharing. | a Drive (Platinum) |
 | `/inbox` | Notifications, newest first: open, mark read, mark all read. | a workspace |
 | `/approvals` | Approvals, outputs and decisions waiting on a person: approve, reject, ask for changes, answer. | a workspace |
-| `/goals` | Goals and their progress: start one, answer its question, stop it. | flag `goals` |
+| `/goals` | Existing goals and their progress: answer a question, pause, stop. Hidden from the menus and with no way to start one, unless `KORTIX_TUI_STANDALONE_GOALS_ENABLED=1`. | flag `goals` |
 | `/memory` | Company memory pages: read and search. | flag `chat` |
 | `/spaces` | Channels and DMs and their threads; a thread opens as the session. | flag `chat` |
 | `/triggers` | This session's triggers: scheduled or event-driven prompts. New, pause, run now, delete. | a session, flag `reminders` |
@@ -556,8 +556,8 @@ is `/feedback`.
 | `/archive` |  | Session: Archive this session, or bring it back. |
 | `/share <team\|private>` |  | Session: Let the whole workspace open this session, or only you. |
 | `/reload` |  | Session: Reload kortix.yaml, agents and skills into this session. |
-| `/find [text]` |  | Session: Find text in this conversation: the newest match first, `/find` again for older ones. |
-| `/queue` | `/queued` | Session: Prompts waiting for the agent: `n` send one now, `e` take it back to edit, `d` delete it. |
+| `/find [text]` |  | Session: Find text in this conversation: the newest match first, /find again for older ones. |
+| `/queue` | `/queued` | Session: Prompts waiting for the agent: send one now, edit it, or delete it. |
 | `/editor` | `/edit` `Ctrl+g` | Session: Write the prompt in your editor ($VISUAL or $EDITOR). |
 | `/copy` |  | Session: Copy the last reply to the clipboard. |
 | `/link` | `/id` | Session: Copy the session web link. |
@@ -571,8 +571,8 @@ is `/feedback`.
 | `/effort` | `/thinking` `Alt+e` | Model and agent: Pick the thinking effort. |
 | `/agent` | `Alt+g` | Model and agent: Pick the agent. |
 | `/ui` | `/layout` `/tui` | Panels: Pick the layout: presets, and every panel on or off, left or right. |
-| `/sidebar` | `Alt+b` | Panels: Show or hide the sidebar. The choice is remembered. |
-| `/info` | `/panel` `Alt+i` | Panels: Show or hide the info panel: title, context, model, ports. |
+| `/sidebar` |  | Panels: Show or hide the sidebar. The choice is remembered. |
+| `/info` | `/panel` | Panels: Show or hide the info panel: title, context, model, ports. |
 | `/tabs` |  | Panels: Show or hide the session tabs. |
 | `/header` | `/titlebar` | Panels: Show or hide the title row above the transcript. |
 | `/tray` | `/statusline` | Panels: Show or hide the row under the input. |
@@ -589,7 +589,7 @@ is `/feedback`.
 | `/goals` |  | Screens: Outcomes the agents work toward, and their progress. |
 | `/memory` | `/knowledge` | Screens: Read and search company memory pages. |
 | `/spaces` | `/channels` `/dm` | Screens: Channels and DMs, and the threads in them. |
-| `/triggers` | `/loops` `/reminders` `/schedule` | Screens: This session's triggers. |
+| `/triggers` | `/loops` `/reminders` `/schedule` | Screens: This session's triggers: scheduled or event-driven prompts. |
 | `/audit` | `/activity` | Screens: What happened in this session, and approvals waiting. |
 | `/review` | `/changes` `/pr-comments` `Alt+r` | Screens: Review change requests. |
 | `/apps` | `Alt+a` | Screens: List and deploy Apps. |
@@ -605,7 +605,7 @@ is `/feedback`.
 | `/help` | `/keys` `/?` `?` | App: Show every command and key. |
 | `/quit` | `/exit` `/q` `Ctrl+c / Ctrl+q` | App: Leave the TUI. |
 
-_61 commands._
+_64 commands._
 
 ### Anywhere
 
@@ -620,13 +620,11 @@ _61 commands._
 | `Ctrl+n` | Start a new session. Same as /new. |
 | `Alt+t / Ctrl+t` | Toggle the terminal panel. |
 | `Alt+k` | Open the session terminal full screen: your own terminal, attached to the same shell as the panel. Alt+J returns. Same as /terminal full. |
-| `Alt+b` | Show or hide the sidebar. Same as /sidebar; the choice is remembered. |
-| `Alt+i` | Show or hide the info panel. Same as /info. |
 | `Alt+[ / Ctrl+PgUp` | Open the previous session tab. |
 | `Alt+] / Ctrl+PgDn` | Open the next session tab. |
 | `Alt+l` | Open the Links panel: every URL in the transcript and on the terminal screen, wrapped ones rejoined. Enter opens one in the browser. |
 | `Alt+p` | Open the Ports panel: sandbox ports detected in output, and every local forward. |
-| `Alt+f` | Open the files screen. |
+| `Alt+f` | Open the files screen. Not in the input: there Option+→ (Alt+F) moves one word forward. |
 | `Alt+r` | Open the review screen. |
 | `Alt+a` | Open the apps screen. |
 | `Alt+c` | Open the customize screen. |
@@ -685,6 +683,8 @@ _61 commands._
 
 | Keys | Action |
 | --- | --- |
+| `↑` | Recall an earlier prompt of this session: from the start of the draft (a second ↑ there walks further back). |
+| `↓` | Walk forward through recalled prompts, back to the unsent draft: from the end of the text. |
 | `Enter` | Send the draft. While the agent works, queue it instead. |
 | `Ctrl+j / Alt+Enter / Shift+Enter` | Insert a newline. Shift+Enter needs the kitty keyboard protocol. |
 | `Esc` | Clear the draft, or close the command menu. Empty and busy: press it 3 times within 4 s to stop the turn. |
@@ -898,14 +898,14 @@ _61 commands._
 | --- | --- |
 | `j / ↓` | Move down. |
 | `k / ↑` | Move up. |
-| `g` | Go to the first loop. |
-| `G` | Go to the last loop. |
-| `Enter` | Show the full prompt and the last run of the loop. |
+| `g` | Go to the first trigger. |
+| `G` | Go to the last trigger. |
+| `Enter` | Show the full prompt and the last run of the trigger. |
 | `n` | Create a trigger in this session. |
-| `Space` | Pause or resume the selected loop. |
+| `Space` | Pause or resume the selected trigger. |
 | `x` | Run the selected trigger now. The schedule does not move. |
 | `d` | Delete the selected trigger (asks first). |
-| `r` | Reload the loops. |
+| `r` | Reload the triggers. |
 | `y` | Confirm the delete. |
 | `n` | Decline the delete. |
 | `Tab` | In the create form: switch between prompt and schedule. |
@@ -1081,15 +1081,17 @@ _61 commands._
 | --- | --- |
 | `j / ↓` | Move down the host list. |
 | `k / ↑` | Move up the host list. |
-| `Enter` | Use the selected host. A host with no token opens the token form. |
-| `n` | Add a host: name, API URL, and a token. |
-| `e` | Replace the selected host's token. |
+| `Enter` | Use the selected host. A host with no token opens the browser to sign in. |
+| `n` | Add a host: name and API URL, then sign in with the browser (or paste a token). |
+| `e` | Sign in to the selected host again with the browser. |
 | `d` | Remove the selected host (asks first). |
 | `y` | Confirm the removal. |
 | `n` | Decline the removal. |
 | `Tab` | Next form field. |
 | `Shift+Tab` | Previous form field. |
 | `Enter` | Submit the form. |
+| `o` | While signing in: open the sign-in page in the browser again. |
+| `t` | While signing in: paste a token instead of using the browser. |
 | `Esc` | Leave the form, the confirm, or the screen. |
 | `Ctrl+c / Ctrl+q` | Quit from the login screen at once. There is no app behind it to arm. |
 
@@ -1123,7 +1125,7 @@ _61 commands._
 | `PgUp` | Page up. |
 | `Enter` | Open the row. |
 
-_373 bindings._
+_378 bindings._
 
 ## Tests
 

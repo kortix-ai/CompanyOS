@@ -1511,7 +1511,7 @@
         },
         "automation": {
           "title": "Automatisierung",
-          "description": "Agenten, die selbstständig weiterarbeiten: Loops, Ziele, Teams und Ereignisse."
+          "description": "Agenten, die selbstständig weiterarbeiten: Trigger, Ziele, Teams und Ereignisse."
         },
         "platform": {
           "title": "Plattform",
@@ -15295,7 +15295,7 @@
       "text7f8b8908c573": "Prompt konnte nicht gesendet werden",
       "text7f920bb639c9": "7 Tage",
       "text7fa5deaf333c": "# Neukundengewinnung",
-      "text7fa8aef486d8": "So setzen Teams eine KI-Belegschaft ein — die von ihnen entwickelten Schleifen, die gelieferten Ergebnisse und die geprüften Änderungen, die das Unternehmen täglich verbessern.",
+      "text7fa8aef486d8": "So setzen Teams eine KI-Belegschaft ein — die von ihnen eingerichteten Trigger, die gelieferten Ergebnisse und die geprüften Änderungen, die das Unternehmen täglich verbessern.",
       "text7fadfca18f08": "Modell-ID kopieren",
       "text7fc00a40fb11": "Kortix vs. Poetic: Beide verwandeln Workflows in Code — der Unterschied ist, wem der Code gehört",
       "text7fda2b723187": "Initech Retail",
@@ -23963,7 +23963,7 @@
     "resumed": "Trigger fortgesetzt",
     "removed": "Trigger entfernt",
     "updateFailed": "Der Trigger konnte nicht aktualisiert werden",
-    "chipLabel": "{count, plural, one {# aktive Trigger} other {# aktive Trigger}}",
+    "chipLabel": "{count, plural, one {# aktiver Trigger} other {# aktive Trigger}}",
     "chipTitle": "Trigger dieser Sitzung",
     "manage": "Trigger verwalten",
     "openInReminders": "Unter Trigger öffnen",
@@ -24012,7 +24012,7 @@
     "calendarPreviousMonth": "Vorheriger Monat",
     "calendarNextMonth": "Nächster Monat",
     "calendarMore": "+{count} weitere",
-    "calendarMoreOn": "{count, plural, one {# weitere Trigger} other {# weitere Trigger}} am {date}",
+    "calendarMoreOn": "{count, plural, one {# weiterer Trigger} other {# weitere Trigger}} am {date}",
     "calendarSession": "Sitzung",
     "calendarEmptyWeek": "Diese Woche wird nichts ausgelöst",
     "calendarEmptyDay": "An diesem Tag wird nichts ausgelöst",
@@ -25410,9 +25410,9 @@
   },
   "automationsPause": {
     "groupTitle": "Trigger",
-    "groupDescription": "Zeitpläne, Loops, Webhooks, Connector-Ereignisse und App-Ereignisse in diesem Workspace.",
+    "groupDescription": "Zeitpläne, Webhooks, Connector-Ereignisse und App-Ereignisse in diesem Workspace.",
     "label": "Alle Trigger pausieren",
-    "description": "In diesem Workspace läuft nichts von selbst: kein Zeitplan, Loop, Webhook, Connector-Ereignis oder App-Ereignis. Einen Trigger von Hand auszuführen funktioniert weiterhin.",
+    "description": "In diesem Workspace läuft nichts von selbst: kein Zeitplan, Webhook, Connector-Ereignis oder App-Ereignis. Einen Trigger von Hand auszuführen funktioniert weiterhin.",
     "readOnlyDescription": "Nur ein Inhaber oder Admin kann Trigger pausieren oder fortsetzen.",
     "pausedSince": "Pausiert seit {date}.",
     "pauseTitle": "Alle Trigger pausieren?",
@@ -25509,8 +25509,8 @@
       "closed": "Abgeschlossen"
     },
     "issue": {
-      "no_heartbeat": "Nichts weckt dieses Ziel: Die Heartbeat-Trigger fehlt.",
-      "heartbeat_paused": "Die Heartbeat-Trigger ist pausiert.",
+      "no_heartbeat": "Nichts weckt dieses Ziel: Der Heartbeat-Trigger fehlt.",
+      "heartbeat_paused": "Der Heartbeat-Trigger ist pausiert.",
       "heartbeat_failed": "Der letzte Weckruf ist fehlgeschlagen: {error}",
       "missed_wake": "Der letzte Weckruf ist überfällig.",
       "ask_overdue": "Eine Anfrage ist überfällig.",
@@ -28585,7 +28585,7 @@
       "appsLoadError": "Die Apps konnten nicht geladen werden.",
       "triggers": {
         "loadError": "Die Trigger konnten nicht geladen werden.",
-        "privateNote": "Trigger können nicht in einen privaten Space posten. Bitte stattdessen einen Agenten in einem Thread, eine Trigger zu setzen."
+        "privateNote": "Workspace-Trigger können nicht in einen privaten Space posten. Bitte stattdessen einen Agenten in einem Thread dort, einen Sitzungstrigger zu setzen."
       },
       "reply": "Antworten",
       "rosterTitlePeople": "Personen",

@@ -121,7 +121,7 @@ triggers:
         Load the `sales-loop` skill and read sales.json, then run one pass of
         references/sources/crm-changes.md. Write nothing when nothing changed.
 
-  # ── Loops: the work that keeps the pipeline moving ───────────────────────────
+  # ── Scheduled triggers: the work that keeps the pipeline moving ──────────────
 
   - slug: sales-meeting-prep
     name: "Sales: a brief for every external meeting today"

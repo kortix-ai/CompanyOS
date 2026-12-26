@@ -15342,7 +15342,7 @@
       "text7f8b8908c573": "Could not send that prompt",
       "text7f920bb639c9": "7 days",
       "text7fa5deaf333c": "# Prospecting",
-      "text7fa8aef486d8": "How teams put a workforce of AI agents to work — the loops they engineer, the deliverables they ship, and the reviewed changes that make the company better every day.",
+      "text7fa8aef486d8": "How teams put a workforce of AI agents to work — the triggers they set up, the deliverables they ship, and the reviewed changes that make the company better every day.",
       "text7fadfca18f08": "Copy model id",
       "text7fc00a40fb11": "Kortix vs Poetic: both turn workflows into code — the difference is who owns the code",
       "text7fda2b723187": "Initech Retail",
@@ -28616,7 +28616,7 @@
       "appsLoadError": "Could not load the apps.",
       "triggers": {
         "loadError": "Could not load the triggers.",
-        "privateNote": "Triggers can't post into a private channel. Ask an agent in a session to set a trigger instead."
+        "privateNote": "Workspace triggers can't post into a private channel. Ask an agent in a thread there to set a session trigger instead."
       },
       "reply": "Reply",
       "rosterTitlePeople": "People",

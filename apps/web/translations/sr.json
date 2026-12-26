@@ -1511,7 +1511,7 @@
         },
         "automation": {
           "title": "Аутоматизација",
-          "description": "Агенти који настављају да раде сами: окидаче, циљеви, тимови и догађаји."
+          "description": "Агенти који настављају да раде сами: окидачи, циљеви, тимови и догађаји."
         },
         "platform": {
           "title": "Платформа",
@@ -1751,7 +1751,7 @@
     "upgrade": "Надоградња",
     "chats": "Ћаскања",
     "library": "Датотеке",
-    "triggers": "Триггерс",
+    "triggers": "Окидачи",
     "newChat": "Ново ћаскање",
     "newAgent": "Нови радник",
     "settings": "Подешавања",
@@ -1995,7 +1995,7 @@
       "others": "Deljene",
       "automated": "Automatizovane"
     },
-    "reminders": "Триггерс",
+    "reminders": "Окидачи",
     "labels": {
       "menu": "Uredi oznake",
       "title": "Oznake",
@@ -2213,7 +2213,7 @@
     "worked": "Radio je",
     "tools": "Алати",
     "instructions": "Упутства",
-    "triggers": "Триггерс",
+    "triggers": "Окидачи",
     "agents": "Радници",
     "superWorker": "Супер радник",
     "searchWorkers": "Трагачи...",
@@ -15295,7 +15295,7 @@
       "text7f8b8908c573": "Није могуће послати тај упит",
       "text7f920bb639c9": "7 дана",
       "text7fa5deaf333c": "# Проналажење потенцијалних клијената",
-      "text7fa8aef486d8": "Како тимови стављају AI радну снагу на посао — петље које пројектују, резултате које испоручују и прегледане измене које свакодневно чине компанију бољом.",
+      "text7fa8aef486d8": "Како тимови стављају AI радну снагу на посао — окидаче које подешавају, резултате које испоручују и прегледане измене које свакодневно чине компанију бољом.",
       "text7fadfca18f08": "Копирај ID модела",
       "text7fc00a40fb11": "Kortix наспрам Poetic: оба претварају радне токове у код — разлика је у томе ко поседује код",
       "text7fda2b723187": "Initech Retail",
@@ -21161,7 +21161,7 @@
       "text08f3c151d323": "Затражите прилагођене услове",
       "texta0990a4a86dc": "Вајт-лејбл: ваш AI производ на Platinum.dev compute-у",
       "text189a80625f24": "Форкујте Kortix, ставите свој бренд и продајте га као свој производ. Лиценца је бесплатна. Услов је да ваш compute ради на Platinum.dev-у.",
-      "text7971dd752669": "Триггерс",
+      "text7971dd752669": "Окидачи",
       "textf952fee736ed": "Историја издања",
       "text68b8fd794db4": "Шта смо објавили",
       "textb8471beb7d98": "{count, plural, one {још # нова функција} few {још # нове функције} other {још # нових функција}}",
@@ -21718,7 +21718,7 @@
       "text73738b374f4b": "Администрација радног простора",
       "text2b8a7a0458b5": "Библиотеке из којих сваки агент црпи и начин на који овај радни простор ради.",
       "text4da7c2d25273": "Ресурси радног простора",
-      "textc08f99e3947d": "Триггерс",
+      "textc08f99e3947d": "Окидачи",
       "text37737d817d12": "Назад на радни простор",
       "text9eebeabf6094": "Није могуће проверити ваш приступ",
       "text078931e34187": "Администрацији радног простора је потребна дозвола за подешавања",
@@ -23964,7 +23964,7 @@
     "removed": "Окидач је уклоњен",
     "updateFailed": "Ажурирање окидача није успело",
     "chipLabel": "{count, plural, one {# активан окидач} few {# активна окидача} other {# активних окидача}}",
-    "chipTitle": "Окидаче ове сесије",
+    "chipTitle": "Окидачи ове сесије",
     "manage": "Управљај окидачима",
     "openInReminders": "Отвори у окидачима",
     "nextRun": "Следеће покретање {time}",
@@ -23973,7 +23973,7 @@
     "lastRun": "Последње покретање",
     "lastRunFailed": "Последње покретање није успело",
     "runQueued": "Окидач је послат сесији",
-    "runFailed": "Окидач није могла да се покрене",
+    "runFailed": "Окидач није могао да се покрене",
     "neverRun": "Још није покренута",
     "searchPlaceholder": "Претражи окидаче",
     "statusAll": "Сви",
@@ -25410,9 +25410,9 @@
   },
   "automationsPause": {
     "groupTitle": "Okidači",
-    "groupDescription": "Rasporedi, petlje, webhookovi, događaji konektora i događaji aplikacija u ovom radnom prostoru.",
+    "groupDescription": "Rasporedi, webhookovi, događaji konektora i događaji aplikacija u ovom radnom prostoru.",
     "label": "Pauziraj sve okidače",
-    "description": "Ništa se u ovom radnom prostoru ne pokreće samo: nijedan raspored, petlja, webhook, događaj konektora ni događaj aplikacije. Ručno pokretanje okidača i dalje radi.",
+    "description": "Ništa se u ovom radnom prostoru ne pokreće samo: nijedan raspored, webhook, događaj konektora ni događaj aplikacije. Ručno pokretanje okidača i dalje radi.",
     "readOnlyDescription": "Samo vlasnik ili administrator može da pauzira ili nastavi okidače.",
     "pausedSince": "Pauzirano od {date}.",
     "pauseTitle": "Pauzirati sve okidače?",
@@ -25510,7 +25510,7 @@
     },
     "issue": {
       "no_heartbeat": "Ништа неће пробудити овај циљ: недостаје окидач за откуцај.",
-      "heartbeat_paused": "Окидач за откуцај је паузирана.",
+      "heartbeat_paused": "Окидач за откуцај је паузиран.",
       "heartbeat_failed": "Poslednje buđenje nije uspelo: {error}",
       "missed_wake": "Poslednje buđenje kasni.",
       "ask_overdue": "Zahtevu je istekao rok.",
@@ -28585,7 +28585,7 @@
       "appsLoadError": "Апликације нису учитане.",
       "triggers": {
         "loadError": "Окидачи нису могли да се учитају.",
-        "privateNote": "Окидачи не могу да објављују у приватни простор. Уместо тога затражи од агента у теми да постави окидач."
+        "privateNote": "Окидачи радног простора не могу да објављују у приватни простор. Уместо тога затражи од агента у теми тог простора да постави окидач сесије."
       },
       "reply": "Одговори",
       "rosterTitlePeople": "Особе",

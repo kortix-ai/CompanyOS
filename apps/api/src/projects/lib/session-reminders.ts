@@ -76,7 +76,7 @@ export function parseReminderDraft(body: Record<string, unknown>, now: Date): Re
   if (has('every') && has('cron')) return { error: 'Pass every or cron, not both' };
   if (has('at') && has('in')) return { error: 'Pass at or in, not both' };
   if (has('cron') && (has('at') || has('in'))) {
-    return { error: 'A cron trigger sets its own fire times; omit at and in' };
+    return { error: 'A cron trigger sets its own fire times; drop at/in' };
   }
   if (!has('every') && !has('cron') && !has('at') && !has('in')) {
     return { error: 'Say when the trigger fires: every, cron, at, or in' };

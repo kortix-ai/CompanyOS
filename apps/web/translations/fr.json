@@ -1511,7 +1511,7 @@
         },
         "automation": {
           "title": "Automatisation",
-          "description": "Des agents qui continuent seuls : loops, objectifs, équipes et événements."
+          "description": "Des agents qui continuent seuls : déclencheurs, objectifs, équipes et événements."
         },
         "platform": {
           "title": "Plateforme",
@@ -15295,7 +15295,7 @@
       "text7f8b8908c573": "Impossible d’envoyer ce prompt",
       "text7f920bb639c9": "7 jours",
       "text7fa5deaf333c": "# Prospection",
-      "text7fa8aef486d8": "Comment les équipes mettent une main-d’œuvre d’agents IA au travail — les boucles qu’elles conçoivent, les livrables qu’elles livrent et les changements révisés qui améliorent l’entreprise chaque jour.",
+      "text7fa8aef486d8": "Comment les équipes mettent une main-d’œuvre d’agents IA au travail — les déclencheurs qu’elles configurent, les livrables qu’elles livrent et les changements révisés qui améliorent l’entreprise chaque jour.",
       "text7fadfca18f08": "Copier l’ID du modèle",
       "text7fc00a40fb11": "Kortix contre Poetic : tous deux transforment les workflows en code — la différence est de savoir qui possède le code",
       "text7fda2b723187": "Initech Retail",
@@ -25410,9 +25410,9 @@
   },
   "automationsPause": {
     "groupTitle": "Déclencheurs",
-    "groupDescription": "Planifications, boucles, webhooks, événements de connecteur et événements d’app de cet espace de travail.",
+    "groupDescription": "Planifications, webhooks, événements de connecteur et événements d’app de cet espace de travail.",
     "label": "Mettre en pause tous les déclencheurs",
-    "description": "Rien ne s’exécute seul dans cet espace de travail : aucune planification, boucle, webhook, événement de connecteur ni événement d’app. Lancer un déclencheur à la main fonctionne toujours.",
+    "description": "Rien ne s’exécute seul dans cet espace de travail : aucune planification, webhook, événement de connecteur ni événement d’app. Lancer un déclencheur à la main fonctionne toujours.",
     "readOnlyDescription": "Seul un propriétaire ou un administrateur peut mettre en pause ou reprendre les déclencheurs.",
     "pausedSince": "En pause depuis {date}.",
     "pauseTitle": "Mettre en pause tous les déclencheurs ?",
@@ -25509,8 +25509,8 @@
       "closed": "Terminé"
     },
     "issue": {
-      "no_heartbeat": "Rien ne réveillera cet objectif : sa déclencheur de battement est absente.",
-      "heartbeat_paused": "La déclencheur de battement est en pause.",
+      "no_heartbeat": "Rien ne réveillera cet objectif : son déclencheur de battement est absent.",
+      "heartbeat_paused": "Le déclencheur de battement est en pause.",
       "heartbeat_failed": "Le dernier réveil a échoué : {error}",
       "missed_wake": "Le dernier réveil est en retard.",
       "ask_overdue": "Une demande a dépassé son échéance.",
@@ -28585,7 +28585,7 @@
       "appsLoadError": "Impossible de charger les apps.",
       "triggers": {
         "loadError": "Impossible de charger les déclencheurs.",
-        "privateNote": "Les déclencheurs ne peuvent pas publier dans un espace privé. Demandez plutôt à un agent, dans un fil, de programmer un déclencheur."
+        "privateNote": "Les déclencheurs de l’espace de travail ne peuvent pas publier dans un espace privé. Demandez plutôt à un agent, dans un fil de cet espace, de programmer un déclencheur de session."
       },
       "reply": "Répondre",
       "rosterTitlePeople": "Personnes",

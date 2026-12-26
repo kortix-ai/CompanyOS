@@ -222,6 +222,7 @@ import {
   sentAttachmentsOf,
 } from '../composer/uploaded-file-refs';
 import { useAutoScroll } from '../../internal/hooks/use-auto-scroll';
+import { isAtEnd } from '../../internal/hooks/use-auto-scroll-physics';
 import {
   type AgentRefLike,
   type FileRefLike,
@@ -880,9 +881,11 @@ function renderTranscriptTurnEntry(
 /**
  * The settled rows the first commit of a chat renders. A session opens at its
  * end, so the newest rows fill the screen; the rest render in the deferred pass
- * right after that paint (`allTurnsRendered` in `SessionChat`).
+ * right after that paint (`allTurnsRendered` in `SessionChat`). Every row is laid
+ * out before the paint, so it starts with few; short rows that leave the view
+ * part-empty add more before that paint (`firstPaintRows`, KRTX-5854).
  */
-export const FIRST_PAINT_SETTLED_TURNS = 8;
+export const FIRST_PAINT_SETTLED_TURNS = 2;
 
 /**
  * Where the first commit's slice of the settled turns starts. `turns` is the
@@ -2280,6 +2283,7 @@ export function SessionChat({
   // pass right after that paint, which a newer navigation interrupts. What needs
   // every turn in the DOM waits for it (KRTX-5779).
   const allTurnsRendered = useDeferredValue(true, false);
+  const [firstPaintRows, setFirstPaintRows] = useState(FIRST_PAINT_SETTLED_TURNS);
   const olderSentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = olderSentinelRef.current;
@@ -3622,6 +3626,9 @@ export function SessionChat({
             return false;
           }
           const top = target.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
+          // A turn above the end is where the reader wants to be: stop following. A scroll this soon
+          // after the deferred pass scrolled to the end counts as that one, and would keep following.
+          if (!isAtEnd(scroll.scrollHeight - scroll.clientHeight - top)) startAtTop();
           scroll.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
           // Static feedback, not motion: keyboard and reduced-motion navigation stay instant.
           target.classList.add('bg-accent');
@@ -3634,7 +3641,7 @@ export function SessionChat({
     } finally {
       setJumpingToOutcome(false);
     }
-  }, [jumpingToOutcome, sessionId, hasOlder, turnSpans, mobileChangeRequests, releaseOlderAnchor, contentRef, scrollRef, tChangeRequests]);
+  }, [jumpingToOutcome, sessionId, hasOlder, turnSpans, mobileChangeRequests, releaseOlderAnchor, contentRef, scrollRef, startAtTop, tChangeRequests]);
 
   // Reset on session change
   useEffect(() => {
@@ -5048,7 +5055,14 @@ export function SessionChat({
   const firstSettledTurn =
     allTurnsRendered || initialScrollTop
       ? 0
-      : firstPaintStart(turns, trailingStart, FIRST_PAINT_SETTLED_TURNS, agentRunLayout);
+      : firstPaintStart(turns, trailingStart, firstPaintRows, agentRunLayout);
+  // A view the first rows do not fill shows them from its top, and the deferred pass would then
+  // move the newest reply down. Before the paint, double the rows until the view scrolls. A hidden
+  // chat measures 0 and has nothing to fill.
+  useLayoutEffect(() => {
+    const view = scrollRef.current;
+    if (firstSettledTurn > 0 && view?.clientHeight && view.scrollHeight <= view.clientHeight) setFirstPaintRows((rows) => rows * 2);
+  }, [firstSettledTurn, firstPaintRows, scrollRef]);
   const trailingTurnContext: TurnRowRenderContext | null = turns.length > 0
     ? {
         lastCompactionTurnIndex,

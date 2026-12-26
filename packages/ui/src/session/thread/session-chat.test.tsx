@@ -1381,8 +1381,10 @@ test.each([
 /**
  * Mounts the chat the way a navigation does, inside a transition, and reads what its
  * first commit shows (what the reader sees after the click) and the settled DOM after.
+ * `commits` is the turns in the DOM at each commit that changed them. With `turnHeight`, every
+ * element is a 900px view over content that tall per turn, else nothing overflows.
  */
-async function mountLikeANavigation(messages: unknown[]) {
+async function mountLikeANavigation(messages: unknown[], { turnHeight = 0, searchParams = '' } = {}) {
   const { Window } = await import('happy-dom');
   const browser = new Window();
   Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
@@ -1402,13 +1404,19 @@ async function mountLikeANavigation(messages: unknown[]) {
   for (const name of ['ResizeObserver', 'IntersectionObserver']) {
     Object.defineProperty(globalThis, name, { value: Unobserved, configurable: true, writable: true });
   }
-  const { act, startTransition, useLayoutEffect } = await import('react');
+  const { act, Profiler, startTransition, useLayoutEffect } = await import('react');
   const { createRoot } = await import('react-dom/client');
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   fixtureMessages = messages;
   const host = document.createElement('div');
   document.body.appendChild(host);
   const turnsInDom = () => host.querySelectorAll('[data-turn-id]').length;
+  // happy-dom windows share one prototype: the finally below takes the sizes off again.
+  const sizes = { clientHeight: () => 900, scrollHeight: () => Math.max(900, turnsInDom() * turnHeight) };
+  if (turnHeight) {
+    for (const [name, get] of Object.entries(sizes)) Object.defineProperty(browser.HTMLDivElement.prototype, name, { get, configurable: true });
+  }
+  const commits: number[] = [];
   const first = { turns: -1, text: '' };
   function FirstCommit() {
     useLayoutEffect(() => {
@@ -1423,16 +1431,19 @@ async function mountLikeANavigation(messages: unknown[]) {
     await act(async () => {
       startTransition(() => {
         root.render(
-          <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><SidebarProvider>
-            <SessionChat sessionId="session-fixture" projectId="project-fixture" projectSessionId="project-session-fixture" />
+          <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1" searchParams={searchParams}><SidebarProvider>
+            <Profiler id="chat" onRender={() => { if (commits.at(-1) !== turnsInDom()) commits.push(turnsInDom()); }}>
+              <SessionChat sessionId="session-fixture" projectId="project-fixture" projectSessionId="project-session-fixture" />
+            </Profiler>
             <FirstCommit />
           </SidebarProvider></TestUiHost></IntlTestProvider></QueryClientProvider>,
         );
       });
     });
-    return { first, after: { turns: turnsInDom(), text: host.textContent ?? '', html: host.innerHTML } };
+    return { first, commits, after: { turns: turnsInDom(), text: host.textContent ?? '', html: host.innerHTML } };
   } finally {
     await act(async () => root.unmount());
+    if (turnHeight) for (const name of Object.keys(sizes)) Reflect.deleteProperty(browser.HTMLDivElement.prototype, name);
     host.remove();
     fixtureMessages = baseFixtureMessages;
     client.clear();
@@ -1855,21 +1866,54 @@ test('the stand-in for the first prompt keeps the gap the real bubble has over i
   }
 });
 
-test('opening a session commits its newest turns first and renders the older ones right after (KRTX-5779)', async () => {
-  const { FIRST_PAINT_SETTLED_TURNS } = await import('./session-chat');
+test('opening a session commits only its newest 2 settled turns first and renders the older ones right after (KRTX-5779, KRTX-5854)', async () => {
   const TURNS = 30;
   const { first, after } = await mountLikeANavigation(
     Array.from({ length: TURNS }, (_, t) => exchange(`user-${t}`, t * 10 + 1, `synthetic question ${t}`, `synthetic answer ${t}`)).flat(),
   );
-  // The newest settled turns plus the trailing one, never the whole history.
-  expect(first.turns).toBe(FIRST_PAINT_SETTLED_TURNS + 1);
+  // The newest 2 settled turns plus the trailing one, never the whole history.
+  expect(first.turns).toBe(3);
   expect(first.text).toContain(`synthetic answer ${TURNS - 1}`);
-  expect(first.text).toContain(`synthetic answer ${TURNS - 1 - FIRST_PAINT_SETTLED_TURNS}`);
-  expect(first.text).not.toContain(`synthetic answer ${TURNS - 2 - FIRST_PAINT_SETTLED_TURNS}`);
+  expect(first.text).toContain(`synthetic answer ${TURNS - 3}`);
+  expect(first.text).not.toContain(`synthetic answer ${TURNS - 4}`);
   // The deferred pass brings every older turn, in order.
   expect(after.turns).toBe(TURNS);
   const answers = Array.from(after.text.matchAll(/synthetic answer (\d+)/g), (m) => Number(m[1]));
   expect(answers).toEqual(Array.from({ length: TURNS }, (_, t) => t));
+});
+
+test.each([
+  // Three turns already overflow the view: the older ones wait for the deferred pass.
+  { turnHeight: 600, commits: '3 → 30' },
+  // One-line turns: the rows double, before the paint, until the view is full.
+  { turnHeight: 130, commits: '3 → 5 → 9 → 30' },
+  // A hidden chat measures 0: nothing to fill.
+  { turnHeight: 0, commits: '3 → 30' },
+])('the first paint fills the view with $turnHeight px turns (KRTX-5854)', async ({ turnHeight, commits }) => {
+  const mounted = await mountLikeANavigation(
+    Array.from({ length: 30 }, (_, t) => exchange(`user-${t}`, t * 10 + 1, `synthetic question ${t}`, `synthetic answer ${t}`)).flat(),
+    { turnHeight },
+  );
+  expect(mounted.commits.join(' → ')).toBe(commits);
+});
+
+test('a link to a loaded turn stops the view following the end, right after the deferred pass scrolled there (KRTX-5854)', async () => {
+  // Frames run at once, so the jump lands inside the window where a scroll still counts as the
+  // view's own: still following, the next layout change took the reader back to the end.
+  const frame = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (callback) => {
+    queueMicrotask(() => callback(performance.now()));
+    return 0;
+  };
+  const transcript = Array.from({ length: 30 }, (_, t) => exchange(`user-${t}`, t * 10 + 1, `synthetic question ${t}`, `synthetic answer ${t}`)).flat();
+  try {
+    const plain = await mountLikeANavigation(transcript, { turnHeight: 600 });
+    expect(plain.after.html).toContain('data-follow="true"');
+    const linked = await mountLikeANavigation(transcript, { turnHeight: 600, searchParams: 'm=user-12' });
+    expect(linked.after.html).toContain('data-follow="false"');
+  } finally {
+    globalThis.requestAnimationFrame = frame;
+  }
 });
 
 test('the first commit keeps the newest settled turns when turns with no reply trail the last answer (KRTX-5779)', async () => {

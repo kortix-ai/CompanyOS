@@ -250,3 +250,61 @@ test('a busy first fallback is tried again behind a held login', async () => {
   await gw.send();
   expect(gw.fetched).toEqual(['first']);
 });
+
+/** Two logins, `first` ranked first by the host; `answer` decides what each one says. */
+function twoLogins(answer: (key: string) => Response, fallbackOn: ModelFallbackCondition = 'any-error') {
+  const asked: string[] = [];
+  const gw = gateway({
+    policyId: 'project:default', fallbackOn,
+    primary: () => ['first', 'second'].map((key) => ({ ...login(key, key), baseUrl: `https://${key}.example/v1` })),
+    respond: (host) => { asked.push(host); return host === 'fallback' ? ok() : answer(host); },
+  });
+  return { gw, take: () => asked.splice(0) };
+}
+const refusal = () => new Response(JSON.stringify({ detail: REFUSAL }), { status: 400 });
+
+test('a login that refused the model is not asked while another serves it, for every session, also when the host ranks it first', async () => {
+  const { gw, take } = twoLogins((key) => (key === 'first' ? refusal() : ok()));
+  await gw.send();
+  expect(take()).toEqual(['first', 'second']);
+  const later = await gw.send('session-2');
+  expect(take()).toEqual(['second']);
+  expect(later.trace).toMatchObject({ servedModel: 'primary' });
+  expect(later.trace.attemptFailures ?? []).toEqual([]);
+
+  gw.advance(601);
+  await gw.send();
+  expect(take()).toEqual(['first', 'second']);
+});
+
+test('the usage limit of the login that serves the model still starts a transient chain', async () => {
+  let limited = false;
+  const { gw, take } = twoLogins((key) => (key === 'first' ? refusal() : limited ? new Response('limit', { status: 429 }) : ok()), 'transient');
+  await gw.send();
+  take();
+  limited = true;
+  const rescued = await gw.send();
+  expect(take()).toEqual(['second', 'fallback']);
+  expect(rescued.status).toBe(200);
+  expect(rescued.trace.attemptFailures?.[0]).toMatchObject({ status: 429 });
+});
+
+test('when the last serving login refuses too, the chain starts and both are held', async () => {
+  let ended = false;
+  const { gw, take } = twoLogins((key) => (key === 'first' || ended ? refusal() : ok()));
+  await gw.send();
+  take();
+  ended = true;
+  expect((await gw.send()).trace.servedModel).toBe('fallback');
+  expect(take()).toEqual(['second', 'first', 'fallback']);
+  expect((await gw.send('session-2')).trace.servedModel).toBe('fallback');
+  expect(take()).toEqual(['fallback']);
+});
+
+test('a request-specific 400 does not leave a login out', async () => {
+  const { gw, take } = twoLogins((key) => (key === 'first' ? new Response('bad request', { status: 400 }) : ok()));
+  await gw.send();
+  take();
+  await gw.send();
+  expect(take()[0]).toBe('first');
+});

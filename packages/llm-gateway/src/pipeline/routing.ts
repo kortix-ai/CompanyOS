@@ -177,9 +177,11 @@ export async function routeChat(runtime: HandlerRuntime, admission: Omit<Admissi
   } else try {
     const answered = prefetched?.upstream;
     if (answered instanceof Error) throw answered;
-    resolvedCandidates = answered ?? await hooks.resolveUpstream(principal, routedModel);
+    const resolved = answered ?? await hooks.resolveUpstream(principal, routedModel);
+    // A login that just refused the model is not asked while another can serve, whatever order the host ranks them in.
+    resolvedCandidates = routeMemory?.withoutRefused(resolved) ?? resolved;
     descriptor = resolvedCandidates[0];
-    loginsKey = refusedLoginsKey(principal, routeModel, resolvedCandidates);
+    loginsKey = refusedLoginsKey(principal, routeModel, resolved);
     // Only a chain that moves past a refusal on its own may start behind one.
     const refused = loginsKey && fallbackTakesOver(route?.fallbackOn ?? 'transient', { status: 400 })
       ? await startHeldChain(loginsKey)

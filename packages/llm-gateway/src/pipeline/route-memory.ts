@@ -33,7 +33,26 @@ const MAX_ENTRIES = 20_000;
 // cost is measured.
 export function createRouteMemory(now: () => number = Date.now) {
   const held = new Map<string, HeldRoute & { until: number }>();
+  const refused = new Map<string, number>();
   return {
+    /** A ChatGPT login refused its model: other logins serve it for the hold. */
+    refuse(login: UpstreamDescriptor): void {
+      const key = refusedLoginKey(login);
+      refused.delete(key);
+      if (refused.size >= MAX_ENTRIES) refused.delete(refused.keys().next().value!);
+      refused.set(key, now() + REFUSED_HOLD_SECONDS * 1000);
+    },
+    /**
+     * `candidates` without the logins that refused this model within the hold,
+     * unless all did. Left out, not put last: a refusal after another login's
+     * usage limit would hide that limit, and end a chain that retries only
+     * transient failures.
+     */
+    withoutRefused(candidates: UpstreamDescriptor[]): UpstreamDescriptor[] {
+      if (!refused.size || candidates.length < 2) return candidates;
+      const left = candidates.filter((candidate) => !candidate.poolSecretId || !((refused.get(refusedLoginKey(candidate)) ?? 0) > now()));
+      return left.length ? left : candidates;
+    },
     hold(key: string, route: HeldRoute, seconds: number): void {
       held.delete(key);
       // Map iteration is insertion order: the first key is the oldest hold.
@@ -50,6 +69,11 @@ export function createRouteMemory(now: () => number = Date.now) {
       held.delete(key);
     },
   };
+}
+
+/** One login and model, keyed on the credential: a reconnected login is a new one. */
+function refusedLoginKey(login: UpstreamDescriptor): string {
+  return [login.poolSecretId, credentialId(login.apiKey), login.resolvedModel ?? ''].join('\u0000');
 }
 
 export type RouteMemory = ReturnType<typeof createRouteMemory>;

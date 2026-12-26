@@ -111,16 +111,20 @@ export async function dispatchChat(
       // timeout would end a silent `max`-effort reasoning stretch with
       // `TimeoutError: The operation timed out.` (see upstream-fetch.ts).
       fetchImpl: fetchImpl ?? upstreamFetch,
-      resolveCandidates: (model) => hooks.resolveUpstream(routed.principal, model),
+      resolveCandidates: async (model) => {
+        const resolved = await hooks.resolveUpstream(routed.principal, model);
+        return routeMemory?.withoutRefused(resolved) ?? resolved;
+      },
       notePoolRateLimit: hooks.notePoolRateLimit
         ? (secretId, seconds) => hooks.notePoolRateLimit!(routed.principal, secretId, seconds)
         : undefined,
       notePoolUsage: hooks.notePoolUsage
         ? (secretId, usage) => hooks.notePoolUsage!(routed.principal, secretId, usage)
         : undefined,
-      noteModelRefused: hooks.noteModelRefused
-        ? (descriptor, message) => hooks.noteModelRefused!(routed.principal, descriptor, message)
-        : undefined,
+      noteModelRefused: async (descriptor, message) => {
+        routeMemory?.refuse(descriptor);
+        await hooks.noteModelRefused?.(routed.principal, descriptor, message);
+      },
       refreshCredential: hooks.refreshCredential
         ? (descriptor) => hooks.refreshCredential!(routed.principal, descriptor)
         : undefined,

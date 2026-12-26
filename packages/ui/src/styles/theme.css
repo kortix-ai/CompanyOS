@@ -21,9 +21,12 @@
  * back to the generic ui-sans-serif / ui-monospace stacks. */
 
 /* Tailwind scans the package source for class names. The i18n catalog is
-   copy, not markup: its words must not become utilities. */
+   copy, not markup: its words must not become utilities. Test files never
+   ship: a class only an assertion names must not become one either. */
 @source "../";
 @source not "../i18n/en.ts";
+@source not "../**/*.{test,spec}.{ts,tsx}";
+@source not "../**/{__fixtures__,__tests__,test-utils}";
 
 @import './dotmatrix-loader.css';
 @import './components.css';

@@ -537,11 +537,12 @@ const EMPTY_SETTLED_TURNS: SessionLogTurn[] = [];
  * or the last answered or live turn when turns without a reply trail it (a send
  * the log has not put, a queued prompt). The streaming answer then is not the
  * last turn, and as a settled turn it handed the memoized list a new array on
- * every frame.
+ * every frame. The turn that shows Starting counts as live: before delivery
+ * names it, a second unanswered prompt would settle it without its label.
  */
-function trailingTurnsStart(turns: readonly SessionLogTurn[]): number {
+function trailingTurnsStart(turns: readonly SessionLogTurn[], startingTurnId: string | null): number {
   let i = turns.length - 1;
-  while (i >= 0 && !turns[i].live && turns[i].assistant.length === 0) i--;
+  while (i >= 0 && !turns[i].live && turns[i].id !== startingTurnId && turns[i].assistant.length === 0) i--;
   return i < 0 ? Math.max(0, turns.length - 1) : i;
 }
 
@@ -1610,7 +1611,6 @@ export function SessionChat({
    * it — a refused send, Stop, and leaving the session.
    */
   const receiptSessionId = projectSessionId ?? '';
-  const sendReceiptId = useSessionWorkingStore((s) => s.receipts[receiptSessionId]?.messageId);
   const stoppedHere = useSessionWorkingStore((s) => !!s.aborts[receiptSessionId]);
   const heldSendFailures = useHeldSendFailureStore((state) => state.failuresBySession[sessionId]);
   // The browser reports no network: a send waits for it (the SDK holds the
@@ -3008,16 +3008,18 @@ export function SessionChat({
     (working.state === 'working' || !!firstPromptRow || (!!firstPromptPreview && turns.length === 0));
   // Reuse the idle-send identity (including its re-minted echo), not just an
   // unanswered bubble. A queued prompt, reopened chat, or a peer's send can't set it.
+  // Not the send receipt: that names the newest send, so a follow-up queued
+  // behind this prompt replaces it while this prompt is still getting ready.
+  const startingSendId = freshSend?.sessionId === sessionId ? freshSend.messageId : null;
   const startingTurnId =
-    canShowStarting && working.state === 'working' && freshSend?.sessionId === sessionId &&
-    sendReceiptId === freshSend.messageId
+    (canShowStarting && working.state === 'working' && startingSendId
       ? turns.findLast((turn) => {
-          const prompt = inboxRowsByMessageId.get(turn.id) ?? inboxRowsByMessageId.get(sendReceiptId);
-          const local = turn.id === sendReceiptId || optimisticOriginOf(sessionId, turn.id) === sendReceiptId ||
-            (prompt?.wire_message_id === sendReceiptId && prompt.message_id === turn.id);
+          const prompt = inboxRowsByMessageId.get(turn.id) ?? inboxRowsByMessageId.get(startingSendId);
+          const local = turn.id === startingSendId || optimisticOriginOf(sessionId, turn.id) === startingSendId ||
+            (prompt?.wire_message_id === startingSendId && prompt.message_id === turn.id);
           return local && !heldSendFailures?.[turn.id] && promptCanStart(prompt);
-        })?.id ?? null
-      : null;
+        })?.id
+      : null) ?? (firstPromptStarting ? turns[0]?.id : null) ?? null;
   // What the scroll-to-latest button says while the reader is scrolled up.
   // The outputs it submitted for review wait in the same card, before them.
   const waitingOutputs = useWaitingOutputs(projectId, projectSessionId, { enabled: !readOnly, busy: isBusy });
@@ -3230,7 +3232,7 @@ export function SessionChat({
   // Reference-stabilized historical turns (the turns before `trailingTurnsStart`) and their
   // derived lookup tables so `<SettledTurnsList>` skips reconciling all
   // settled turns on every live streaming token of the active trailing turn.
-  const trailingStart = trailingTurnsStart(turns);
+  const trailingStart = trailingTurnsStart(turns, startingTurnId);
   const settledTurnsRef = useRef<SessionLogTurn[]>(EMPTY_SETTLED_TURNS);
   const settledTurns = useMemo(() => {
     if (trailingStart === 0) return EMPTY_SETTLED_TURNS;
@@ -3891,6 +3893,7 @@ export function SessionChat({
       // send's `clientMessageId`) has no composer draft to return to either.
       const retryingKeptSend = overrides?.clientMessageId !== undefined;
       const markHeldSendFailed = (error: unknown) => {
+        setFreshSend((sent) => (sent?.messageId === messageID ? null : sent));
         const classified = classifySessionError(error);
         // A refusal with a remedy (a plan, a connector) also shows its card.
         if (classified.kind === 'billing' || classified.kind === 'connector') {
@@ -4429,6 +4432,9 @@ export function SessionChat({
       // Stop means stop: a held command would otherwise start a new turn the
       // moment this one ends.
       setHeldCommands([]);
+      // A stopped prompt is no longer getting ready, also after the next send
+      // releases the stop.
+      setFreshSend(null);
       // The composer reads idle at once; `stopUnconfirmed` brings Stop back
       // if the server never confirms the abort.
       clearTimeout(busyTimerRef.current);
@@ -5018,7 +5024,7 @@ export function SessionChat({
         lastCompactionTurnIndex,
         activeTurnId,
         pendingDelivery: !!working.pendingDelivery,
-        startingTurnId: startingTurnId ?? (firstPromptStarting ? turns[0]?.id : null),
+        startingTurnId,
         pendingPromptsByMessageId,
         agentRunLayout,
         transcriptAuthors,

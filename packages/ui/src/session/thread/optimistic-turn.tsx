@@ -120,7 +120,7 @@ export function OptimisticTurn({
 export function TurnStartingRow() {
   const t = useTranslations('sessionUi.turn');
   return (
-    <p role="status" data-turn-starting className="text-muted-foreground py-0.5 text-sm font-medium leading-[1.5]">
+    <p role="status" data-turn-starting className="text-muted-foreground py-0.5 text-sm font-medium leading-normal">
       {t('starting')}
     </p>
   );

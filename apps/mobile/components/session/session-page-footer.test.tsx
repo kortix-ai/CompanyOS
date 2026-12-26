@@ -75,15 +75,19 @@ type LogOptions = { prompts?: { prompts: SessionPrompt[]; sent: SessionSentPromp
 let logOptions: LogOptions | undefined;
 let busy = false;
 /** The bound session's `useSession()` answer. Null: the stream's status decides. */
+type Runtime = { isBusy: boolean; working: Working; switched?: true; cancel?: () => Promise<{ status: string }> };
 type Working = { state: 'working'; pendingDelivery?: true; serverOpenTurnToken: string | null };
-let runtime: { isBusy: boolean; working: Working } | null = null;
+let runtime: Runtime | null = null;
 /** Overrides the busy/idle status the session store reports. */
 let receiptId: string | undefined;
+/** The next send's ids: `client_<id>` and `msg_<id>`. */
+let sendId = 'test';
+let seededPrompt: { id: string; text: string } | undefined;
 let beforePromptPost: Promise<void> | null = null;
 let stopPending = false;
 let statusOverride: Record<string, unknown> | null = null;
 let thread: unknown = null;
-type ComposerProps = { onSend: (text: string, options: { agent?: string; model?: unknown; variant?: string }) => Promise<void>; onAgentChange: (name: string) => void; onCommand?: (command: { name: string }) => unknown; onEnqueue?: (text: string, options: { model?: unknown }) => Promise<void> };
+type ComposerProps = { onSend: (text: string, options: { agent?: string; model?: unknown; variant?: string }) => Promise<void>; onAgentChange: (name: string) => void; onCommand?: (command: { name: string }) => unknown; onStop?: () => unknown; onEnqueue?: (text: string, options: { model?: unknown }) => Promise<void> };
 let composer: ComposerProps | undefined;
 const posted: unknown[] = [];
 const picks: string[] = [];
@@ -157,10 +161,10 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/contexts/SandboxContext': { useSandboxContext: () => ({ sandboxUrl: null }) },
   '@/contexts/AuthContext': { useAuthContext: () => ({}) },
   '@/components/kortix/toast-provider': { useToast: () => ({ error: (message: string) => { errors.push(message); }, info: noop }) },
-  '@/lib/session/first-prompt-seed': { seededPromptOf: () => undefined, useThreadWithoutEchoedSeed: (_id: string, value: unknown) => value },
+  '@/lib/session/first-prompt-seed': { seededPromptOf: () => seededPrompt, useThreadWithoutEchoedSeed: (_id: string, value: unknown) => value },
   '@/lib/session/failed-sends': {
     useFailedSends: () => ({}), unsentFailedSends: (stored: unknown) => stored,
-    sendIdsFor: () => ({ clientMessageId: 'client_test', messageId: 'msg_test' }),
+    sendIdsFor: () => ({ clientMessageId: `client_${sendId}`, messageId: `msg_${sendId}` }),
     useFailedSendStore: { getState: () => ({ markFailed: (_session: string, id: string) => { calls.push(`failed ${id}`); } }) },
   },
   '@/lib/projects/hooks': {
@@ -304,6 +308,12 @@ afterEach(async () => {
   picks.length = 0;
   errors.length = 0;
   statusOverride = null;
+  busy = false;
+  receiptId = undefined;
+  sendId = 'test';
+  seededPrompt = undefined;
+  runtime = null;
+  stopPending = false;
 });
 
 /** `count` exchanges; every user/assistant pair renders as one turn. Busy: the last answer still streams. */
@@ -522,6 +532,74 @@ test('a native warm send acknowledges its own bubble but not a held, answered, o
     runtime = null;
     receiptId = undefined;
     stopPending = false;
+  }
+});
+
+const followUpSend = { info: { id: 'msg_next', role: 'user', sessionID: 'ses_test', time: { created: 1_200 } }, parts: [{ id: 'p_next', type: 'text', text: 'follow-up' }] };
+const replyTo = (parentID: string) => ({
+  info: { id: `${parentID}_reply`, role: 'assistant', parentID, sessionID: 'ses_test', time: { created: 1_300 } },
+  parts: [{ id: `${parentID}_text`, type: 'text', text: 'Working on it' }],
+});
+/** The turns that show Starting, by the prompt each answers. */
+const startingTurns = () => allOf('session-turn').filter((turn) => turn.props.startingLabel).map((turn) => turn.props.turn.id);
+
+for (const first of ['idle send', 'accepted first send'] as const) {
+  test(`a follow-up queued behind a starting ${first} leaves Starting on the first prompt only`, async () => {
+    busy = false;
+    if (first === 'accepted first send') seededPrompt = { id: 'msg_test', text: 'next prompt' };
+    await renderQueue(first === 'idle send' ? [] : [paintedSend]);
+    if (first === 'idle send') await act(async () => { await composer?.onSend('next prompt', {}); });
+    busy = true;
+    runtime = {
+      isBusy: true, working: { state: 'working', pendingDelivery: true, serverOpenTurnToken: null },
+      switched: true, cancel: async () => ({ status: 'aborted' }),
+    };
+    await renderQueue([paintedSend]);
+    expect(startingTurns()).toEqual(['msg_test']);
+    // Handed to the runtime, but its turn is not open yet: still getting ready.
+    prompts = [queued('test', { state: 'delivering', reason: 'forwarded' })];
+    await renderQueue([paintedSend]);
+    expect(startingTurns()).toEqual(['msg_test']);
+
+    prompts = EMPTY_PROMPTS;
+    sendId = 'next';
+    await act(async () => { await composer?.onSend('follow-up', {}); });
+    prompts = [queued('next')];
+    await renderQueue([paintedSend, followUpSend]);
+    expect(receiptId).toBe('msg_next');
+    expect(startingTurns()).toEqual(['msg_test']);
+
+    // A reply under the follow-up means it joined the run: nothing starts any more.
+    await renderQueue([paintedSend, followUpSend, replyTo('msg_next')]);
+    expect(startingTurns()).toEqual([]);
+    await renderQueue([paintedSend, followUpSend]);
+    expect(startingTurns()).toEqual(['msg_test']);
+
+    // Stop ends it for good, also after the next send releases the stop.
+    await act(async () => { await composer?.onStop?.(); });
+    expect(startingTurns()).toEqual([]);
+  });
+}
+
+test('a failed native send stops claiming Starting while its follow-up waits', async () => {
+  const post = Promise.withResolvers<void>();
+  beforePromptPost = post.promise;
+  try {
+    await renderQueue([]);
+    let sending: Promise<void> | undefined;
+    await act(async () => { sending = composer?.onSend('next prompt', {}); });
+    busy = true;
+    runtime = { isBusy: true, working: { state: 'working', pendingDelivery: true, serverOpenTurnToken: null } };
+    await renderQueue([paintedSend]);
+    expect(startingTurns()).toEqual(['msg_test']);
+    beforePromptPost = null;
+    sendId = 'next';
+    await act(async () => { await composer?.onSend('follow-up', {}); });
+    await act(async () => { post.reject(new Error('synthetic refusal')); await sending; });
+    await renderQueue([paintedSend, followUpSend]);
+    expect(startingTurns()).toEqual([]);
+  } finally {
+    beforePromptPost = null;
   }
 });
 

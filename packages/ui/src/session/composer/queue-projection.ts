@@ -41,12 +41,13 @@ export function isFirstPromptRow(prompt: Pick<SessionPrompt, 'client_message_id'
   return id.startsWith('start_') || id.startsWith('pending:');
 }
 
-/** A locally sent prompt can be getting ready, but cannot start behind another turn or a hold. */
+/**
+ * Is a prompt sent from idle still getting ready? Not once it waits behind
+ * another turn or a hold (`waiting`), or failed. `delivering` counts, also as
+ * `forwarded`: a cold start hands its first prompt over that way before the turn opens.
+ */
 export function promptCanStart(prompt: SessionPrompt | undefined): boolean {
-  return !prompt || (
-    !prompt.no_reply && !prompt.synthetic && prompt.state !== 'failed' &&
-    (prompt.reason == null || prompt.reason === 'runtime_unreachable')
-  );
+  return !prompt || (!prompt.no_reply && !prompt.synthetic && prompt.state !== 'failed' && prompt.state !== 'waiting');
 }
 
 /**

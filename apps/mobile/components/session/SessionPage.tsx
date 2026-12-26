@@ -814,7 +814,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   // ── Send / Stop handlers (defined early so queue drain logic can reference them) ──
 
-  const [idleSend, setIdleSend] = useState<{ sessionId: string; messageId: string } | null>(null);
+  // The prompt this device acknowledges with Starting: its last idle send, or
+  // the connecting view's accepted first send (`messageId: null`, the first turn).
+  // Neither a saved transcript nor someone else's queue can create this identity,
+  // and a follow-up queued behind it does not replace it.
+  const [startingSend, setStartingSend] = useState<{ sessionId: string; messageId: string | null } | null>(
+    () => (seededPromptOf(sessionId) ? { sessionId, messageId: null } : null),
+  );
   const handleSend = useCallback(
     async (
       text: string,
@@ -863,7 +869,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         info: { id: messageId, role: 'user', sessionID: sessionId, time: { created: sentAtMs } },
         parts: optimisticUserParts(finalText, attachments?.files ?? [], sentAtMs),
       });
-      setIdleSend(!isSubThread && !isBusy && inboxRows.length === 0 ? { sessionId, messageId } : null);
+      if (!isSubThread && !isBusy && inboxRows.length === 0) setStartingSend({ sessionId, messageId });
       setLocalSessionStatus(sessionId, { type: 'busy' });
       // The receipt holds the session's thread on "working" from this instant
       // until the server's turn answers for the send (`useSession().isBusy`).
@@ -878,6 +884,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       // with "Not sent · Try again" (COR-143).
       const markFailed = () => {
         userSentRef.current = false;
+        setStartingSend((sent) => (sent?.messageId === messageId ? null : sent));
         setLocalSessionStatus(sessionId, { type: 'idle' });
         if (receiptSessionId) useSessionWorkingStore.getState().clearSendReceipt(receiptSessionId, messageId);
         removeOptimisticMessage(sessionId, messageId);
@@ -1009,6 +1016,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     // server — roll the status back and say so, instead of leaving the UI
     // idle for work that never stopped (COR-146).
     const previousStatus = readSessionStatus(sessionId);
+    setStartingSend(null);
     setLocalSessionStatus(sessionId, { type: 'idle' });
     const failed = (reason: unknown) => {
       log.error('[SessionPage] Abort failed:', reason instanceof Error ? reason.message : reason);
@@ -1286,12 +1294,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // server holds whose newest reply is open does run, although the word that
   // the runtime accepted it was lost.
   const working = runtime && !isSubThread ? runtime.working : null;
-  const receiptId = useSessionWorkingStore((s) => projectSessionId ? s.receipts[projectSessionId]?.messageId : undefined);
   const stoppedHere = useSessionWorkingStore((s) => !!projectSessionId && !!s.aborts[projectSessionId]);
-  // The connecting view's accepted first send, or this device's idle send.
-  // Neither a saved transcript nor someone else's queue can create this identity.
-  const [firstSeed] = useState(() => seededPromptOf(sessionId) ? sessionId : null);
-
   const newestReply = thread?.messages.findLast((message) => message.role === 'assistant');
   const writes = !!working?.serverOpenTurnToken && newestReply?.completed_at === null && !newestReply.error;
   const turnBusy = isBusy && (!working?.pendingDelivery || writes);
@@ -1299,20 +1302,22 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     () => reuseStableTurns(prevTurnsRef.current, thread ? sessionLogTurns(thread, { busy: turnBusy }) : EMPTY_TURNS),
     [thread, turnBusy],
   );
-  const startupTurn = receiptId
-    ? idleSend?.sessionId === sessionId && idleSend.messageId === receiptId
-      ? turns.find((turn) => turn.id === receiptId)
-      : undefined
-    : firstSeed === sessionId ? turns[0] : undefined;
+  // A reply under a later prompt (a follow-up that joined the run) means the
+  // session already works: only the last replied turn or a newer one can start.
+  const lastRepliedIndex = turns.findLastIndex((turn) => turn.assistant.length > 0);
+  const startupTurn = startingSend?.sessionId === sessionId
+    ? turns.find((turn, index) =>
+        index >= lastRepliedIndex && (startingSend.messageId ? turn.id === startingSend.messageId : index === 0))
+    : undefined;
   const startupPrompt = startupTurn && inboxRows.find((prompt) =>
     prompt.message_id === startupTurn.id || prompt.wire_message_id === startupTurn.id ||
-    (firstSeed && !receiptId && prompt.client_message_id === `pending:${projectSessionId}`),
+    (!startingSend?.messageId && prompt.client_message_id === `pending:${projectSessionId}`),
   );
   const startingTurnId = startupTurn && working?.state === 'working' && !stoppedHere && !runtime?.isError &&
     pendingPermissions.length === 0 && pendingQuestions.length === 0 &&
     !startupTurn.error && !startupTurn.assistant.some((reply) => reply.completed_at !== null) && !failedSends[startupTurn.id] &&
-    (!startupPrompt || (!startupPrompt.no_reply && !startupPrompt.synthetic && startupPrompt.state !== 'failed' &&
-      (startupPrompt.reason == null || startupPrompt.reason === 'runtime_unreachable')))
+    (!startupPrompt || (!startupPrompt.no_reply && !startupPrompt.synthetic &&
+      startupPrompt.state !== 'failed' && startupPrompt.state !== 'waiting'))
     ? startupTurn.id : null;
   // A person's agents report back as one unit: the turns of a run fold into the turn that answers it.
   const agentRunLayout = useAgentRunLayout(turns);

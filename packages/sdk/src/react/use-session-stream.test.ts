@@ -15,6 +15,7 @@ import { sessionStartKey } from '../core/rest/projects-client';
 import { qk } from './query-keys';
 import { useSessionWorkingStore } from '../browser/stores/session-working-store';
 import { applySessionControlFrame, patchCachedSessionTitle, useSessionStream, useSessionStreamEnded } from './use-session-stream';
+import { useSessionWorking } from './use-session-working';
 
 const P = 'p1';
 const S = 's1';
@@ -370,6 +371,101 @@ describe('useSessionStream', () => {
     await act(async () => renderer.unmount());
     expect(useSandboxConnectionStore.getState().streamDriven).toBe(false);
     watch.close();
+  });
+});
+
+// KRTX-6116: the reply ended inside the send's grace, and the composer kept Stop until the server's
+// next frame, up to 20 s. The frames are the ones the API sent for such a turn.
+describe('a send whose turn ends at once', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    __resetSessionControlStreamsForTests();
+    useSessionWorkingStore.getState().reset();
+  });
+
+  const idle = { state: 'idle', since: null, turn_token: null, pending_delivery: false };
+  const busy = { ...idle, state: 'working' };
+  const turn = (message_id: string, state = 'active') => ({ turn_token: `t_${message_id}`, state, message_id, started_at: null, accepted_at: null });
+  const ended = (message_id: string, end_reason: string | null = 'completed') => ({ turn_token: `t_${message_id}`, message_id, end_reason, ended_at: null });
+
+  /** What `useSessionWorking` answers after each frame, for a send the server accepted just now. */
+  async function statesAfter(frames: Array<Record<string, unknown>>): Promise<string[]> {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    globalThis.fetch = Object.assign(() => new Promise<Response>(() => {}), { preconnect: realFetch.preconnect });
+    let deliver: () => void = () => {};
+    configureKortix({
+      backendUrl: 'http://kortix.invalid/v1',
+      getToken: async () => 'token',
+      eventStreamTransport: async function* () {
+        yield { data: JSON.stringify({ channel: 'control', ...frame('kortix.control.session', { known: true }) }) };
+        for (const [index, payload] of frames.entries()) {
+          await new Promise<void>((resolve) => {
+            deliver = resolve;
+          });
+          yield { data: JSON.stringify({ channel: 'control', ...frame('kortix.control.turn', { known: true, ...payload }, index + 2) }) };
+        }
+        await new Promise(() => {});
+      },
+    });
+    const store = useSessionWorkingStore.getState();
+    store.noteSendReceipt('S1', { messageId: 'msg_send', atMs: Date.now() });
+    store.acceptSendReceipt('S1', 'msg_send', Date.now());
+    const client = new QueryClient();
+    let state = '';
+    function Page() {
+      useSessionStream('P1', 'S1');
+      state = useSessionWorking('P1', 'S1').state;
+      return null;
+    }
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+    let renderer: ReturnType<typeof create> | undefined;
+    await act(async () => {
+      renderer = create(createElement(QueryClientProvider, { client }, createElement(Page)));
+      await settle();
+    });
+    const states: string[] = [];
+    for (const _ of frames) {
+      await act(async () => {
+        deliver();
+        await settle();
+      });
+      states.push(state);
+    }
+    await act(async () => renderer?.unmount());
+    client.clear();
+    return states;
+  }
+
+  test('the frame that ends the turn returns the composer to Send, and it stays there', async () => {
+    const before = ended('msg_before');
+    expect(
+      await statesAfter([
+        { turns: [], last_ended: before, working: idle }, // Computed before the send.
+        { turns: [turn('msg_send', 'delivering')], last_ended: before, working: busy },
+        { turns: [turn('msg_send')], last_ended: before, working: busy },
+        { turns: [turn('msg_send')], last_ended: before, working: idle }, // The runtime reported the end.
+        { turns: [], last_ended: before, working: idle }, // The turn is closed, its end not recorded yet.
+        { turns: [], last_ended: ended('msg_send'), working: idle },
+      ]),
+    ).toEqual(['working', 'working', 'working', 'idle', 'idle', 'idle']);
+  });
+
+  test.each(['completed', 'failed'])('a frame that only names the send as its last ended turn (%s) is enough', async (reason) => {
+    expect(await statesAfter([{ turns: [], last_ended: ended('msg_send', reason), working: idle }])).toEqual(['idle']);
+  });
+
+  test('a frame about another turn, or a prompt the server may deliver again, leaves the send working', async () => {
+    expect(
+      await statesAfter([
+        { turns: [], working: idle },
+        { turns: [turn('msg_other')], last_ended: ended('msg_before'), working: idle },
+        { turns: [turn('msg_send', 'delivering')], working: idle },
+        { turns: [], last_ended: ended('msg_send', 'abandoned'), working: idle },
+        { turns: [], last_ended: ended('msg_send', 'runtime_gone'), working: idle },
+        { turns: [], last_ended: ended('msg_send', 'unknown'), working: idle },
+      ]),
+    ).toEqual(Array(6).fill('working'));
   });
 });
 

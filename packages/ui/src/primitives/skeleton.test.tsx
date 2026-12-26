@@ -20,6 +20,11 @@ describe('Skeleton', () => {
     expect(html).toContain('aria-hidden="true"');
   });
 
+  test('keeps the loading placeholder fill', () => {
+    const html = renderToStaticMarkup(<Skeleton />);
+    expect(html).toContain('bg-primary/10');
+  });
+
   test('renders its children', () => {
     expect(renderToStaticMarkup(<Skeleton>inner</Skeleton>)).toContain('>inner</div>');
   });

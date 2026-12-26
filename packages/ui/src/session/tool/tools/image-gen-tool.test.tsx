@@ -842,6 +842,15 @@ describe('one grid per turn (R38)', () => {
     expect(renderRun([GOOGLE_KEY, genCall('other-size', 2, true, '1:1', ['a cube', 'a sphere'])])).toContain('Open Google in Models');
   });
 
+  test('a retry clears a refusal when the tool trims the prompt before delivery', () => {
+    const input = { prompts: ['  a cube\n'] };
+    const failed = imageCall('failed', { status: 'error', input, error: GOOGLE_ERROR, time: { start: 1, end: 2 } });
+    const retry = completedCall('retry', input, batch([[FOX, '1024x1024', 'a cube']]));
+    const html = renderRun([failed, retry]);
+    expect(count(html, 'Loading image')).toBe(1);
+    expect(html).not.toContain('Open Google in Models');
+  });
+
   test('retrying a failed image from a partial batch clears that failure and keeps the other results', () => {
     const partial = completedCall('partial', { aspect_ratio: '1:1', prompts: ['a fox', 'a cube', 'a sphere'] }, batch(
       [[FOX, '1024x1024', 'a fox']],

@@ -343,10 +343,12 @@ export function ImageGenTool({ call }: ToolProps) {
       // A newer delivery can clear an older failure, not another slot in the same batch.
       const matched = new Map<string, number>();
       const superseded = (prompt: string) => {
-        if (!prompt) return false;
-        const seen = (matched.get(prompt) ?? 0) + 1;
-        matched.set(prompt, seen);
-        return seen <= (delivered.get(`${settings}:${prompt}`) ?? 0);
+        // The image tool trims inputs before making requests and writing results.
+        const trimmed = prompt.trim();
+        if (!trimmed) return false;
+        const seen = (matched.get(trimmed) ?? 0) + 1;
+        matched.set(trimmed, seen);
+        return seen <= (delivered.get(`${settings}:${trimmed}`) ?? 0);
       };
       if (view.phase === 'failed' && view.prompts.length && !view.error?.limit) {
         const prompts = view.prompts.filter((prompt) => !superseded(prompt));
@@ -355,8 +357,9 @@ export function ImageGenTool({ call }: ToolProps) {
       if (!view.images.some((image) => image.phase === 'ready' || image.phase === 'failed')) return [unchanged];
       const remaining = view.images.flatMap((image, i) => image.phase === 'failed' && superseded(image.prompt) ? [] : [{ image, i }]);
       for (const image of view.images) {
-        if (image.phase !== 'ready' || !image.prompt) continue;
-        const key = `${settings}:${image.prompt}`;
+        const prompt = image.prompt.trim();
+        if (image.phase !== 'ready' || !prompt) continue;
+        const key = `${settings}:${prompt}`;
         delivered.set(key, (delivered.get(key) ?? 0) + 1);
       }
       if (!remaining.length) return [];

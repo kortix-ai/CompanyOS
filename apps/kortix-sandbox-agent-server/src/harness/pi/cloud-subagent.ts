@@ -111,6 +111,7 @@ import { FORK_PROMPT, type SpawnSessionInput, type SpawnSessionResult, type Suba
 import { flushSessionLogJournal } from '../shared/session-log-journal'
 import { AGENT_CHAT_CONTEXT_KEY, AGENT_CHAT_NOTE_CONTEXT_KEY, AGENT_CHAT_NOTE_MAX } from './agent-chat'
 import { FRONT_CONTEXT_KEY, FRONT_THREAD_CONTEXT_KEY } from './front'
+import { reviewLinkNote } from './interactions'
 import { WATCHER_CONTEXT_KEY } from './watcher'
 import { withWorkspaceRouteFallback } from '@/lib/kortix-api/workspace-routes'
 
@@ -616,12 +617,13 @@ function isLive(row: SessionRow): boolean {
 
 const sameHandle = (value: unknown, handle: string) => typeof value === 'string' && value.toLowerCase() === handle.toLowerCase()
 
-/** A start that waits for the person to allow its access (`COLLEAGUE_ACCESS_APPROVAL_REQUIRED`): the API's text and the ask. Null: another 409. */
+/** A start that waits for the person to allow its access (`COLLEAGUE_ACCESS_APPROVAL_REQUIRED`): the API's text with the ask's Review link, and the ask. Null: another 409. */
 function accessApproval(body: string): { text: string; askId?: string } | null {
   try {
-    const json = JSON.parse(body) as { code?: unknown; error?: unknown; ask_id?: unknown }
+    const json = JSON.parse(body) as { code?: unknown; error?: unknown; ask_id?: unknown; review_url?: unknown }
     if (json.code !== 'COLLEAGUE_ACCESS_APPROVAL_REQUIRED' || typeof json.error !== 'string') return null
-    return { text: json.error, ...(typeof json.ask_id === 'string' ? { askId: json.ask_id } : {}) }
+    const note = reviewLinkNote(typeof json.review_url === 'string' ? json.review_url : undefined)
+    return { text: json.error + note, ...(typeof json.ask_id === 'string' ? { askId: json.ask_id } : {}) }
   } catch {
     return null
   }

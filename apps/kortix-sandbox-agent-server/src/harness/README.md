@@ -1485,7 +1485,7 @@ Kortix an inline spec may also carry `connectors` and `secrets`: they ride as th
 create's `colleague_access`, and the API answers 409
 `COLLEAGUE_ACCESS_APPROVAL_REQUIRED` until a person allows that list
 (`apps/api/src/projects/lib/colleague-access.ts`). The tool then returns
-`<task_awaiting_approval>` with no task id, and its details carry
+`<task_awaiting_approval>` with the ask's Review link and no task id, and its details carry
 `awaitingApproval` and the `askId`. Any
 other spec prompt is a note beside the agent's own prompt in
 `initial_context`, which the child pastes into its first message. Every child, named ones included, gets the parent agent's

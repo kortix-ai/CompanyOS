@@ -293,14 +293,17 @@ describe('cloudSpawnSession — create', () => {
   })
 
   test('a colleague whose access waits for the person: no child, the API text, not an error', async () => {
-    const pending = { error: 'The person must allow this colleague access first (connector gmail).', code: 'COLLEAGUE_ACCESS_APPROVAL_REQUIRED', ask_id: 'access:a1' }
+    const pending = { error: 'The person must allow this colleague access first (connector gmail).', code: 'COLLEAGUE_ACCESS_APPROVAL_REQUIRED', ask_id: 'access:a1', review_url: 'https://kortix.test/workspaces/proj-1/review?id=access%3Aa1' }
     const { impl, calls } = fakeApi({ create: { status: 409, body: pending } })
     const result = await cloudSpawnSession(
       api(impl, { parentAgent: 'mykortix', coordinator: true }),
       { title: 'x', agent: 'inline', systemPrompt: 'You check invoices.', ownPrompt: true, access: { connectors: ['gmail'], secrets: [] }, prompt: 'go' },
       fast,
     )
-    expect(result).toMatchObject({ sessionId: '', status: 'awaiting_approval', text: pending.error, askId: 'access:a1' })
+    expect(result).toMatchObject({ sessionId: '', status: 'awaiting_approval', askId: 'access:a1' })
+    // The agent reads the API's text and the Review link it can pass to whoever decides.
+    expect(result.text).toStartWith(pending.error)
+    expect(result.text).toContain(pending.review_url)
     // Nothing was polled: no child exists.
     expect(calls.filter((c) => c.method === 'GET' && !new URL(c.url).pathname.endsWith('/sessions'))).toEqual([])
   })

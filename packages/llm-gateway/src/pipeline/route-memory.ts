@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import type { AuthedPrincipal, GatewayAttemptFailure, UpstreamDescriptor } from '../domain';
+import { credentialId } from './circuit-breaker';
 
 /**
  * A caller's routed model that could not serve, and the fallback model that
@@ -72,6 +72,6 @@ export function refusedLoginsKey(
   candidates: readonly UpstreamDescriptor[],
 ): string | null {
   if (!candidates.length || !candidates.every((candidate) => candidate.poolSecretId)) return null;
-  const logins = createHash('sha256').update(JSON.stringify(candidates.map((candidate) => candidate.apiKey).sort())).digest('hex');
+  const logins = candidates.map((candidate) => credentialId(candidate.apiKey)).sort().join(',');
   return ['logins', principal.accountId, principal.projectId ?? '', logins, routeModel].join('\u0000');
 }

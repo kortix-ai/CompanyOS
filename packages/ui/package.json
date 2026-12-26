@@ -221,6 +221,7 @@
     "./glyph-face": "./src/primitives/glyph-face.tsx",
     "./glyph-picker": "./src/primitives/glyph-picker.tsx",
     "./glyph-registry": "./src/primitives/glyph-registry.tsx",
+    "./glyph-search": "./src/primitives/glyph-search.ts",
     "./glyph-tint": "./src/primitives/glyph-tint.ts",
     "./gradient-wallpaper": "./src/primitives/gradient-wallpaper.tsx",
     "./hint": "./src/primitives/hint.tsx",
@@ -1406,6 +1407,10 @@
       "./glyph-registry": {
         "types": "./dist/primitives/glyph-registry.d.ts",
         "import": "./dist/primitives/glyph-registry.js"
+      },
+      "./glyph-search": {
+        "types": "./dist/primitives/glyph-search.d.ts",
+        "import": "./dist/primitives/glyph-search.js"
       },
       "./glyph-tint": {
         "types": "./dist/primitives/glyph-tint.d.ts",

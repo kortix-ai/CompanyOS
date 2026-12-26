@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { AuthedPrincipal, GatewayTrace, ModelFallbackCondition, UpstreamDescriptor } from '../domain';
 import { GatewayResolutionError } from '../errors';
-import { createRouteMemory } from './route-memory';
+import { createRouteMemory, refusedLoginsKey } from './route-memory';
 import { handleChatCompletions } from './simple-handler';
 
 const upstream = (model: string, billingMode: 'none' | 'credits'): UpstreamDescriptor => ({
@@ -189,6 +189,19 @@ test('a reconnected or added ChatGPT login is asked at once', async () => {
     await gw.send();
     expect(gw.fetched).toContain('primary');
   }
+});
+
+test('a refused login is remembered by a bounded per-process number, not by its credential', () => {
+  const key = (...apiKeys: string[]) =>
+    refusedLoginsKey({ userId: 'user', accountId: 'account', projectId: 'project' }, 'primary', apiKeys.map((apiKey) => login(apiKey)));
+  const first = key('first');
+  expect(first).toMatch(/^logins\0account\0project\0k\d+\0primary$/);
+  expect(key('first')).toBe(first);
+  expect(key('second')).not.toBe(first);
+  expect(key('second', 'first')).toBe(key('first', 'second'));
+  // More logins than the ids it keeps: earlier credentials are forgotten.
+  for (let i = 0; i < 10_000; i++) key(`login-${i}`);
+  expect(key('first')).not.toBe(first);
 });
 
 test('a login that refused for one reason and failed for another is not held', async () => {

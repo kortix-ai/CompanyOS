@@ -32,7 +32,7 @@ const REPAIR_EVERY_MS = 5 * 60_000;
 /** The approval page polls every 2 s; closing it right after Approve must not cancel the pairing. */
 const APPROVAL_CLOSE_GRACE_MS = 10_000;
 /** Agent files whose change means "read `status --json` again". This app never parses them. */
-const WATCHED_FILES = ['state.json', 'config.json', 'access.json', 'access-request.json'];
+const WATCHED_FILES = ['state.json', 'config.json', 'access.json', 'access-request.json', 'links.json'];
 
 /**
  * @param {{
@@ -415,6 +415,7 @@ function setupComputer(deps) {
     setMode: (mode) => void setAccess({ mode }).catch((e) => dialog.showErrorBox('Kortix', String(e))),
     revoke: () => void setAccess({ revoke: true }).catch((e) => dialog.showErrorBox('Kortix', String(e))),
     toggleKeepAwake: () => void setAccess({ keepAwake: !status?.access?.keepAwake }).catch((e) => dialog.showErrorBox('Kortix', String(e))),
+    openPort: (local) => void shell.openExternal(`http://localhost:${local}`).catch((e) => dialog.showErrorBox('Kortix', String(e))),
     logs: () => void openLogs().catch((e) => dialog.showErrorBox('Kortix', String(e))),
     toggleLogin: () => {
       const next = !app.getLoginItemSettings().openAtLogin;
@@ -462,6 +463,7 @@ function setupComputer(deps) {
       grantedActive ? access.grantedUntil : null,
       Boolean(access?.keepAwake),
       Boolean(access?.keepAwakeSupported),
+      s?.links ?? [],
       openAtLogin,
     ]);
   }

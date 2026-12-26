@@ -24247,6 +24247,13 @@
     "connectAgain": "Connect again",
     "lastSeen": "last seen {time}",
     "scopeLine": "Only you can use it, from your private sessions, in every workspace.",
+    "links": {
+      "title": "Linked sessions",
+      "empty": "No session is using this computer now. A private session links when it opens a file or a port here.",
+      "untitled": "Untitled session",
+      "shifted": "Port {port} in the session",
+      "count": "{count, plural, one {# session linked} other {# sessions linked}}"
+    },
     "capabilitiesTitle": "What Kortix can use",
     "capabilitiesHint": "Turn any of these on or off at any time. The next request follows it.",
     "capability": {

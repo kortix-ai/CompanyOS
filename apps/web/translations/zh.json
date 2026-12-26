@@ -24247,6 +24247,13 @@
     "connectAgain": "重新连接",
     "lastSeen": "最后在线 {time}",
     "scopeLine": "只有你能使用它：在你的私人会话中，在每个工作区里。",
+    "links": {
+      "title": "已关联的会话",
+      "empty": "目前没有会话在使用此电脑。私人会话在此打开文件或端口时会自动关联。",
+      "untitled": "未命名会话",
+      "shifted": "会话中的端口 {port}",
+      "count": "{count, plural, other {已关联 # 个会话}}"
+    },
     "capabilitiesTitle": "Kortix 可以使用的内容",
     "capabilitiesHint": "随时开启或关闭任意一项。下一个请求即按此执行。",
     "capability": {

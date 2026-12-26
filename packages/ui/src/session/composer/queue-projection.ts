@@ -42,6 +42,15 @@ export function isFirstPromptRow(prompt: Pick<SessionPrompt, 'client_message_id'
 }
 
 /**
+ * Is a prompt sent from idle still getting ready? Not once it waits behind
+ * another turn or a hold (`waiting`), or failed. `delivering` counts, also as
+ * `forwarded`: a cold start hands its first prompt over that way before the turn opens.
+ */
+export function promptCanStart(prompt: SessionPrompt | undefined): boolean {
+  return !prompt || (!prompt.no_reply && !prompt.synthetic && prompt.state !== 'failed' && prompt.state !== 'waiting');
+}
+
+/**
  * - `sending`: this tab's send, not yet confirmed by the server. No server id,
  *   so nothing can be done to it yet.
  * - `queued`: waiting for its turn (held rows included — see `heldCount`).

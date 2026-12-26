@@ -110,6 +110,7 @@ jobs:
       - name: Read credentials from AWS Secrets Manager
         uses: ./.aws-env/.github/actions/aws-env
         with:
+          role-to-assume: arn:aws:iam::935064898258:role/kortix-gha-ecs-deploy-prod
           keys: |
             VERCEL_TOKEN
             VERCEL_PROJECT_ID

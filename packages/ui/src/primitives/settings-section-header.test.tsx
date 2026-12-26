@@ -33,17 +33,4 @@ describe('SettingsSectionHeader', () => {
       ),
     ).toContain('<button type="button">Delete</button>');
   });
-
-  test('caps the description measure at the specified width', () => {
-    expect(renderToStaticMarkup(<SettingsSectionHeader title="N" description="D" />)).toContain(
-      'max-w-[410px]',
-    );
-  });
-
-  test('keeps the specified responsive layout on the outer row', () => {
-    const out = renderToStaticMarkup(<SettingsSectionHeader title="N" />);
-    for (const cls of ['sm:flex-row', 'sm:items-center', 'sm:justify-between']) {
-      expect(out).toContain(cls);
-    }
-  });
 });

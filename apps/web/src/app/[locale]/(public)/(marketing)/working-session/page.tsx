@@ -22,16 +22,6 @@ export default async function WorkingSessionPage() {
     [t('agenda2Title'), t('agenda2Body')],
     [t('agenda3Title'), t('agenda3Body')],
   ];
-  const proof = [
-    { label: t('securityLabel'), value: t('proofSecurity'), href: '/security' },
-    { label: t('deploymentLabel'), value: t('proofDeployment'), href: '/self-hosted' },
-    {
-      label: t('starsLabel'),
-      value: t('proofStars'),
-      href: 'https://github.com/kortix-ai/CompanyOS',
-    },
-    { label: t('microsoftLabel'), value: t('proofMicrosoft') },
-  ];
 
   return (
     <PageFrame>
@@ -84,29 +74,6 @@ export default async function WorkingSessionPage() {
               </p>
             </section>
           </div>
-
-          <dl className="bg-border grid grid-cols-2 gap-px border-t lg:grid-cols-4">
-            {proof.map(({ label, value, href }) => (
-              <div
-                key={label}
-                className="bg-background flex min-w-0 flex-col gap-1 px-4 py-5 lg:px-11 lg:py-6"
-              >
-                <dt className="text-muted-foreground text-sm">{label}</dt>
-                <dd className="text-foreground text-sm font-medium text-pretty">
-                  {href ? (
-                    <Link
-                      href={href}
-                      className="outline-ring rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-                    >
-                      {value}
-                    </Link>
-                  ) : (
-                    value
-                  )}
-                </dd>
-              </div>
-            ))}
-          </dl>
         </Band>
       </div>
     </PageFrame>

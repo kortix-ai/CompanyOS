@@ -123,3 +123,24 @@ test('a sign-out while a sign-in is being adopted wins: the ended session is nev
   expect(calls).not.toContain('token:token-u1');
   expect(calls).not.toContain('adopt:u1');
 });
+
+test('a token refresh while the first sign-in is being adopted waits for it, and the newer token stays', async () => {
+  session = signedInAs('u1');
+  const answer = gate();
+  sessionAnswers = answer.opened;
+  sessionRead = false;
+  await mount();
+  await act(async () => {
+    answer.open();
+    for (let i = 0; i < 50 && !sessionRead; i += 1) await Promise.resolve();
+    expect(sessionRead).toBe(true);
+    void emit('TOKEN_REFRESHED', { access_token: 'token-u1-new', user: { id: 'u1' } });
+    // Nobody is on screen before their state is adopted.
+    expect(calls).toEqual([]);
+  });
+  await settle();
+
+  expect(node.textContent).toBe('u1');
+  expect(calls[0]).toBe('adopt:u1');
+  expect(calls.at(-1)).toBe('token:token-u1-new');
+});

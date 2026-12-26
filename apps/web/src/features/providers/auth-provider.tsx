@@ -207,8 +207,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       // SIGNED_IN. Publishing first would hand the previous account's mounted
       // caches to the new user for the whole length of the reset, which is
       // long enough for every consumer that reads on mount to fetch against
-      // them.
-      if (nextUserId && event === 'SIGNED_IN') {
+      // them. Any event does it for a user this document has not adopted yet: a
+      // refresh can land while the bootstrap still downloads the state.
+      if (nextUserId && (event === 'SIGNED_IN' || lastUserIdRef.current !== nextUserId)) {
         let adopted: boolean;
         try {
           adopted = await adoptUser(nextUserId);

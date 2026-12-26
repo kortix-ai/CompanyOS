@@ -84,6 +84,9 @@ describe('genui reading rules', () => {
     expect(cellLink('see https://example.com')).toBeNull();
     expect(cellLink('javascript:alert(1)')).toBeNull();
     expect(cellLink(12)).toBeNull();
+    expect(cellLink('http://www.')).toEqual({ href: 'http://www.', label: 'www.' });
+    // A pattern that backtracks takes minutes on this cell.
+    expect(cellLink(`http://${'!'.repeat(500_000)} x`)).toBeNull();
   });
 
   test('a checklist keeps one key for one title and items', () => {

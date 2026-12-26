@@ -1622,8 +1622,9 @@ export function SessionChat({
    *
    * `note` is taken before the POST; `accept` is what lets a `/turn` read
    * answer for the send at all, because until `POST .../prompts` returns there
-   * is no row for it to see. Only the paths that know nothing is coming clear
-   * it — a refused send, Stop, and leaving the session.
+   * is no row for it to see. The SDK clears it once a turn frame shows the
+   * runtime took this send. Here only the paths that know nothing is coming
+   * clear it — a refused send, Stop, and leaving the session.
    */
   const receiptSessionId = projectSessionId ?? '';
   const stoppedHere = useSessionWorkingStore((s) => !!s.aborts[receiptSessionId]);

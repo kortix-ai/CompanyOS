@@ -41,6 +41,7 @@ import { repositoryGeneration } from './repository-generation';
 import { logger } from '../../lib/logger';
 import {
   RepositoryDisconnectedError,
+  isRepositoryDisconnectedError,
   classifyInstallationTokenError,
   readGitHealth,
   repositoryDisconnectedMessage,
@@ -1701,6 +1702,7 @@ export async function resolveProjectGitAccessById(projectId: string): Promise<{
       headers: resolved.gitAuthHeaders,
     };
   } catch (err) {
+    if (isRepositoryDisconnectedError(err)) throw err;
     console.warn(
       `[projects] lazy git-access resolve failed for ${projectId}:`,
       err instanceof Error ? err.message : err,

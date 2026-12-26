@@ -74,7 +74,6 @@ import {
   rejectQuestion,
   resolveSendOptions,
   resolveSessionRuntimeUrl,
-  sendReceiptId,
   sendStateOnError,
   sendStateOnStart,
   sessionPromptFromParts,
@@ -123,20 +122,6 @@ beforeEach(() => {
  * and it is bounded so a send whose answer never comes cannot latch the UI.
  */
 describe('send receipts', () => {
-  test('names the submission by the host\'s own key when it gave one', () => {
-    expect(sendReceiptId('ses_1', [{ type: 'text', text: 'hi', id: 'prt_1' }], 'queue-7')).toBe(
-      'queue-7',
-    );
-  });
-
-  test('falls back to the optimistic part id the send is correlated by', () => {
-    expect(sendReceiptId('ses_1', [{ type: 'text', text: 'hi', id: 'prt_1' }])).toBe('prt_1');
-  });
-
-  test('falls back to the session when no part carries an id', () => {
-    expect(sendReceiptId('ses_1', [{ type: 'text', text: 'hi' }])).toBe('ses_1');
-  });
-
   test('an accepted send reads as working until a server read that saw it', () => {
     const sentAt = 1_000_000;
     const pending = { messageId: 'prt_1', atMs: sentAt };

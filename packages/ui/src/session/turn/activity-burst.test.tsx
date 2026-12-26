@@ -23,7 +23,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, test } from 'bun:test';
 import { IntlTestProvider } from '../../test-utils/intl';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ActivityBurst, ActivityGroupStep, AgentsWorkingContext, LiveStepsContext, sameActivityGroupStepProps } from './activity-burst';
+import { ActivityBurst, ActivityGroupStep, AgentsWorkingContext, LiveStepsContext, burstShowsProgress, sameActivityGroupStepProps } from './activity-burst';
 import { ActivityStep, iconFor } from './activity-step';
 import { isAnsweredQuestionCall } from './answered-question-step';
 import { WorkFoldContext } from './turn-work-accordion';
@@ -1552,5 +1552,26 @@ describe('every row that opens in place says so', () => {
     expect(row({ chevron: 'collapsed' })).toContain('aria-expanded="false"');
     expect(row({ chevron: 'expanded' })).toContain('aria-expanded="true"');
     expect(row({})).not.toContain('aria-expanded');
+  });
+});
+
+describe('burstShowsProgress agrees with the row the burst draws', () => {
+  const compaction = { id: 'c', type: 'compaction', auto: true } as unknown as Part;
+  const thought = (text: string, end?: number) => ({ id: 't', type: 'reasoning', text, time: { start: 1, end } }) as unknown as Part;
+  test.each([
+    ['a compaction, then an open thought', [compaction, thought('Synthetic plan.')], true],
+    ['a compaction, then a thought before its first word', [compaction, thought('')], true],
+    ['a compaction, then a closed thought', [compaction, thought('Synthetic plan.', 2)], false],
+    ['a closed thought', [thought('Synthetic plan.', 2)], false],
+    ['an open thought', [thought('Synthetic plan.')], true],
+  ] as const)('%s', (_name, parts, shows) => {
+    const blocks = blocksOf([...parts], { live: true });
+    expect(burstShowsProgress(blocks, true)).toBe(shows);
+    const markup = renderToStaticMarkup(
+      <LiveStepsContext.Provider value={{ sessionId: 'session-1', label: shows ? 'Thinking' : '' }}>
+        <ActivityBurst blocks={blocks} sessionId="session-1" working isTrailing density="normal" />
+      </LiveStepsContext.Provider>,
+    );
+    expect(markup.includes('Thinking')).toBe(shows);
   });
 });

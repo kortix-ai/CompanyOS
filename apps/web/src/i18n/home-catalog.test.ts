@@ -4,6 +4,12 @@ import en from '../../translations/en.json';
 
 test('home keeps navigation, booking and hero copy without the workspace catalog', () => {
   const messages = homeCatalog();
+  expect(messages.home).toEqual({
+    heroDescription: en.home.heroDescription,
+    heroDescriptionB: en.home.heroDescriptionB,
+    heroDescriptionC: en.home.heroDescriptionC,
+    heroClaims: en.home.heroClaims,
+  });
   expect(messages.common).toEqual(en.common);
   // KortixUiProvider reads these on every page, the home page included.
   expect(messages.imageGen).toEqual({ loading: en.imageGen.loading, unavailable: en.imageGen.unavailable });

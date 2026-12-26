@@ -2575,7 +2575,14 @@
   },
   "home": {
     "heroPlaceholder": "Décris la tâche que tu veux que ton Worker accomplisse...",
-    "heroDescription": "Le système d’exploitation de l’entreprise conçue pour l’IA. Connectez toutes vos sources de données, orchestrez vos agents et rassemblez leurs compétences, leur mémoire et leurs connecteurs dans un espace partagé par toute votre équipe. Open source, tout modèle (BYOK), dans notre cloud géré ou en auto-hébergement sur votre infrastructure."
+    "heroDescription": "Le système d’exploitation de l’entreprise qui se construit autour de l’IA. Connectez toutes vos sources de données, orchestrez vos agents et partagez leurs compétences, leur mémoire et leurs connecteurs dans un même espace de travail.",
+    "heroDescriptionB": "Le système d’exploitation de l’entreprise qui se construit autour de l’IA. Connectez toutes vos sources de données et orchestrez vos agents. Partagez compétences, mémoire et connecteurs avec toute votre équipe.",
+    "heroDescriptionC": "Connectez toutes vos sources de données et orchestrez vos agents dans un seul système d’exploitation conçu pour l’entreprise qui se construit autour de l’IA. Partagez compétences, mémoire et connecteurs avec toute votre équipe.",
+    "heroClaims": {
+      "openSource": "Open source",
+      "anyModel": "Tout modèle, vos propres clés",
+      "hosting": "Kortix Cloud ou auto-hébergement"
+    }
   },
   "showcase": {
     "title": "Kortix : Votre Worker IA Autonome",

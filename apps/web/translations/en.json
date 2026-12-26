@@ -2575,7 +2575,14 @@
   },
   "home": {
     "heroPlaceholder": "Describe the task you want your Worker to complete...",
-    "heroDescription": "The operating system for the AI-native company. Connect every data source, orchestrate agents, and keep their skills, memory and connectors in one place, shared across your whole team. Open source, any model (BYOK), managed in our cloud or self-hosted on your infra."
+    "heroDescription": "The operating system for the AI-native company. Connect every data source, orchestrate agents, and share their skills, memory and connectors in one team workspace.",
+    "heroDescriptionB": "The operating system for the AI-native company. Connect every data source and orchestrate agents. Share skills, memory and connectors across your team.",
+    "heroDescriptionC": "Connect every data source and orchestrate agents in one operating system for your AI-native company. Share skills, memory and connectors across your team.",
+    "heroClaims": {
+      "openSource": "Open source",
+      "anyModel": "Any model, your keys",
+      "hosting": "Kortix Cloud or self-hosted"
+    }
   },
   "showcase": {
     "title": "Kortix: Your Autonomous AI Worker",

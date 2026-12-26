@@ -2575,7 +2575,14 @@
   },
   "home": {
     "heroPlaceholder": "Descrivi il compito che vuoi che il tuo Worker completi...",
-    "heroDescription": "Il sistema operativo per le aziende native dell’IA. Collega ogni fonte di dati, orchestra gli agenti e riunisci le loro competenze, la memoria e i connettori in un unico posto condiviso da tutto il team. Open source, qualunque modello (BYOK), sul nostro cloud gestito o in self-hosting sulla tua infrastruttura."
+    "heroDescription": "Il sistema operativo per le aziende native dell’IA. Collega tutte le fonti di dati, orchestra gli agenti e condividi le loro competenze, la memoria e i connettori in uno spazio di lavoro comune.",
+    "heroDescriptionB": "Il sistema operativo per le aziende native dell’IA. Collega tutte le fonti di dati e orchestra gli agenti. Condividi competenze, memoria e connettori con tutto il team.",
+    "heroDescriptionC": "Collega tutte le fonti di dati e orchestra gli agenti in un unico sistema operativo per la tua azienda nativa dell’IA. Condividi competenze, memoria e connettori con tutto il team.",
+    "heroClaims": {
+      "openSource": "Open source",
+      "anyModel": "Qualsiasi modello, le tue chiavi",
+      "hosting": "Kortix Cloud o self-hosting"
+    }
   },
   "showcase": {
     "title": "Kortix: Il Tuo Worker IA Autonomo",

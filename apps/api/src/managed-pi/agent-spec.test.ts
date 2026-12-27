@@ -81,9 +81,9 @@ describe('the agent a session runs', () => {
 test('only a plain chat of a workspace agent runs here', () => {
   const plain = { platformMetaAgent: false, body: {} };
   expect(isPlainChat(plain)).toBe(true);
-  expect(isPlainChat({ ...plain, source: 'trigger:daily', body: { runtime_context: { ticket: '1' } } })).toBe(true);
+  expect(isPlainChat({ ...plain, body: { runtime_context: { ticket: '1' } } })).toBe(true);
   for (const other of [
-    { platformMetaAgent: true }, { callerSessionId: 's' }, { spaceId: 'x' }, { botChatId: 'b' }, { source: 'system:space-watcher' },
+    { platformMetaAgent: true }, { callerSessionId: 's' }, { spaceId: 'x' }, { botChatId: 'b' }, { spaceWatcher: true },
     { body: { parent_session_id: 's' } }, { body: { fork_from_session_id: 's' } }, { body: { runtime_context: { 'kortix.agent.instructions': 'x' } } },
   ]) expect(isPlainChat({ ...plain, ...other })).toBe(false);
 });

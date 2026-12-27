@@ -10,7 +10,6 @@
 import { createHash } from 'node:crypto';
 import { comparePatterns } from '@kortix/api-contract/permission-rules';
 import { toolAllowed, type CompiledAgent, type CompiledAgentSet } from '@kortix/api-contract/runtime-relay';
-import { SPACE_WATCHER_SOURCE } from '../projects/lib/space-watch/keys';
 
 /**
  * Whether a new session is an ordinary chat of a workspace agent. Every other kind
@@ -22,11 +21,10 @@ export function isPlainChat(create: {
   callerSessionId?: string | null;
   spaceId?: string | null;
   botChatId?: string | null;
-  source?: unknown;
+  spaceWatcher?: boolean;
   body: Record<string, unknown>;
 }): boolean {
-  if (create.platformMetaAgent || create.callerSessionId || create.spaceId || create.botChatId) return false;
-  if (create.source === SPACE_WATCHER_SOURCE) return false;
+  if (create.platformMetaAgent || create.callerSessionId || create.spaceId || create.botChatId || create.spaceWatcher) return false;
   if (create.body.parent_session_id !== undefined || create.body.fork_from_session_id !== undefined) return false;
   return !hasOwnLimits(create.body.runtime_context);
 }

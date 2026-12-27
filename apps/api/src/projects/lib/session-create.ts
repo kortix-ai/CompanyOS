@@ -2287,7 +2287,7 @@ export async function createProjectSession(rawInput: {
       callerSessionId: input.callerSessionId,
       spaceId: requestedSpace.spaceId,
       botChatId: marks.botChatId,
-      source: (input.metadata as Record<string, unknown> | undefined)?.source,
+      spaceWatcher: (input.metadata as Record<string, unknown> | undefined)?.source === SPACE_WATCHER_SOURCE,
       body,
     }),
   });

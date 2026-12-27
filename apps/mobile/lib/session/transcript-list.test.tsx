@@ -264,19 +264,25 @@ test('a reply that streams in below does not move the reader', () => {
   ).toEqual([]);
 });
 
-test('older turns loaded above mount without moving the reader', () => {
-  open();
-  for (let swipe = 0; swipe < 80; swipe++) scrollBy(-300);
-  expect(offset).toBe(0);
-  hold = true;
-  const older = turnsOf('older', 12);
-  older.forEach(({ id }, i) => heights.set(id, [200, 1200, 300][i % 3]));
-  const before = readingPosition();
-  data = [...older, ...data];
-  rerender();
-  expect(readingPosition() - before).toBe(older.reduce((sum, { id }) => sum + heightOf(id), 0));
-  expect(strayMoves()).toEqual([]);
-});
+for (const [held, outcome] of [
+  [false, 'moves the reader once per turn'],
+  [true, 'does not move the reader while the native hold is on'],
+] as const) {
+  test(`an older turn mounts at another height than the list guessed: that ${outcome}`, () => {
+    open();
+    for (let swipe = 0; swipe < 80; swipe++) scrollBy(-300);
+    expect(offset).toBe(0);
+    // The page lands with the hold on; then the reader scrolls up into it.
+    hold = true;
+    const older = turnsOf('older', 12);
+    older.forEach(({ id }, i) => heights.set(id, [200, 1200, 300][i % 3]));
+    data = [...older, ...data];
+    rerender();
+    hold = held;
+    rerender();
+    expect(strayMoves().length > 0).toBe(!held);
+  });
+}
 
 test('a gap between rows counts in the space of the rows that are not mounted', () => {
   gap = 8;

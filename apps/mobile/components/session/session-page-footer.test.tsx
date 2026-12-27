@@ -90,6 +90,8 @@ let stopPending = false;
 let lastEnded: { message_id: string; end_reason: string } | undefined;
 /** Loads the older page. Null: the thread holds every message. */
 let loadOlder: (() => Promise<void>) | null = null;
+/** Where the reader left each session. */
+let savedOffsets: Record<string, { scrollOffset: number }> = {};
 let statusOverride: Record<string, unknown> | null = null;
 let thread: unknown = null;
 type ComposerProps = { onSend: (text: string, options: { agent?: string; model?: unknown; variant?: string }) => Promise<void>; onAgentChange: (name: string) => void; onCommand?: (command: { name: string }) => unknown; onStop?: () => unknown; onEnqueue?: (text: string, options: { model?: unknown }) => Promise<void> };
@@ -180,7 +182,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     useSessionParticipants: () => query(),
     useSessionMessageAuthors: () => query(),
   },
-  '@/stores/tab-store': { useTabStore: { getState: () => ({ tabStateById: {}, setTabState: noop, navigateToSession: noop }) } },
+  '@/stores/tab-store': { useTabStore: { getState: () => ({ tabStateById: savedOffsets, setTabState: noop, navigateToSession: noop }) } },
   '@/stores/message-queue-store': {
     useMessageQueueStore: { getState: () => ({ hydrate: async () => {}, getSessionMessages: () => [], remove: noop }) },
   },
@@ -325,6 +327,7 @@ afterEach(async () => {
   stopPending = false;
   lastEnded = undefined;
   loadOlder = null;
+  savedOffsets = {};
 });
 
 /** `count` exchanges; every user/assistant pair renders as one turn. Busy: the last answer still streams. */
@@ -499,6 +502,16 @@ test('older turns keep the reader in place until the thread follows its end agai
     list().props.onScrollBeginDrag();
     list().props.onScrollEndDrag(scrollEvent(end, taller.content));
   });
+  expect(list().props.maintainVisibleContentPosition).toBeUndefined();
+});
+
+test('the hold of one thread does not carry over to the next', async () => {
+  loadOlder = async () => {};
+  savedOffsets = { ses_next: { scrollOffset: 300 } };
+  await mount(3, false);
+  await act(async () => list().props.ListHeaderComponent.props.children.props.onPress());
+  expect(list().props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+  await act(async () => tree?.update(<SessionPage sessionId="ses_next" onBack={noop} onOpenDrawer={noop} />));
   expect(list().props.maintainVisibleContentPosition).toBeUndefined();
 });
 

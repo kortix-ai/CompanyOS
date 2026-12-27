@@ -1848,6 +1848,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     if (firstOpen) {
       releasedByTouchRef.current = false;
       settledAtEndRef.current = false;
+      setHoldPosition(false);
       cancelGlide();
       if (savedScrollOffset > 0) {
         followRef.current = false;

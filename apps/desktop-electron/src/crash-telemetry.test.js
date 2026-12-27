@@ -2,6 +2,8 @@ const { test, expect } = require('bun:test');
 const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const { setupCrashTelemetry } = require('./crash-telemetry');
 
 test('reports sanitized renderer failure with release and writes a private local log', () => {
@@ -23,6 +25,66 @@ test('reports sanitized renderer failure with release and writes a private local
     expect(readFileSync(join(dir, 'crashes.log'), 'utf8')).toContain('1.2.3 desktop renderer: crashed (exit 1)');
     expect(setupCrashTelemetry({ app: {}, dsn: '' })).toBeNull();
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+/** What one uncaught main-process error sends to the error tracker. */
+function reportUncaught(error) {
+  const dir = mkdtempSync(join(tmpdir(), 'desktop-crash-'));
+  const before = process.listeners('uncaughtExceptionMonitor');
+  const events = [];
+  try {
+    setupCrashTelemetry({
+      app: { getPath: () => dir, getVersion: () => '1.2.3' },
+      channel: 'stable',
+      dsn: 'https://public@example.test/1',
+      sentry: { init: () => {}, captureException: (event) => events.push(event) },
+    });
+    const monitor = process.listeners('uncaughtExceptionMonitor').find((listener) => !before.includes(listener));
+    monitor(error);
+    process.off('uncaughtExceptionMonitor', monitor);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  return events[0];
+}
+
+test('an uncaught main-process error is reported with its code and where it was thrown', () => {
+  const error = Object.assign(new Error('EPERM: operation not permitted, watch'), { code: 'EPERM' });
+  error.stack = `Error: ${error.message}\n    at FSWatcher.onchange (node:internal/fs/watchers:269:21)\n    at adoptHome (/app/src/computer-tray.js:241:26)`;
+  const event = reportUncaught(error);
+  expect(event.message).toBe('desktop main: Error EPERM');
+  expect(event.stack).toBe(
+    'Error: desktop main: Error EPERM\n    at FSWatcher.onchange (node:internal/fs/watchers:269:21)\n    at adoptHome (/app/src/computer-tray.js:241:26)',
+  );
+});
+
+test('the report never carries the text of the error', () => {
+  const error = new Error('could not open /home/ada/plan.txt\n    at secret (/home/ada/notes.js:1:1)');
+  error.stack = `Error: ${error.message}\n    at openLogs (/app/src/computer-tray.js:402:24)`;
+  const event = reportUncaught(error);
+  expect(`${event.message}\n${event.stack}`).not.toContain('ada');
+  expect(event.stack).toContain('at openLogs (/app/src/computer-tray.js:402:24)');
+});
+
+test.each([['a thrown string'], [undefined], [null]])('a thrown %p that is no error still reports', (thrown) => {
+  expect(reportUncaught(thrown).message).toBe('desktop main: uncaught exception');
+});
+
+// The terminal or app that started Kortix can go away first. A real process: only
+// a real closed pipe raises EPIPE. Node swallows the first failed write, not the next.
+test('the app keeps running when nothing reads its output any more', async () => {
+  const child = spawn('node', ['-e', `
+    require('./crash-telemetry').ignoreClosedOutput();
+    process.stdin.once('data', () => {
+      setInterval(() => { console.log('out'); console.warn('err'); }, 5);
+      setTimeout(() => process.exit(0), 100);
+    });
+    console.log('ready');
+  `], { cwd: __dirname });
+  await once(child.stdout, 'data');
+  child.stdout.destroy();
+  child.stderr.destroy();
+  child.stdin.write('go');
+  const [code] = await once(child, 'exit');
+  expect(code).toBe(0);
 });
 
 // The error triage reads environment `prod`, the name the web app reports.

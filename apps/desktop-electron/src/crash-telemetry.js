@@ -17,17 +17,28 @@ function setupCrashTelemetry({ app, channel, dsn, sentry }) {
     // NormalizePaths strips the install path (a user name on Windows) from stack frames.
     integrations: (defaults) => defaults.filter(({ name }) => ['FunctionToString', 'LinkedErrors', 'NormalizePaths'].includes(name)),
   });
-  function report(kind, detail) {
+  function report(kind, detail, frames) {
     const message = `desktop ${kind}: ${detail}`;
     try {
       fs.appendFileSync(log, `${new Date().toISOString()} ${app.getVersion()} ${message}\n`, { mode: 0o600 });
     } catch { /* telemetry must never prevent crash recovery */ }
-    sentry.captureException(new Error(message));
+    const crash = new Error(message);
+    if (frames) crash.stack = `Error: ${message}\n${frames}`;
+    sentry.captureException(crash);
   }
   process.on('uncaughtExceptionMonitor', (error) => {
-    report('main', error?.name || 'uncaught exception');
+    // The code and the frames name the failure. The text stays out: it can hold a
+    // user path, and the stack repeats it above the frames.
+    const frames = String(error?.stack ?? '').replace(error?.message, '').match(/^ +at .+$/gm);
+    report('main', [error?.name || 'uncaught exception', error?.code].filter(Boolean).join(' '), frames?.join('\n'));
   });
   return report;
 }
 
-module.exports = { setupCrashTelemetry };
+// The terminal or app that started Kortix can be gone. Without a listener the
+// next console write is then an uncaught EPIPE, and Electron shows a crash dialog.
+function ignoreClosedOutput() {
+  for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {});
+}
+
+module.exports = { ignoreClosedOutput, setupCrashTelemetry };

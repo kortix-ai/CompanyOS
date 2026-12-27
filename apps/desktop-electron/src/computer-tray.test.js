@@ -220,6 +220,37 @@ describe('computer-tray power management', () => {
   });
 });
 
+describe('computer-tray home watcher', () => {
+  // Windows raises EPERM on the watcher when the watched directory is removed.
+  it('survives a watcher error; the poll still sees the next change', async () => {
+    fakeTimers = createFakeTimers();
+    const watchers = [];
+    let mtimeMs = 1;
+    spies.push(spyOn(fs.promises, 'stat').mockImplementation(async () => ({ mtimeMs })));
+    spies.push(
+      spyOn(fs, 'watch').mockImplementation(() => {
+        const watcher = Object.assign(new EventEmitter(), { close: mock() });
+        watchers.push(watcher);
+        return watcher;
+      }),
+    );
+
+    const shell = createPairedTray();
+    shell.start();
+    await flushMicrotasks(12);
+    expect(watchers).toHaveLength(1);
+
+    watchers[0].emit('error', Object.assign(new Error('EPERM: operation not permitted, watch'), { code: 'EPERM' }));
+    expect(watchers[0].close).toHaveBeenCalledTimes(1);
+
+    mtimeMs = 2;
+    computer.computerStatus.mockClear();
+    fakeTimers.intervalsByMs(5_000)[0].fn();
+    await flushMicrotasks(12);
+    expect(computer.computerStatus).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('computer-tray checkFiles re-entrancy', () => {
   it('re-runs checkFiles when fs.watch fires while a stat pass is already in flight', async () => {
     fakeTimers = createFakeTimers();

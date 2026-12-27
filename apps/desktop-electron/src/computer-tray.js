@@ -242,6 +242,7 @@ function setupComputer(deps) {
         if (!file || WATCHED_FILES.includes(String(file))) checkFiles();
       });
       watchedDir = agentDir;
+      activeWatcher.on('error', closeWatcher); // directory removed (Windows): the poll covers it
     } catch {
       /* directory missing: the poll covers it */
     }

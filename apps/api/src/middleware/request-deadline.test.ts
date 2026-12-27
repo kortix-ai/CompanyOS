@@ -13,6 +13,19 @@ function ctx(path: string, method = 'POST') {
 }
 
 describe('requestDeadline exemptions', () => {
+  test('lets computer-link relay finish its own bounded wait, without exempting sibling routes', () => {
+    expect(isExempt(ctx('/v1/computer/link'))).toBe(true);
+    expect(requestDeadlineMs(ctx('/v1/computer/link'))).toBeNull();
+    for (const [path, method] of [
+      ['/v1/computer/link', 'GET'],
+      ['/v1/computer/link/status', 'POST'],
+      ['/v1/computer/links', 'POST'],
+    ]) {
+      expect(isExempt(ctx(path, method))).toBe(false);
+      expect(requestDeadlineMs(ctx(path, method))).not.toBeNull();
+    }
+  });
+
   // The MCP server bounds itself at 55 s (mcp/index.ts REQUEST_BUDGET_MS):
   // read_session waits and run_command runs up to 45 s. A client that sends
   // only `Accept: application/json` gets no event-stream exemption.

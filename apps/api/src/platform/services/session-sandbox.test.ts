@@ -274,7 +274,7 @@ mock.module('../providers', () => ({
     };
   },
   WarmRuntimeUnavailableError: class WarmRuntimeUnavailableError extends Error {},
-  SandboxTemplateNotFoundError: class SandboxTemplateNotFoundError extends Error {},
+  SandboxTemplateNotFoundError: realProviders.SandboxTemplateNotFoundError,
 }));
 
 mock.module('../../projects/provider-transition/provider-transition-routing', () => ({
@@ -745,8 +745,8 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
       const opened = waitFor((resolve) => {
         onComputeOpened = resolve;
       });
-      await provisionSessionSandbox(baseOpts());
-      await opened;
+    await provisionSessionSandbox(baseOpts());
+    await opened;
 
       const finishCall = updateCalls.find(
         (call) =>
@@ -913,6 +913,39 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     expect(providerCreateOpts.at(-1)?.snapshot).toBe('kortix-default-rebuilt');
   });
 
+  test('a missing Platinum template heals once and resumes provisioning', async () => {
+    imageResolutionQueue = [
+      {
+        snapshotName: 'kortix-default-stale',
+        slug: 'default',
+        contentHash: 'hash-1',
+        isDefault: true,
+        built: false,
+      },
+      {
+        snapshotName: 'kortix-default-rebuilt',
+        slug: 'default',
+        contentHash: 'hash-2',
+        isDefault: true,
+        built: true,
+      },
+    ];
+    providerCreateErrors.platinum = new realProviders.SandboxTemplateNotFoundError('template not found');
+    providerCreateErrorLimits.platinum = 1;
+    const opened = waitFor((resolve) => {
+      onComputeOpened = resolve;
+    });
+
+    await provisionSessionSandbox(baseOpts());
+    await opened;
+
+    // A create refusal does not prove that no healthy copy exists elsewhere.
+    expect(standardImageDeleteCalls).toEqual([]);
+    expect(imageRequests).toHaveLength(2);
+    expect(imageRequests[1]).toMatchObject({ verifyProvider: true });
+    expect(providerCreateOpts.at(-1)?.snapshot).toBe('kortix-default-rebuilt');
+  });
+
   test('a typed missing Platinum template heals the exact image and uses a fresh create attempt', async () => {
     providerCreateErrors.platinum = new PlatinumHttpError(
       'template unavailable', 404, '{"code":"template_not_found"}',
@@ -923,7 +956,7 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     await provisionSessionSandbox(baseOpts());
     await opened;
 
-    expect(standardImageDeleteCalls).toEqual([{ snapshotName: 'snap-test-1', provider: 'platinum' }]);
+    expect(standardImageDeleteCalls).toEqual([]);
     expect(imageRequests).toHaveLength(2);
     expect(providerCreateOpts.at(-1)?.createAttempt).toBe(2);
     expect(computeSessionsOpened).toHaveLength(1);
@@ -942,7 +975,7 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     await provisionSessionSandbox(baseOpts());
     await failed;
 
-    expect(standardImageDeleteCalls).toHaveLength(heals);
+    expect(standardImageDeleteCalls).toEqual([]);
     expect(imageRequests).toHaveLength(1 + heals);
     expect(computeSessionsOpened).toEqual([]);
   });

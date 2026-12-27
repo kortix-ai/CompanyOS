@@ -148,18 +148,18 @@ export async function diagnoseAppRuntime(
         return await read(path, tailBytes);
       } catch (error) {
         errors.push(`${label}: ${errorText(error)}`);
-        return null;
+        return undefined;
       }
     };
     // A supervisor that answered already gave its log ring. One that did not
     // left its last words (and every app line) in the bootstrap log.
     if (!data.appd.answered) {
       const log = await readOr('bootstrap log', APPD_BOOTSTRAP_LOG_PATH, DIAGNOSIS_LOG_TAIL_BYTES);
-      if (log !== null) {
+      if (log != null) {
         const all = log.split('\n').filter((line) => line.trim() !== '');
         // A tail read starts mid-line.
         lines = log.length >= DIAGNOSIS_LOG_TAIL_BYTES ? all.slice(1) : all;
-      } else if (!errors.some((entry) => entry.startsWith('bootstrap log'))) {
+      } else if (log === null) {
         lines = [];
         errors.push('bootstrap log: absent (kortix-appd never started)');
       }
@@ -169,20 +169,20 @@ export async function diagnoseAppRuntime(
     data.appd.pid = Number.isInteger(pid) && pid > 0 ? pid : null;
     if (data.appd.pid) {
       const status = await readOr('appd process', `/proc/${data.appd.pid}/status`);
-      data.appd.running = status !== null && !/^State:\s+Z/m.test(status);
-      if (status !== null) data.process = processIds(status);
+      data.appd.running = status === undefined ? null : status !== null && !/^State:\s+Z/m.test(status);
+      if (status != null) data.process = processIds(status);
     } else {
-      data.appd.running = false;
+      data.appd.running = pidText === undefined ? null : false;
     }
     const tcp = await readOr('tcp table', '/proc/net/tcp');
     const tcp6 = await readOr('tcp6 table', '/proc/net/tcp6');
-    if (tcp !== null || tcp6 !== null) {
+    if (tcp != null || tcp6 != null) {
       data.listening = [...new Set([...listeningPorts(tcp ?? ''), ...listeningPorts(tcp6 ?? '')])].sort((a, b) => a - b);
     }
     const mountinfo = target.mounts.length > 0 ? await readOr('mount table', '/proc/1/mountinfo') : null;
     data.mounts = target.mounts.map((path) => {
-      const fsType = mountinfo === null ? null : mountedFsType(mountinfo, path);
-      return { path, mounted: mountinfo === null ? null : fsType !== null, fsType };
+      const fsType = mountinfo == null ? null : mountedFsType(mountinfo, path);
+      return { path, mounted: mountinfo == null ? null : fsType !== null, fsType };
     });
   } else {
     data.mounts = target.mounts.map((path) => ({ path, mounted: null, fsType: null }));

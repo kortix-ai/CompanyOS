@@ -16,10 +16,10 @@ Object.defineProperties(globalThis, {
 
 // Motion picks its frame loop when it loads, so it loads after the globals.
 const { m } = await import('motion/react');
-const { useInTooltipGroup } = await import('../primitives/tooltip');
+const { useInTooltipGroup } = await import('./tooltip');
 const { InteractionProvider } = await import('./interaction-provider');
-const { UiHostProvider, UiProvider } = await import('./ui-provider');
-await import('./motion-features'); // UiProvider's lazy chunk, already in the module cache
+const { UiHostProvider, UiProvider } = await import('../providers/ui-provider');
+await import('../providers/motion-features'); // UiProvider's lazy chunk, already in the module cache
 
 let root: Root;
 afterEach(() => act(() => root.unmount()));

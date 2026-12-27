@@ -1,7 +1,7 @@
 'use client';
 
 import { CopyButton } from '@kortix/ui/markdown';
-import { InteractionProvider } from '@kortix/ui/providers/interaction-provider';
+import { InteractionProvider } from '@kortix/ui/interaction-provider';
 import { KortixLogo } from '@/components/sidebar/kortix-logo';
 import { Badge } from '@kortix/ui/badge';
 import { Button } from '@/components/ui/marketing/button';

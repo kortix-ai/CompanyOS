@@ -238,6 +238,7 @@
     "./input": "./src/primitives/input.tsx",
     "./input-group": "./src/primitives/input-group.tsx",
     "./input-otp": "./src/primitives/input-otp.tsx",
+    "./interaction-provider": "./src/primitives/interaction-provider.tsx",
     "./internal/account-hub/account-hub-entry": "./src/internal/account-hub/account-hub-entry.tsx",
     "./internal/account-hub/account-hub-location": "./src/internal/account-hub/account-hub-location.tsx",
     "./internal/account-hub/hub-sheet": "./src/internal/account-hub/hub-sheet.tsx",
@@ -444,7 +445,6 @@
     "./progress": "./src/primitives/progress.tsx",
     "./progress-ring": "./src/primitives/progress-ring.tsx",
     "./project-icon-picker": "./src/primitives/project-icon-picker.tsx",
-    "./providers/interaction-provider": "./src/providers/interaction-provider.tsx",
     "./providers/ui-provider": "./src/providers/ui-provider.tsx",
     "./radio-group": "./src/primitives/radio-group.tsx",
     "./resizable": "./src/primitives/resizable.tsx",
@@ -1477,6 +1477,10 @@
         "types": "./dist/primitives/input-otp.d.ts",
         "import": "./dist/primitives/input-otp.js"
       },
+      "./interaction-provider": {
+        "types": "./dist/primitives/interaction-provider.d.ts",
+        "import": "./dist/primitives/interaction-provider.js"
+      },
       "./internal/account-hub/account-hub-entry": {
         "types": "./dist/internal/account-hub/account-hub-entry.d.ts",
         "import": "./dist/internal/account-hub/account-hub-entry.js"
@@ -2294,10 +2298,6 @@
       "./project-icon-picker": {
         "types": "./dist/primitives/project-icon-picker.d.ts",
         "import": "./dist/primitives/project-icon-picker.js"
-      },
-      "./providers/interaction-provider": {
-        "types": "./dist/providers/interaction-provider.d.ts",
-        "import": "./dist/providers/interaction-provider.js"
       },
       "./providers/ui-provider": {
         "types": "./dist/providers/ui-provider.d.ts",

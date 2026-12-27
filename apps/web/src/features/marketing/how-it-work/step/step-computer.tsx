@@ -3,7 +3,7 @@
 import { UnifiedMarkdown } from '@kortix/ui/markdown';
 import { ActivityBurst } from '@kortix/ui/session';
 import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
-import { InteractionProvider } from '@kortix/ui/providers/interaction-provider';
+import { InteractionProvider } from '@kortix/ui/interaction-provider';
 import type { ToolCallBlock } from '@kortix/sdk';
 import { cn } from '@kortix/ui';
 import { m, useReducedMotion, type Transition } from 'motion/react';

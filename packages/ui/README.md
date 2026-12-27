@@ -101,7 +101,7 @@ any prop gets these defaults:
 `UiProvider` also loads the animation engine for the whole host. A host with
 public pages that never animate mounts `UiHostProvider`
 (`@kortix/ui/providers/ui-provider`, the same props) at the root instead, and
-`InteractionProvider` (`@kortix/ui/providers/interaction-provider`) around the
+`InteractionProvider` (`@kortix/ui/interaction-provider`) around the
 routes that render the UI. Outside both, an element that fades in stays
 invisible.
 

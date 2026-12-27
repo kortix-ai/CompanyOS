@@ -18,7 +18,7 @@ import { useTranslations } from '../i18n';
 
 import { type FileOwner, useFilePreviewStore } from '../internal/stores/file-preview-store';
 import { ProjectScope } from '../internal/project-scope';
-import { InteractionProvider } from '../providers/interaction-provider';
+import { InteractionProvider } from '../primitives/interaction-provider';
 import { getFileIcon } from './project';
 import { workspaceFileSource } from './runtime/file-source';
 import { useSessionFileSource } from './runtime/session-file-source';

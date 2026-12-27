@@ -1,7 +1,7 @@
 'use client';
 
 import { CopyButton } from '@kortix/ui/markdown';
-import { InteractionProvider } from '@kortix/ui/providers/interaction-provider';
+import { InteractionProvider } from '@kortix/ui/interaction-provider';
 import { getEnv } from '@/lib/env-config';
 import { useDeploymentCliInstallCommand } from '@kortix/ui/internal/lib/use-deployment-cli-install-command';
 import { TerminalIcon } from '@phosphor-icons/react';

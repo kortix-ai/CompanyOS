@@ -8,7 +8,7 @@ import {
   LOOPMAXXING_TITLE,
 } from '@/features/marketing/one-prompt/seo';
 import { loopmaxxingState, requireLoopmaxxing } from '@/lib/loopmaxxing-gate';
-import { InteractionProvider } from '@kortix/ui/providers/interaction-provider';
+import { InteractionProvider } from '@kortix/ui/interaction-provider';
 
 // Its own site: the page is canonical at loopmaxxing.sh, and it stays out of
 // kortix.com's sitemap and public content list. While the page is off its

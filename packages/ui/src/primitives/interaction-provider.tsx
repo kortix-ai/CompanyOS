@@ -3,7 +3,7 @@
 import { domMax, LazyMotion } from 'motion/react';
 import type { ReactNode } from 'react';
 
-import { TooltipProvider } from '../primitives/tooltip';
+import { TooltipProvider } from './tooltip';
 
 /**
  * What the interactive components need above them: Motion's engine for `m.*`,

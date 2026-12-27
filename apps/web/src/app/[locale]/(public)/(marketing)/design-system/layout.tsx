@@ -1,4 +1,4 @@
-import { InteractionProvider } from '@kortix/ui/providers/interaction-provider';
+import { InteractionProvider } from '@kortix/ui/interaction-provider';
 import type { Metadata } from 'next';
 import { getTranslations } from '@/i18n/get-translations';
 import type { ReactNode } from 'react';

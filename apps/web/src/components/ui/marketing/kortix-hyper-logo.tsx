@@ -43,8 +43,8 @@ export function KortixHyperLogo({
    * `isAnimating`, so `progress` stays at its initial `1` and the solid mark
    * renders at rest: the logo is still there, it just does not dissolve.
    *
-   * `useReducedMotion()` is `false` on the server and while hydrating, so the server render is
-   * byte-identical either way and nothing can mismatch on hydration.
+   * `useReducedMotion()` is `false` on the server and while hydrating, so the
+   * server render is byte-identical either way and nothing can mismatch.
    */
   const reduceMotion = useReducedMotion();
 

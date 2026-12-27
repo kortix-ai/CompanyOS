@@ -108,7 +108,7 @@ function walk(entries: string[], { lazy = false } = {}): Map<string, string | nu
   return cameFrom;
 }
 
-const BOUNDARY = 'packages/ui/src/providers/interaction-provider.tsx';
+const BOUNDARY = 'packages/ui/src/primitives/interaction-provider.tsx';
 const UI_HOST = 'apps/web/src/components/kortix-ui-provider.tsx';
 const mountsBoundary = (id: string) => importsOf(id).some(({ file }) => file === BOUNDARY);
 

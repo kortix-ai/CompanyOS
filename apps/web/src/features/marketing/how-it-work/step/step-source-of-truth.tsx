@@ -92,7 +92,7 @@ export function StepSourceOfTruth(): ReactNode {
 
   // An arrival moves every row one place down: slide each from the place above.
   useLayoutEffect(() => {
-    const [first, ...rest] = Array.from(feedRef.current?.children ?? []) as HTMLElement[];
+    const [first, ...rest] = feedRef.current?.querySelectorAll('li') ?? [];
     if (!ticked || !first) return;
     const place = rest[0].offsetTop - first.offsetTop;
     for (const row of rest.slice(0, VISIBLE - 1)) {

@@ -1,4 +1,4 @@
-import { InteractionProvider } from '@kortix/ui/providers/interaction-provider';
+import { InteractionProvider } from '@kortix/ui/interaction-provider';
 import { cookies } from 'next/headers';
 
 import { AdminShell } from './_components/admin-shell';

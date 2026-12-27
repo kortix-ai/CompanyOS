@@ -9,7 +9,7 @@ import { MfaGate } from '@/features/auth/mfa-step-up';
 import { NotificationHost } from '@/features/notifications/notification-host';
 import { SignupChatHost, UnderSignupChat } from '@/features/workspace/signup-chat/signup-chat-host';
 import { ProjectSwitchWatcher } from '@/features/workspace/project-switch-watcher';
-import { InteractionProvider } from '@kortix/ui/providers/interaction-provider';
+import { InteractionProvider } from '@kortix/ui/interaction-provider';
 
 /**
  * Shell for every authenticated app route.

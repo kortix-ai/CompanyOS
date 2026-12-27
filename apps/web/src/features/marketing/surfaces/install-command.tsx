@@ -2,7 +2,7 @@
 
 import { getEnv } from '@/lib/env-config';
 import { CopyButton } from '@kortix/ui/markdown';
-import { InteractionProvider } from '@kortix/ui/providers/interaction-provider';
+import { InteractionProvider } from '@kortix/ui/interaction-provider';
 import { useDeploymentCliInstallCommand } from '@kortix/ui/internal/lib/use-deployment-cli-install-command';
 
 /**

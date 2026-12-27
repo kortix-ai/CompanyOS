@@ -19,14 +19,26 @@ Object.defineProperties(globalThis, {
   IS_REACT_ACT_ENVIRONMENT: { value: true, configurable: true },
 });
 
-let intersect: (isIntersecting: boolean) => void = () => {};
+type Entry = { isIntersecting: boolean; target: Element };
+let observers: { report: (entries: Entry[]) => void; targets: Element[] }[] = [];
+/** Scrolls the panel into view, or out of it. */
+const intersect = (isIntersecting: boolean) =>
+  act(() => {
+    for (const { report, targets } of [...observers]) report(targets.map((target) => ({ isIntersecting, target })));
+  });
 Object.assign(globalThis, {
   IntersectionObserver: class {
-    constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
-      intersect = (isIntersecting) => act(() => callback([{ isIntersecting }]));
+    targets: Element[] = [];
+    constructor(public report: (entries: Entry[]) => void) {
+      observers.push(this);
     }
-    observe() {}
-    disconnect() {}
+    observe(target: Element) {
+      this.targets.push(target);
+    }
+    unobserve() {}
+    disconnect() {
+      this.targets = [];
+    }
   },
 });
 
@@ -39,6 +51,7 @@ let host: HTMLElement;
 
 beforeEach(() => {
   win.happyDOM.settings.device.prefersReducedMotion = 'no-preference';
+  observers = [];
   jest.useFakeTimers();
   host = document.createElement('div');
   root = createRoot(host);
@@ -107,7 +120,7 @@ test('the feed shows four changes, newest first, and hides the one that fell off
   expect(rows()).toHaveLength(5);
   expect(arrived.textContent).toContain('Machine image updated');
   expect(second.textContent).toContain('New skill: weekly report');
-  expect(gone.textContent).toBe(before[3]!);
+  expect(gone.textContent).toBe(before[3]);
   expect(gone.getAttribute('aria-hidden')).toBe('true');
   // The three rows that kept a place slide into it; the new and the gone one fade.
   expect(slid).toEqual(rows().slice(1, 4));

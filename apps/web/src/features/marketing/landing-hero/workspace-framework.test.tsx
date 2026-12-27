@@ -138,4 +138,24 @@ describe('WorkspaceFramework step timeline', () => {
     expect(animated).toBe(0);
     act(() => renderer.unmount());
   });
+
+  // The preference is unknown on the server, so it arrives one render after the
+  // timeline started. Playing a cancelled animation starts it again, and its
+  // finish moved the walkthrough on.
+  test('reduced motion that arrives after the first render stops the timeline for good', () => {
+    const calls: string[] = [];
+    barNode = {
+      animate: () => ({
+        play: () => calls.push('play'),
+        pause: () => calls.push('pause'),
+        cancel: () => calls.push('cancel'),
+      }),
+    };
+    const renderer = mount();
+    act(() => observers[0]!.callback([{ isIntersecting: true }]));
+    reduced = true;
+    act(() => renderer.update(<WorkspaceFramework />));
+    expect(calls.slice(calls.lastIndexOf('cancel') + 1)).toEqual([]);
+    act(() => renderer.unmount());
+  });
 });

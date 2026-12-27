@@ -613,10 +613,11 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
             ease-out. All panels share one grid cell and cross-fade in place;
             switching menus eases the height to the new panel. */}
         <div
-          data-mega-reveal=""
           style={{ height: openMenu ? panelHeight : 0 }}
           className={cn(
-            'absolute inset-x-0 top-full hidden overflow-hidden transition-[height] duration-moderate ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none lg:block',
+            // `clip`, not `hidden`: focus lands on the first link while the height is
+            // still 0, and a hidden box would scroll to it and stay scrolled.
+            'absolute inset-x-0 top-full hidden overflow-clip transition-[height] duration-moderate ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none lg:block',
             openMenu && 'shadow-md',
             instant && 'transition-none',
             overBand && 'dark',

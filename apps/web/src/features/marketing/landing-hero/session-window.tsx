@@ -308,7 +308,7 @@ export function HeaderTools({ sharing }: { sharing: boolean }) {
           {/* The app's hint, in CSS: the button carries the name, so this is for the eye only. */}
           <span
             aria-hidden
-            className="bg-foreground text-background pointer-events-none invisible absolute top-full left-1/2 z-10 mt-1 -translate-x-1/2 rounded-md px-2 py-1 text-xs whitespace-nowrap group-hover/tool:visible group-hover/tool:transition-[visibility] group-hover/tool:duration-fast group-hover/tool:delay-80 group-has-focus-visible/tool:visible"
+            className="bg-foreground text-background pointer-events-none invisible absolute top-full left-1/2 z-10 mt-1 -translate-x-1/2 rounded-md px-2.5 py-1 text-sm leading-normal whitespace-nowrap group-hover/tool:visible group-hover/tool:transition-[visibility] group-hover/tool:duration-fast group-hover/tool:delay-80 group-has-focus-visible/tool:visible"
           >
             {label}
           </span>

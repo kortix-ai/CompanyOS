@@ -209,8 +209,9 @@ export function MegaMenuPanel({ menu, open, ref, onNavigate, onKeyDown, stars }:
       inert={!open}
       onKeyDown={onKeyDown}
       className={cn(
-        'col-start-1 row-start-1 self-start border-b transition-[opacity,visibility] duration-normal ease-out',
-        open ? 'opacity-100' : 'invisible opacity-0',
+        'col-start-1 row-start-1 self-start border-b duration-normal ease-out',
+        // Visible at once on open: a keyboard open focuses the first link in the same frame.
+        open ? 'opacity-100 transition-opacity' : 'invisible opacity-0 transition-[opacity,visibility]',
       )}
     >
       <div className={cn(MARKETING_CONTAINER, 'grid grid-cols-4 gap-8 pt-8 pb-12')}>

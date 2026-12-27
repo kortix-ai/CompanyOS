@@ -146,7 +146,10 @@ export function WorkspaceFramework({ mode: pinned }: { mode?: number } = {}) {
     const next = (index + 1) % TOTAL;
     fill.onfinish = () => go(pinned === undefined || ORDER[next].mode === pinned ? next : firstOf(pinned));
     timer.current = fill;
-    return () => fill.cancel();
+    return () => {
+      fill.cancel();
+      timer.current = null; // `play` on a cancelled animation starts it again
+    };
     // `go` reads `current`, which `index` already pins.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, reduced]);

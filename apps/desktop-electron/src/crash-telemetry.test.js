@@ -1,8 +1,8 @@
 const { test, expect } = require('bun:test');
-const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const { setupCrashTelemetry } = require('./crash-telemetry');
 
@@ -27,95 +27,78 @@ test('reports sanitized renderer failure with release and writes a private local
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-/** What one uncaught main-process error sends to the error tracker. */
-function reportUncaught(error) {
-  const dir = mkdtempSync(join(tmpdir(), 'desktop-crash-'));
-  const before = process.listeners('uncaughtExceptionMonitor');
-  const events = [];
+/**
+ * What the error tracker gets when `source`, a file of the app, throws. It runs in a real
+ * Node process: the reporter reads V8's call sites, which Bun does not have.
+ */
+function reportUncaught(source) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'desktop-crash-')));
+  const main = join(dir, 'app', 'main.js');
   try {
-    setupCrashTelemetry({
-      app: { getAppPath: () => '/app', getPath: () => dir, getVersion: () => '1.2.3' },
-      channel: 'stable',
-      dsn: 'https://public@example.test/1',
-      sentry: { init: () => {}, captureException: (event) => events.push(event) },
-    });
-    const monitor = process.listeners('uncaughtExceptionMonitor').find((listener) => !before.includes(listener));
-    monitor(error);
-    process.off('uncaughtExceptionMonitor', monitor);
+    mkdirSync(join(dir, 'app'));
+    mkdirSync(join(dir, 'app-private'));
+    writeFileSync(main, source);
+    writeFileSync(join(dir, 'app-private', 'ada.js'), 'module.exports = (run) => run();');
+    const { stdout, stderr } = spawnSync('node', ['-e', `
+      const { setupCrashTelemetry } = require('./crash-telemetry');
+      setupCrashTelemetry({
+        app: { getAppPath: () => ${JSON.stringify(join(dir, 'app'))}, getPath: () => ${JSON.stringify(dir)}, getVersion: () => '1.2.3' },
+        channel: 'stable',
+        dsn: 'https://public@example.test/1',
+        sentry: { init() {}, captureException: ({ message, stack }) => require('node:fs').writeSync(1, JSON.stringify({ message, stack })) },
+      });
+      setTimeout(() => require(${JSON.stringify(main)}), 0);
+    `], { cwd: __dirname, encoding: 'utf8' });
+    return { ...JSON.parse(stdout), stderr };
   } finally { rmSync(dir, { recursive: true, force: true }); }
-  return events[0];
 }
 
 test('an uncaught main-process error is reported with its code and where it was thrown', () => {
-  const error = Object.assign(new Error('EPERM: operation not permitted, watch'), { code: 'EPERM' });
-  error.stack = `Error: ${error.message}\n    at FSWatcher.onchange (node:internal/fs/watchers:269:21)\n    at adoptHome (/app/src/computer-tray.js:241:26)`;
-  const event = reportUncaught(error);
-  expect(event.message).toBe('desktop main: Error EPERM');
-  expect(event.stack).toBe(
-    'Error: desktop main: Error EPERM\n    at FSWatcher.onchange (node:internal/fs/watchers:269:21)\n    at adoptHome (app:///src/computer-tray.js:241:26)',
-  );
-});
-
-const hostileText = [
-  'could not open /home/ada/plan.txt',
-  '    at /home/ada/notes.js:1:1',
-  '    at /app-private/ada.txt:1:1',
-  '    at node: ada wrote this',
-  '    at ada wrote this (/app/src/main.js:1:1)',
-  '    at load (/home/ada/p.js) from /app/src/main.js:1:1',
-  '    at load (/app/../home/ada/plan.js:1:1)',
-  '    at load (app:///home/ada/plan.js:1:1)',
-  '    at load (app:/app://///home/ada/plan.js:1:1)',
-  '    at load (node:../home/ada/plan:1:1)',
-].join('\n');
-
-test.each([
-  ['as thrown', hostileText],
-  ['changed after the stack was captured', 'other text'],
-])('the report never carries the text of the error, %s', (_case, message) => {
-  const event = reportUncaught({
-    name: 'Error',
-    code: 'no /home/ada',
-    message,
-    stack: `Error: ${hostileText}\n    at openLogs (/app/src/computer-tray.js:402:24)`,
-  });
-  expect(event.message).toBe('desktop main: Error');
-  expect(event.stack).toBe('Error: desktop main: Error\n    at openLogs (app:///src/computer-tray.js:402:24)');
-});
-
-// Text in the message can also be a perfect stack line; it goes with the message.
-test('a stack line quoted in the text of the error is not a frame', () => {
-  const message = 'agent failed:\n    at ada (/app/src/ada.js:1:1)';
-  const event = reportUncaught({ name: 'Error', message, stack: `Error: ${message}\n    at run (/app/src/computer.js:5:5)` });
-  expect(event.stack).toBe('Error: desktop main: Error\n    at run (app:///src/computer.js:5:5)');
-});
-
-test('every shape of a real stack line is kept', () => {
-  const frames = [
-    'at Object.flush [as run] (/app/src/a.js:1:2)',
-    'at new Store (/app/src/a.js:1:2)',
-    'at async Object.load (/app/node_modules/.pnpm/x@1.0.0/x-y/z.js:1:2)',
-    'at async /app/src/a.js:1:2',
-    'at /app/src/a.js:1:2',
-    'at Timeout.<anonymous> (node:internal/timers:1:2)',
-    'at Object..js (node:internal/modules/cjs/loader:1:2)',
-    'at #flush (/app/src/a.js:1:2)',
-    'at get origin (/app/src/a.js:1:2)',
-    'at Store.[Symbol.iterator] (/app/src/a.js:1:2)',
-  ].map((frame) => `    ${frame}`).join('\n');
-  const event = reportUncaught({ name: 'Error', message: 'x', stack: `Error: x\n${frames}` });
-  expect(event.stack).toBe(`Error: desktop main: Error\n${frames.replaceAll('/app/', 'app:///')}`);
-});
-
-// A failed async file read has no frames: the reporter's own would point at the wrong file.
-test('an error without frames is reported without frames', () => {
-  const event = reportUncaught(Object.assign(new Error('ENOENT'), { code: 'ENOENT', stack: 'Error: ENOENT' }));
+  const event = reportUncaught(`function openLogs() {\n  require('node:fs').readFileSync('/home/ada/plan.txt');\n}\nopenLogs();`);
   expect(event.message).toBe('desktop main: Error ENOENT');
-  expect(event.stack).not.toContain(' at ');
+  const [title, ...frames] = event.stack.split('\n');
+  expect(title).toBe('Error: desktop main: Error ENOENT');
+  expect(frames[0]).toMatch(/^    at \w+ \(node:fs:\d+:\d+\)$/);
+  expect(frames).toContain('    at openLogs (app:///main.js:2:22)');
+  expect(event.stack).not.toContain('ada');
+  // The crash dialog on the user's own screen still shows the full text.
+  expect(event.stderr).toContain("Error: ENOENT: no such file or directory, open '/home/ada/plan.txt'\n    at ");
 });
 
-test.each([['a thrown string'], [undefined], [null]])('a thrown %p that is no error still reports', (thrown) => {
-  expect(reportUncaught(thrown).message).toBe('desktop main: uncaught exception');
+// The text quotes stack lines, one of them a perfect line of the app's own file.
+test.each([
+  ['as thrown', ''],
+  ['replaced after the throw', "error.message = 'other';"],
+  ['cut to its first line after the throw', "error.message = error.message.split('\\n')[0];"],
+  ['emptied after the throw', "error.message = '';"],
+])('the report never carries the text of the error, %s', (_case, change) => {
+  const event = reportUncaught(`const error = new Error(['agent failed for ada:',
+  '    at ada (' + __filename + ':1:1)', '    at ada (node:fs:1:1)', '    at /home/ada/plan.js:1:1'].join('\\n'));
+error.code = 'no /home/ada';
+${change}
+throw error;`);
+  expect(event.message).toBe('desktop main: Error');
+  expect(event.stack).toMatch(/^Error: desktop main: Error\n    at <anonymous> \(app:\/\/\/main\.js:1:15\)\n    at /);
+  expect(event.stack).not.toContain('ada');
+});
+
+test('files outside the app and functions named after data are not named', () => {
+  const event = reportUncaught(`const open = { ['/home/ada/plan']: () => { throw new Error('x'); } };
+require('../app-private/ada.js')(() => open['/home/ada/plan']());`);
+  expect(event.stack).toMatch(/^Error: desktop main: Error\n    at \S+ \(app:\/\/\/main\.js:1:50\)\n    at <anonymous> \(app:\/\/\/main\.js:2:/);
+  expect(event.stack).not.toContain('ada');
+});
+
+// The reporter's own frames would point at the wrong file.
+test.each([
+  ['a failed async file read', "require('node:fs').readFile('/home/ada/plan.txt', (error) => { throw error; });"],
+  ['a stack that something already read', "const error = new Error('x'); void error.stack; throw error;"],
+])('an error without frames is reported without frames: %s', (_case, source) => {
+  expect(reportUncaught(source).stack).not.toContain(' at ');
+});
+
+test.each(["'a string'", 'undefined', 'null'])('a thrown %s that is no error still reports', (thrown) => {
+  expect(reportUncaught(`throw ${thrown};`).message).toBe('desktop main: uncaught exception');
 });
 
 // The terminal or app that started Kortix can go away first. A real process: only

@@ -1,8 +1,27 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-// One whole stack line in Node or in the app. A line of prose never fits it, and `..` cannot leave the app.
-const FRAME = /^ +at (?:async )?(?:(?:new |get |set )?[\w$.<>#[\]]+(?: \[as [\w$.<>]+\])? \()?(?:app:\/\/\/|node:)(?!.*\.\.)[\w./\\@+-]+:\d+:\d+\)?$/gm;
+// Where an error was thrown, in Node and in the app's own files. Read from V8's call sites,
+// never from the stack text: that quotes the message, which can hold a user path or a line
+// that looks like a frame. V8 gives no call sites once the stack was read: Node reads it when
+// it closes a broken stream. The report then has the code and no frames.
+function framesOf(error, appPath) {
+  const root = appPath + path.sep;
+  const { prepareStackTrace } = Error;
+  let sites = [];
+  Error.prepareStackTrace = (thrown, callSites) => {
+    sites = callSites;
+    return [thrown, ...callSites].join('\n    at '); // V8's own text, for the crash dialog
+  };
+  try { void error?.stack; } finally { Error.prepareStackTrace = prepareStackTrace; }
+  return sites.flatMap((site) => {
+    const file = site.getFileName() ?? '';
+    if (!file.startsWith(root) && !file.startsWith('node:')) return [];
+    // A function can be named after data, for example a path used as an object key.
+    const name = /^[\w$.<>#]+$/.exec(site.getFunctionName() ?? '')?.[0] ?? '<anonymous>';
+    return `    at ${name} (${file.replace(root, 'app:///')}:${site.getLineNumber()}:${site.getColumnNumber()})`;
+  }).join('\n');
+}
 
 // The Sentry-compatible DSN is public (not a credential). Package it for installed
 // apps, which do not inherit the build runner's environment.
@@ -30,15 +49,9 @@ function setupCrashTelemetry({ app, channel, dsn, sentry }) {
     sentry.captureException(crash);
   }
   process.on('uncaughtExceptionMonitor', (error) => {
-    // The name, the code and the frames say what failed. The text stays out: it can
-    // hold a user path. FRAME covers text that changed after the stack was captured.
+    // The name, the code and the frames say what failed. The text stays out: it can hold a user path.
     const label = [error?.name, error?.code].filter((part) => typeof part === 'string' && /^\w+$/.test(part));
-    const frames = String(error?.stack ?? '')
-      .replace(String(error?.message), '')
-      .replaceAll('app:///', ' ') // only the next line may mark a path as the app's
-      .replaceAll(`${app.getAppPath()}${path.sep}`, 'app:///')
-      .match(FRAME) ?? [];
-    report('main', label.join(' ') || 'uncaught exception', frames.join('\n'));
+    report('main', label.join(' ') || 'uncaught exception', framesOf(error, app.getAppPath()));
   });
   return report;
 }

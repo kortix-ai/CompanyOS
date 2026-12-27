@@ -1,4 +1,5 @@
-# Keep the real provider region configuration; replace only external AWS data.
+# The runner adds mocks for every provider alias using providers.tf's regions.
+# These overrides replace external AWS data while Terraform resolves the real resource bindings.
 override_data {
   target = data.aws_caller_identity.current
   values = { account_id = "123456789012" }

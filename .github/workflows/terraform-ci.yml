@@ -32,6 +32,11 @@ on:
     # drops. The apply-pipeline-health job fails loudly if this dies again.
     - cron: "17 7 * * *"
   workflow_dispatch:
+    inputs:
+      offline_only:
+        description: Run only validation; skip live AWS jobs and SARIF upload
+        type: boolean
+        default: false
 
 concurrency:
   group: terraform-ci-${{ github.ref }}
@@ -58,6 +63,9 @@ jobs:
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Root console sign-in regression (mock AWS)
+        run: bash infra/terraform/scripts/test_root_console_login.sh
       - name: terraform fmt
         run: terraform fmt -check -recursive infra/terraform
       - name: nacl auditor unit tests
@@ -137,7 +145,7 @@ jobs:
 
   tflint:
     name: tflint
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.offline_only
     runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
@@ -154,7 +162,7 @@ jobs:
 
   checkov:
     name: checkov
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.offline_only
     runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
@@ -193,7 +201,7 @@ jobs:
     # Uses its own role rather than TF_PLAN_ROLE_ARN: this job needs two
     # read-only EC2 describes, while drift detection needs broad read plus
     # state access. See security-baseline/iam-gha-nacl-audit.tf.
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !inputs.offline_only
     runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
@@ -218,7 +226,7 @@ jobs:
 
   drift:
     name: drift detection
-    if: github.event_name != 'pull_request' && vars.TF_PLAN_ROLE_ARN != ''
+    if: github.event_name != 'pull_request' && !inputs.offline_only && vars.TF_PLAN_ROLE_ARN != ''
     runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
@@ -309,7 +317,7 @@ jobs:
     #
     # This job fails loudly on both. It runs on the same schedule as drift, one
     # cycle behind it.
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !inputs.offline_only
     runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:

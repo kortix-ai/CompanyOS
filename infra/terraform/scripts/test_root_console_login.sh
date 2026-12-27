@@ -1,31 +1,39 @@
 #!/usr/bin/env bash
-# Offline only: plan with the real provider region configuration and synthetic AWS data.
+# Offline plan tests: mock every AWS provider; never load AWS credentials or state.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../security-baseline" && pwd)"
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
 cp "$root/providers.tf" "$root/root-account-alerting.tf" "$root/guardduty-alerting.tf" "$fixture/"
 mkdir "$fixture/tests"
-cp "$(dirname "$0")/root-console-login-tests/"*.tftest.hcl "$fixture/tests/"
-# Override authentication checks, not the alias or region selected by each resource.
-awk '
-  /^provider "aws" \{/ {
-    print
-    print "  skip_credentials_validation = true"
-    print "  skip_requesting_account_id = true"
-    provider = 1
-    next
-  }
-  provider && /^[[:space:]]*alias[[:space:]]*=/ { print }
-  provider && /^}/ { print; provider = 0 }
-' "$fixture/providers.tf" > "$fixture/offline_override.tf"
+test_file=tests/root_console_login.tftest.hcl
+cp "$(dirname "$0")/root-console-login-tests/root_console_login.tftest.hcl" "$fixture/$test_file"
 
-terraform -chdir="$fixture" init -backend=false -input=false -no-color
-terraform -chdir="$fixture" validate -no-color
-# Start with no inherited AWS credentials, profiles, service endpoints or CLI flags.
-# Every service endpoint defaults to loopback; the Terraform runs are plan-only.
-env -i PATH="$PATH" TF_DATA_DIR="$fixture/.terraform" \
-  AWS_ACCESS_KEY_ID=offline AWS_SECRET_ACCESS_KEY=offline \
-  AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null \
-  AWS_EC2_METADATA_DISABLED=true AWS_ENDPOINT_URL=http://127.0.0.1:9 \
-  terraform -chdir="$fixture" test -filter=tests/root_console_login.tftest.hcl -no-color
+# Terraform mocks do not inherit computed region values. Derive each mock's
+# region from the production provider block; Terraform still selects the
+# provider for each real resource, so a wrong alias fails the region asserts.
+awk '
+  /^provider "aws" \{/ { provider = 1; alias = ""; region = "" }
+  provider && $1 == "alias" && $2 == "=" { alias = $3 }
+  provider && $1 == "region" && $2 == "=" { region = $3 }
+  provider && /^}/ {
+    if (region !~ /^"[a-z0-9-]+"$/) exit 1
+    print "mock_provider \"aws\" {"
+    if (alias != "") print "  alias = " alias
+    print "  override_during = plan"
+    print "  mock_resource \"aws_cloudwatch_event_rule\" { defaults = { region = " region " } }"
+    print "  mock_resource \"aws_cloudwatch_event_target\" { defaults = { region = " region " } }"
+    print "}"
+    provider = 0
+  }
+' "$fixture/providers.tf" >> "$fixture/$test_file"
+
+offline() {
+  env -i PATH="$PATH" HOME="$fixture" TF_PLUGIN_CACHE_DIR="${TF_PLUGIN_CACHE_DIR:-}" \
+    AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null \
+    AWS_EC2_METADATA_DISABLED=true AWS_ENDPOINT_URL=http://127.0.0.1:9 \
+    terraform -chdir="$fixture" "$@"
+}
+offline init -backend=false -input=false -no-color
+offline validate -no-color
+offline test -filter="$test_file" -no-color

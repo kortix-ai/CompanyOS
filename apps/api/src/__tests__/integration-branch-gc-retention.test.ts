@@ -123,6 +123,19 @@ describe('session branch GC retention', () => {
     expect(await selectedIds()).not.toContain('no-repository-100');
   });
 
+  test('does not GC database-only fixture remotes, but still selects real remotes and unmarked failures', async () => {
+    await db.update(projects).set({ repoUrl: 'https://ke2e.invalid/synthetic.git', metadata: { ke2e: { database_only: true } } }).where(eq(projects.projectId, PROJECT));
+    try {
+      expect(await selectedIds()).toEqual([]);
+      await db.update(projects).set({ repoUrl: 'https://example.test/p.git' }).where(eq(projects.projectId, PROJECT));
+      expect(await selectedIds()).toContain('idle-100');
+      await db.update(projects).set({ repoUrl: 'https://ke2e.invalid/synthetic.git', metadata: {} }).where(eq(projects.projectId, PROJECT));
+      expect(await selectedIds()).toContain('idle-100');
+    } finally {
+      await db.update(projects).set({ repoUrl: 'https://example.test/p.git', metadata: {} }).where(eq(projects.projectId, PROJECT));
+    }
+  });
+
   test('keeps the branch of a recent session and of a session that is not terminal', async () => {
     const ids = await selectedIds();
     expect(ids).not.toContain('idle-10');

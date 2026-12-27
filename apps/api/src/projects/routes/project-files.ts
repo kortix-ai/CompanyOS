@@ -319,8 +319,7 @@ async function heldFileAt(
 
 /** The body of `files/content`: the bytes as text, and their git blob id. */
 function fileContentBody(path: string, ref: string, bytes: Uint8Array) {
-  const revision = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-  return { path, ref, content: Buffer.from(bytes).toString('utf8'), revision };
+  return { path, ref, content: Buffer.from(bytes).toString('utf8'), revision: gitBlobId(bytes) };
 }
 
 /** The answer of `files/raw`: exact bytes, never cached, never sniffed. */

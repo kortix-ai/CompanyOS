@@ -1,5 +1,6 @@
 'use client';
 
+import { ApiError } from '@kortix/sdk';
 import { gitStatusKeys } from '../../runtime/hooks/use-git-status';
 import { qk } from '@kortix/sdk/react';
 import {
@@ -321,6 +322,16 @@ export function useReviewedRevision(): (crId: string) => number | undefined {
 export interface ReviewedMerge {
   crId: string;
   expectedRevision: number | undefined;
+}
+
+/**
+ * A file read at `ref` failed with `error`. A 404 at a held change's
+ * `files_ref` means a later write changed it: read the change and its diff
+ * again, which name the new ref. Any other failure reads nothing.
+ */
+export function rereadMovedHeldChange(qc: QueryClient, projectId: string, ref: string, error: unknown): void {
+  const crId = /^held:([^:]+):/.exec(ref)?.[1];
+  if (crId && error instanceof ApiError && error.status === 404) void qc.invalidateQueries({ queryKey: changeRequestKeys.detail(projectId, crId) });
 }
 
 /** `useChangeRequestDiff` hands its readers the diff; the revision stays in the cache entry. */

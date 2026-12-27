@@ -1701,6 +1701,7 @@ export async function heldChangeFile(
   const record = cr.status === 'open' ? heldChangeOf(cr) : null;
   const cv = record && (await findConfigVolume(project.projectId));
   if (!record || !cv) return null;
+  // ponytail: reads the whole change per file (at most 500 files, 25 MiB), digest it in SQL and read one row if previews get slow.
   const files = await visibleHeldFiles(cv, project, cr, record, hide, viewHides);
   if (!files || heldFilesRef(cr.crId, files) !== ref) return null;
   return files.find((f) => f.path === path)?.content ?? null;

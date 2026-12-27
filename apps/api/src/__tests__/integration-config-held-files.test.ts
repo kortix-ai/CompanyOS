@@ -9,7 +9,7 @@
  *   at the caller's own ref and at the ref of a person who sees it.
  * - The ref names what that diff showed: after a later write joins the
  *   change, the old ref answers 404. So does a removed file, a path the
- *   change does not hold, a closed change and any other `held:` ref.
+ *   change does not hold, a merged change and any other `held:` ref.
  */
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
 import type { Workspace } from './helpers/config-volume-write-refusal';
@@ -62,7 +62,7 @@ async function diffOf(w: Workspace, crId: string) {
   return r.body as { head_sha: string; files_ref?: string; files: Array<{ path: string }> };
 }
 
-test('an edited file and a new file read as the held change proposes them; its scope, a later write and its close bound the read', async () => {
+test('an edited file and a new file read as the held change proposes them; its scope, a later write and its merge bound the read', async () => {
   const { w, writers, manager } = await scopedWorkspace({ 'docs/open.md': 'open v1\n', 'docs/gone.md': 'gone v1\n' });
   const write = await heldSession(w, writers.ownerId);
   const crId = await write({ 'agents/secretive.md': 'Synthetic hidden prompt v2.\n', 'docs/open.md': 'open v2\n', 'skills/fresh/SKILL.md': 'new v1\n' }, ['docs/gone.md']);
@@ -104,14 +104,9 @@ test('an edited file and a new file read as the held change proposes them; its s
   const joined = (await diffOf(w, crId)).files_ref!;
   expect((await content(w, 'skills/more/SKILL.md', joined)).body.content).toBe('more v1\n');
 
-  expect((await call(w, 'POST', fx.changeRequestsPath(w, `/${crId}/close`), {})).status).toBe(200);
-  expect((await content(w, 'docs/open.md', joined)).status).toBe(404);
-});
-
-test('a merged held change reads at the version its merge saved: its diff names no `files_ref`', async () => {
-  const { w, writers } = await scopedWorkspace({ 'docs/open.md': 'open v1\n' });
-  const crId = await (await heldSession(w, writers.ownerId))({ 'docs/open.md': 'open v2\n' });
+  // Merged: the held files are gone, and the diff's head is the version that has them.
   expect((await call(w, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {})).status).toBe(200);
+  expect((await content(w, 'docs/open.md', joined)).status).toBe(404);
   const merged = await diffOf(w, crId);
   expect(merged.files_ref).toBeUndefined();
   expect((await content(w, 'docs/open.md', merged.head_sha)).body.content).toBe('open v2\n');

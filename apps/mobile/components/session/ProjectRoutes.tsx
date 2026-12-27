@@ -260,7 +260,10 @@ export function ProjectViewRoute() {
   React.useEffect(() => {
     if (!isHome || !isFocused || removingRef.current) return;
     removingRef.current = true;
-    navigation.goBack();
+    // Pop this route only (`target`: the router then looks it up by its key).
+    // `goBack()` pops whatever is on top when the queued action runs, which can
+    // be a route the drawer opened in the meantime.
+    navigation.dispatch({ ...StackActions.pop(), target: navigation.getState().key });
   }, [isHome, isFocused, navigation]);
 
   // Tool pages get the hamburger from their PageHeader (pageChrome).
@@ -396,7 +399,7 @@ export function ProjectSubPageRoute() {
       return;
     }
     navigation.dispatch(
-      CommonActions.reset(homeAndRoute(state.routes[0], { name: PROJECT_VIEW_ROUTE }))
+      CommonActions.reset({ ...state, ...homeAndRoute(state.routes[0], { name: PROJECT_VIEW_ROUTE }) })
     );
   }, [viewKey, viewKeyAtMount, isFocused, navigation]);
 

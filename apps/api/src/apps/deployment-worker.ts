@@ -422,6 +422,24 @@ function refreshServedConnectors(app: { projectId: string; accountId: string; sl
     .catch((error) => logger.error('[apps] connector refresh after deploy failed', { appId: app.appId, error: String(error) }));
 }
 
+async function reportDeploymentActivation(
+  app: Parameters<typeof refreshServedConnectors>[0], auditRef: DeploymentAuditRef,
+  data: { previousDeploymentId: string | null } & ({ hosting: 'static' } | { strategy: string }),
+): Promise<void> {
+  await event(auditRef.deploymentId, 'deployment_activated', 'Deployment is serving traffic', { data });
+  await auditDeploymentOutcome(auditRef, { outcome: 'activated', previousDeploymentId: data.previousDeploymentId });
+  refreshServedConnectors(app);
+}
+
+async function retireDeploymentHistory(appId: string): Promise<void> {
+  await retireSupersededDeployments(appId).catch((error) => {
+    logger.error('[apps] deployment retention failed', {
+      appId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  });
+}
+
 /** The audit reference for a deployment whose context never loaded. */
 async function deploymentAuditRefFor(claimed: ClaimedDeployment): Promise<DeploymentAuditRef | null> {
   try {
@@ -616,11 +634,7 @@ async function driveStaticDeployment(input: {
     deploymentId: claimed.deploymentId,
     owner,
   });
-  await event(claimed.deploymentId, 'deployment_activated', 'Deployment is serving traffic', {
-    data: { previousDeploymentId: previous, hosting: 'static' },
-  });
-  await auditDeploymentOutcome(auditRef, { outcome: 'activated', previousDeploymentId: previous });
-  refreshServedConnectors(context.app);
+  await reportDeploymentActivation(context.app, auditRef, { previousDeploymentId: previous, hosting: 'static' });
   // The machines of a release this one replaced: a static App runs none.
   if (previous) {
     await teardownAppRuntimes(await releaseInstances(previous)).catch((error) => {
@@ -630,12 +644,7 @@ async function driveStaticDeployment(input: {
       });
     });
   }
-  await retireSupersededDeployments(context.app.appId).catch((error) => {
-    logger.error('[apps] deployment retention failed', {
-      appId: context.app.appId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  });
+  await retireDeploymentHistory(context.app.appId);
 }
 
 /** Download, verify and unpack an archive artifact. Returns its source directory (none for an OCI image). */
@@ -891,20 +900,11 @@ async function rollOutDeployment(input: {
     },
   });
   const previousDeploymentId = previous === claimed.deploymentId ? rollout.previousDeploymentId : previous;
-  await event(claimed.deploymentId, 'deployment_activated', 'Deployment is serving traffic', {
-    data: { previousDeploymentId, strategy: config.deploy.strategy },
-  });
-  await auditDeploymentOutcome(auditRef, { outcome: 'activated', previousDeploymentId });
-  refreshServedConnectors(app);
+  await reportDeploymentActivation(app, auditRef, { previousDeploymentId, strategy: config.deploy.strategy });
   await reconcileAppMachines(app.appId, { hosting }).catch((error) => {
     logger.error('[apps] machine reconcile after deploy failed', { appId: app.appId, error: String(error) });
   });
-  await retireSupersededDeployments(app.appId).catch((error) => {
-    logger.error('[apps] deployment retention failed', {
-      appId: app.appId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  });
+  await retireDeploymentHistory(app.appId);
 }
 
 /** The release command: a non-zero exit fails the release before any machine changes. */

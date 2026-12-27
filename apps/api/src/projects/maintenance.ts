@@ -204,6 +204,10 @@ export async function selectExpiredSessionBranches(now: Date) {
         // A project with no repository (Config Volume Plan P7.4) has no branch
         // to delete: `git ls-remote ''` failed, logged and retried every day.
         ne(projectsView.repoUrl, ''),
+        // Database-only E2E fixtures have no remote branch. Old fixture rows
+        // still carry this deliberately unresolvable placeholder URL.
+        sql`NOT (coalesce(${projectsView.metadata}->'ke2e'->>'database_only', 'false') = 'true'
+          AND ${projectsView.repoUrl} LIKE 'https://ke2e.invalid/%')`,
         // Exclude the NEVER-deletable classes at the query so they can't
         // occupy batch slots forever and starve deletable rows: a skipped row
         // never gets a db.update, so its updatedAt stays < cutoff and it

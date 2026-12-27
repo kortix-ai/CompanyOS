@@ -72,6 +72,7 @@ export function StepSourceOfTruth(): ReactNode {
   const reduced = useReducedMotion();
   const { ref: rootRef, visible: onScreen, drawn: entered } = usePanelActivity();
   const feedRef = useRef<HTMLUListElement>(null);
+  const canSlide = useRef(true);
   // `head` is the index of the newest change; the feed shows the four from it,
   // walking backwards through the list so the next arrival is always new.
   const [head, setHead] = useState(0);
@@ -93,13 +94,20 @@ export function StepSourceOfTruth(): ReactNode {
   // An arrival moves every row one place down: slide each from the place above.
   useLayoutEffect(() => {
     const [first, ...rest] = feedRef.current?.querySelectorAll('li') ?? [];
-    if (!ticked || !first) return;
+    if (!ticked || !first || !canSlide.current) return;
     const place = rest[0].offsetTop - first.offsetTop;
-    for (const row of rest.slice(0, VISIBLE - 1)) {
-      row.animate?.([{ transform: `translateY(${-place}px)` }, { transform: 'none' }], {
-        duration: MOVE_MS,
-        easing: EASE_OUT,
-      });
+    try {
+      for (const row of rest.slice(0, VISIBLE - 1)) {
+        row.animate([{ transform: `translateY(${-place}px)` }, { transform: 'none' }], {
+          duration: MOVE_MS,
+          easing: EASE_OUT,
+        });
+      }
+    } catch (error) {
+      // A patched or synthetic DOM can throw here, as in the hero (KRTX-4513).
+      // The slide is an enhancement: without it each row takes its new place at once.
+      canSlide.current = false;
+      console.warn('[marketing] activity feed slide unavailable', error);
     }
   }, [head, ticked]);
 

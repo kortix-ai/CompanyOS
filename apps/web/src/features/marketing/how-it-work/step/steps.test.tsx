@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -124,4 +124,24 @@ test('the feed shows four changes, newest first, and hides the one that fell off
   expect(gone.getAttribute('aria-hidden')).toBe('true');
   // The three rows that kept a place slide into it; the new and the gone one fade.
   expect(slid).toEqual(rows().slice(1, 4));
+});
+
+// KRTX-4513: a patched DOM throws from `animate`, and one throw out of the
+// layout effect takes the whole home page down with it.
+test.each([
+  ['throws', () => { throw new TypeError('Illegal invocation'); }],
+  ['is missing', undefined],
+])('the feed keeps moving without the slide when the animate call %s', (_, animate) => {
+  const warn = spyOn(console, 'warn').mockImplementation(() => {});
+  Reflect.set(win.Element.prototype, 'animate', animate);
+  mount(<StepSourceOfTruth />);
+  intersect(true);
+  advance(2800);
+  expect(read()).toContain('Machine image updated');
+  advance(2800);
+  expect(read()).toContain('Linear connected');
+  expect(host.querySelectorAll('li')).toHaveLength(5);
+  // Once, not on every arrival.
+  expect(warn).toHaveBeenCalledTimes(1);
+  warn.mockRestore();
 });

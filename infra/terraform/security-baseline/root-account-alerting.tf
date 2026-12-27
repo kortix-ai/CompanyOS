@@ -1,7 +1,8 @@
-# AWS documents root ConsoleLogin recording in us-east-1, us-east-2 and
-# us-west-2, independent of the region selected in the console. Keep these
-# service-defined source regions in sync with the CloudTrail documentation:
-# https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-event-reference-aws-console-sign-in-events.html#cloudtrail-console-sign-in-events-root-user
+# CloudTrail documents exactly three recording regions for root ConsoleLogin:
+# us-east-1, us-east-2, and us-west-2. Account-enabled regions do not determine
+# this list. If AWS changes it, update the source rule/target pairs and the
+# region assertions in scripts/root-console-login-tests/ together.
+# https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-event-reference-aws-console-sign-in-events.html#cloudtrail-event-reference-aws-console-sign-in-events-root
 # Both successful and failed ConsoleLogin events are write management events
 # (readOnly=false), so ENABLED is sufficient with an active management trail.
 

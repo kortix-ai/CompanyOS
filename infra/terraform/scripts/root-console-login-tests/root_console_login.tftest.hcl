@@ -1,38 +1,17 @@
-# All providers are mocked. These plans cannot call AWS or send an alert.
-mock_provider "aws" {
-  mock_data "aws_caller_identity" {
-    defaults = { account_id = "123456789012" }
-  }
-  mock_resource "aws_iam_role" {
-    override_during = plan
-    defaults        = { arn = "arn:aws:iam::123456789012:role/synthetic" }
-  }
+# Keep the real provider region configuration; replace only external AWS data.
+override_data {
+  target = data.aws_caller_identity.current
+  values = { account_id = "123456789012" }
 }
-
-mock_provider "aws" { alias = "use1" }
-mock_provider "aws" { alias = "use2" }
-mock_provider "aws" {
-  alias = "euw2"
-  mock_data "aws_sns_topic" {
-    defaults = { arn = "arn:aws:sns:eu-west-2:123456789012:synthetic" }
-  }
+override_data {
+  target = data.aws_sns_topic.operations_alerts
+  values = { arn = "arn:aws:sns:eu-west-2:123456789012:synthetic" }
 }
-
-# providers.tf also declares the existing baseline's other regional aliases.
-mock_provider "aws" { alias = "aps1" }
-mock_provider "aws" { alias = "eun1" }
-mock_provider "aws" { alias = "euw3" }
-mock_provider "aws" { alias = "euw1" }
-mock_provider "aws" { alias = "apne3" }
-mock_provider "aws" { alias = "apne2" }
-mock_provider "aws" { alias = "apne1" }
-mock_provider "aws" { alias = "cac1" }
-mock_provider "aws" { alias = "sae1" }
-mock_provider "aws" { alias = "apse1" }
-mock_provider "aws" { alias = "apse2" }
-mock_provider "aws" { alias = "euc1" }
-mock_provider "aws" { alias = "usw1" }
-
+override_resource {
+  target          = aws_iam_role.guardduty_event_forwarder
+  override_during = plan
+  values          = { arn = "arn:aws:iam::123456789012:role/synthetic" }
+}
 run "root_console_pattern" {
   command = plan
 
@@ -66,6 +45,26 @@ run "root_console_pattern" {
 
 run "regional_routes_to_operations" {
   command = plan
+
+  assert {
+    condition = alltrue([
+      aws_cloudwatch_event_rule.root_login_use1.region == "us-east-1",
+      aws_cloudwatch_event_rule.root_login_use2.region == "us-east-2",
+      aws_cloudwatch_event_rule.root_login_usw2.region == "us-west-2",
+      aws_cloudwatch_event_rule.root_login_euw2.region == "eu-west-2",
+    ])
+    error_message = "Root sign-in rules must use their documented source regions and the central destination region."
+  }
+
+  assert {
+    condition = alltrue([
+      aws_cloudwatch_event_target.root_login_use1.region == "us-east-1",
+      aws_cloudwatch_event_target.root_login_use2.region == "us-east-2",
+      aws_cloudwatch_event_target.root_login_usw2.region == "us-west-2",
+      aws_cloudwatch_event_target.root_login_euw2.region == "eu-west-2",
+    ])
+    error_message = "Root sign-in targets must use their rules' source regions and the central destination region."
+  }
 
   assert {
     condition = alltrue([

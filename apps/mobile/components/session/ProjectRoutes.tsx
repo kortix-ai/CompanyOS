@@ -260,11 +260,14 @@ export function ProjectViewRoute() {
   React.useEffect(() => {
     if (!isHome || !isFocused || removingRef.current) return;
     removingRef.current = true;
-    // Pop this route only (`target`: the router then looks it up by its key).
+    // Remove this route only (`target`: the router then looks it up by its key).
     // `goBack()` pops whatever is on top when the queued action runs, which can
-    // be a route the drawer opened in the meantime.
-    navigation.dispatch({ ...StackActions.pop(), target: navigation.getState().key });
-  }, [isHome, isFocused, navigation]);
+    // be a route the drawer opened in the meantime. With no home under the view
+    // (a deep link to a covering route), home replaces it.
+    const { key, routes } = navigation.getState();
+    const leave = routes[0].key === routeKey ? StackActions.replace(PROJECT_HOME_ROUTE) : StackActions.pop();
+    navigation.dispatch({ ...leave, target: key });
+  }, [isHome, isFocused, navigation, routeKey]);
 
   // Tool pages get the hamburger from their PageHeader (pageChrome).
   return <>{lastViewRef.current}</>;

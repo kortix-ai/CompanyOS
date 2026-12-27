@@ -255,7 +255,7 @@ let tree: ReactTestRenderer;
 const onRoot = (names: string[]) => { rootRoutes = names; };
 const onProject = (names: string[]) => { commits.push(names); };
 
-const initialState = () => ({
+const initialState = (route: string) => ({
   stale: false,
   key: 'navigator:root',
   routeKeySeq: 2,
@@ -272,7 +272,7 @@ const initialState = () => ({
         routeKeySeq: 1,
         index: 0,
         routeNames: ['index', 'view', 'sessions', 'files', 'artifacts', 'account', 'page'],
-        routes: [{ key: 'index:1-0', name: 'index' }],
+        routes: [{ key: `${route}:1-0`, name: route }],
       },
     },
   ],
@@ -301,16 +301,14 @@ const openSession = async () => {
   commits = [];
 };
 
-beforeEach(async () => {
-  globalThis.requestAnimationFrame = (callback) => frames.push(() => callback(0));
-  frames.length = 0;
-  useTabStore.getState().reset();
+/** Open the project on `route`: its home, or the target of a direct link. */
+const mount = async (route = 'index') => {
   const { Screen } = Navigator.createNavigatorFactory(Empty)();
   await act(async () => {
     tree = create(
       <RoutingQueueProvider>
         <RemovalPreventionProvider>
-          <NavigationContainer initialState={initialState()}>
+          <NavigationContainer initialState={initialState(route)}>
             <Stack onCommit={onRoot}>
               <Screen name="projects" component={Empty} />
               <Screen name="project">{() => <Project onCommit={onProject} />}</Screen>
@@ -321,6 +319,13 @@ beforeEach(async () => {
     );
   });
   commits = [];
+};
+
+beforeEach(async () => {
+  globalThis.requestAnimationFrame = (callback) => frames.push(() => callback(0));
+  frames.length = 0;
+  useTabStore.getState().reset();
+  await mount();
 });
 afterEach(async () => {
   await act(async () => tree.unmount());
@@ -442,4 +447,15 @@ test('a session closed from the store alone still pops its view', async () => {
   await act(async () => useTabStore.getState().navigateToSession(null));
   expect(commits).toEqual([['index']]);
   expect(shown()).toBe('home');
+});
+
+test('a session closed with no home under it (a direct link to Files) ends on home', async () => {
+  await act(async () => tree.unmount());
+  await mount('files');
+  await act(async () => useTabStore.getState().navigateToSession('session-a'));
+  expect(commits.at(-1)).toEqual(['view']);
+  await act(async () => useTabStore.getState().navigateToSession(null));
+  expect(commits.at(-1)).toEqual(['index']);
+  expect(shown()).toBe('home');
+  expect(rootRoutes).toEqual(['projects', 'project']);
 });

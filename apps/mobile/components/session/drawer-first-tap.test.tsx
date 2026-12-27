@@ -35,15 +35,15 @@ let Drawer: typeof import('./ProjectLeftDrawer');
 let stackHook: typeof import('./use-project-stack');
 let useTabStore: typeof import('@/stores/tab-store').useTabStore;
 
-const page = (sessions: object[]) => ({
-  sessions,
+const emptyPage = {
+  sessions: [],
   isPending: false,
   isError: false,
   hasNextPage: false,
   isFetchingNextPage: false,
   fetchNextPage: async () => ({ data: { pages: [] }, hasNextPage: false, isError: false }),
   refetch: async () => {},
-});
+};
 
 const realRequestFrame = globalThis.requestAnimationFrame;
 beforeAll(async () => {
@@ -55,7 +55,6 @@ beforeAll(async () => {
     Pressable: host('Pressable'),
     RefreshControl: Empty,
     StyleSheet: { create: (styles: unknown) => styles, absoluteFill: {} },
-    AppState: { addEventListener: () => ({ remove() {} }) },
     BackHandler: {
       addEventListener: (_event: string, handler: () => boolean) => {
         hardwareBack = handler;
@@ -124,7 +123,7 @@ beforeAll(async () => {
       'components/session/SessionSubsessionTree': { SubsessionTreeMemory: host('View') },
       'lib/projects/hooks': {
         useProject: () => ({ data: { name: 'Project' } }),
-        useProjectSessionsPaged: () => page([]),
+        useProjectSessionsPaged: () => emptyPage,
       },
       'lib/ui/font-scale': { BUTTON_LABEL_MAX_FONT_SCALE: {} },
       'lib/haptics': { haptics: { tap() {}, selection() {} } },
@@ -295,9 +294,9 @@ const back = () => act(async () => { hardwareBack?.(); });
 /** One turn of the scheduler. */
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 /** The screen on top. */
-const shown = () => tree.root.findAll((node) => node.type === ('shown' as never)).at(-1)?.props.name;
-const openSession = async (id = 'session-a') => {
-  await act(async () => useTabStore.getState().navigateToSession(id));
+const shown = () => tree.root.findAll((node) => String(node.type) === 'shown').at(-1)?.props.name;
+const openSession = async () => {
+  await act(async () => useTabStore.getState().navigateToSession('session-a'));
   expect(commits.at(-1)).toEqual(['index', 'view']);
   commits = [];
 };
@@ -386,7 +385,7 @@ describe('one drawer tap from an open session', () => {
   });
 });
 
-describe('moves that reach the stack before the last one has rendered', () => {
+describe('moves that overlap, or start from a sub-page', () => {
   test('two selections in one frame: the last one shows, over home', async () => {
     await openSession();
     await act(async () => {

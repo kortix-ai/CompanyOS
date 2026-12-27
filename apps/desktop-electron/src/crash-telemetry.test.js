@@ -63,6 +63,10 @@ const hostileText = [
   '    at node: ada wrote this',
   '    at ada wrote this (/app/src/main.js:1:1)',
   '    at load (/home/ada/p.js) from /app/src/main.js:1:1',
+  '    at load (/app/../home/ada/plan.js:1:1)',
+  '    at load (app:///home/ada/plan.js:1:1)',
+  '    at load (app:/app://///home/ada/plan.js:1:1)',
+  '    at load (node:../home/ada/plan:1:1)',
 ].join('\n');
 
 test.each([
@@ -94,6 +98,10 @@ test('every shape of a real stack line is kept', () => {
     'at async /app/src/a.js:1:2',
     'at /app/src/a.js:1:2',
     'at Timeout.<anonymous> (node:internal/timers:1:2)',
+    'at Object..js (node:internal/modules/cjs/loader:1:2)',
+    'at #flush (/app/src/a.js:1:2)',
+    'at get origin (/app/src/a.js:1:2)',
+    'at Store.[Symbol.iterator] (/app/src/a.js:1:2)',
   ].map((frame) => `    ${frame}`).join('\n');
   const event = reportUncaught({ name: 'Error', message: 'x', stack: `Error: x\n${frames}` });
   expect(event.stack).toBe(`Error: desktop main: Error\n${frames.replaceAll('/app/', 'app:///')}`);

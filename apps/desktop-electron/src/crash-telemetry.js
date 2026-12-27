@@ -1,8 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-// One whole stack line in Node or in the app. A line of prose never fits it.
-const FRAME = /^ +at (?:async )?(?:(?:new )?[\w$.<>]+(?: \[as [\w$.<>]+\])? \()?(?:app:\/\/\/|node:)[\w./\\@+-]+:\d+:\d+\)?$/gm;
+// One whole stack line in Node or in the app. A line of prose never fits it, and `..` cannot leave the app.
+const FRAME = /^ +at (?:async )?(?:(?:new |get |set )?[\w$.<>#[\]]+(?: \[as [\w$.<>]+\])? \()?(?:app:\/\/\/|node:)(?!.*\.\.)[\w./\\@+-]+:\d+:\d+\)?$/gm;
 
 // The Sentry-compatible DSN is public (not a credential). Package it for installed
 // apps, which do not inherit the build runner's environment.
@@ -35,6 +35,7 @@ function setupCrashTelemetry({ app, channel, dsn, sentry }) {
     const label = [error?.name, error?.code].filter((part) => typeof part === 'string' && /^\w+$/.test(part));
     const frames = String(error?.stack ?? '')
       .replace(String(error?.message), '')
+      .replaceAll('app:///', ' ') // only the next line may mark a path as the app's
       .replaceAll(`${app.getAppPath()}${path.sep}`, 'app:///')
       .match(FRAME) ?? [];
     report('main', label.join(' ') || 'uncaught exception', frames.join('\n'));

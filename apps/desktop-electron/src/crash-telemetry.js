@@ -27,16 +27,19 @@ function setupCrashTelemetry({ app, channel, dsn, sentry }) {
     sentry.captureException(crash);
   }
   process.on('uncaughtExceptionMonitor', (error) => {
-    // The code and the frames name the failure. The text stays out: it can hold a
-    // user path, and the stack repeats it above the frames.
-    const frames = String(error?.stack ?? '').replace(error?.message, '').match(/^ +at .+$/gm);
-    report('main', [error?.name || 'uncaught exception', error?.code].filter(Boolean).join(' '), frames?.join('\n'));
+    // The name, the code and the frames in our own files say what failed. The text
+    // stays out: it can hold a user path, also as a line that looks like a frame.
+    const label = [error?.name, error?.code].filter((part) => typeof part === 'string' && /^\w+$/.test(part));
+    const frames = String(error?.stack ?? '')
+      .split('\n')
+      .filter((line) => /^ +at /.test(line) && (/[( ]node:[^ ]+$/.test(line) || line.includes(app.getAppPath())));
+    report('main', label.join(' ') || 'uncaught exception', frames.join('\n'));
   });
   return report;
 }
 
-// The terminal or app that started Kortix can be gone. Without a listener the
-// next console write is then an uncaught EPIPE, and Electron shows a crash dialog.
+// The terminal or app that started Kortix can be gone. Without a listener, console
+// writes then raise an uncaught EPIPE, and Electron shows a crash dialog.
 function ignoreClosedOutput() {
   for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {});
 }

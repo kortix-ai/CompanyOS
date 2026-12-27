@@ -34,7 +34,7 @@ function reportUncaught(error) {
   const events = [];
   try {
     setupCrashTelemetry({
-      app: { getPath: () => dir, getVersion: () => '1.2.3' },
+      app: { getAppPath: () => '/app', getPath: () => dir, getVersion: () => '1.2.3' },
       channel: 'stable',
       dsn: 'https://public@example.test/1',
       sentry: { init: () => {}, captureException: (event) => events.push(event) },
@@ -58,10 +58,12 @@ test('an uncaught main-process error is reported with its code and where it was 
 
 test('the report never carries the text of the error', () => {
   const error = new Error('could not open /home/ada/plan.txt\n    at secret (/home/ada/notes.js:1:1)');
+  error.code = 'no /home/ada';
   error.stack = `Error: ${error.message}\n    at openLogs (/app/src/computer-tray.js:402:24)`;
+  error.message = 'changed after the stack was captured';
   const event = reportUncaught(error);
-  expect(`${event.message}\n${event.stack}`).not.toContain('ada');
-  expect(event.stack).toContain('at openLogs (/app/src/computer-tray.js:402:24)');
+  expect(event.message).toBe('desktop main: Error');
+  expect(event.stack).toBe('Error: desktop main: Error\n    at openLogs (/app/src/computer-tray.js:402:24)');
 });
 
 test.each([['a thrown string'], [undefined], [null]])('a thrown %p that is no error still reports', (thrown) => {

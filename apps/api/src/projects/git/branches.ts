@@ -285,13 +285,16 @@ export async function resolveRemoteBranchTip(
 export async function deleteRemoteSessionBranch(
   project: GitBackedProject,
   branchName: string,
-): Promise<boolean> {
+): Promise<boolean | null> {
   if (!branchName || branchName === project.defaultBranch) {
     throw new Error('Refusing to delete the project default branch');
   }
 
   const branch = validateRef(branchName);
   const access = await ensureMirrorAccess(project);
+  // Public reads can resolve without credentials; deleting a hosted branch
+  // cannot. Leave GC pending rather than trying anonymous ls-remote/push.
+  if (/^https?:\/\//i.test(access.repoUrl) && !access.token && Object.keys(access.headers).length === 0) return null;
   const authenticated = {
     ...project,
     repoUrl: access.repoUrl,

@@ -34,9 +34,11 @@ import {
   sidebarListsBots,
 } from './bot-nav-model';
 import { BotRailActions, BotSidebarList } from './bot-sidebar-list';
-import { BotLoadingShell, BotView } from './bot-view';
+import { BotLoadingShell } from './bot-chat-skeleton';
 import { PixelMarkTile } from '../../internal/components/bot-mark';
 import { BOT_TEMPLATES, botTemplateMarkSlug } from './bot-templates';
+
+const BotView = lazy(() => import('./bot-view').then((m) => ({ default: m.BotView })));
 
 const QuickAgentDialog = lazy(() =>
   import('../../customize/agents/quick-agent-dialog').then((m) => ({ default: m.QuickAgentDialog })),
@@ -129,6 +131,12 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
     );
   }
 
+  const chat = (
+    <Suspense fallback={<BotLoadingShell />}>
+      <BotView key={botId} projectId={projectId} botId={botId} />
+    </Suspense>
+  );
+
   // The sidebar lists the Bots (the plain sidebar or the icon rail's panel): no
   // second column here. Only with the agent rail, whose panel shows an agent,
   // do the Bots column and the chat share one resizable group; the width is
@@ -137,7 +145,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
     return (
       <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 overflow-clip">
         <div className="flex min-w-0 flex-1 flex-col">
-          <BotView key={botId} projectId={projectId} botId={botId} />
+          {chat}
         </div>
         {dialog}
       </div>
@@ -155,7 +163,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
         </ResizablePanel>
         <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3" />
         <ResizablePanel id="bots-chat" order={2} minSize={40} className="flex min-w-0 flex-col">
-          <BotView key={botId} projectId={projectId} botId={botId} />
+          {chat}
         </ResizablePanel>
       </ResizablePanelGroup>
       {dialog}

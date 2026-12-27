@@ -881,6 +881,12 @@ describe('one grid per turn (R38)', () => {
     expect(renderRun([denied, success([...reference_images].reverse())])).toContain('Open Google in Models');
     expect(renderRun([denied, success(['/workspace/c.png'])])).toContain('Open Google in Models');
     expect(renderRun([denied, success(reference_images)])).not.toContain('Open Google in Models');
+    // The tool resolves each path from /workspace, so these spell the same two files.
+    expect(renderRun([denied, success(['a.png', './b.png'])])).not.toContain('Open Google in Models');
+    expect(renderRun([denied, success(['output/../a.png', '/workspace//b.png'])])).not.toContain('Open Google in Models');
+    expect(renderRun([denied, success(['./b.png', 'a.png'])])).toContain('Open Google in Models');
+    // An absolute path outside /workspace is another file.
+    expect(renderRun([denied, success(['/a.png', '/b.png'])])).toContain('Open Google in Models');
   });
 
   test('a Google setup action does not hide a different ChatGPT recovery action', () => {

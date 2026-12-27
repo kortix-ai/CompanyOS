@@ -20,6 +20,7 @@ import {
 } from '../shared/infrastructure';
 import { ToolRegistry } from '../shared/registry';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
+import { namedVolumePath } from '../../../internal/files/session-workspace-volume';
 import { cn } from '../../../lib/utils';
 import { PROVIDER_LABELS } from '../../../internal/lib/provider-branding';
 import type { ToolProps } from '../shared/types';
@@ -316,7 +317,7 @@ function gridPlacement(rows: number[], rects: number[], strip: boolean) {
 function imageRequestSettings(input: unknown, view: ImageGenView): string | undefined {
   if (!input || typeof input !== 'object') return undefined;
   const refs = 'reference_images' in input ? input.reference_images : undefined;
-  const references = Array.isArray(refs) && refs.length > 0 && refs.every((ref) => typeof ref === 'string') ? refs : null;
+  const references = Array.isArray(refs) && refs.length > 0 && refs.every((ref) => typeof ref === 'string') ? refs.map(namedVolumePath) : null;
   if (view.action === 'edit' && !references) return undefined;
   const quality = 'quality' in input && typeof input.quality === 'string' ? input.quality : 'auto';
   const transparent = 'transparent_background' in input && input.transparent_background === true;

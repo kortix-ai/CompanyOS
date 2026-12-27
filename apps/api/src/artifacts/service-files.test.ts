@@ -162,3 +162,23 @@ test('folder stats are bounded and never fetch asset bodies', async () => {
   expect(requests.filter((url) => url.pathname.endsWith('/files/stat'))).toHaveLength(35);
   expect(requests).toHaveLength(36);
 });
+
+test('a large versioned folder uses listing ETags without one remote stat per file', async () => {
+  entries = Array.from({ length: 240 }, (_, i) => ({ ...file(`/site/asset-${i}.css`), version: `etag-${i}` }));
+  const files = await listFiles(artifact(), 'snapshot');
+  expect(files).toHaveLength(240);
+  expect(files.find(file => file.path === 'asset-42.css')?.revision).toBe('etag-42');
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.searchParams.get('at')).toBe('snapshot');
+  entries[42] = { ...file('/site/asset-42.css'), version: 'edited-same-size-and-mtime' };
+  const edited = await listFiles(artifact());
+  expect(edited.find(file => file.path === 'asset-42.css')?.revision).toBe('edited-same-size-and-mtime');
+  expect(requests).toHaveLength(2);
+});
+
+test('mixed storage listings stat only files without a usable listing ETag', async () => {
+  entries = [{ ...file('/site/index.html'), version: 'listed-entry' }, { ...file('/site/style.css'), version: '' }];
+  const files = await listFiles(artifact());
+  expect(files.map(file => file.revision)).toEqual(['listed-entry', 'css-v1']);
+  expect(requests.filter(url => url.pathname.endsWith('/files/stat')).map(url => url.searchParams.get('path'))).toEqual(['/site/style.css']);
+});

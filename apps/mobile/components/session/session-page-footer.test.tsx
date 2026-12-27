@@ -88,6 +88,8 @@ let beforePromptPost: Promise<void> | null = null;
 let stopPending = false;
 /** The turn the server says ended last. */
 let lastEnded: { message_id: string; end_reason: string } | undefined;
+/** Loads the older page. Null: the thread holds every message. */
+let loadOlder: (() => Promise<void>) | null = null;
 let statusOverride: Record<string, unknown> | null = null;
 let thread: unknown = null;
 type ComposerProps = { onSend: (text: string, options: { agent?: string; model?: unknown; variant?: string }) => Promise<void>; onAgentChange: (name: string) => void; onCommand?: (command: { name: string }) => unknown; onStop?: () => unknown; onEnqueue?: (text: string, options: { model?: unknown }) => Promise<void> };
@@ -109,6 +111,7 @@ const query = (data?: unknown) => ({ data, refetch: async () => ({ data }), isLo
 
 const fakes: Record<string, Record<string, unknown>> = {
   'expo-crypto': { randomUUID: () => crypto.randomUUID() },
+  '@/lib/haptics': { haptics: { tap: noop } },
   '@/lib/session/wire-message-id': { mintWireMessageId: () => 'msg_test' },
   "@kortix/sdk": { ...await import("@kortix/sdk"), listSessionPrompts: async () => ({ prompts, sent }), notifyHostSignal: (signal: string) => { hostSignals.push(signal); }, createSessionPrompt: async (_project: string, _session: string, input: { overrides?: unknown }) => { if (beforePromptPost) await beforePromptPost; posted.push(input.overrides); return { state: 'queued' }; } },
   '@/components/ui/button': { Button: host('queue-button') },
@@ -220,7 +223,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     },
     useSessionLogRecord: () => null,
     useSessionStreamConnected: () => true,
-    useSessionSync: () => ({ hasOlder: false, isLoadingOlder: false, loadOlder: noop, retryTranscript: noop }),
+    useSessionSync: () => ({ hasOlder: loadOlder !== null, isLoadingOlder: false, loadOlder, retryTranscript: noop }),
     useRuntimeSession: () => query(),
     useRuntimeSessions: () => query(),
     useRuntimeConfig: () => query(),
@@ -321,6 +324,7 @@ afterEach(async () => {
   runtime = null;
   stopPending = false;
   lastEnded = undefined;
+  loadOlder = null;
 });
 
 /** `count` exchanges; every user/assistant pair renders as one turn. Busy: the last answer still streams. */
@@ -415,6 +419,88 @@ for (const isBusy of [false, true]) {
     expect(below).toBe(endPadding);
   });
 }
+
+/** A list scroll event at `offset`, as UIKit reports it. */
+const scrollEvent = (offset: number, contentHeight: number) => ({
+  nativeEvent: {
+    contentOffset: { x: 0, y: offset },
+    contentSize: { width: 390, height: contentHeight },
+    layoutMeasurement: { width: 390, height: VIEWPORT },
+  },
+});
+/** The list's own prop, after the page re-rendered. */
+const list = () => allOf('flat-list')[0];
+async function rerenderWith(rows: unknown[]) {
+  thread = threadOf(rows);
+  await act(async () => tree?.update(<SessionPage sessionId="ses_test" onBack={() => {}} onOpenDrawer={noop} />));
+}
+
+test('a turn that arrives while the reader drags away from the end leaves them there (KRTX-6207)', async () => {
+  await mount(12, false);
+  const { content } = await layOut(150);
+  const end = content - VIEWPORT;
+  // At rest at the end, then a drag up that has not come to rest.
+  await act(async () => {
+    list().props.onScrollBeginDrag();
+    list().props.onScrollEndDrag(scrollEvent(end, content));
+    list().props.onScrollBeginDrag();
+    list().props.onScroll(scrollEvent(end - 400, content));
+  });
+  scrolls.length = 0;
+  await rerenderWith(rowsOf(13, false));
+  await layOut(150);
+  expect(scrolls).toEqual([]);
+});
+
+test('a turn that arrives while the reader rests at the end is followed', async () => {
+  await mount(12, false);
+  const { content } = await layOut(150);
+  const end = content - VIEWPORT;
+  await act(async () => {
+    list().props.onScrollBeginDrag();
+    list().props.onScrollEndDrag(scrollEvent(end, content));
+  });
+  scrolls.length = 0;
+  await rerenderWith(rowsOf(13, false));
+  const after = await layOut(150);
+  expect(scrolls).toEqual([after.content - VIEWPORT]);
+});
+
+test('older turns keep the reader in place until the thread follows its end again (KRTX-6207)', async () => {
+  loadOlder = async () => {};
+  const rows = rowsOf(6, false);
+  busy = false;
+  thread = threadOf(rows.slice(8));
+  await act(async () => {
+    tree = create(<SessionPage sessionId="ses_test" onBack={noop} onOpenDrawer={noop} />);
+  });
+  const { content } = await layOut(500);
+  expect(list().props.maintainVisibleContentPosition).toBeUndefined();
+
+  scrolls.length = 0;
+  jest.useFakeTimers();
+  try {
+    // The touch on the button releases follow; the button then loads the page.
+    await act(async () => list().props.onTouchStart());
+    await act(async () => list().props.ListHeaderComponent.props.children.props.onPress());
+    await rerenderWith(rows);
+    // Most older turns mount only as the reader scrolls up into them, long after the page landed.
+    await act(async () => { jest.advanceTimersByTime(60_000); });
+  } finally {
+    jest.useRealTimers();
+  }
+  const taller = await layOut(500);
+  expect(scrolls).toEqual([]);
+  expect(list().props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+
+  const end = taller.content - VIEWPORT;
+  expect(end).toBeGreaterThan(content - VIEWPORT);
+  await act(async () => {
+    list().props.onScrollBeginDrag();
+    list().props.onScrollEndDrag(scrollEvent(end, taller.content));
+  });
+  expect(list().props.maintainVisibleContentPosition).toBeUndefined();
+});
 
 test('a prompt that is only on its way draws no busy row; the running turn does (KRTX-6061)', async () => {
   const busyRows = async (working: Working) => {

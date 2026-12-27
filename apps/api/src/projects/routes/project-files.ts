@@ -47,6 +47,8 @@ import { actorOf } from '../../iam/actor';
 import { assertConfigRead, refuseConfigListed, sessionReadsConfigOnly } from '../lib/http-project-access';
 import { resourceDenierAtRef } from '../lib/project-resources';
 import { viewHistoryHides, withViewHides } from '../lib/workspace-git-access';
+import { heldChangeScope, ownHeldChangeRequest, readableCr } from '../lib/change-request-read';
+import { heldChangeFile, heldRefTarget } from '../held-changes';
 import { CommitSchema, projectsApp } from '../lib/app';
 import { HELD_CHANGE_DESCRIPTION, HeldChangeFieldsSchema } from '../lib/held-change-response';
 import { isGitRefNotFoundError } from '../git/mirror';
@@ -294,6 +296,39 @@ function volumeReadFailure(error: unknown): { status: 404; error: string } {
   const refused = error instanceof DriveStorageError && (error.status === 400 || (error.status === 409 && error.code === 'not_a_file'));
   if (refused || error instanceof RepoFileNotFoundError || error instanceof ConfigPathInvalidError) return { status: 404, error: 'File not found' };
   throw error;
+}
+
+/**
+ * A read of `path` at a `held:` ref: the file a held config change proposes, for a caller who may read its diff, at the
+ * diff's `files_ref` and under its scope. A `held:` ref names no version, so null (a missing file) for any other one:
+ * never the file the config has now. Undefined when `ref` is no `held:` ref.
+ */
+async function heldFileAt(
+  c: Context<AppEnv>,
+  loaded: NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>,
+  path: string,
+  ref: string,
+): Promise<Uint8Array | null | undefined> {
+  const crId = heldRefTarget(ref);
+  if (crId === null) return undefined;
+  const cr = await readableCr(c, loaded, crId, ownHeldChangeRequest(c, loaded, crId));
+  if (!cr) return null;
+  const viewHides = await viewHistoryHides(loaded.actor, loaded.row, false, sessionReadsConfigOnly(c));
+  return heldChangeFile(loaded.row, cr, ref, path, heldChangeScope(loaded), viewHides);
+}
+
+/** The body of `files/content`: the bytes as text, and their git blob id. */
+function fileContentBody(path: string, ref: string, bytes: Uint8Array) {
+  const revision = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+  return { path, ref, content: Buffer.from(bytes).toString('utf8'), revision };
+}
+
+/** The answer of `files/raw`: exact bytes, never cached, never sniffed. */
+function rawFileResponse(bytes: Uint8Array): Response {
+  return new Response(new Uint8Array(bytes), {
+    status: 200,
+    headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+  });
 }
 
 /** Why `content` may not be saved as the manifest at `path`, or null (not the manifest, or valid YAML). */
@@ -891,7 +926,7 @@ export function registerProjectFilesRoutes(): void {
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string() }),
-          query: z.object({ path: queryText('File path relative to the repository root.'), ref: queryText('Branch, tag or commit; default branch.') }).passthrough(),
+          query: z.object({ path: queryText('File path relative to the repository root.'), ref: queryText('Branch, tag, commit, or the `files_ref` of a held change\'s diff; default branch.') }).passthrough(),
         },
       responses: {
           200: json(
@@ -914,6 +949,9 @@ export function registerProjectFilesRoutes(): void {
     if (!treePath) return c.json({ error: 'File not found' }, 404);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
+    const ref = c.req.query('ref') || loaded.row.defaultBranch;
+    const held = await heldFileAt(c, loaded, treePath, ref);
+    if (held !== undefined) return held ? c.json(fileContentBody(path, ref, held), 200) : c.json({ error: 'File not found' }, 404);
     // The read right, or with `path_access` on a level that reads this path (S4, A2.11, `ConfigRequestPaths`). In view
     // mode an agent session reads a config file at the volume head at its level (M1 is git only).
     const { fileRead } = await assertConfigRead(c, loaded.row.accountId, projectId, {
@@ -927,7 +965,6 @@ export function registerProjectFilesRoutes(): void {
     // the path isn't even confirmed to exist.
     // The paths are the head's and those of the version read: a file moved since is denied there too.
     // On a config volume the version read is the one the store serves; on git, the commit resolved first (`gitReadAt`).
-    const ref = c.req.query('ref') || loaded.row.defaultBranch;
     const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
     if (store.kind !== 'git') {
       const denier = await resourceDenierAtRef(denierContext(loaded, projectId, fileRead), servedVersion(store, ref));
@@ -938,9 +975,7 @@ export function registerProjectFilesRoutes(): void {
       }
       try {
         const files = volumeFilesOf(store, ref);
-        const bytes = Buffer.from(await files.source.readFileBytes(treePath, { at: files.at }));
-        const revision = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-        return c.json({ path, ref, content: bytes.toString('utf8'), revision }, 200);
+        return c.json(fileContentBody(path, ref, await files.source.readFileBytes(treePath, { at: files.at })), 200);
       } catch (error) {
         rethrowDatabaseError(error);
         const unavailable = volumeUnavailable(c, projectId, error);
@@ -958,9 +993,7 @@ export function registerProjectFilesRoutes(): void {
     }
     if ((await resourceDenierAtRef(denierContext(loaded, projectId, fileRead), read.at))?.isDenied(treePath)) return c.json({ error: 'File not found' }, 404);
     try {
-      const bytes = await readRepoFileBytes(read.project, treePath, read.at, { freshOnMiss: true });
-      const revision = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-      return c.json({ path, ref, content: bytes.toString('utf8'), revision }, 200);
+      return c.json(fileContentBody(path, ref, await readRepoFileBytes(read.project, treePath, read.at, { freshOnMiss: true })), 200);
     } catch (error) {
       return gitFileReadFailure(c, error) as never;
     }
@@ -986,7 +1019,7 @@ export function registerProjectFilesRoutes(): void {
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string() }),
-          query: z.object({ path: queryText('File path relative to the repository root.'), ref: queryText('Branch, tag or commit; default branch.') }).passthrough(),
+          query: z.object({ path: queryText('File path relative to the repository root.'), ref: queryText('Branch, tag, commit, or the `files_ref` of a held change\'s diff; default branch.') }).passthrough(),
         },
       responses: {
           200: { description: 'Raw file bytes', content: { 'application/octet-stream': { schema: z.any() } } },
@@ -1001,6 +1034,9 @@ export function registerProjectFilesRoutes(): void {
     if (!treePath) return c.json({ error: 'File not found' }, 404);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
+    const ref = c.req.query('ref') || loaded.row.defaultBranch;
+    const held = await heldFileAt(c, loaded, treePath, ref);
+    if (held !== undefined) return held ? rawFileResponse(held) : c.json({ error: 'File not found' }, 404);
     // The read right, or with `path_access` on a level that reads this path (S4, A2.11, `ConfigRequestPaths`). In view
     // mode an agent session reads a config file at the volume head at its level (M1 is git only).
     const { fileRead } = await assertConfigRead(c, loaded.row.accountId, projectId, {
@@ -1014,7 +1050,6 @@ export function registerProjectFilesRoutes(): void {
     // path isn't even confirmed to exist. Mirrors files/content (above).
     // The paths are the head's and those of the version read: a file moved since is denied there too.
     // On a config volume the version read is the one the store serves; on git, the commit resolved first (`gitReadAt`).
-    const ref = c.req.query('ref') || loaded.row.defaultBranch;
     const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
     if (store.kind !== 'git') {
       const denier = await resourceDenierAtRef(denierContext(loaded, projectId, fileRead), servedVersion(store, ref));
@@ -1025,8 +1060,7 @@ export function registerProjectFilesRoutes(): void {
       }
       try {
         const files = volumeFilesOf(store, ref);
-        const bytes = await files.source.readFileBytes(treePath, { at: files.at });
-        return new Response(new Uint8Array(bytes), { status: 200, headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+        return rawFileResponse(await files.source.readFileBytes(treePath, { at: files.at }));
       } catch (error) {
         rethrowDatabaseError(error);
         const unavailable = volumeUnavailable(c, projectId, error);
@@ -1044,15 +1078,7 @@ export function registerProjectFilesRoutes(): void {
     }
     if ((await resourceDenierAtRef(denierContext(loaded, projectId, fileRead), read.at))?.isDenied(treePath)) return c.json({ error: 'File not found' }, 404);
     try {
-      const bytes = await readRepoFileBytes(read.project, treePath, read.at, { freshOnMiss: true });
-      return new Response(new Uint8Array(bytes), {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'Cache-Control': 'no-store',
-          'X-Content-Type-Options': 'nosniff',
-        },
-      });
+      return rawFileResponse(await readRepoFileBytes(read.project, treePath, read.at, { freshOnMiss: true }));
     } catch (error) {
       return gitFileReadFailure(c, error) as never;
     }

@@ -405,7 +405,7 @@ flow(
         check((await w.content("prompts/a.md")) === "A1\n", "prompts/a.md still reads A1", null);
       });
 
-      await ctx.step("OWNER reads the held change request (open, head `held:<kortix session>`, reason `automerge`, no revision: path_access off), its diff (prompts/a.md and prompts/b.md), and merges it → 200: one version authored by OWNER", async () => {
+      await ctx.step("OWNER reads the held change request (open, head `held:<kortix session>`, reason `automerge`, no revision: path_access off), its diff (prompts/a.md and prompts/b.md), prompts/a.md as proposed, and merges it → 200: one version authored by OWNER", async () => {
         const params = { ...w.params, crId: held.cr_id };
         const read = await w.owner.get(CHANGE_REQUEST, { params });
         read
@@ -423,6 +423,10 @@ flow(
         diff.status(200);
         const files = diff.json<{ files: Array<{ path: string; status: string }> }>().files.map((f) => `${f.path}:${f.status}`);
         check(JSON.stringify(files) === JSON.stringify(["prompts/a.md:modified", "prompts/b.md:modified"]), "the diff names the two files", files);
+        // The files as proposed, at the ref the diff names; the change's own head ref names no version.
+        const ref = diff.json<{ files_ref: string }>().files_ref;
+        check((await w.content("prompts/a.md", ref)) === "A2\n" && (await w.content("prompts/a.md")) === "A1\n", "the diff's files_ref reads A2 while the head reads A1", ref);
+        check((await w.content("prompts/a.md", `held:${kortix.sessionId}`)) === null, "head_ref names no file: 404", null);
         (await w.owner.post(`${CHANGE_REQUEST}/merge`, {}, { params })).status(200).body().has("$.change_request.status", "merged");
         const head = await w.head();
         check(head.author.kind === "person" && head.author.id === ctx.P.OWNER.userId && head.parent_id === edited, "the merge is OWNER's version on the edit", head);

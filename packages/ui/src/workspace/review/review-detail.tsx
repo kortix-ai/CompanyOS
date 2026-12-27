@@ -83,7 +83,7 @@ import { ChangeOutputPreview } from './change-output-preview';
 import { isPreviewableOutput } from './change-output-tiles';
 import { ChangeOutputs, type ChangeOutputFile } from './change-outputs';
 import { DismissReasonPopover } from './dismiss-reason-popover';
-import { isHeldRef, isSuggestionRef } from './map';
+import { changeFilesRef, isHeldRef, isSuggestionRef } from './map';
 import { readMergeError } from '../../files/project/merge-failure';
 import { commentAnchors, useOutputComments } from './output-comments';
 import { outputKind, outputShape, SMALL_LINES } from './output-shape';
@@ -284,7 +284,7 @@ function ChangeBody({
   const [diffOpen, setDiffOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useDetailsOpen();
   const projectId = useProjectContext()?.projectId ?? '';
-  const headRef = diff.data?.head_sha || d.advanced.headSha || d.advanced.headRef;
+  const headRef = changeFilesRef(diff.data, d.advanced);
 
   // The agent's report: file lines describe outputs, the rest is text.
   const summaryLine = `#${d.number} · ${d.advanced.headRef} → ${d.advanced.baseRef}`;

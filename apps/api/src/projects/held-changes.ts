@@ -1575,6 +1575,8 @@ export interface HeldDiff {
   deletions: number;
   patch: string;
   patch_truncated: boolean;
+  /** Open only: the `ref` the file routes serve the proposed files at ({@link heldFilesRef}). */
+  files_ref?: string;
 }
 
 /** A refusal is 409: `CR_HELD_FILES_GONE` or `CR_HELD_BASE_UNAVAILABLE`. A volume outage throws (503). */
@@ -1641,15 +1643,67 @@ export async function heldChangeDiff(
       if (!record.version_id) return filesGone(cr);
       return { ok: true, diff: await versionDiff(cv, project, record.version_id, hide, viewHides) };
     }
-    const files = await heldFilesOf(cr.crId);
-    if (files.length === 0) return filesGone(cr);
-    const scoped = hide ? await hiddenInHeldChange(cv, () => heldChangeHead(cv), project, record, files, hide) : null;
-    const hidden = eitherHides(scoped, viewHides);
-    return { ok: true, diff: await openDiff(cv, record.base, hidden ? files.filter((f) => !hidden(f.path)) : files) };
+    const files = await visibleHeldFiles(cv, project, cr, record, hide, viewHides);
+    if (!files) return filesGone(cr);
+    return { ok: true, diff: { ...(await openDiff(cv, record.base, files)), files_ref: heldFilesRef(cr.crId, files) } };
   } catch (error) {
     if (isUnknownVersion(error)) return baseUnavailable(cr);
     throw volumeReadUnavailable(project.projectId, error) ?? error;
   }
+}
+
+/** The files of open held request `cr` its caller sees (`hide`, `viewHides`: {@link heldChangeDiff}); null when it holds none. */
+async function visibleHeldFiles(
+  cv: ConfigVolume,
+  project: Pick<ProjectRow, 'projectId' | 'manifestPath'>,
+  cr: ChangeRequestRow,
+  record: HeldChangeRecord,
+  hide: HeldScope | undefined,
+  viewHides: HiddenPaths,
+): Promise<HeldFile[] | null> {
+  const files = await heldFilesOf(cr.crId);
+  if (files.length === 0) return null;
+  const scoped = hide ? await hiddenInHeldChange(cv, () => heldChangeHead(cv), project, record, files, hide) : null;
+  const hidden = eitherHides(scoped, viewHides);
+  return hidden ? files.filter((f) => !hidden(f.path)) : files;
+}
+
+/**
+ * The `ref` of the files open held request `crId` proposes: `held:<cr_id>:`
+ * and a digest of the paths and bytes the caller sees. A later write to one
+ * of them makes another ref, so a client never keeps the earlier text.
+ */
+function heldFilesRef(crId: string, visible: HeldFile[]): string {
+  const digest = createHash('sha256');
+  for (const f of visible) digest.update(`${f.path}\0${heldDigest(f.content)}\0`);
+  return `${HELD_HEAD_REF_PREFIX}${crId}:${digest.digest('hex').slice(0, 16)}`;
+}
+
+/** The change request a `held:` ref names ({@link heldFilesRef}), or `person` or a session id for a `head_ref`, which names no files. */
+export function heldRefTarget(ref: string): string | null {
+  return ref.startsWith(HELD_HEAD_REF_PREFIX) ? ref.slice(HELD_HEAD_REF_PREFIX.length).replace(/:.*/, '') : null;
+}
+
+/**
+ * The bytes held request `cr` proposes at `path`, for the file routes. Null,
+ * a missing file, unless `ref` is the {@link heldFilesRef} of what the caller
+ * sees now: so it serves no path the diff leaves out (`hide`, `viewHides`:
+ * {@link heldChangeDiff}), and no text a diff read earlier did not show.
+ */
+export async function heldChangeFile(
+  project: Pick<ProjectRow, 'projectId' | 'manifestPath'>,
+  cr: ChangeRequestRow,
+  ref: string,
+  path: string,
+  hide: HeldScope,
+  viewHides: HiddenPaths,
+): Promise<Uint8Array | null> {
+  const record = cr.status === 'open' ? heldChangeOf(cr) : null;
+  const cv = record && (await findConfigVolume(project.projectId));
+  if (!record || !cv) return null;
+  const files = await visibleHeldFiles(cv, project, cr, record, hide, viewHides);
+  if (!files || heldFilesRef(cr.crId, files) !== ref) return null;
+  return files.find((f) => f.path === path)?.content ?? null;
 }
 
 async function openDiff(cv: ConfigVolume, base: string, held: HeldFile[]): Promise<HeldDiff> {

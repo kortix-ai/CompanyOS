@@ -99,14 +99,16 @@ export function outputPreviewList(diffFiles: OutputDiffFile[], path: string): { 
 }
 
 /**
- * The ref the outputs are read at: the head commit (the diff's, then the
- * item's), the head branch as a last resort. Empty when none is known.
+ * The ref the outputs are read at: the held files the diff shows, the head
+ * commit (the diff's, then the item's), the head branch as a last resort.
+ * Empty when none is known: a held change's `held:` head ref names no files.
  */
 export function changeHeadRef(
-  diff: { head_sha?: string | null } | undefined,
+  diff: { files_ref?: string; head_sha?: string | null } | undefined,
   detail: Pick<ReviewChangeDetail, 'advanced'>,
 ): string {
-  return diff?.head_sha || detail.advanced.headSha || detail.advanced.headRef || '';
+  const { headSha, headRef } = detail.advanced;
+  return diff?.files_ref || diff?.head_sha || headSha || (headRef.startsWith('held:') ? '' : headRef);
 }
 
 /** "people/plan.docx" → name "plan.docx", folder "people". */

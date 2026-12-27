@@ -164,7 +164,7 @@ export function MaintenanceBanner({ config }: MaintenanceBannerProps) {
   const title = config.title || lc.defaultTitle;
 
   return (
-    <div className="animate-in fade-in fixed right-4 bottom-4 z-[110] w-[360px] max-w-[calc(100vw-2rem)] duration-250 ease-out">
+    <div className="animate-in fade-in fixed right-4 bottom-4 z-[110] w-[360px] max-w-[calc(100vw-2rem)] duration-slow ease-out">
       <div
         className={cn(
           'bg-background relative flex items-start gap-3 rounded-xl border p-4 shadow-md',

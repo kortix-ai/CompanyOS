@@ -81,7 +81,7 @@ const COPY = {
 
 /** The fade-and-rise. A word mounted by a swap starts from below (`starting:`). */
 const RISE =
-  'transition-[opacity,translate] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none';
+  'transition-[opacity,translate] duration-slow ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none';
 
 export function StepConnectors(): ReactNode {
   const copy = useLocalizedUiCatalog(COPY);
@@ -140,7 +140,7 @@ export function StepConnectors(): ReactNode {
     >
       <p className="text-foreground flex flex-wrap items-center gap-x-3 gap-y-2 text-xl tracking-tight sm:text-2xl lg:text-3xl">
         <span
-          className={cn('text-muted-foreground duration-400', RISE, !shown && 'translate-y-1.5 opacity-0')}
+          className={cn('text-muted-foreground', RISE, !shown && 'translate-y-1.5 opacity-0')}
         >
           {copy.lead}
         </span>
@@ -148,7 +148,6 @@ export function StepConnectors(): ReactNode {
           <span
             key={group.key}
             style={{
-              transitionDuration: `${leaving ? OUT_MS : 400}ms`,
               transitionDelay: leaving ? undefined : `${(i + 1) * 50}ms`,
             }}
             className={cn(
@@ -167,7 +166,7 @@ export function StepConnectors(): ReactNode {
       <dl
         style={{ transitionDelay: `${(groups.length + 1) * 50}ms` }}
         className={cn(
-          'border-border grid grid-cols-1 gap-6 border-t pt-6 duration-400 sm:grid-cols-2',
+          'border-border grid grid-cols-1 gap-6 border-t pt-6 sm:grid-cols-2',
           RISE,
           !shown && 'opacity-0',
         )}

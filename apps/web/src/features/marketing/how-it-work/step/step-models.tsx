@@ -158,7 +158,7 @@ function Swap<T extends { id: string }>({
         key={item.id}
         aria-hidden={leaving || undefined}
         className={cn(
-          'text-foreground absolute inset-0 transition-[opacity,scale,translate,filter] duration-300 ease-out motion-reduce:transition-none',
+          'text-foreground absolute inset-0 transition-[opacity,scale,translate,filter] duration-slow ease-out motion-reduce:transition-none',
           className,
           leaving ? ['opacity-0 blur-xs', motion.to] : ['starting:opacity-0 starting:blur-xs', motion.from],
         )}
@@ -214,7 +214,7 @@ export function StepModels(): ReactNode {
   /** The panel's own entrance: the globe, then the card 70ms later. Opacity
    *  only under reduced motion. */
   const band = cn(
-    'transition-[opacity,translate] duration-400 ease-[cubic-bezier(0.23,1,0.32,1)]',
+    'transition-[opacity,translate] duration-slow ease-[cubic-bezier(0.23,1,0.32,1)]',
     !drawn && 'opacity-0 motion-safe:translate-y-2',
   );
 

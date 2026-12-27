@@ -616,8 +616,8 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
           data-mega-reveal=""
           style={{ height: openMenu ? panelHeight : 0 }}
           className={cn(
-            'absolute inset-x-0 top-full hidden overflow-hidden transition-[height] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none lg:block',
-            openMenu ? 'shadow-md duration-240' : 'duration-180',
+            'absolute inset-x-0 top-full hidden overflow-hidden transition-[height] duration-moderate ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none lg:block',
+            openMenu && 'shadow-md',
             instant && 'transition-none',
             overBand && 'dark',
           )}

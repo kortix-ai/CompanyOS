@@ -169,7 +169,7 @@ export function UseCasesSection({ items, linkable }: { items: UseCaseItem[]; lin
         >
           <div className="overflow-hidden">
             <div
-              className="transition-transform duration-320 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none"
+              className="transition-transform duration-slow ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none"
               style={{
                 width: `${(teams.length / shown) * 100}%`,
                 transform: `translateX(${-(start / teams.length) * 100}%)`,

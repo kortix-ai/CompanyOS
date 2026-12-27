@@ -63,8 +63,8 @@ const WIDTH = ['max-w-98', 'max-w-92', 'max-w-87', 'max-w-81'];
 const TICK_MS = 2800;
 
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
-/** `EASE_OUT` over 0.4 s, for the parts CSS moves. */
-const MOVE = 'duration-400 ease-[cubic-bezier(0.22,1,0.36,1)]';
+/** `duration-slow`, for the slide the script plays beside the CSS transitions. */
+const MOVE_MS = 300;
 
 export function StepSourceOfTruth(): ReactNode {
   const changes = useLocalizedUiCatalog(CHANGES);
@@ -97,7 +97,7 @@ export function StepSourceOfTruth(): ReactNode {
     const place = rest[0].offsetTop - first.offsetTop;
     for (const row of rest.slice(0, VISIBLE - 1)) {
       row.animate?.([{ transform: `translateY(${-place}px)` }, { transform: 'none' }], {
-        duration: 400,
+        duration: MOVE_MS,
         easing: EASE_OUT,
       });
     }
@@ -127,12 +127,13 @@ export function StepSourceOfTruth(): ReactNode {
                 transitionDelay: ticked ? undefined : `${slot * 60}ms`,
               }}
               className={cn(
-                'bg-background border-border flex w-full items-center gap-3 rounded-2xl border px-4 py-3 transition-[opacity,max-width,translate] motion-reduce:transition-none',
-                MOVE,
+                'bg-background border-border flex w-full items-center gap-3 rounded-2xl border px-4 py-3 transition-[opacity,max-width,translate] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
                 WIDTH[Math.min(slot, VISIBLE - 1)],
                 slot === 0 && 'shadow-sm',
                 slot === 0 && ticked && 'starting:-translate-y-3 starting:opacity-0!',
-                leaving && 'pointer-events-none absolute inset-x-0 bottom-0 mx-auto duration-200',
+                leaving
+                  ? 'duration-moderate pointer-events-none absolute inset-x-0 bottom-0 mx-auto'
+                  : 'duration-slow',
               )}
             >
               <span className="bg-card text-foreground flex size-8 shrink-0 items-center justify-center rounded-xl">
@@ -156,8 +157,7 @@ export function StepSourceOfTruth(): ReactNode {
 
       <p
         className={cn(
-          'text-muted-foreground pt-3 text-sm transition-opacity delay-300 motion-reduce:transition-none',
-          MOVE,
+          'text-muted-foreground pt-3 text-sm transition-opacity delay-300 duration-slow ease-out motion-reduce:transition-none',
           !entered && 'opacity-0',
         )}
       >

@@ -421,9 +421,9 @@ function TriggerCard({ className }: { className?: string }) {
         <span
           role="img"
           aria-label={tMarketing('textfb8d3b01db07')}
-          className="bg-kortix-blue relative h-5 w-8.5 shrink-0 rounded-full"
+          className="bg-kortix-blue relative h-[20px] w-[34px] shrink-0 rounded-full"
         >
-          <span className="absolute top-0.5 right-0.5 size-4 rounded-full bg-white shadow-sm" />
+          <span className="absolute top-[2px] right-[2px] size-[16px] rounded-full bg-white shadow-sm" />
         </span>
       </div>
       <p className="text-muted-foreground px-4 py-2 text-xs">{tMarketing('text3591d25578ce')}</p>

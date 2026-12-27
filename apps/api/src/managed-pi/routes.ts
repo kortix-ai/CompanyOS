@@ -18,6 +18,7 @@
  */
 import { timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
+import { COMPILED_AGENT_CONFIG_GZ_CAPABILITY } from '@kortix/api-contract/compiled-agent-config-env';
 import {
   RUNTIME_LOG_CAPABILITY,
   RUNTIME_STABLE_MESSAGE_ID_CAPABILITY,
@@ -119,13 +120,13 @@ export function registerManagedPiRoutes(): void {
         const agent = sessionAgent(compiled, s.metadata?.kortix_agent);
         const [off, now] = [toolsOff(agent ?? undefined), await toolsOffNow(s)];
         // Tools belong to the Platinum agent the session was made on. One taken away ends the session's
-        // prompts (`outdated`); one added needs a new session, and this one keeps what it has.
+        // prompts (`outdated`); one added needs a new session; this one takes the new prompt.
         if (off.some((tool) => !now.includes(tool))) {
           await changeSession(id, { metadata: { kortix_outdated: 'tools', kortix_config_etag } });
           return c.json({ error: "This session's agent has fewer tools now. Start a new session.", code: 'session_outdated' }, 409);
         }
         if (now.length !== off.length) {
-          await changeSession(id, { metadata: { kortix_outdated: null, kortix_config_etag } });
+          await changeSession(id, { instructions: instructionsOf(agent, now), metadata: { kortix_outdated: null, kortix_config_etag } });
           return c.json({ ...answer, runtime_reload: 'kept-old' });
         }
         change.instructions = instructionsOf(agent);
@@ -161,7 +162,7 @@ export function registerManagedPiRoutes(): void {
     const failed = s.worker_status === 'failed';
     return c.json({
       daemon: 'ok',
-      capabilities: [RUNTIME_LOG_CAPABILITY, RUNTIME_TURNS_CAPABILITY, RUNTIME_STABLE_MESSAGE_ID_CAPABILITY, 'session.log.v2'],
+      capabilities: [RUNTIME_LOG_CAPABILITY, RUNTIME_TURNS_CAPABILITY, RUNTIME_STABLE_MESSAGE_ID_CAPABILITY, 'session.log.v2', COMPILED_AGENT_CONFIG_GZ_CAPABILITY],
       status: ready ? 'ok' : failed ? 'error' : 'starting',
       runtimeReady: ready,
       boot_error: failed ? s.error ?? 'the managed session failed' : null,

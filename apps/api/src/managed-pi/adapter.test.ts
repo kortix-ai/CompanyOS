@@ -205,8 +205,10 @@ describe('adapter', () => {
 
   test('a config push that adds a tool keeps the session as it is', async () => {
     agents = [{ id: 'agt_1', name: 'x', version: 1, tools: [{ type: 'agent_toolset', configs: [{ name: 'bash', enabled: false }] }] }];
-    const res = await push({ runtimeEnv: { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { worker: {} } }) } });
+    const res = await push({ runtimeEnv: { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { worker: { prompt: 'New.' } } }) } });
     expect(await res.json()).toMatchObject({ runtime_reload: 'kept-old' });
+    expect(patches().at(-1).instructions).toContain('New.');
+    expect(patches().at(-1).instructions).toContain('off for you: bash');
   });
 
   test("another agent's variables never reach the session, and it takes no prompt as that agent", async () => {
@@ -258,8 +260,9 @@ describe('adapter', () => {
   test('health names the config the session runs, which is what makes Kortix push a newer one', async () => {
     session = { ...live, metadata: { ...live.metadata, kortix_config_etag: 'e1' } };
     const res = await managedPiRuntimeApp.request('/ses_1/kortix/health', { headers: { authorization: `Bearer ${KEY}` } });
-    const { agent_config_etag } = (await res.json()) as { agent_config_etag: string };
+    const { agent_config_etag, capabilities } = (await res.json()) as { agent_config_etag: string; capabilities: string[] };
     expect(agent_config_etag).toBe('e1');
+    expect(capabilities).toContain('agent-config.env-gz.v1');
   });
 
   test('a prompt while Platinum still builds the session is not ready yet, not failed', async () => {

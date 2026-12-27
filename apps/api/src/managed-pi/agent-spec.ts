@@ -141,9 +141,8 @@ export const BASE_SYSTEM = [
   'Use your tools to act, in small steps you can check. Report only what you did or saw. Lead with the result, in plain words.',
 ].join('\n');
 
-/** The Kortix agent's own prompt, and the tools it lacks. Null: nothing to add. */
-export function instructionsOf(agent: CompiledAgent | null): string | null {
-  const off = toolsOff(agent ?? undefined);
+/** The Kortix agent's own prompt, and the tools the session lacks. Null: nothing to add. */
+export function instructionsOf(agent: CompiledAgent | null, off: readonly string[] = toolsOff(agent ?? undefined)): string | null {
   const parts = [agent?.prompt?.trim(), off.length ? `These tools are off for you: ${off.join(', ')}. Say so when a task needs one.` : ''].filter(Boolean);
   return parts.length ? parts.join('\n\n') : null;
 }

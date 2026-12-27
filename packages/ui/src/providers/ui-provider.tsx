@@ -551,7 +551,7 @@ const UiContext = React.createContext<UiContextValue>({
   resolvePreviewUrl: undefined,
 });
 
-export interface UiProviderProps {
+interface UiProviderProps {
   strings?: UiStringsInput;
   link?: UiLinkComponent;
   /** Default: a plain <img>. apps/web passes `next/image`. */

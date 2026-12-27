@@ -128,14 +128,20 @@ for (const id of [...APP_ONLY, 'zod']) {
   });
 }
 
-/** Motion's `LazyMotion` wrapper and its on/off flag are a few hundred bytes; the rest is the engine. */
-const MOTION_SHELL = ['motion/react#LazyMotion', 'motion/react#MotionGlobalConfig'];
+/**
+ * Two names the walk sees and the bundle does not pay for: Motion's on/off flag
+ * is one object, and `LazyMotion` belongs to `UiProvider`, which the bundler
+ * drops while the UI host mounts `UiHostProvider`. Mounting `UiProvider` there
+ * brings 40 KB of the engine back.
+ */
+const FREE_OF_CHARGE = ['motion/react#MotionGlobalConfig', 'motion/react#LazyMotion'];
 
 test('the home page loads no animation engine and no widget library', () => {
   const home = walk([...ENTRIES, ...HOME]);
   expect(home.has('apps/web/src/features/marketing/landing-hero/session-chat.tsx')).toBe(true);
-  const engines = [...home.keys()].filter((id) => /^(motion|framer-motion|@base-ui)\b/.test(id) && !MOTION_SHELL.includes(id));
+  const engines = [...home.keys()].filter((id) => /^(motion|framer-motion|@base-ui)\b/.test(id) && !FREE_OF_CHARGE.includes(id));
   expect(engines.map((id) => chainIn(home, id).join(' > '))).toEqual([]);
+  expect(importsOf(UI_HOST).flatMap(({ names }) => names)).not.toContain('UiProvider');
 });
 
 /**

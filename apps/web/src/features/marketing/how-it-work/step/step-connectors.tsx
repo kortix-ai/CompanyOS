@@ -104,6 +104,7 @@ export function StepConnectors(): ReactNode {
     return () => {
       window.clearInterval(id);
       window.clearTimeout(swap);
+      setLeaving(false); // a swap cut short would leave the names faded out
     };
   }, [reduced, onScreen]);
 

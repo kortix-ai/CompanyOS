@@ -145,3 +145,25 @@ test.each([
   expect(warn).toHaveBeenCalledTimes(1);
   warn.mockRestore();
 });
+
+test('tool names that were fading out are back when the panel returns to the screen', () => {
+  mount(<StepConnectors />);
+  intersect(true);
+  const faded = () => [...host.querySelectorAll('p > span')].filter((span) => span.classList.contains('opacity-0'));
+  expect(faded()).toHaveLength(0);
+  advance(10_000);
+  expect(faded().length).toBeGreaterThan(0);
+  intersect(false); // mid-fade
+  intersect(true);
+  expect(faded()).toHaveLength(0);
+});
+
+test('a panel that left and came back within one observer report counts as on screen', () => {
+  mount(<StepSourceOfTruth />);
+  act(() => {
+    for (const { report, targets } of observers)
+      report(targets.flatMap((target) => [false, true].map((isIntersecting) => ({ isIntersecting, target }))));
+  });
+  advance(2800);
+  expect(read()).toContain('Machine image updated');
+});

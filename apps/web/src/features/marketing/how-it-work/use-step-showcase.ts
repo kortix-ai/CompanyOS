@@ -2,30 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-/** Start the CLI movie when the showcase scrolls into view. */
-export function useStepShowcaseStart(start: () => void) {
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = rootRef.current;
-    if (!el) return;
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          io.disconnect();
-          start();
-        }
-      },
-      { threshold: 0.35 },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  return rootRef;
-}
-
 /**
  * Reveal once, cycle only while on screen.
  *
@@ -42,9 +18,11 @@ export function usePanelActivity() {
     const el = ref.current;
     if (!el) return;
     const io = new IntersectionObserver(
-      ([entry]) => {
-        setVisible(entry.isIntersecting);
-        if (entry.isIntersecting) setDrawn(true);
+      (entries) => {
+        // One report can hold a leave and a return: the last entry is the current state.
+        const onScreen = entries.at(-1)?.isIntersecting ?? false;
+        setVisible(onScreen);
+        if (onScreen) setDrawn(true);
       },
       { threshold: 0.3 },
     );

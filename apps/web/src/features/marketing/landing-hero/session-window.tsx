@@ -3,9 +3,7 @@
 import { cn } from '@kortix/ui';
 import { Button } from '@kortix/ui/button';
 import { CountBadge } from '@kortix/ui/count-badge';
-import Hint from '@kortix/ui/hint';
 import { ProgressRing } from '@kortix/ui/progress-ring';
-import { SidebarToggle } from '@kortix/ui/workspace';
 import {
   ArrowUpIcon,
   CaretDownIcon,
@@ -139,10 +137,7 @@ function Sidebar({ session }: { session?: string }) {
           <span className="text-sm font-medium">Arcadia</span>
           <CaretUpDownIcon className="text-muted-foreground size-3.5 shrink-0" />
         </div>
-        <div className="flex gap-3">
-          <MagnifyingGlassIcon className="size-4" />
-          <SidebarToggle className="size-4" />
-        </div>
+        <MagnifyingGlassIcon className="size-4" />
       </div>
 
       <div className="flex flex-col gap-0.5 px-2 pt-1 pb-4">
@@ -299,7 +294,7 @@ export function HeaderTools({ sharing }: { sharing: boolean }) {
   return (
     <div className="flex items-center gap-1.5">
       {DEV_TOOLS.map(({ id, label, Icon }) => (
-        <Hint key={id} side="bottom" sideOffset={4} label={label}>
+        <span key={id} className="group/tool relative flex">
           <Button
             variant="ghost"
             size="icon"
@@ -310,7 +305,14 @@ export function HeaderTools({ sharing }: { sharing: boolean }) {
           >
             <Icon className="size-4" />
           </Button>
-        </Hint>
+          {/* The app's hint, in CSS: the button carries the name, so this is for the eye only. */}
+          <span
+            aria-hidden
+            className="bg-foreground text-background pointer-events-none invisible absolute top-full left-1/2 z-10 mt-1 -translate-x-1/2 rounded-md px-2 py-1 text-xs whitespace-nowrap transition-[visibility] duration-0 group-hover/tool:visible group-hover/tool:delay-80 group-has-focus-visible/tool:visible"
+          >
+            {label}
+          </span>
+        </span>
       ))}
       <Button
         variant="ghost"

@@ -9,6 +9,7 @@ import { MfaGate } from '@/features/auth/mfa-step-up';
 import { NotificationHost } from '@/features/notifications/notification-host';
 import { SignupChatHost, UnderSignupChat } from '@/features/workspace/signup-chat/signup-chat-host';
 import { ProjectSwitchWatcher } from '@/features/workspace/project-switch-watcher';
+import { InteractionProvider } from '@kortix/ui/providers/interaction-provider';
 
 /**
  * Shell for every authenticated app route.
@@ -31,7 +32,7 @@ import { ProjectSwitchWatcher } from '@/features/workspace/project-switch-watche
  */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <>
+    <InteractionProvider>
       {/* useSearchParams needs a Suspense boundary to avoid opting every route
           under (app) into client-side rendering at build time. */}
       <Suspense fallback={null}>
@@ -65,6 +66,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <UnderSignupChat>
         <MfaGate>{children}</MfaGate>
       </UnderSignupChat>
-    </>
+    </InteractionProvider>
   );
 }

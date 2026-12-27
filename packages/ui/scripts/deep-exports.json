@@ -254,6 +254,7 @@
     "./markdown/setup-links/connector-link-info",
     "./markdown/setup-links/secret-intake-form",
     "./markdown/setup-links/util",
+    "./providers/interaction-provider",
     "./providers/ui-provider",
     "./session/actions/project-session-list-helpers",
     "./session/actions/session-actions-menu",

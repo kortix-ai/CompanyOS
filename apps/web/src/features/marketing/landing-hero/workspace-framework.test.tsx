@@ -28,10 +28,8 @@ mock.module('./framework-window', () => ({
   FrameworkWindow: () => <div data-stub="framework-window" />,
 }));
 
-/** Drives the component's real motion hook through the spread module below. */
 let reduced = false;
-const realMotion = await import('motion/react');
-mock.module('motion/react', () => ({ ...realMotion, useReducedMotion: () => reduced }));
+mock.module('@kortix/ui/internal/hooks/use-reduced-motion', () => ({ useReducedMotion: () => reduced }));
 
 const { WorkspaceFramework } = await import('./workspace-framework');
 
@@ -133,9 +131,11 @@ describe('WorkspaceFramework step timeline', () => {
 
   test('reduced motion never animates', () => {
     reduced = true;
-    barNode = { animate: illegalAnimate };
+    let animated = 0;
+    barNode = { animate: () => (animated += 1) };
     const renderer = mount();
     expect(renderer.root.findByProps({ 'aria-roledescription': 'walkthrough' })).toBeTruthy();
+    expect(animated).toBe(0);
     act(() => renderer.unmount());
   });
 });

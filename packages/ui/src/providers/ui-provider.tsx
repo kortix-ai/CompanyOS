@@ -551,21 +551,7 @@ const UiContext = React.createContext<UiContextValue>({
   resolvePreviewUrl: undefined,
 });
 
-export function UiProvider({
-  strings,
-  link,
-  image,
-  useBrand,
-  navigation,
-  i18n,
-  useViewerId,
-  useViewer,
-  updateViewerMetadata,
-  config,
-  components,
-  resolvePreviewUrl,
-  children,
-}: {
+export interface UiProviderProps {
   strings?: UiStringsInput;
   link?: UiLinkComponent;
   /** Default: a plain <img>. apps/web passes `next/image`. */
@@ -594,7 +580,29 @@ export function UiProvider({
   /** Default: the SDK's preview URL. Pass a stable function. */
   resolvePreviewUrl?: UiPreviewUrlResolver;
   children: React.ReactNode;
-}) {
+}
+
+/**
+ * The host adapters alone, without the animation engine. The components animate
+ * with `m.*`, which does nothing outside a `LazyMotion` boundary: a host that
+ * mounts this instead of `UiProvider` mounts `InteractionProvider` around every
+ * route that renders one, and its other pages never download the engine.
+ */
+export function UiHostProvider({
+  strings,
+  link,
+  image,
+  useBrand,
+  navigation,
+  i18n,
+  useViewerId,
+  useViewer,
+  updateViewerMetadata,
+  config,
+  components,
+  resolvePreviewUrl,
+  children,
+}: UiProviderProps) {
   const value = React.useMemo<UiContextValue>(
     () => ({
       strings: { ...defaultUiStrings, ...strings },
@@ -625,11 +633,15 @@ export function UiProvider({
       resolvePreviewUrl,
     ],
   );
+  return <UiContext.Provider value={value}>{children}</UiContext.Provider>;
+}
+
+/** The host adapters and the animation engine, for a whole host. */
+export function UiProvider({ children, ...host }: UiProviderProps) {
   return (
-    <UiContext.Provider value={value}>
-      {/* The components animate with `m.*`, which does nothing outside a LazyMotion boundary. */}
+    <UiHostProvider {...host}>
       <LazyMotion features={loadMotionFeatures}>{children}</LazyMotion>
-    </UiContext.Provider>
+    </UiHostProvider>
   );
 }
 

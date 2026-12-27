@@ -1,10 +1,13 @@
 'use client';
 
+import { cn } from '@kortix/ui';
 import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
-import { AgentMark } from '@kortix/ui/internal/components/agent-mark';
+import { useReducedMotion } from '@kortix/ui/internal/hooks/use-reduced-motion';
+import { BotMarkTile } from '@kortix/ui/internal/components/bot-mark';
 import { BookOpenIcon, CpuIcon, LightningIcon, PlugIcon, ShieldIcon, SparkleIcon } from '@phosphor-icons/react';
-import { AnimatePresence, m, useInView, useReducedMotion, type Transition } from 'motion/react';
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+
+import { usePanelActivity } from '../use-step-showcase';
 
 /**
  * Layer 01 — the repo is the company, drawn as its activity feed (Paper
@@ -21,9 +24,9 @@ import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 
  *   - Rules, triggers, connectors and the machine are declared in `kortix.yaml`.
  * `acme-co` is a placeholder, not a customer.
  *
- * MOTION. Only `transform` and `opacity` move. Rows hand their place over
- * with a layout animation, the new row drops in from above, the old one
- * fades out. Reduced motion shows the first four changes and never cycles.
+ * MOTION. Rows slide down from the place they held, the new row drops in from
+ * above, the old one fades out where it stood. Reduced motion shows the first
+ * four changes and never cycles.
  */
 
 type Kind = 'skills' | 'rules' | 'triggers' | 'agents' | 'memory' | 'connectors' | 'machine';
@@ -59,16 +62,16 @@ const WIDTH = ['max-w-98', 'max-w-92', 'max-w-87', 'max-w-81'];
 /** Long enough to read one row, short enough to feel live. */
 const TICK_MS = 2800;
 
-const EASE_OUT: Transition['ease'] = [0.22, 1, 0.36, 1];
-const MOVE: Transition = { duration: 0.4, ease: EASE_OUT };
+const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
+/** `EASE_OUT` over 0.4 s, for the parts CSS moves. */
+const MOVE = 'duration-400 ease-[cubic-bezier(0.22,1,0.36,1)]';
 
 export function StepSourceOfTruth(): ReactNode {
   const changes = useLocalizedUiCatalog(CHANGES);
   const copy = useLocalizedUiCatalog(COPY);
   const reduced = useReducedMotion();
-  const rootRef = useRef<HTMLDivElement>(null);
-  const entered = useInView(rootRef, { once: true, amount: 0.35 });
-  const onScreen = useInView(rootRef);
+  const { ref: rootRef, visible: onScreen, drawn: entered } = usePanelActivity();
+  const feedRef = useRef<HTMLUListElement>(null);
   // `head` is the index of the newest change; the feed shows the four from it,
   // walking backwards through the list so the next arrival is always new.
   const [head, setHead] = useState(0);
@@ -76,7 +79,7 @@ export function StepSourceOfTruth(): ReactNode {
   const [ticked, setTicked] = useState(false);
 
   useEffect(() => {
-    if (reduced || !onScreen || !entered) return;
+    if (reduced || !onScreen) return;
     const id = window.setInterval(
       () => {
         setTicked(true);
@@ -85,53 +88,81 @@ export function StepSourceOfTruth(): ReactNode {
       TICK_MS,
     );
     return () => window.clearInterval(id);
-  }, [reduced, onScreen, entered]);
+  }, [reduced, onScreen]);
 
-  const rows = Array.from({ length: VISIBLE }, (_, slot) => changes[(head + slot) % changes.length]);
+  // An arrival moves every row one place down: slide each from the place above.
+  useLayoutEffect(() => {
+    const [first, ...rest] = Array.from(feedRef.current?.children ?? []) as HTMLElement[];
+    if (!ticked || !first) return;
+    const place = rest[0].offsetTop - first.offsetTop;
+    for (const row of rest.slice(0, VISIBLE - 1)) {
+      row.animate?.([{ transform: `translateY(${-place}px)` }, { transform: 'none' }], {
+        duration: 400,
+        easing: EASE_OUT,
+      });
+    }
+  }, [head, ticked]);
+
+  // After the first arrival a fifth row is drawn: the one that just fell off, fading out.
+  const rows = Array.from(
+    { length: ticked ? VISIBLE + 1 : VISIBLE },
+    (_, slot) => changes[(head + slot) % changes.length],
+  );
 
   return (
     <div
       ref={rootRef}
       className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-2"
     >
-      <ul className="flex w-full flex-col items-center gap-2">
-        <AnimatePresence initial={false} mode="popLayout">
-          {rows.map((change, slot) => {
-            const Icon = change.kind === 'agents' ? null : ICONS[change.kind];
-            return (
-              <m.li
-                key={change.id}
-                layout={!reduced}
-                initial={{ opacity: 0, y: reduced ? 0 : -12 }}
-                animate={entered ? { opacity: OPACITY[slot], y: 0 } : { opacity: 0 }}
-                exit={{ opacity: 0, transition: { duration: 0.2, ease: EASE_OUT } }}
-                transition={{ ...MOVE, delay: ticked || reduced ? 0 : slot * 0.06 }}
-                className={`bg-background flex w-full items-center gap-3 rounded-2xl border px-4 py-3 ${WIDTH[slot]} ${
-                  slot === 0 ? 'border-border shadow-sm' : 'border-border'
-                }`}
-              >
-                <span className="bg-card text-foreground flex size-8 shrink-0 items-center justify-center rounded-xl">
-                  {Icon ? <Icon className="size-4" /> : <AgentMark slug="support" tile={30} />}
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="text-foreground truncate text-sm font-medium">{change.title}</span>
-                  <span className="text-muted-foreground text-xs">{change.label}</span>
-                </span>
-                <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{AGES[slot]}</span>
-              </m.li>
-            );
-          })}
-        </AnimatePresence>
+      <ul ref={feedRef} className="relative flex w-full flex-col items-center gap-2">
+        {rows.map((change, slot) => {
+          const Icon = change.kind === 'agents' ? null : ICONS[change.kind];
+          const leaving = slot === VISIBLE;
+          return (
+            <li
+              key={change.id}
+              aria-hidden={leaving || undefined}
+              style={{
+                opacity: entered && !leaving ? OPACITY[slot] : 0,
+                transitionDelay: ticked ? undefined : `${slot * 60}ms`,
+              }}
+              className={cn(
+                'bg-background border-border flex w-full items-center gap-3 rounded-2xl border px-4 py-3 transition-[opacity,max-width,translate] motion-reduce:transition-none',
+                MOVE,
+                WIDTH[Math.min(slot, VISIBLE - 1)],
+                slot === 0 && 'shadow-sm',
+                slot === 0 && ticked && 'starting:-translate-y-3 starting:opacity-0!',
+                leaving && 'pointer-events-none absolute inset-x-0 bottom-0 mx-auto duration-200',
+              )}
+            >
+              <span className="bg-card text-foreground flex size-8 shrink-0 items-center justify-center rounded-xl">
+                {Icon ? (
+                  <Icon className="size-4" />
+                ) : (
+                  <BotMarkTile bot={{ bot_id: 'support' }} tile={30} animated={false} className="rounded-md" />
+                )}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-foreground truncate text-sm font-medium">{change.title}</span>
+                <span className="text-muted-foreground text-xs">{change.label}</span>
+              </span>
+              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                {AGES[Math.min(slot, VISIBLE - 1)]}
+              </span>
+            </li>
+          );
+        })}
       </ul>
 
-      <m.p
-        initial={{ opacity: 0 }}
-        animate={entered ? { opacity: 1 } : undefined}
-        transition={{ ...MOVE, delay: reduced ? 0 : 0.3 }}
-        className="text-muted-foreground pt-3 text-sm"
+      <p
+        className={cn(
+          'text-muted-foreground pt-3 text-sm transition-opacity delay-300 motion-reduce:transition-none',
+          MOVE,
+          !entered && 'opacity-0',
+        )}
       >
         {copy.caption} <span className="text-foreground font-mono">{copy.repo}</span>
-      </m.p>
+      </p>
     </div>
   );
 }

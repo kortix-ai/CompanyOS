@@ -444,6 +444,7 @@
     "./progress": "./src/primitives/progress.tsx",
     "./progress-ring": "./src/primitives/progress-ring.tsx",
     "./project-icon-picker": "./src/primitives/project-icon-picker.tsx",
+    "./providers/interaction-provider": "./src/providers/interaction-provider.tsx",
     "./providers/ui-provider": "./src/providers/ui-provider.tsx",
     "./radio-group": "./src/primitives/radio-group.tsx",
     "./resizable": "./src/primitives/resizable.tsx",
@@ -2293,6 +2294,10 @@
       "./project-icon-picker": {
         "types": "./dist/primitives/project-icon-picker.d.ts",
         "import": "./dist/primitives/project-icon-picker.js"
+      },
+      "./providers/interaction-provider": {
+        "types": "./dist/providers/interaction-provider.d.ts",
+        "import": "./dist/providers/interaction-provider.js"
       },
       "./providers/ui-provider": {
         "types": "./dist/providers/ui-provider.d.ts",

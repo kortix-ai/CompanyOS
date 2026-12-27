@@ -61,7 +61,7 @@ export function I18nProvider({
   //
   // Inside the boundary the wait broke hydration. The providers above it
   // (`AuthProvider` publishing `isLoading: false`, next-themes the system
-  // theme, `LazyMotionProvider` its features) committed first and changed
+  // theme) committed first and changed
   // their context while the boundary still waited. React cannot hydrate a
   // suspended boundary whose context changed: it deleted the server HTML and
   // rendered the page again in the browser, blank until the catalog arrived

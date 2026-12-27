@@ -1,6 +1,7 @@
 'use client';
 
 import { CopyButton } from '@kortix/ui/markdown';
+import { InteractionProvider } from '@kortix/ui/providers/interaction-provider';
 import { KortixLogo } from '@/components/sidebar/kortix-logo';
 import { Badge } from '@kortix/ui/badge';
 import { Button } from '@/components/ui/marketing/button';
@@ -645,7 +646,9 @@ function WebSurface() {
 function CopyInstallCommand() {
   return (
     <span className="border-border bg-background/80 absolute top-2 right-2 z-10 inline-flex rounded-lg border shadow-sm backdrop-blur-sm sm:top-3 sm:right-3">
-      <CopyButton code={KORTIX_CLI_INSTALL_COMMAND} />
+      <InteractionProvider>
+        <CopyButton code={KORTIX_CLI_INSTALL_COMMAND} />
+      </InteractionProvider>
     </span>
   );
 }

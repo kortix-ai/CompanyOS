@@ -1,6 +1,7 @@
 'use client';
 
 import { CopyButton } from '@kortix/ui/markdown';
+import { InteractionProvider } from '@kortix/ui/providers/interaction-provider';
 import { getEnv } from '@/lib/env-config';
 import { useDeploymentCliInstallCommand } from '@kortix/ui/internal/lib/use-deployment-cli-install-command';
 import { TerminalIcon } from '@phosphor-icons/react';
@@ -46,7 +47,9 @@ export function TerminalBlock() {
         <code className="text-foreground min-w-0 flex-1 truncate font-mono text-xs select-all">
           {command}
         </code>
-        <CopyButton code={command} className="shrink-0" />
+        <InteractionProvider>
+          <CopyButton code={command} className="shrink-0" />
+        </InteractionProvider>
       </div>
     </section>
   );

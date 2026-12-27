@@ -3,6 +3,7 @@
 import { UnifiedMarkdown } from '@kortix/ui/markdown';
 import { ActivityBurst } from '@kortix/ui/session';
 import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
+import { InteractionProvider } from '@kortix/ui/providers/interaction-provider';
 import type { ToolCallBlock } from '@kortix/sdk';
 import { cn } from '@kortix/ui';
 import { m, useReducedMotion, type Transition } from 'motion/react';
@@ -644,17 +645,20 @@ export function StepComputer(): ReactNode {
   const session = sessions[frame.session];
 
   return (
-    <div ref={ref} className="h-full w-full">
-      <div
-        ref={followRef}
-        className={cn(
-          'flex h-full min-h-0 flex-col overflow-hidden',
-          scrolled && 'mask-t-from-80%',
-        )}
-      >
-        {frame.prompt && <UserTurn prompt={session.prompt} />}
-        <AgentTurn session={session} frame={frame} />
+    // The product's own tool rows and markdown need its runtime. It arrives with this tab.
+    <InteractionProvider>
+      <div ref={ref} className="h-full w-full">
+        <div
+          ref={followRef}
+          className={cn(
+            'flex h-full min-h-0 flex-col overflow-hidden',
+            scrolled && 'mask-t-from-80%',
+          )}
+        >
+          {frame.prompt && <UserTurn prompt={session.prompt} />}
+          <AgentTurn session={session} frame={frame} />
+        </div>
       </div>
-    </div>
+    </InteractionProvider>
   );
 }

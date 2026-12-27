@@ -29,7 +29,6 @@ import {
   ListIcon as Menu,
   XIcon as X,
 } from '@phosphor-icons/react';
-import { m, useReducedMotion } from 'motion/react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -70,8 +69,6 @@ const LONG_PRESS_DRIFT_PX = 10;
 /** The mega menu is a desktop surface; below this width the drawer takes over. */
 const DESKTOP_QUERY = '(min-width: 1024px)';
 
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
-
 type MenuId = MegaMenu['id'];
 
 /** Links in the bar that navigate directly, beside the three menus. */
@@ -104,7 +101,6 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
   const { user } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
-  const reduceMotion = useReducedMotion();
   const working = useWorkingSessionCopy();
   const workingSessionHref = useWorkingSessionHref();
   const onWorkingSessionPage = isWorkingSessionPath(pathname);
@@ -443,11 +439,6 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
   const projectsLabel = tHardcodedUi.raw('i18nComplete.text04e2a9728af7');
   const homeLabel = tHardcodedUi.raw('i18nComplete.text7ecec93ed268');
 
-  const panelTransition = {
-    duration: instant || reduceMotion ? 0 : openMenu ? 0.24 : 0.18,
-    ease: EASE_OUT,
-  };
-
   return (
     <>
       {/* Dims the page under an open menu; a click on it closes. */}
@@ -621,13 +612,13 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
         {/* The panel reveal: height from 0 to the open panel's own height,
             ease-out. All panels share one grid cell and cross-fade in place;
             switching menus eases the height to the new panel. */}
-        <m.div
-          initial={false}
-          animate={{ height: openMenu ? panelHeight || 'auto' : 0 }}
-          transition={panelTransition}
+        <div
+          data-mega-reveal=""
+          style={{ height: openMenu ? panelHeight : 0 }}
           className={cn(
-            'absolute inset-x-0 top-full hidden overflow-hidden lg:block',
-            openMenu && 'shadow-md',
+            'absolute inset-x-0 top-full hidden overflow-hidden transition-[height] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none lg:block',
+            openMenu ? 'shadow-md duration-240' : 'duration-180',
+            instant && 'transition-none',
             overBand && 'dark',
           )}
         >
@@ -646,7 +637,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
               />
             ))}
           </div>
-        </m.div>
+        </div>
       </div>
 
       {/* Static full-screen drawer: appears and disappears in the same frame

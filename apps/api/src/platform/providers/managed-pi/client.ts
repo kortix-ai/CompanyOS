@@ -59,6 +59,11 @@ export interface ManagedPiSession {
   status: string;
   last_event_seq: number;
   error: string | null;
+  /** Names of the session's variables; values are never read back. */
+  env_names?: string[];
+  metadata?: Record<string, string>;
+  /** What this session changes of its agent. */
+  overrides?: { model?: { id: string; base_url?: string; thinking?: string } };
   created_at: string;
 }
 

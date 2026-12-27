@@ -71,6 +71,7 @@ import { listResolvedProjectSecrets, parseSessionSecretsAllowlist, secretKeyColl
 
 import { withProjectGitAuth } from './git';
 import { repositoryGeneration } from './repository-generation';
+import { isPlainChat } from '../../managed-pi/agent-spec';
 import { euBoundarySessionProvider, resolveSessionProvider, sessionProviderIsLocked } from './provider-precedence';
 import { accountDataBoundary, DataBoundaryError, dataBoundaryRefusal } from '../../accounts/data-boundary';
 
@@ -1269,6 +1270,8 @@ async function resolveSessionSandboxPlacement(params: {
   agentName: string;
   loadedAgents: LoadedProjectAgents;
   platformMetaAgent: boolean;
+  /** A top-level chat of a workspace agent, with no limits of its own (`runsOnManagedPi`). */
+  plainChat: boolean;
 }): Promise<
   SessionCreateStep<{
     sandboxSlug: string;
@@ -1277,7 +1280,7 @@ async function resolveSessionSandboxPlacement(params: {
     network: EnvironmentNetwork | null;
   }>
 > {
-  const { project, body, agentName, loadedAgents, platformMetaAgent } = params;
+  const { project, body, agentName, loadedAgents, platformMetaAgent, plainChat } = params;
   // Explicit request wins. The selected agent environment is next. The
   // project default and platform default remain the final fallbacks.
   const projectDefaultSandboxSlug = normalizeString(
@@ -1333,11 +1336,12 @@ async function resolveSessionSandboxPlacement(params: {
   const euBoundary = await accountDataBoundary(project.accountId);
   // Managed PI (flag `managed_pi`, experimental): the session's runtime is a
   // Platinum Managed PI session. Chosen here once per session, locked (it has
-  // no box to fail over), for every agent of the workspace; never for an
+  // no box to fail over), for a plain chat of a workspace agent; never for an
   // explicit provider, an account under the EU data boundary, or an agent whose
   // environment declares a network policy (Managed PI cannot enforce one: that
   // session takes the normal path, which enforces it or refuses).
   if (
+    plainChat &&
     !euBoundary &&
     !network &&
     !normalizeString(body.provider) &&
@@ -2278,6 +2282,14 @@ export async function createProjectSession(rawInput: {
     agentName,
     loadedAgents,
     platformMetaAgent,
+    plainChat: isPlainChat({
+      platformMetaAgent,
+      callerSessionId: input.callerSessionId,
+      spaceId: requestedSpace.spaceId,
+      botChatId: marks.botChatId,
+      source: (input.metadata as Record<string, unknown> | undefined)?.source,
+      body,
+    }),
   });
   if (placement.error) return { error: placement.error };
   let { sandboxSlug } = placement;

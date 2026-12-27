@@ -1,11 +1,10 @@
 /**
  * A `managed_pi` session as Kortix reads it: its session-log pages (for the
- * adapter's `/kortix/runtime/log` and for `GET …/sessions/:id/log`), and the
- * Kortix message ids its prompts carried. Managed PI keeps every session's
+ * adapter's `/kortix/runtime/log` and for `GET …/sessions/:id/log`). Managed PI keeps every session's
  * history readable while its sandbox is stopped, so a read never wakes it.
  */
 import { and, eq } from 'drizzle-orm';
-import { sessionSandboxes } from '@kortix/db';
+import { projectSessions, sessionSandboxes } from '@kortix/db';
 import { db } from '../shared/db';
 import { ManagedPiHttpError, managedPiJson, type ManagedPiSession } from '../platform/providers/managed-pi/client';
 import { rootThread, toSessionLogMessage, type MpMessage } from './translate';
@@ -15,51 +14,32 @@ export const PAGE_MAX = 200;
 export const sessionPath = (id: string) => `/v1/sessions/${encodeURIComponent(id)}`;
 export const managedPiMessageId = (seq: number) => `msg_${String(seq).padStart(10, '0')}`;
 
-// replica-local: Kortix message ids by Managed PI message id, per session, as this
-// replica admitted them. A miss shows the Managed PI id: correct, only not the
-// id the sender's optimistic message carried. Bounded: sessions, ids per session
-// (oldest dropped first) and the id's shape.
-const kortixIds = new Map<string, Map<string, string>>();
-const KORTIX_IDS_MAX_SESSIONS = 2_000;
-const KORTIX_IDS_MAX_PER_SESSION = 500;
-// replica-local: prompt message ids already admitted, per session (a retried delivery answers deduplicated).
-const admitted = new Map<string, Set<string>>();
-
 /** A Kortix message id as the prompt route mints it (`msg_` + up to 64 id characters). */
 export const isKortixMessageId = (id: unknown): id is string => typeof id === 'string' && /^msg_[A-Za-z0-9_-]{1,64}$/.test(id);
 
-export function rememberId(session: string, managedPiId: string, kortixId: string) {
-  if (!isKortixMessageId(kortixId)) return;
-  if (kortixIds.size >= KORTIX_IDS_MAX_SESSIONS && !kortixIds.has(session)) kortixIds.delete(kortixIds.keys().next().value!);
-  let m = kortixIds.get(session);
-  if (!m) kortixIds.set(session, (m = new Map()));
-  m.set(managedPiId, kortixId);
-  if (m.size > KORTIX_IDS_MAX_PER_SESSION) m.delete(m.keys().next().value!);
-  let a = admitted.get(session);
-  if (!a) admitted.set(session, (a = new Set()));
-  a.add(kortixId);
-  if (a.size > KORTIX_IDS_MAX_PER_SESSION) a.delete(a.values().next().value!);
-  if (admitted.size > KORTIX_IDS_MAX_SESSIONS) admitted.delete(admitted.keys().next().value!);
+/** What the Kortix session's row says it runs: its agent, and the model picked for it. */
+export async function storedChoice(externalId: string): Promise<{ agentName: string; model: string | null } | null> {
+  const [row] = await db
+    .select({ agentName: projectSessions.agentName, metadata: projectSessions.metadata })
+    .from(sessionSandboxes)
+    .innerJoin(projectSessions, eq(projectSessions.sessionId, sessionSandboxes.sessionId))
+    .where(and(eq(sessionSandboxes.externalId, externalId), eq(sessionSandboxes.provider, 'managed_pi')))
+    .limit(1);
+  if (!row) return null;
+  const model = (row.metadata as { model?: unknown } | null)?.model;
+  return { agentName: row.agentName, model: typeof model === 'string' && model ? model : null };
 }
 
-/** A removed session's ids leave this replica. */
-export function forgetSession(session: string) {
-  kortixIds.delete(session);
-  admitted.delete(session);
-}
+/** A session made before agents were shared: its Platinum agent has every tool, so it gets no project secret. */
+export const isFirstStage = (s: ManagedPiSession) => !s.metadata?.kortix_shared_agent;
 
-/** The session's map, created on first use: a stream holds it and sees ids remembered later. */
-export function idsOf(session: string): ReadonlyMap<string, string> {
-  let m = kortixIds.get(session);
-  if (!m) {
-    if (kortixIds.size >= KORTIX_IDS_MAX_SESSIONS) kortixIds.delete(kortixIds.keys().next().value!);
-    kortixIds.set(session, (m = new Map()));
-  }
-  return m;
+/** Why a session may not run as it is; null when it may. */
+export function outdated(s: ManagedPiSession, agentName: string | undefined): string | null {
+  if (isFirstStage(s)) return null;
+  if (agentName !== s.metadata?.kortix_agent) return 'This session was made with another agent. Start a new session.';
+  if (s.metadata?.kortix_outdated) return "This session's agent has fewer tools now. Start a new session.";
+  return null;
 }
-
-/** Prompt message ids this replica admitted for the session. */
-export const admittedIds = (session: string): ReadonlySet<string> => admitted.get(session) ?? new Set();
 
 /** A Managed PI failure as the daemon contract's error answer. */
 export function upstreamError(err: unknown) {
@@ -78,8 +58,7 @@ export async function logPage(
   const query = new URLSearchParams({ limit: String(q.afterSeq !== null ? PAGE_MAX : q.limit) });
   if (q.beforeSeq !== null) query.set('before', String(q.beforeSeq));
   const page = await managedPiJson<{ data: MpMessage[]; has_more: boolean }>(`${sessionPath(externalId)}/messages?${query}`);
-  const ids = idsOf(externalId);
-  let messages = page.data.map((m) => toSessionLogMessage(m, externalId, ids));
+  let messages = page.data.map((m) => toSessionLogMessage(m, externalId));
   let hasMore = page.has_more;
   if (q.afterSeq !== null) {
     const after = messages.filter((m) => m.seq > q.afterSeq!);

@@ -5,9 +5,12 @@
  * create() makes, for this Kortix session:
  *   1. a Platinum secret holding the session's gateway credential (the egress
  *      proxy adds it to the model calls; the box never sees it);
- *   2. a Platinum agent whose model is the Kortix LLM gateway (OpenAI
- *      compatible), with that secret as its `model_secret`;
- *   3. a Platinum session of that agent. Its id is this provider's external id.
+ *   2. a Platinum session. Its id is this provider's external id. It carries the
+ *      Kortix agent's prompt, its gateway model with that secret as its
+ *      `model_secret`, and the project variables (managed-pi/agent-spec.ts).
+ *
+ * The session runs a Platinum agent shared by every session with the same tools:
+ * found by its name, created on first use, never removed with a session.
  *
  * Every daemon call (`/kortix/health`, `/kortix/runtime/*`) resolves through
  * resolveIngress() to the adapter in this API (apps/api/src/managed-pi/),
@@ -16,12 +19,13 @@
  * transcript reads see a daemon.
  *
  * Platinum stops an idle session's sandbox and wakes it on the next message,
- * so start() and renewLifecycle() have nothing to do.
+ * so renewLifecycle() has nothing to do.
  */
 import { config } from '../../../config';
-import { forgetSession } from '../../../managed-pi/session';
+import { assertNoOwnLimits, createEnv, envRefusal, gatewayModel, instructionsOf, sessionAgent, sharedAgent, toolsOff, toolsOffIn } from '../../../managed-pi/agent-spec';
 import { logger } from '../../../lib/logger';
 import { platformDefaultModelId } from '../../../llm-gateway/models/served-managed-models';
+import { readCompiledAgentConfigEnv } from '@kortix/api-contract/compiled-agent-config-env';
 import { and, eq } from 'drizzle-orm';
 import { sessionSandboxes } from '@kortix/db';
 import { db } from '../../../shared/db';
@@ -37,6 +41,7 @@ import type {
   SandboxIngressRoute,
   SandboxProvider,
   SandboxStatus,
+  SandboxStopOptions,
 } from '../contract';
 import { ManagedPiHttpError, managedPiJson, type ManagedPiAgent, type ManagedPiSession } from './client';
 
@@ -58,9 +63,51 @@ function ownModel(): { provider: string; id: string } | null {
 /** Platinum names: lower case, digits and dashes. */
 const platinumName = (sandboxId: string) => `kortix-${sandboxId.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`.slice(0, 100);
 
-/** What the session's agent says to the model: Kortix's own system prompt comes in stage 2. */
-const STAGE1_SYSTEM =
-  'You are a Kortix agent running in a Linux sandbox. Work in /workspace. Use your tools to act; answer concisely.';
+type SharedAgent = ReturnType<typeof sharedAgent>;
+
+// replica-local: shared agents by name. A miss lists them again; two replicas that
+// create one at the same moment leave two equal agents, and either serves.
+const sharedAgents = new Map<string, ManagedPiAgent>();
+
+/** The name is a hash of the body; an agent somebody edited since is not it. */
+const isSame = (a: { system?: string | null; tools?: unknown }, body: SharedAgent) =>
+  a.system === body.system && toolsOffIn(a.tools).join() === toolsOffIn(body.tools).join();
+
+/** The Platinum agent every session with this content runs: found by name, else created. */
+async function ensureSharedAgent(body: SharedAgent): Promise<ManagedPiAgent> {
+  const known = sharedAgents.get(body.name);
+  if (known) return known;
+  let agent: ManagedPiAgent | undefined;
+  let after: string | null = null;
+  do {
+    const page: { data: Array<ManagedPiAgent & { name: string; system?: string | null; tools?: unknown }>; has_more: boolean } = await managedPiJson(
+      `/v1/agents?limit=100${after ? `&after=${encodeURIComponent(after)}` : ''}`,
+    );
+    agent = page.data.find((a) => a.name === body.name && isSame(a, body));
+    after = page.has_more ? (page.data.at(-1)?.id ?? null) : null;
+  } while (!agent && after);
+  agent ??= await managedPiJson<ManagedPiAgent>('/v1/agents', { method: 'POST', body: JSON.stringify(body) });
+  const found = { id: agent.id, version: agent.version };
+  sharedAgents.set(body.name, found);
+  return found;
+}
+
+/** Starts a session on its shared agent. An agent archived meanwhile is replaced, once. */
+async function createOnSharedAgent(body: SharedAgent, session: Record<string, unknown>): Promise<ManagedPiSession> {
+  for (let attempt = 0; ; attempt++) {
+    const agent = await ensureSharedAgent(body);
+    try {
+      return await managedPiJson<ManagedPiSession>('/v1/sessions', {
+        method: 'POST',
+        body: JSON.stringify({ agent: { type: 'agent', id: agent.id, version: agent.version }, ...session }),
+      });
+    } catch (err) {
+      const gone = err instanceof ManagedPiHttpError && (err.code === 'agent_archived' || err.code === 'agent_not_found');
+      if (!gone || attempt > 0) throw err;
+      sharedAgents.delete(body.name);
+    }
+  }
+}
 
 export class ManagedPiProvider implements SandboxProvider {
   readonly name = 'managed_pi' as const;
@@ -80,10 +127,22 @@ export class ManagedPiProvider implements SandboxProvider {
     if (!own && !gateway.startsWith('https://')) {
       throw new Error(`[managed_pi] the model gateway must be https for a Platinum agent (got ${new URL(gateway).origin})`);
     }
+    // Refused before anything is made: a session or agent Managed PI cannot run as written.
+    assertNoOwnLimits(env.KORTIX_SESSION_CONTEXT);
+    const kortixAgent = sessionAgent(readCompiledAgentConfigEnv(env), env.KORTIX_AGENT_NAME);
+    const model = own ?? gatewayModel(env.KORTIX_MODEL || kortixAgent?.model || platformDefaultModelId(), gateway, kortixAgent?.variant);
+    // Platinum wants a model on the agent too. Every session names its own, so this one never runs
+    // and a new platform default does not split the shared agent.
+    const agentModel = own ?? gatewayModel('set-by-each-session', gateway);
+    const instructions = instructionsOf(kortixAgent);
+    const vars = createEnv(env);
+    if (vars.refused.length) logger.warn('[managed_pi] project variables Platinum does not take', { sandboxId: opts.sandboxId, names: vars.refused });
+    const tooMuch = envRefusal(vars.env);
+    if (tooMuch) throw new Error(`[managed_pi] ${tooMuch}`);
     const name = platinumName(opts.sandboxId ?? opts.name);
     const secretName = `${name}-gateway`;
     // What this create made so far, undone in reverse when a later step fails.
-    const made: { secretId?: string; agentId?: string; sessionId?: string } = {};
+    const made: { secretId?: string } = {};
     try {
       if (!own) {
         // The session's gateway credential, spent only on the gateway's host, in
@@ -95,38 +154,28 @@ export class ManagedPiProvider implements SandboxProvider {
         });
         made.secretId = secret.id;
       }
-      const agent = await managedPiJson<ManagedPiAgent>('/v1/agents', {
-        method: 'POST',
-        body: JSON.stringify({
-          name,
-          metadata: { kortix_sandbox_id: opts.sandboxId ?? '', kortix_account_id: opts.accountId },
-          ...(own
-            ? { model: own }
-            : {
-                model: { provider: 'kortix', id: platformDefaultModelId(), api: 'openai-completions', base_url: gateway.replace(/\/+$/, '') },
-                model_secret: secretName,
-              }),
-          system: STAGE1_SYSTEM,
-        }),
+      const session = await createOnSharedAgent(sharedAgent(toolsOff(kortixAgent ?? undefined), agentModel), {
+        title: opts.name,
+        metadata: {
+          kortix_sandbox_id: opts.sandboxId ?? '',
+          kortix_shared_agent: '1',
+          kortix_agent: (env.KORTIX_AGENT_NAME ?? '').slice(0, 512),
+          ...(made.secretId ? { kortix_agent_secret: made.secretId } : {}),
+        },
+        model,
+        ...(own ? {} : { model_secret: secretName }),
+        ...(instructions ? { instructions } : {}),
+        env: vars.env,
       });
-      made.agentId = agent.id;
-      const session = await managedPiJson<ManagedPiSession>('/v1/sessions', {
-        method: 'POST',
-        body: JSON.stringify({
-          agent: { type: 'agent', id: agent.id, version: agent.version },
-          title: opts.name,
-          metadata: { kortix_sandbox_id: opts.sandboxId ?? '', ...(made.secretId ? { kortix_agent_secret: made.secretId } : {}) },
-        }),
-      });
-      made.sessionId = session.id;
-      logger.info('[managed_pi] session created', { sandboxId: opts.sandboxId, externalId: session.id, agentId: agent.id });
+      logger.info('[managed_pi] session created', { sandboxId: opts.sandboxId, externalId: session.id, agentId: session.agent.id });
       return {
         externalId: session.id,
         baseUrl: managedPiIngressUrl(session.id),
         // Stored on the session_sandboxes row (activation keeps the result's
-        // metadata): remove() deletes from these ids even when Platinum no
-        // longer answers for the session.
-        metadata: { managedPi: { agentId: agent.id, agentVersion: agent.version, secretId: made.secretId ?? null } },
+        // metadata): remove() deletes from it even when Platinum no longer
+        // answers for the session. No `agentId`: that names an agent of the
+        // session's own, which remove() archives.
+        metadata: { managedPi: { sharedAgentId: session.agent.id, agentVersion: session.agent.version, secretId: made.secretId ?? null } },
       };
     } catch (err) {
       await undoCreate(made, opts.sandboxId);
@@ -140,22 +189,21 @@ export class ManagedPiProvider implements SandboxProvider {
 
   async start(externalId: string): Promise<void> {
     // The wake (resume-stopped-sandbox.ts) waits for getStatus() to say running.
-    // Platinum would wake a stopped session only on its next message, so start
-    // it now: a restart builds its sandbox again on the same volumes (history
-    // kept). A session that is not stopped is left alone.
-    const id = encodeURIComponent(externalId);
-    const s = await managedPiJson<ManagedPiSession>(`/v1/sessions/${id}`);
-    if (s.worker_status !== 'stopped') return;
-    await managedPiJson(`/v1/sessions/${id}/restart`, { method: 'POST', body: '{}' });
+    // Up now, if it is not: never cuts a run, and answers once the worker is up.
+    await managedPiJson(`/v1/sessions/${encodeURIComponent(externalId)}/start`, { method: 'POST', body: '{}', signal: AbortSignal.timeout(150_000) });
   }
 
   async renewLifecycle(): Promise<void> {
     // Platinum owns the idle stop of a Managed PI sandbox.
   }
 
-  async stop(externalId: string): Promise<void> {
+  async stop(externalId: string, options?: SandboxStopOptions): Promise<void> {
+    const session = `/v1/sessions/${encodeURIComponent(externalId)}`;
     try {
-      await managedPiJson(`/v1/sessions/${encodeURIComponent(externalId)}/stop`, { method: 'POST' });
+      // Platinum's stop keeps the memory. A Restart wants a fresh process: `/restart` drops it and
+      // boots again, and the start() that follows finds the session up.
+      if (options?.discardMemory) await managedPiJson(`${session}/restart`, { method: 'POST', body: '{}', signal: AbortSignal.timeout(150_000) });
+      else await managedPiJson(`${session}/stop`, { method: 'POST' });
     } catch (err) {
       if (err instanceof ManagedPiHttpError && err.status === 404) return;
       throw err;
@@ -174,8 +222,9 @@ export class ManagedPiProvider implements SandboxProvider {
     } catch (err) {
       if (!(err instanceof ManagedPiHttpError && err.status === 404)) sessionError = err;
     }
-    // The session's own agent and gateway secret go with it.
-    const agentId = stored.agentId ?? session?.agent?.id ?? null;
+    // Its gateway secret goes with it, and so does an agent of its own (sessions made
+    // before agents were shared). A shared agent stays: other sessions run it.
+    const agentId = stored.agentId ?? (stored.shared || session?.metadata?.kortix_shared_agent ? null : session?.agent?.id) ?? null;
     if (agentId) {
       await managedPiJson(`/v1/agents/${encodeURIComponent(agentId)}/archive`, { method: 'POST' }).catch((err) => {
         if (!(err instanceof ManagedPiHttpError && err.status === 404)) logger.warn('[managed_pi] could not archive the session agent', { externalId, error: String(err) });
@@ -189,7 +238,6 @@ export class ManagedPiProvider implements SandboxProvider {
     }
     // The session itself was not removed: the caller's removal lane retries.
     if (sessionError) throw sessionError;
-    forgetSession(externalId);
   }
 
   async getStatus(externalId: string): Promise<SandboxStatus> {
@@ -248,7 +296,7 @@ export class ManagedPiProvider implements SandboxProvider {
   }
 }
 
-type StoredIds = { agentId?: string; secretId?: string };
+type StoredIds = { agentId?: string; secretId?: string; shared?: boolean };
 
 /** The agent and secret ids create() stored on the session_sandboxes row (`metadata.managedPi`). */
 async function storedManagedPiIds(externalId: string): Promise<StoredIds> {
@@ -257,22 +305,20 @@ async function storedManagedPiIds(externalId: string): Promise<StoredIds> {
     .from(sessionSandboxes)
     .where(and(eq(sessionSandboxes.externalId, externalId), eq(sessionSandboxes.provider, 'managed_pi')))
     .limit(1);
-  const m = (row?.metadata as { managedPi?: { agentId?: unknown; secretId?: unknown } } | null)?.managedPi;
+  const m = (row?.metadata as { managedPi?: { agentId?: unknown; sharedAgentId?: unknown; secretId?: unknown } } | null)?.managedPi;
   return {
     ...(typeof m?.agentId === 'string' ? { agentId: m.agentId } : {}),
+    ...(m?.sharedAgentId ? { shared: true } : {}),
     ...(typeof m?.secretId === 'string' ? { secretId: m.secretId } : {}),
   };
 }
 
-/** A failed create removes what it made, newest first: session, agent, secret. Best effort, logged. */
-async function undoCreate(made: { secretId?: string; agentId?: string; sessionId?: string }, sandboxId: string | undefined): Promise<void> {
-  const steps: Array<[string, () => Promise<unknown>]> = [];
-  if (made.sessionId) steps.push(['session', () => managedPiJson(`/v1/sessions/${encodeURIComponent(made.sessionId!)}`, { method: 'DELETE' })]);
-  if (made.agentId) steps.push(['agent', () => managedPiJson(`/v1/agents/${encodeURIComponent(made.agentId!)}/archive`, { method: 'POST' })]);
-  if (made.secretId) steps.push(['secret', () => managedPiJson(`/v1/secrets/${encodeURIComponent(made.secretId!)}`, { method: 'DELETE' })]);
-  for (const [what, run] of steps) {
-    await run().catch((err) => logger.warn('[managed_pi] could not undo a failed create', { sandboxId, what, error: String(err) }));
-  }
+/** A failed create removes the secret it made. Best effort, logged. */
+async function undoCreate(made: { secretId?: string }, sandboxId: string | undefined): Promise<void> {
+  if (!made.secretId) return;
+  await managedPiJson(`/v1/secrets/${encodeURIComponent(made.secretId)}`, { method: 'DELETE' }).catch((err) =>
+    logger.warn('[managed_pi] could not undo a failed create', { sandboxId, what: 'secret', error: String(err) }),
+  );
 }
 
 /** Platinum's `worker_status` in Kortix's status words. Uncertainty is `unknown`, never a kill. */

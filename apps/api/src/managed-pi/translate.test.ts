@@ -23,7 +23,7 @@ function valid(frames: RuntimeFrame[]) {
 
 describe('toSessionLogMessage', () => {
   test('a user message: kortix.session/2, the Kortix id the prompt carried, a text block', () => {
-    const m = toSessionLogMessage(user(1, 3, 'what is 2+2'), T, new Map([['msg_3', 'msg_kortix_1']]));
+    const m = toSessionLogMessage({ ...user(1, 3, 'what is 2+2'), client_id: 'msg_kortix_1' }, T);
     SessionLogMessageSchema.parse(m);
     expect(m).toMatchObject({ message_id: 'msg_kortix_1', thread_id: T, seq: 1, role: 'user', status: 'complete', finish: null });
     expect(m.blocks).toEqual([{ id: 'msg_kortix_1:0', type: 'text', text: 'what is 2+2' }]);
@@ -61,13 +61,13 @@ describe('toSessionLogMessage', () => {
 
 describe('StreamTranslator', () => {
   test('history before the hello starts and ends no turn', () => {
-    const t = new StreamTranslator(T, 10, new Map(), () => at);
+    const t = new StreamTranslator(T, 10, () => at);
     const frames = valid([...t.message(user(1, 4)), ...t.message(reply(2, 10, { status: 'complete' }))]);
     expect(frames.map((f) => f.type)).toEqual(['log.message', 'log.message']);
   });
 
   test('a live turn: busy, streamed text in a live message, the real message replaces it, then idle and kortix.turn', () => {
-    const t = new StreamTranslator(T, 10, new Map(), () => at);
+    const t = new StreamTranslator(T, 10, () => at);
     const start = valid(t.message(user(3, 11)));
     expect(start.map((f) => f.type)).toEqual(['log.message', 'log.status']);
     expect(start[1]!.payload).toEqual({ thread_id: T, status: 'busy' });
@@ -87,7 +87,7 @@ describe('StreamTranslator', () => {
   });
 
   test('a response a newer one supersedes is sent complete; one whose tool still waits is not', () => {
-    const t = new StreamTranslator(T, 0, new Map(), () => at);
+    const t = new StreamTranslator(T, 0, () => at);
     const puts = (frames: RuntimeFrame[]) =>
       valid(frames).filter((f) => f.type === 'log.message').map((f) => (f.payload as { message: { message_id: string; status: string } }).message);
     t.message(reply(2, 5, { id: 'a', blocks: [{ type: 'text', text: 'x' }] }));
@@ -99,7 +99,7 @@ describe('StreamTranslator', () => {
   });
 
   test('frames are written as kortixd writes them and read back', () => {
-    const t = new StreamTranslator(T, 7, new Map(), () => at);
+    const t = new StreamTranslator(T, 7, () => at);
     const text = [sseFrame(t.hello('ep1', 3)), ...t.message(user(1, 8)).map(sseFrame)].join('');
     const parsed = [...parseSse({ text })];
     expect(parsed[0]).toEqual({ event: 'kortix.hello', data: JSON.stringify({ type: 'kortix.hello', at, epoch: 'ep1', head_seq: 7, first_seq: 0, since: 3 }) });

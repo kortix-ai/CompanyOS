@@ -8,7 +8,7 @@
  * delivery, readiness, the event relay, the transcript reads — reaches these
  * routes instead, with the same paths, bodies and answers.
  *
- * Stage 1 answers: `/kortix/health`, `/kortix/runtime/pending`, `…/agents`,
+ * It answers: `/kortix/health`, `/kortix/env`, `/kortix/runtime/pending`, `…/agents`,
  * `…/sessions/:root/prompt`, `…/sessions/:root/abort`, `…/log`,
  * `…/log/messages/:id` and `…/events?schema=v2`. Anything else answers
  * 501 `feature_not_supported`, as kortixd does for a capability it lacks.
@@ -27,7 +27,8 @@ import { logger } from '../lib/logger';
 import { rethrowDatabaseError } from '../shared/database-errors';
 import { KORTIX_SERVICE_CALL_HEADER } from '../shared/kortix-user-context';
 import { ManagedPiHttpError, managedPiFetch, managedPiJson, type ManagedPiSession } from '../platform/providers/managed-pi/client';
-import { admittedIds, idsOf, isKortixMessageId, logPage, managedPiServiceKey, managedPiMessageId, PAGE_MAX, rememberId, sessionPath, upstreamError } from './session';
+import { isFirstStage, isKortixMessageId, logPage, managedPiServiceKey, managedPiMessageId, outdated, PAGE_MAX, sessionPath, storedChoice, upstreamError } from './session';
+import { envPatch, envRefusal, gatewayModel, instructionsOf, projectEnv, sessionAgent, toolsOff, toolsOffIn, type ManagedPiModel } from './agent-spec';
 import { parseSse, sseFrame, StreamTranslator, toSessionLogMessage, type MpMessage } from './translate';
 
 /** The v2 stream's epoch: Managed PI keeps its numbering across sandboxes, so one epoch serves every connection. */
@@ -48,6 +49,26 @@ async function authorized(externalId: string, header: string | undefined): Promi
 
 const seqParam = (v: string | undefined): number | null => (v && /^\d+$/.test(v) ? Number(v) : null);
 
+/** The tools the session's Platinum agent has off. */
+async function toolsOffNow(s: ManagedPiSession): Promise<string[]> {
+  const agent = await managedPiJson<{ tools: unknown }>(`/v1/agents/${encodeURIComponent(s.agent.id)}?version=${s.agent.version}`);
+  return toolsOffIn(agent.tools);
+}
+
+const changeSession = (id: string, patch: Record<string, unknown>) =>
+  managedPiJson<ManagedPiSession>(sessionPath(id), { method: 'POST', body: JSON.stringify(patch) });
+
+/** The model a prompt runs on when it is not the session's: the prompt's own, else the one picked for the session. */
+function modelChange(s: ManagedPiSession, asked: unknown, picked: string | null): ManagedPiModel | null {
+  const now = s.overrides?.model;
+  if (!now?.base_url || s.status === 'running') return null;
+  const own = asked as { providerID?: unknown; modelID?: unknown } | null | undefined;
+  const ref = typeof own?.providerID === 'string' && typeof own.modelID === 'string' ? `${own.providerID}/${own.modelID}` : picked;
+  if (!ref) return null;
+  const next = gatewayModel(ref, now.base_url, now.thinking);
+  return next.id === now.id ? null : next;
+}
+
 export const managedPiRuntimeApp = new Hono();
 
 export function registerManagedPiRoutes(): void {
@@ -58,6 +79,64 @@ export function registerManagedPiRoutes(): void {
       return c.json({ error: 'unauthorized', code: 'unauthorized' }, 401);
     }
     await next();
+  });
+
+  // The project's variables, and a new model or agent prompt, on the live session: what
+  // the env push before a prompt sends (`postEnvToDaemon`). A secret taken away is removed.
+  app.post('/:externalId/kortix/env', async (c) => {
+    const id = c.req.param('externalId');
+    const body = (await c.req.json().catch(() => null)) as {
+      env?: Record<string, string>;
+      revision?: string;
+      runtimeEnv?: Record<string, string | null>;
+      llmGatewayBaseUrl?: string;
+    } | null;
+    if (!body?.env || typeof body.env !== 'object') return c.json({ error: 'env must be an object' }, 400);
+    const answer = { ok: true, revision: body.revision, exported: Object.keys(body.env).length, agent_env_written: true, runtime: 'ok' };
+    try {
+      const [s, stored] = await Promise.all([managedPiJson<ManagedPiSession>(sessionPath(id)), storedChoice(id)]);
+      if (isFirstStage(s)) {
+        // It says it wrote nothing, and a change it cannot take is an error.
+        if (body.runtimeEnv?.KORTIX_MODEL || body.runtimeEnv?.KORTIX_COMPILED_AGENT_CONFIG) return c.json({ error: 'This session cannot change. Start a new session.', code: 'session_outdated' }, 409);
+        return c.json({ ...answer, exported: 0, agent_env_written: false });
+      }
+      // The variables are another agent's: never on this one.
+      if (stored?.agentName !== s.metadata?.kortix_agent) return c.json({ error: outdated(s, stored?.agentName), code: 'session_outdated' }, 409);
+      const { env, refused } = projectEnv(body.env);
+      if (refused.length) logger.warn('[managed-pi] project variables Platinum does not take', { externalId: id, names: refused });
+      const patch = envPatch(s.env_names ?? [], env);
+      const tooMuch = envRefusal(env);
+      // On its own and first: it applies to a running session too, so a revoked secret never waits.
+      await changeSession(id, { env: tooMuch ? Object.fromEntries(Object.entries(patch).filter(([, value]) => value === null)) : patch });
+      if (tooMuch) return c.json({ error: tooMuch, code: 'too_many_variables' }, 422);
+      const change: Record<string, unknown> = {};
+      const compiled = body.runtimeEnv?.KORTIX_COMPILED_AGENT_CONFIG;
+      if (compiled) {
+        const agent = sessionAgent(compiled, s.metadata?.kortix_agent);
+        const [off, now] = [toolsOff(agent ?? undefined), await toolsOffNow(s)];
+        // Tools belong to the Platinum agent the session was made on. One taken away ends the session's
+        // prompts (`outdated`); one added needs a new session, and this one keeps what it has.
+        if (off.some((tool) => !now.includes(tool))) {
+          await changeSession(id, { metadata: { kortix_outdated: 'tools' } });
+          return c.json({ error: "This session's agent has fewer tools now. Start a new session.", code: 'session_outdated' }, 409);
+        }
+        if (s.metadata?.kortix_outdated) await changeSession(id, { metadata: { kortix_outdated: null } });
+        if (now.length !== off.length) return c.json({ ...answer, runtime_reload: 'kept-old' });
+        change.instructions = instructionsOf(agent);
+      }
+      const model = body.runtimeEnv?.KORTIX_MODEL;
+      const mine = s.overrides?.model;
+      if (model && mine?.base_url) change.model = gatewayModel(model, mine.base_url, mine.thinking);
+      if (!Object.keys(change).length) return c.json(answer);
+      // While a turn runs Platinum refuses this (409): so does the push. A picked model lands with the next prompt.
+      await changeSession(id, change);
+      return c.json({ ...answer, runtime_reload: 'disposed', runtime_turn_ended: false });
+    } catch (err) {
+      logger.warn('[managed-pi] env push failed', { externalId: id, error: err instanceof Error ? err.message : String(err) });
+      rethrowDatabaseError(err);
+      const e = upstreamError(err);
+      return c.json(e.body, e.status as 502);
+    }
   });
 
   // Readiness: ready once Platinum has the session's sandbox up, or stopped (a message wakes it).
@@ -114,30 +193,34 @@ export function registerManagedPiRoutes(): void {
   app.post('/:externalId/kortix/runtime/sessions/:root/prompt', async (c) => {
     const id = c.req.param('externalId');
     if (c.req.param('root') !== id) return c.json({ error: 'not the session root' }, 404);
-    const body = (await c.req.json().catch(() => null)) as { message_id?: unknown; parts?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { message_id?: unknown; parts?: unknown; model?: unknown } | null;
     const parts = Array.isArray(body?.parts) ? (body!.parts as Array<Record<string, unknown>>) : null;
     if (!parts?.length) return c.json({ error: 'parts must be a non-empty array' }, 400);
     if (body?.message_id != null && !isKortixMessageId(body.message_id)) return c.json({ error: 'message_id is not a message id', code: 'invalid_message_id' }, 400);
     const messageId = isKortixMessageId(body?.message_id) ? body.message_id : null;
-    if (messageId && admittedIds(id).has(messageId)) return c.json({ deduplicated: true }, 200);
     const text = parts
       .map((p) => (p.type === 'text' && typeof p.text === 'string' ? p.text : p.type === 'file' ? `[attachment: ${String(p.filename ?? p.url ?? 'file')}]` : ''))
       .filter(Boolean)
       .join('\n');
     if (!text) return c.json({ error: 'the prompt has no text' }, 400);
     try {
+      const [s, stored] = await Promise.all([managedPiJson<ManagedPiSession>(sessionPath(id)), storedChoice(id)]);
+      const why = outdated(s, stored?.agentName);
+      if (why) return c.json({ error: why, code: 'session_outdated' }, 409);
+      const model = modelChange(s, body?.model, stored?.model ?? null);
+      if (model) await changeSession(id, { model });
       const res = await managedPiJson<{ data: Array<{ seq: number }> }>(`${sessionPath(id)}/events`, {
         method: 'POST',
-        body: JSON.stringify({ events: [{ type: 'user.message', content: [{ type: 'text', text }] }] }),
+        // The same client_id is the same message: a delivery retried on any replica never runs twice.
+        body: JSON.stringify({ events: [{ type: 'user.message', content: [{ type: 'text', text }], ...(messageId ? { client_id: messageId } : {}) }] }),
         signal: AbortSignal.timeout(150_000),
       });
       const seq = res.data?.[0]?.seq;
       const kortixId = messageId ?? (seq ? managedPiMessageId(seq) : null);
-      if (seq && kortixId) rememberId(id, managedPiMessageId(seq), kortixId);
       return c.json({ message_id: kortixId }, 202);
     } catch (err) {
       // Platinum is waking or building the session's sandbox: not ready yet, the caller retries.
-      if (err instanceof ManagedPiHttpError && (err.code === 'session_busy' || err.code === 'session_not_ready' || err.status === 503)) {
+      if (err instanceof ManagedPiHttpError && (err.code === 'session_busy' || err.code === 'session_provisioning' || err.status === 503)) {
         c.header('X-Kortix-Boot-Phase', 'managed_pi_waking');
         return c.json({ code: 'runtime_not_ready', phase: 'managed_pi_waking', error: err.message }, 503);
       }
@@ -206,9 +289,8 @@ export function registerManagedPiRoutes(): void {
     const wanted = c.req.param('messageId');
     try {
       const page = await managedPiJson<{ data: MpMessage[] }>(`${sessionPath(id)}/messages?limit=${PAGE_MAX}`);
-      const ids = idsOf(id);
-      const hit = page.data.find((m) => m.id === wanted || ids.get(m.id) === wanted);
-      return hit ? c.json(toSessionLogMessage(hit, id, ids)) : c.json({ error: 'unknown message' }, 404);
+      const hit = page.data.find((m) => m.id === wanted || m.client_id === wanted);
+      return hit ? c.json(toSessionLogMessage(hit, id)) : c.json({ error: 'unknown message' }, 404);
     } catch (err) {
       rethrowDatabaseError(err);
       const e = upstreamError(err);
@@ -235,7 +317,7 @@ export function registerManagedPiRoutes(): void {
     const upstream = new AbortController();
     const signal = c.req.raw.signal;
     signal.addEventListener('abort', () => upstream.abort(), { once: true });
-    const t = new StreamTranslator(id, head, idsOf(id));
+    const t = new StreamTranslator(id, head);
     const enc = new TextEncoder();
     const body = new ReadableStream<Uint8Array>({
       async start(ctrl) {

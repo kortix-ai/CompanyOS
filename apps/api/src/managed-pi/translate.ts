@@ -41,6 +41,8 @@ export type MpBlock =
 
 export interface MpMessage {
   id: string;
+  /** The id its sender gave it: the Kortix message id of the prompt. */
+  client_id?: string;
   seq: number;
   role: 'user' | 'assistant';
   status: 'streaming' | 'complete' | 'error' | 'interrupted';
@@ -129,9 +131,9 @@ function usageOf(u: MpMessage['usage']): Usage | null {
   };
 }
 
-/** One Managed PI message as a Kortix session-log message. `ids` maps Managed PI message ids to the Kortix ids a prompt carried. */
-export function toSessionLogMessage(m: MpMessage, threadId: string, ids?: ReadonlyMap<string, string>): SessionLogMessage {
-  const messageId = ids?.get(m.id) ?? m.id;
+/** One Managed PI message as a Kortix session-log message. A prompt keeps the Kortix id it was sent with (`client_id`). */
+export function toSessionLogMessage(m: MpMessage, threadId: string): SessionLogMessage {
+  const messageId = m.client_id ?? m.id;
   const errorText = m.blocks.filter((b) => b.type === 'error').map((b) => (b as { text: string }).text).join('\n');
   const toolCalls = m.blocks.some((b) => b.type === 'tool_call');
   const done = m.status !== 'streaming';
@@ -217,7 +219,6 @@ export class StreamTranslator {
     private readonly threadId: string,
     /** Revisions at or below it were history when the stream opened: they start and end no turn. */
     private readonly headRev: number,
-    private readonly ids: ReadonlyMap<string, string> = new Map(),
     private readonly now: () => string = () => new Date().toISOString(),
   ) {
     this.lastRev = headRev;
@@ -249,9 +250,9 @@ export class StreamTranslator {
       if (id === m.id || prev.seq >= m.seq) continue;
       this.open.delete(id);
       const waiting = prev.blocks.some((b) => b.type === 'tool_call' && ((b as { status: string }).status === 'pending' || (b as { status: string }).status === 'running'));
-      if (!waiting) out.push(this.put({ rev: m.rev, message: toSessionLogMessage({ ...prev, status: 'complete', rev: m.rev }, this.threadId, this.ids) }, m.rev));
+      if (!waiting) out.push(this.put({ rev: m.rev, message: toSessionLogMessage({ ...prev, status: 'complete', rev: m.rev }, this.threadId) }, m.rev));
     }
-    out.push(this.put({ rev: m.rev, message: toSessionLogMessage(m, this.threadId, this.ids) }, m.rev));
+    out.push(this.put({ rev: m.rev, message: toSessionLogMessage(m, this.threadId) }, m.rev));
     if (m.role === 'assistant') {
       if (m.status === 'streaming') this.open.set(m.id, m);
       else this.open.delete(m.id);

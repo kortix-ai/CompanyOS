@@ -70,7 +70,7 @@ const refused = (status: SessionAgentSwitchRefused['status'], code: string, erro
 
 /** The project and session fields the switch reads. */
 type SwitchProject = Pick<ProjectRow, 'projectId' | 'accountId' | 'repoUrl' | 'defaultBranch' | 'manifestPath' | 'metadata'>;
-type SwitchSession = Pick<ProjectSessionRow, 'agentName' | 'createdBy' | 'baseRef' | 'spaceId' | 'metadata'>;
+type SwitchSession = Pick<ProjectSessionRow, 'agentName' | 'createdBy' | 'baseRef' | 'spaceId' | 'metadata' | 'sandboxProvider'>;
 
 /**
  * Does the session's box run, or is one on its way up? A new box has no row until it is allocated: the session's own
@@ -179,6 +179,10 @@ export async function switchSessionAgentInPlace(input: {
   const from = visible.row.agentName;
   if (to === from && !agentSwitchInProgress(visible.row.metadata)) {
     return { ok: true, agent_name: to, previous_agent: from, applied_live: false, detail: 'The session already runs this agent.' };
+  }
+  // A Managed PI session's tools belong to the agent it was made with.
+  if (visible.row.sandboxProvider === 'managed_pi') {
+    return refused(409, 'AGENT_FIXED', 'This session runs one agent. Start a new session to use another.');
   }
   // `path_access` on (OQ2, AD32): the box holds its agent's view of the config; another agent runs in a new session.
   const viewRefusal = await viewAgentSwitchRefusal(loaded.row, from, to, 'store');

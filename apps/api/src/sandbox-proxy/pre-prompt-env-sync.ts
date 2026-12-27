@@ -274,7 +274,10 @@ export async function runPrePromptEnvSync(
   },
   deps: PrePromptEnvSyncDeps,
 ): Promise<Response | null> {
-  const { record, sandboxId, port, userId, origin, requestedAgent } = input;
+  const { record, sandboxId, port, userId, origin } = input;
+  // A Managed PI session runs the agent it was made with, whatever a prompt names: its secrets
+  // and its grant are that agent's.
+  const requestedAgent = record.provider === 'managed_pi' ? null : input.requestedAgent;
   const sessionAgent = record.agentName ?? DEFAULT_AGENT_SENTINEL;
   // A prompt is the one moment this sandbox is guaranteed awake, so off it we
   // (1) generate the Kortix-owned session title from this first prompt, using
@@ -375,9 +378,8 @@ export async function runPrePromptEnvSync(
           : turnRefusal(new Error('no reach check is wired'), 'Turn reach check', 'could not check who this turn reaches');
         if (failed) return failed;
       }
-      // A Managed PI session (provider `managed_pi`) has no daemon to take the
-      // project env: its runtime gets none in stage 1, so nothing is pushed.
-      if (record.provider !== 'managed_pi') await deps.syncEnv({
+      // A Managed PI session takes the same push: its adapter sets it on the session (managed-pi/routes.ts).
+      await deps.syncEnv({
         projectId: record.projectId,
         sessionId: record.sessionId,
         externalId: record.externalId,

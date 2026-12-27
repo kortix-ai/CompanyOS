@@ -741,11 +741,11 @@ const FLAGS: readonly FeatureFlagDef[] = [
     enforcement: 'behavioral',
     enforcementNote:
       'Decided once, at POST /sessions (projects/lib/session-create.ts): with the flag on, the session is created with ' +
-      "sandbox_provider 'managed_pi' (not for an explicit provider or under the EU data boundary). Stage 1: the provider " +
-      '(platform/providers/managed-pi/provider.ts) creates one Platinum agent per session with a fixed system prompt and the ' +
-      'Kortix LLM gateway default model (or MANAGED_PI_MODEL), and a Platinum managed PI session of it. The in-API adapter ' +
-      '(managed-pi/routes.ts) answers /kortix/health, /kortix/abort and /kortix/runtime/{pending,agents,prompt,abort,log,events} from it; ' +
-      'other daemon routes answer 501, so kortix.yaml agents, tools, permissions, questions and project env do not apply yet. ' +
+      "sandbox_provider 'managed_pi' (not for an explicit provider, under the EU data boundary, or for a session with limits of its own: a child, a fork, a Space chat, a Bot, My Kortix). The provider " +
+      '(platform/providers/managed-pi/provider.ts) creates a Platinum managed PI session with the kortix.yaml agent prompt, the session ' +
+      'model (or MANAGED_PI_MODEL) and the project secrets, on a Platinum agent shared by every session with the same tools. A built-in tool ' +
+      'whose rule is not a plain allow is off. The in-API adapter (managed-pi/routes.ts) answers /kortix/health, /kortix/env, /kortix/abort and /kortix/runtime/{pending,agents,prompt,abort,log,events} from it; ' +
+      'other daemon routes answer 501, so connectors, skills, extensions, project tools, permission requests and questions do not apply yet. ' +
       'Turning it off changes the next new session only; running managed PI sessions keep their provider.',
   },
   {

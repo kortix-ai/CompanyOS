@@ -23,16 +23,17 @@ function setupCrashTelemetry({ app, channel, dsn, sentry }) {
       fs.appendFileSync(log, `${new Date().toISOString()} ${app.getVersion()} ${message}\n`, { mode: 0o600 });
     } catch { /* telemetry must never prevent crash recovery */ }
     const crash = new Error(message);
-    if (frames) crash.stack = `Error: ${message}\n${frames}`;
+    if (frames !== undefined) crash.stack = `Error: ${message}\n${frames}`;
     sentry.captureException(crash);
   }
   process.on('uncaughtExceptionMonitor', (error) => {
     // The name, the code and the frames in our own files say what failed. The text
     // stays out: it can hold a user path, also as a line that looks like a frame.
     const label = [error?.name, error?.code].filter((part) => typeof part === 'string' && /^\w+$/.test(part));
+    const locations = ['node:', app.getAppPath()].flatMap((root) => [`at ${root}`, `at async ${root}`, `(${root}`]);
     const frames = String(error?.stack ?? '')
       .split('\n')
-      .filter((line) => /^ +at /.test(line) && (/[( ]node:[^ ]+$/.test(line) || line.includes(app.getAppPath())));
+      .filter((line) => /^ +at /.test(line) && locations.some((location) => line.includes(location)));
     report('main', label.join(' ') || 'uncaught exception', frames.join('\n'));
   });
   return report;

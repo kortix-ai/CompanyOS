@@ -57,13 +57,20 @@ test('an uncaught main-process error is reported with its code and where it was 
 });
 
 test('the report never carries the text of the error', () => {
-  const error = new Error('could not open /home/ada/plan.txt\n    at secret (/home/ada/notes.js:1:1)');
+  const error = new Error('could not open /home/ada/plan.txt\n    at secret (/home/ada/notes.js:1:1)\n    at /home/ada/plan node:x');
   error.code = 'no /home/ada';
   error.stack = `Error: ${error.message}\n    at openLogs (/app/src/computer-tray.js:402:24)`;
   error.message = 'changed after the stack was captured';
   const event = reportUncaught(error);
   expect(event.message).toBe('desktop main: Error');
   expect(event.stack).toBe('Error: desktop main: Error\n    at openLogs (/app/src/computer-tray.js:402:24)');
+});
+
+// A failed async file read has no frames: the reporter's own would point at the wrong file.
+test('an error without frames is reported without frames', () => {
+  const event = reportUncaught(Object.assign(new Error('ENOENT'), { code: 'ENOENT', stack: 'Error: ENOENT' }));
+  expect(event.message).toBe('desktop main: Error ENOENT');
+  expect(event.stack).not.toContain(' at ');
 });
 
 test.each([['a thrown string'], [undefined], [null]])('a thrown %p that is no error still reports', (thrown) => {

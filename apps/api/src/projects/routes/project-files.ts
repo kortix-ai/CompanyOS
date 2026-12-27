@@ -299,9 +299,10 @@ function volumeReadFailure(error: unknown): { status: 404; error: string } {
 }
 
 /**
- * A read of `path` at a `held:` ref: the file a held config change proposes, for a caller who may read its diff, at the
- * diff's `files_ref` and under its scope. A `held:` ref names no version, so null (a missing file) for any other one:
- * never the file the config has now. Undefined when `ref` is no `held:` ref.
+ * A read of `path` at a `held:` ref: the file a held config change proposes, at its diff's `files_ref`, for a caller who
+ * may read that diff and under its scope. The route asks its own read right first: a diff shows lines, this a whole file.
+ * A `held:` ref names no version, so null (a missing file) for any other one: never the file the config has now.
+ * Undefined when `ref` is no `held:` ref.
  */
 async function heldFileAt(
   c: Context<AppEnv>,
@@ -948,9 +949,6 @@ export function registerProjectFilesRoutes(): void {
     if (!treePath) return c.json({ error: 'File not found' }, 404);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
-    const ref = c.req.query('ref') || loaded.row.defaultBranch;
-    const held = await heldFileAt(c, loaded, treePath, ref);
-    if (held !== undefined) return held ? c.json(fileContentBody(path, ref, held), 200) : c.json({ error: 'File not found' }, 404);
     // The read right, or with `path_access` on a level that reads this path (S4, A2.11, `ConfigRequestPaths`). In view
     // mode an agent session reads a config file at the volume head at its level (M1 is git only).
     const { fileRead } = await assertConfigRead(c, loaded.row.accountId, projectId, {
@@ -958,6 +956,9 @@ export function registerProjectFilesRoutes(): void {
       paths: [treePath],
       readAtHead: () => readsConfigVolumeHead(loaded.row, c.req.query('ref') || undefined),
     }, configFilesAtHead(loaded.row, [treePath], c.req.query('ref') || undefined));
+    const ref = c.req.query('ref') || loaded.row.defaultBranch;
+    const held = await heldFileAt(c, loaded, treePath, ref);
+    if (held !== undefined) return held ? c.json(fileContentBody(path, ref, held), 200) : c.json({ error: 'File not found' }, 404);
 
     // Visibility isolation: a scoped-out member can't read the raw file of an
     // agent/skill they aren't granted — return the same 404 as a missing file so
@@ -1033,9 +1034,6 @@ export function registerProjectFilesRoutes(): void {
     if (!treePath) return c.json({ error: 'File not found' }, 404);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
-    const ref = c.req.query('ref') || loaded.row.defaultBranch;
-    const held = await heldFileAt(c, loaded, treePath, ref);
-    if (held !== undefined) return held ? rawFileResponse(held) : c.json({ error: 'File not found' }, 404);
     // The read right, or with `path_access` on a level that reads this path (S4, A2.11, `ConfigRequestPaths`). In view
     // mode an agent session reads a config file at the volume head at its level (M1 is git only).
     const { fileRead } = await assertConfigRead(c, loaded.row.accountId, projectId, {
@@ -1043,6 +1041,9 @@ export function registerProjectFilesRoutes(): void {
       paths: [treePath],
       readAtHead: () => readsConfigVolumeHead(loaded.row, c.req.query('ref') || undefined),
     }, configFilesAtHead(loaded.row, [treePath], c.req.query('ref') || undefined));
+    const ref = c.req.query('ref') || loaded.row.defaultBranch;
+    const held = await heldFileAt(c, loaded, treePath, ref);
+    if (held !== undefined) return held ? rawFileResponse(held) : c.json({ error: 'File not found' }, 404);
 
     // Visibility isolation: a scoped-out member can't read the raw bytes of an
     // agent/skill they aren't granted — the same 404 as a missing file, so the

@@ -5,6 +5,8 @@
  *
  * - An edited file and a new file read as proposed, never as the config has
  *   them now; a text file and exact bytes.
+ * - The read asks the file routes' own read right first: a person who may read
+ *   the change request and not the workspace's files gets 403.
  * - The read keeps the diff's scope: a path the diff leaves out answers 404,
  *   at the caller's own ref and at the ref of a person who sees it.
  * - The ref names what that diff showed: after a later write joins the
@@ -97,6 +99,13 @@ test('an edited file and a new file read as the held change proposes them; its s
   expect((await call(outsider.bearer, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`))).status).toBe(403);
   expect((await content(outsider.bearer, 'docs/open.md', owner)).status).toBe(403);
   expect((await raw(outsider.bearer, 'docs/open.md', owner)).status).toBe(403);
+
+  // A person who may read the change request and not the workspace's files: the diff's lines, never a whole file.
+  const reader = await fx.personWithout(w, ['project.file.read', 'project.file.write', 'project.agent.write', 'project.skill.write', 'project.command.write', 'project.gitops.push', 'project.gitops.merge']);
+  const lines = (await diffOf(reader.bearer, crId)).files_ref!;
+  expect((await content(reader.bearer, 'docs/open.md', 'main')).status).toBe(403);
+  expect((await content(reader.bearer, 'docs/open.md', lines)).status).toBe(403);
+  expect((await raw(reader.bearer, 'docs/open.md', lines)).status).toBe(403);
 
   // A later write joins the change: the first diff's ref shows no text that diff did not.
   expect(await write({ 'skills/more/SKILL.md': 'more v1\n' })).toBe(crId);

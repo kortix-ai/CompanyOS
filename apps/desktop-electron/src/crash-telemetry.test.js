@@ -52,18 +52,51 @@ test('an uncaught main-process error is reported with its code and where it was 
   const event = reportUncaught(error);
   expect(event.message).toBe('desktop main: Error EPERM');
   expect(event.stack).toBe(
-    'Error: desktop main: Error EPERM\n    at FSWatcher.onchange (node:internal/fs/watchers:269:21)\n    at adoptHome (/app/src/computer-tray.js:241:26)',
+    'Error: desktop main: Error EPERM\n    at FSWatcher.onchange (node:internal/fs/watchers:269:21)\n    at adoptHome (app:///src/computer-tray.js:241:26)',
   );
 });
 
-test('the report never carries the text of the error', () => {
-  const error = new Error('could not open /home/ada/plan.txt\n    at secret (/home/ada/notes.js:1:1)\n    at /home/ada/plan node:x');
-  error.code = 'no /home/ada';
-  error.stack = `Error: ${error.message}\n    at openLogs (/app/src/computer-tray.js:402:24)`;
-  error.message = 'changed after the stack was captured';
-  const event = reportUncaught(error);
+const hostileText = [
+  'could not open /home/ada/plan.txt',
+  '    at /home/ada/notes.js:1:1',
+  '    at /app-private/ada.txt:1:1',
+  '    at node: ada wrote this',
+  '    at ada wrote this (/app/src/main.js:1:1)',
+  '    at load (/home/ada/p.js) from /app/src/main.js:1:1',
+].join('\n');
+
+test.each([
+  ['as thrown', hostileText],
+  ['changed after the stack was captured', 'other text'],
+])('the report never carries the text of the error, %s', (_case, message) => {
+  const event = reportUncaught({
+    name: 'Error',
+    code: 'no /home/ada',
+    message,
+    stack: `Error: ${hostileText}\n    at openLogs (/app/src/computer-tray.js:402:24)`,
+  });
   expect(event.message).toBe('desktop main: Error');
-  expect(event.stack).toBe('Error: desktop main: Error\n    at openLogs (/app/src/computer-tray.js:402:24)');
+  expect(event.stack).toBe('Error: desktop main: Error\n    at openLogs (app:///src/computer-tray.js:402:24)');
+});
+
+// Text in the message can also be a perfect stack line; it goes with the message.
+test('a stack line quoted in the text of the error is not a frame', () => {
+  const message = 'agent failed:\n    at ada (/app/src/ada.js:1:1)';
+  const event = reportUncaught({ name: 'Error', message, stack: `Error: ${message}\n    at run (/app/src/computer.js:5:5)` });
+  expect(event.stack).toBe('Error: desktop main: Error\n    at run (app:///src/computer.js:5:5)');
+});
+
+test('every shape of a real stack line is kept', () => {
+  const frames = [
+    'at Object.flush [as run] (/app/src/a.js:1:2)',
+    'at new Store (/app/src/a.js:1:2)',
+    'at async Object.load (/app/node_modules/.pnpm/x@1.0.0/x-y/z.js:1:2)',
+    'at async /app/src/a.js:1:2',
+    'at /app/src/a.js:1:2',
+    'at Timeout.<anonymous> (node:internal/timers:1:2)',
+  ].map((frame) => `    ${frame}`).join('\n');
+  const event = reportUncaught({ name: 'Error', message: 'x', stack: `Error: x\n${frames}` });
+  expect(event.stack).toBe(`Error: desktop main: Error\n${frames.replaceAll('/app/', 'app:///')}`);
 });
 
 // A failed async file read has no frames: the reporter's own would point at the wrong file.

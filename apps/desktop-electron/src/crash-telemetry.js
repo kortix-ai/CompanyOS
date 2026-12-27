@@ -1,6 +1,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+// One whole stack line in Node or in the app. A line of prose never fits it.
+const FRAME = /^ +at (?:async )?(?:(?:new )?[\w$.<>]+(?: \[as [\w$.<>]+\])? \()?(?:app:\/\/\/|node:)[\w./\\@+-]+:\d+:\d+\)?$/gm;
+
 // The Sentry-compatible DSN is public (not a credential). Package it for installed
 // apps, which do not inherit the build runner's environment.
 function setupCrashTelemetry({ app, channel, dsn, sentry }) {
@@ -27,13 +30,13 @@ function setupCrashTelemetry({ app, channel, dsn, sentry }) {
     sentry.captureException(crash);
   }
   process.on('uncaughtExceptionMonitor', (error) => {
-    // The name, the code and the frames in our own files say what failed. The text
-    // stays out: it can hold a user path, also as a line that looks like a frame.
+    // The name, the code and the frames say what failed. The text stays out: it can
+    // hold a user path. FRAME covers text that changed after the stack was captured.
     const label = [error?.name, error?.code].filter((part) => typeof part === 'string' && /^\w+$/.test(part));
-    const locations = ['node:', app.getAppPath()].flatMap((root) => [`at ${root}`, `at async ${root}`, `(${root}`]);
     const frames = String(error?.stack ?? '')
-      .split('\n')
-      .filter((line) => /^ +at /.test(line) && locations.some((location) => line.includes(location)));
+      .replace(String(error?.message), '')
+      .replaceAll(`${app.getAppPath()}${path.sep}`, 'app:///')
+      .match(FRAME) ?? [];
     report('main', label.join(' ') || 'uncaught exception', frames.join('\n'));
   });
   return report;

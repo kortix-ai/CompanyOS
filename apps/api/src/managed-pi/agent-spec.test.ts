@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createEnv, envRefusal, isPlainChat, envPatch, gatewayModel, instructionsOf, projectEnv, sessionAgent, sharedAgent, toolsOff } from './agent-spec';
+import { createEnv, envRefusal, isPlainChat, gatewayModel, instructionsOf, projectEnv, sessionAgent, revokedEnv, sharedAgent, toolsOff } from './agent-spec';
 
 const GATEWAY = 'https://gateway.example/v1/llm/';
 const compiled = (agent: Record<string, unknown>, extra: Record<string, unknown> = {}) => JSON.stringify({ default_agent: 'worker', agent: { worker: agent }, ...extra });
@@ -114,6 +114,6 @@ describe('variables', () => {
   });
 
   test('a push removes a secret taken away, and keeps the identity', () => {
-    expect(envPatch(['KORTIX_PROJECT_ID', 'OLD', 'KEEP'], { KEEP: '2', NEW: '3' })).toEqual({ KEEP: '2', NEW: '3', OLD: null });
+    expect(revokedEnv(['KORTIX_PROJECT_ID', 'OLD', 'KEEP'], { KEEP: '2', NEW: '3' })).toEqual({ OLD: null });
   });
 });

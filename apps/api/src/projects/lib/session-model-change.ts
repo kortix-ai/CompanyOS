@@ -10,13 +10,15 @@
  *
  * This module holds the shared rules so both paths agree on what a legal change is.
  */
+import { isClaudeSubscriptionModel } from '../../managed-pi/agent-spec';
 import { toWireModel } from '../../llm-gateway/resolution/effective';
 import { checkClaudeAgentRef } from '../../llm-gateway/resolution/claude-agent';
 import { sessionIsTombstoned } from './session-visibility';
 
 export type ModelChangeRejection =
   | { code: 'INVALID_SESSION_MODEL'; message: string }
-  | { code: 'SESSION_DELETED'; message: string };
+  | { code: 'SESSION_DELETED'; message: string }
+  | { code: 'MODEL_NOT_SUPPORTED'; message: string };
 
 /**
  * Shape-check a requested model id. Deliberately NOT an allow-list — that is
@@ -50,9 +52,12 @@ export function validateModelChangeShape(requested: string): ModelChangeRejectio
  * deleted session is refused: `deleteSession()` stamps `metadata.deletedAt` and
  * leaves the row 'stopped', and the prompt route refuses it the same way.
  */
-export function canChangeSessionModel(row: { metadata: unknown }): ModelChangeRejection | null {
-  if (!sessionIsTombstoned(row)) return null;
-  return { code: 'SESSION_DELETED', message: 'session is deleted — restore it to change its model' };
+export function canChangeSessionModel(row: { metadata: unknown; sandboxProvider?: string | null }, model: string): ModelChangeRejection | null {
+  if (sessionIsTombstoned(row)) return { code: 'SESSION_DELETED', message: 'session is deleted — restore it to change its model' };
+  if (row.sandboxProvider === 'managed_pi' && isClaudeSubscriptionModel(model)) {
+    return { code: 'MODEL_NOT_SUPPORTED', message: 'this session cannot run a Claude subscription model — start a new session with it' };
+  }
+  return null;
 }
 
 /**

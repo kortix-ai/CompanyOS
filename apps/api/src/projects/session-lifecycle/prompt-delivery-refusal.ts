@@ -25,12 +25,13 @@ export async function throwIfPromptRefused(response: Response): Promise<void> {
   // A 409 is terminal only when classified: the two connector-requirement
   // refusals that used to be classified here were retired with the session
   // connector gate (2026-09-16), and every other 409 can be a busy runtime
-  // worth retrying. Two are classified, and a retry is refused the same way:
+  // worth retrying. Three are classified, and a retry is refused the same way:
   // the proxy's agent-switch refusal of a `path_access` session
   // (`AGENT_SWITCH_NEEDS_NEW_SESSION_CODE`, config-releases/view.ts), and a box
   // that refused the agent its session was switched to (`AGENT_NOT_LOADED`).
+  // A Managed PI session whose agent changed under it (`session_outdated`) needs a new session.
   const terminalClientError =
-    (response.status === 409 && (code === AGENT_SWITCH_NEEDS_NEW_SESSION_CODE || code === 'AGENT_NOT_LOADED')) ||
+    (response.status === 409 && (code === AGENT_SWITCH_NEEDS_NEW_SESSION_CODE || code === 'AGENT_NOT_LOADED' || code === 'session_outdated')) ||
     (response.status >= 400 &&
       response.status < 500 &&
       ![404, 408, 409, 429].includes(response.status));

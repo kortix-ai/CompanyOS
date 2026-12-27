@@ -160,6 +160,7 @@ export class ManagedPiProvider implements SandboxProvider {
           kortix_sandbox_id: opts.sandboxId ?? '',
           kortix_shared_agent: '1',
           kortix_agent: (env.KORTIX_AGENT_NAME ?? '').slice(0, 512),
+          ...(env.KORTIX_COMPILED_AGENT_CONFIG_ETAG ? { kortix_config_etag: env.KORTIX_COMPILED_AGENT_CONFIG_ETAG } : {}),
           ...(made.secretId ? { kortix_agent_secret: made.secretId } : {}),
         },
         model,
@@ -200,10 +201,14 @@ export class ManagedPiProvider implements SandboxProvider {
   async stop(externalId: string, options?: SandboxStopOptions): Promise<void> {
     const session = `/v1/sessions/${encodeURIComponent(externalId)}`;
     try {
-      // Platinum's stop keeps the memory. A Restart wants a fresh process: `/restart` drops it and
-      // boots again, and the start() that follows finds the session up.
-      if (options?.discardMemory) await managedPiJson(`${session}/restart`, { method: 'POST', body: '{}', signal: AbortSignal.timeout(150_000) });
-      else await managedPiJson(`${session}/stop`, { method: 'POST' });
+      // Platinum's stop keeps the memory. `/restart` puts a fresh process in its place, which the stop then keeps.
+      // Refused or not, the stop follows: a caller of stop() counts on a session that is down.
+      if (options?.discardMemory) {
+        await managedPiJson(`${session}/restart`, { method: 'POST', body: '{}', signal: AbortSignal.timeout(150_000) }).catch((err) =>
+          logger.warn('[managed_pi] could not replace the process before a stop', { externalId, error: String(err) }),
+        );
+      }
+      await managedPiJson(`${session}/stop`, { method: 'POST' });
     } catch (err) {
       if (err instanceof ManagedPiHttpError && err.status === 404) return;
       throw err;

@@ -28,7 +28,7 @@ export async function storeSessionModelSwitch(input: {
       }
       return { kind: 'stored', promptId: existing.commandId, model: typeof session.metadata?.model === 'string' ? session.metadata.model : input.model, needsPush: false, deduped: true } as const;
     }
-    const rejection = canChangeSessionModel(session);
+    const rejection = canChangeSessionModel(session, input.model);
     if (rejection) return { kind: 'rejected', rejection } as const;
     // Bound unattended self-switch loops. Human model writes do not consume this budget.
     if (input.actorSessionId === input.sessionId) {
@@ -84,7 +84,7 @@ export async function saveSessionModelPin(input: {
   await db.transaction(async (tx) => {
     const [session] = await tx.select().from(projectSessions)
       .where(and(eq(projectSessions.sessionId, input.sessionId), eq(projectSessions.projectId, input.projectId))).for('update');
-    if (!session || canChangeSessionModel(session)) return;
+    if (!session || canChangeSessionModel(session, input.model)) return;
     const next: Record<string, unknown> = { ...(session.metadata ?? {}) };
     for (const key of [...Object.values(FALLBACK_KEYS), RESTORED_KEY]) delete next[key];
     next.model = input.model;

@@ -135,7 +135,11 @@ describe('create', () => {
 test('a restart is a fresh process; a stop keeps the memory', async () => {
   await new ManagedPiProvider().stop('ses_1', { discardMemory: true });
   await new ManagedPiProvider().stop('ses_1');
-  expect(calls.map((c) => c.path)).toEqual(['/v1/sessions/ses_1/restart', '/v1/sessions/ses_1/stop']);
+  expect(calls.map((c) => c.path)).toEqual(['/v1/sessions/ses_1/restart', '/v1/sessions/ses_1/stop', '/v1/sessions/ses_1/stop']);
+  calls = [];
+  refuse = (c) => (c.path.endsWith('/restart') ? Response.json({ code: 'session_provisioning', error: 'x' }, { status: 409 }) : null);
+  await new ManagedPiProvider().stop('ses_1', { discardMemory: true });
+  expect(calls.at(-1)!.path).toBe('/v1/sessions/ses_1/stop');
 });
 
 describe('remove', () => {
@@ -173,7 +177,7 @@ describe('adapter', () => {
 
   test('an env push sets the variables, removes a revoked one, and answers the proof the caller checks', async () => {
     const res = await push();
-    expect(patches()).toEqual([{ env: { API_KEY: 'v2', REVOKED: null } }]);
+    expect(patches()).toEqual([{ env: { REVOKED: null } }, { env: { API_KEY: 'v2' } }]);
     expect(await res.json()).toMatchObject({ ok: true, revision: 'r1', exported: 1, agent_env_written: true, runtime: 'ok' });
   });
 
@@ -181,19 +185,19 @@ describe('adapter', () => {
     refuse = (c) => (c.body?.model ? Response.json({ code: 'session_busy', error: 'busy' }, { status: 409 }) : null);
     const res = await push({ runtimeEnv: { KORTIX_MODEL: 'kortix/m-9' } });
     expect(patches()[0]).toHaveProperty('env');
-    expect(patches()[1]).toMatchObject({ model: { id: 'm-9' } });
+    expect(patches()[2]).toMatchObject({ model: { id: 'm-9' } });
     expect(res.status).toBe(409);
   });
 
   test('a config push changes the prompt; one that takes a tool away ends the session\'s prompts', async () => {
     agents = [{ id: 'agt_1', name: 'x', version: 1, tools: [{ type: 'agent_toolset' }] }];
-    const configPush = (agent: unknown) => push({ runtimeEnv: { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { worker: agent } }) } });
+    const configPush = (agent: unknown) => push({ runtimeEnv: { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { worker: agent } }), KORTIX_COMPILED_AGENT_CONFIG_ETAG: 'e2' } });
     expect(await (await configPush({ prompt: 'New.' })).json()).toMatchObject({ runtime_reload: 'disposed' });
-    expect(patches()[1]).toEqual({ instructions: 'New.' });
+    expect(patches()[2]).toEqual({ instructions: 'New.', metadata: { kortix_outdated: null, kortix_config_etag: 'e2' } });
     calls = [];
     const tightened = await configPush({ prompt: 'New.', permission: { bash: 'deny' } });
     expect(tightened.status).toBe(409);
-    expect(patches()).toEqual([{ env: { API_KEY: 'v2', REVOKED: null } }, { metadata: { kortix_outdated: 'tools' } }]);
+    expect(patches()).toEqual([{ env: { REVOKED: null } }, { env: { API_KEY: 'v2' } }, { metadata: { kortix_outdated: 'tools', kortix_config_etag: 'e2' } }]);
     session = { ...live, metadata: { ...live.metadata, kortix_outdated: 'tools' } };
     expect((await prompt()).status).toBe(409);
     expect(sent('POST', '/v1/sessions/ses_1/events')).toEqual([]);
@@ -228,6 +232,12 @@ describe('adapter', () => {
     await prompt({ model: { providerID: 'kortix', modelID: 'm-3' } });
     expect(patches()[0].model.id).toBe('m-3');
     calls = [];
+    await prompt({ model: 'kortix/m-3', variant: 'high' });
+    expect(patches()[0].model).toMatchObject({ id: 'm-3', thinking: 'high' });
+    calls = [];
+    expect((await prompt({ model: 'claude-agent/opus' })).status).toBe(400);
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+    calls = [];
     stored = { agentName: 'worker', metadata: { model: 'm-1' } };
     await prompt();
     expect(patches()).toEqual([]);
@@ -237,6 +247,19 @@ describe('adapter', () => {
     const res = await push({ env: Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`V${i}`, 'x'])) });
     expect(res.status).toBe(422);
     expect(patches()).toEqual([{ env: { API_KEY: null, REVOKED: null } }]);
+  });
+
+  test('a revocation lands even when Platinum refuses the variables sent with it', async () => {
+    refuse = (c) => (c.method === 'POST' && c.body?.env?.API_KEY ? Response.json({ code: 'invalid', error: 'too many' }, { status: 400 }) : null);
+    expect((await push()).status).toBeGreaterThanOrEqual(400);
+    expect(patches()[0]).toEqual({ env: { REVOKED: null } });
+  });
+
+  test('health names the config the session runs, which is what makes Kortix push a newer one', async () => {
+    session = { ...live, metadata: { ...live.metadata, kortix_config_etag: 'e1' } };
+    const res = await managedPiRuntimeApp.request('/ses_1/kortix/health', { headers: { authorization: `Bearer ${KEY}` } });
+    const { agent_config_etag } = (await res.json()) as { agent_config_etag: string };
+    expect(agent_config_etag).toBe('e1');
   });
 
   test('a prompt while Platinum still builds the session is not ready yet, not failed', async () => {

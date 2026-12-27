@@ -30,13 +30,15 @@ describe('canChangeSessionModel', () => {
   test('a session that is not deleted may change: its status never decides', () => {
     // Stopped, completed and parked-failed sessions resume on their next prompt,
     // which boots from the stored model. The guard reads no status at all.
-    expect(canChangeSessionModel({ metadata: { model: 'kortix/synthetic-a' } })).toBeNull();
-    expect(canChangeSessionModel({ metadata: null })).toBeNull();
+    expect(canChangeSessionModel({ metadata: { model: 'kortix/synthetic-a' } }, 'm')).toBeNull();
+    expect(canChangeSessionModel({ metadata: null }, 'm')).toBeNull();
+    expect(canChangeSessionModel({ metadata: null, sandboxProvider: 'platinum' }, 'claude-agent/opus')).toBeNull();
+    expect(canChangeSessionModel({ metadata: null, sandboxProvider: 'managed_pi' }, 'claude-agent/opus')).toMatchObject({ code: 'MODEL_NOT_SUPPORTED' });
   });
 
   test('a deleted session is refused with a restore hint', () => {
     // deleteSession() stamps metadata.deletedAt and leaves the row 'stopped'.
-    expect(canChangeSessionModel({ metadata: { deletedAt: '2026-11-30T00:00:00.000Z' } })).toEqual({
+    expect(canChangeSessionModel({ metadata: { deletedAt: '2026-11-30T00:00:00.000Z' } }, 'm')).toEqual({
       code: 'SESSION_DELETED',
       message: 'session is deleted — restore it to change its model',
     });

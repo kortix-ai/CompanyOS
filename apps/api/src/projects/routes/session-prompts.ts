@@ -485,7 +485,7 @@ export function registerSessionPromptsRoutes(): void {
         mayChangeSessionModel(visible)
       ) {
         const requested = `${model.providerID}/${model.modelID}`;
-        if (!validateModelChangeShape(requested) && !canChangeSessionModel(visible.row)) {
+        if (!validateModelChangeShape(requested) && !canChangeSessionModel(visible.row, requested)) {
           try {
             const owner = visible.row.createdBy ?? loaded.userId;
             const servable = await admitSessionModelChange({

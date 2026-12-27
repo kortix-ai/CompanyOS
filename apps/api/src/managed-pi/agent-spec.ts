@@ -108,10 +108,13 @@ const THINKING: Record<string, ManagedPiModel['thinking']> = {
   none: 'off', off: 'off', minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high',
 };
 
+/** A model a Claude subscription runs (`claude-agent/opus`): only the Kortix daemon can. */
+export const isClaudeSubscriptionModel = (ref: string | null | undefined): boolean => /^(kortix\/)?claude-agent\//.test(ref?.trim() ?? '');
+
 /** A gateway model (`kortix/<id>` or `<id>`) as Platinum calls it. A Claude subscription model needs the Kortix daemon. */
 export function gatewayModel(ref: string, gateway: string, variant?: string): ManagedPiModel {
   const id = ref.trim().replace(/^kortix\//, '');
-  if (!id || id.startsWith('claude-agent/')) throw new Error(`[managed_pi] the model ${JSON.stringify(ref)} does not run on Managed PI`);
+  if (!id || isClaudeSubscriptionModel(id)) throw new Error(`[managed_pi] the model ${JSON.stringify(ref)} does not run on Managed PI`);
   const thinking = variant ? THINKING[variant.toLowerCase()] : undefined;
   return { provider: 'kortix', id, api: 'openai-completions', base_url: gateway.replace(/\/+$/, ''), ...(thinking ? { thinking } : {}) };
 }
@@ -196,8 +199,7 @@ export function createEnv(vars: Record<string, string>): { env: Record<string, s
   return { env, refused };
 }
 
-/** The change that leaves a session with exactly `wanted` as its project variables. A secret taken away is removed. */
-export function envPatch(current: readonly string[], wanted: Record<string, string>): Record<string, string | null> {
-  const gone = current.filter((name) => !IDENTITY.includes(name) && !Object.hasOwn(wanted, name));
-  return { ...wanted, ...Object.fromEntries(gone.map((name) => [name, null])) };
+/** The project variables a session holds and may no longer: each removed. */
+export function revokedEnv(held: readonly string[], wanted: Record<string, string>): Record<string, null> {
+  return Object.fromEntries(held.filter((name) => !IDENTITY.includes(name) && !Object.hasOwn(wanted, name)).map((name) => [name, null]));
 }

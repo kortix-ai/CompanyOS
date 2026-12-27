@@ -413,7 +413,7 @@ export function registerSessionScopeRoutes(): void {
         return c.json({ error: shapeError.message, code: shapeError.code }, 400);
       }
       // Refused before admission stores pooled keys; the store re-checks under its row lock.
-      const stateError = canChangeSessionModel(visible.row);
+      const stateError = canChangeSessionModel(visible.row, requested);
       if (stateError) {
         return c.json({ error: stateError.message, code: stateError.code }, 409);
       }

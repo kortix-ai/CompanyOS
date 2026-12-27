@@ -19,6 +19,7 @@
  *    same "optimization" fails loudly here too, not only in the sibling
  *    suite.
  */
+import { EnvSyncHttpError } from '../projects/lib/sandbox-env-transport';
 import { describe, expect, test } from 'bun:test';
 import { config } from '../config';
 import { isRetryableEnvSyncFailure, jsonProxyError, runPrePromptEnvSync, type PrePromptEnvSyncDeps } from './pre-prompt-env-sync';
@@ -82,6 +83,18 @@ describe('runPrePromptEnvSync — syncEnv/remintGrant stay sequential and fail-f
     expect(log.filter((e) => e === 'syncEnv:called' || e === 'remintGrant:called')).toEqual([
       'syncEnv:called',
     ]);
+  });
+
+  test("a Managed PI session's final refusal reaches the caller as it is; any other body stays private", async () => {
+    const refusal = (code: string, status: number) =>
+      runPrePromptEnvSync(baseInput(), recordingDeps([], { syncEnvThrows: new EnvSyncHttpError(status, JSON.stringify({ code, error: 'why' })) }));
+    const outdated = await refusal('session_outdated', 409);
+    expect(outdated?.status).toBe(409);
+    expect(await outdated?.json()).toMatchObject({ code: 'session_outdated', error: 'why' });
+    expect((await refusal('too_many_variables', 422))?.status).toBe(422);
+    const other = await refusal('something_else', 409);
+    expect(other?.status).toBe(502);
+    expect(JSON.stringify(await other?.json())).not.toContain('why');
   });
 
   test('on success, syncEnv completes before remintGrant is called', async () => {

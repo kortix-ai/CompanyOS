@@ -22,6 +22,9 @@ describe('prompt delivery refusal classification', () => {
   ])('HTTP %s remains retryable', async (status, body) => {
     await expect(throwIfPromptRefused(new Response(body, { status }))).resolves.toBeUndefined();
   });
+  test('a session that needs a new one is terminal, and says so', async () => {
+    await expect(throwIfPromptRefused(Response.json({ code: 'session_outdated', error: 'Start a new session.' }, { status: 409 }))).rejects.toThrow('Start a new session.');
+  });
   test('a non-JSON permanent refusal still names its HTTP status', async () => {
     await expect(throwIfPromptRefused(new Response('too large', { status: 413 })))
       .rejects.toThrow('Prompt rejected (HTTP 413)');

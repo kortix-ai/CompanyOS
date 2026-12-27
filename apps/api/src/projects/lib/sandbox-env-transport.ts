@@ -47,12 +47,21 @@ async function isSecureOrPrivateTarget(rawUrl: string): Promise<boolean> {
 
 /** The daemon answered the env push with a non-2xx. */
 export class EnvSyncHttpError extends Error {
+  /** The answer's own `code` and `error`, when it is JSON that has them. */
+  readonly answer: { code: string; error: string } | null;
   constructor(
     readonly status: number,
     body: string,
   ) {
     super(`env sync failed: ${status}${body ? ` ${body.slice(0, 500)}` : ''}`);
     this.name = 'EnvSyncHttpError';
+    this.answer = null;
+    try {
+      const { code, error } = JSON.parse(body) as { code?: unknown; error?: unknown };
+      if (typeof code === 'string' && typeof error === 'string') this.answer = { code, error };
+    } catch {
+      // Not JSON: the message holds it.
+    }
   }
 }
 

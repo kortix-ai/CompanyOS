@@ -28,7 +28,7 @@ import { rethrowDatabaseError } from '../shared/database-errors';
 import { KORTIX_SERVICE_CALL_HEADER } from '../shared/kortix-user-context';
 import { ManagedPiHttpError, managedPiFetch, managedPiJson, type ManagedPiSession } from '../platform/providers/managed-pi/client';
 import { isFirstStage, isKortixMessageId, logPage, managedPiServiceKey, managedPiMessageId, outdated, PAGE_MAX, sessionPath, storedChoice, upstreamError } from './session';
-import { envPatch, envRefusal, gatewayModel, instructionsOf, projectEnv, sessionAgent, toolsOff, toolsOffIn, type ManagedPiModel } from './agent-spec';
+import { envRefusal, gatewayModel, instructionsOf, projectEnv, revokedEnv, sessionAgent, toolsOff, toolsOffIn, type ManagedPiModel } from './agent-spec';
 import { parseSse, sseFrame, StreamTranslator, toSessionLogMessage, type MpMessage } from './translate';
 
 /** The v2 stream's epoch: Managed PI keeps its numbering across sandboxes, so one epoch serves every connection. */
@@ -58,15 +58,15 @@ async function toolsOffNow(s: ManagedPiSession): Promise<string[]> {
 const changeSession = (id: string, patch: Record<string, unknown>) =>
   managedPiJson<ManagedPiSession>(sessionPath(id), { method: 'POST', body: JSON.stringify(patch) });
 
-/** The model a prompt runs on when it is not the session's: the prompt's own, else the one picked for the session. */
-function modelChange(s: ManagedPiSession, asked: unknown, picked: string | null): ManagedPiModel | null {
+/** The model a prompt runs on when it is not the session's: the prompt's own, else the one picked for the session.
+ * `model` is `provider/model`, or the pair a browser sends. Throws for a model that needs the Kortix daemon. */
+function modelChange(s: ManagedPiSession, asked: unknown, variant: unknown, picked: string | null): ManagedPiModel | null {
   const now = s.overrides?.model;
   if (!now?.base_url || s.status === 'running') return null;
   const own = asked as { providerID?: unknown; modelID?: unknown } | null | undefined;
-  const ref = typeof own?.providerID === 'string' && typeof own.modelID === 'string' ? `${own.providerID}/${own.modelID}` : picked;
-  if (!ref) return null;
-  const next = gatewayModel(ref, now.base_url, now.thinking);
-  return next.id === now.id ? null : next;
+  const named = typeof asked === 'string' ? asked.trim() : typeof own?.providerID === 'string' && typeof own.modelID === 'string' ? `${own.providerID}/${own.modelID}` : '';
+  const next = gatewayModel(named || picked || now.id, now.base_url, (typeof variant === 'string' && variant.trim()) || now.thinking);
+  return next.id === now.id && next.thinking === now.thinking ? null : next;
 }
 
 export const managedPiRuntimeApp = new Hono();
@@ -104,25 +104,32 @@ export function registerManagedPiRoutes(): void {
       if (stored?.agentName !== s.metadata?.kortix_agent) return c.json({ error: outdated(s, stored?.agentName), code: 'session_outdated' }, 409);
       const { env, refused } = projectEnv(body.env);
       if (refused.length) logger.warn('[managed-pi] project variables Platinum does not take', { externalId: id, names: refused });
-      const patch = envPatch(s.env_names ?? [], env);
-      const tooMuch = envRefusal(env);
-      // On its own and first: it applies to a running session too, so a revoked secret never waits.
-      await changeSession(id, { env: tooMuch ? Object.fromEntries(Object.entries(patch).filter(([, value]) => value === null)) : patch });
+      const held = s.env_names ?? [];
+      // Revoked secrets go first, on their own: they apply to a running session too, and nothing refused after them keeps one.
+      const gone = revokedEnv(held, env);
+      if (Object.keys(gone).length) await changeSession(id, { env: gone });
+      const tooMuch = envRefusal({ ...Object.fromEntries(held.filter((name) => !(name in gone)).map((name) => [name, ''])), ...env });
       if (tooMuch) return c.json({ error: tooMuch, code: 'too_many_variables' }, 422);
+      if (Object.keys(env).length) await changeSession(id, { env });
       const change: Record<string, unknown> = {};
       const compiled = body.runtimeEnv?.KORTIX_COMPILED_AGENT_CONFIG;
       if (compiled) {
+        // What `/kortix/health` reports: Kortix pushes again when its own differs (session-reload.ts).
+        const kortix_config_etag = body.runtimeEnv?.KORTIX_COMPILED_AGENT_CONFIG_ETAG || null;
         const agent = sessionAgent(compiled, s.metadata?.kortix_agent);
         const [off, now] = [toolsOff(agent ?? undefined), await toolsOffNow(s)];
         // Tools belong to the Platinum agent the session was made on. One taken away ends the session's
         // prompts (`outdated`); one added needs a new session, and this one keeps what it has.
         if (off.some((tool) => !now.includes(tool))) {
-          await changeSession(id, { metadata: { kortix_outdated: 'tools' } });
+          await changeSession(id, { metadata: { kortix_outdated: 'tools', kortix_config_etag } });
           return c.json({ error: "This session's agent has fewer tools now. Start a new session.", code: 'session_outdated' }, 409);
         }
-        if (s.metadata?.kortix_outdated) await changeSession(id, { metadata: { kortix_outdated: null } });
-        if (now.length !== off.length) return c.json({ ...answer, runtime_reload: 'kept-old' });
+        if (now.length !== off.length) {
+          await changeSession(id, { metadata: { kortix_outdated: null, kortix_config_etag } });
+          return c.json({ ...answer, runtime_reload: 'kept-old' });
+        }
         change.instructions = instructionsOf(agent);
+        change.metadata = { kortix_outdated: null, kortix_config_etag };
       }
       const model = body.runtimeEnv?.KORTIX_MODEL;
       const mine = s.overrides?.model;
@@ -167,6 +174,7 @@ export function registerManagedPiRoutes(): void {
         error: failed ? s.error ?? 'the managed session failed' : null,
         session: { id, required: true, root_thread_id: ready ? id : null },
       },
+      agent_config_etag: s.metadata?.kortix_config_etag ?? null,
       managed_pi: { worker_status: s.worker_status, status: s.status },
       // The turn probe (`?turn=1`, sandbox-turn-observation.ts): Managed PI's own session status.
       ...(c.req.query('turn') === '1'
@@ -193,7 +201,7 @@ export function registerManagedPiRoutes(): void {
   app.post('/:externalId/kortix/runtime/sessions/:root/prompt', async (c) => {
     const id = c.req.param('externalId');
     if (c.req.param('root') !== id) return c.json({ error: 'not the session root' }, 404);
-    const body = (await c.req.json().catch(() => null)) as { message_id?: unknown; parts?: unknown; model?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { message_id?: unknown; parts?: unknown; model?: unknown; variant?: unknown } | null;
     const parts = Array.isArray(body?.parts) ? (body!.parts as Array<Record<string, unknown>>) : null;
     if (!parts?.length) return c.json({ error: 'parts must be a non-empty array' }, 400);
     if (body?.message_id != null && !isKortixMessageId(body.message_id)) return c.json({ error: 'message_id is not a message id', code: 'invalid_message_id' }, 400);
@@ -207,7 +215,12 @@ export function registerManagedPiRoutes(): void {
       const [s, stored] = await Promise.all([managedPiJson<ManagedPiSession>(sessionPath(id)), storedChoice(id)]);
       const why = outdated(s, stored?.agentName);
       if (why) return c.json({ error: why, code: 'session_outdated' }, 409);
-      const model = modelChange(s, body?.model, stored?.model ?? null);
+      let model: ManagedPiModel | null;
+      try {
+        model = modelChange(s, body?.model, body?.variant, stored?.model ?? null);
+      } catch {
+        return c.json({ error: 'This session cannot run a Claude subscription model. Pick another model, or start a new session.', code: 'model_not_supported' }, 400);
+      }
       if (model) await changeSession(id, { model });
       const res = await managedPiJson<{ data: Array<{ seq: number }> }>(`${sessionPath(id)}/events`, {
         method: 'POST',

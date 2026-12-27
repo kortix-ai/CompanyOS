@@ -61,6 +61,7 @@ import {
   projectRequiresDeclaredAgents,
   resolveGovernedAgentGrant,
   sandboxFromLoadedAgents,
+  agentSpecFromLoadedAgents,
   networkFromLoadedAgents,
 } from '../agents';
 import { addTimingSteps, FIRST_PROMPT_KEY, promptTimingKey } from '../speed/session-timings';
@@ -71,7 +72,7 @@ import { listResolvedProjectSecrets, parseSessionSecretsAllowlist, secretKeyColl
 
 import { withProjectGitAuth } from './git';
 import { repositoryGeneration } from './repository-generation';
-import { isPlainChat } from '../../managed-pi/agent-spec';
+import { isClaudeSubscriptionModel, isPlainChat } from '../../managed-pi/agent-spec';
 import { euBoundarySessionProvider, resolveSessionProvider, sessionProviderIsLocked } from './provider-precedence';
 import { accountDataBoundary, DataBoundaryError, dataBoundaryRefusal } from '../../accounts/data-boundary';
 
@@ -1270,7 +1271,7 @@ async function resolveSessionSandboxPlacement(params: {
   agentName: string;
   loadedAgents: LoadedProjectAgents;
   platformMetaAgent: boolean;
-  /** A top-level chat of a workspace agent, with no limits of its own (`runsOnManagedPi`). */
+  /** An ordinary chat of a workspace agent (`isPlainChat`), on a model the gateway serves. */
   plainChat: boolean;
 }): Promise<
   SessionCreateStep<{
@@ -1344,6 +1345,8 @@ async function resolveSessionSandboxPlacement(params: {
     plainChat &&
     !euBoundary &&
     !network &&
+    // A program agent runs in the Kortix daemon.
+    !agentSpecFromLoadedAgents(agentName, loadedAgents)?.run &&
     !normalizeString(body.provider) &&
     resolveFeatureFlag(project.metadata, 'managed_pi') &&
     config.isManagedPiAvailable()
@@ -2282,7 +2285,7 @@ export async function createProjectSession(rawInput: {
     agentName,
     loadedAgents,
     platformMetaAgent,
-    plainChat: isPlainChat({
+    plainChat: ![sessionModel, firstPromptModelRef(body.pending_prompt)].some(isClaudeSubscriptionModel) && isPlainChat({
       platformMetaAgent,
       callerSessionId: input.callerSessionId,
       spaceId: requestedSpace.spaceId,

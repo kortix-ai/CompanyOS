@@ -84,6 +84,13 @@ export function isRetryableEnvSyncFailure(err: unknown): boolean {
   return RETRYABLE_ENV_SYNC_ERROR_NAMES.has(String(e?.name)) || RETRYABLE_ENV_SYNC_ERROR_CODES.has(String(e?.code));
 }
 
+/** The Managed PI adapter's refusals a person acts on (managed-pi/routes.ts); null for any other failure. */
+function finalEnvSyncRefusal(err: unknown): { status: number; code: string; error: string } | null {
+  const e = err as { name?: unknown; status?: unknown; answer?: { code: string; error: string } | null } | null;
+  if (e?.name !== 'EnvSyncHttpError' || !e.answer || !['session_outdated', 'too_many_variables'].includes(e.answer.code)) return null;
+  return { status: e.answer.code === 'session_outdated' ? 409 : 422, ...e.answer };
+}
+
 /**
  * One warn per minute per process for a refused prompt (KRTX-4016).
  *
@@ -425,6 +432,9 @@ export async function runPrePromptEnvSync(
       logSecretGrantRefusal(sandboxId, port, errorMessage(err, 'secret grant error'));
       return grantResponse;
     }
+    // A Managed PI session that can take no more prompts says why, and a retry changes nothing.
+    const final = finalEnvSyncRefusal(err);
+    if (final) return jsonProxyError({ error: final.error, code: final.code }, final.status, origin);
     const message = errorMessage(err, 'project env sync failed');
     if (isRetryableEnvSyncFailure(err)) {
       // Treat daemon/preview-transient env-sync failures like any other

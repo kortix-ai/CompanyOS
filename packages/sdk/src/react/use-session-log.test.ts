@@ -551,9 +551,10 @@ describe('useSessionLogSync: negotiation, the first page and the stream', () => 
 
   test('KRTX-6064: a session left mid-turn and reopened paints its prompt before any read answers; the streaming reply and a queued prompt do not come back', async () => {
     setSavedCopyStore(createSavedCopyStore({ storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, userId: 'u1' }));
-    const thread = log.threads[0]!.thread_id;
-    const [prompt, reply] = (['user', 'assistant'] as const).map((role) => log.threads[0]!.messages.find((m) => m.role === role)!);
-    const seq = page().messages.at(-1)!.seq;
+    const { thread_id: thread, messages } = page();
+    const [prompt, reply] = [messages.find((m) => m.role === 'user'), messages.find((m) => m.role === 'assistant')];
+    if (!prompt || !reply) throw new Error('the fixture holds no exchange');
+    const seq = messages.length + 1;
     const put = (message: typeof prompt, rev: number) =>
       act(() => useSyncStore.getState().applySessionLogEvent(SESSION, { type: 'log.message', properties: { rev, message } }));
     mount({ loader: async () => ({ ...page(), has_more: true }) });
@@ -570,7 +571,7 @@ describe('useSessionLogSync: negotiation, the first page and the stream', () => 
 
     mount({ loader: () => new Promise(() => {}) });
     expect(heldMessages()).toEqual(left.slice(0, -2));
-    expect(useSyncStore.getState().sessionLogs[SESSION]!.older[thread]).toBe(true);
+    expect(useSyncStore.getState().sessionLogs[SESSION]?.older[thread]).toBe(true);
   });
 
   test('reconnect fills a missed interval larger than the newest page', async () => {

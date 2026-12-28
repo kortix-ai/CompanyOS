@@ -1166,7 +1166,7 @@ test('the first prompt keeps its text when its answer lands before the text of i
     await act(async () => { if (mounted) mounted.update(tree()); else mounted = create(tree()); });
   };
   let mounted: ReturnType<typeof create> | undefined;
-  const bubbles = () => mounted!.root.findAll((node) => node.type === 'span' && node.props.children === PROMPT).length;
+  const bubbles = () => mounted?.root.findAll((node) => node.type === 'span' && node.props.children === PROMPT).length;
   const answer = { ...baseFixtureMessages[1], info: { ...baseFixtureMessages[1].info, time: { created: 2, completed: 3 } } };
   busy = true;
   try {
@@ -1177,7 +1177,7 @@ test('the first prompt keeps its text when its answer lands before the text of i
     // The runtime's echo replaces the tab's copy without its text (no part, or a part still empty), and a finished answer is already there.
     for (const echo of [{ ...userFixture('user-fixture', PROMPT), parts: [] }, userFixture('user-fixture', '')]) {
       await show([echo, answer]);
-      expect(JSON.stringify(mounted!.toJSON())).toContain('synthetic answer');
+      expect(JSON.stringify(mounted?.toJSON())).toContain('synthetic answer');
       expect(bubbles()).toBe(1);
     }
     // The text lands: still one bubble, the transcript's own.
@@ -1204,10 +1204,19 @@ test('a starting session left and reopened shows its first prompt before the ser
   const { useFirstPromptPreviewStore } = await import('../composer/stores/session-composer-handoff-store');
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const PROMPT = 'synthetic prompt';
-  const session = rootSdk.sessionLogOfV1Rows('project-session-fixture', 'ses_runtime_fixture', [baseFixtureMessages[0]] as never);
-  const { threads: [{ messages, ...head }], ...record } = session;
+  // Ids of its own: the SDK shares a request in flight, and this server never answers them.
+  const [PROJECT, SESSION] = ['project-reopened', 'session-reopened'];
+  const V2 = { schema: 'kortix.session/2', v: 1 } as const;
+  const at = '2020-01-01T00:00:00.000Z';
   // The running box's page: the stored log does not hold the prompt yet, so the device keeps no copy of it.
-  const page: SessionLogPage = { session: record, generation: 1, threads: [head], thread_id: head.thread_id, messages, has_more: false, source: 'box' };
+  const page: SessionLogPage = {
+    session: { ...V2, session_id: SESSION }, generation: 1, thread_id: 'ses_runtime_fixture', has_more: false, source: 'box',
+    threads: [{ ...V2, thread_id: 'ses_runtime_fixture', parent_thread_id: null, spawned_by: null, agent: null, title: null, created_at: at }],
+    messages: [{
+      ...V2, message_id: 'user-fixture', thread_id: 'ses_runtime_fixture', seq: 1, role: 'user', kind: 'turn', status: 'complete', in_context: true, model: null, usage: null,
+      finish: null, error: null, created_at: at, completed_at: null, producer: { harness: 'fixture', harness_version: '0', adapter_version: '0' }, blocks: [{ id: 'text-fixture', type: 'text', text: PROMPT }],
+    }],
+  };
   const originalFetch = globalThis.fetch;
   let logReads = 0;
   configureKortix({ backendUrl: 'http://synthetic.local/v1', getToken: async () => 'synthetic-token' });
@@ -1218,35 +1227,30 @@ test('a starting session left and reopened shows its first prompt before the ser
     return new Promise<Response>(() => {});
   }, { preconnect: originalFetch.preconnect });
   rootSdk.setSavedCopyStore(rootSdk.createSavedCopyStore({ storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, userId: 'viewer-1' }));
-  const sessionState = { projectId: 'project-fixture', sessionId: 'project-session-fixture', runtimeSessionId: 'ses_runtime_fixture', messages: [], status: { type: 'busy' }, permissions: [], questions: [] } as unknown as UseSessionResult;
   function OpenSession() {
-    realSdk.useSessionView('project-fixture', 'project-session-fixture');
-    return <SessionChat sessionId="ses_runtime_fixture" projectId="project-fixture" projectSessionId="project-session-fixture" sessionState={sessionState} />;
+    const sessionState = realSdk.useSession(PROJECT, SESSION);
+    return <SessionChat sessionId="ses_runtime_fixture" projectId={PROJECT} projectSessionId={SESSION} sessionState={sessionState} />;
   }
   const client = new QueryClient();
-  const open = async () => {
-    let mounted!: ReturnType<typeof create>;
-    await act(async () => { mounted = create(<QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId="project-fixture"><SidebarProvider><OpenSession /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>); });
-    return mounted;
-  };
   let chat: ReturnType<typeof create> | undefined;
-  const bubbles = () => chat!.root.findAll((node) => node.type === 'span' && node.props.children === PROMPT).length;
+  const open = () => act(async () => { chat = create(<QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId={PROJECT}><SidebarProvider><OpenSession /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>); });
+  const bubbles = () => chat?.root.findAll((node) => node.type === 'span' && node.props.children === PROMPT).length;
   busy = true;
   fixtureMessages = [];
   try {
-    useFirstPromptPreviewStore.getState().setFirstPromptPreview('project-session-fixture', PROMPT, []);
-    chat = await open();
+    useFirstPromptPreviewStore.getState().setFirstPromptPreview(SESSION, PROMPT, []);
+    await open();
     for (let i = 0; i < 50 && Object.keys(useFirstPromptPreviewStore.getState().previewBySession).length; i++) await act(async () => { await Bun.sleep(1); });
     // The transcript shows the prompt, so the boot shell's copy is gone.
     expect(useFirstPromptPreviewStore.getState().previewBySession).toEqual({});
     expect(bubbles()).toBe(1);
-    await act(async () => chat!.unmount());
-    chat = await open();
+    await act(async () => chat?.unmount());
+    await open();
     expect(bubbles()).toBe(1);
   } finally {
     await act(async () => chat?.unmount());
     rootSdk.setSavedCopyStore(null);
-    useFirstPromptPreviewStore.getState().clearFirstPromptPreview('project-session-fixture');
+    useFirstPromptPreviewStore.getState().clearFirstPromptPreview(SESSION);
     client.clear();
     globalThis.fetch = originalFetch;
     busy = false;

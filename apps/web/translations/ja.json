@@ -31325,7 +31325,8 @@
       "remindHow": "時刻は英語で入力します。例: /remind tomorrow 9am 請求書を送る",
       "remindUnread": "リマインダーの時刻が見つかりません",
       "remindNoChat": "最初のメッセージを送ってからリマインダーを設定してください",
-      "remindThisChat": "このチャット"
+      "remindThisChat": "このチャット",
+      "stopped": "回答の前に停止しました"
     },
     "add": {
       "tabsLabel": "固定済み",

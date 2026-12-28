@@ -14157,7 +14157,8 @@ const catalog = {
       "remindHow": "Type a time, like /remind tomorrow 9am send the invoice",
       "remindUnread": "No time found in that reminder",
       "remindNoChat": "Send a first message, then set a reminder",
-      "remindThisChat": "this chat"
+      "remindThisChat": "this chat",
+      "stopped": "Stopped before an answer"
     },
     "add": {
       "tabsLabel": "Pinned",

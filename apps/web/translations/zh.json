@@ -31325,7 +31325,8 @@
       "remindHow": "用英文输入时间，例如 /remind tomorrow 9am 发送发票",
       "remindUnread": "该提醒中没有找到时间",
       "remindNoChat": "请先发送一条消息，再设置提醒",
-      "remindThisChat": "此聊天"
+      "remindThisChat": "此聊天",
+      "stopped": "在回答之前已停止"
     },
     "add": {
       "tabsLabel": "已固定",

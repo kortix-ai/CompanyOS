@@ -153,6 +153,18 @@ describe('chatTimeline', () => {
     expect(anyThreadWaits(followUp.slice(0, 2), T0 + 3_000)).toBe(false);
   });
 
+  test('a run that ended with no answer (Stop) waits for nothing and says so; an answer or a new ask clears it', () => {
+    const messages = [msg('a', 1, 'person')];
+    const workers = [{ ...worker('a', 'done'), finished_at: at(10) }];
+    expect(chatTimeline({ messages, workers, now: T0 + 11_000 }).at(-1)).toMatchObject({ kind: 'working' });
+    expect(chatTimeline({ messages, workers, now: T0 + 14_000 }).at(-1)).toMatchObject({ kind: 'notice', stopped: true });
+    expect(anyThreadWaits(messages, T0 + 14_000, workers)).toBe(false);
+    const answered = [...messages, msg('r', 9, 'agent', { thread_root_id: 'a' })];
+    expect(kinds(chatTimeline({ messages: answered, workers, now: T0 + 14_000 })).at(-1)).toBe('bot:dm:r');
+    const again = [...messages, msg('b', 12, 'person', { thread_root_id: 'a' })];
+    expect(chatTimeline({ messages: again, workers, now: T0 + 14_000 }).at(-1)).toMatchObject({ kind: 'working' });
+  });
+
   test('many things at work are one working row, never a list: the running thread written to last, then one that waits, then a session', () => {
     const messages = [msg('a', 1, 'person'), msg('b', 2, 'person'), msg('c', 3, 'person')];
     const row = (input: Partial<Parameters<typeof chatTimeline>[0]>) => {

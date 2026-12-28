@@ -461,7 +461,7 @@ export function BotThreadedChat({
     [chat.waiting_thread_root_ids, settling, decided, held],
   );
   // A person's message with no answer yet waits, after a reload too: keep reading until the Agent answers.
-  const waiting = useMemo(() => anyThreadWaits(dm.messages, now), [dm.messages, now]);
+  const waiting = useMemo(() => anyThreadWaits(dm.messages, now, workers), [dm.messages, now, workers]);
   // A thread can wait longer than a message reads as waiting: the server's line keeps the chat reading.
   const busy = running || waiting || waitingRoots.length > 0;
   // The clock and the live read follow `busy`, which needs the messages they read: set during render, as React allows.

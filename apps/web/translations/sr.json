@@ -31325,7 +31325,8 @@
       "remindHow": "Unesite vreme na engleskom, npr. /remind tomorrow 9am pošalji račun",
       "remindUnread": "U podsetniku nema vremena",
       "remindNoChat": "Prvo pošaljite poruku, pa postavite podsetnik",
-      "remindThisChat": "ovaj razgovor"
+      "remindThisChat": "ovaj razgovor",
+      "stopped": "Zaustavljeno pre odgovora"
     },
     "add": {
       "tabsLabel": "Закачено",

@@ -72,11 +72,32 @@ export function threadWaits(replies: readonly BotMessage[], root: BotMessage, no
   return Number.isFinite(at) && now - at < PENDING_WORK_MS;
 }
 
+/** A run that ended this long ago with no answer posts none: the answer and the run are two reads (ms). */
+export const STOPPED_AFTER_MS = 3_000;
+
+/**
+ * The threads whose newest run ended after their last ask, with no answer:
+ * the person pressed Stop, or the work ended by itself. They wait for nothing. Pure.
+ */
+export function stoppedRoots(messages: readonly BotMessage[], workers: readonly BotChatWorker[] | undefined, now: number): Set<string> {
+  const newest = new Map<string, BotChatWorker>();
+  for (const worker of workers ?? []) if (!newest.has(worker.thread_root_id) || worker.status === 'running') newest.set(worker.thread_root_id, worker);
+  const out = new Set<string>();
+  for (const [root, worker] of newest) {
+    const ended = worker.status === 'running' || !worker.finished_at ? Number.NaN : Date.parse(worker.finished_at);
+    if (!(now - ended >= STOPPED_AFTER_MS)) continue;
+    const last = messages.findLast((message) => (message.thread_root_id ?? message.message_id) === root);
+    if (last?.author === 'person' && last.source !== 'notice' && Date.parse(last.created_at) < ended) out.add(root);
+  }
+  return out;
+}
+
 /** Some thread of `messages` waits on the Agent (`threadWaits`): the chat keeps reading until it answers. */
-export function anyThreadWaits(messages: readonly BotMessage[], now: number): boolean {
+export function anyThreadWaits(messages: readonly BotMessage[], now: number, workers?: readonly BotChatWorker[]): boolean {
   const replies = repliesByRoot(messages);
+  const stopped = stoppedRoots(messages, workers, now);
   for (const message of messages) {
-    if (message.thread_root_id) continue;
+    if (message.thread_root_id || stopped.has(message.message_id)) continue;
     if (threadWaits(replies.get(message.message_id) ?? [], message, now)) return true;
   }
   return false;
@@ -291,7 +312,8 @@ export function chatTimeline({ messages: all, workers, waitingRoots = [], decide
     return last !== undefined && (last.author !== 'person' || last.source === 'notice');
   };
   const waiting = new Set(waitingRoots.filter((id) => !running.has(id) && !answeredLast(id)));
-  for (const [id, root] of rootsById) if (!running.has(id) && threadWaits(replies.get(id) ?? [], root, now)) waiting.add(id);
+  const stopped = stoppedRoots(messages, workers, now);
+  for (const [id, root] of rootsById) if (!running.has(id) && !stopped.has(id) && threadWaits(replies.get(id) ?? [], root, now)) waiting.add(id);
   // The newest message's time: work that goes on is no quiet gap, so it starts no time line of its own.
   const at = out.at(-1)?.at ?? new Date(now).toISOString();
   // An answered thread shows no typing dots: its worker may still finish something, but nobody waits for a first word.
@@ -310,7 +332,12 @@ export function chatTimeline({ messages: all, workers, waitingRoots = [], decide
     const goesOnWorker = goesOn === null ? undefined : runningWorker(workers, goesOn);
     const session = goesOnWorker?.session_id ?? null;
     // An ask on an older page has no words to name the work by: no line.
-    if (goesOn === null || !about) return out;
+    if (goesOn === null || !about) {
+      // The chat's last word is an ask whose work ended with no answer: say so, or the chat looks stuck.
+      const last = messages.at(-1);
+      if (last && stopped.has(threadOf(last))) out.push({ kind: 'notice', key: `stopped:${last.message_id}`, at: out.at(-1)?.at ?? last.created_at, text: '', stopped: true });
+      return out;
+    }
     out.push({ kind: 'working', key: 'working', at: out.at(-1)?.at ?? new Date(now).toISOString(), rootId: goesOn, sessionId: session, about, answered: true, ...(session ? { workSessionId: session } : {}), since: ask!.created_at, ...(goesOnWorker?.steps?.length ? { steps: goesOnWorker.steps } : {}) });
     return out;
   }

@@ -31325,7 +31325,8 @@
       "remindHow": "Gib eine Zeit auf Englisch ein, z. B. /remind tomorrow 9am Rechnung senden",
       "remindUnread": "In dieser Erinnerung fehlt eine Zeit",
       "remindNoChat": "Sende zuerst eine Nachricht, dann setze eine Erinnerung",
-      "remindThisChat": "diesen Chat"
+      "remindThisChat": "diesen Chat",
+      "stopped": "Vor einer Antwort gestoppt"
     },
     "add": {
       "tabsLabel": "Angeheftet",

@@ -89,7 +89,7 @@ export type ConversationItem =
    * the column; `failure`: the notice is why a thread has no answer, so it stands where the answer would, on the
    * Agent's side, behind the failure glyph.
    */
-  | { kind: 'notice'; key: string; at: string; text: string; failure?: true }
+  | { kind: 'notice'; key: string; at: string; text: string; failure?: true; /** Work ended with no answer, by Stop or by itself: the row has its own words. */ stopped?: true }
   /**
    * A threaded 1:1: the ONE row of what the Agent works on now, however many
    * things work (`chatTimeline` picks the one it describes). It shows what the

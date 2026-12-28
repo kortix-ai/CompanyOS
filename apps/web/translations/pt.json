@@ -31325,7 +31325,8 @@
       "remindHow": "Escreva a hora em inglês, ex.: /remind tomorrow 9am enviar a fatura",
       "remindUnread": "Nenhum horário encontrado nesse lembrete",
       "remindNoChat": "Envie uma primeira mensagem e depois crie o lembrete",
-      "remindThisChat": "este chat"
+      "remindThisChat": "este chat",
+      "stopped": "Interrompido antes de uma resposta"
     },
     "add": {
       "tabsLabel": "Fixados",

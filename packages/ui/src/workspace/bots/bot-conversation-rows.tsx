@@ -342,7 +342,7 @@ function BotItem({
     return item.failure ? (
       <FailureNoticeRow text={item.text} className={cn('py-1', entering && ENTER)} />
     ) : (
-      <NoticeRow text={item.text} className={cn('py-1', entering && ENTER)} />
+      <NoticeRow text={item.stopped ? t('chat.stopped') : item.text} className={cn('py-1', entering && ENTER)} />
     );
   if (item.kind === 'working') return <ThreadWorkingItem item={item} entering={entering} agentName={agentName} onOpenWork={onOpenWork} />;
   if (item.kind === 'failed') {

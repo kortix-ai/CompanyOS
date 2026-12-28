@@ -1208,22 +1208,32 @@ test('a starting session left and reopened shows its first prompt before the ser
   const [PROJECT, SESSION] = ['project-reopened', 'session-reopened'];
   const V2 = { schema: 'kortix.session/2', v: 1 } as const;
   const at = '2020-01-01T00:00:00.000Z';
+  const producer = { harness: 'fixture', harness_version: '0', adapter_version: '0' };
   // The running box's page: the stored log does not hold the prompt yet, so the device keeps no copy of it.
   const page: SessionLogPage = {
     session: { ...V2, session_id: SESSION }, generation: 1, thread_id: 'ses_runtime_fixture', has_more: false, source: 'box',
     threads: [{ ...V2, thread_id: 'ses_runtime_fixture', parent_thread_id: null, spawned_by: null, agent: null, title: null, created_at: at }],
     messages: [{
       ...V2, message_id: 'user-fixture', thread_id: 'ses_runtime_fixture', seq: 1, role: 'user', kind: 'turn', status: 'complete', in_context: true, model: null, usage: null,
-      finish: null, error: null, created_at: at, completed_at: null, producer: { harness: 'fixture', harness_version: '0', adapter_version: '0' }, blocks: [{ id: 'text-fixture', type: 'text', text: PROMPT }],
+      finish: null, error: null, created_at: at, completed_at: null, producer, blocks: [{ id: 'text-fixture', type: 'text', text: PROMPT }],
     }],
   };
+  const reply: SessionLogMessage = {
+    ...V2, message_id: 'assistant-fixture', thread_id: 'ses_runtime_fixture', seq: 2, role: 'assistant', kind: 'turn', status: 'complete', in_context: true, reply_to: 'user-fixture', model: null,
+    usage: null, finish: 'tool_calls', error: null, created_at: at, completed_at: at, producer, blocks: [],
+  };
+  // The box serves the reply, and the prompt with no text yet.
+  const textless = (id: string): SessionLogPage => ({
+    ...page,
+    messages: [...page.messages.map((message) => ({ ...message, message_id: id, blocks: [] })), { ...reply, message_id: `reply-to-${id}`, reply_to: id, blocks: [{ id: 'reply-fixture', type: 'text', text: `reply to ${id}` }] }],
+  });
   const originalFetch = globalThis.fetch;
-  let logReads = 0;
+  // What the server answers a read of the log with; null: it is silent, as in the first moments of a reopen.
+  let served: SessionLogPage | null = page;
   configureKortix({ backendUrl: 'http://synthetic.local/v1', getToken: async () => 'synthetic-token' });
-  // The first open reads the log. After that the server is silent, as in the first moments of a reopen.
   globalThis.fetch = Object.assign(async (input: RequestInfo | URL) => {
     const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
-    if (path.endsWith('/log') && !logReads++) return Response.json(page);
+    if (path.endsWith('/log') && served) return Response.json(served);
     return new Promise<Response>(() => {});
   }, { preconnect: originalFetch.preconnect });
   rootSdk.setSavedCopyStore(rootSdk.createSavedCopyStore({ storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, userId: 'viewer-1' }));
@@ -1244,9 +1254,24 @@ test('a starting session left and reopened shows its first prompt before the ser
     // The transcript shows the prompt, so the boot shell's copy is gone.
     expect(useFirstPromptPreviewStore.getState().previewBySession).toEqual({});
     expect(bubbles()).toBe(1);
-    await act(async () => chat?.unmount());
-    await open();
+    const reopen = async (next: SessionLogPage | null) => {
+      await act(async () => chat?.unmount());
+      served = next;
+      await open();
+    };
+    const reopenTextless = async (id: string) => {
+      await reopen(textless(id));
+      const replied = () => JSON.stringify(chat?.toJSON()).includes(`reply to ${id}`);
+      for (let i = 0; i < 50 && !replied(); i++) await act(async () => { await Bun.sleep(1); });
+      expect(replied()).toBe(true);
+    };
+    await reopen(null);
     expect(bubbles()).toBe(1);
+    // The transcript itself has no text for the prompt: the tab still knows it, for that message only.
+    await reopenTextless('user-fixture');
+    expect(bubbles()).toBe(1);
+    await reopenTextless('another-prompt');
+    expect(bubbles()).toBe(0);
   } finally {
     await act(async () => chat?.unmount());
     rootSdk.setSavedCopyStore(null);

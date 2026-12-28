@@ -244,6 +244,7 @@ import { useOnboardingModeStore } from '../../internal/stores/onboarding-mode-st
 import { useSessionBrowserStore } from '../../internal/stores/session-browser-store';
 import {
   retryHeldSend,
+  firstTurnPrompts,
   useFirstPromptPreviewStore,
   useHeldSendFailureStore,
   type HeldSend,
@@ -2872,7 +2873,7 @@ export function SessionChat({
    *  the prompt's text and its files' identities and names, so it keeps
    *  drawing the bubble and its tiles through any frame where its own parts
    *  are still streaming. Nothing once the transcript carries the files itself. */
-  const firstTurnHandover = useMemo(
+  const mountedTurnHandover = useMemo(
     (): { text: string; attachments: ReadonlyArray<SentAttachment> } | undefined => {
       if (!firstPromptSource || !handover.handOverToRealTurn) return undefined;
       return {
@@ -2882,6 +2883,18 @@ export function SessionChat({
     },
     [firstPromptSource, handover.handOverToRealTurn],
   );
+  // After a remount: what the chat knew of the first prompt, for that same message only.
+  const leftFirstTurn = projectSessionId ? firstTurnPrompts.get(projectSessionId) : undefined;
+  const firstTurnId = turns[0]?.id;
+  const firstTurnHandover =
+    mountedTurnHandover ??
+    (!firstPromptSource && !transcriptShowsFirstPrompt && leftFirstTurn?.turnId === firstTurnId ? leftFirstTurn : undefined);
+  useEffect(() => {
+    if (!projectSessionId || !firstTurnId) return;
+    if (firstPromptSource) {
+      firstTurnPrompts.set(projectSessionId, { turnId: firstTurnId, text: firstPromptSource.text, attachments: sentAttachmentsOf(firstPromptSource.files) });
+    } else if (firstPromptSettled && transcriptShowsFirstPrompt) firstTurnPrompts.delete(projectSessionId);
+  }, [projectSessionId, firstTurnId, firstPromptSource, firstPromptSettled, transcriptShowsFirstPrompt]);
 
   /**
    * Which turn, if any, draws the plan.

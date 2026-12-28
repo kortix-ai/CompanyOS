@@ -34,7 +34,6 @@ import {
   DotsThreeIcon as MoreVertical,
   HardDriveIcon,
   LockSimpleIcon,
-  PathIcon,
   PencilSimpleIcon,
   ScissorsIcon as Scissors,
   ShareNetworkIcon,
@@ -173,11 +172,11 @@ function DriveMenuSharedItems({
       )}
       <Item onClick={() => navigator.clipboard.writeText(node.path)}>
         <Copy />
-        {copyPathLabel}
+        {node.path.startsWith('/workspace/') ? tFile('copyAbsolutePath') : copyPathLabel}
       </Item>
       {node.path.startsWith('/workspace/') ? (
         <Item onClick={() => navigator.clipboard.writeText(relativeFilePath(node.path) ?? node.path)}>
-          <PathIcon />
+          <Copy />
           {tFile('copyRelativePath')}
         </Item>
       ) : null}

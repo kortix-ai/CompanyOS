@@ -7,7 +7,6 @@ import {
   FolderOpenIcon,
   LinkSimpleIcon,
   MagnifyingGlassIcon,
-  PathIcon,
   ShareNetworkIcon,
 } from '@phosphor-icons/react';
 import { useCallback, type ComponentType, type ReactNode } from 'react';
@@ -106,20 +105,24 @@ export function FileMenuRows({
           {t('copyLink')}
         </Item>
       ) : null}
-      <Item onClick={() => copyText(absoluteFilePath(target.path), t('pathCopied'))}>
-        <PathIcon />
-        {t('copyPath')}
+      {/* A file saved to this computer: its real place here. Any other: its place on the agent's computer. */}
+      <Item
+        onClick={() =>
+          local
+            ? run(async () => {
+                await copyDesktopFilePath(local.id);
+                successToast(t('pathCopied'), { compact: true });
+              })
+            : copyText(absoluteFilePath(target.path), t('pathCopied'))
+        }
+      >
+        <Copy />
+        {t(relative ? 'copyAbsolutePath' : 'copyPath')}
       </Item>
       {relative ? (
         <Item onClick={() => copyText(relative, t('pathCopied'))}>
-          <PathIcon />
+          <Copy />
           {t('copyRelativePath')}
-        </Item>
-      ) : null}
-      {local ? (
-        <Item onClick={() => run(() => copyDesktopFilePath(local.id))}>
-          <PathIcon />
-          {t('copyLocalPath')}
         </Item>
       ) : null}
       {shell && mac && target.source.read ? (

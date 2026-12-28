@@ -94,7 +94,7 @@ import { ShowGroupRenderer } from '../tool/show-group-renderer';
 import { statusElapsedFrame } from '../turn/status-elapsed';
 import { ThrottledMarkdown } from '../turn/throttled-markdown';
 import { TurnViewport } from '../turn/turn-viewport';
-import { UserMessage } from '../turn/user-message';
+import { UserMessage, userMessageCopyText } from '../turn/user-message';
 import { useOptionalSessionPanel } from '../panel/session-panel-provider';
 import { deriveTurnSources, type TurnSource } from '../panel/shared/derive-panels';
 import { TurnSourcesButton } from '../turn/turn-sources';
@@ -178,6 +178,7 @@ import {
 } from '@kortix/sdk';
 import type { ProviderListResponse } from '@kortix/sdk/react';
 import { isOptimisticSessionPrompt, useRuntimeReady, useSessionPrompts, useSessionUnsentPrompts, useSessionWorking } from '@kortix/sdk/react';
+import { messageOfImage } from '../media/image-menu';
 import { CodeBlockEndpoints, SandboxUrlDetector } from '../media/sandbox-url-detector';
 import { resolveLastTurnWorking } from '../composer/session-composer-readiness';
 import { HarnessSwitchMarker, RestoreNoteMarker, TurnFullText, type FullTextState } from './session-history';
@@ -1752,6 +1753,7 @@ function TurnUserBubble(
 			    (e.g. background task notification with only synthetic parts). */}
     {hasVisibleUserContent && (
       <div
+        onContextMenuCapture={messageOfImage(() => userMessageCopyText(turn.user.blocks) || (pendingText ?? ''))}
         data-turn-pending={pending || interruptedBeforeRun || undefined}
         data-turn-queue-state={pendingPrompt?.state ?? queueState ?? undefined}
         data-pending-prompt-id={pendingPrompt?.prompt_id}
@@ -2603,6 +2605,18 @@ function TurnBusyRow(
 /** Copy + the turn's settled meta row — the hover-revealed bar at the end of
  *  a settled turn. Owns the copy state: it is the only consumer. */
 /** Whether the turn wrote any text: the response, or a text item of its inline content. */
+/** What copying a reply copies: with inline content, every text part and not just the last one. */
+function responseCopyText(response: string, inlineContentParts: TurnAnsweredState['inlineContentParts']): string {
+  if (!inlineContentParts) return response;
+  return inlineContentParts
+    .flatMap((item) => {
+      if (item.type !== 'text') return [];
+      const text = item.block.text.trim();
+      return text ? [text] : [];
+    })
+    .join('\n\n');
+}
+
 function hasCopyableResponse(response: string, inlineContentParts: TurnAnsweredState['inlineContentParts']): boolean {
   if (response.trim()) return true;
   return !!inlineContentParts?.some((item) => item.type === 'text' && item.block.text.trim());
@@ -2642,16 +2656,7 @@ function TurnActionBar({
   const [copied, setCopied] = useState(false);
 // ---- Copy response ----
 const handleCopy = async () => {
-  // When inline content is active, copy all text parts (not just the last one)
-  const textToCopy = inlineContentParts
-    ? inlineContentParts
-        .flatMap((item) => {
-          if (item.type !== 'text') return [];
-          const text = item.block.text.trim();
-          return text ? [text] : [];
-        })
-        .join('\n\n')
-    : response;
+  const textToCopy = responseCopyText(response, inlineContentParts);
   if (!textToCopy) return;
   try {
     await copyGenuiText(textToCopy);
@@ -2937,6 +2942,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
       />
     );
   }
+  const replyOfImage = messageOfImage(() => responseCopyText(model.response, answered.inlineContentParts));
   if (rows) {
     const userAt = Date.parse(turn.user.created_at);
     const answerAt = Date.parse(turn.assistant[0]?.created_at ?? '');
@@ -3007,7 +3013,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
       ? (text: string) => rows.messageActions?.({ key: userKey, text, confirm: false })
       : undefined;
     return (
-      <div className="text-factor-[2]">
+      <div className="text-factor-[2]" onContextMenuCapture={replyOfImage}>
         {showUser ? (
           <MessageRow
             // The first message's turn clips its toolbar's overhang: it sits inside the row.
@@ -3107,7 +3113,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
     );
   }
   return (
-    <div className="group/turn text-factor-[2] space-y-2.5">
+    <div className="group/turn text-factor-[2] space-y-2.5" onContextMenuCapture={replyOfImage}>
       <TurnUserBlock {...props} model={model} queueTone={queueTone} userContent={userContent} noticeInWork={!!workNotice} />
       {props.isFirstTurn ? afterFirstPrompt : null}
       {showStarting ? <TurnStartingRow /> : null}

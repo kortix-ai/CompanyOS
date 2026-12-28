@@ -29088,6 +29088,17 @@
       "no": "Nein"
     }
   },
+  "imageMenu": {
+    "copyImage": "Bild kopieren",
+    "saveImage": "Bild speichern",
+    "copyMarkdown": "Nachricht als Markdown kopieren",
+    "copyRaw": "Nachricht als reinen Text kopieren",
+    "imageCopied": "Bild kopiert",
+    "imageCopyFailed": "Das Bild konnte nicht kopiert werden",
+    "imageSaveFailed": "Das Bild konnte nicht gespeichert werden",
+    "messageCopied": "Nachricht kopiert",
+    "messageCopyFailed": "Die Nachricht konnte nicht kopiert werden"
+  },
   "mediaViewer": {
     "title": "Vorschau",
     "close": "Vorschau schließen",

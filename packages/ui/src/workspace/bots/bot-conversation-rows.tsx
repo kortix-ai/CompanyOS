@@ -26,6 +26,7 @@ import { parseFileReferences } from '../../session/thread/message-parsing';
 import { ApprovalNoticeRow } from '../../session/turn/approval-notice-row';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
+import { messageOfImage } from '../../session/media/image-menu';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
 import { bubbleCorners, messageTime, originIsButton, originsOnce, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type PostPart, type WorkStep } from './bot-conversation-items';
 import { dmKey } from './bot-conversation-dm';
@@ -433,7 +434,11 @@ function PostItem({
   const cards = shapes.slice(parts.length);
   return (
     <PostedBy sessionId={item.workSessionId}>
-      <div data-item-key={message ? undefined : target} className={cn('flex w-full flex-col items-start gap-0.5', item.origin && 'not-first:mt-3', !message && ITEM_SCROLL_MARGIN)}>
+      <div
+        data-item-key={message ? undefined : target}
+        onContextMenuCapture={messageOfImage(() => item.text)}
+        className={cn('flex w-full flex-col items-start gap-0.5', item.origin && 'not-first:mt-3', !message && ITEM_SCROLL_MARGIN)}
+      >
         {item.origin ? (
           <div className={cn('flex', BUBBLE_WIDTH, entering && ENTER)}>
             {/* The first part of the stack: tight where the bubble under it joins (`runPartCorners`). */}
@@ -715,6 +720,7 @@ function PersonItem({
   return (
     <div
       data-item-key={item.key}
+      onContextMenuCapture={messageOfImage(() => text)}
       className={cn('group/message flex w-full flex-col gap-1', ITEM_SCROLL_MARGIN, entering && ENTER)}
     >
       {/* The actions stand at the bubble's bottom edge, beside its last line. */}

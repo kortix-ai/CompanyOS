@@ -29088,6 +29088,17 @@
       "no": "否"
     }
   },
+  "imageMenu": {
+    "copyImage": "复制图片",
+    "saveImage": "保存图片",
+    "copyMarkdown": "将消息复制为 Markdown",
+    "copyRaw": "将消息复制为纯文本",
+    "imageCopied": "图片已复制",
+    "imageCopyFailed": "无法复制图片",
+    "imageSaveFailed": "无法保存图片",
+    "messageCopied": "消息已复制",
+    "messageCopyFailed": "无法复制消息"
+  },
   "mediaViewer": {
     "title": "预览",
     "close": "关闭预览",

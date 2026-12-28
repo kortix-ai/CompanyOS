@@ -25,6 +25,7 @@ import { Kbd, KbdGroup } from '../../primitives/kbd';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiPathname, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
+import { ImageMenuArea } from '../../session/media/image-menu';
 import { SessionPanelProvider, useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { useSessionPanelSessionSync } from '../../session/panel/use-session-panel-state';
 import { AgentPinBar, useAgentPins, useMoveBrowserTabs, type AgentPins } from './agent-pins';
@@ -550,87 +551,90 @@ function BotLayout({
   }, [mode, closeDetails]);
 
   return (
-    <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:bot-panel-split" className={cn('relative min-h-0 flex-1 overflow-hidden', AGENT_TINT_CLASS)} style={v2 ? agentBubbleStyle(bot.builtin ? bot.color : agentMessageColor(bot.bot_id, bot)) : undefined}>
-      <ResizablePanel
-        id="bot-chat"
-        order={1}
-        minSize={35}
-        defaultSize={65}
-        className={cn('flex min-w-0 flex-col', mode && 'max-xl:hidden')}
-        aria-hidden={expanded || undefined}
-        inert={expanded || undefined}
-      >
-        <BotHeader
-          projectId={projectId}
-          bot={bot}
-          panelOpen={mode !== null}
-          onToggleDetails={hasDetails ? toggleDetails : undefined}
-          onOpenSettings={openSettings}
-          pins={pins}
-          panelTab={panelTab}
-          onTogglePanelTab={togglePanelTab}
-        />
-        <div data-agent-links="chat" className="flex min-h-0 flex-1 flex-col">
-          <OriginPanelProvider value={originPanel}>{children}</OriginPanelProvider>
-        </div>
-      </ResizablePanel>
-      {mode ? (
-        <>
-          {/* A 1px hairline with a 12px hit strip. */}
-          <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
-          <ResizablePanel
-            // With `kortix_v2_ux` on, one panel and one kept width: what a tab's row opens takes its place without a jump.
-            // Without it a file reads wider than the details: each its own panel.
-            key={layer || v2 ? 'file' : 'details'}
-            id={layer || v2 ? 'bot-beside' : 'bot-details'}
-            order={2}
-            minSize={v2 ? 30 : layer ? 40 : 25}
-            maxSize={layer || v2 ? 65 : 50}
-            defaultSize={v2 ? 45 : layer ? 58 : 35}
-            // Full screen: out of the split and over the chat, edge to edge.
-            className={cn('bg-background flex min-w-0 flex-col', expanded && 'absolute inset-0 z-[35]')}
-          >
-            {layer ? (
-              <Suspense fallback={<PanelLoading />}>
-                {opened ? (
-                  <ChatSidePanel target={opened} />
-                ) : (
-                  <SessionDetailPanel />
-                )}
-              </Suspense>
-            ) : v2 ? (
-              <Suspense fallback={<PanelLoading />}>
-                <BotTabPanel
-                  projectId={projectId}
-                  bot={bot}
-                  folder={folder}
-                  sessions={sessions}
-                  onClose={closeDetails}
-                  pins={pins}
-                  onOpenSettings={canConfigure ? setSettingsPane : undefined}
-                />
-              </Suspense>
-            ) : (
-              <Suspense fallback={<PanelLoading />}>
-                <BotPanel projectId={projectId} bot={bot} folder={folder} onClose={closeDetails} />
-              </Suspense>
-            )}
-          </ResizablePanel>
-        </>
-      ) : null}
-      {canOpenSettings && settingsPane !== null ? (
-        <Suspense fallback={null}>
-          <AgentEditorDialog
+    // One right-click menu for every image of the page: the chat, the message box and the panel.
+    <ImageMenuArea>
+      <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:bot-panel-split" className={cn('relative min-h-0 flex-1 overflow-hidden', AGENT_TINT_CLASS)} style={v2 ? agentBubbleStyle(bot.builtin ? bot.color : agentMessageColor(bot.bot_id, bot)) : undefined}>
+        <ResizablePanel
+          id="bot-chat"
+          order={1}
+          minSize={35}
+          defaultSize={65}
+          className={cn('flex min-w-0 flex-col', mode && 'max-xl:hidden')}
+          aria-hidden={expanded || undefined}
+          inert={expanded || undefined}
+        >
+          <BotHeader
             projectId={projectId}
             bot={bot}
-            row={settingsPane}
-            initialFocus={settingsFocus}
-            onRowChange={(row) => setSettingsPane(row)}
-            onOpenChange={(open) => setSettingsPane(open ? (settingsPane ?? 'general') : null)}
+            panelOpen={mode !== null}
+            onToggleDetails={hasDetails ? toggleDetails : undefined}
+            onOpenSettings={openSettings}
+            pins={pins}
+            panelTab={panelTab}
+            onTogglePanelTab={togglePanelTab}
           />
-        </Suspense>
-      ) : null}
-    </ResizablePanelGroup>
+          <div data-agent-links="chat" className="flex min-h-0 flex-1 flex-col">
+            <OriginPanelProvider value={originPanel}>{children}</OriginPanelProvider>
+          </div>
+        </ResizablePanel>
+        {mode ? (
+          <>
+            {/* A 1px hairline with a 12px hit strip. */}
+            <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
+            <ResizablePanel
+              // With `kortix_v2_ux` on, one panel and one kept width: what a tab's row opens takes its place without a jump.
+              // Without it a file reads wider than the details: each its own panel.
+              key={layer || v2 ? 'file' : 'details'}
+              id={layer || v2 ? 'bot-beside' : 'bot-details'}
+              order={2}
+              minSize={v2 ? 30 : layer ? 40 : 25}
+              maxSize={layer || v2 ? 65 : 50}
+              defaultSize={v2 ? 45 : layer ? 58 : 35}
+              // Full screen: out of the split and over the chat, edge to edge.
+              className={cn('bg-background flex min-w-0 flex-col', expanded && 'absolute inset-0 z-[35]')}
+            >
+              {layer ? (
+                <Suspense fallback={<PanelLoading />}>
+                  {opened ? (
+                    <ChatSidePanel target={opened} />
+                  ) : (
+                    <SessionDetailPanel />
+                  )}
+                </Suspense>
+              ) : v2 ? (
+                <Suspense fallback={<PanelLoading />}>
+                  <BotTabPanel
+                    projectId={projectId}
+                    bot={bot}
+                    folder={folder}
+                    sessions={sessions}
+                    onClose={closeDetails}
+                    pins={pins}
+                    onOpenSettings={canConfigure ? setSettingsPane : undefined}
+                  />
+                </Suspense>
+              ) : (
+                <Suspense fallback={<PanelLoading />}>
+                  <BotPanel projectId={projectId} bot={bot} folder={folder} onClose={closeDetails} />
+                </Suspense>
+              )}
+            </ResizablePanel>
+          </>
+        ) : null}
+        {canOpenSettings && settingsPane !== null ? (
+          <Suspense fallback={null}>
+            <AgentEditorDialog
+              projectId={projectId}
+              bot={bot}
+              row={settingsPane}
+              initialFocus={settingsFocus}
+              onRowChange={(row) => setSettingsPane(row)}
+              onOpenChange={(open) => setSettingsPane(open ? (settingsPane ?? 'general') : null)}
+            />
+          </Suspense>
+        ) : null}
+      </ResizablePanelGroup>
+    </ImageMenuArea>
   );
 }
 

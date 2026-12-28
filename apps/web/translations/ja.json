@@ -29088,6 +29088,17 @@
       "no": "いいえ"
     }
   },
+  "imageMenu": {
+    "copyImage": "画像をコピー",
+    "saveImage": "画像を保存",
+    "copyMarkdown": "メッセージをMarkdownでコピー",
+    "copyRaw": "メッセージをプレーンテキストでコピー",
+    "imageCopied": "画像をコピーしました",
+    "imageCopyFailed": "画像をコピーできませんでした",
+    "imageSaveFailed": "画像を保存できませんでした",
+    "messageCopied": "メッセージをコピーしました",
+    "messageCopyFailed": "メッセージをコピーできませんでした"
+  },
   "mediaViewer": {
     "title": "プレビュー",
     "close": "プレビューを閉じる",

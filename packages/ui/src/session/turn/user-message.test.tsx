@@ -1593,6 +1593,11 @@ describe('UserMessage pasted-text tiles', () => {
     expect(text).toBe(sent('summarize this'));
   });
 
+  test('Copy message leaves out the file tag of an attachment', () => {
+    const typed = 'Here is the chart\n\n<file path="/workspace/uploads/chart.png" mime="image/png" filename="chart.png">\n</file>';
+    expect(userMessageCopyText(blocksOf([{ id: 'p', messageID: 'm', type: 'text', text: typed }]))).toBe('Here is the chart');
+  });
+
   test('Copy message copies the paste body, not its XML', () => {
     const parts = [{ id: 'p', messageID: 'm', type: 'text', text: sent('summarize this') }] as never;
     expect(userMessageCopyText(blocksOf(parts))).toBe(`${PASTE}\n\nsummarize this`);

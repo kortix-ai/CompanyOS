@@ -29088,6 +29088,17 @@
       "no": "Ne"
     }
   },
+  "imageMenu": {
+    "copyImage": "Копирај слику",
+    "saveImage": "Сачувај слику",
+    "copyMarkdown": "Копирај поруку као Markdown",
+    "copyRaw": "Копирај поруку као обичан текст",
+    "imageCopied": "Слика је копирана",
+    "imageCopyFailed": "Копирање слике није успело",
+    "imageSaveFailed": "Чување слике није успело",
+    "messageCopied": "Порука је копирана",
+    "messageCopyFailed": "Копирање поруке није успело"
+  },
   "mediaViewer": {
     "title": "Pregled",
     "close": "Zatvori pregled",

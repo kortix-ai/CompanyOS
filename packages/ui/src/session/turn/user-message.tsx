@@ -21,7 +21,6 @@ import { useTranslations } from '../../i18n';
 import {
   channelPromptTail,
   isChannelFileLabel,
-  expandPastedContent,
   neutralizePastedTags,
   sanitizePromptUploadFilename,
   serializePromptWithPastes,
@@ -931,9 +930,11 @@ function messagePromptText(blocks: readonly SessionLogBlock[]): string {
   return lines.join('\n').trim();
 }
 
-/** What "Copy message" copies: the prompt with each paste as its text, not its XML. */
+/** What "Copy message" copies: the prompt with each paste as its text, not its XML, and no `<file>` tag of an attachment. */
 export function userMessageCopyText(blocks: readonly SessionLogBlock[]): string {
-  return expandPastedContent(messagePromptText(blocks));
+  // The tags go from the typed text only: a paste can hold a `<file>` tag as its own words.
+  const { text, pastes } = splitPastedContent(messagePromptText(blocks));
+  return [...pastes.map((paste) => paste.text), parseFileReferences(text).cleanText].filter(Boolean).join('\n\n');
 }
 
 /** Memoized: the turn around it renders on every streamed frame of its reply, the prompt never changes. */
@@ -1142,7 +1143,7 @@ export const UserMessage = memo(function UserMessage({
   }, [partPastes, commandBefore.pastes, commandArgs.pastes, fileAttachments]);
 
   const promptText = useMemo(() => messagePromptText(message.blocks), [message.blocks]);
-  const copyText = useMemo(() => expandPastedContent(promptText), [promptText]);
+  const copyText = useMemo(() => userMessageCopyText(message.blocks), [message.blocks]);
 
   const rewindPromptText = useMemo(() => {
     return editablePromptText(promptText, effectiveCommandInfo);

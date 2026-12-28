@@ -29092,7 +29092,7 @@
     "copyImage": "Копирај слику",
     "saveImage": "Сачувај слику",
     "copyMessage": "Копирај поруку",
-    "copyRaw": "Копирај поруку као обичан текст",
+    "copyMarkdown": "Копирај поруку као Markdown",
     "imageCopied": "Слика је копирана",
     "imageCopyFailed": "Копирање слике није успело",
     "imageSaveFailed": "Чување слике није успело",

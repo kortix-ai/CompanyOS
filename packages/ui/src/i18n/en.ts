@@ -12157,7 +12157,7 @@ const catalog = {
     "copyImage": "Copy image",
     "saveImage": "Save image",
     "copyMessage": "Copy message",
-    "copyRaw": "Copy message as raw text",
+    "copyMarkdown": "Copy message as Markdown",
     "imageCopied": "Image copied",
     "imageCopyFailed": "Couldn't copy the image",
     "imageSaveFailed": "Couldn't save the image",

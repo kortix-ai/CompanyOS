@@ -8,7 +8,7 @@ import { Download } from '../../internal/icons/download';
 import { copyToClipboard } from '../../internal/lib/utils/clipboard';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../../primitives/context-menu';
 import { errorToast, successToast } from '../../primitives/toast';
-import { markdownToPlainText } from '../../workspace/spaces/space-timeline';
+import { copyFormatted } from './formatted-text';
 import { canReadImage, copyImage, saveImage } from './image-actions';
 
 /** Smaller than this it is an icon or an avatar, not a picture to keep. */
@@ -123,8 +123,8 @@ function ChatMenu({ opened }: { opened: Opened }) {
       errorToast(failed);
     }
   };
-  const copyText = async (text: string) => {
-    if (await copyToClipboard(text)) successToast(t('messageCopied'), { compact: true });
+  const copied = async (copying: Promise<boolean>) => {
+    if (await copying) successToast(t('messageCopied'), { compact: true });
     else errorToast(t('messageCopyFailed'));
   };
 
@@ -145,13 +145,13 @@ function ChatMenu({ opened }: { opened: Opened }) {
           </>
         ) : (
           <>
-            <ContextMenuItem onSelect={() => void copyText(target.text)}>
+            <ContextMenuItem onSelect={() => void copied(copyFormatted(target.text))}>
               <Copy />
               {t('copyMessage')}
             </ContextMenuItem>
-            <ContextMenuItem onSelect={() => void copyText(markdownToPlainText(target.text))}>
+            <ContextMenuItem onSelect={() => void copied(copyToClipboard(target.text))}>
               <Copy />
-              {t('copyRaw')}
+              {t('copyMarkdown')}
             </ContextMenuItem>
           </>
         )}

@@ -29092,7 +29092,7 @@
     "copyImage": "Copiar imagem",
     "saveImage": "Salvar imagem",
     "copyMessage": "Copiar mensagem",
-    "copyRaw": "Copiar mensagem como texto simples",
+    "copyMarkdown": "Copiar mensagem como Markdown",
     "imageCopied": "Imagem copiada",
     "imageCopyFailed": "Não foi possível copiar a imagem",
     "imageSaveFailed": "Não foi possível salvar a imagem",

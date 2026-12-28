@@ -24,11 +24,13 @@ for (const key of ['Event', 'CustomEvent', 'FocusEvent', 'KeyboardEvent', 'Mouse
 const { ChatMenuArea, messageMenu } = await import('./chat-menu');
 
 let copied = '';
+let copiedHtml = '';
 Object.defineProperty(win.navigator, 'clipboard', {
   configurable: true,
   value: {
-    write: async ([item]: { getType(type: string): Promise<Blob> }[]) => {
+    write: async ([item]: { getType(type: string): Promise<Blob> | Blob }[]) => {
       copied = await (await item!.getType('text/plain')).text();
+      copiedHtml = await (await item!.getType('text/html')).text();
     },
     writeText: async (text: string) => {
       copied = text;
@@ -36,7 +38,7 @@ Object.defineProperty(win.navigator, 'clipboard', {
   },
 });
 globals.ClipboardItem = class {
-  constructor(private readonly data: Record<string, Promise<Blob>>) {}
+  constructor(private readonly data: Record<string, Promise<Blob> | Blob>) {}
   getType(type: string) {
     return this.data[type]!;
   }
@@ -47,6 +49,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   copied = '';
+  copiedHtml = '';
   win.document.body.innerHTML = '';
 });
 
@@ -77,12 +80,12 @@ const bubble = (inside: React.ReactNode, text = 'The **new** chart') => <div onC
 describe('right-click on a message', () => {
   test('offers the two ways to copy it', async () => {
     expect(await rightClick(bubble(<p id="target">The new chart</p>))).toBe(true);
-    expect(rows()).toEqual(['Copy message', 'Copy message as raw text']);
+    expect(rows()).toEqual(['Copy message', 'Copy message as Markdown']);
   });
 
-  for (const [row, text] of [
-    ['Copy message', 'The **new** chart'],
-    ['Copy message as raw text', 'The new chart'],
+  for (const [row, text, html] of [
+    ['Copy message', 'The new chart', '<p>The <strong>new</strong> chart</p>'],
+    ['Copy message as Markdown', 'The **new** chart', ''],
   ] as const) {
     test(row, async () => {
       await rightClick(bubble(<p id="target">The new chart</p>));
@@ -92,6 +95,7 @@ describe('right-click on a message', () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
       });
       expect(copied).toBe(text);
+      expect(copiedHtml).toBe(html);
     });
   }
 

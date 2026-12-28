@@ -101,10 +101,11 @@ for (const [name, triggers, rows] of cases) {
   test(`a deployed App shows its trigger facts between Runs and Size: ${name}`, () => {
     const lists = factLists(true, triggers);
     expect(lists).toHaveLength(1);
-    const labels = lists[0]!.map(([label]) => label);
+    const [facts = []] = lists;
+    const labels = facts.map(([label]) => label);
     expect(labels.slice(0, 2)).toEqual(['Status', 'Runs']);
     expect(labels.slice(-2)).toEqual(['Size', 'URL']);
-    expect(lists[0]!.slice(2, -2)).toEqual(rows);
+    expect(facts.slice(2, -2)).toEqual(rows);
   });
 
   test(`an undeployed App shows the same facts in their own list: ${name}`, () => {

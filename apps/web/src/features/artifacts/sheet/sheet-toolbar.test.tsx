@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
-import type { XlsxCellRange, XlsxViewerController } from '@extend-ai/react-xlsx';
-import { Window, type HTMLButtonElement, type HTMLElement } from 'happy-dom';
+import { useXlsxViewerController, type XlsxCellRange, type XlsxSheetData, type XlsxViewerController } from '@extend-ai/react-xlsx';
+import { Window } from 'happy-dom';
 import { NextIntlClientProvider } from 'next-intl';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -18,7 +18,7 @@ const { SheetToolbar } = await import('./sheet-toolbar');
 let root: Root | undefined;
 afterEach(async () => {
   await act(async () => root?.unmount());
-  win.document.body.replaceChildren();
+  document.body.replaceChildren();
 });
 
 const range = (r1: number, c1: number, r2: number, c2: number): XlsxCellRange => ({
@@ -26,25 +26,39 @@ const range = (r1: number, c1: number, r2: number, c2: number): XlsxCellRange =>
   end: { row: r2, col: c2 },
 });
 
-const LINE = { style: 'thin', color: { colorType: 'rgb', hex: '1F2328' } };
+const LINE = { style: 'thin', color: { colorType: 'rgb', hex: '1F2328' } } as const;
+
+/** A sheet whose used cells end at `maxUsedRow`, `maxUsedCol`. */
+const sheet = (maxUsedRow: number, maxUsedCol: number): XlsxSheetData => ({
+  name: 'Sheet1', workbookSheetIndex: 0, visibility: 'visible', showGridLines: true, freezePanes: null,
+  minUsedRow: 0, minUsedCol: 0, maxUsedRow, maxUsedCol, rowCount: maxUsedRow + 1, colCount: maxUsedCol + 1,
+  visibleRows: [], visibleCols: [], rowHeights: [], colWidths: [], defaultRowHeightPx: 20, defaultColWidthPx: 64,
+  rowHeightOverridesPx: {}, colWidthOverridesPx: {}, rowStyleIds: {}, colStyleIds: {}, styleById: {},
+  namedCellStyleByName: {}, tableStyleByName: {}, themePalette: { colorsByIndex: {} },
+  mergedRanges: [], hasHorizontalMerges: false, hasVerticalMerges: false, maxHorizontalMergeEndCol: 0, maxVerticalMergeEndRow: 0,
+  autoFilterRanges: [], cachedFormulaValues: {}, conditionalFormatRules: [], dataValidations: [], sparklines: [],
+});
+
+function named(selector: string, name: string): HTMLElement {
+  const found = [...document.querySelectorAll<HTMLElement>(selector)].find((el) => (el.getAttribute('aria-label') ?? el.textContent) === name);
+  if (!found) throw new Error(`no ${selector} named "${name}"`);
+  return found;
+}
 
 /** Borders → Outside on `ranges`: one entry per controller call, each patch as `row,col:sides` in call order. */
 async function outsideBorders(ranges: XlsxCellRange[], options: { used?: [row: number, col: number]; activeCell?: { row: number; col: number } } = {}) {
   const calls: string[][] = [];
-  const [maxUsedRow, maxUsedCol] = options.used ?? [999, 999];
-  const controller = {
+  const overrides: Partial<XlsxViewerController> = {
     activeCell: options.activeCell ?? null,
-    activeSheet: { maxUsedRow, maxUsedCol, mergedRanges: [] },
+    activeSheet: sheet(...(options.used ?? [999, 999])),
     selection: ranges[0] ?? null,
     selectionRanges: ranges,
-    revision: 0,
-    getActiveWorksheet: () => null,
-    setCellStyles: (updates: Parameters<XlsxViewerController['setCellStyles']>[0]) => {
+    setCellStyles: (updates) => {
       calls.push(
         updates.map(({ cell, style }) => {
           expect(Object.keys(style)).toEqual(['border']);
           const sides = Object.entries(style.border ?? {});
-          for (const [, line] of sides) expect(line as unknown).toEqual(LINE);
+          for (const [, line] of sides) expect(line).toEqual(LINE);
           return `${cell.row},${cell.col}:${sides.map(([side]) => side).join('+')}`;
         }),
       );
@@ -52,23 +66,26 @@ async function outsideBorders(ranges: XlsxCellRange[], options: { used?: [row: n
     setRangeStyle: () => {
       throw new Error('an outside border styles cells, never the whole range');
     },
-  } as unknown as XlsxViewerController;
-  const host = win.document.createElement('div');
-  win.document.body.append(host);
-  root = createRoot(host as unknown as Element);
+  };
+  // Extend's own controller, with no workbook open, holding this selection and recording the border calls.
+  function Toolbar() {
+    const controller = { ...useXlsxViewerController({}), ...overrides };
+    return <SheetToolbar controller={controller} format="xlsx" askOpen={false} onAskOpen={() => {}} chatOpen />;
+  }
+  const mounted = createRoot(document.body.appendChild(document.createElement('div')));
+  root = mounted;
   await act(async () =>
-    root!.render(
+    mounted.render(
       <NextIntlClientProvider locale="en" timeZone="UTC" messages={enMessages}>
         <TooltipProvider>
-          <SheetToolbar controller={controller} format="xlsx" askOpen={false} onAskOpen={() => {}} chatOpen />
+          <Toolbar />
         </TooltipProvider>
       </NextIntlClientProvider>,
     ),
   );
   const labels = enMessages.artifacts.sheet;
-  await act(async () => win.document.querySelector<HTMLButtonElement>(`button[aria-label="${labels.borders}"]`)!.click());
-  const items = [...win.document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-  await act(async () => items.find((item) => item.textContent === labels.bordersOuter)!.click());
+  await act(async () => named('button', labels.borders).click());
+  await act(async () => named('[role="menuitem"]', labels.bordersOuter).click());
   return calls;
 }
 

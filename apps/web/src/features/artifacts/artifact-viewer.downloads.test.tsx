@@ -9,7 +9,7 @@ import {
   FileZipIcon,
   type Icon,
 } from '@phosphor-icons/react';
-import { Window, type HTMLElement } from 'happy-dom';
+import { Window } from 'happy-dom';
 import { NextIntlClientProvider } from 'next-intl';
 import { act, useEffect, type PropsWithChildren } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -84,18 +84,17 @@ function fixture(type: ArtifactDetail['type'], entry: string, paths: string[], k
 let root: Root | undefined;
 afterEach(async () => {
   await act(async () => root?.unmount());
-  win.document.body.replaceChildren();
+  document.body.replaceChildren();
   actions.length = 0;
   deck = null;
 });
 
 async function open(next: ArtifactDetail) {
   artifact = next;
-  const host = win.document.createElement('div');
-  win.document.body.append(host);
-  root = createRoot(host as unknown as Element);
+  const mounted = createRoot(document.body.appendChild(document.createElement('div')));
+  root = mounted;
   await act(async () =>
-    root!.render(
+    mounted.render(
       <NextIntlClientProvider locale="en" timeZone="UTC" messages={enMessages}>
         <TooltipProvider>
           <ArtifactViewer projectId="project" artifactId="art-1" />
@@ -105,22 +104,25 @@ async function open(next: ArtifactDetail) {
   );
 }
 
-const named = (selector: string, name: string) =>
-  [...win.document.querySelectorAll<HTMLElement>(selector)].find((el) => (el.getAttribute('aria-label') ?? el.textContent.trim()) === name)!;
+function named(selector: string, name: string): HTMLElement {
+  const found = [...document.querySelectorAll<HTMLElement>(selector)].find((el) => (el.getAttribute('aria-label') ?? el.textContent.trim()) === name);
+  if (!found) throw new Error(`no ${selector} named "${name}"`);
+  return found;
+}
 const click = (el: HTMLElement) => act(async () => el.click());
 
 const GLYPHS = Object.entries({ FileHtmlIcon, FileImageIcon, FileMdIcon, FilePdfIcon, FilePptIcon, FileZipIcon }).map(
   ([name, Glyph]: [string, Icon]) => {
-    const host = win.document.createElement('div');
+    const host = document.createElement('div');
     host.innerHTML = renderToStaticMarkup(<Glyph />);
-    return [name, host.querySelector('svg')!.innerHTML] as const;
+    return [name, host.querySelector('svg')?.innerHTML] as const;
   },
 );
 
 /** The open menu's rows: glyph, label, and whether it is disabled. */
 const rows = () => {
-  const menu = [...win.document.querySelectorAll('[role="menu"]')].at(-1)!;
-  return [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => [
+  const menu = [...document.querySelectorAll('[role="menu"]')].at(-1);
+  return [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].map((item) => [
     GLYPHS.find(([, path]) => path === item.querySelector('svg')?.innerHTML)?.[0],
     item.textContent.trim(),
     item.getAttribute('aria-disabled') === 'true',
@@ -208,6 +210,6 @@ test('every deck row waits while an export runs', async () => {
 test('one download is a button that saves at once, with no menu', async () => {
   await open(fixture('file', 'Report.pdf', ['Report.pdf'], 'pdf'));
   await openHeaderMenu();
-  expect(win.document.querySelector('[role="menu"]')).toBeNull();
+  expect(document.querySelector('[role="menu"]')).toBeNull();
   expect(actions).toEqual(['file Report.pdf']);
 });

@@ -142,17 +142,17 @@ test('on the last slide the presenter blanks its next frame and keeps it mounted
   await press('ArrowRight');
   expect(shows(audience, 'slide1aa')).toBe(true);
   expect(shows(presenter[0], 'slide1aa')).toBe(true);
-  expect((await loadFrames(popup))[1]).toBe(presenter[1]);
+  expect((await loadFrames(popup))[1] === presenter[1]).toBe(true);
   expect(css(presenter[1])).toContain('body>section.slide{position:absolute!important');
   expect(css(presenter[1])).not.toContain('opacity:1');
   expect(popup.document.body.textContent).toContain('End of deck');
   await press('b');
-  expect(win.document.querySelector('[data-testid="present-black"]')).not.toBeNull();
+  expect(win.document.querySelectorAll('[data-testid="present-black"]').length).toBe(1);
   await press('b');
-  expect(win.document.querySelector('[data-testid="present-black"]')).toBeNull();
+  expect(win.document.querySelectorAll('[data-testid="present-black"]').length).toBe(0);
   await press('Escape');
   expect(ended).toBe(1);
-  expect(win.document.querySelector('iframe')).toBeNull();
+  expect(win.document.querySelectorAll('iframe').length).toBe(0);
   expect(store.getState().currentSlideId).toBe('slide1aa');
 });
 

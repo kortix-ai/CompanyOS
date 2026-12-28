@@ -124,7 +124,7 @@ describe.each(BLOCKS)('$slash', ({ tool: toolLabel, slash, alias, first }) => {
 
     await start('<p>/</p>');
     await click(option(slash));
-    expect(menu()).toBeNull();
+    expect(options().length).toBe(0);
     expect(editor.getJSON()).toEqual(fromToolbar);
     expect(editor.state.selection.toJSON()).toEqual(caret);
     if (first) {

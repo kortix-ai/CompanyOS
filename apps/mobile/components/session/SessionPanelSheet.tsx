@@ -99,9 +99,10 @@ export const SessionPanelSheet = React.memo(
           onDismiss={() => setOpen(false)}>
           {open ? (
             <SessionPanelBody
+              // Another session is another list: nothing the last one waited for opens over it.
+              key={props.projectSessionId}
               {...props}
               onPreviewFile={(file) => {
-                haptics.tap();
                 setPreviewFile(file);
                 previewSheetRef.current?.open();
               }}
@@ -138,7 +139,13 @@ function SessionPanelBody({
 }: SessionPanelSheetProps & { onPreviewFile: (file: SessionFile) => void }) {
   const insets = useSafeAreaInsets();
   const thread = useRuntimeThread(sessionId);
-  const browser = useAgentBrowser(projectId, projectSessionId);
+  // Counts the rows picked: a browser link that arrives after a newer pick opens nothing.
+  const picks = React.useRef(0);
+  const pick = () => {
+    haptics.tap();
+    picks.current += 1;
+  };
+  const browser = useAgentBrowser(projectId, projectSessionId, picks);
   const desktopUrl = useAgentDesktopUrl();
 
   const files = React.useMemo(() => deriveSessionFiles(thread?.messages), [thread]);
@@ -170,7 +177,7 @@ function SessionPanelBody({
             label="Agent browser"
             description={browser.site}
             onPress={() => {
-              haptics.tap();
+              pick();
               browser.open();
             }}
             accessibilityHint="Shows the agent's browser"
@@ -181,7 +188,7 @@ function SessionPanelBody({
             icon={MonitorIcon}
             label="Agent desktop"
             onPress={() => {
-              haptics.tap();
+              pick();
               useToolPreviewStore.getState().openPreview(desktopUrl, 'Agent desktop', 'screenshot');
             }}
             accessibilityHint="Shows the screen of the agent's computer"
@@ -191,14 +198,21 @@ function SessionPanelBody({
 
       <SettingsGroup title="Previews">
         {artifacts.map((artifact) => (
-          <ArtifactRow key={artifact.artifact_id} artifact={artifact} />
+          <ArtifactRow key={artifact.artifact_id} artifact={artifact} onPick={pick} />
         ))}
         {pages.map((page) => (
-          <PageRow key={page.url} page={page} />
+          <PageRow key={page.url} page={page} onPick={pick} />
         ))}
       </SettingsGroup>
 
-      <SessionFileGroups files={files} title="Files" onPreview={onPreviewFile} />
+      <SessionFileGroups
+        files={files}
+        title="Files"
+        onPreview={(file) => {
+          pick();
+          onPreviewFile(file);
+        }}
+      />
 
       {failed ? (
         <View className="items-center gap-3 py-2">
@@ -230,14 +244,14 @@ function SessionPanelBody({
   );
 }
 
-function ArtifactRow({ artifact }: { artifact: Artifact }) {
+function ArtifactRow({ artifact, onPick }: { artifact: Artifact; onPick: () => void }) {
   return (
     <SettingsRow
       icon={BrowserIcon}
       label={artifact.title}
       value="Artifact"
       onPress={() => {
-        haptics.tap();
+        onPick();
         useArtifactViewerStore.getState().open({
           projectId: artifact.project_id,
           artifactId: artifact.artifact_id,
@@ -250,7 +264,7 @@ function ArtifactRow({ artifact }: { artifact: Artifact }) {
 ArtifactRow.ownsRowSeparator = true;
 
 /** A shown page: opens where its row in the transcript opens it (`useShowOpenInTab`). */
-function PageRow({ page }: { page: ShownPage }) {
+function PageRow({ page, onPick }: { page: ShownPage; onPick: () => void }) {
   const entry = { type: 'url', path: '', url: page.url, title: page.title };
   const open = useShowOpenInTab(entry);
   const { title, subtitle } = showRowModel(entry);
@@ -264,7 +278,7 @@ function PageRow({ page }: { page: ShownPage }) {
       // A port needs the session's computer and a port its proxy serves; else the tap would do nothing.
       disabled={local && !proxy}
       onPress={() => {
-        haptics.tap();
+        onPick();
         open();
       }}
     />
@@ -273,7 +287,7 @@ function PageRow({ page }: { page: ShownPage }) {
 PageRow.ownsRowSeparator = true;
 
 /** The session's cloud browser: whether it runs, what it shows, and a tap that watches it. */
-function useAgentBrowser(projectId: string, projectSessionId: string) {
+function useAgentBrowser(projectId: string, projectSessionId: string, picks: React.RefObject<number>) {
   const toast = useToast();
   const enabled = useFeatureFlag(projectId, 'platinum_browser').enabled;
   const status = useSessionBrowser(projectId, projectSessionId, { enabled });
@@ -281,18 +295,20 @@ function useAgentBrowser(projectId: string, projectSessionId: string) {
   const browser = enabled ? status.data?.browser : null;
 
   const [link, setLink] = React.useState<string | null>(null);
-  const mounted = React.useRef(true);
-  React.useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  // A closed panel wants no link either.
+  React.useEffect(
+    () => () => {
+      picks.current += 1;
+    },
+    [picks]
+  );
   /** Shows a new link. `replaces`: the link on screen, for a refresh. */
   const watch = React.useCallback(
     (replaces?: string) => {
-      // The answer can land after the person closed the panel or the browser: it must not open again.
-      const wanted = () => mounted.current && (!replaces || useToolPreviewStore.getState().url === replaces);
+      // The answer can land after the person picked another row, or closed the panel or the browser:
+      // then it opens nothing.
+      const asked = picks.current;
+      const wanted = () => picks.current === asked && (!replaces || useToolPreviewStore.getState().url === replaces);
       mintLink('view').then(
         ({ url }) => {
           if (!wanted()) return;
@@ -304,7 +320,7 @@ function useAgentBrowser(projectId: string, projectSessionId: string) {
         }
       );
     },
-    [mintLink, toast]
+    [mintLink, picks, toast]
   );
 
   // The link on screen ends before a long watch does.

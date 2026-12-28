@@ -184,12 +184,12 @@ const tool = (name: string, input: Record<string, unknown>) => {
 const threadWith = (...parts: unknown[]) =>
   threadOf([{ info: { id: `m${(seq += 1)}`, role: 'assistant', sessionID: 'ses_test', time: { created: seq } }, parts }]);
 
+const panelRef = React.createRef<SheetHandle>();
 async function openPanel() {
-  const ref = React.createRef<SheetHandle>();
   await act(async () => {
-    tree = create(<SessionPanelSheet ref={ref} sessionId="ses_test" projectId="p1" projectSessionId="s1" />);
+    tree = create(<SessionPanelSheet ref={panelRef} sessionId="ses_test" projectId="p1" projectSessionId="s1" />);
   });
-  await act(async () => ref.current?.open());
+  await act(async () => panelRef.current?.open());
 }
 const all = (type: string) => tree?.root.findAll((node) => String(node.type) === type) ?? [];
 /** `{ group title: row labels }`, as the sheet draws it: a group without a row draws nothing. */
@@ -395,6 +395,77 @@ test('a browser link that arrives late never opens what the person closed', asyn
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('a browser link that arrives after another row was picked never replaces that pick', async () => {
+  thread = threadWith(
+    tool('show', { url: 'http://localhost:3000', title: 'Landing page' }),
+    tool('write', { filePath: '/workspace/report.pdf' })
+  );
+  artifacts = [{ artifact_id: 'a1', project_id: 'p1', title: 'Launch plan' }];
+  browserFlag = true;
+  browser = { state: 'running' };
+  hasDesktop = true;
+  const opened = () => [useToolPreviewStore.getState().url, useArtifactViewerStore.getState().target?.artifactId, filePreview?.file?.path];
+  const closeViewers = () =>
+    act(async () => {
+      useToolPreviewStore.getState().closePreview();
+      useArtifactViewerStore.getState().close();
+      filePreview?.onDismiss?.();
+    });
+  await openPanel();
+
+  for (const pick of ['Agent desktop', 'Landing page', 'Launch plan', 'report.pdf']) {
+    for (const closedAgain of [false, true]) {
+      for (const refused of [false, true]) {
+        let arrive = () => {};
+        mintGate = new Promise((resolve) => { arrive = resolve; });
+        mintFails = refused;
+        await tap('Agent browser');
+        await tap(pick);
+        const picked = opened();
+        expect(picked.filter(Boolean)).toHaveLength(1);
+        if (closedAgain) await closeViewers();
+        const before = opened();
+        await act(async () => arrive());
+        expect({ pick, closedAgain, opened: opened() }).toEqual({ pick, closedAgain, opened: before });
+        expect(errors).toEqual([]);
+        await closeViewers();
+      }
+    }
+  }
+});
+
+test('two quick taps on the agent browser open the link of the last one, once', async () => {
+  browserFlag = true;
+  browser = { state: 'running' };
+  const arrivals: Array<() => void> = [];
+  const hold = () => { mintGate = new Promise((resolve) => { arrivals.push(resolve); }); };
+  await openPanel();
+  hold();
+  await tap('Agent browser');
+  hold();
+  await tap('Agent browser');
+
+  await act(async () => arrivals[0]());
+  expect(useToolPreviewStore.getState().url).toBeNull();
+  await act(async () => arrivals[1]());
+  expect(useToolPreviewStore.getState().url).toBe('https://live.example.test/2');
+});
+
+test('a browser link of the session before never opens over the next session', async () => {
+  browserFlag = true;
+  browser = { state: 'running' };
+  let arrive = () => {};
+  await openPanel();
+  mintGate = new Promise((resolve) => { arrive = resolve; });
+  await tap('Agent browser');
+  await act(async () => {
+    tree?.update(<SessionPanelSheet ref={panelRef} sessionId="ses_next" projectId="p1" projectSessionId="s2" />);
+  });
+  expect(row('Agent browser')).toBeDefined();
+  await act(async () => arrive());
+  expect(useToolPreviewStore.getState().url).toBeNull();
 });
 
 test('the agent browser shows only while it runs, and only with its flag on', async () => {

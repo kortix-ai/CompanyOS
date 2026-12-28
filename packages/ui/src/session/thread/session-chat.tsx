@@ -8,6 +8,7 @@ import { isQuestionTool, type ChangeRequest } from '@kortix/sdk';
 import { SessionAccessPrompt } from '../prompts/session-access-prompt';
 import { SessionApprovalPrompt } from '../prompts/session-approval-prompt';
 import { UndoMergeHost } from '../prompts/session-change-request-prompt';
+import { reviewOfOutput, reviewOfRequest, useAskingReviews, useReviewCardStore } from '../prompts/review-card-store';
 import { SessionReviewPrompt } from '../prompts/session-review-prompt';
 import { useWaitingOutputs } from '../prompts/use-waiting-outputs';
 import { askPreview } from '../prompts/ask-preview';
@@ -3087,6 +3088,12 @@ export function SessionChat({
   // What the scroll-to-latest button says while the reader is scrolled up.
   // The outputs it submitted for review wait in the same card, before them.
   const waitingOutputs = useWaitingOutputs(projectId, projectSessionId, { enabled: !readOnly, busy: isBusy });
+  // Finished work asks once: a new message, or the card's ×, puts it away. Review keeps it.
+  // A user message that a trigger, a sub-agent or a notice sent is not the person's.
+  const wroteAt = messages?.findLast((message) => message.role === 'user' && !['automation', 'subagent', 'notification'].includes(message.origin ?? ''))?.created_at || null;
+  const askingOutputs = useAskingReviews(waitingOutputs, reviewOfOutput, wroteAt);
+  const askingCrs = useAskingReviews(waitingCrs, reviewOfRequest, wroteAt);
+  const hideReviews = useReviewCardStore((state) => state.hide);
   // A live ask (the run is blocked on it) outranks the work streaming below;
   // a parked question only shows once nothing else is going on.
   const scrollToLatestQuestion = liveQuestions[0] ?? (lastTurnWorking ? null : activePendingQuestion);
@@ -3102,11 +3109,13 @@ export function SessionChat({
           ? 'working'
           : scrollToLatestQuestion
             ? 'question'
-            : pendingPermissions.length || approvalShown || waitingOutputs.length + waitingCrs.length > 0
+            : pendingPermissions.length || approvalShown
               ? 'permission'
               : accessShown
                 ? 'access'
-                : 'idle';
+                : askingOutputs.length + askingCrs.length > 0
+                  ? 'review'
+                  : 'idle';
   // Every live ask counts toward "Answer # questions", not only the first.
   const scrollToLatestQuestionCount = liveQuestions.length
     ? Math.max(1, liveQuestions.reduce((total, ask) => total + ask.questions.length, 0))
@@ -5514,16 +5523,17 @@ export function SessionChat({
   );
   const reviewCard = useMemo(
     () =>
-      projectId && waitingOutputs.length + waitingCrs.length > 0 ? (
+      projectId && askingOutputs.length + askingCrs.length > 0 ? (
         <SessionReviewPrompt
           key={projectSessionId}
           projectId={projectId}
-          outputs={waitingOutputs}
-          requests={waitingCrs}
+          outputs={askingOutputs}
+          requests={askingCrs}
           onOpenChange={setOpenCrId}
+          onHide={() => hideReviews([...askingOutputs.map(reviewOfOutput), ...askingCrs.map(reviewOfRequest)])}
         />
       ) : undefined,
-    [projectId, projectSessionId, waitingOutputs, waitingCrs, setOpenCrId],
+    [projectId, projectSessionId, askingOutputs, askingCrs, setOpenCrId, hideReviews],
   );
   // A session tab stays mounted, so a later `?cr=` (the turn-done toast's
   // Review) must open the dialog too, not only the one read at mount.

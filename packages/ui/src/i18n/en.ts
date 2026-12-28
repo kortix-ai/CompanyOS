@@ -1949,6 +1949,7 @@ const catalog = {
       "reopenFailed": "Could not restore the change request.",
       "autoDismissed": "Dismissed automatically after {days, plural, one {# day} other {# days}}",
       "approveAsk": "Approve this change?",
+      "hideCard": "Hide from chat",
       "waitingOnOthers": "Waiting for someone who can merge in this workspace."
     }
   },
@@ -1980,6 +1981,7 @@ const catalog = {
     "scrollToLatestAnswer": "{count, plural, =1 {Answer question} other {Answer # questions}}",
     "scrollToLatestPermission": "Approve action",
     "scrollToLatestAccess": "Allow access",
+    "scrollToLatestReview": "Ready for review",
     "scrollToLatestWorking": "Scroll to the latest. The agent is working",
     "newThread": "New Thread",
     "sendMessage": "Send message",

@@ -70,7 +70,8 @@ import { RowView, UnreadLine, type OpenWork } from './bot-conversation-rows';
 import { anyThreadWaits, chatTimeline, type DecidedAsk, liveSessions, runningRoots, withSending } from './bot-conversation-threads';
 import { askKindOf, BotAskCards, useBotAskPlan } from './bot-ask-cards';
 import { BotReviewCard } from './bot-review-card';
-import { type BotAskPlan, workWaitsOnAsk } from './bot-ask-plan';
+import { type BotAskPlan, lastWroteAt, reviewOfItem, workWaitsOnAsk } from './bot-ask-plan';
+import { useAskingReviews } from '../../session/prompts/review-card-store';
 import type { ScrollToLatestStatus } from '../../session/thread/scroll-to-latest-button';
 import { BotEarlierSessions } from './bot-earlier-sessions';
 import { AGENT_MOUNT, boxPathOf, ME_MOUNT, uploadFolderOf } from './bot-file-paths';
@@ -608,6 +609,8 @@ function ThreadedConversation({
   const { failures, post, resend } = send;
   const suggestionsAt = useBotSuggestionsRequestedAt(projectId, source.botId).data ?? null;
   const { background, waitingRoots, decided } = source;
+  // Finished work asks once: a new message, or its ×, puts the card away. Needs you keeps the row.
+  const work = useAskingReviews(asks.work, reviewOfItem, lastWroteAt(dm.messages, dm.hasOlder));
   const shown = useMemo<ConversationItem[]>(() => {
     // While the Agent looks for suggestions, what it writes is for the Tasks panel, unless the person wrote since.
     const suggesting = suggestionsAt !== null && now - suggestionsAt < BOT_SUGGESTIONS_WAIT_MS && !dm.messages.some((message) => message.author === 'person' && Date.parse(message.created_at) > suggestionsAt);
@@ -766,7 +769,7 @@ function ThreadedConversation({
       <BotAskCards projectId={projectId} plan={canChat ? asks : { ...asks, pages: [...asks.work, ...asks.pages] }} />
       {canChat ? (
         <div className="w-full empty:hidden">
-          <BotReviewCard projectId={projectId} items={asks.work} />
+          <BotReviewCard projectId={projectId} items={work} />
         </div>
       ) : null}
     </div>
@@ -778,7 +781,7 @@ function ThreadedConversation({
   const questions = asks.sessions.filter((entry) => askKindOf(entry.item) === 'question').length;
   // What waits on the person comes first, then what the Agent does now.
   const scrollStatus: ScrollToLatestStatus =
-    askKind === 'question' ? 'question' : askKind ? 'permission' : access ? 'access' : posted.length !== shown.length || live.drafts.length > 0 ? 'working' : canChat && asks.work.length > 0 ? 'permission' : 'idle';
+    askKind === 'question' ? 'question' : askKind ? 'permission' : access ? 'access' : posted.length !== shown.length || live.drafts.length > 0 ? 'working' : canChat && work.length > 0 ? 'review' : 'idle';
   return (
     <div ref={mainRef} data-composer-chat="" className={cn('@container/botchat relative flex min-h-0 flex-1 flex-col', loadReveal)}>
       <div

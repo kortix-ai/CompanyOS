@@ -31061,11 +31061,9 @@
       "modelLabel": "Modell",
       "modelDefault": "Workspace-Standard",
       "accessLabel": "Zugriff",
-      "addPeople": "Personen oder Gruppen hinzufügen",
       "searchPeople": "Personen und Gruppen suchen",
       "loadingPeople": "Personen werden geladen",
       "noPeople": "Keine Personen oder Gruppen gefunden",
-      "owner": "Eigentümer",
       "addPeopleFailed": "Der Agent wurde erstellt, aber diese Personen konnten nicht hinzugefügt werden: {names}"
     },
     "chat": {

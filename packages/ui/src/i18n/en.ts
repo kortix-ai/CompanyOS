@@ -13943,11 +13943,9 @@ const catalog = {
       "modelLabel": "Model",
       "modelDefault": "Workspace default",
       "accessLabel": "Access",
-      "addPeople": "Add people or groups",
       "searchPeople": "Search people and groups",
       "loadingPeople": "Loading people",
       "noPeople": "No people or groups found",
-      "owner": "Owner",
       "addPeopleFailed": "The agent is created, but these people could not be added: {names}"
     },
     "chat": {

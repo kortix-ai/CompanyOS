@@ -5,6 +5,7 @@ import {
   desktopReleasesPage,
   formatSize,
   getLatestCaptureRelease,
+  pickCliAsset,
   pickDesktopAsset,
   type ReleaseAsset,
 } from './releases';
@@ -73,6 +74,20 @@ describe('pickDesktopAsset', () => {
   test('returns undefined when the platform has no installer', () => {
     expect(pickDesktopAsset([], 'macos')).toBeUndefined();
     expect(pickDesktopAsset([{ name: 'notes.txt', url: 'u/t', size: 1 }], 'linux')).toBeUndefined();
+  });
+});
+
+describe('pickCliAsset', () => {
+  test('matches the binary for the platform and architecture', () => {
+    expect(pickCliAsset(ASSETS, 'macos', 'arm64')?.url).toBe('u/cli-darwin-arm64');
+    expect(pickCliAsset(ASSETS, 'macos', 'x64')?.url).toBe('u/cli-darwin-x64');
+    expect(pickCliAsset(ASSETS, 'linux', 'arm64')?.url).toBe('u/cli-linux-arm64');
+    expect(pickCliAsset(ASSETS, 'linux', 'x64')?.url).toBe('u/cli-linux-x64');
+  });
+
+  test('returns undefined for Windows because no Windows CLI binary is published', () => {
+    expect(pickCliAsset(ASSETS, 'windows', 'x64')).toBeUndefined();
+    expect(pickCliAsset(ASSETS, 'windows', 'arm64')).toBeUndefined();
   });
 });
 

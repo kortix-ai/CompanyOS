@@ -12262,7 +12262,7 @@ export const agentProfiles = kortixSchema.table(
     capabilities: jsonb('capabilities').$type<string[]>(),
     /**
      * The Agent page's tabs after Chat, in order (at most 20, `BotTabSchema` in
-     * api-contract bots.ts: kinds artifact|app|goal|page). The same for every
+     * api-contract bots.ts: kinds artifact|app|goal|session|terminal|browser|page). The same for every
      * member. Null: no tabs. A person who may configure the agent, or the
      * agent's own session, replaces the list (`PUT /bots/:botId/tabs`); a
      * stored tab the schema no longer accepts is dropped on read.

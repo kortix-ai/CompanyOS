@@ -66,7 +66,7 @@ import {
 import { dmKey } from './bot-conversation-dm';
 import { BotConversationEmpty, readGreeted, type BotConversationEmptyProps } from './bot-conversation-empty';
 import { conversationRows, GROUP_GAP_MS, parseReply, postWords, replyExcerpt, showSender, withReply, type ConversationItem } from './bot-conversation-items';
-import { RowView, UnreadLine } from './bot-conversation-rows';
+import { RowView, UnreadLine, type OpenWork } from './bot-conversation-rows';
 import { anyThreadWaits, chatTimeline, type DecidedAsk, liveSessions, runningRoots, withSending } from './bot-conversation-threads';
 import { askKindOf, BotAskCards, useBotAskPlan } from './bot-ask-cards';
 import { BotReviewCard } from './bot-review-card';
@@ -358,7 +358,7 @@ interface ThreadedSource {
   /** The sessions the Agent started that run now, newest first. The newest is the working row when no thread works. */
   background?: readonly BotRun[];
   /** Open a session that works for this chat in the right panel. Absent: its line is plain text. */
-  onOpenWork?: (sessionId: string, title: string) => void;
+  onOpenWork?: OpenWork;
   /** The conversation's top (`BotConversationEmpty`). */
   intro: (props: Omit<BotConversationEmptyProps, 'bot'>) => ReactNode;
   /** Sessions from before threads: their logs read above the first stored message. */
@@ -376,10 +376,10 @@ interface ThreadComposerProps {
   onSend: (text: string, files: { path: string }[]) => void;
 }
 
-/** A session the Agent started, in the chat's right panel (`ChatSidePanel`). */
-function openWorkInPanel(sessionId: string, title: string) {
-  openInChatSidePanel({ kind: 'session', sessionId, title });
-}
+/** A session the Agent started, or a tool of its computer, in the chat's right panel. */
+const openWorkInPanel: OpenWork = (sessionId, title, view) => {
+  openInChatSidePanel({ kind: 'session', sessionId, title, view });
+};
 
 /**
  * The threaded Agent chat (`BotChat.workers` present): the stored messages,

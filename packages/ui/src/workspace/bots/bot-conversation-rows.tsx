@@ -87,6 +87,8 @@ export interface UnreadMarker {
 /** No "New" line: history read later (`BotEarlierSessions`). */
 export const NO_UNREAD: UnreadMarker = { key: null, lineRef: () => {} };
 
+/** Opens a session beside the chat; `view`: its computer's terminal or browser instead of the session itself. */
+export type OpenWork = (sessionId: string, title: string, view?: 'terminal' | 'browser') => void;
 
 export interface GroupProps {
   enter: ReadonlySet<string>;
@@ -113,7 +115,7 @@ export interface GroupProps {
   /** A threaded 1:1: scroll to a message (the line over a message that names what it answers). Absent: that line is plain text. */
   onShowMessage?: (messageId: string) => void;
   /** Open a session the Agent started in the chat's right panel (My Kortix only). Absent: the started line and the task chips open nothing. */
-  onOpenWork?: (sessionId: string, title: string) => void;
+  onOpenWork?: OpenWork;
 }
 
 type RowViewProps = GroupProps & {
@@ -284,7 +286,7 @@ function BotItem({
   onReply?: (item: ConversationItem) => void;
   onShowMessage?: (messageId: string) => void;
   agentName?: string;
-  onOpenWork?: (sessionId: string, title: string) => void;
+  onOpenWork?: OpenWork;
 }) {
   const t = useTranslations('botPage');
   const shape = shapes[0] ?? '';
@@ -365,12 +367,14 @@ function PostItem({
   entering: boolean;
   onReply?: (item: ConversationItem) => void;
   onShowMessage?: (messageId: string) => void;
-  onOpenWork?: (sessionId: string, title: string) => void;
+  onOpenWork?: OpenWork;
 }) {
   const t = useTranslations('botPage.chat');
+  const tPanel = useTranslations('botPage.panel');
   const { projectId } = useSessionIds();
   const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
   const workSessionId = item.workSessionId;
+  const openWork = v2 && workSessionId && onOpenWork ? onOpenWork.bind(null, workSessionId) : undefined;
   const written = useWrittenText(item.key, item.text, { live: item.streaming, fresh: entering && (item.streaming || item.post === 'stored') });
   const writing = written !== null;
   // The stored message, for a link, a quote or a reply that points at it.
@@ -385,7 +389,8 @@ function PostItem({
       onReply={onReply ? () => onReply(item) : undefined}
       time={<FullTime at={item.at} />}
       workHref={workSessionId && projectId ? uiRoutes().session(projectId, workSessionId) : undefined}
-      onOpenWork={v2 && workSessionId && onOpenWork ? () => onOpenWork(workSessionId, t('viewWork')) : undefined}
+      onOpenWork={openWork && (() => openWork(t('viewWork')))}
+      onOpenTool={openWork && ((tool) => openWork(tPanel(tool), tool))}
       remindSessionId={workSessionId}
     />
   );
@@ -483,7 +488,7 @@ function ThreadWorkingItem({
   item: Extract<ConversationItem, { kind: 'working' }>;
   entering: boolean;
   agentName?: string;
-  onOpenWork?: (sessionId: string, title: string) => void;
+  onOpenWork?: OpenWork;
 }) {
   const t = useTranslations('botPage.chat');
   const { projectId } = useSessionIds();
@@ -837,7 +842,7 @@ function TaskChip({
 }: {
   item: Extract<ConversationItem, { kind: 'task' }>;
   entering: boolean;
-  onOpenWork?: (sessionId: string, title: string) => void;
+  onOpenWork?: OpenWork;
 }) {
   const t = useTranslations('botPage.tasks');
   const statusWord = useTaskStatusWord();

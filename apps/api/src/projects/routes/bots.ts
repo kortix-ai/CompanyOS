@@ -188,7 +188,7 @@ function handler(fn: (c: BotContextC, scope: Scope) => Promise<Response>, tier: 
   }) as never;
 }
 
-/** What the caller may name as a tab: the Apps and artifacts it sees, the goals its person reads (agent-bots/tab-targets.ts). */
+/** What the caller may name as a tab: the Apps, artifacts and sessions it sees, the goals its person reads (agent-bots/tab-targets.ts). */
 const tabAccessOf = (c: BotContextC, scope: Scope): TabAccess => ({
   artifacts: () => artifactReaderOf(c, scope.project.projectId),
   apps: async () => {
@@ -197,6 +197,7 @@ const tabAccessOf = (c: BotContextC, scope: Scope): TabAccess => ({
     return (app) => appVisibleToViewer(app, { userId, actor: iam }, 'open');
   },
   goals: () => namedGoalReaderOf(c, { userId: scope.actor.userId, row: scope.project }),
+  sessions: async () => ((await scope.readsContent()) ? (scope.actor.visibleSessions ?? null) : null),
 });
 
 const param = (c: BotContextC, name: string) => c.req.param(name) ?? '';

@@ -31284,6 +31284,7 @@
       "noArtifacts": "公開されたものはまだありません。",
       "artifactsFailed": "アーティファクトを読み込めませんでした",
       "noTerminal": "エージェントが作業を始めるとターミナルを開けます。",
+      "sessionFailed": "このセッションを開けませんでした。",
       "tab": {
         "review": "レビュー",
         "artifacts": "アーティファクト",

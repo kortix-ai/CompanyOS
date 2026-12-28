@@ -14116,6 +14116,7 @@ const catalog = {
       "noArtifacts": "Nothing published yet.",
       "artifactsFailed": "Artifacts did not load",
       "noTerminal": "The terminal opens once the agent has worked on something.",
+      "sessionFailed": "This session could not be opened.",
       "tab": {
         "review": "Review",
         "artifacts": "Artifacts",

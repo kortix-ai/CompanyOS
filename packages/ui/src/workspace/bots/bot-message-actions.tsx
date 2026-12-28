@@ -1,7 +1,7 @@
 'use client';
 
 import { useCreateSessionReminder, useFeatureFlag } from '@kortix/sdk/react';
-import { ArrowBendUpLeftIcon, ArrowUpRightIcon, BellSimpleIcon, DotsThreeIcon, MarkdownLogoIcon } from '@phosphor-icons/react';
+import { ArrowBendUpLeftIcon, ArrowUpRightIcon, BellSimpleIcon, BrowserIcon, DotsThreeIcon, MarkdownLogoIcon, TerminalWindowIcon } from '@phosphor-icons/react';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { AnimatedCopyIcon } from '../../animated-copy-icon';
@@ -77,6 +77,7 @@ export function BotMessageActions({
   side = reply ? 'start' : 'end',
   workHref,
   onOpenWork,
+  onOpenTool,
   remindSessionId,
 }: {
   text: string;
@@ -94,6 +95,8 @@ export function BotMessageActions({
   workHref?: string;
   /** Opens that session beside the chat. Absent: "View work" goes to its page. */
   onOpenWork?: () => void;
+  /** Opens that session's own terminal or browser beside the chat. Absent: the menu offers neither. */
+  onOpenTool?: (tool: 'terminal' | 'browser') => void;
   /** The session "Remind me" sets its reminder on. Absent: the scope's session. */
   remindSessionId?: string;
 }) {
@@ -165,6 +168,18 @@ export function BotMessageActions({
               {t('chat.viewWork')}
             </Link>
           </DropdownMenuItem>
+        ) : null}
+        {reply && onOpenTool ? (
+          <>
+            <DropdownMenuItem onSelect={() => onOpenTool('terminal')}>
+              <TerminalWindowIcon />
+              {t('panel.terminal')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onOpenTool('browser')}>
+              <BrowserIcon />
+              {t('panel.browser')}
+            </DropdownMenuItem>
+          </>
         ) : null}
       </DropdownMenuContent>
     </DropdownMenu>

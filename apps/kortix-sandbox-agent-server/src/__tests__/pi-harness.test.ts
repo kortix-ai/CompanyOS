@@ -30,6 +30,7 @@ import { signTestUserContext } from './helpers/daemon-test-app'
 import { readHostHealth } from '@/harness/shared/host-health'
 import { sanitizeRuntimeEvent } from '@/harness/shared/audit-relay'
 import { AGENT_ENV_SH } from '@/harness/shared/agent-env-file'
+import * as agentEnvFile from '@/harness/shared/agent-env-file'
 import { logger } from '@/lib/log/logger'
 import { Hono } from 'hono'
 import type { Config } from '@/lib/config/config'
@@ -5684,6 +5685,14 @@ describe('pi failed boot recovery', () => {
   test('gateway repair completes an exhausted boot, including readiness and the session journal', async () => {
     const workspace = mkdtempSync(join(tmpdir(), 'pi-boot-repair-'))
     const dump = join(workspace, 'journal')
+    const shellEnv = join(workspace, 'agent-env.sh')
+    const hostEnvStandIn = join(workspace, 'host-agent-env.sh')
+    const sentinel = 'export TEST_HOST_ENV=unchanged\n'
+    writeFileSync(hostEnvStandIn, sentinel)
+    const writeAgentEnvFile = agentEnvFile.writeAgentEnvFile
+    // Redirect a missing override to a harmless host-file stand-in, never the live shell settings.
+    const envWriter = spyOn(agentEnvFile, 'writeAgentEnvFile').mockImplementation((store, opts = {}) =>
+      writeAgentEnvFile(store, { ...opts, sh: opts.sh ?? hostEnvStandIn }))
     const api = Bun.serve({ port: 0, fetch(request) {
       if (new URL(request.url).pathname.endsWith('/config-release')) return Response.json(FEATURE_DISABLED.json, { status: FEATURE_DISABLED.status })
       if (new URL(request.url).pathname.endsWith('/log/manifest')) return new Response(null, { status: 404 })
@@ -5704,12 +5713,14 @@ describe('pi failed boot recovery', () => {
     try {
       await runPi({ cfg, bootTime: Date.now(), bootState: state, bootMark: (label) => state.timeline.push({ label, atMs: 0 }), serve(harness, projectEnv) {
         service = harness
-        app = buildDaemonApp(cfg, harness, Date.now(), state, projectEnv)
+        app = buildDaemonApp(cfg, harness, Date.now(), state, projectEnv, null, undefined, shellEnv)
         return { server: { port: 0, stop: async () => {}, reload: () => {} }, shutdown: () => {} }
       } })
       sleep.mockRestore()
       expect(state.runtimeStartError).toContain('pi harness needs KORTIX_LLM_BASE_URL')
       expect(state.initialRuntimeSessionId).toBeUndefined()
+      // Boot writes its own shell snapshot; only the HTTP pushes must preserve the host snapshot.
+      writeFileSync(hostEnvStandIn, sentinel)
       const push = () => app!.request('/kortix/env', { method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: 'repair', env: {}, refreshModels: true, llmGatewayEnabled: true, llmGatewayBaseUrl: gateway.baseUrl }) })
       expect((await push()).status).toBe(200)
       expect(state.runtimeStartError).toBeNull()
@@ -5722,7 +5733,10 @@ describe('pi failed boot recovery', () => {
       expect((await app!.request(`/session/${state.initialRuntimeSessionId}/prompt_async`, { method: 'POST', headers: { 'X-Kortix-User-Context': ctx, 'Content-Type': 'application/json' }, body: JSON.stringify({ parts: [{ type: 'text', text: 'hi' }] }) })).status).toBe(204)
       await waitFor(() => existsSync(dump) && readdirSync(dump).some((name) => readFileSync(join(dump, name), 'utf8').includes('boot recovered')))
       expect(await flushSessionLogJournal()).toBe(true)
+      expect(existsSync(shellEnv)).toBe(true)
+      expect(readFileSync(hostEnvStandIn, 'utf8') === sentinel).toBe(true)
     } finally {
+      envWriter.mockRestore()
       sleep.mockRestore()
       await service?.lifecycle.stop()
       resetSessionLogJournalForTests()

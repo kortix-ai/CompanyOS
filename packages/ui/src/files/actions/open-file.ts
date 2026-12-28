@@ -15,7 +15,7 @@ const open: { tell: () => void }[] = [];
 
 /**
  * This view shows a file: the desktop app's File menu (Download, Download As…,
- * Copy Link, Copy Path, Print…, full screen) acts on it. Null: no file.
+ * Copy Link, Copy Absolute Path, Print…, full screen) acts on it. Null: no file.
  */
 export function useOpenFile(target: FileTarget | null, onFullScreen?: () => void): void {
   const t = useTranslations('fileActions');

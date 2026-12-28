@@ -9,10 +9,10 @@ export function absoluteFilePath(path: string): string {
   return trimmed.startsWith('workspace/') || trimmed.startsWith('drives/') ? `/${trimmed}` : `${WORKSPACE}${trimmed}`;
 }
 
-/** The path from the workspace folder: `out/q3.pdf`. Null when the file is not in it, so there is no such path. Pure. */
+/** The path from the top folder that holds the file: the workspace (`out/q3.pdf`) or its drive (`/drives/agent/Files/q3.pdf` is `Files/q3.pdf`). Null for any other place. Pure. */
 export function relativeFilePath(path: string): string | null {
   const full = absoluteFilePath(path);
-  return full.startsWith(WORKSPACE) && full.length > WORKSPACE.length ? full.slice(WORKSPACE.length) : null;
+  return /^\/(?:workspace|drives\/[^/]+)\/(.+)$/.exec(full)?.[1] ?? null;
 }
 
 /** The session page's parameter that opens a file beside the chat. */

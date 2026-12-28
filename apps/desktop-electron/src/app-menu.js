@@ -155,7 +155,7 @@ function buildAppMenuTemplate({ platform, appName, shortcuts, frontendMenu, quic
         ...fileItem('kx-file-download', 'Download', 'file-download', 'CommandOrControl+Shift+S'),
         ...fileItem('kx-file-download-as', 'Download As…', 'file-download-as'),
         ...fileItem('kx-file-copy-link', 'Copy Link', 'file-copy-link'),
-        ...fileItem('kx-file-copy-path', 'Copy Path', 'file-copy-path', 'CommandOrControl+Alt+C'),
+        ...fileItem('kx-file-copy-path', 'Copy Absolute Path', 'file-copy-path', 'CommandOrControl+Alt+C'),
         ...fileItem('kx-file-print', 'Print…', 'file-print', 'CommandOrControl+P'),
         { type: 'separator' },
         {

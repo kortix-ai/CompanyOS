@@ -172,9 +172,9 @@ function DriveMenuSharedItems({
       )}
       <Item onClick={() => navigator.clipboard.writeText(node.path)}>
         <Copy />
-        {node.path.startsWith('/workspace/') ? tFile('copyAbsolutePath') : copyPathLabel}
+        {relativeFilePath(node.path) ? tFile('copyAbsolutePath') : copyPathLabel}
       </Item>
-      {node.path.startsWith('/workspace/') ? (
+      {relativeFilePath(node.path) ? (
         <Item onClick={() => navigator.clipboard.writeText(relativeFilePath(node.path) ?? node.path)}>
           <Copy />
           {tFile('copyRelativePath')}

@@ -94,7 +94,7 @@ describe('application menu: macOS', () => {
       '  Download',
       '  Download As…',
       '  Copy Link',
-      '  Copy Path',
+      '  Copy Absolute Path',
       '  Print…',
       '  -',
       '  Close Tab',

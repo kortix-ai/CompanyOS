@@ -9,9 +9,11 @@ test('the full path starts at the workspace folder, however the file was named',
   }
 });
 
-test('a Drive file has no path from the workspace folder', () => {
+test('the relative path of a Drive file starts at its drive', () => {
   expect(absoluteFilePath('drives/company/a.pdf')).toBe('/drives/company/a.pdf');
-  expect(relativeFilePath('/drives/company/a.pdf')).toBeNull();
+  expect(relativeFilePath('/drives/company/q3/a.pdf')).toBe('q3/a.pdf');
+  expect(relativeFilePath('/drives/company')).toBeNull();
+  expect(relativeFilePath('/tmp/a.pdf')).toBeNull();
 });
 
 test('a link names the session and the file', () => {

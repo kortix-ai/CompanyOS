@@ -50,6 +50,17 @@ test('parked credential works only during the bounded wake claim, never after ex
     await lease(metadata);
     expect((await validateAccountToken(secret)).isValid).toBe(false);
   }
+  // A valid claim on another account, project or session is not this token's lease.
+  for (const column of ['account_id', 'project_id', 'session_id']) {
+    await lease(claim);
+    const original = column === 'account_id' ? project.account_id : column === 'project_id' ? project.project_id : session;
+    await db.execute(sql`update kortix.session_sandboxes set ${sql.identifier(column)} = ${crypto.randomUUID()} where sandbox_id = ${session}::uuid`);
+    try {
+      expect((await validateAccountToken(secret)).isValid).toBe(false);
+    } finally {
+      await db.execute(sql`update kortix.session_sandboxes set ${sql.identifier(column)} = ${original} where sandbox_id = ${session}::uuid`);
+    }
+  }
   await lease(claim, 'archived');
   expect((await validateAccountToken(secret)).isValid).toBe(false);
   await lease(claim);

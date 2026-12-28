@@ -18,6 +18,7 @@ function deps(overrides: Partial<SandboxRuntimeRefreshDeps> = {}): {
     calls,
     sleeps,
     deps: {
+      repairEnvironment: async () => true,
       loadActiveSandbox: async () => SANDBOX,
       resolveIngress: async (externalId) => ({
         url: `http://localhost:8008/v1/p/${externalId}/8000/`,
@@ -48,6 +49,16 @@ describe('refreshSandboxRuntimeAssets', () => {
     const headers = d.calls[0].init?.headers as Record<string, string>;
     expect(headers.Authorization).toBe('Bearer svc-key-1');
     expect(headers['X-Ingress']).toBe('1');
+  });
+
+  test('a resume repairs the gateway before refreshing assets', async () => {
+    const order: string[] = [];
+    const d = deps({
+      repairEnvironment: async (id) => { order.push(id); return true; },
+      fetch: async () => { order.push('refresh'); return new Response(null); },
+    });
+    expect(await refreshResumedSandboxRuntimeAssets('sess-1', d.deps)).toBe('refreshed');
+    expect(order).toEqual(['sess-1', 'refresh']);
   });
 
   test('a resume requests on_boot through a direct service call', async () => {

@@ -6,6 +6,7 @@ import { resolveSandboxIngress } from '../../sandbox-proxy/backend';
 import { db } from '../../shared/db';
 import { KORTIX_SERVICE_CALL_HEADER } from '../../shared/kortix-user-context';
 import { errorMessage } from '../../shared/error-message';
+import { pushSessionScopeToSandbox } from './sandbox-session-push';
 
 /**
  * Poke a live sandbox's daemon so it re-converges on this deploy's runtime
@@ -37,6 +38,7 @@ const RETRY_DELAYS_MS = [0, 5_000, 10_000, 15_000, 30_000] as const;
 const REQUEST_TIMEOUT_MS = 30_000;
 
 export interface SandboxRuntimeRefreshDeps {
+  repairEnvironment: (sessionId: string) => Promise<boolean>;
   loadActiveSandbox: (
     sessionId: string,
   ) => Promise<{ externalId: string; serviceKey: string } | null>;
@@ -66,6 +68,11 @@ export async function loadActiveSandbox(
 }
 
 const defaultDeps: SandboxRuntimeRefreshDeps = {
+  repairEnvironment: async (sessionId) => {
+    const [row] = await db.select({ projectId: sessionSandboxes.projectId }).from(sessionSandboxes)
+      .where(and(eq(sessionSandboxes.sessionId, sessionId), eq(sessionSandboxes.status, 'active'))).limit(1);
+    return row ? (await pushSessionScopeToSandbox({ projectId: row.projectId, sessionId })).applied : false;
+  },
   loadActiveSandbox,
   resolveIngress: (externalId) =>
     resolveSandboxIngress(externalId, { port: SANDBOX_SERVICE_PORT, transport: 'http' }),
@@ -93,6 +100,9 @@ export async function refreshSandboxRuntimeAssets(
       // a lagging read just means "try again on the next tick".
       if (!sandbox) continue;
       const ingress = await deps.resolveIngress(sandbox.externalId);
+      // Reuse the authenticated full snapshot push: an empty env would revoke
+      // project secrets. This also stamps gateway settings and recovers pi boot.
+      if (runOnBoot && !(await deps.repairEnvironment(sessionId))) continue;
       const query = runOnBoot ? '?restart=0&repo=0&on_boot=1' : '?restart=0';
       const response = await deps.fetch(
         `${ingress.url.replace(/\/+$/, '')}/kortix/refresh${query}`,

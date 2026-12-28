@@ -82,17 +82,11 @@ function restoreGlobals() {
 
 // next-themes reads `window` once, at import, to tell a browser from a server.
 installWindow();
-const { ThemeProvider, useTheme } = await import('next-themes');
+const { ThemeProvider } = await import('next-themes');
 const { HeroSurfaces } = await import('./hero-surfaces');
 
-let setTheme: (theme: string) => void = () => {};
-function ThemeControl() {
-  setTheme = useTheme().setTheme;
-  return null;
-}
 const page = (
   <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-    <ThemeControl />
     <HeroSurfaces />
   </ThemeProvider>
 );
@@ -111,6 +105,8 @@ let root: Root | undefined;
 let selected = new WeakMap<Element, string>();
 
 const video = () => host.querySelector('video');
+/** Compared here, not in `expect`: a failing matcher prints both DOM trees for 30 s. */
+const isStill = (element: Element | null) => element !== null && video() === element;
 
 /** The file the current `<video>` plays. It never changes for one element. */
 function playing(): string | null {
@@ -148,8 +144,11 @@ async function setOs(change: Partial<typeof os>) {
   playing();
 }
 
+/** A theme choice made in another tab, which next-themes follows. */
 async function chooseTheme(theme: 'light' | 'dark' | 'system') {
-  await act(async () => setTheme(theme));
+  await act(async () => {
+    win.dispatchEvent(new win.StorageEvent('storage', { key: 'theme', newValue: theme }));
+  });
   playing();
 }
 
@@ -163,6 +162,8 @@ async function mount() {
 
 const LIGHT = '/media/showcase/kortix-showcase-1920.mp4';
 const DARK = '/media/showcase/kortix-showcase-dark-1920.mp4';
+const PHONE_LIGHT = '/media/showcase/kortix-showcase-1280.mp4';
+const PHONE_DARK = '/media/showcase/kortix-showcase-dark-1280.mp4';
 
 beforeEach(() => {
   Object.assign(os, { dark: false, reducedMotion: false, phone: false });
@@ -183,17 +184,16 @@ afterEach(async () => {
 });
 
 describe('the web walkthrough video', () => {
-  for (const [scheme, phone, file] of [
-    ['light', false, LIGHT],
-    ['dark', false, DARK],
-    ['light', true, '/media/showcase/kortix-showcase-1280.mp4'],
-    ['dark', true, '/media/showcase/kortix-showcase-dark-1280.mp4'],
+  for (const [scheme, phone, file, flipped] of [
+    ['light', false, LIGHT, DARK],
+    ['dark', false, DARK, LIGHT],
+    ['light', true, PHONE_LIGHT, PHONE_DARK],
+    ['dark', true, PHONE_DARK, PHONE_LIGHT],
   ] as const) {
     test(`the server HTML plays the ${scheme} file on a ${phone ? 'phone' : 'desktop'} and hydration keeps the element`, async () => {
       Object.assign(os, { dark: scheme === 'dark', phone });
       host.innerHTML = serverHtml;
       const served = video();
-      expect(served).not.toBeNull();
       expect(playing()).toBe(file);
 
       const recovered: unknown[] = [];
@@ -201,12 +201,12 @@ describe('the web walkthrough video', () => {
         root = hydrateRoot(host, page, { onRecoverableError: (error) => recovered.push(error) });
       });
       expect(recovered).toEqual([]);
-      expect(video()).toBe(served);
+      expect(isStill(served)).toBe(true);
 
       // The element still follows the OS after hydration.
       await setOs({ dark: scheme !== 'dark' });
-      expect(video()).not.toBe(served);
-      expect(playing()).toBe(file.includes('-dark-') ? file.replace('-dark-', '-') : file.replace('showcase-1', 'showcase-dark-1'));
+      expect(isStill(served)).toBe(false);
+      expect(playing()).toBe(flipped);
     });
   }
 
@@ -218,7 +218,7 @@ describe('the web walkthrough video', () => {
     await act(async () => {
       root = hydrateRoot(host, page);
     });
-    expect(video()).not.toBe(served);
+    expect(isStill(served)).toBe(false);
     expect(playing()).toBe(DARK);
     expect(poster()).toBe('/media/showcase/kortix-showcase-dark-poster.jpg');
   });
@@ -248,19 +248,19 @@ describe('the web walkthrough video', () => {
 
       await chooseTheme(chosen);
       const overridden = video();
-      expect(overridden).not.toBe(system);
+      expect(overridden === system).toBe(false);
       expect(playing()).toBe(chosenFile);
 
       // The OS now agrees with the choice: the file stays, the sources are the
       // OS-keyed pair again, on a new element.
       await setOs({ dark: !osDark });
       const agreed = video();
-      expect(agreed).not.toBe(overridden);
+      expect(agreed === overridden).toBe(false);
       expect(playing()).toBe(chosenFile);
       expect(agreed?.querySelectorAll('source')).toHaveLength(6);
 
       await setOs({ dark: osDark });
-      expect(video()).not.toBe(agreed);
+      expect(isStill(agreed)).toBe(false);
       expect(playing()).toBe(chosenFile);
 
       await chooseTheme('system');
@@ -272,15 +272,15 @@ describe('the web walkthrough video', () => {
     await mount();
     const system = video();
     await chooseTheme('light');
-    expect(video()).toBe(system);
+    expect(isStill(system)).toBe(true);
   });
 
   test('reduced motion removes the video, and turning it off plays the current theme', async () => {
     os.reducedMotion = true;
     await mount();
-    expect(video()).toBeNull();
+    expect(playing()).toBeNull();
     await setOs({ dark: true });
-    expect(video()).toBeNull();
+    expect(playing()).toBeNull();
     expect(poster()).toBe('/media/showcase/kortix-showcase-dark-poster.jpg');
     await setOs({ reducedMotion: false });
     expect(playing()).toBe(DARK);
@@ -293,7 +293,7 @@ test('the CLI recording is replaced when the theme changes', async () => {
   const light = video();
   expect(playing()).toBe('/media/cli/kortix-cli-1920.webm');
   await chooseTheme('dark');
-  expect(video()).not.toBe(light);
+  expect(isStill(light)).toBe(false);
   expect(playing()).toBe('/media/cli/kortix-cli-dark-1920.webm');
   await chooseTheme('system');
   expect(playing()).toBe('/media/cli/kortix-cli-1920.webm');

@@ -38,7 +38,12 @@ for (const [index, read] of readers.entries()) {
   for (const failure of ['http', 'json', 'network']) {
     test(`reader ${index} degrades after ${failure} failure`, async () => {
       if (failure === 'network') fetchSpy.mockRejectedValue(new Error('synthetic network failure'));
-      else fetchSpy.mockResolvedValue(new Response(failure === 'json' ? '{' : '', { status: failure === 'http' ? 503 : 200 }));
+      else if (failure === 'json') fetchSpy.mockResolvedValue(new Response('{'));
+      else {
+        // A readable release under an error status: only the status check rejects it.
+        const release = { tag_name: 'v1.2.3', assets: [asset] };
+        fetchSpy.mockResolvedValue(Response.json(index === 2 ? [release] : release, { status: 503 }));
+      }
       expect(await read()).toBeNull();
     });
   }

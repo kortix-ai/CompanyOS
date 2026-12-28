@@ -85,6 +85,13 @@ export const SessionPanelSheet = React.memo(
     const modalRef = useSheetHandle(ref, () => setOpen(true));
     const previewSheetRef = React.useRef<SheetRef>(null);
     const [previewFile, setPreviewFile] = React.useState<SessionFile | null>(null);
+    // Counts what the person did since a browser link was asked for (another row, a close):
+    // the link opens only while this has not moved.
+    const picks = React.useRef(0);
+    // A close counts from its start: `onDismiss` runs only after the animation.
+    const onAnimate = React.useCallback((_from: number, to: number) => {
+      if (to === -1) picks.current += 1;
+    }, []);
     const addToChat = useToolFilePreviewStore((s) => s.addToChat);
     useAndroidBack(open, () => modalRef.current?.dismiss());
     useAndroidBack(!!previewFile, () => previewSheetRef.current?.close());
@@ -96,12 +103,14 @@ export const SessionPanelSheet = React.memo(
           title="Previews and files"
           topInset={insets.top}
           enablePanDownToClose
+          onAnimate={onAnimate}
           onDismiss={() => setOpen(false)}>
           {open ? (
             <SessionPanelBody
               // Another session is another list: nothing the last one waited for opens over it.
               key={props.projectSessionId}
               {...props}
+              picks={picks}
               onPreviewFile={(file) => {
                 setPreviewFile(file);
                 previewSheetRef.current?.open();
@@ -135,12 +144,11 @@ function SessionPanelBody({
   sessionId,
   projectId,
   projectSessionId,
+  picks,
   onPreviewFile,
-}: SessionPanelSheetProps & { onPreviewFile: (file: SessionFile) => void }) {
+}: SessionPanelSheetProps & { picks: React.RefObject<number>; onPreviewFile: (file: SessionFile) => void }) {
   const insets = useSafeAreaInsets();
   const thread = useRuntimeThread(sessionId);
-  // Counts the rows picked: a browser link that arrives after a newer pick opens nothing.
-  const picks = React.useRef(0);
   const pick = () => {
     haptics.tap();
     picks.current += 1;
@@ -295,7 +303,7 @@ function useAgentBrowser(projectId: string, projectSessionId: string, picks: Rea
   const browser = enabled ? status.data?.browser : null;
 
   const [link, setLink] = React.useState<string | null>(null);
-  // A closed panel wants no link either.
+  // The panel is gone, or shows another session: a pending link opens nothing.
   React.useEffect(
     () => () => {
       picks.current += 1;
@@ -305,8 +313,7 @@ function useAgentBrowser(projectId: string, projectSessionId: string, picks: Rea
   /** Shows a new link. `replaces`: the link on screen, for a refresh. */
   const watch = React.useCallback(
     (replaces?: string) => {
-      // The answer can land after the person picked another row, or closed the panel or the browser:
-      // then it opens nothing.
+      // The answer can land after the person moved on, or closed the browser: then it opens nothing.
       const asked = picks.current;
       const wanted = () => picks.current === asked && (!replaces || useToolPreviewStore.getState().url === replaces);
       mintLink('view').then(

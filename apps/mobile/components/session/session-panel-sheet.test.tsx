@@ -39,6 +39,8 @@ let mintFails = false;
 
 type SheetHandle = { open: () => void; close: () => void };
 let dismiss: (() => void) | undefined;
+let animate: ((from: number, to: number) => void) | undefined;
+let taps = 0;
 let dismissed = 0;
 const backHandlers: Array<() => boolean> = [];
 type FilePreview = { ref?: React.Ref<SheetHandle>; onDismiss?: () => void; file: { path: string } | null; pushed?: boolean; onAdd?: (file: { path: string }) => void };
@@ -82,7 +84,8 @@ await mockGraph(
     },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     'components/kortix/sheet': {
-      KortixBottomSheetModal: ({ onDismiss, children, title }: React.PropsWithChildren<{ onDismiss?: () => void; title?: string }>) => {
+      KortixBottomSheetModal: ({ onAnimate, onDismiss, children, title }: React.PropsWithChildren<{ onAnimate?: typeof animate; onDismiss?: () => void; title?: string }>) => {
+        animate = onAnimate;
         dismiss = onDismiss;
         return React.createElement('sheet', { title }, children);
       },
@@ -106,7 +109,7 @@ await mockGraph(
     'components/ui/text': { Text: host('text') },
     'components/session/SessionRuntime': { useRuntimeThread: () => thread },
     'contexts/SandboxContext': { useSandboxContext: () => ({ sandboxId }) },
-    'lib/haptics': { haptics: { tap: () => {} } },
+    'lib/haptics': { haptics: { tap: () => { taps += 1; } } },
     'lib/platform/client': { getSandboxPortUrl: (id: string, port: string) => `https://api.example.test/v1/p/${id}/${port}` },
     'lib/artifacts/open-artifact-link': { openArtifactLink: () => false },
     '@tanstack/react-query': { useQueryClient: () => ({}) },
@@ -166,6 +169,7 @@ beforeEach(() => {
   errors.length = 0;
   mintFails = false;
   dismissed = 0;
+  taps = 0;
   useToolPreviewStore.getState().closePreview();
   useToolFilePreviewStore.getState().closePreview();
   useArtifactViewerStore.getState().close();
@@ -269,6 +273,7 @@ test('every row opens its viewer over the thread, and the thread stays the open 
   await tap('Launch plan');
   expect(useArtifactViewerStore.getState().target).toMatchObject({ projectId: 'p1', artifactId: 'a1' });
 
+  expect(taps).toBe(5);
   expect(useTabStore.getState().activeSessionId).toBe('ses_test');
   expect(useTabStore.getState().activePageId).toBeNull();
 });
@@ -433,6 +438,26 @@ test('a browser link that arrives after another row was picked never replaces th
         await closeViewers();
       }
     }
+  }
+});
+
+test('a browser link that arrives while the panel closes opens nothing and reports nothing', async () => {
+  browserFlag = true;
+  browser = { state: 'running' };
+  for (const refused of [false, true]) {
+    let arrive = () => {};
+    mintGate = new Promise((resolve) => { arrive = resolve; });
+    mintFails = refused;
+    await openPanel();
+    // The sheet comes to rest: not a close.
+    await act(async () => animate?.(-1, 0));
+    await tap('Agent browser');
+    // Both sheet engines call `onDismiss` only after the close animation.
+    await act(async () => animate?.(0, -1));
+    await act(async () => arrive());
+    expect(useToolPreviewStore.getState().url).toBeNull();
+    expect(errors).toEqual([]);
+    await act(async () => tree?.unmount());
   }
 });
 

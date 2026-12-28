@@ -162,6 +162,21 @@ describe('NativeSheet', () => {
     expect(changes).toEqual([0, 1]);
   });
 
+  test('dismiss() reports the start of the close through onAnimate, before onDismiss', () => {
+    const calls: string[] = [];
+    mount({
+      onAnimate: (_from: number, to: number) => calls.push(`animate ${to}`),
+      onDismiss: () => calls.push('dismiss'),
+    });
+    call((r) => r.present());
+    fire('onWillAppear');
+    fire('onDidAppear');
+    call((r) => r.dismiss());
+    expect(calls).toEqual(['animate -1']);
+    fire('onDismiss');
+    expect(calls).toEqual(['animate -1', 'dismiss']);
+  });
+
   test('dismiss() closes natively; the body unmounts and onDismiss runs once the close finishes', () => {
     mount();
     call((r) => r.present());

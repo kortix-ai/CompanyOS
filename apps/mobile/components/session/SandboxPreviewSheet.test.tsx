@@ -4,6 +4,11 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useToolPreviewStore } from '@/stores/tool-preview-store';
 
 const Pass = ({ children }: { children?: React.ReactNode }) => children;
+const present = mock(() => {});
+const PreviewModal = ({ children, ref }: { children?: React.ReactNode; ref: React.Ref<{ present: () => void }> }) => {
+  React.useImperativeHandle(ref, () => ({ present }));
+  return children;
+};
 const WebView = (_props: {
   source: { uri: string; headers?: Record<string, string> };
   sharedCookiesEnabled?: boolean;
@@ -30,7 +35,7 @@ mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => 
 mock.module('@/api/config', () => ({ API_URL: 'https://api.example.test/v1' }));
 mock.module('@kortix/sdk', () => ({ authenticatedRequest }));
 mock.module('@/components/kortix/kortix-loader', () => ({ KortixLoader: () => null }));
-mock.module('@/components/kortix/sheet', () => ({ KortixBottomSheetModal: Pass }));
+mock.module('@/components/kortix/sheet', () => ({ KortixBottomSheetModal: PreviewModal }));
 mock.module('@/components/ui/button', () => ({ Button }));
 mock.module('@/components/ui/text', () => ({ Text: Pass }));
 mock.module('@/lib/utils/theme', () => ({ THEME: { light: { background: 'white' }, dark: { background: 'black' } } }));
@@ -45,6 +50,7 @@ beforeAll(async () => {
 beforeEach(() => {
   useToolPreviewStore.getState().closePreview();
   authenticatedRequest.mockClear();
+  present.mockClear();
   resolveToken = async () => 'first';
 });
 afterEach(async () => {
@@ -77,6 +83,18 @@ test('resolves the current token on every opening, including the same URL', asyn
   await open();
   expect(authenticatedRequest).toHaveBeenCalledTimes(2);
   expect(views()[0].props.source.headers).toEqual({ authorization: 'Bearer second' });
+});
+
+test('a renewed link updates the open viewer without presenting it again', async () => {
+  await mount();
+  await open('https://live.example.test/1');
+  expect(present).toHaveBeenCalledTimes(1);
+  await open('https://live.example.test/2');
+  expect(views()[0].props.source.uri).toBe('https://live.example.test/2');
+  expect(present).toHaveBeenCalledTimes(1);
+  await act(async () => { useToolPreviewStore.getState().closePreview(); });
+  await open('https://live.example.test/2');
+  expect(present).toHaveBeenCalledTimes(2);
 });
 
 test('public previews render without resolving or sending credentials', async () => {

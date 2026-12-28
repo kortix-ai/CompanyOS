@@ -49,12 +49,13 @@ export function SandboxPreviewSheet() {
   const closePreview = useToolPreviewStore((s) => s.closePreview);
   const modalRef = React.useRef<BottomSheetModal>(null);
   const insets = useSafeAreaInsets();
-  // The store is the source of truth: a tap sets the URL, which presents the
-  // sheet; the sheet's dismiss clears it.
+  // The first URL presents the sheet. A renewed link only updates its content:
+  // calling present() again could reopen a sheet the user is closing.
+  const open = !!url;
   React.useEffect(() => {
-    if (url) modalRef.current?.present();
-  }, [url]);
-  useAndroidBack(!!url, () => modalRef.current?.dismiss());
+    if (open) modalRef.current?.present();
+  }, [open]);
+  useAndroidBack(open, () => modalRef.current?.dismiss());
 
   const tone = useTone();
   const pageBackground = THEME[tone].background;

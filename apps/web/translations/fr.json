@@ -2537,6 +2537,7 @@
       "autoDismissed": "Ignoré automatiquement après {days, plural, one {# jour} other {# jours}}",
       "reopenFailed": "Impossible de restaurer la demande de changement.",
       "approveAsk": "Approuver cette modification ?",
+      "hideCard": "Masquer du chat",
       "waitingOnOthers": "En attente d’une personne autorisée à fusionner dans cet espace de travail."
     }
   },
@@ -2662,6 +2663,7 @@
     "scrollToLatestAnswer": "{count, plural, =1 {Répondre à la question} other {Répondre aux # questions}}",
     "scrollToLatestPermission": "Approuver l’action",
     "scrollToLatestAccess": "Autoriser l’accès",
+    "scrollToLatestReview": "Prête à relire",
     "scrollToLatestWorking": "Aller au plus récent. L’agent travaille",
     "newThread": "Nouveau Fil",
     "sendMessage": "Envoyer un message",
@@ -31533,6 +31535,7 @@
       "settings": "Paramètres",
       "archived": "Archivé",
       "textFromPhone": "Écrire depuis votre téléphone",
+      "changeRequests": "{count, plural, one {# demande de modification} other {# demandes de modification}}",
       "workingOn": "Travaille sur {count, plural, one {# chose} other {# choses}}"
     },
     "apps": {

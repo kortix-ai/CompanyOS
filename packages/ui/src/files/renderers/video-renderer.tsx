@@ -135,6 +135,15 @@ export function VideoRenderer({
     }
   };
 
+  // The element loads from the moment React creates it. Behind a Suspense
+  // boundary the commit can come later than the file, and the events that fired
+  // before it reached no handler: read what the element already knows.
+  useEffect(() => {
+    if ((videoRef.current?.readyState ?? 0) >= 1) handleLoadedMetadata();
+    // Once per file: later loads fire their own events.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url]);
+
   // The browser refused the file, so `handleLoadedMetadata` will never run and
   // no size is coming. Same "never, not not-yet" contract as the image and PDF
   // renderers; inert outside a <PreviewFitProvider>.
@@ -446,7 +455,7 @@ export function VideoRenderer({
               </Button>
 
               {/* Time display */}
-              <span className="min-w-[90px] font-mono text-sm text-white">
+              <span className="min-w-[90px] font-mono text-sm whitespace-nowrap text-white">
                 {formatTime(currentTime)} / {formatTime(duration)}
               </span>
 
@@ -472,7 +481,8 @@ export function VideoRenderer({
                   onValueChange={handleVolumeChange}
                   thumbLabel={tHardcodedUi.raw('i18nComplete.textb10fb966d720')}
                   formatValue={(value) => `${Math.round(value * 100)}%`}
-                  className={cn('w-20', VIDEO_SLIDER)}
+                  // A phone sets the volume with its own buttons; the space goes to Fullscreen.
+                  className={cn('w-20 max-sm:hidden', VIDEO_SLIDER)}
                 />
               </div>
 

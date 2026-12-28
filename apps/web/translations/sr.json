@@ -2537,6 +2537,7 @@
       "autoDismissed": "Аутоматски одбачено након {days, plural, one {# дана} few {# дана} other {# дана}}",
       "reopenFailed": "Захтев за промену није могуће вратити.",
       "approveAsk": "Одобрити ову измену?",
+      "hideCard": "Сакриј из ћаскања",
       "waitingOnOthers": "Чека се неко ко може да споји измене у овом радном простору."
     }
   },
@@ -2662,6 +2663,7 @@
     "scrollToLatestAnswer": "{count, plural, =1 {Одговори на питање} one {Одговори на # питање} few {Одговори на # питања} other {Одговори на # питања}}",
     "scrollToLatestPermission": "Одобри радњу",
     "scrollToLatestAccess": "Дозволи приступ",
+    "scrollToLatestReview": "Спремно за преглед",
     "scrollToLatestWorking": "Иди на најновије. Агент ради",
     "newThread": "Нова тема",
     "sendMessage": "Пошаљи поруку",
@@ -31533,6 +31535,7 @@
       "settings": "Podešavanja",
       "archived": "Arhivirano",
       "textFromPhone": "Piši sa telefona",
+      "changeRequests": "{count, plural, one {# захтев за измену} few {# захтева за измену} other {# захтева за измену}}",
       "workingOn": "Ради на {count, plural, one {# ствари} few {# ствари} other {# ствари}}"
     },
     "apps": {

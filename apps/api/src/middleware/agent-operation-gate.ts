@@ -38,6 +38,7 @@ import { isHumanOnlyAction } from '@kortix/shared/workspace-actions';
 import { getAgentGrant } from './agent-scope';
 import { getRequestOnBehalfOf } from './on-behalf-of';
 import { requestAccessFields } from '../iam/request-access';
+import { markAgentGrantDenial } from '../shared/dead-credential-log';
 
 /** What the agent tells the approver about a held call (the gateway's `approval_context`). */
 export const APPROVAL_CONTEXT_HEADER = 'x-kortix-approval-context';
@@ -110,10 +111,14 @@ async function toolArgs(c: Context, routePath: string, operation: Operation): Pr
 }
 
 function json403(body: Record<string, unknown>, message: string): HTTPException {
-  return new HTTPException(403, {
+  const err = new HTTPException(403, {
     message,
     res: new Response(JSON.stringify(body), { status: 403, headers: { 'content-type': 'application/json' } }),
   });
+  // The operation gate's stable permission refusal is the same family as
+  // buildDenialError's agent grant refusal: bound its logs, not its response.
+  if (body.source === 'agent_permissions') markAgentGrantDenial(err);
+  return err;
 }
 
 /**

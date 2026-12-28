@@ -2537,6 +2537,7 @@
       "autoDismissed": "{days, plural, other {# 日}}後に自動で却下",
       "reopenFailed": "変更リクエストを復元できませんでした。",
       "approveAsk": "この変更を承認しますか？",
+      "hideCard": "チャットで非表示にする",
       "waitingOnOthers": "このワークスペースでマージできる人を待っています。"
     }
   },
@@ -2662,6 +2663,7 @@
     "scrollToLatestAnswer": "{count, plural, =1 {質問に回答} other {質問に回答 (#)}}",
     "scrollToLatestPermission": "操作を承認",
     "scrollToLatestAccess": "アクセスを許可",
+    "scrollToLatestReview": "レビュー待ち",
     "scrollToLatestWorking": "最新へスクロール。エージェントが作業中です",
     "newThread": "新しいスレッド",
     "sendMessage": "メッセージを送信",
@@ -31533,6 +31535,7 @@
       "settings": "設定",
       "archived": "アーカイブ済み",
       "textFromPhone": "スマホからメッセージ",
+      "changeRequests": "{count, plural, other {# 件の変更リクエスト}}",
       "workingOn": "{count, plural, other {# 件の作業中}}"
     },
     "apps": {

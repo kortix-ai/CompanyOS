@@ -2537,6 +2537,7 @@
       "autoDismissed": "{days, plural, other {# 天}}后自动忽略",
       "reopenFailed": "无法恢复更改请求。",
       "approveAsk": "批准此更改？",
+      "hideCard": "从聊天中隐藏",
       "waitingOnOthers": "正在等待可在此工作区合并的人。"
     }
   },
@@ -2662,6 +2663,7 @@
     "scrollToLatestAnswer": "{count, plural, =1 {回答问题} other {回答问题 (#)}}",
     "scrollToLatestPermission": "批准操作",
     "scrollToLatestAccess": "允许访问",
+    "scrollToLatestReview": "待审阅",
     "scrollToLatestWorking": "滚动到最新内容。智能体正在工作",
     "newThread": "新线程",
     "sendMessage": "发送消息",
@@ -31533,6 +31535,7 @@
       "settings": "设置",
       "archived": "已归档",
       "textFromPhone": "用手机发消息",
+      "changeRequests": "{count, plural, other {# 个更改请求}}",
       "workingOn": "正在处理 {count, plural, other {# 件事}}"
     },
     "apps": {

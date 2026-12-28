@@ -2537,6 +2537,7 @@
       "autoDismissed": "Automatisch verworfen nach {days, plural, one {# Tag} other {# Tagen}}",
       "reopenFailed": "Die Änderungsanfrage konnte nicht wiederhergestellt werden.",
       "approveAsk": "Diese Änderung genehmigen?",
+      "hideCard": "Im Chat ausblenden",
       "waitingOnOthers": "Wartet auf jemanden, der in diesem Workspace zusammenführen darf."
     }
   },
@@ -2662,6 +2663,7 @@
     "scrollToLatestAnswer": "{count, plural, =1 {Frage beantworten} other {# Fragen beantworten}}",
     "scrollToLatestPermission": "Aktion genehmigen",
     "scrollToLatestAccess": "Zugriff erlauben",
+    "scrollToLatestReview": "Bereit zur Prüfung",
     "scrollToLatestWorking": "Zum Neuesten scrollen. Der Agent arbeitet",
     "newThread": "Neuer Thread",
     "sendMessage": "Nachricht senden",
@@ -31533,6 +31535,7 @@
       "settings": "Einstellungen",
       "archived": "Archiviert",
       "textFromPhone": "Vom Handy schreiben",
+      "changeRequests": "{count, plural, one {# Änderungsanfrage} other {# Änderungsanfragen}}",
       "workingOn": "Arbeitet an {count, plural, one {# Sache} other {# Sachen}}"
     },
     "apps": {

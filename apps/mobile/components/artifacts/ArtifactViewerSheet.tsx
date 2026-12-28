@@ -9,12 +9,15 @@
  * `onNewChat`). Body:
  * the page from its signed `view_url` (`ArtifactWebView`). A doc and an HTML
  * page render the same way: the server renders a doc's Markdown as styled,
- * theme-aware HTML. Docs are read-only here; editing stays on web.
+ * theme-aware HTML. Docs are read-only here; editing stays on web. iOS draws a
+ * file artifact in the same WebView. Android's draws none: a PDF goes to
+ * `ArtifactPdfView`, any other file to Download.
  *
  * Failures: a refused or expired content URL (403/404/410) reads the
  * artifact again once for a fresh URL; a second failure, a server error or no
  * network shows the error with Try again. An artifact that is gone (404 on the
- * read) says so in web's words.
+ * read) says so in web's words. A PDF that cannot be read or drawn keeps
+ * Download beside Try again, unless its URL was refused.
  */
 
 import * as React from 'react';
@@ -29,6 +32,7 @@ import {
   ArtifactActionsSheet,
   type ArtifactActionsSheetRef,
 } from '@/components/artifacts/ArtifactActionsSheet';
+import { ArtifactPdfView, type ArtifactPdfFailure } from '@/components/artifacts/ArtifactPdfView';
 import { ArtifactWebView } from '@/components/artifacts/ArtifactWebView';
 import { HEADER_ICON_SIZE } from '@/components/kortix/header-button';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
@@ -37,7 +41,11 @@ import { useAndroidBack } from '@/components/kortix/use-android-back';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { artifactDownloadUrl, artifactHttpErrorAction } from '@/lib/artifacts/artifacts';
+import {
+  artifactDownloadUrl,
+  artifactHttpErrorAction,
+  artifactKind,
+} from '@/lib/artifacts/artifacts';
 import { openLink } from '@/lib/utils/open-link';
 import { resolveLocalUrl } from '@/lib/utils/resolve-local-url';
 import { haptics } from '@/lib/haptics';
@@ -190,6 +198,7 @@ function ArtifactBody({
 }) {
   const { t } = useTranslation();
   const [pageError, setPageError] = React.useState(false);
+  const [pdfFailure, setPdfFailure] = React.useState<ArtifactPdfFailure | null>(null);
   const retriedRef = React.useRef(false);
   const { refetch } = query;
   const [loadedUrl, setLoadedUrl] = React.useState(artifactViewUrl);
@@ -227,21 +236,11 @@ function ArtifactBody({
     return gone ? (
       <ViewerStatus title={t('artifacts.notFoundTitle')} detail={t('artifacts.notFoundHint')} />
     ) : (
-      <ViewerStatus
-        title={t('artifacts.openError')}
-        retryLabel={t('artifacts.retry')}
-        onRetry={onRetry}
-      />
+      <ViewerStatus title={t('artifacts.openError')} onRetry={onRetry} />
     );
   }
   if (pageError) {
-    return (
-      <ViewerStatus
-        title={t('artifacts.openError')}
-        retryLabel={t('artifacts.retry')}
-        onRetry={onRetry}
-      />
-    );
+    return <ViewerStatus title={t('artifacts.openError')} onRetry={onRetry} />;
   }
   if (!viewUrl) {
     return (
@@ -252,12 +251,25 @@ function ArtifactBody({
   }
   // iOS's WebView draws a .pptx, .xlsx, .docx or .pdf itself; Android's draws none of them.
   const download = query.data ? artifactDownloadUrl({ ...query.data, view_url: viewUrl }) : null;
-  if (Platform.OS === 'android' && download) {
+  if (Platform.OS === 'android' && query.data && download) {
+    const fileUrl = resolveLocalUrl(download);
+    if (artifactKind(query.data) === 'pdf' && !pdfFailure) {
+      return (
+        <ArtifactPdfView
+          key={fileUrl}
+          url={fileUrl}
+          background={background}
+          bottomInset={bottomInset}
+          onRefused={onHttpError}
+          onFailure={setPdfFailure}
+        />
+      );
+    }
     return (
       <ViewerStatus
-        title={t('artifacts.fileNoPreview')}
-        retryLabel={t('artifacts.download')}
-        onRetry={() => void openLink(resolveLocalUrl(download)).catch(() => setPageError(true))}
+        title={t(pdfFailure === 'failed' ? 'artifacts.openError' : 'artifacts.fileNoPreview')}
+        onRetry={pdfFailure === 'failed' ? onRetry : undefined}
+        onDownload={() => void openLink(fileUrl).catch(() => setPageError(true))}
       />
     );
   }
@@ -276,14 +288,15 @@ function ArtifactBody({
 function ViewerStatus({
   title,
   detail,
-  retryLabel,
   onRetry,
+  onDownload,
 }: {
   title: string;
   detail?: string;
-  retryLabel?: string;
   onRetry?: () => void;
+  onDownload?: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <View className="flex-1 items-center justify-center gap-3 px-8">
       <Text variant="muted" className="text-center" accessibilityLiveRegion="polite">
@@ -294,9 +307,14 @@ function ViewerStatus({
           {detail}
         </Text>
       ) : null}
-      {onRetry && retryLabel ? (
+      {onRetry ? (
         <Button variant="secondary" size="lg" className="mt-1 rounded-full" onPress={onRetry}>
-          <Text>{retryLabel}</Text>
+          <Text>{t('artifacts.retry')}</Text>
+        </Button>
+      ) : null}
+      {onDownload ? (
+        <Button variant="secondary" size="lg" className="mt-1 rounded-full" onPress={onDownload}>
+          <Text>{t('artifacts.download')}</Text>
         </Button>
       ) : null}
     </View>

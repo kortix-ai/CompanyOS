@@ -30,3 +30,37 @@ export function agentChatResults<T extends AgentChatRow>(bots: readonly T[], que
   const all = matchesAllWords(`agents ${heading}`, words) && words.join('').length > 3;
   return [...found.filter(named), ...found.filter((bot) => !named(bot))].slice(0, all ? undefined : max);
 }
+
+export interface AgentSettingDef {
+  id: string;
+  label: string;
+  keywords: string;
+  /** My Kortix has this setting too: its page holds General and Memory only. */
+  builtin?: boolean;
+}
+
+/**
+ * One agent's settings, by name: "auto review", "triggers", "design triggers". The query must name the
+ * setting; its other words name the agent. The open agent leads, then the roster's order, at most `max`.
+ */
+export function agentSettingResults<T extends AgentChatRow & { builtin?: boolean }, S extends AgentSettingDef>(
+  bots: readonly T[],
+  settings: readonly S[],
+  query: string,
+  currentBotId: string | null = null,
+  max = 8,
+): Array<{ bot: T; setting: S }> {
+  const words = paletteWords(query);
+  // Two letters light up half the list.
+  if (words.join('').length < 3) return [];
+  const starts = (text: string, word: string) => text.toLowerCase().split(/[\s-]+/).some((own) => own.startsWith(word));
+  const live = bots.filter((bot) => !bot.archived_at);
+  const ordered = [...live.filter((bot) => bot.bot_id === currentBotId), ...live.filter((bot) => bot.bot_id !== currentBotId)];
+  return settings
+    .map((setting) => ({ setting, names: (word: string) => starts(`${setting.label} ${setting.keywords}`, word) }))
+    .filter(({ names }) => words.some(names))
+    .flatMap(({ setting, names }) =>
+      ordered.filter((bot) => (!bot.builtin || setting.builtin) && words.every((word) => names(word) || starts(`${bot.name} ${bot.bot_id}`, word))).map((bot) => ({ bot, setting })),
+    )
+    .slice(0, max);
+}

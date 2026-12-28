@@ -87,7 +87,9 @@ import {
   type SettingsTab,
   resolveSettingsOverlayHref,
 } from '@kortix/ui/customize/settings/settings-tabs';
-import { agentChatResults, agentChatText } from '@/features/workspace/palette-match';
+import { agentChatResults, agentChatText, agentSettingResults, type AgentSettingDef } from '@/features/workspace/palette-match';
+import { agentSettingsHref } from '@kortix/ui/workspace/bots/agent-sections';
+import { requestNewAgent } from '@kortix/ui/internal/layout/project-capability-nav';
 import {
   type WorkspacePaletteRow,
   buildWorkspacePaletteRows,
@@ -118,7 +120,6 @@ import {
   translateMenuItem,
 } from '@/lib/menu-registry';
 import { track } from '@/lib/track';
-import { openCustomizeSidebar } from '@kortix/ui/internal/stores/sidebar-nav-store';
 import { cn, uiRoutes } from '@kortix/ui';
 import { DEFAULT_WALLPAPER_ID, getSelectableWallpaper } from '@kortix/ui/theme';
 import { hubTarget, openAccountPanel } from '@kortix/ui/internal/stores/account-panel-store';
@@ -188,6 +189,12 @@ import {
   GearSixIcon as CogOne,
   PlusIcon,
   XIcon as X,
+  ChatsIcon,
+  HardDriveIcon,
+  PlugsConnectedIcon,
+  ShieldCheckIcon,
+  TimerIcon,
+  type Icon,
 } from '@phosphor-icons/react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, usePathname, useRouter } from 'next/navigation';
@@ -488,8 +495,8 @@ export function paletteLabelTier(label: string, query: string, keywords?: string
   return words.every((w) => text.includes(w)) ? 1 : 2;
 }
 
-/** Rows ordered by {@link paletteLabelTier}, shorter label first; stable otherwise. */
-export function rankByLabel<T extends { label: string; keywords?: string }>(
+/** Rows ordered by {@link paletteLabelTier}, then a row that `leads`, then the shorter label; stable otherwise. */
+export function rankByLabel<T extends { label: string; keywords?: string; leads?: boolean }>(
   items: T[],
   query: string,
 ): T[] {
@@ -501,7 +508,10 @@ export function rankByLabel<T extends { label: string; keywords?: string }>(
     }))
     .sort(
       (a, b) =>
-        a.tier - b.tier || a.item.label.length - b.item.label.length || a.index - b.index,
+        a.tier - b.tier ||
+        Number(b.item.leads ?? false) - Number(a.item.leads ?? false) ||
+        a.item.label.length - b.item.label.length ||
+        a.index - b.index,
     )
     .map(({ item }) => item);
 }
@@ -547,6 +557,9 @@ export function queryIsGeneric(raw: string): boolean {
 export function isAppearanceChoice(item: MenuItemDef): boolean {
   return item.kind === 'theme' || item.kind === 'wallpaper';
 }
+
+type AgentSettingRow = NonNullable<Parameters<typeof agentSettingsHref>[2]>;
+type AgentSettingFocus = NonNullable<Parameters<typeof agentSettingsHref>[3]>;
 
 export const SUBMENU_PAGE_BY_ID: Record<string, PalettePage> = {
   // The dedicated Switch Workspace page. The registry row's `href` stays a
@@ -1057,7 +1070,7 @@ export function CommandPalette({
   const router = useRouter();
   const rawPathname = usePathname();
   const pathname = normalizeAppPathname(rawPathname);
-  const params = useParams<{ id?: string; sessionId?: string }>();
+  const params = useParams<{ id?: string; sessionId?: string; botId?: string }>();
   const queryClient = useQueryClient();
   const openProjectTab = useProjectSessionTabsStore((s) => s.openTab);
   const projectId = rawPathname?.startsWith('/workspaces/') ? (params?.id ?? null) : null;
@@ -1441,6 +1454,7 @@ export function CommandPalette({
     useProjectPageCans(projectId ?? undefined)[PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE]?.allowed ===
     true;
   const appsRow = useAppsRowVisible(projectId ?? undefined);
+  const canCreateAgent = useProjectCan(projectId ?? undefined, PROJECT_ACTIONS.PROJECT_AGENT_WRITE).allowed === true;
   const allPaletteItems = useMemo(() => {
     const gates = {
       accountSections: Object.fromEntries(
@@ -1453,6 +1467,7 @@ export function CommandPalette({
         // The one Members row: shown to a caller who can manage members or
         // who can open the Members section (the two rows it replaced).
         'proj-members': canInvite || accountSections.split(' ').includes('members'),
+        'new-agent': canCreateAgent && customizeTabs.split(' ').includes('agent'),
         // Open change requests are the Review tab's business: only a caller
         // who can act on reviews gets the list.
         'review-changes': customizeTabs.split(' ').includes('review'),
@@ -1521,6 +1536,7 @@ export function CommandPalette({
     repoRow,
     appsRow,
     canInvite,
+    canCreateAgent,
   ]);
 
   // Themes and wallpapers: the appearance sub-command palette's rows only.
@@ -1977,6 +1993,31 @@ export function CommandPalette({
         : [],
     [hasQuery, projectId, agentsOn, projectBots.data, query, agentsHeading],
   );
+  // With `kortix_v2_ux` on, Triggers, Connections and the rest are settings of one agent, not workspace
+  // pages: a query that names one lists it per agent the viewer may configure (`access.configure`).
+  const tAgentRow = useTranslations('agentSettings.nav.rows');
+  const reviewOn = projectFlags.review_outcome === true;
+  const agentSettings = useMemo<Array<AgentSettingDef & { row: AgentSettingRow; focus?: AgentSettingFocus; icon: Icon }>>(
+    () => [
+      ...(reviewOn
+        ? [{ id: 'review', row: 'general' as const, focus: 'review' as const, icon: ShieldCheckIcon, label: tPalette('autoReview'), builtin: true, keywords: 'auto review automatic reviewer approve merge policy' }]
+        : []),
+      { id: 'triggers', row: 'triggers', icon: TimerIcon, label: tAgentRow('triggers'), keywords: 'triggers schedule cron webhook events automations' },
+      { id: 'connections', row: 'connections', icon: PlugsConnectedIcon, label: tAgentRow('connections'), keywords: 'connections connectors connector mcp rules policies approval' },
+      { id: 'channels', row: 'channels', icon: ChatsIcon, label: tAgentRow('channels'), keywords: 'channels channel slack teams discord email telegram phone' },
+      { id: 'files', row: 'files', icon: HardDriveIcon, label: tAgentRow('files'), keywords: 'folders files drives knowledge' },
+      { id: 'instructions', row: 'instructions', icon: TextAlignLeft, label: tAgentRow('instructions'), keywords: 'instructions prompt' },
+    ],
+    [reviewOn, tPalette, tAgentRow],
+  );
+  const openBotId = params?.botId ? decodeURIComponent(params.botId) : null;
+  const rootAgentSettingResults = useMemo(
+    () =>
+      hasQuery && projectId && agentsOn
+        ? agentSettingResults((projectBots.data ?? []).filter((bot) => bot.access.configure), agentSettings, query, openBotId)
+        : [],
+    [hasQuery, projectId, agentsOn, projectBots.data, agentSettings, query, openBotId],
+  );
   const sessionsHeading = channelsOn ? tPalette('threads') : 'Sessions';
 
   const tFirstChat = useTranslations('firstChat');
@@ -2204,6 +2245,7 @@ export function CommandPalette({
     hasSessionResults ||
     hasSpaceResults ||
     rootAgentResults.length > 0 ||
+    rootAgentSettingResults.length > 0 ||
     hasMemoryResults ||
     hasWorkspaceResults ||
     hasSessionActionResults ||
@@ -2395,11 +2437,6 @@ export function CommandPalette({
     [close],
   );
 
-  const handleCustomizeSidebar = useCallback(() => {
-    close();
-    openCustomizeSidebar();
-  }, [close]);
-
   const handleCompactSession = useCallback(() => {
     if (!currentSessionId) return;
     reopenPaletteRef.current = true;
@@ -2516,6 +2553,10 @@ export function CommandPalette({
   const actionHandlers: Record<string, () => void> = useMemo(
     () => ({
       newSession: handleNewSession,
+      newAgent: () => {
+        close();
+        requestNewAgent();
+      },
       compactSession: handleCompactSession,
       viewChanges: handleViewChanges,
       openProjectMembers: handleOpenProjectMembers,
@@ -2523,7 +2564,6 @@ export function CommandPalette({
       // the action branch runs — same arrangement as `conversationDensity`.
       reviewChanges: handleReviewChanges,
       toggleSidebar: handleToggleSidebar,
-      customizeSidebar: handleCustomizeSidebar,
       togglePanelMode: handleTogglePanelMode,
       // Fallback only: SUBMENU_PAGE_BY_ID intercepts `activity-density`
       // before the action branch runs. If that map entry is ever removed, the
@@ -2543,13 +2583,13 @@ export function CommandPalette({
       reconcileSession: handleReconcileSession,
     }),
     [
+      close,
       handleNewSession,
       handleCompactSession,
       handleViewChanges,
       handleOpenProjectMembers,
       handleReviewChanges,
       handleToggleSidebar,
-      handleCustomizeSidebar,
       handleTogglePanelMode,
       goToPage,
       handleOpenSessionTerminal,
@@ -2706,6 +2746,7 @@ export function CommandPalette({
       rootSpaceResults.channels.length +
       rootSpaceResults.dms.length +
       rootAgentResults.length +
+      rootAgentSettingResults.length +
       rootMemoryResults.length +
       rootWorkspaceRows.length +
       sessionActionItems.length +
@@ -2721,6 +2762,7 @@ export function CommandPalette({
     firstChatResult,
     rootSpaceResults,
     rootAgentResults,
+    rootAgentSettingResults,
     rootMemoryResults,
     rootWorkspaceRows,
     sessionActionItems,
@@ -3275,6 +3317,27 @@ export function CommandPalette({
                         {navBlock}
                         {settingsBlock}
                       </>
+                    )}
+
+                    {/* After the pages: "drive" is the Drive page first, then each agent's Folders. */}
+                    {rootAgentSettingResults.length > 0 && projectId && (
+                      <CommandGroup heading={tPalette('agentSettings')} forceMount>
+                        {rootAgentSettingResults.map(({ bot, setting }) => (
+                          <CommandItem
+                            key={`${setting.id}:${bot.bot_id}`}
+                            value={sanitizeCmdkValue(`${setting.label} ${bot.name} ${bot.bot_id} ${setting.keywords}`)}
+                            onSelect={() => {
+                              const href = agentSettingsHref(projectId, bot.bot_id, setting.row, setting.focus);
+                              if (href) router.push(href);
+                              close();
+                            }}
+                          >
+                            <setting.icon className="size-4" />
+                            <span className="flex-1 truncate">{setting.label}</span>
+                            <span className="text-muted-foreground max-w-1/2 shrink-0 truncate text-xs">{bot.name}</span>
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
                     )}
 
                     {!namedChoicesFirst && namedChoicesBlock}

@@ -1730,18 +1730,6 @@
     }
   },
   "sidebar": {
-    "customizeSidebar": "Customize sidebar",
-    "customizeSidebarDescription": "Drag rows between the two groups.",
-    "resetSidebar": "Reset to default",
-    "reorderItem": "Reorder {name}",
-    "reorderHint": "Drag to reorder. Or press the up and down arrow keys; moving past More hides the row from the sidebar.",
-    "reorderAnnouncement": "{name}: {group}, position {position} of {total}",
-    "more": "More",
-    "inSidebar": "Sidebar",
-    "underMore": "More",
-    "sidebarEmpty": "Drag a row here to show it in the sidebar.",
-    "moreEmpty": "Drag a row here to move it under More.",
-    "moreCaption": "Rows under More open from the More menu, below the nav.",
     "goals": "Goals",
     "evals": "Evals",
     "referAndEarn": "Refer & Earn",
@@ -20965,7 +20953,6 @@
       "textffeb0c99532f": "Snapshots kept {value0} days",
       "text6f52b07880a0": "Snapshot now",
       "text91dc861375bc": "Viewed mobile release policy",
-      "texta37dd5ef6ef2": "Customize Sidebar",
       "text8c712bd7c1ec": "sidebar customize reorder hide show navigation rows",
       "text2313fe21ea84": "Edit {name}",
       "text2b2c3ec032a6": "Transferred workspace",
@@ -21987,7 +21974,9 @@
       "textcee36c8326dc": "Created session trigger",
       "textbfe2a37f3dad": "Turned session trigger on or off",
       "textce08d1b39568": "Ran session trigger now",
-      "textf187e0cb213a": "Deleted session trigger"
+      "textf187e0cb213a": "Deleted session trigger",
+      "text98a23e6db343": "New agent",
+      "textab9963284132": "create agent add agent new bot"
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -22815,7 +22804,9 @@
     "themesHeading": "Themes",
     "wallpapersHeading": "Wallpapers",
     "appearanceSettings": "Appearance settings",
-    "searchWallpapers": "Search wallpapers..."
+    "searchWallpapers": "Search wallpapers...",
+    "autoReview": "Auto review",
+    "agentSettings": "Agent settings"
   },
   "personalWelcome": {
     "dismiss": "Dismiss",

@@ -1730,18 +1730,6 @@
     }
   },
   "sidebar": {
-    "customizeSidebar": "Seitenleiste anpassen",
-    "customizeSidebarDescription": "Ziehe Elemente zwischen den beiden Gruppen.",
-    "resetSidebar": "Auf Standard zurücksetzen",
-    "reorderItem": "{name} verschieben",
-    "reorderHint": "Zum Neuordnen ziehen. Oder die Pfeiltasten nach oben und unten drücken; über „Mehr“ hinaus blendet das Element in der Seitenleiste aus.",
-    "reorderAnnouncement": "{name}: {group}, Position {position} von {total}",
-    "more": "Mehr",
-    "inSidebar": "Seitenleiste",
-    "underMore": "Mehr",
-    "sidebarEmpty": "Ziehe ein Element hierher, um es in der Seitenleiste anzuzeigen.",
-    "moreEmpty": "Ziehe ein Element hierher, um es unter Mehr zu verschieben.",
-    "moreCaption": "Elemente unter Mehr öffnen sich über das Menü Mehr unter der Navigation.",
     "goals": "Ziele",
     "evals": "Evals",
     "referAndEarn": "Empfehlen",
@@ -20918,7 +20906,6 @@
       "textffeb0c99532f": "Snapshots {value0} Tage aufbewahrt",
       "text6f52b07880a0": "Jetzt Snapshot erstellen",
       "text91dc861375bc": "Mobile Release-Richtlinie angezeigt",
-      "texta37dd5ef6ef2": "Seitenleiste anpassen",
       "text8c712bd7c1ec": "seitenleiste anpassen sortieren ausblenden anzeigen navigation sidebar",
       "text2313fe21ea84": "{name} bearbeiten",
       "text2b2c3ec032a6": "Workspace übertragen",
@@ -21940,7 +21927,9 @@
       "textcee36c8326dc": "Sitzungstrigger erstellt",
       "textbfe2a37f3dad": "Sitzungstrigger ein- oder ausgeschaltet",
       "textce08d1b39568": "Sitzungstrigger jetzt ausgeführt",
-      "textf187e0cb213a": "Sitzungstrigger gelöscht"
+      "textf187e0cb213a": "Sitzungstrigger gelöscht",
+      "text98a23e6db343": "Neuer Agent",
+      "textab9963284132": "agent erstellen hinzufügen neuer bot"
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -22768,7 +22757,9 @@
     "themesHeading": "Designs",
     "wallpapersHeading": "Hintergründe",
     "appearanceSettings": "Darstellungseinstellungen",
-    "searchWallpapers": "Hintergründe suchen..."
+    "searchWallpapers": "Hintergründe suchen...",
+    "autoReview": "Automatische Prüfung",
+    "agentSettings": "Agenten-Einstellungen"
   },
   "personalWelcome": {
     "dismiss": "Schließen",

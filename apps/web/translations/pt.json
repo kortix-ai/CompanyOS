@@ -1730,18 +1730,6 @@
     }
   },
   "sidebar": {
-    "customizeSidebar": "Personalizar barra lateral",
-    "customizeSidebarDescription": "Arraste os itens entre os dois grupos.",
-    "resetSidebar": "Restaurar padrão",
-    "reorderItem": "Reordenar {name}",
-    "reorderHint": "Arraste para reordenar. Ou use as setas para cima e para baixo; passar de «Mais» oculta o item da barra lateral.",
-    "reorderAnnouncement": "{name}: {group}, posição {position} de {total}",
-    "more": "Mais",
-    "inSidebar": "Barra lateral",
-    "underMore": "Mais",
-    "sidebarEmpty": "Arraste um item para cá para mostrá-lo na barra lateral.",
-    "moreEmpty": "Arraste um item para cá para movê-lo para Mais.",
-    "moreCaption": "Os itens em Mais abrem pelo menu Mais, abaixo da navegação.",
     "goals": "Objetivos",
     "evals": "Evals",
     "referAndEarn": "Indicar e Ganhar",
@@ -20918,7 +20906,6 @@
       "textffeb0c99532f": "Snapshots mantidos por {value0} dias",
       "text6f52b07880a0": "Criar snapshot agora",
       "text91dc861375bc": "Política de versão móvel visualizada",
-      "texta37dd5ef6ef2": "Personalizar barra lateral",
       "text8c712bd7c1ec": "barra lateral personalizar reordenar ocultar mostrar navegação sidebar",
       "text2313fe21ea84": "Editar {name}",
       "text2b2c3ec032a6": "Espaço de trabalho transferido",
@@ -21940,7 +21927,9 @@
       "textcee36c8326dc": "Gatilho da sessão criado",
       "textbfe2a37f3dad": "Gatilho da sessão ativado ou desativado",
       "textce08d1b39568": "Gatilho da sessão executado agora",
-      "textf187e0cb213a": "Gatilho da sessão excluído"
+      "textf187e0cb213a": "Gatilho da sessão excluído",
+      "text98a23e6db343": "Novo agente",
+      "textab9963284132": "criar agente adicionar novo bot"
     },
     "publicShareConfirm": {
       "title": "Criar um link público?",
@@ -22768,7 +22757,9 @@
     "themesHeading": "Temas",
     "wallpapersHeading": "Papéis de parede",
     "appearanceSettings": "Configurações de aparência",
-    "searchWallpapers": "Pesquisar papéis de parede..."
+    "searchWallpapers": "Pesquisar papéis de parede...",
+    "autoReview": "Revisão automática",
+    "agentSettings": "Configurações do agente"
   },
   "personalWelcome": {
     "dismiss": "Fechar",

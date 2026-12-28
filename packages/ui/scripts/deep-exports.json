@@ -152,6 +152,7 @@
     "./internal/icons/solid-check-icon",
     "./internal/layout/connect-mcp-modal",
     "./internal/layout/open-command-palette",
+    "./internal/layout/project-capability-nav",
     "./internal/layout/project-settings-nav",
     "./internal/layout/sidebar-opener",
     "./internal/layout/sidebar-toggle",

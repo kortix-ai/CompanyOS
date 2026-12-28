@@ -1730,18 +1730,6 @@
     }
   },
   "sidebar": {
-    "customizeSidebar": "Personalizar barra lateral",
-    "customizeSidebarDescription": "Arrastra los elementos entre los dos grupos.",
-    "resetSidebar": "Restablecer",
-    "reorderItem": "Reordenar {name}",
-    "reorderHint": "Arrastra para reordenar. O pulsa las flechas arriba y abajo; pasar de «Más» oculta el elemento de la barra lateral.",
-    "reorderAnnouncement": "{name}: {group}, posición {position} de {total}",
-    "more": "Más",
-    "inSidebar": "Barra lateral",
-    "underMore": "Más",
-    "sidebarEmpty": "Arrastra un elemento aquí para mostrarlo en la barra lateral.",
-    "moreEmpty": "Arrastra un elemento aquí para moverlo a Más.",
-    "moreCaption": "Los elementos en Más se abren desde el menú Más, bajo la navegación.",
     "goals": "Objetivos",
     "evals": "Evals",
     "referAndEarn": "Referir y Ganar",
@@ -20918,7 +20906,6 @@
       "textffeb0c99532f": "Instantáneas guardadas {value0} días",
       "text6f52b07880a0": "Tomar instantánea ahora",
       "text91dc861375bc": "Política de versiones móviles consultada",
-      "texta37dd5ef6ef2": "Personalizar barra lateral",
       "text8c712bd7c1ec": "barra lateral personalizar reordenar ocultar mostrar navegación sidebar",
       "text2313fe21ea84": "Editar {name}",
       "text2b2c3ec032a6": "Espacio de trabajo transferido",
@@ -21940,7 +21927,9 @@
       "textcee36c8326dc": "Disparador de sesión creado",
       "textbfe2a37f3dad": "Disparador de sesión activado o desactivado",
       "textce08d1b39568": "Disparador de sesión ejecutado ahora",
-      "textf187e0cb213a": "Disparador de sesión eliminado"
+      "textf187e0cb213a": "Disparador de sesión eliminado",
+      "text98a23e6db343": "Nuevo agente",
+      "textab9963284132": "crear agente añadir nuevo bot"
     },
     "publicShareConfirm": {
       "title": "¿Crear un enlace público?",
@@ -22768,7 +22757,9 @@
     "themesHeading": "Temas",
     "wallpapersHeading": "Fondos",
     "appearanceSettings": "Ajustes de apariencia",
-    "searchWallpapers": "Buscar fondos..."
+    "searchWallpapers": "Buscar fondos...",
+    "autoReview": "Revisión automática",
+    "agentSettings": "Ajustes del agente"
   },
   "personalWelcome": {
     "dismiss": "Cerrar",

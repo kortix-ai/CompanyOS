@@ -180,6 +180,8 @@ export interface MenuItemDef {
 
   /** For kind='action': a string key identifying the action (resolved at runtime) */
   actionId?: string;
+  /** First among palette rows that match a query equally well: "new" then Enter starts a session. */
+  leads?: boolean;
 
   /** Optional sub-group for visual clustering within a group (e.g. right sidebar sections) */
   subGroup?: NavSubGroup;
@@ -239,7 +241,21 @@ export const menuRegistry: MenuItemDef[] = [
     showIn: ['commandPalette', 'leftSidebar'],
     kind: 'action',
     actionId: 'newSession',
+    leads: true,
     shortcut: 'Ctrl+J',
+  },
+  {
+    // The window the sidebar's New agent opens, for the people it shows it to
+    // (`agent-switcher.tsx`), with `kortix_v2_ux` on and off.
+    id: 'new-agent',
+    label: 'New agent',
+    icon: Plus,
+    group: 'actions',
+    showIn: ['commandPalette'],
+    kind: 'action',
+    actionId: 'newAgent',
+    requiresProject: true,
+    keywords: 'create agent add agent new bot',
   },
   {
     id: 'search',
@@ -597,7 +613,6 @@ export const menuRegistry: MenuItemDef[] = [
     kind: 'navigate',
     href: '/workspaces/{projectId}/settings/skills',
     requiresProject: true,
-    hiddenWhenFlag: 'kortix_v2_ux',
     keywords: 'skills abilities',
   },
   // Agents and Skills are declared BEFORE Connectors here, unlike the tab bar
@@ -1335,20 +1350,6 @@ export const menuRegistry: MenuItemDef[] = [
     kind: 'action',
     actionId: 'toggleSidebar',
     shortcut: 'Ctrl+B',
-  },
-  {
-    // Opens the Customize sidebar modal (`customize-sidebar-modal.tsx`),
-    // mounted by the project sidebar, so it needs a project.
-    id: 'customize-sidebar',
-    label: 'Customize Sidebar',
-    icon: PanelLeftClose,
-    group: 'view',
-    showIn: ['commandPalette'],
-    kind: 'action',
-    actionId: 'customizeSidebar',
-    requiresProject: true,
-    hiddenWhenFlag: 'kortix_v2_ux',
-    keywords: 'sidebar customize reorder hide show rows',
   },
   {
     id: 'toggle-panel-mode',

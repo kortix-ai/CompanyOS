@@ -1730,18 +1730,6 @@
     }
   },
   "sidebar": {
-    "customizeSidebar": "サイドバーをカスタマイズ",
-    "customizeSidebarDescription": "2つのグループ間で項目をドラッグします。",
-    "resetSidebar": "デフォルトに戻す",
-    "reorderItem": "{name} を並べ替え",
-    "reorderHint": "ドラッグして並べ替えます。上下の矢印キーでも移動でき、「その他」の区切りを越えるとサイドバーから非表示になります。",
-    "reorderAnnouncement": "{name}：{group}、{total} 件中 {position} 番目",
-    "more": "その他",
-    "inSidebar": "サイドバー",
-    "underMore": "その他",
-    "sidebarEmpty": "ここに項目をドラッグするとサイドバーに表示されます。",
-    "moreEmpty": "ここに項目をドラッグすると「その他」に移動します。",
-    "moreCaption": "「その他」の項目は、ナビゲーション下の「その他」メニューから開けます。",
     "goals": "ゴール",
     "evals": "Evals",
     "referAndEarn": "紹介して獲得",
@@ -20918,7 +20906,6 @@
       "textffeb0c99532f": "スナップショットを {value0} 日保持",
       "text6f52b07880a0": "今すぐスナップショット",
       "text91dc861375bc": "モバイルのリリースポリシーを表示しました",
-      "texta37dd5ef6ef2": "サイドバーをカスタマイズ",
       "text8c712bd7c1ec": "サイドバー カスタマイズ 並べ替え 非表示 表示 ナビゲーション sidebar",
       "text2313fe21ea84": "{name}を編集",
       "text2b2c3ec032a6": "ワークスペースを移管しました",
@@ -21940,7 +21927,9 @@
       "textcee36c8326dc": "セッショントリガーを作成しました",
       "textbfe2a37f3dad": "セッショントリガーをオンまたはオフにしました",
       "textce08d1b39568": "セッショントリガーを今すぐ実行しました",
-      "textf187e0cb213a": "セッショントリガーを削除しました"
+      "textf187e0cb213a": "セッショントリガーを削除しました",
+      "text98a23e6db343": "新しいエージェント",
+      "textab9963284132": "エージェント 作成 追加 新規 ボット"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -22768,7 +22757,9 @@
     "themesHeading": "テーマ",
     "wallpapersHeading": "壁紙",
     "appearanceSettings": "外観の設定",
-    "searchWallpapers": "壁紙を検索…"
+    "searchWallpapers": "壁紙を検索…",
+    "autoReview": "自動レビュー",
+    "agentSettings": "エージェントの設定"
   },
   "personalWelcome": {
     "dismiss": "閉じる",

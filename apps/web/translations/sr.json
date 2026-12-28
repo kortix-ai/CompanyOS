@@ -1730,18 +1730,6 @@
     }
   },
   "sidebar": {
-    "customizeSidebar": "Prilagodi bočnu traku",
-    "customizeSidebarDescription": "Prevuci stavke između dve grupe.",
-    "resetSidebar": "Vrati podrazumevano",
-    "reorderItem": "Promeni redosled: {name}",
-    "reorderHint": "Prevuci za promenu redosleda. Ili pritisni strelice gore i dole; prelazak preko „Više“ sakriva stavku iz bočne trake.",
-    "reorderAnnouncement": "{name}: {group}, pozicija {position} od {total}",
-    "more": "Više",
-    "inSidebar": "Bočna traka",
-    "underMore": "Više",
-    "sidebarEmpty": "Prevuci stavku ovde da bi se prikazala u bočnoj traci.",
-    "moreEmpty": "Prevuci stavku ovde da bi je premestio u Više.",
-    "moreCaption": "Stavke u Više otvaraju se iz menija Više, ispod navigacije.",
     "goals": "Ciljevi",
     "evals": "Evals",
     "referAndEarn": "Препоручи и заради",
@@ -20918,7 +20906,6 @@
       "textffeb0c99532f": "Snimci se čuvaju {value0} dana",
       "text6f52b07880a0": "Napravi snimak sada",
       "text91dc861375bc": "Политика издања за мобилне уређаје прегледана",
-      "texta37dd5ef6ef2": "Prilagodi bočnu traku",
       "text8c712bd7c1ec": "bočna traka prilagodi redosled sakrij prikaži navigacija sidebar",
       "text2313fe21ea84": "Измени {name}",
       "text2b2c3ec032a6": "Радни простор је пренесен",
@@ -21940,7 +21927,9 @@
       "textcee36c8326dc": "Креиран окидач сесије",
       "textbfe2a37f3dad": "Окидач сесије укључен или искључен",
       "textce08d1b39568": "Окидач сесије је одмах покренут",
-      "textf187e0cb213a": "Обрисан окидач сесије"
+      "textf187e0cb213a": "Обрисан окидач сесије",
+      "text98a23e6db343": "Нови агент",
+      "textab9963284132": "направи додај агента нови бот"
     },
     "publicShareConfirm": {
       "title": "Направити јавни линк?",
@@ -22768,7 +22757,9 @@
     "themesHeading": "Теме",
     "wallpapersHeading": "Позадине",
     "appearanceSettings": "Подешавања изгледа",
-    "searchWallpapers": "Претражи позадине..."
+    "searchWallpapers": "Претражи позадине...",
+    "autoReview": "Аутоматски преглед",
+    "agentSettings": "Подешавања агента"
   },
   "personalWelcome": {
     "dismiss": "Затвори",

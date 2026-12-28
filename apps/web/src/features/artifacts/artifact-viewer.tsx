@@ -471,6 +471,18 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
     choice.kind === 'file' ? choice.path : choice.kind === 'deck' ? `deck-${choice.format}` : choice.kind;
   const downloadDisabled = (choice: DownloadChoice) =>
     (choice.kind === 'zip' && zipping) || (choice.kind === 'deck' && !!deckExport?.busy);
+  const downloadItems = downloads.map((choice) => {
+    const Glyph = DownloadGlyph(choice);
+    return (
+      <DropdownMenuItem
+        key={downloadKey(choice)}
+        disabled={downloadDisabled(choice)}
+        onSelect={() => runDownload(choice)}
+      >
+        <Glyph /> {downloadLabel(choice)}
+      </DropdownMenuItem>
+    );
+  });
   // A read-only doc opens a new editor per file version: an editable one takes new text in place.
   const docKey = artifact
     ? `${artifact.artifact_id}:${artifact.version.id ?? 'now'}:${reloads}${canEdit || viewingOld ? '' : `:${artifact.entry_version}`}`
@@ -690,18 +702,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
                   <DownloadIcon /> {t('download')}
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent>
-                  {downloads.map((choice) => {
-                    const Glyph = DownloadGlyph(choice);
-                    return (
-                      <DropdownMenuItem
-                        key={downloadKey(choice)}
-                        disabled={downloadDisabled(choice)}
-                        onSelect={() => runDownload(choice)}
-                      >
-                        <Glyph /> {downloadLabel(choice)}
-                      </DropdownMenuItem>
-                    );
-                  })}
+                  {downloadItems}
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
             ) : null}
@@ -1024,18 +1025,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    {downloads.map((choice) => {
-                      const Glyph = DownloadGlyph(choice);
-                      return (
-                        <DropdownMenuItem
-                          key={downloadKey(choice)}
-                          disabled={downloadDisabled(choice)}
-                          onSelect={() => runDownload(choice)}
-                        >
-                          <Glyph /> {downloadLabel(choice)}
-                        </DropdownMenuItem>
-                      );
-                    })}
+                    {downloadItems}
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : null}

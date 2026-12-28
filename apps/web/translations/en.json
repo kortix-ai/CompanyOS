@@ -1730,18 +1730,6 @@
     }
   },
   "sidebar": {
-    "customizeSidebar": "Customize sidebar",
-    "customizeSidebarDescription": "Drag rows between the two groups.",
-    "resetSidebar": "Reset to default",
-    "reorderItem": "Reorder {name}",
-    "reorderHint": "Drag to reorder. Or press the up and down arrow keys; moving past More hides the row from the sidebar.",
-    "reorderAnnouncement": "{name}: {group}, position {position} of {total}",
-    "more": "More",
-    "inSidebar": "Sidebar",
-    "underMore": "More",
-    "sidebarEmpty": "Drag a row here to show it in the sidebar.",
-    "moreEmpty": "Drag a row here to move it under More.",
-    "moreCaption": "Rows under More open from the More menu, below the nav.",
     "goals": "Goals",
     "evals": "Evals",
     "referAndEarn": "Refer & Earn",
@@ -13220,7 +13208,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + long body",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "Sign in again to continue.",
-      "texte3b9f31f9549": "connectors connections mcp openapi postman collections connector",
+      "texte3b9f31f9549": "connectors connections mcp openapi postman collections connector integrations gmail google calendar notion github",
       "text410083735735": "allow",
       "text41089bf34bc8": "The same connector, readable by one agent and invisible to another.",
       "text41112adcd22c": "Provision",
@@ -13382,7 +13370,7 @@
       "text45989de49fb7": "Details",
       "text459a23a5980f": "Comfortable",
       "text459ff8f45278": "Auto-provision groups",
-      "text45a12827a72e": "support help faq contact refund bug report issue question",
+      "text45a12827a72e": "support help faq contact refund bug report issue question feedback",
       "text45afe4152eb7": "Remove mapping?",
       "text45b37f9e9c85": "PageShell",
       "text45b895cb8502": "Exact, case-sensitive match against an entry in the group claim your IdP sends.",
@@ -20965,7 +20953,6 @@
       "textffeb0c99532f": "Snapshots kept {value0} days",
       "text6f52b07880a0": "Snapshot now",
       "text91dc861375bc": "Viewed mobile release policy",
-      "texta37dd5ef6ef2": "Customize Sidebar",
       "text8c712bd7c1ec": "sidebar customize reorder hide show navigation rows",
       "text2313fe21ea84": "Edit {name}",
       "text2b2c3ec032a6": "Transferred workspace",
@@ -21806,7 +21793,7 @@
       "textba98740fde39": "ChatGPT subscription usage",
       "text856bf8853b69": "Claude subscription usage",
       "text116cd3982a9b": "Goals",
-      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact",
+      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions tasks point of contact",
       "textb0571ad96905": "goals goal objectives outcomes",
       "text20d55e8c3373": "Cancelling",
       "text3bd428ea044b": "Credit code created",
@@ -21987,7 +21974,9 @@
       "textcee36c8326dc": "Created session trigger",
       "textbfe2a37f3dad": "Turned session trigger on or off",
       "textce08d1b39568": "Ran session trigger now",
-      "textf187e0cb213a": "Deleted session trigger"
+      "textf187e0cb213a": "Deleted session trigger",
+      "text98a23e6db343": "New agent",
+      "textab9963284132": "create agent add agent new bot"
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -22815,7 +22804,10 @@
     "themesHeading": "Themes",
     "wallpapersHeading": "Wallpapers",
     "appearanceSettings": "Appearance settings",
-    "searchWallpapers": "Search wallpapers..."
+    "searchWallpapers": "Search wallpapers...",
+    "autoReview": "Auto review",
+    "agentSettings": "Agent settings",
+    "downloadApps": "Download apps"
   },
   "personalWelcome": {
     "dismiss": "Dismiss",
@@ -31068,11 +31060,9 @@
       "modelLabel": "Model",
       "modelDefault": "Workspace default",
       "accessLabel": "Access",
-      "addPeople": "Add people or groups",
       "searchPeople": "Search people and groups",
       "loadingPeople": "Loading people",
       "noPeople": "No people or groups found",
-      "owner": "Owner",
       "addPeopleFailed": "The agent is created, but these people could not be added: {names}"
     },
     "chat": {

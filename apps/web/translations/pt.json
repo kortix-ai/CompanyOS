@@ -1730,18 +1730,6 @@
     }
   },
   "sidebar": {
-    "customizeSidebar": "Personalizar barra lateral",
-    "customizeSidebarDescription": "Arraste os itens entre os dois grupos.",
-    "resetSidebar": "Restaurar padrão",
-    "reorderItem": "Reordenar {name}",
-    "reorderHint": "Arraste para reordenar. Ou use as setas para cima e para baixo; passar de «Mais» oculta o item da barra lateral.",
-    "reorderAnnouncement": "{name}: {group}, posição {position} de {total}",
-    "more": "Mais",
-    "inSidebar": "Barra lateral",
-    "underMore": "Mais",
-    "sidebarEmpty": "Arraste um item para cá para mostrá-lo na barra lateral.",
-    "moreEmpty": "Arraste um item para cá para movê-lo para Mais.",
-    "moreCaption": "Os itens em Mais abrem pelo menu Mais, abaixo da navegação.",
     "goals": "Objetivos",
     "evals": "Evals",
     "referAndEarn": "Indicar e Ganhar",
@@ -13173,7 +13161,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + corpo longo",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "Faça login novamente para continuar.",
-      "texte3b9f31f9549": "conectores conexões mcp openapi postman coleções conector",
+      "texte3b9f31f9549": "conectores conexões mcp openapi postman coleções conector integrations gmail google calendar notion github",
       "text410083735735": "permitir",
       "text41089bf34bc8": "O mesmo conector, legível por um agente e invisível para outro.",
       "text41112adcd22c": "Provisionar",
@@ -13335,7 +13323,7 @@
       "text45989de49fb7": "Detalhes",
       "text459a23a5980f": "Confortável",
       "text459ff8f45278": "Provisionar grupos automaticamente",
-      "text45a12827a72e": "suporte ajuda faq contato reembolso bug relatório problema pergunta",
+      "text45a12827a72e": "suporte ajuda faq contato reembolso bug relatório problema pergunta feedback",
       "text45afe4152eb7": "Remover mapeamento?",
       "text45b37f9e9c85": "PageShell",
       "text45b895cb8502": "Correspondência exata, diferenciando maiúsculas de minúsculas, com uma entrada na declaração de grupo enviada pelo seu IdP.",
@@ -20918,7 +20906,6 @@
       "textffeb0c99532f": "Snapshots mantidos por {value0} dias",
       "text6f52b07880a0": "Criar snapshot agora",
       "text91dc861375bc": "Política de versão móvel visualizada",
-      "texta37dd5ef6ef2": "Personalizar barra lateral",
       "text8c712bd7c1ec": "barra lateral personalizar reordenar ocultar mostrar navegação sidebar",
       "text2313fe21ea84": "Editar {name}",
       "text2b2c3ec032a6": "Espaço de trabalho transferido",
@@ -21759,7 +21746,7 @@
       "textba98740fde39": "Uso da assinatura do ChatGPT",
       "text856bf8853b69": "Uso da assinatura do Claude",
       "text116cd3982a9b": "Objetivos",
-      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact",
+      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact tasks",
       "textb0571ad96905": "objetivos objetivo metas resultados",
       "text20d55e8c3373": "Cancelando",
       "text3bd428ea044b": "Código de créditos criado",
@@ -21940,7 +21927,9 @@
       "textcee36c8326dc": "Gatilho da sessão criado",
       "textbfe2a37f3dad": "Gatilho da sessão ativado ou desativado",
       "textce08d1b39568": "Gatilho da sessão executado agora",
-      "textf187e0cb213a": "Gatilho da sessão excluído"
+      "textf187e0cb213a": "Gatilho da sessão excluído",
+      "text98a23e6db343": "Novo agente",
+      "textab9963284132": "criar agente adicionar novo bot"
     },
     "publicShareConfirm": {
       "title": "Criar um link público?",
@@ -22768,7 +22757,10 @@
     "themesHeading": "Temas",
     "wallpapersHeading": "Papéis de parede",
     "appearanceSettings": "Configurações de aparência",
-    "searchWallpapers": "Pesquisar papéis de parede..."
+    "searchWallpapers": "Pesquisar papéis de parede...",
+    "autoReview": "Revisão automática",
+    "agentSettings": "Configurações do agente",
+    "downloadApps": "Baixar aplicativos"
   },
   "personalWelcome": {
     "dismiss": "Fechar",
@@ -31068,11 +31060,9 @@
       "modelLabel": "Modelo",
       "modelDefault": "Padrão do espaço",
       "accessLabel": "Acesso",
-      "addPeople": "Adicionar pessoas ou grupos",
       "searchPeople": "Pesquisar pessoas e grupos",
       "loadingPeople": "Carregando pessoas",
       "noPeople": "Nenhuma pessoa ou grupo encontrado",
-      "owner": "Proprietário",
       "addPeopleFailed": "O agente foi criado, mas não foi possível adicionar estas pessoas: {names}"
     },
     "chat": {

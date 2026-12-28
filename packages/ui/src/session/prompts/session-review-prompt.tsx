@@ -185,7 +185,7 @@ export function SessionReviewPrompt({
  * verdict. One file is approved from here. Several files, or a high risk one,
  * open first: a person approves a version they looked at.
  */
-function OutputAsk({ projectId, output, onOpen }: { projectId: string; output: WaitingOutput; onOpen: () => void }) {
+export function OutputAsk({ projectId, output, onOpen }: { projectId: string; output: WaitingOutput; onOpen: () => void }) {
   const t = useTranslations('hardcodedUi.reviewWork');
   const tChange = useTranslations('sessionUi.changeRequest');
   const tDeck = useTranslations('hardcodedUi.reviewDeck');

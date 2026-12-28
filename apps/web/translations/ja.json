@@ -1730,18 +1730,6 @@
     }
   },
   "sidebar": {
-    "customizeSidebar": "サイドバーをカスタマイズ",
-    "customizeSidebarDescription": "2つのグループ間で項目をドラッグします。",
-    "resetSidebar": "デフォルトに戻す",
-    "reorderItem": "{name} を並べ替え",
-    "reorderHint": "ドラッグして並べ替えます。上下の矢印キーでも移動でき、「その他」の区切りを越えるとサイドバーから非表示になります。",
-    "reorderAnnouncement": "{name}：{group}、{total} 件中 {position} 番目",
-    "more": "その他",
-    "inSidebar": "サイドバー",
-    "underMore": "その他",
-    "sidebarEmpty": "ここに項目をドラッグするとサイドバーに表示されます。",
-    "moreEmpty": "ここに項目をドラッグすると「その他」に移動します。",
-    "moreCaption": "「その他」の項目は、ナビゲーション下の「その他」メニューから開けます。",
     "goals": "ゴール",
     "evals": "Evals",
     "referAndEarn": "紹介して獲得",
@@ -13173,7 +13161,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + 長い本文",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "続行するにはもう一度サインインしてください。",
-      "texte3b9f31f9549": "コネクター 接続 mcp openapi postman コレクション コネクター",
+      "texte3b9f31f9549": "コネクター 接続 mcp openapi postman コレクション コネクター integrations gmail google calendar notion github",
       "text410083735735": "許可",
       "text41089bf34bc8": "同じコネクターでも、あるエージェントには見え、別のエージェントには見えません。",
       "text41112adcd22c": "Provision",
@@ -13335,7 +13323,7 @@
       "text45989de49fb7": "詳細",
       "text459a23a5980f": "ゆったり",
       "text459ff8f45278": "グループを自動プロビジョニング",
-      "text45a12827a72e": "サポート ヘルプ faq 問い合わせ 返金 バグ報告 問題 質問",
+      "text45a12827a72e": "サポート ヘルプ faq 問い合わせ 返金 バグ報告 問題 質問 feedback",
       "text45afe4152eb7": "マッピングを削除しますか？",
       "text45b37f9e9c85": "PageShell",
       "text45b895cb8502": "IdPが送信するグループクレームのエントリと、大文字と小文字を区別して完全一致します。",
@@ -20918,7 +20906,6 @@
       "textffeb0c99532f": "スナップショットを {value0} 日保持",
       "text6f52b07880a0": "今すぐスナップショット",
       "text91dc861375bc": "モバイルのリリースポリシーを表示しました",
-      "texta37dd5ef6ef2": "サイドバーをカスタマイズ",
       "text8c712bd7c1ec": "サイドバー カスタマイズ 並べ替え 非表示 表示 ナビゲーション sidebar",
       "text2313fe21ea84": "{name}を編集",
       "text2b2c3ec032a6": "ワークスペースを移管しました",
@@ -21759,7 +21746,7 @@
       "textba98740fde39": "ChatGPTサブスクリプションの使用量",
       "text856bf8853b69": "Claudeサブスクリプションの使用量",
       "text116cd3982a9b": "ゴール",
-      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact",
+      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact tasks",
       "textb0571ad96905": "ゴール 目標 目的 成果",
       "text20d55e8c3373": "解約予定",
       "text3bd428ea044b": "クレジットコードを作成しました",
@@ -21940,7 +21927,9 @@
       "textcee36c8326dc": "セッショントリガーを作成しました",
       "textbfe2a37f3dad": "セッショントリガーをオンまたはオフにしました",
       "textce08d1b39568": "セッショントリガーを今すぐ実行しました",
-      "textf187e0cb213a": "セッショントリガーを削除しました"
+      "textf187e0cb213a": "セッショントリガーを削除しました",
+      "text98a23e6db343": "新しいエージェント",
+      "textab9963284132": "エージェント 作成 追加 新規 ボット"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -22768,7 +22757,10 @@
     "themesHeading": "テーマ",
     "wallpapersHeading": "壁紙",
     "appearanceSettings": "外観の設定",
-    "searchWallpapers": "壁紙を検索…"
+    "searchWallpapers": "壁紙を検索…",
+    "autoReview": "自動レビュー",
+    "agentSettings": "エージェントの設定",
+    "downloadApps": "アプリをダウンロード"
   },
   "personalWelcome": {
     "dismiss": "閉じる",
@@ -31068,11 +31060,9 @@
       "modelLabel": "モデル",
       "modelDefault": "ワークスペースの既定",
       "accessLabel": "アクセス",
-      "addPeople": "メンバーまたはグループを追加",
       "searchPeople": "メンバーとグループを検索",
       "loadingPeople": "メンバーを読み込み中",
       "noPeople": "メンバーまたはグループが見つかりません",
-      "owner": "オーナー",
       "addPeopleFailed": "エージェントは作成されましたが、次のメンバーを追加できませんでした: {names}"
     },
     "chat": {

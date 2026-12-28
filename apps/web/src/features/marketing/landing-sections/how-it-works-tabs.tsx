@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { StepSourceOfTruth } from '@/features/marketing/how-it-work/step/step-source-of-truth';
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Suspense, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 const StepConnectors = dynamic(() =>
   import('@/features/marketing/how-it-work/step/step-connectors').then((mod) => mod.StepConnectors),
@@ -158,7 +158,7 @@ export function HowItWorksTabs() {
                   : 'bg-background flex h-96 w-full min-w-0 flex-col overflow-hidden rounded-xl border xl:h-112'
               }
             >
-              {tab.panel()}
+              <Suspense fallback={null}>{tab.panel()}</Suspense>
             </div>
           </div>
         </div>

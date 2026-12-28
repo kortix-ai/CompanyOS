@@ -38,8 +38,8 @@ export interface SchedulingState {
 export type WorkspaceSchedulingState = Omit<SchedulingState, 'exempt'>;
 
 /**
- * A runtime row a tool call armed: a loop (`reminder.<hex>`) or a runtime
- * trigger (`trigger.<hex>`). `sessionId` is the session a loop wakes, when known.
+ * A runtime row a tool call armed: a session reminder (`reminder.<hex>`) or a runtime
+ * trigger (`trigger.<hex>`). `sessionId` is the session a reminder wakes, when known.
  */
 export interface ScheduledTriggerRef {
   kind: 'reminder' | 'runtime';
@@ -78,7 +78,7 @@ export async function resumeScheduling(projectId: string, switches: { account: b
 
 /**
  * Let one schedule fire while the workspace pauses its triggers ("Run just
- * this one"), or take that back. A loop with a known session goes through its
+ * this one"), or take that back. A reminder with a known session goes through its
  * session's route; any other row through the runtime trigger route. A person
  * only: an agent's credential gets 403, and so does a person without the right
  * for each switch that is on.

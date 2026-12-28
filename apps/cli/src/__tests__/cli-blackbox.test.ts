@@ -1,3 +1,4 @@
+import { cliCommand } from './support/cli-command.ts';
 import {
   chmodSync,
   existsSync,
@@ -76,7 +77,7 @@ async function runCli(args: string[], cwd = tmp, extraEnv: Record<string, string
   for (const key of SANDBOX_ENV_OVERRIDES) delete env[key];
   Object.assign(env, extraEnv);
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...cliCommand, ...args],
     cwd,
     env,
     stdout: 'pipe',

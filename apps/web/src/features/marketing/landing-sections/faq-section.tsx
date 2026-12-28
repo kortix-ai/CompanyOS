@@ -1,6 +1,6 @@
 'use client';
 
-import { faq } from '@/features/marketing/faq';
+import { faq } from '@/features/marketing/faq/content';
 import { safeJsonForHtml } from '@/lib/security/safe-json';
 import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
 import { PlusIcon } from '@phosphor-icons/react';

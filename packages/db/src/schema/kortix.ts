@@ -6136,6 +6136,10 @@ export const sessionPendingQuestions = kortixSchema.table(
       table.requestId,
     ),
     // The only hot read: "does this session have an open question?"
+    // The board also checks the session displaying a hidden worker’s question.
+    index('session_pending_questions_open_surface_idx')
+      .on(table.surfaceSessionId)
+      .where(sql`answered_at IS NULL`),
     index('session_pending_questions_open_idx')
       .on(table.sessionId)
       .where(sql`answered_at IS NULL`),

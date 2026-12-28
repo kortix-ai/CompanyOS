@@ -135,6 +135,15 @@ describe('changeHeadRef', () => {
     expect(changeHeadRef(undefined, d)).toBe('abc123');
     expect(changeHeadRef(undefined, detail({ advanced: { ...d.advanced, headSha: '' } }))).toBe('kortix/session-a1');
   });
+
+  test('a held change: the files its diff shows; none before the diff names them', () => {
+    const held = detail({ advanced: { ...detail().advanced, headSha: '', headRef: 'held:person' } });
+    expect(changeHeadRef({ files_ref: 'held:cr-1:0a', head_sha: '' }, held)).toBe('held:cr-1:0a');
+    expect(changeHeadRef({ head_sha: '' }, held)).toBe('');
+    expect(changeHeadRef(undefined, held)).toBe('');
+    // Merged: the version its merge saved.
+    expect(changeHeadRef({ head_sha: 'vc_1' }, held)).toBe('vc_1');
+  });
 });
 
 describe('splitOutputPath', () => {

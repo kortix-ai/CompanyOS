@@ -8,9 +8,9 @@
  * in the background (`client.ts`) and answers its requests (`answer.ts`)
  * within this computer's settings (`policy.ts`).
  *
- * The owner sees it: one log line per link open and close, a notification
- * the first time a session links in 12 h, and `status --json` lists the
- * live links (`<home>/links.json`, written by the running agent).
+ * The owner sees it: one log line per link open and close, and the live links
+ * (`<home>/links.json`, written by the running agent) in `status --json`, the
+ * desktop app's menu and Kortix (`tunnel.access.state`). No notifications.
  *
  * A link also carries the session's ports (`ports.ts`: each sandbox port on
  * this computer's `localhost`) and TCP streams both ways (`streams.ts`). A
@@ -37,7 +37,7 @@ import {
   type ComputerLinkOpen,
   type ComputerOs,
 } from '../../shared/computer-link';
-import { ComputerAnswers, nodeSystem, showNotification, type ComputerSystem } from './answer';
+import { ComputerAnswers, nodeSystem, type ComputerSystem } from './answer';
 import {
   ComputerLinkClient,
   buildComputerHello,
@@ -48,23 +48,22 @@ import {
   type ProbeStatus,
 } from './client';
 import { ComputerPolicy, tempRoots, type PolicyOs } from './policy';
-import { LocalPortRegistry, PortMemory, SessionPorts, type PortLimits } from './ports';
+import { LocalPortRegistry, PortMemory, SessionPorts, type ForwardedPort, type PortLimits } from './ports';
 import { StreamMux, type StreamLimits } from './streams';
 
-/** A session that linked within this window does not notify again. */
-const LINK_NOTICE_EVERY_MS = 12 * 3_600_000;
 const LINKS_FILE = 'links.json';
 /** The first connection of a sandbox to a port here is logged once per this window. */
 const LOCALHOST_LOG_EVERY_MS = 10 * 60_000;
 
 export interface ComputerLinkSummary {
   sessionId: string;
+  projectId: string;
   sessionTitle: string;
   /** ISO time the link was first asked for. */
   since: string;
   state: Exclude<LinkState, 'stopped'>;
   /** The sandbox's ports on this computer's `localhost`. */
-  ports: Array<{ port: number; local: number; name?: string }>;
+  ports: ForwardedPort[];
 }
 
 export interface ComputerLinksOptions {
@@ -133,7 +132,6 @@ export class ComputerLinks {
   /** Every active filesystem grant of this computer, from the last permission sync. */
   private fileGrants: LocalPermission[] = [];
   private readonly entries = new Map<string, Entry>();
-  private readonly noticeAt = new Map<string, number>();
   private identity: { hostname: string; user: string } | null = null;
   /** Local numbers every linked session holds: the first to claim one keeps it. */
   private readonly portRegistry = new LocalPortRegistry();
@@ -189,7 +187,6 @@ export class ComputerLinks {
     });
     entry.ports = new SessionPorts({
       sessionId: target.sessionId,
-      ...(target.sessionTitle ? { sessionTitle: target.sessionTitle } : {}),
       registry: this.portRegistry,
       memory: (this.portMemory ??= new PortMemory(this.home)),
       onConnection: (port, socket) => entry.streams.carry(port, socket),
@@ -197,7 +194,6 @@ export class ComputerLinks {
         this.sendForwarded(entry);
         this.save();
       },
-      notify: (title, body) => showNotification(this.system, this.os, title, body),
       log: this.log,
       ...(this.options.portLimits ? { limits: this.options.portLimits } : {}),
     });
@@ -243,7 +239,6 @@ export class ComputerLinks {
     });
     this.entries.set(target.sessionId, entry);
     this.log(`Computer link open: ${quoted(target.sessionTitle)} (${sandboxLabel(target)})`);
-    this.notifyFirstLink(target);
     this.save();
     entry.client.start();
   }
@@ -277,6 +272,7 @@ export class ComputerLinks {
   list(): ComputerLinkSummary[] {
     return [...this.entries.entries()].map(([sessionId, entry]) => ({
       sessionId,
+      projectId: entry.target.projectId,
       sessionTitle: entry.target.sessionTitle ?? '',
       since: entry.since,
       state: entry.state === 'stopped' ? 'waiting' : entry.state,
@@ -313,9 +309,6 @@ export class ComputerLinks {
     if (last === undefined || now - last >= LOCALHOST_LOG_EVERY_MS) {
       this.localhostLoggedAt.set(port, now);
       this.log(`${quoted(entry.target.sessionTitle)} connected to localhost:${port} on this computer`);
-    }
-    if ((this.portMemory ??= new PortMemory(this.home)).firstLocalhostUse(port)) {
-      showNotification(this.system, this.os, 'Kortix', `A Kortix session connected to localhost:${port} on this computer`);
     }
   }
 
@@ -402,6 +395,7 @@ export class ComputerLinks {
       os: this.os,
       desktop: this.desktopEnabled(),
       system: this.system,
+      log: this.log,
       ...(target.sessionTitle ? { sessionTitle: target.sessionTitle } : {}),
       allowDelete: operations ? operations.includes('delete') : true,
       // `open http://localhost:3000` in the sandbox opens this computer's forward of 3000.
@@ -428,14 +422,6 @@ export class ComputerLinks {
       desktop: this.desktopEnabled(),
       agentVersion: agentTunnelVersion(),
     });
-  }
-
-  private notifyFirstLink(target: ComputerLinkOpen): void {
-    const now = this.now();
-    const last = this.noticeAt.get(target.sessionId);
-    if (last !== undefined && now - last < LINK_NOTICE_EVERY_MS) return;
-    this.noticeAt.set(target.sessionId, now);
-    showNotification(this.system, this.os, 'Kortix', `${target.sessionTitle || 'a session'} can use this computer's files`);
   }
 
   /** `<home>/links.json`, atomic and private. A write failure never stops a link. */

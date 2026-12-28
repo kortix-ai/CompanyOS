@@ -40,6 +40,7 @@ const { configureKortix } = await import('@kortix/sdk');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { ProjectFilesProvider } = await import('../../files/project/context');
 const { changeRequestKeys } = await import('../../files/project/hooks/use-change-requests');
+const { fileContentKeys } = await import('../../files/project/hooks/use-file-content');
 const { MOCK_ITEMS } = await import('./mock-data');
 const { ReviewDetail } = await import('./review-detail');
 type ReviewItem = (typeof MOCK_ITEMS)[number];
@@ -97,6 +98,12 @@ let record = recordOf('session/footer');
 let additions = 2;
 /** What the diff route answers. */
 let diffStatus = 200;
+/** The diff route answers this held change instead: an edited skill, whose files no version holds. */
+let heldDiff: (typeof DIFF & { files_ref?: string }) | null = null;
+/** A `files_ref` a later write left behind. */
+let movedRef = '';
+/** The `ref` of every file read. */
+const fileRefs: (string | null)[] = [];
 /** This many more reads of the change request answer 500 (`Infinity`: every read). */
 let detailFailuresLeft = 0;
 /** Change request reads wait on this until the test calls `release()`. */
@@ -112,6 +119,19 @@ configureKortix({
     const path = url.pathname.split('/').slice(-2).join('/');
     calls.push(`${method} ${path}`);
     if (method !== 'GET') throw new Error(`unexpected ${method} ${url.pathname}`);
+    if (path === 'files/content') {
+      const ref = url.searchParams.get('ref');
+      fileRefs.push(ref);
+      // The change moved: the earlier diff's ref names nothing now.
+      if (ref === movedRef) return Response.json({ error: 'File not found' }, { status: 404 });
+      return Response.json({ path: url.searchParams.get('path'), ref, content: ref === heldDiff?.files_ref ? 'Proposed line' : 'Current line', revision: 'r1' });
+    }
+    if (path === 'cr-1/diff' && heldDiff) {
+      const answer = Response.json(heldDiff);
+      // The write that moves the change lands right after this diff was read.
+      if (heldDiff.files_ref === movedRef) heldDiff = { ...heldDiff, files_ref: 'held:cr-1:2c3d' };
+      return answer;
+    }
     if (path === 'cr-1/diff') {
       return diffStatus === 200
         ? Response.json(additions > 2 ? { ...DIFF, files: [{ ...DIFF.files[0], path: 'docs/report.md', additions }] } : DIFF)
@@ -153,6 +173,9 @@ beforeEach(() => {
   diffStatus = 200;
   additions = 2;
   detailFailuresLeft = 0;
+  heldDiff = null;
+  movedRef = '';
+  fileRefs.length = 0;
   held = new Promise((resolve) => {
     release = resolve;
   });
@@ -369,4 +392,50 @@ test('Details left open does not open a large diff by itself, of any file kind',
   const open = [...host!.querySelectorAll('button')].find((button) => button.textContent === 'Open full diff')!;
   await act(async () => open.click());
   expect(diff() !== null).toBe(true);
+});
+
+describe('the preview of a held change', () => {
+  const HELD = { ...DIFF, head_ref: 'held:person', head_sha: '', files: [{ path: 'skills/outreach/SKILL.md', status: 'modified', additions: 1, deletions: 1 }] };
+  const shows = async (line: string) => {
+    const deadline = Date.now() + 3_000;
+    while (!document.body.textContent?.includes(line) && Date.now() < deadline) await settle();
+    return document.body.textContent ?? '';
+  };
+  const open = async () => {
+    record = recordOf('held:person', 4);
+    await mount('held:person');
+    release();
+    await settle();
+  };
+
+  test('the tile and the full-size preview show the file as the change proposes it', async () => {
+    heldDiff = { ...HELD, files_ref: 'held:cr-1:0a1b' };
+    await open();
+    expect(await shows('Proposed line')).toContain('Proposed line');
+
+    client.removeQueries({ queryKey: fileContentKeys.all });
+    fileRefs.length = 0;
+    await act(async () => host!.querySelector<HTMLButtonElement>('[data-output-expand]')!.click());
+    await settle();
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('Proposed line');
+    expect(new Set(fileRefs)).toEqual(new Set(['held:cr-1:0a1b']));
+    expect(document.body.textContent).not.toContain('Current line');
+  });
+
+  test('a write that joined the change after its diff was read: the diff is read again, and the tile shows the new files', async () => {
+    movedRef = 'held:cr-1:0a1b';
+    heldDiff = { ...HELD, files_ref: movedRef };
+    await open();
+    expect(await shows('Proposed line')).toContain('Proposed line');
+    expect(fileRefs).toEqual(['held:cr-1:0a1b', 'held:cr-1:2c3d']);
+    expect(count('cr-1/diff')).toBe(2);
+  });
+
+  test('a server that names no proposed files: nothing is previewed, never the current file', async () => {
+    heldDiff = HELD;
+    await open();
+    expect(text()).toContain('SKILL.md');
+    expect(host!.querySelector('[data-output-hero]') === null).toBe(true);
+    expect(fileRefs).toEqual([]);
+  });
 });

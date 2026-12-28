@@ -56,7 +56,7 @@ const STEPS = [
   },
   {
     title: 'Proves it, then stays.',
-    body: 'It loops until one real run finishes. Then it adds the Kortix MCP server to your coding agent, so the next loop is one sentence.',
+    body: 'It loops until one real run finishes. Then it adds the Kortix MCP server to your coding agent, so the next trigger is one sentence.',
     art: <ProveArt />,
   },
 ];
@@ -365,7 +365,7 @@ export function FactoryHome({ loops }: { loops: LoopView[] }) {
 
           <section id="how" className={cn(COLUMN, SECTION, 'scroll-mt-16')}>
             <SplitHeading
-              title="One conversation sets up the whole loop"
+              title="One conversation sets up your factory"
               lead="The prompt walks your coding agent through the setup with you, and stops when one real run has finished."
             />
             <div className="border-border mt-16 grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-2xl border md:grid-cols-2 [&>*]:border-b [&>*:last-child]:border-b-0 md:[&>*:nth-child(odd)]:border-r md:[&>*:nth-last-child(-n+2)]:border-b-0">
@@ -376,7 +376,7 @@ export function FactoryHome({ loops }: { loops: LoopView[] }) {
           </section>
 
           <section id="factories" className={cn(COLUMN, SECTION, 'scroll-mt-16')}>
-            <SplitHeading title={`Start with a factory, then loop anything`} lead={first?.line ?? 'Issues, failing tests and errors in. Verified pull requests out.'}>
+            <SplitHeading title={`Start with a factory, then add your own triggers`} lead={first?.line ?? 'Issues, failing tests and errors in. Verified pull requests out.'}>
               {reference ? (
                 <a href={reference} className="text-muted-foreground hover:text-foreground hit-area-y-4 inline-flex items-center gap-1.5 text-sm transition-colors">
                   See the template
@@ -394,7 +394,7 @@ export function FactoryHome({ loops }: { loops: LoopView[] }) {
               />
               <TallCard
                 art={<ComposerArt agent="sales" text="Every new signup: research the company, score it and draft the outreach." />}
-                title="Any loop you describe"
+                title="Any trigger you describe"
                 body="Say what should happen and when. Your coding agent writes it as code in your repo."
                 action={<CopyButton variant="secondary" text={setupPromptFor(target)} />}
               />

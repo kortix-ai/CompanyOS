@@ -18,11 +18,12 @@
  * at once, as the turn the transcript will draw, while the computer boots.
  */
 
-import type { UseSessionResult } from '@kortix/sdk/react';
+import { useSessionPrompts, useSessionWorkingStore, type UseSessionResult } from '@kortix/sdk/react';
 import { useContext, useEffect, type ReactNode } from 'react';
 
 import { cn } from '../../lib/utils';
 import { ProjectScope } from '../../internal/project-scope';
+import { isFirstPromptRow, promptCanStart } from '../composer/queue-projection';
 import { useFirstPromptPreviewStore } from '../composer/stores/session-composer-handoff-store';
 import { ProviderPoolDraftBoundary } from '../overrides/provider-pool-draft-context';
 import { SessionPanelFallback } from '../panel/panel-fallback';
@@ -79,6 +80,11 @@ export function SessionThread({
   // The same stand-in the instant session shell hands `SessionChat`: it draws
   // the prompt until its transcript has it, then forgets it.
   const bootPrompt = useFirstPromptPreviewStore((state) => state.previewBySession[sessionId]?.text ?? null) ?? (firstPrompt?.trim() || null);
+  const inbox = useSessionPrompts(projectId, sessionId, { enabled: !!bootPrompt && !runtimeSessionId && !rows && !readOnly });
+  const stoppedHere = useSessionWorkingStore((s) => !!s.aborts[sessionId]);
+  const starting = !readOnly && !stoppedHere && !session.isError && !session.hasPending &&
+    session.stage !== 'failed' && session.stage !== 'stopped' &&
+    promptCanStart(inbox.prompts.find(isFirstPromptRow));
   useEffect(() => {
     if (firstPrompt?.trim()) useFirstPromptPreviewStore.getState().setFirstPromptPreview(sessionId, firstPrompt, []);
   }, [sessionId, firstPrompt]);
@@ -125,7 +131,7 @@ export function SessionThread({
               transcript={
                 bootPrompt ? (
                   <div className={SESSION_TRANSCRIPT_CLASS}>
-                    <OptimisticTurn text={bootPrompt} deferPreview />
+                    <OptimisticTurn text={bootPrompt} starting={starting} deferPreview />
                   </div>
                 ) : (
                   <SessionStartingLoader projectId={projectId} sessionId={sessionId} />

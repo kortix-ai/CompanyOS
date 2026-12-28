@@ -65,7 +65,7 @@ type Team = {
   model: string;
 };
 
-/** Ruler order. Marketing (the SEO and GEO loop) opens selected. */
+/** Ruler order. Marketing (the SEO and GEO program) opens selected. */
 export const TEAMS: Team[] = [
   {
     id: 'sales',
@@ -79,8 +79,8 @@ export const TEAMS: Team[] = [
     id: 'marketing',
     label: 'Marketing',
     ...card('marketing'),
-    prompt: 'Run our SEO and GEO loop: track our queries in search and AI answers, and rewrite the pages losing ground.',
-    result: 'Loop ran, next run Monday',
+    prompt: 'Every Monday, track our SEO and GEO queries in search and AI answers, and rewrite the pages losing ground.',
+    result: 'Pages rewritten, next run Monday',
     model: 'GPT',
   },
   {

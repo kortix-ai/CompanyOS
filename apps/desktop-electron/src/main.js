@@ -64,7 +64,7 @@ const { createInstanceStore } = require('./instance-store');
 const { isConfiguredAppUrl, isTrustedAppSender } = require('./native-sender');
 const { isAppPath, isPreviewHost, isStripeHostedPage } = require('./nav-rules');
 const { rendererGoneNeedsRecovery } = require('./renderer-recovery');
-const { setupCrashTelemetry } = require('./crash-telemetry');
+const { ignoreClosedOutput, setupCrashTelemetry } = require('./crash-telemetry');
 const { NAVIGATION_SHORTCUTS, historyTarget } = require('./navigation');
 const {
   DESKTOP_CHROME_CSS,
@@ -80,6 +80,7 @@ const { installMediaPermissionPolicy } = require('./media-permission');
 const { attachContextMenu } = require('./context-menu');
 const { SHORTCUTS, shortcutLabel } = require('./quick-entry-rules');
 
+ignoreClosedOutput();
 const { kortixDesktopSentryDsn, kortixUpdateChannel } = require('../package.json');
 const reportCrash = setupCrashTelemetry({
   app,

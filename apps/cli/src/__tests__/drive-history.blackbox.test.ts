@@ -1,13 +1,13 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { cliCommand } from './support/cli-command.ts';
 
 // Black box: the real `kortix` process against a fake Files API. `kortix drive
 // history` lists the versions of a file, `cat --at` prints one, and `put
 // --etag` never replaces a file someone changed since it was read.
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const PROJECT_ID = '5a1e0c0a-0000-4000-8000-0000000d0b01';
 const DRIVE_ID = '5a1e0c0a-0000-4000-8000-0000000d0b02';
 const PATH = '/Project/notes.md';
@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 async function kortix(...args: string[]) {
-  const proc = Bun.spawn(['bun', CLI_ENTRY, 'drive', ...args], {
+  const proc = Bun.spawn([...cliCommand, 'drive', ...args], {
     env: { PATH: process.env.PATH ?? '', HOME: tmp, KORTIX_CONFIG_FILE: join(tmp, 'config.json'), KORTIX_API_URL: `http://127.0.0.1:${server.port}/v1`, KORTIX_TOKEN: 'kortix_pat_synthetic', KORTIX_PROJECT_ID: PROJECT_ID, NO_COLOR: '1' },
     stdout: 'pipe', stderr: 'pipe', cwd: tmp,
   });

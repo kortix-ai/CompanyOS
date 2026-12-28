@@ -1,4 +1,11 @@
 // Compare two independent fixed-rate rounds per revision, never averaged requests.
+//
+// The verdict reads the median. These answers take about 1 ms, and their p99 is
+// the scheduler's: identical code compared with itself moved it by up to 4 ms,
+// past the spread of its own rounds (5 false regressions in one comparison).
+// The gate is for what these routes can lose: the kept document and its kept
+// encodings. Building them again costs many times the median. p95 and p99 are
+// printed for the reader.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,13 +45,10 @@ for (const workload of [...single, 'mixed']) {
       return sample;
     }));
     const report = samples => samples.map(s => [s.med, s['p(95)'], s['p(99)']].map(x => x.toFixed(2)).join('/')).join(' ');
-    const [a, b, x, y] = [...base, ...head].map(s => s['p(99)']);
-    const noise = Math.abs(a - b);
-    // A repeatable regression must clear the baseline spread in both trials.
-    const regression = Math.min(x, y) - Math.min(a, b) > noise;
-    const gain = Math.min(a, b) - Math.max(x, y);
-    const win = gain > Math.max(noise, Math.min(a, b) * 0.05);
-    console.log(`${workload}/${route} p50/p95/p99 ms: ${report(base)} -> ${report(head)}; noise=${noise.toFixed(2)} ${regression ? 'REGRESSION' : win ? 'WIN' : 'inconclusive'}`);
+    const [a, b, x, y] = [...base, ...head].map(s => s.med);
+    // Both rounds must be worse than twice the slower base round.
+    const regression = Math.min(x, y) > 2 * Math.max(a, b);
+    console.log(`${workload}/${route} p50/p95/p99 ms: ${report(base)} -> ${report(head)} ${regression ? 'REGRESSION' : 'ok'}`);
     failed ||= regression;
   }
 }

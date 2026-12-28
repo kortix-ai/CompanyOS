@@ -23,6 +23,7 @@ mock.module('@/components/session/FloatingMenuButton', () => ({ FLOATING_MENU_CL
 mock.module('@/components/session/composer-bottom-fade', () => ({ ComposerBottomFade: Empty, composerSafeAreaPadding: () => 0 }));
 mock.module('@/components/session/attachment-tile', () => ({ AttachmentTile: Empty }));
 mock.module('@/components/session/turn/user-message', () => ({ MessageBody: ({ text }: { text: string }) => <>{text}</>, UserMessageBubble: Pass }));
+mock.module('./session-busy-indicator', () => ({ SessionStartingRow: ({ label }: { label: string }) => <>{label}</> }));
 mock.module('@/components/session/SessionTurn', () => ({ SessionTurn: Empty }));
 mock.module('@/components/session/dot-matrix/session-dot-matrix', () => ({ SessionDotMatrix: Empty }));
 mock.module('@/components/session/tool/shared/navigation', () => ({ ToolFilePreviewHost: Empty, useToolFilePreviewStore: { getState: () => ({ openPreview() {} }) } }));
@@ -65,6 +66,17 @@ test('a fresh prompt stays visible without a central boot loader', async () => {
   expect(result?.root.findAllByType(Loader)).toHaveLength(0);
 });
 
+
+test('a fresh send acknowledges startup but a reopen or failure does not', async () => {
+  const result = await render({ firstMessage: 'Synthetic first prompt', onCancel: cancel });
+  const text = () => JSON.stringify(result?.toJSON());
+  expect(text()).toContain('bots.chat.starting');
+  expect(text().match(/bots\.chat\.starting/g)).toHaveLength(1);
+  await act(async () => tree?.update(<SessionConnecting onCancel={cancel} />));
+  expect(text()).not.toContain('bots.chat.starting');
+  await act(async () => tree?.update(<SessionConnecting firstMessage="Synthetic first prompt" onCancel={cancel} error={{ title: 'Could not start', message: 'Try again.' }} />));
+  expect(text()).not.toContain('bots.chat.starting');
+});
 
 test('opening the drawer hides the inline status, not the optimistic prompt', async () => {
   const result = await render({ firstMessage: 'Synthetic first prompt', onCancel: cancel, showStatus: false });

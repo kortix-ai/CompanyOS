@@ -21,6 +21,7 @@ import { projectFolderMade } from '../drives/project-folder';
 import { enforceDriveMounts } from '../drives/service';
 import { refreshRunningThreadNotes } from '../drives/space-folders';
 import {
+  bringOneTreeToRunningSessions,
   makeConfigExportDue,
   notifyConfigSourceSwitched,
   notifyConfigViewChanged,
@@ -109,10 +110,14 @@ const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
   // One tree on (it never goes off again): the repository's files are on the config volume now. Every session's view
   // holds them, `/Project` leaves its box and `/Memory` comes, and git gets the moved files. Every write that leaves it
   // on lets the mounts follow again: a box that kept `/Project` loses it.
+  // A running box gets its files in `/workspace` first and loses `/Project` after that, or after a bound.
   config_one_tree: async ({ projectId, metadata, previousMetadata }) => {
     if (!resolveFeatureFlag(metadata, 'config_one_tree')) return;
     const unchanged = previousMetadata !== undefined && resolveFeatureFlag(previousMetadata, 'config_one_tree');
-    if (!unchanged) notifyConfigViewChanged(projectId, 'feature-flag:config_one_tree', { switched: true });
+    if (!unchanged) {
+      notifyConfigViewChanged(projectId, 'feature-flag:config_one_tree', { switched: true });
+      await bringOneTreeToRunningSessions(projectId);
+    }
     await enforceDriveMounts({ projectId });
     if (!unchanged) await makeConfigExportDue(projectId);
   },

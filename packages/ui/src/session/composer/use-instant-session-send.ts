@@ -302,6 +302,7 @@ async function deliverInChain(
   if (first) {
     // Only now does the page mount the real chat: the server holds the prompt.
     playSound('send');
+    useFirstPromptPreviewStore.getState().setFirstPromptPreview(sessionId, text, files ?? []);
     setSubmission({ text, files: files ?? [] });
     setFirstSending(false);
     onSubmit?.();

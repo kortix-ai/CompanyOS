@@ -50,6 +50,9 @@ export interface CommandSpec {
   flag?: string;
 }
 
+/** Standalone Goals: the menu entry, the help and starting a goal. `/goals` always opens existing ones. */
+export const standaloneGoalsEnabled = process.env.KORTIX_TUI_STANDALONE_GOALS_ENABLED === '1';
+
 /**
  * The commands, in menu order: what you do to the open session first, then
  * where you go, then what you pick, then what you show.
@@ -400,9 +403,9 @@ export const COMMANDS = [
     flag: 'chat',
   },
   {
-    name: 'loops',
-    aliases: ['reminders', 'schedule'],
-    description: "This session's loops: prompts that run on a schedule.",
+    name: 'triggers',
+    aliases: ['loops', 'reminders', 'schedule'],
+    description: "This session's triggers: scheduled or event-driven prompts.",
     group: 'screen',
     needs: 'session',
     flag: 'reminders',
@@ -633,6 +636,7 @@ export function menuEntries(
   const entries: { entry: MenuEntry; score: number; order: number }[] = [];
   let order = 0;
   for (const spec of COMMANDS as readonly CommandSpec[]) {
+    if (spec.name === 'goals' && !standaloneGoalsEnabled) continue;
     const words = [spec.name, ...(spec.aliases ?? [])];
     const score = Math.max(...words.map((word) => matchScore(word, query)));
     order += 1;

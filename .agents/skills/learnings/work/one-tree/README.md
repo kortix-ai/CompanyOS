@@ -95,7 +95,28 @@ Today a path is config (`manifest`, `convention`, `reference`, `closure`), conte
   `commands/config-tree.ts`.
 - Bounds of a session's tree: 20,000 files, 150 MiB raw, 100 MiB packed. Past them the
   route answers 413 `config_tree_too_large` and the box gets no tree.
-- A session whose `/workspace` already holds a declared clone gets no tree.
+- A session whose `/workspace` already holds a clone gets no tree. Its prompt says so, and
+  names `kortix config pull <dir>` and `kortix config push <dir>`.
+- A file a session already has at a tree path (other bytes, a symlink, a folder where the
+  tree has a file) stays as it is. The prompt names the first 10.
+
+A session that runs while its workspace moves follows it, with no restart and no new poll:
+
+1. The answer of `POST …/config-release` carries `one_tree: true` while the flag is on. The
+   box asks at boot, when the API tells it (`notifyConfigViewChanged`), and on its 60 s
+   tick. `followConfigFlags` (kortixd `lib/config/feature-flags.ts`) writes the three
+   config flags into the daemon's own env from each answer. The same path takes a running
+   session from git to the config volume, and back.
+2. The tree starts late. The prompt note, the release notice, the unsaved-changes note and
+   the bind of `/workspace/memory` follow it.
+3. Order on the flag write: `bringOneTreeToRunningSessions` tells the running boxes first
+   and waits at most 30 s (200 boxes, 16 at a time); a box answers when its tree landed, or
+   after 20 s. Then the mount pass takes `/drives/project` away. A box past a bound gets
+   its tree on its own tick.
+4. A box asleep at the move has lost its mounts at the stop. It gets the tree when the wake
+   asks it to converge, or on its tick.
+5. A command that runs in `/drives/project` at that moment is ended (exit 143). The empty
+   mount folder is removed, so the next `cd` there says "No such file or directory".
 
 ### Who may save app source
 

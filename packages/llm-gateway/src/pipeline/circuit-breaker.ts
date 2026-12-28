@@ -63,13 +63,15 @@ export function tripsBreaker(status: number | undefined): boolean {
 }
 
 // A credential with no stored reference (a deployment key, a custom endpoint's
-// key) is told apart by a per-process number, never by anything derived from
-// the secret. replica-local: bounded; a reset only restarts breaker history.
+// key), and a pooled login whose credential can change (`refusedLoginsKey`), is
+// told apart by a per-process number, never by anything derived from the
+// secret. replica-local: bounded; a reset only restarts breaker history and
+// asks a refused login once more.
 const MAX_CREDENTIAL_IDS = 10_000;
 const credentialIds = new Map<string, number>();
 let nextCredentialId = 0;
 
-function credentialId(apiKey: string): string {
+export function credentialId(apiKey: string): string {
   let id = credentialIds.get(apiKey);
   if (id === undefined) {
     if (credentialIds.size >= MAX_CREDENTIAL_IDS) credentialIds.clear();

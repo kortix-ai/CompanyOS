@@ -18,6 +18,7 @@ import { useTranslations } from '../i18n';
 
 import { type FileOwner, useFilePreviewStore } from '../internal/stores/file-preview-store';
 import { ProjectScope } from '../internal/project-scope';
+import { InteractionProvider } from '../primitives/interaction-provider';
 import { getFileIcon } from './project';
 import { workspaceFileSource } from './runtime/file-source';
 import { useSessionFileSource } from './runtime/session-file-source';
@@ -39,8 +40,17 @@ function HistoryContent(_props: { filePath: string; onClose: () => void }) {
   );
 }
 
-/** The dialog body. Renders nothing while the store is closed. */
+/** The dialog. A host may mount it above its `InteractionProvider`, so it brings its own. */
 export function FilePreviewDialog() {
+  return (
+    <InteractionProvider>
+      <OpenFilePreview />
+    </InteractionProvider>
+  );
+}
+
+/** The dialog body. Renders nothing while the store is closed. */
+function OpenFilePreview() {
   const isOpen = useFilePreviewStore((s) => s.isOpen);
   const filePath = useFilePreviewStore((s) => s.filePath);
   const owner = useFilePreviewStore((s) => s.owner);

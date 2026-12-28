@@ -9,12 +9,13 @@
  * and Download. A head commit's file never changes, so a loaded file stays
  * fresh until it leaves the cache (1 min after its sheet closes).
  */
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 import { fetchWorkspaceFileRaw } from '@kortix/sdk';
 
 import { blobToDataURL } from '@/lib/files/hooks';
+import { projectKeys } from '@/lib/projects/hooks';
 import {
   OUTPUT_PREVIEW_MAX_BYTES,
   outputViewerInput,
@@ -77,9 +78,16 @@ export function outputErrorStatus(error: unknown): number | undefined {
 }
 
 export function useChangeOutputFile(projectId: string, path: string | null, ref: string) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ['review', 'change-output', projectId, ref, path],
-    queryFn: ({ signal }) => loadOutputFile(projectId, path!, ref, signal),
+    queryFn: ({ signal }) =>
+      loadOutputFile(projectId, path!, ref, signal).catch((error: unknown) => {
+        // A later write changed a held change: its diff, read again, names the new ref.
+        const crId = /^held:([^:]+):/.exec(ref)?.[1];
+        if (crId && outputErrorStatus(error) === 404) void queryClient.invalidateQueries({ queryKey: projectKeys.changeRequestDiff(projectId, crId) });
+        throw error;
+      }),
     enabled: !!projectId && !!path && !!ref,
     staleTime: Infinity,
     gcTime: 60_000,

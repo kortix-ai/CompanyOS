@@ -1,6 +1,7 @@
 import { changeRequests, projectSessions } from '@kortix/db';
 import { and, asc, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import { logger } from '../lib/logger';
+import { isRepositoryDisconnectedError } from '../shared/repository-health';
 import { tickRunningComputeCharges } from '../billing/services/compute-metering';
 import { cleanupExpiredConnectorAttachments } from '../connectors/attachments';
 import { db } from '../shared/db';
@@ -203,6 +204,10 @@ export async function selectExpiredSessionBranches(now: Date) {
         // A project with no repository (Config Volume Plan P7.4) has no branch
         // to delete: `git ls-remote ''` failed, logged and retried every day.
         ne(projectsView.repoUrl, ''),
+        // Database-only E2E fixtures have no remote branch. Old fixture rows
+        // still carry this deliberately unresolvable placeholder URL.
+        sql`NOT (coalesce(${projectsView.metadata}->'ke2e'->>'database_only', 'false') = 'true'
+          AND ${projectsView.repoUrl} LIKE 'https://ke2e.invalid/%')`,
         // Exclude the NEVER-deletable classes at the query so they can't
         // occupy batch slots forever and starve deletable rows: a skipped row
         // never gets a db.update, so its updatedAt stays < cutoff and it
@@ -269,6 +274,16 @@ export async function sweepExpiredSessionBranches(now = new Date()): Promise<{
         manifestPath: row.manifestPath,
       };
       const remoteDeleted = await deleteRemoteSessionBranch(project, row.branchName);
+      if (remoteDeleted === null) {
+        skipped += 1;
+        logger.info('[project-maintenance] Branch GC deferred: repository credentials unavailable', { projectId: row.projectId });
+        await db.update(projectSessions).set({
+          metadata: sql`coalesce(${projectSessions.metadata}, '{}'::jsonb) || ${JSON.stringify({
+            branch_gc: { failed_at: now.toISOString() },
+          })}::jsonb`,
+        }).where(eq(projectSessions.sessionId, row.sessionId));
+        continue;
+      }
       await db
         .update(projectSessions)
         .set({
@@ -307,8 +322,18 @@ export async function sweepExpiredSessionBranches(now = new Date()): Promise<{
           .catch(() => undefined);
         continue;
       }
-      errors += 1;
-      console.error(`[project-maintenance] Failed to GC branch ${row.branchName}:`, err);
+      if (isRepositoryDisconnectedError(err)) {
+        // Reconnecting is the owner's action, already surfaced by repository
+        // health. Keep the branch pending so GC retries after reconnection.
+        skipped += 1;
+        logger.info('[project-maintenance] Branch GC deferred: repository disconnected', {
+          projectId: row.projectId,
+          reason: err.reason,
+        });
+      } else {
+        errors += 1;
+        console.error(`[project-maintenance] Failed to GC branch ${row.branchName}:`, err);
+      }
       // Without a mark, a row that always fails heads every batch and starves the rest.
       await db
         .update(projectSessions)

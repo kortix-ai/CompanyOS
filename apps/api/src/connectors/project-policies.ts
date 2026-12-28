@@ -9,7 +9,7 @@ import { peekRequestMemo } from '../lib/request-context';
  */
 import { requestMemo } from '../lib/request-context';
 import { agentConnectorAccess, connectorPolicies, connectorPolicySets, connectorProjectPolicies, connectors } from '@kortix/db';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { type Policy, type PolicyAction, parseStoredConditions } from './policy';
 import { config } from '../config';
@@ -71,10 +71,77 @@ export function gateProject(projectId: string) {
   });
 }
 
-export async function primeGateReads(projectId: string): Promise<void> {
-  const project = await gateProject(projectId);
-  await requestMemo(projectPoliciesMemoKey(projectId), async () => project?.policies.map(toPolicy) ?? []);
-  await requestMemo(`project-metadata:${projectId}`, async () => project?.metadata);
+/** The rows {@link loadGateRules} reads of the `kortix` connector and one agent's access to it. */
+interface PlatformRows {
+  connectorId: string;
+  rules: Parameters<typeof toPolicy>[0][];
+  /** The agent's access row on the connector (no connection): its set name, null for no set. Empty: no row. */
+  access: { policySet: string | null }[];
+}
+
+/**
+ * Everything the agent rule gate decides a request with, in one statement
+ * (two when the agent is assigned a rule set): the gate runs on every request
+ * of every agent, and reading these one after another was most of its time.
+ *
+ * The project's rules stay in the request, as `loadProjectPoliciesFor` keeps
+ * them, and with `keepMetadata` the project's metadata, as
+ * `requestProjectMetadata` keeps it. `keepProject`: also the row `gateProject`
+ * reads, for a connector call. The connector's rules do not stay: a later
+ * read in the same request ({@link loadPlatformConnectorRules}) reads again.
+ */
+export async function loadGateRules(
+  projectId: string,
+  agentName: string | null,
+  manifestSetName: string | null,
+  opts: { keepMetadata: boolean; keepProject: boolean },
+): Promise<{ projectPolicies: Policy[]; own: PlatformConnectorRules }> {
+  const ruleColumns = (t: typeof connectorPolicies | typeof connectorProjectPolicies) => ({ match: t.match, action: t.action, position: t.position, conditions: t.conditions });
+  const kortix = and(eq(connectors.projectId, projectId), eq(connectors.slug, KORTIX_CONNECTOR_SLUG));
+  const [row] = await db
+    .select({
+      accountId: projectsView.accountId,
+      repoUrl: projectsView.repoUrl,
+      defaultBranch: projectsView.defaultBranch,
+      manifestPath: projectsView.manifestPath,
+      metadata: projectsView.metadata,
+      policies: jsonRows(db.select(ruleColumns(connectorProjectPolicies)).from(connectorProjectPolicies).where(eq(connectorProjectPolicies.projectId, projectId))),
+      platformId: connectors.connectorId,
+      rules: jsonRows(
+        db.select(ruleColumns(connectorPolicies)).from(connectorPolicies).innerJoin(connectors, eq(connectors.connectorId, connectorPolicies.connectorId)).where(kortix),
+      ),
+      access: jsonRows(
+        db
+          // `json_agg` names a field by its SQL name: without the alias the set would read as absent.
+          .select({ policySet: sql<string | null>`${agentConnectorAccess.policySet}`.as('policySet') })
+          .from(agentConnectorAccess)
+          .innerJoin(connectors, eq(connectors.connectorId, agentConnectorAccess.connectorId))
+          .where(and(kortix, eq(agentConnectorAccess.projectId, projectId), eq(agentConnectorAccess.agentName, agentName ?? ''), isNull(agentConnectorAccess.connectionId))),
+      ),
+    })
+    .from(projectsView)
+    .leftJoin(connectors, and(eq(connectors.projectId, projectsView.projectId), eq(connectors.slug, KORTIX_CONNECTOR_SLUG)))
+    .where(eq(projectsView.projectId, projectId))
+    .limit(1);
+  const projectPolicies = await requestMemo(projectPoliciesMemoKey(projectId), async () => row?.policies.map(toPolicy) ?? []);
+  if (opts.keepProject) await requestMemo(`gate-project:${projectId}`, async () => row);
+  if (opts.keepMetadata) await requestMemo(`project-metadata:${projectId}`, async () => row?.metadata);
+  const platform = row?.platformId ? { connectorId: row.platformId, rules: row.rules, access: agentName ? row.access : [] } : null;
+  return { projectPolicies, own: await platformRulesOf(platform, manifestSetName) };
+}
+
+async function platformRulesOf(platform: PlatformRows | null, manifestSetName: string | null): Promise<PlatformConnectorRules> {
+  if (!platform) return { connectorPolicies: [], setPolicies: manifestSetName ? null : undefined };
+  const [access] = platform.access;
+  const name = access ? access.policySet : manifestSetName;
+  const connectorRules = platform.rules.map(toPolicy);
+  if (!name) return { connectorPolicies: connectorRules, setPolicies: undefined };
+  const [set] = await db
+    .select({ policies: connectorPolicySets.policies })
+    .from(connectorPolicySets)
+    .where(and(eq(connectorPolicySets.connectorId, platform.connectorId), eq(connectorPolicySets.name, name)))
+    .limit(1);
+  return { connectorPolicies: connectorRules, setPolicies: set ? policiesOfStoredSet(set.policies) : null };
 }
 
 /** The rules {@link loadPlatformConnectorRules} answers for one agent. */

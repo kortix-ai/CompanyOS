@@ -99,3 +99,19 @@ describe('FIX-A createFromExternalId', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+test('name boot classifies a missing template for bounded image recovery', async () => {
+  sandboxesError = platinumHttpError('platinum POST /v1/sandboxes -> 404 {"code":"template_not_found","error":"template not found"}');
+  await expect(new PlatinumProvider().create({ ...baseOpts, snapshot: 'missing-image' })).rejects.toBeInstanceOf(SandboxTemplateNotFoundError);
+});
+
+for (const response of [
+  '404 {"code":"volume_not_found","error":"volume not found"}',
+  '503 {"code":"template_not_found","error":"unavailable"}',
+  '404 {"error":"not found"}',
+]) {
+  test(`name boot preserves an unrelated create failure: ${response}`, async () => {
+    sandboxesError = platinumHttpError(`platinum POST /v1/sandboxes -> ${response}`);
+    await expect(new PlatinumProvider().create({ ...baseOpts, snapshot: 'image' })).rejects.toBe(sandboxesError);
+  });
+}

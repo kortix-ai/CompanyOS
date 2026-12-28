@@ -97,6 +97,44 @@ describe('diagnoseAppRuntime', () => {
     expect(diagnosis.summary).toContain('port 5173 (app) is listening');
   });
 
+  test.each(['pid', 'process'])('a failed %s read leaves process state unknown and continues probes', async (failed) => {
+    const diagnosis = await diagnoseAppRuntime({
+      status: unreachable,
+      logLines: unreachable,
+      readFile: async (path) => {
+        if (path === (failed === 'pid' ? '/tmp/kortix-appd.pid' : '/proc/41/status')) {
+          throw new Error('provider unavailable');
+        }
+        if (path === '/tmp/kortix-appd.pid') return '41';
+        if (path === '/proc/net/tcp') return TCP;
+        if (path === '/proc/1/mountinfo') return MOUNTINFO;
+        return null;
+      },
+    }, { targetPort: 5173, mounts: ['/data'], command: null });
+    expect(diagnosis.data.appd.running).toBeNull();
+    expect(diagnosis.summary).toContain('kortix-appd does not answer');
+    expect(diagnosis.summary).not.toContain('never started');
+    expect(diagnosis.summary).not.toContain('exited');
+    expect(diagnosis.data.errors).toContain(`appd ${failed}: provider unavailable`);
+    expect(diagnosis.data.listening).toEqual([5173, 7331]);
+    expect(diagnosis.data.mounts).toEqual([{ path: '/data', mounted: true, fsType: 'ext4' }]);
+  });
+
+  test.each([
+    [null, null, false, 'never started'],
+    ['41', null, false, 'pid 41 exited'],
+    ['41', 'State:\tZ (zombie)', false, 'pid 41 exited'],
+    ['41', 'State:\tS (sleeping)', true, 'does not answer'],
+  ])('successful process observations: pid=%s status=%s', async (pid, status, running, summary) => {
+    const diagnosis = await diagnoseAppRuntime({
+      status: unreachable,
+      logLines: unreachable,
+      readFile: async (path) => path === '/tmp/kortix-appd.pid' ? pid : path === '/proc/41/status' ? status : null,
+    }, { targetPort: 3000, mounts: [], command: null });
+    expect(diagnosis.data.appd.running).toBe(running);
+    expect(diagnosis.summary).toContain(summary);
+  });
+
   test('a provider without a file channel still reports, and a failing probe never throws', async () => {
     const diagnosis = await diagnoseAppRuntime(
       { status: unreachable, logLines: unreachable },
@@ -110,5 +148,8 @@ describe('diagnoseAppRuntime', () => {
       { targetPort: 3000, mounts: [], command: null },
     );
     expect(broken.data.errors.some((entry) => entry.includes('409'))).toBe(true);
+    expect(broken.data.appd.running).toBeNull();
+    expect(broken.summary).toContain('kortix-appd does not answer');
+    expect(broken.summary).not.toContain('never started');
   });
 });

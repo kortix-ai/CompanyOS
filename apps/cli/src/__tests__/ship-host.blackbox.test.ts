@@ -1,9 +1,9 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
-const CLI = resolve(import.meta.dir, '../index.ts');
 /** The checkout's workspace link: the `[kortix]` keys of its git config. */
 function gitLink(dir: string): Record<string, string> {
   const out = Bun.spawnSync(['git', '-C', dir, 'config', '--local', '--get-regexp', '^kortix\\.'], { stdout: 'pipe' }).stdout.toString();
@@ -129,7 +129,7 @@ async function cli(args: string[], extraEnv: Record<string, string> = {}) {
     ...extraEnv,
   };
   delete env.BASH_ENV;
-  const proc = Bun.spawn([process.execPath, CLI, ...args], {
+  const proc = Bun.spawn([...cliCommand, ...args], {
     cwd,
     env,
     stdout: 'pipe',

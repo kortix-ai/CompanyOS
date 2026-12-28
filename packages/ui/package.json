@@ -214,11 +214,14 @@
     "./files/project/hooks/use-change-request-recovery": "./src/files/project/hooks/use-change-request-recovery.ts",
     "./files/project/hooks/use-change-requests": "./src/files/project/hooks/use-change-requests.ts",
     "./files/renderers/presentation/presentation-viewer-store": "./src/files/renderers/presentation/presentation-viewer-store.tsx",
+    "./filter-menu": "./src/primitives/filter-menu.tsx",
+    "./filter-menu-since": "./src/primitives/filter-menu-since.ts",
     "./fonts.css": "./src/styles/fonts.css",
     "./genui": "./src/markdown/genui/index.ts",
     "./glyph-face": "./src/primitives/glyph-face.tsx",
     "./glyph-picker": "./src/primitives/glyph-picker.tsx",
     "./glyph-registry": "./src/primitives/glyph-registry.tsx",
+    "./glyph-search": "./src/primitives/glyph-search.ts",
     "./glyph-tint": "./src/primitives/glyph-tint.ts",
     "./gradient-wallpaper": "./src/primitives/gradient-wallpaper.tsx",
     "./hint": "./src/primitives/hint.tsx",
@@ -235,6 +238,7 @@
     "./input": "./src/primitives/input.tsx",
     "./input-group": "./src/primitives/input-group.tsx",
     "./input-otp": "./src/primitives/input-otp.tsx",
+    "./interaction-provider": "./src/primitives/interaction-provider.tsx",
     "./internal/account-hub/account-hub-entry": "./src/internal/account-hub/account-hub-entry.tsx",
     "./internal/account-hub/account-hub-location": "./src/internal/account-hub/account-hub-location.tsx",
     "./internal/account-hub/hub-sheet": "./src/internal/account-hub/hub-sheet.tsx",
@@ -1380,6 +1384,14 @@
         "types": "./dist/files/renderers/presentation/presentation-viewer-store.d.ts",
         "import": "./dist/files/renderers/presentation/presentation-viewer-store.js"
       },
+      "./filter-menu": {
+        "types": "./dist/primitives/filter-menu.d.ts",
+        "import": "./dist/primitives/filter-menu.js"
+      },
+      "./filter-menu-since": {
+        "types": "./dist/primitives/filter-menu-since.d.ts",
+        "import": "./dist/primitives/filter-menu-since.js"
+      },
       "./fonts.css": "./dist/styles/fonts.css",
       "./genui": {
         "types": "./dist/markdown/genui/index.d.ts",
@@ -1396,6 +1408,10 @@
       "./glyph-registry": {
         "types": "./dist/primitives/glyph-registry.d.ts",
         "import": "./dist/primitives/glyph-registry.js"
+      },
+      "./glyph-search": {
+        "types": "./dist/primitives/glyph-search.d.ts",
+        "import": "./dist/primitives/glyph-search.js"
       },
       "./glyph-tint": {
         "types": "./dist/primitives/glyph-tint.d.ts",
@@ -1460,6 +1476,10 @@
       "./input-otp": {
         "types": "./dist/primitives/input-otp.d.ts",
         "import": "./dist/primitives/input-otp.js"
+      },
+      "./interaction-provider": {
+        "types": "./dist/primitives/interaction-provider.d.ts",
+        "import": "./dist/primitives/interaction-provider.js"
       },
       "./internal/account-hub/account-hub-entry": {
         "types": "./dist/internal/account-hub/account-hub-entry.d.ts",

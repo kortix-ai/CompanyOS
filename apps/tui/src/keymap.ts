@@ -135,7 +135,7 @@ export const SCOPE_TITLE: Record<KeyScope, string> = {
   goals: 'Goals',
   memory: 'Company memory',
   spaces: 'Channels and DMs',
-  loops: 'Loops',
+  loops: 'Triggers',
   audit: 'Session audit',
   review: 'Review',
   apps: 'Apps',

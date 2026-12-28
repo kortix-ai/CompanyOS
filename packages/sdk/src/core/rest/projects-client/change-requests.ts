@@ -119,6 +119,13 @@ export interface ChangeRequestDiffResponse {
    *  then empty while `files` still lists what changed. Optional so clients
    *  keep working against an API that predates the flag. */
   patch_truncated?: boolean;
+  /** An open held config change: the `ref` to read its proposed files at
+   *  (`readWorkspaceFile`, `fetchWorkspaceFileRaw`). No version holds them yet,
+   *  so `head_sha` is '' and `head_ref` names none. It names what this diff
+   *  shows: once a later write changes the files, it answers 404 and a new
+   *  diff names the next one. Absent on every other request, and on older
+   *  servers. */
+  files_ref?: string;
 }
 
 export interface ChangeRequestMergePreview {

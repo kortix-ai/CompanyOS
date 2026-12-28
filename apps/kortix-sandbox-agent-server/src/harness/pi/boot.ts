@@ -192,10 +192,14 @@ export async function runPi(context: HarnessBootContext & { cfg: PiConfig; bootS
   const workspaceSetup = parseWorkspaceSetup(process.env.KORTIX_WORKSPACE_SETUP)
   // An agent that clones the repository into the folder itself works with Git there.
   const clonedThere = workspaceSetup?.repos.some((repo) => resolve(repo.path) === resolve(folder)) ?? false
-  const tree = clonedThere
-    ? null
-    : sessionWorkspaceTree({ dir: folder, apiUrl: cfg.apiUrl, workspaceId: cfg.projectId, sessionId, token: cfg.sandboxToken }, process.env, () => harness.runtime()?.refreshSystemPrompt())
-  const treePrepared = tree?.prepared ?? (cfg.projectId && sessionId ? dropCopiedTree(folder, cfg.projectId, sessionId) : Promise.resolve())
+  // A workspace that moves to one tree while this box runs starts it then (config-release.ts `onFlags`).
+  const tree = sessionWorkspaceTree(
+    { dir: folder, cloned: clonedThere, apiUrl: cfg.apiUrl, workspaceId: cfg.projectId, sessionId, token: cfg.sandboxToken },
+    process.env,
+    () => harness.treeChanged(),
+  )
+  // Read after the release: its answer can start the tree.
+  const treePrepared = () => tree?.prepared ?? (cfg.projectId && sessionId ? dropCopiedTree(folder, cfg.projectId, sessionId) : Promise.resolve())
   const harness: PiHarnessService = createPiHarnessService(cfg, projectEnv, { onStartupMark: bootMark, hooks, sessionId, tree })
   const { shutdown } = serve(harness, projectEnv)
   configureRuntimeConvergence({
@@ -253,7 +257,7 @@ export async function runPi(context: HarnessBootContext & { cfg: PiConfig; bootS
     logger.error('[boot] session log restore failed; the session does not start', { err: bootState.initialRuntimeSessionError })
     return
   }
-  await Promise.all([gitReady, treePrepared])
+  await Promise.all([gitReady, treePrepared()])
   if (!(await startRuntimeAtBoot(harness.lifecycle, bootState))) return
   const runtime = harness.runtime()!
   // A restore at boot means this box did not hold the conversation: on a volume session that is a new
@@ -280,12 +284,12 @@ export async function runPi(context: HarnessBootContext & { cfg: PiConfig; bootS
   const configRoot = harness.releases.projectRoot()
   const startCommands = () => {
     // With the workspace's files in the folder, its `kortix.yaml` can hold unsaved edits: the command comes from the release or not at all.
-    if (configRoot || !tree) runSandboxOnBoot(cfg, undefined, configRoot)
+    if (configRoot || !tree?.active()) runSandboxOnBoot(cfg, undefined, configRoot)
     if (workspaceSetup) void runWorkspaceSetup(workspaceSetup, { workspace: folder, repoUrl: cfg.repoUrl, branch: cfg.branchName, baseRef: cfg.defaultBranch })
   }
   // The agent's `workspace: { repos, setup }` and the boot command: detached, so they never hold readiness or
   // the first turn. They work on the workspace's files, so they start once those landed, or after a while without.
-  if (tree) void Promise.race([tree.settled, Bun.sleep(TREE_SETTLE_WAIT_MS)]).then(startCommands)
+  if (tree?.active()) void Promise.race([tree.settled, Bun.sleep(TREE_SETTLE_WAIT_MS)]).then(startCommands)
   else startCommands()
 
   if (!sessionId) {

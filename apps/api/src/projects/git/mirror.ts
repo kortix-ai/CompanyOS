@@ -5,6 +5,7 @@
 // (and from ./types). Keep all shared mutable state in THIS module so there is
 // a single mirror cache across the whole feature.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -12,6 +13,7 @@ import { mkdir, mkdtemp, readdir, rm, stat, utimes } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { validateRef } from '../git-ref';
+import { isRepositoryDisconnectedError } from '../../shared/repository-health';
 import { invalidateBranchList } from './branch-list-cache';
 import { resolveRefSha } from './read-cache';
 import {
@@ -229,6 +231,7 @@ export async function ensureMirrorAccess(project: GitBackedProject): Promise<Res
     const resolved = await resolveProjectGitAccessById(project.projectId);
     if (resolved) return resolved;
   } catch (err) {
+    if (isRepositoryDisconnectedError(err)) throw err;
     console.warn(
       `[git-mirror] lazy auth resolve failed for ${project.projectId}:`,
       err instanceof Error ? err.message : err,
@@ -1358,7 +1361,19 @@ export function allowStaleMirrorReads(): void {
   if (ctx) ctx[STALE_MIRROR_READS] = true;
 }
 
+const staleReadScope = new AsyncLocalStorage<true>();
+
+/**
+ * {@link allowStaleMirrorReads} for the reads of `run` alone. For a request
+ * that shows a name from the config and also decides access from it: the
+ * decision keeps reading the fresh mirror.
+ */
+export function withStaleMirrorReads<T>(run: () => T): T {
+  return staleReadScope.run(true, run);
+}
+
 function staleMirrorReadsAllowed(): boolean {
+  if (staleReadScope.getStore()) return true;
   const ctx = getRequestContext() as ({ [STALE_MIRROR_READS]?: boolean } & object) | undefined;
   return ctx?.[STALE_MIRROR_READS] === true;
 }

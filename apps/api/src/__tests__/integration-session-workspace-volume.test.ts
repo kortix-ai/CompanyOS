@@ -693,6 +693,34 @@ describe('session workspace volume', () => {
     expect(order.indexOf('GET /v1/volumes/kws/files/content')).toBeGreaterThan(commitsAt[1]);
   });
 
+  test('a slow shared commit refuses readers within their freshness budget without serving stale files', async () => {
+    setFreshenWaitForTests(50);
+    const s = await volumeSession();
+    await box(s, 'active');
+    let release = () => {};
+    const held = new Promise<Response>((resolve) => {
+      release = () => resolve(Response.json({ head_commit_id: 'vc_late' }));
+    });
+    answer = (path, method) => method === 'POST' && path.endsWith('/commit') ? held : undefined;
+    try {
+      const began = performance.now();
+      const responses = await Promise.all([
+        call(ownerSecret, s, '/files?path=%2Fworkspace'),
+        call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Fa.txt'),
+      ]);
+      for (const response of responses) {
+        expect(response.status).toBe(503);
+        expect(response.headers.get('Retry-After')).toBe('2');
+        expect(await response.json()).toMatchObject({ code: 'workspace_volume_sync_pending' });
+      }
+      expect(performance.now() - began).toBeLessThan(1_000);
+      expect(calls.filter((c) => c.method === 'GET' && c.path.includes('/files'))).toEqual([]);
+    } finally {
+      release();
+      setFreshenWaitForTests(0);
+    }
+  });
+
   test('a box that runs and whose writes cannot be committed: list and content refuse (503) instead of answering the older snapshot', async () => {
     const s = await volumeSession();
     await box(s, 'active');

@@ -409,16 +409,14 @@ jobs:
       - name: Smoke test binary
         run: /tmp/kortix-cli-smoke version
 
-  # Always-on gate against the self-host schema-bootstrap regression class: a
-  # fresh `kortix self-host` database must come up fully provisioned. Boots the
-  # data plane (Postgres + Supabase + the kortix-migrate one-shot + the API) and
-  # asserts the migrate one-shot applies all migrations and the
-  # owner/account flow works. This is a deployment-topology gate. Product
-  # behavior remains covered by the root test command.
-  self-host-schema:
-    name: Self-host schema bootstrap
+  # Non-PR runs log in to the ECR layer cache on this runner so BuildKit can
+  # read the dev API image's cache. The deploy role trusts only the deploying
+  # branches, so this job is separate from the PR job above, which requests
+  # no OIDC token.
+  self-host-schema-non-pr:
+    name: Self-host schema bootstrap (non-PR)
     needs: changes
-    if: needs.changes.outputs.self_host == 'true' || github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request'
     runs-on: ${{ vars.CI_RUNNER_M || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
@@ -465,10 +463,8 @@ jobs:
         env:
           npm_config_engine_strict: "false"
 
-      # Saved by dev's scheduled and dispatched runs only (a pull request reads the
-      # default branch's entries): no pull request waits on an upload.
       - name: Save the pnpm store
-        if: github.event_name != 'pull_request' && steps.pnpm-store-cache.outputs.cache-hit != 'true'
+        if: steps.pnpm-store-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
@@ -483,10 +479,6 @@ jobs:
           persist-credentials: false
       - name: Log in to the ECR layer cache
         # Sets BUILD_CACHE, the ECR home of the dev API image's layer cache.
-        # A fork or Dependabot pull request gets no OIDC token: the step is
-        # skipped, BUILD_CACHE stays empty, and the build reads the runner
-        # cache only.
-        if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
         uses: ./.aws-env/.github/actions/docker-hub-cache
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -496,8 +488,7 @@ jobs:
       # mode=min) and the dev API image's layer cache in our ECR (every stage,
       # read-only; deploy-dev.yml writes it). Only dev's scheduled and
       # dispatched runs export to the runner cache (a cold mode=max export of
-      # this image's 141 layers took 910 s), so a pull request never waits on
-      # an export.
+      # this image's 141 layers took 910 s).
       - name: Build API image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
@@ -513,7 +504,86 @@ jobs:
             type=gha,scope=api
             ${{ env.BUILD_CACHE && format('type=registry,ref={0}/api:dev', env.BUILD_CACHE) || '' }}
           # ignore-error: a cache the runner refuses costs this job its cache, never the job.
-          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=min,scope=api,ignore-error=true' || '' }}
+          cache-to: type=gha,mode=min,scope=api,ignore-error=true
+
+      - name: Self-host schema-bootstrap check (fresh DB)
+        run: bash apps/cli/scripts/self-host-e2e/schema-check.sh
+        env:
+          API_IMAGE: kortix/kortix-api:selfhost-local
+
+  # Always-on gate against the self-host schema-bootstrap regression class: a
+  # fresh `kortix self-host` database must come up fully provisioned. Boots the
+  # data plane (Postgres + Supabase + the kortix-migrate one-shot + the API) and
+  # asserts the migrate one-shot applies all migrations and the
+  # owner/account flow works. This is a deployment-topology gate. Product
+  # behavior remains covered by the root test command.
+  self-host-schema:
+    name: Self-host schema bootstrap
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.self_host == 'true'
+    runs-on: ${{ vars.CI_RUNNER_M || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: latest
+
+      - name: Install pnpm
+        run: |
+          corepack enable pnpm
+          echo "pnpm: $(pnpm -v)  node: $(node -v)  bun: $(bun -v)"
+
+      # pnpm's store, restored from this host's runner cache: an install then links
+      # packages instead of downloading them. One entry per job, since each job
+      # installs its own filter (a different part of the store); an entry is
+      # immutable once saved, so a new lockfile saves a new one.
+      - name: Locate the pnpm store
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the pnpm store
+        id: pnpm-store-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-v2-${{ runner.os }}-selfhost-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-v2-${{ runner.os }}-selfhost-
+
+      - name: Install dependencies (CLI + workspace deps)
+        run: pnpm install --frozen-lockfile --filter "@kortix/cli..."
+        env:
+          npm_config_engine_strict: "false"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # load: the buildx builder is a separate buildkitd, so the result must be
+      # exported into the local daemon for the compose stack below.
+      # A pull request has no OIDC token and no ECR cache login, so it reads
+      # only the runner cache and exports nothing.
+      - name: Build API image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_SUMMARY: "false"
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          build-args: SERVICE=apps/api
+          tags: kortix/kortix-api:selfhost-local
+          load: true
+          cache-from: type=gha,scope=api
 
       - name: Self-host schema-bootstrap check (fresh DB)
         run: bash apps/cli/scripts/self-host-e2e/schema-check.sh

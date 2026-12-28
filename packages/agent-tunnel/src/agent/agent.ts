@@ -21,6 +21,7 @@ import {
   type AccessView,
 } from './access';
 import { agentTunnelHome } from './service-paths';
+import { readComputerLinks } from './computer-link/links';
 import { machineDisplayName, machineId } from './device-auth';
 import { capabilityForMethod, normalizeDesktopCall } from '../shared/permissions';
 import { CREDENTIAL_EXPIRED_CLOSE_REASON, TunnelErrorCode } from '../shared/types';
@@ -767,9 +768,9 @@ export class TunnelAgent {
 
   /**
    * X2: the machine's own state, signed, whenever it changes: access, keep
-   * awake, the request waiting for the owner, and the macOS permissions as
-   * this process holds them. Kortix shows exactly this; relays that do not
-   * know a field ignore it.
+   * awake, the request waiting for the owner, the macOS permissions as this
+   * process holds them, and the sessions linked now with their ports. Kortix
+   * shows exactly this; relays that do not know a field ignore it.
    */
   private reportAccess(): void {
     if (this.status !== 'online') return;
@@ -784,6 +785,7 @@ export class TunnelAgent {
         ? { capability: view.pendingRequest.capability, requestedAt: view.pendingRequest.requestedAt, ...(view.pendingRequest.change ? { change: view.pendingRequest.change } : {}) }
         : null,
       desktopPermissions: this.desktopPermissions,
+      links: readComputerLinks(this.home).map(({ sessionId, projectId, sessionTitle, ports }) => ({ sessionId, projectId, sessionTitle, ports })),
     };
     const key = JSON.stringify(params);
     if (key === this.sentAccessKey) return;

@@ -1,9 +1,9 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 const SESSION = '22222222-2222-4222-8222-222222222222';
 const ALL = `/v1/workspaces/${PROJECT}/triggers/all`;
@@ -84,7 +84,7 @@ async function runCli(args: string[], extraEnv: Record<string, string | undefine
     BASH_ENV: undefined,
     ...extraEnv,
   };
-  const proc = Bun.spawn({ cmd: [process.execPath, CLI_ENTRY, ...args], cwd: tmp, env, stdout: 'pipe', stderr: 'pipe' });
+  const proc = Bun.spawn({ cmd: [...cliCommand, ...args], cwd: tmp, env, stdout: 'pipe', stderr: 'pipe' });
   const timeout = setTimeout(() => proc.kill(), 15_000);
   const [code, stdout, stderr] = await Promise.all([
     proc.exited,
@@ -246,7 +246,7 @@ describe('kortix triggers: runtime triggers', () => {
   test('help describes source + target and the runtime verbs', async () => {
     const r = await runCli(['triggers', '--help']);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain('A loop is a trigger that wakes the session that created it.');
+    expect(r.stdout).toContain('A runtime trigger can wake an existing session without editing kortix.yaml.');
     expect(r.stdout).toContain('--on cr-merged');
   }, 60_000);
 });

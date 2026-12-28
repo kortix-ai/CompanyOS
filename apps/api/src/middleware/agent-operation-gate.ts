@@ -14,7 +14,7 @@
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { CallResult } from '../connectors/gateway';
-import { primeGateReads, loadPlatformConnectorRules, loadProjectPoliciesFor } from '../connectors/project-policies';
+import { loadGateRules } from '../connectors/project-policies';
 import type { Policy } from '../connectors/policy';
 import { config } from '../config';
 import {
@@ -350,15 +350,14 @@ async function decideRequest(c: Context, operation: Operation, input: DecisionIn
   // The same rules the gateway reads for a call through the `kortix`
   // connector, so the rules page, the gateway and a direct call agree.
   const setName = agentPolicySet(grant, KORTIX_CONNECTOR_SLUG);
-  if (projectId && c.req.path.startsWith('/v1/connectors/') && c.req.path.endsWith('/call')) await primeGateReads(projectId);
-  const [stored, own, trust] = await Promise.all([
-    projectId ? loadProjectPoliciesFor(projectId) : Promise.resolve([] as Policy[]),
-    projectId
-      ? loadPlatformConnectorRules(projectId, KORTIX_CONNECTOR_SLUG, setName, grant?.agent ?? null)
-      : Promise.resolve({ connectorPolicies: [] as Policy[], setPolicies: setName ? null : undefined }),
-    // A key outside a session read no outside message: it acts with the agent's own trust.
-    c.get('sessionId') ? enforcedSessionTrust(projectId, c.get('sessionId') as string) : Promise.resolve('principal' as const),
-  ]);
+  const connectorCall = c.req.path.startsWith('/v1/connectors/') && c.req.path.endsWith('/call');
+  const bound = (c.get('sessionId') as string | undefined) || null;
+  const { projectPolicies: stored, own } = projectId
+    ? await loadGateRules(projectId, grant?.agent ?? null, setName, { keepMetadata: bound !== null || connectorCall, keepProject: connectorCall })
+    : { projectPolicies: [] as Policy[], own: { connectorPolicies: [] as Policy[], setPolicies: setName ? null : undefined } };
+  // The project's metadata is in the request now, so this reads only for a project with `untrusted_sessions` on.
+  // A key outside a session read no outside message: it acts with the agent's own trust.
+  const trust = bound ? await enforcedSessionTrust(projectId, bound) : ('principal' as const);
   const projectPolicies = stored.filter(isKortixPolicy);
   const conditional = [...projectPolicies, ...own.connectorPolicies, ...(own.setPolicies ?? [])].some(
     (p) => (p.conditions?.length ?? 0) > 0 || p.conditionsInvalid,

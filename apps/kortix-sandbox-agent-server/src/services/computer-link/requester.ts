@@ -40,7 +40,9 @@ export function unavailableBackoffMs(reason: string): number {
 export const UNSUPPORTED_BACKOFF_MS = 10 * 60_000
 export const ERROR_BACKOFF_MS = 5_000
 export const ERROR_BACKOFF_MAX_MS = 60_000
-const REQUEST_TIMEOUT_MS = 15_000
+// The relay waits up to 30 s for RPC plus 20 s for owner consent. Leave
+// transport headroom so the daemon receives its answer instead of retrying it.
+const REQUEST_TIMEOUT_MS = 60_000
 
 /** Why the daemon has no computer, as status and `kortixd local` show it. */
 export type UnavailableReason =

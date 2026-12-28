@@ -52,6 +52,19 @@ export async function authorizedProject(c: Context<AppEnv>, projectId: string, p
   return loaded;
 }
 
+/** Authorize the project before looking up its visible App; keep the loaded actor. */
+export async function withVisibleApp<T>(
+  c: Context<AppEnv>, projectId: string, appId: string,
+  permission: AppPermission, use: AppUse,
+  run: (loaded: Exclude<Awaited<ReturnType<typeof authorizedProject>>, Response>, app: NonNullable<Awaited<ReturnType<typeof visibleApp>>>) => Promise<T>,
+) {
+  const loaded = await authorizedProject(c, projectId, permission);
+  if (loaded instanceof Response) return loaded;
+  const app = await visibleApp(projectId, appId, loaded, use);
+  if (!app) return c.json({ error: 'Not found' }, 404);
+  return run(loaded, app);
+}
+
 /**
  * Naming project secrets in a deployment hands their plaintext values to code
  * the caller ships: the App and its release command (whose output lands in the

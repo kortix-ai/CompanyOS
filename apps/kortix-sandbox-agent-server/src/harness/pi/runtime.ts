@@ -72,13 +72,13 @@ import { listCheckout } from './extensions/workflow-store'
 import { promptOrigin, TRIGGER_EVENT_TAG, ULTRACODE_SYSTEM_LINE, ultracodeRequested, type PromptOrigin } from './prompt-origin'
 import { modelPromptText, PROMPT_AUTHOR_SECTION, type PromptAuthor } from './prompt-author'
 import { unsavedChanges } from './extensions/unsaved-changes'
-import { enabledFeatureFlags } from '@/lib/config/feature-flags'
+import { CONFIG_VOLUME_FLAG, enabledFeatureFlags, PATH_ACCESS_FLAG } from '@/lib/config/feature-flags'
 import type { WorkspaceTree } from '@/services/workspace-tree'
 import { PROGRAM_AGENTS_FLAG, PROGRAM_PROVIDER_ID, programProvider, programSelectedModel, programStep, type ProgramRun } from './program'
 import type { WorkflowRunMetadata } from '@kortix/api-contract/kortix-tool-card'
 import type { WorkflowControlBody } from '@kortix/api-contract/multi-agent'
 import type { RuntimeCapability } from '@kortix/api-contract/runtime-relay'
-import { PARKED, PermissionBroker, QuestionBroker, compilePermissionPolicy, type AskRelayAnswer, resolvePolicyRule, skillGranted, type PermissionPolicy, type PermissionRule, type SessionPermissionRule } from './interactions'
+import { isParked, PermissionBroker, QuestionBroker, compilePermissionPolicy, reviewLinkNote, type AskRelayAnswer, resolvePolicyRule, skillGranted, type PermissionPolicy, type PermissionRule, type SessionPermissionRule } from './interactions'
 import type { CatalogModel, PiModels, SelectedModel } from './model'
 import { IMAGE_RESIZE, KORTIX_PROVIDER_ID, compactionSettings, createPiModels, nativeModelId, promptModelId, selectId } from './model'
 import { claudeSessions } from './claude/provider'
@@ -232,9 +232,6 @@ export const TEMPORARY_COMPUTER = [
   '- Keep every file that must last in /workspace.',
 ].join('\n')
 
-/** The project flag that serves a workspace's config from its config volume (apps/api feature-flags/registry.ts). */
-export const CONFIG_VOLUME_FLAG = 'config_volume'
-
 /**
  * The section the session agent's prompt gets while the project flag `review_outcome` is on. The full
  * guide is kortix-system `references/review.md`; an agent that never opens that skill showed its result
@@ -266,6 +263,15 @@ export const CONFIG_ON_VOLUME = [
   '- A clone of the repository can hold an older copy of these files. Read the current config with `kortix config pull`, never from a clone.',
   '- Every other file of the repository (scripts, docs, app source) still changes through Git as before.',
 ].join('\n')
+
+/** {@link CONFIG_ON_VOLUME} with Drive-style access (`path_access`): no session pushes to the repository any more. */
+export const CONFIG_ON_VOLUME_NO_GIT = CONFIG_ON_VOLUME.replace(/\n- Every other file .*$/, () =>
+  [
+    '',
+    '- Every other file of the repository (scripts, docs, app source) is in the `/Project` folder of Files, mounted at `/drives/project` when this session may open it. Change it there.',
+    '- A clone in this computer can no longer push: Git is for workspace admins only. Nothing in the clone is lost. To keep work you did in it, copy the changed files to the two places above.',
+  ].join('\n'),
+)
 
 /** Added to {@link TEMPORARY_COMPUTER} when this box's boot restored the conversation onto a new computer. */
 export const NEW_COMPUTER_NOTE =
@@ -517,7 +523,7 @@ export interface PiRuntimeOptions {
   env?: NodeJS.ProcessEnv
   /** The config release the runtime reads skills, project tools, the root AGENTS.md and the session notice from (config-release.ts). */
   releases?: Pick<PiConfigReleases, 'projectRoot' | 'notice'>
-  /** The workspace's files in `/workspace` (services/workspace-tree); null with `config_one_tree` off. */
+  /** The workspace's files in `/workspace` (services/workspace-tree); without `config_one_tree` it says nothing. */
   tree?: Pick<WorkspaceTree, 'note' | 'refresh' | 'unsaved'> | null
 }
 
@@ -1381,7 +1387,7 @@ export class PiRuntime {
 
   /**
    * Stop holding every call that waits on a person: each question and
-   * permission ask resolves `PARKED`, the turn goes on, and the asks stay open
+   * permission ask resolves `Parked`, the turn goes on, and the asks stay open
    * in apps/api until a person answers them. A new message (a person's, a peer
    * session's, a subagent's report, a trigger fire) and `POST
    * /kortix/runtime/asks/park` call it, so nothing ever queues behind an ask
@@ -2063,7 +2069,7 @@ export class PiRuntime {
     if (decided === 'deny') return { block: true, reason: `The project policy denies this ${tool} call.` }
     if (decided !== 'ask') return undefined
     const reply = await this.permissions.ask({ tool, args, ...(ref ? { ref: ref() } : {}) })
-    if (reply === PARKED) return { block: true, reason: PARKED_PERMISSION_REASON }
+    if (isParked(reply)) return { block: true, reason: PARKED_PERMISSION_REASON + reviewLinkNote(reply.reviewUrl) }
     return reply === 'reject' ? { block: true, reason: 'The user rejected this tool call.' } : undefined
   }
 
@@ -2546,7 +2552,7 @@ export class PiRuntime {
       // Not parkable: an approval that arrives later as a message would start a second plan.
       ask: async (questions, toolCallId) => {
         const answers = await this.questions.ask(questions, this.adapter?.toolRef(toolCallId), { parkable: false })
-        return answers === PARKED ? null : answers
+        return isParked(answers) ? null : answers
       },
       sessionContext: () => {
         try {
@@ -3190,8 +3196,9 @@ export class PiRuntime {
     if (network) parts.push(network)
     if (this.cfg.workspaceVolume) parts.push(this.newComputer ? `${TEMPORARY_COMPUTER}\n${NEW_COMPUTER_NOTE}` : TEMPORARY_COMPUTER)
     // The session tree's note says how every file is saved, config included.
-    if (enabledFeatureFlags(this.env).has(CONFIG_VOLUME_FLAG) && !this.tree?.note()) parts.push(CONFIG_ON_VOLUME)
-    if (!child && enabledFeatureFlags(this.env).has(REVIEW_OUTCOME_FLAG)) parts.push(SUBMIT_FOR_REVIEW)
+    const flags = enabledFeatureFlags(this.env)
+    if (flags.has(CONFIG_VOLUME_FLAG) && !this.tree?.note()) parts.push(flags.has(PATH_ACCESS_FLAG) ? CONFIG_ON_VOLUME_NO_GIT : CONFIG_ON_VOLUME)
+    if (!child && flags.has(REVIEW_OUTCOME_FLAG)) parts.push(SUBMIT_FOR_REVIEW)
     const ids = sessionIdsSection({
       sessionId: this.env.KORTIX_SESSION_ID,
       projectId: this.env.KORTIX_PROJECT_ID,

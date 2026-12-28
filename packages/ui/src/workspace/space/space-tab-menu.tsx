@@ -1,5 +1,6 @@
 'use client';
 
+import { useStandaloneGoals } from '../sidebar/footer/project-goals-nav';
 import { type FormEvent, type ReactNode, useState } from 'react';
 
 import { spaceTabKey, spaceTabs, type ManifestSpace, type SpaceTab } from '@kortix/sdk';
@@ -74,7 +75,7 @@ export function SpaceTabMenu({
 }) {
   const t = useTranslations('spaces');
   const write = useManifestWrite(projectId);
-  const goalsOn = useFeatureFlag(projectId, 'goals').enabled;
+  const goalsOn = useStandaloneGoals(projectId);
   const artifactsOn = useFeatureFlag(projectId, 'artifacts').enabled;
   const apps = useProjectApps(projectId);
   const artifacts = useArtifacts(artifactsOn ? projectId : null, { limit: 20 });

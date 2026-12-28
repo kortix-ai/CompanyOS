@@ -30,13 +30,15 @@ const title = {
 };
 
 for (const language of locales) {
-  test(`${language} serves a localized, calendar-first page and share preview`, async () => {
+  test(`${language} serves a localized page that asks for the work email first, and a share preview`, async () => {
     locale = language;
     const html = renderToStaticMarkup(await WorkingSessionPage());
     expect(html).toContain(`${title[language]}</h1>`);
     expect(html.indexOf('id="book"')).toBeLessThan(html.indexOf('<h2'));
-    expect(html).not.toContain('type="email"');
-    expect(html).toContain('Microsoft');
+    expect(html.match(/type="email"/g)).toHaveLength(1);
+    expect(html).toContain('href="/contact"');
+    // The page ends with the agenda and the form: no strip of proof points under them.
+    expect(html).not.toMatch(/<dl|SOC 2|VPC|GitHub|Microsoft/);
     const metadata = await generateMetadata();
     expect(metadata.alternates?.canonical).toBe(
       `https://kortix.com${language === 'en' ? '' : `/${language}`}/working-session`,

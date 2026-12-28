@@ -18,7 +18,7 @@ import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { useUiPathname } from '../../providers/ui-provider';
 import { useAppsRowVisible } from './footer/project-apps-nav';
-import { useGoalsRowVisible } from './footer/project-goals-nav';
+import { useStandaloneGoals } from './footer/project-goals-nav';
 import { isRailPanelPage, railPanelPageOf } from './rail-page-panel';
 
 /**
@@ -165,7 +165,7 @@ function usePinnedApps(projectId: string): PinnedPage {
 
 function usePinnedGoals(projectId: string): PinnedPage {
   const t = useTranslations('sidebar');
-  const visible = useGoalsRowVisible(projectId);
+  const visible = useStandaloneGoals(projectId);
   const href = uiRoutes().goals(projectId);
   if (!visible || !href) return null;
   return { href, label: t('goals'), icon: <TargetIcon /> };

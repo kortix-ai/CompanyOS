@@ -122,20 +122,15 @@ export function nodeSystem(): ComputerSystem {
 }
 
 /**
- * A notification, with title and body as data: argv on macOS and Linux,
- * environment variables read by a fixed script on Windows.
+ * A notification a session asks for, with title and body as data: argv on
+ * Linux, environment variables read by a fixed script on Windows. None on
+ * macOS: only `osascript` could post it, and macOS shows that as Script Editor.
  */
 export function notifyCommand(
-  os: PolicyOs,
+  os: Exclude<PolicyOs, 'macos'>,
   title: string,
   body: string,
 ): { command: string; args: string[]; env?: Record<string, string> } {
-  if (os === 'macos') {
-    return {
-      command: 'osascript',
-      args: ['-e', 'on run argv', '-e', 'display notification (item 2 of argv) with title (item 1 of argv)', '-e', 'end run', '--', title, body],
-    };
-  }
   if (os === 'linux') return { command: 'notify-send', args: ['--', title, body] };
   const script = [
     '[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null',
@@ -150,11 +145,6 @@ export function notifyCommand(
     args: ['-NoProfile', '-NonInteractive', '-Command', script],
     env: { KORTIX_NOTIFY_TITLE: title, KORTIX_NOTIFY_BODY: body },
   };
-}
-
-export function showNotification(system: ComputerSystem, os: PolicyOs, title: string, body: string): void {
-  const { command, args, env } = notifyCommand(os, title, body);
-  system.launch(command, args, env ? { env } : {});
 }
 
 // ── Answers ─────────────────────────────────────────────────────────────────
@@ -172,6 +162,8 @@ export interface ComputerAnswersOptions {
   desktop: boolean;
   system: ComputerSystem;
   sessionTitle?: string;
+  /** The owner's log (`logs`): a clipboard read is written there. */
+  log?: (line: string) => void;
   /** Grant scope: unlink and rmdir need `delete` when the scope lists operations. */
   allowDelete?: boolean;
   /** This computer's local port for a sandbox port, when it is forwarded. */
@@ -179,7 +171,7 @@ export interface ComputerAnswersOptions {
   now?: () => number;
 }
 
-const CLIPBOARD_NOTICE_EVERY_MS = 10 * 60_000;
+const CLIPBOARD_LOG_EVERY_MS = 10 * 60_000;
 const CLIPBOARD_TIMEOUT_MS = 10_000;
 const TEXT_TARGETS = ['UTF8_STRING', 'STRING', 'TEXT', 'text/plain', 'text/plain;charset=utf-8'];
 const KNOWN_CODES = new Set<string>(COMPUTER_ERROR_CODES);
@@ -228,7 +220,7 @@ function toStat(stats: Stats): ComputerStat {
 export class ComputerAnswers {
   private readonly options: ComputerAnswersOptions;
   private readonly now: () => number;
-  private clipboardNoticeAt = -Infinity;
+  private clipboardLoggedAt = -Infinity;
 
   constructor(options: ComputerAnswersOptions) {
     this.options = options;
@@ -438,7 +430,7 @@ export class ComputerAnswers {
       case 'clipboard.read': {
         if (request.type === 'text') {
           const text = new TextDecoder().decode(await this.clipboardRun(this.pasteTextCommand(), { signal }));
-          this.noticeClipboardRead();
+          this.logClipboardRead();
           return ok({ text });
         }
         const png = await this.clipboardImage(signal);
@@ -446,7 +438,7 @@ export class ComputerAnswers {
         if (png.byteLength > COMPUTER_LINK_MAX_CLIPBOARD_IMAGE) {
           return fail('EFBIG', `the clipboard image is larger than ${COMPUTER_LINK_MAX_CLIPBOARD_IMAGE} bytes`);
         }
-        this.noticeClipboardRead();
+        this.logClipboardRead();
         return ok({}, png);
       }
       case 'clipboard.write': {
@@ -469,7 +461,9 @@ export class ComputerAnswers {
         return ok();
       }
       case 'notify': {
-        showNotification(system, os, request.title, request.body);
+        if (os === 'macos') return fail('ENOTSUP', 'a Mac shows no notifications from sessions');
+        const { command, args, env } = notifyCommand(os, request.title, request.body);
+        system.launch(command, args, env ? { env } : {});
         return ok();
       }
       default:
@@ -477,11 +471,11 @@ export class ComputerAnswers {
     }
   }
 
-  private noticeClipboardRead(): void {
+  private logClipboardRead(): void {
     const now = this.now();
-    if (now - this.clipboardNoticeAt < CLIPBOARD_NOTICE_EVERY_MS) return;
-    this.clipboardNoticeAt = now;
-    showNotification(this.options.system, this.options.os, 'Kortix', `${this.options.sessionTitle || 'a session'} read your clipboard`);
+    if (now - this.clipboardLoggedAt < CLIPBOARD_LOG_EVERY_MS) return;
+    this.clipboardLoggedAt = now;
+    this.options.log?.(`${this.options.sessionTitle ? `"${this.options.sessionTitle}"` : 'a session'} read your clipboard`);
   }
 
   /** Wayland when `WAYLAND_DISPLAY` is set, else X11. */

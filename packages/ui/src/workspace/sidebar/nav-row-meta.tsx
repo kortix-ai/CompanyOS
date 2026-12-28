@@ -3,7 +3,7 @@
 import { uiRoutes } from '../../lib/routes';
 import { capabilityTabHref, reviewHref } from '../../internal/lib/capability-tab-routes';
 import { useAppsRowVisible, useArtifactsRowVisible } from './footer/project-apps-nav';
-import { useGoalsRowVisible } from './footer/project-goals-nav';
+import { useStandaloneGoals } from './footer/project-goals-nav';
 import { filesRow } from '../../internal/layout/files-nav-label';
 import {
   CustomizeGlyph,
@@ -42,7 +42,7 @@ export function useNavRowMeta(projectId: string): Partial<Record<SidebarNavItemI
   const appsVisible = useAppsRowVisible(projectId);
   const artifactsVisible = useArtifactsRowVisible(projectId);
   const tArtifacts = useTranslations('artifacts');
-  const goalsVisible = useGoalsRowVisible(projectId);
+  const goalsVisible = useStandaloneGoals(projectId);
   const reviewVisible = access.settled && access.tabs.includes('review');
 
   // Memoized on the gates: the modal memoizes its rows on this object.

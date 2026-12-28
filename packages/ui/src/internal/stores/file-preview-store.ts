@@ -1,4 +1,5 @@
 import { openInChatSidePanel } from './chat-side-panel-store';
+import { useFilePreviewRequested } from './file-preview-requested';
 import { getActivePanelSessionId, openFileInSessionPanel } from './session-browser-store';
 import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
 import { sessionDriveMountPath } from '../files/session-drive-files';
@@ -91,6 +92,10 @@ export const useFilePreviewStore = create<FilePreviewState>((set) => ({
     set({ isOpen: false, filePath: null, lineNumber: undefined, owner: null });
   },
 }));
+
+useFilePreviewStore.subscribe((state) => {
+  if (state.isOpen) useFilePreviewRequested.setState(true);
+});
 
 /**
  * The caption the viewer shows under `filePath`, when it was opened with one.

@@ -92,13 +92,24 @@ test('a single column', async () => {
   ]);
 });
 
-test('a rectangle is patched row by row, and its interior is left alone', async () => {
-  expect(await outsideBorders([range(1, 1, 4, 4)])).toEqual([
+test('a tall rectangle is patched row by row, and its interior is left alone', async () => {
+  expect(await outsideBorders([range(1, 1, 5, 3)])).toEqual([
     [
-      '1,1:top+left', '1,2:top', '1,3:top', '1,4:top+right',
-      '2,1:left', '2,4:right',
-      '3,1:left', '3,4:right',
-      '4,1:bottom+left', '4,2:bottom', '4,3:bottom', '4,4:bottom+right',
+      '1,1:top+left', '1,2:top', '1,3:top+right',
+      '2,1:left', '2,3:right',
+      '3,1:left', '3,3:right',
+      '4,1:left', '4,3:right',
+      '5,1:bottom+left', '5,2:bottom', '5,3:bottom+right',
+    ],
+  ]);
+});
+
+test('a wide rectangle skips every interior column', async () => {
+  expect(await outsideBorders([range(1, 1, 3, 5)])).toEqual([
+    [
+      '1,1:top+left', '1,2:top', '1,3:top', '1,4:top', '1,5:top+right',
+      '2,1:left', '2,5:right',
+      '3,1:bottom+left', '3,2:bottom', '3,3:bottom', '3,4:bottom', '3,5:bottom+right',
     ],
   ]);
 });

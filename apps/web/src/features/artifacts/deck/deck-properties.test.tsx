@@ -19,7 +19,7 @@ const DECK = `<!doctype html><html data-kortix-deck="1"><head><style id="deck-th
 </body></html>`;
 
 // React reads the DOM once, when react-dom loads: the window comes before every import that needs it.
-// happy-dom's window under the DOM's own type: the one cast of this file.
+// happy-dom's window under the DOM's own type.
 const dom = (w: Window) => w as unknown as globalThis.Window & typeof globalThis;
 const win = dom(new Window({ url: 'http://localhost' }));
 const frames = new Map<number, FrameRequestCallback>();
@@ -198,6 +198,10 @@ describe('a refused value', () => {
     await press(cell(), 'Enter');
     expect(cell().value).toBe('12');
     expect(cell().hasAttribute('aria-invalid')).toBe(false);
+    // An emptied cell is no 0 either.
+    await type(cell(), ' ');
+    await blur(cell());
+    expect(cell().value).toBe('12');
     expect(saved).toHaveLength(0);
   });
 

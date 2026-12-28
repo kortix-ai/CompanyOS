@@ -37,7 +37,10 @@ export type DocBlock = {
 
 const MERMAID_STARTER = 'flowchart LR\n  A[Start] --> B[Finish]';
 
-/** Every block, in groups and in order: headings, lists, media, then the rest. Shortcuts are the editor's own (StarterKit, TaskList). */
+/**
+ * Every block, in groups and in order: headings, lists, media, then the rest.
+ * Shortcuts are the editor's own (StarterKit, TaskList).
+ */
 export const DOC_BLOCKS: DocBlock[][] = [
   [
     { id: 'h1', icon: TextHOneIcon, toolLabel: 'styleH1', slashLabel: 'heading1', aliases: 'h1 title', keys: ['mod', 'alt', '1'], node: 'heading', level: 1, run: (c) => c.toggleHeading({ level: 1 }) },

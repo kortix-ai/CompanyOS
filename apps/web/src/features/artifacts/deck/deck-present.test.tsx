@@ -160,9 +160,17 @@ test('the audience view fades between slides, and does not with reduced motion',
   const [audience] = await loadFrames(win);
   const [current] = await loadFrames(popup);
   expect(css(audience)).not.toContain('transition:opacity');
+  const timers: TimerHandler[] = [];
+  const { setTimeout: realSetTimeout } = win;
+  Object.assign(win, { setTimeout: (run: TimerHandler) => timers.push(run) });
   await press('ArrowRight');
+  Object.assign(win, { setTimeout: realSetTimeout });
   expect(css(audience)).toContain('transition:opacity 200ms');
   expect(shows(audience, 'slide0aa')).toBe(true);
+  // The fade is over: the slide it left is hidden.
+  for (const run of timers) if (typeof run === 'function') run();
+  expect(shows(audience, 'slide0aa')).toBe(false);
+  expect(shows(audience, 'slide1aa')).toBe(true);
   expect(css(current)).not.toContain('transition:opacity');
   reducedMotion = true;
   await press('ArrowLeft');

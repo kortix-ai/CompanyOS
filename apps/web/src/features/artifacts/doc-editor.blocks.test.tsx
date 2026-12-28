@@ -8,7 +8,7 @@ import type { Editor } from '@tiptap/core';
 // The toolbar at the foot of a doc and the `/` menu insert the same 12 blocks. This drives both
 // through the real DocEditor and reads the document each one leaves.
 
-// happy-dom's window under the DOM's own type: the one cast of this file.
+// happy-dom's window under the DOM's own type.
 const win = new Window({ url: 'http://localhost' }) as unknown as globalThis.Window & typeof globalThis;
 for (const key of ['document', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'Element', 'Node', 'Text', 'Document', 'MutationObserver', 'DOMParser', 'CustomEvent', 'KeyboardEvent', 'MouseEvent', 'FocusEvent', 'InputEvent', 'Range', 'DOMRect', 'NodeFilter', 'ShadowRoot'] as const) {
   Object.defineProperty(globalThis, key, { value: win[key], configurable: true, writable: true });
@@ -192,6 +192,16 @@ test('the toolbar presses the buttons of the blocks the caret is in, and blocks 
     expect(pressed()).toEqual([...want]);
     expect(tool('Table').disabled).toBe(want[0] === 'Table');
   }
+});
+
+test('a toolbar click gives the keyboard back to the document', async () => {
+  await start('<p>Text</p>');
+  const button = tool('Quote');
+  await act(async () => button.focus());
+  expect(editor.view.hasFocus()).toBe(false);
+  await click(button);
+  await act(() => new Promise<void>((resolve) => win.requestAnimationFrame(() => resolve())));
+  expect(editor.view.hasFocus()).toBe(true);
 });
 
 test('a toolbar block applies to every selected paragraph', async () => {

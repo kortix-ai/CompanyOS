@@ -17,6 +17,7 @@ import type { FileSource } from '../../files/viewer/file-source';
 import { postedFileOwner, useFilePreview } from '../../internal/stores/file-preview-store';
 import { useNearViewport } from '../../hooks/use-near-viewport';
 import { inertHtmlPage, resultPreview, shownResultGlyph, type BotMediaItem, type ResultPreview } from './bot-media';
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../primitives/hover-card';
 import { ChatOutcomeAction, ChatOutcomeCard, ChatOutcomeTile, type ChatOutcomePageState } from '../../internal/components/chat-outcome-card';
 
 type FileResult = Extract<BotMediaItem, { kind: 'file' }>;
@@ -35,7 +36,7 @@ const scaled = (scale: number) => ({ transform: `scale(${scale})`, width: `${100
  * a sheet, slides, an archive) is one row with its icon and name. Either opens
  * the file in the side panel on a click, and its one action is Download.
  */
-export function BotFileCard({ result, shape }: { result: FileResult; shape?: string }) {
+export function BotFileCard({ result, shape, updated }: { result: FileResult; shape?: string; /** The Agent sent this file before: the card says so. */ updated?: boolean }) {
   const t = useTranslations('botPage.files');
   const { openPreview, owner: posted } = useFilePreview();
   // A `/workspace` file is on the computer of the session that posted it; a Drive file is the page's own read.
@@ -44,9 +45,11 @@ export function BotFileCard({ result, shape }: { result: FileResult; shape?: str
   const source = owner ? ownerSource : workspaceFileSource;
   const preview = resultPreview(result.path);
   const open = { label: t('openFile', { name: result.name }), title: result.name, onOpen: () => openPreview(result.path) };
-  if (preview !== 'tile') return <FilePreviewCard key={source.id} source={source} result={result} preview={preview} shape={shape} open={open} />;
-  return (
+  const note = updated ? t('updated') : undefined;
+  if (preview !== 'tile') return <FilePreviewCard key={source.id} source={source} result={result} preview={preview} shape={shape} open={open} note={note} />;
+  const tile = (
     <ChatOutcomeTile
+      note={note}
       shape={shape}
       open={open}
       glyph={<FileGlyph result={result} />}
@@ -54,7 +57,25 @@ export function BotFileCard({ result, shape }: { result: FileResult; shape?: str
       action={<DownloadAction source={source} path={result.path} label={t('download')} />}
     />
   );
+  if (!PEEK.test(result.path)) return tile;
+  // Rest on the row to see the first page: no click, and the panel stays as it is.
+  return (
+    <HoverCard openDelay={500}>
+      <HoverCardTrigger asChild>
+        <div className="w-72 max-w-full min-w-0">{tile}</div>
+      </HoverCardTrigger>
+      <HoverCardContent side="right" align="start" className="h-80 w-72 overflow-hidden p-0">
+        <div aria-hidden className="pointer-events-none relative size-full">
+          <RendererPage source={source} path={result.path} picture={false} onStatus={noStatus} onFail={noStatus} />
+        </div>
+      </HoverCardContent>
+    </HoverCard>
+  );
 }
+
+/** Files whose first page says something at this size. An archive or a binary has none. */
+const PEEK = /\.(md|mdx|txt|csv|tsv|xlsx?|docx?|pptx?|json|ya?ml|[jt]sx?|py|sql|css|sh)$/i;
+const noStatus = () => {};
 
 /** The kind's coloured glyph; a kind with no colour of its own keeps its muted outline glyph. */
 function FileGlyph({ result }: { result: FileResult }) {
@@ -94,7 +115,9 @@ function FilePreviewCard({
   preview,
   shape,
   open,
+  note,
 }: {
+  note?: string;
   /** Where the file's bytes come from. Fixed per mount (the card is keyed by it). */
   source: FileSource;
   result: FileResult;
@@ -120,6 +143,7 @@ function FilePreviewCard({
       shape={shape}
       open={open}
       glyph={<FileGlyph result={result} />}
+      note={note}
       title={result.name}
       titleText={result.name}
       action={<DownloadAction source={source} path={result.path} label={t('download')} />}

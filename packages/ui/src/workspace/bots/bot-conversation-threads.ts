@@ -3,7 +3,7 @@ import { parseArtifactUrl, type BotChatDraft, type BotChatWorker, type BotMessag
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { messageArtifactUrls } from './bot-artifacts';
 import { dmItem, dmKey, liveKey } from './bot-conversation-dm';
-import { messageTime, parseReply, postWords, replyExcerpt, taskTitle, type ConversationItem } from './bot-conversation-items';
+import { messageTime, parseReply, postWords, replyExcerpt, taskTitle, type ConversationItem, type FinishedWork, type OtherWork } from './bot-conversation-items';
 
 /**
  * A threaded Agent chat (`BotChat.workers` present), drawn from its stored
@@ -174,6 +174,34 @@ export function repliesByRoot(messages: readonly BotMessage[]): Map<string, BotM
   return out;
 }
 
+/** Work shorter than this says nothing about how long it took: the answer was there at once (ms). */
+export const WORK_TIME_MIN_MS = 10_000;
+
+/**
+ * The last answer of each thread whose worker ended, by message id, with how
+ * long it took: from the person's last ask to the end of the worker's turn.
+ * An answer right away (`WORK_TIME_MIN_MS`) with no plan has none. Pure.
+ */
+export function finishedWork(messages: readonly BotMessage[], workers: readonly BotChatWorker[] | undefined): Map<string, FinishedWork> {
+  const out = new Map<string, FinishedWork>();
+  const seen = new Set<string>();
+  for (const worker of workers ?? []) {
+    const root = worker.thread_root_id;
+    if (!root || seen.has(root)) continue;
+    seen.add(root);
+    if (worker.status !== 'done' || !worker.finished_at) continue;
+    const thread = messages.filter((message) => (message.thread_root_id ?? message.message_id) === root && message.source !== 'notice');
+    const asked = thread.findLast((message) => message.author === 'person');
+    const last = thread.at(-1);
+    if (!asked || last?.author !== 'agent') continue;
+    const ms = Date.parse(worker.finished_at) - Date.parse(asked.created_at);
+    const steps = worker.steps ?? [];
+    if (!(ms > 0) || (steps.length === 0 && ms < WORK_TIME_MIN_MS)) continue;
+    out.set(last.message_id, { ms, steps });
+  }
+  return out;
+}
+
 /** How much of a message a quote line names it by (characters): it shows one line. */
 const ABOUT_MAX = 120;
 
@@ -194,12 +222,12 @@ function aboutText(message: BotMessage): string {
  *             reply in a thread: when the message above is of another thread.
  *   notice    a thread's notice (it could not start, it stopped) shows while
  *             it is the thread's last word; an answer after it replaces it.
- *   working   last, ONE row however many things work, never a list of
- *             threads or sessions: the running thread written to last that
+ *   working   last, ONE row however many things work: the running thread written to last that
  *             has no answer yet, else the thread that waits, else the newest
  *             session the Agent started that still runs (`background`), by
  *             its title, with its plan (`steps`), else a running thread that
- *             answered `WORK_LINE_AFTER_MS` ago (`answered`), by its ask. A thread with no worker `START_GRACE_MS` after
+ *             answered `WORK_LINE_AFTER_MS` ago (`answered`), by its ask. The other sessions the Agent started ride
+ *             on it (`others`). A thread with no worker `START_GRACE_MS` after
  *             its last ask is `slowStart`. How many things work is the page
  *             header's count, not this row's.
  *   draft     a post being written stands where it will land, as the message
@@ -226,11 +254,13 @@ export function chatTimeline({ messages: all, workers, waitingRoots = [], decide
   let newestAsk: BotMessage | null = null;
   let above: BotMessage | null = null;
   const items = threadedItems(messages);
+  const finished = finishedWork(stored, workers);
   for (const [index, message] of messages.entries()) {
     const thread = threadOf(message);
     const read = placed(items[index]!, message, index >= stored.length, adopted);
     const session = read.kind === 'person' ? sessionOf.get(thread) : undefined;
-    const item = session && read.kind === 'person' ? { ...read, workSessionId: session } : read;
+    const work = read.kind === 'bot' ? finished.get(message.message_id) : undefined;
+    const item = session && read.kind === 'person' ? { ...read, workSessionId: session } : work && read.kind === 'bot' ? { ...read, work } : read;
     if (item.kind === 'notice') {
       if (!message.thread_root_id) out.push(item);
       else if (!running.has(thread) && replies.get(thread)?.at(-1) === message) out.push({ ...item, failure: true });
@@ -268,24 +298,40 @@ export function chatTimeline({ messages: all, workers, waitingRoots = [], decide
   const answered = new Set([...running].filter((id) => newestOf.get(id)?.author === 'agent' && !owesWords(id)));
   const rootId = lastWritten([...running].filter((id) => !answered.has(id))) ?? lastWritten(waiting);
   const started = rootId === null ? background[0] : undefined;
+  const askOf = (id: string) => messages.findLast((message) => threadOf(message) === id && message.author === 'person');
+  const others = (started ? background.slice(1) : background).map(
+    (run): OtherWork => ({ runId: run.run_id, title: taskTitle(run.title), sessionId: run.session_id, since: run.created_at, steps: run.steps ?? [] }),
+  );
   if (rootId === null && !started) {
     const written = new Set(messages.slice(stored.length).map(threadOf));
     const goesOn = lastWritten([...answered].filter((id) => !written.has(id) && now - Date.parse(newestOf.get(id)!.created_at) >= WORK_LINE_AFTER_MS));
-    const ask = goesOn === null ? undefined : messages.findLast((message) => threadOf(message) === goesOn && message.author === 'person');
+    const ask = goesOn === null ? undefined : askOf(goesOn);
     const about = ask ? aboutText(ask) : '';
-    const session = goesOn === null ? null : (runningWorker(workers, goesOn)?.session_id ?? null);
+    const goesOnWorker = goesOn === null ? undefined : runningWorker(workers, goesOn);
+    const session = goesOnWorker?.session_id ?? null;
     // An ask on an older page has no words to name the work by: no line.
     if (goesOn === null || !about) return out;
-    out.push({ kind: 'working', key: 'working', at: out.at(-1)?.at ?? new Date(now).toISOString(), rootId: goesOn, sessionId: session, about, answered: true, ...(session ? { workSessionId: session } : {}) });
+    out.push({ kind: 'working', key: 'working', at: out.at(-1)?.at ?? new Date(now).toISOString(), rootId: goesOn, sessionId: session, about, answered: true, ...(session ? { workSessionId: session } : {}), since: ask!.created_at, ...(goesOnWorker?.steps?.length ? { steps: goesOnWorker.steps } : {}) });
     return out;
   }
   // One key for the row: it stays in place when what it shows changes.
   const worker = rootId === null ? undefined : runningWorker(workers, rootId);
   const starting = rootId !== null && (!worker || worker.starting);
-  const row = { kind: 'working' as const, key: 'working', at, rootId, sessionId: worker?.session_id ?? null, ...(starting ? { starting: true as const } : {}) };
+  const since = started?.created_at ?? (rootId === null ? undefined : askOf(rootId)?.created_at);
+  const steps = (started ? started.steps : worker?.steps) ?? [];
+  const row = {
+    kind: 'working' as const,
+    key: 'working',
+    at,
+    rootId,
+    sessionId: worker?.session_id ?? null,
+    ...(starting ? { starting: true as const } : {}),
+    ...(since ? { since } : {}),
+    ...(steps.length > 0 ? { steps } : {}),
+    ...(others.length > 0 ? { others } : {}),
+  };
   if (started) {
-    const steps = started.steps ?? [];
-    out.push({ ...row, about: taskTitle(started.title), workSessionId: started.session_id, ...(steps.length > 0 ? { steps } : {}) });
+    out.push({ ...row, about: taskTitle(started.title), workSessionId: started.session_id });
   } else if (rootId !== null && startIsSlow(rootId, { replies, root: rootsById.get(rootId), workers, now })) out.push({ ...row, slowStart: true });
   else out.push(row);
   return out;

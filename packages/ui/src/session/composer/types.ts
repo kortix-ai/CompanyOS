@@ -7,6 +7,8 @@
  * the app keep working unchanged.
  */
 
+import type { ReactNode } from 'react';
+
 export type AttachedFile =
   | {
       kind: 'local';
@@ -75,4 +77,12 @@ export interface TrackedMention {
   value?: string; // session ID for session mentions, Drive path for drive mentions
   /** A `file` mention that is an artifact: its id and title (`label` is its Files path). */
   artifact?: { id: string; title: string };
+}
+
+/** A row the host adds to the composer's `+` menu. A pick puts `insertText` before the draft. */
+export interface ComposerMenuRow {
+  id: string;
+  label: string;
+  icon: ReactNode;
+  insertText: string;
 }

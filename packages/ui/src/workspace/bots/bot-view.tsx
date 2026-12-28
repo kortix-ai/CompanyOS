@@ -2,10 +2,10 @@
 
 import { ApiError, parseArtifactUrl, type Bot, type BotChat as BotChatState } from '@kortix/sdk';
 import { qk, useBot, useBotChat, useFeatureFlag, useSession } from '@kortix/sdk/react';
-import { CaretLeftIcon, CaretRightIcon, GearSixIcon, InfoIcon, ListChecksIcon } from '@phosphor-icons/react';
+import { CaretLeftIcon, CaretRightIcon, DotsThreeIcon, FilesIcon, GearSixIcon, InfoIcon, ListChecksIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { lazy, Suspense, type ComponentRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react';
 
 import { useDriveAvailability } from '../../files/drives/use-drives';
 import { useTranslations } from '../../i18n';
@@ -18,6 +18,8 @@ import { useKortixComputerStore } from '../../internal/stores/kortix-computer-st
 import { cn } from '../../lib/utils';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { Button } from '../../primitives/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../primitives/dropdown-menu';
+import { StatusDot } from '../../primitives/status';
 import { ErrorState } from '../../primitives/error-state';
 import Loading from '../../primitives/loading';
 import Hint from '../../primitives/hint';
@@ -40,7 +42,8 @@ import { isMyKortixBot } from '../../lib/bot-identity';
 import { MyKortixHoverCard } from './my-kortix-hover-card';
 import { agentLinkTarget } from './agent-page-link';
 import { SECTION_ICON } from './agent-panel-icons';
-import { chatTargetTab, openPanelTab, panelKey, usePanelTabs, type PanelTab } from './bot-panel-tabs';
+import { chatTargetTab, keepPanelWidth, openPanelTab, panelKey, panelWidth, panelWidthKind, setPanelOpen, usePanelOpen, usePanelTabs, type PanelTab } from './bot-panel-tabs';
+import { openChatFind } from './chat-tools';
 import { OriginPanelProvider } from './message-origin';
 import type { BotChatSessionRef } from './use-bot-browser';
 import { useAgentChangeRequests } from './use-agent-change-requests';
@@ -72,7 +75,7 @@ export function BotView({ projectId, botId }: { projectId: string; botId: string
   // The chat's POST runs beside the Bot's read, not after it: this is its one call site.
   const chat = useBotChat(projectId, botId);
   // The panel and the settings dialog live here, so they survive every loading stage below.
-  const layout = useBotLayoutState(botId);
+  const layout = useBotLayoutState(projectId, botId);
 
   if (bot.isLoading) return <BotLoadingShell />;
   const gone = bot.error instanceof ApiError && (bot.error.status === 404 || bot.error.status === 403);
@@ -299,7 +302,7 @@ function overlayOpen(): boolean {
 /** The panel and settings state of one Bot page, held above every loading stage (`BotView`). */
 interface BotLayoutState {
   detailsOpen: boolean;
-  setDetailsOpen: Dispatch<SetStateAction<boolean>>;
+  setDetailsOpen: (open: boolean) => void;
   settingsPane: AgentEditorRow | null;
   /** The sub-section a link named for the settings dialog (`?view=`); the dialog opens scrolled to it. */
   settingsFocus: AgentEditorFocus | undefined;
@@ -310,8 +313,20 @@ interface BotLayoutState {
   dropThreadLink: () => void;
 }
 
-function useBotLayoutState(botId: string): BotLayoutState {
-  const [detailsOpen, setDetailsOpen] = useState(false);
+function useBotLayoutState(projectId: string, botId: string): BotLayoutState {
+  // With `kortix_v2_ux` on, the panel opens as this Agent's was left. Below `xl` it covers the chat, so there every visit starts on the chat.
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  const key = panelKey(projectId, botId);
+  const kept = usePanelOpen(key) && v2 && typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1280px)').matches === true;
+  const [chosen, setChosen] = useState<{ key: string; open: boolean } | null>(null);
+  const detailsOpen = chosen && (chosen.key === key || !v2) ? chosen.open : kept;
+  const setDetailsOpen = useCallback(
+    (open: boolean) => {
+      setChosen({ key, open });
+      setPanelOpen(key, open);
+    },
+    [key],
+  );
   // The settings dialog belongs to one Bot: a switch to another closes it.
   const [settings, setSettings] = useState<{ botId: string; pane: AgentEditorRow | null; focus?: AgentEditorFocus }>({
     botId,
@@ -433,6 +448,27 @@ function BotLayout({
   /** The key of the tab the Agent's panel shows now; null: the panel is closed, or shows something else. */
   const panelTab = v2 && mode === 'details' ? shownTab : null;
 
+  // A document opens wide, a list narrow, and each keeps the width it was last dragged to.
+  const widthKind = panelWidthKind(shownTab);
+  const beside = useRef<ComponentRef<typeof ResizablePanel>>(null);
+  const dragging = useRef(false);
+  // The kind the open panel was last sized for. A panel that opens takes its width from `defaultSize`.
+  const shownWidth = useRef<typeof widthKind | null>(null);
+  useLayoutEffect(() => {
+    const before = shownWidth.current;
+    shownWidth.current = mode === 'details' ? widthKind : null;
+    if (!v2 || !before || mode !== 'details' || before === widthKind) return;
+    // A frame later: a panel that opened in this very update has no size yet.
+    const frame = requestAnimationFrame(() => beside.current?.resize(panelWidth(widthKind)));
+    return () => cancelAnimationFrame(frame);
+  }, [v2, mode, widthKind]);
+  // The rule under the header shows only while messages pass under it.
+  const [scrolled, setScrolled] = useState(false);
+  const onChatScroll = (event: UIEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (target.matches('[data-chat-scroller]')) setScrolled(target.scrollTop > 0);
+  };
+
   // The last element that held focus outside the panel (the header's panel button, the composer):
   // closing the panel hands focus back to it, so the keyboard never lands on nothing.
   const beforePanel = useRef<HTMLElement | null>(null);
@@ -550,12 +586,12 @@ function BotLayout({
   }, [mode, closeDetails]);
 
   return (
-    <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:bot-panel-split" className={cn('relative min-h-0 flex-1 overflow-hidden', AGENT_TINT_CLASS)} style={v2 ? agentBubbleStyle(bot.builtin ? bot.color : agentMessageColor(bot.bot_id, bot)) : undefined}>
+    <ResizablePanelGroup direction="horizontal" autoSaveId={v2 ? undefined : 'kortix:bot-panel-split'} className={cn('relative min-h-0 flex-1 overflow-hidden', AGENT_TINT_CLASS)} style={v2 ? agentBubbleStyle(bot.builtin ? bot.color : agentMessageColor(bot.bot_id, bot)) : undefined}>
       <ResizablePanel
         id="bot-chat"
         order={1}
         minSize={35}
-        defaultSize={65}
+        defaultSize={v2 ? 100 - panelWidth(widthKind) : 65}
         className={cn('flex min-w-0 flex-col', mode && 'max-xl:hidden')}
         aria-hidden={expanded || undefined}
         inert={expanded || undefined}
@@ -567,26 +603,35 @@ function BotLayout({
           onToggleDetails={hasDetails ? toggleDetails : undefined}
           onOpenSettings={openSettings}
           pins={pins}
+          rule={!v2 || scrolled}
           panelTab={panelTab}
           onTogglePanelTab={togglePanelTab}
         />
-        <div data-agent-links="chat" className="flex min-h-0 flex-1 flex-col">
+        <div data-agent-links="chat" className="flex min-h-0 flex-1 flex-col" onScrollCapture={onChatScroll}>
           <OriginPanelProvider value={originPanel}>{children}</OriginPanelProvider>
         </div>
       </ResizablePanel>
       {mode ? (
         <>
           {/* A 1px hairline with a 12px hit strip. */}
-          <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
+          <ResizableHandle
+            onDragging={(on) => {
+              dragging.current = on;
+            }}
+            className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
           <ResizablePanel
-            // With `kortix_v2_ux` on, one panel and one kept width: what a tab's row opens takes its place without a jump.
+            // With `kortix_v2_ux` on, one panel: its width follows what it shows (`panelWidthKind`).
+            ref={beside}
+            onResize={(size) => {
+              if (v2 && dragging.current) keepPanelWidth(widthKind, size);
+            }}
             // Without it a file reads wider than the details: each its own panel.
             key={layer || v2 ? 'file' : 'details'}
             id={layer || v2 ? 'bot-beside' : 'bot-details'}
             order={2}
             minSize={v2 ? 30 : layer ? 40 : 25}
             maxSize={layer || v2 ? 65 : 50}
-            defaultSize={v2 ? 45 : layer ? 58 : 35}
+            defaultSize={v2 ? panelWidth(widthKind) : layer ? 58 : 35}
             // Full screen: out of the split and over the chat, edge to edge.
             className={cn('bg-background flex min-w-0 flex-col', expanded && 'absolute inset-0 z-[35]')}
           >
@@ -634,6 +679,9 @@ function BotLayout({
   );
 }
 
+/** Under this width (px) the header keeps the name, the pins and one menu. */
+const NARROW_BAR = 420;
+
 /**
  * The Bot's mark and name at the leading edge, and what the Bot does now (only while it works).
  * A DM is one person and the Bot, so there are no faces, no lock and no
@@ -650,12 +698,15 @@ function BotHeader({
   onToggleDetails,
   onOpenSettings,
   pins,
+  rule,
   panelTab,
   onTogglePanelTab,
 }: {
   projectId: string;
   bot: Bot;
   pins: AgentPins;
+  /** The bar draws its rule: content passes under it. */
+  rule: boolean;
   /** The key of the tab the Agent's panel shows, or null. */
   panelTab: string | null;
   onTogglePanelTab: (tab: PanelTab) => void;
@@ -674,6 +725,21 @@ function BotHeader({
   const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
   const changeRequests = useAgentChangeRequests(projectId, bot, v2).length;
   const changeRequestsLabel = t('header.changeRequests', { count: changeRequests });
+  const working = (bot.working_count ?? 0) > 0;
+  // With little room, Tasks and Settings wait in the ⋯ menu.
+  const bar = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const node = bar.current;
+    if (!node || !v2) return;
+    const measure = () => setNarrow(node.clientWidth > 0 && node.clientWidth < NARROW_BAR);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [v2]);
+  const inMenu = v2 && narrow;
+  const tasksWorking = t('sidebar.stateWorking', { count: bot.working_count ?? 0 });
   // The name opens the Agent's settings; a person who cannot change them gets the details panel, if the Bot has one.
   const openName = onOpenSettings ?? onToggleDetails;
   const nameLabel = onOpenSettings ? t('header.settings') : onToggleDetails ? t('chatHeader.details') : undefined;
@@ -681,7 +747,8 @@ function BotHeader({
     // The session page's bar: its height and its rule. `kx-titlebar-row` clears the desktop
     // window controls, as on the session header.
     <div
-      className={cn(BOT_BAR, 'relative gap-2 px-2', !v2 && 'border-transparent')}
+      ref={bar}
+      className={cn(BOT_BAR, 'duration-fast relative gap-2 px-2 transition-colors', (!v2 || !rule) && 'border-transparent')}
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
       {v2 ? (
@@ -778,19 +845,58 @@ function BotHeader({
             </Button>
           </Hint>
         ) : null}
-        {v2 ? (
-          <Hint side="bottom" label={tTasks('title')}>
-            <Button variant="ghost" size="icon" aria-label={tTasks('title')} aria-pressed={panelTab === 'tasks'} className={cn(panelTab === 'tasks' && 'bg-active')} onClick={() => onTogglePanelTab({ key: 'tasks' })}>
+        {v2 && !inMenu ? (
+          <Hint side="bottom" label={working ? tasksWorking : tTasks('title')}>
+            <Button variant="ghost" size="icon" aria-label={tTasks('title')} aria-pressed={panelTab === 'tasks'} className={cn('relative', panelTab === 'tasks' && 'bg-active')} onClick={() => onTogglePanelTab({ key: 'tasks' })}>
               <ListChecksIcon />
+              {/* Work goes on: the same green dot as the sidebar's rows. */}
+              {working ? (
+                <span aria-hidden className="bg-background absolute end-1 top-1 flex rounded-full p-px">
+                  <StatusDot tone="success" className="size-1.5" />
+                </span>
+              ) : null}
             </Button>
           </Hint>
         ) : null}
-        {onOpenSettings ? (
+        {onOpenSettings && !inMenu ? (
           <Hint side="bottom" label={t('header.settings')}>
             <Button variant="ghost" size="icon" aria-label={t('header.settings')} aria-haspopup="dialog" onClick={onOpenSettings}>
               <GearSixIcon />
             </Button>
           </Hint>
+        ) : null}
+        {v2 ? (
+          <DropdownMenu>
+            <Hint side="bottom" label={t('header.more')}>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label={t('header.more')} className="data-[state=open]:bg-active">
+                  <DotsThreeIcon weight="bold" />
+                </Button>
+              </DropdownMenuTrigger>
+            </Hint>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => openChatFind('messages')}>
+                <MagnifyingGlassIcon />
+                {t('chat.find.title')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openChatFind('files')}>
+                <FilesIcon />
+                {t('chat.find.files')}
+              </DropdownMenuItem>
+              {inMenu ? (
+                <DropdownMenuItem onSelect={() => onTogglePanelTab({ key: 'tasks' })}>
+                  <ListChecksIcon />
+                  {working ? tasksWorking : tTasks('title')}
+                </DropdownMenuItem>
+              ) : null}
+              {inMenu && onOpenSettings ? (
+                <DropdownMenuItem onSelect={onOpenSettings}>
+                  <GearSixIcon />
+                  {t('header.settings')}
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
         ) : null}
         {panelOpen || !onToggleDetails ? null : (
           <Hint

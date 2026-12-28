@@ -378,6 +378,8 @@ export const BotSchema = z.object({
   needs_you_count: z.number().int().nonnegative().optional(),
   /** Working sessions of the caller's chat that are still running. */
   working_count: z.number().int().nonnegative().optional(),
+  /** What it works on now for the caller; null while it rests. `step` null and both numbers 0: the work has no plan. */
+  current_work: z.object({ session_id: z.string(), step: z.string().nullable(), step_number: z.number().int().nonnegative(), steps_total: z.number().int().nonnegative(), started_at: z.string() }).nullable().optional(),
   /** Working sessions of the caller's chat, running or finished in the last 30 days. */
   sessions_count: z.number().int().nonnegative().optional(),
   /** The Bot's own Drive folder (`/Agents/<slug>`) mounts at `/drives/agent` in its sessions. */
@@ -441,6 +443,10 @@ export const BotChatWorkerSchema = z.object({
   starting: z.boolean().optional(),
   /** ISO 8601. */
   created_at: z.string(),
+  /** ISO 8601: when its last turn ended. Absent while it runs and from an older server. */
+  finished_at: z.string().optional(),
+  /** The plan of its current or last answer, in order. Absent: it wrote none, or an older server. */
+  steps: z.array(BotRunStepSchema).optional(),
 });
 export type BotChatWorker = z.infer<typeof BotChatWorkerSchema>;
 

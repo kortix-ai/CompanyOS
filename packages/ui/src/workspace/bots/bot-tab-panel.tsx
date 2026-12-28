@@ -28,12 +28,15 @@ import { GoalsPanel } from './agent-panel-goals';
 import { SECTION_ICON, SESSION_ICON } from './agent-panel-icons';
 import { NewTabPage } from './agent-panel-new-tab';
 import { PANEL_TOOLBAR, PinButton } from './agent-panel-toolbar';
-import { AppTabGlyph, ArtifactTabGlyph, appOf, BotAppFrame, pinOf, type AgentPins } from './agent-pins';
+import { StatusDot } from '../../primitives/status';
+import { askAboutFile, SelectionReply } from './chat-tools';
+import { movedOnto, useDragOrder } from './drag-order';
+import { AppTabGlyph, ArtifactTabGlyph, appOf, BotAppFrame, ChangedDot, pinOf, type AgentPins } from './agent-pins';
 import { BotBrowserPanel } from './bot-browser-panel';
 import { PanelEmpty } from './bot-panel-empty';
 import { BotPanelArtifacts } from './bot-panel-artifacts';
 import { BotPanelReview } from './bot-panel-review';
-import { closePanelTab, NEW_TAB, openPanelTab, panelKey, tabSection, usePanelTabs, type PanelItem, type PanelSection, type PanelTab } from './bot-panel-tabs';
+import { closePanelTab, NEW_TAB, openPanelTab, orderPanelTabs, panelKey, tabSection, usePanelTabs, type PanelItem, type PanelSection, type PanelTab } from './bot-panel-tabs';
 import { TaskRowsSkeleton } from './tasks/task-row';
 import { TasksPanel } from './tasks/tasks-panel';
 import { browserSession, useBotBrowser, type BotChatSessionRef } from './use-bot-browser';
@@ -80,6 +83,7 @@ export function BotTabPanel({
   const { tabs, active } = usePanelTabs(key);
   const shown = tabs.find((tab) => tab.key === active) ?? tabs[0]!;
   const list = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const open = useCallback((tab: PanelTab) => openPanelTab(key, tab), [key]);
   const panel = useMemo<AgentPanel>(
     () => ({ projectId, bot, agentName: bot.agent_name ?? bot.bot_id, folder, sessions, open, pins, openSettings: onOpenSettings }),
@@ -114,6 +118,11 @@ export function BotTabPanel({
   }, [shownId, tabs.length]);
   // The new-tab page alone has nothing to go back to.
   const closable = tabs.length > 1 || shown.key !== NEW_TAB;
+  const order = useDragOrder(
+    TAB_DRAG,
+    tabs.map((tab) => tab.key),
+    (from, onto) => orderPanelTabs(key, (all) => movedOnto(all, from, onto, (tab) => tab.key)),
+  );
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!(event.target as HTMLElement).matches('[role="tab"]')) return;
     const at = tabs.indexOf(shown);
@@ -169,7 +178,8 @@ export function BotTabPanel({
                   <span
                     key={tab.key}
                     role="presentation"
-                    className="group/tab relative flex shrink-0 items-center"
+                    {...order.props(tab.key)}
+                    className={cn('group/tab relative flex shrink-0 items-center', order.className(tab.key))}
                     onAuxClick={(event) => {
                       if (event.button === 1 && closable) closePanelTab(key, tab.key);
                     }}
@@ -198,6 +208,7 @@ export function BotTabPanel({
                       <span className="truncate">
                         <TabLabel projectId={projectId} tab={tab} />
                       </span>
+                      <TabDot projectId={projectId} tab={tab} shown={on} sessions={sessions} />
                     </button>
                     {/* Over the glyph's slot, as in the header: the tab keeps its width. */}
                     {closable ? (
@@ -237,13 +248,31 @@ export function BotTabPanel({
             </Button>
           </Hint>
         </div>
-        <div id="agent-panel-body" role="tabpanel" aria-labelledby={tabId(shown)} className="flex min-h-0 flex-1 flex-col">
+        <div id="agent-panel-body" role="tabpanel" aria-labelledby={tabId(shown)} ref={body} className="relative flex min-h-0 flex-1 flex-col">
+          {/* Words picked in an open file go to the chat as a quote. */}
+          {shown.item?.kind === 'file' || shown.item?.kind === 'artifact' ? <SelectionReply areaRef={body} label={t('askAbout')} onReply={(name, text) => askAboutFile({ name, text })} /> : null}
           <Suspense key={shown.key} fallback={<SectionLoading />}>
             {shown.item ? <ItemBody projectId={projectId} item={shown.item} onClose={() => closePanelTab(key, shown.key)} /> : <SectionBody section={tabSection(shown)} panel={panel} />}
           </Suspense>
         </div>
       </aside>
     </AgentPanelProvider>
+  );
+}
+
+/** What a dragged tab carries. */
+const TAB_DRAG = 'application/x-kortix-panel-tab';
+
+/** The tab's news on its glyph: green while its session works, blue when its artifact changed since it was last on screen. */
+function TabDot({ projectId, tab, shown, sessions }: { projectId: string; tab: PanelTab; shown: boolean; sessions: readonly BotChatSessionRef[] }) {
+  const t = useTranslations('botPage');
+  const { item } = tab;
+  if (item?.kind === 'artifact' && !item.url) return <ChangedDot projectId={projectId} id={item.id} shown={shown} />;
+  if (item?.kind !== 'session' || !sessions.some((session) => session.session_id === item.id && session.status === 'running')) return null;
+  return (
+    <span role="img" aria-label={t('status.working')} className="absolute start-5 top-1 flex">
+      <StatusDot tone="success" className="size-1.5" />
+    </span>
   );
 }
 
@@ -361,7 +390,9 @@ function ItemBody({ projectId, item, onClose }: { projectId: string; item: Panel
   else body = <DriveFileTab projectId={projectId} path={item.path} title={item.title} onClose={onClose} />;
   return (
     <InPanelTabProvider>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden [&>*]:min-h-0 [&>*]:flex-1">{body}</div>
+      <div data-item-key={item.title} className="flex min-h-0 flex-1 flex-col overflow-hidden [&>*]:min-h-0 [&>*]:flex-1">
+        {body}
+      </div>
     </InPanelTabProvider>
   );
 }

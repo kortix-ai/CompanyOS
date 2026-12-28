@@ -66,6 +66,8 @@ export type ConversationItem =
       artifacts?: readonly string[];
       /** A threaded 1:1: the message it answers, when that one is not right above (`chatTimeline`). */
       answers?: AnswersMessage;
+      /** The last answer of a thread whose work ended: how long it took and the plan it followed (`chatTimeline`). */
+      work?: FinishedWork;
     }
   | { kind: 'result'; key: string; calls: ToolCallBlock[]; at: string }
   | {
@@ -108,11 +110,32 @@ export type ConversationItem =
       slowStart?: true;
       /** No model works on the thread yet: it has no worker, or its worker's computer boots. */
       starting?: true;
-      /** The plan of the session the Agent started (`BotRun.steps`), drawn under the line. Absent: it wrote none. */
+      /** The plan of the work the line is about: the thread's worker, or the session the Agent started. Absent: it wrote none. */
       steps?: readonly BotRunStep[];
+      /** When that work began (ISO 8601): the person's last ask of the thread, or the start of the session. */
+      since?: string;
+      /** The other sessions the Agent started that run now, newest first: a line each (`OTHER_WORK_SHOWN`), then how many more. */
+      others?: readonly OtherWork[];
       /** The session the Agent started, when the line is about one (`about`): a click on the line can open it. */
       workSessionId?: string;
     };
+
+/** Work beside the one the working row describes. */
+export interface OtherWork {
+  runId: string;
+  title: string;
+  sessionId: string;
+  since: string;
+  steps: readonly BotRunStep[];
+}
+
+/** The work of an answer, once it ended. */
+export interface FinishedWork {
+  /** How long it took (ms). */
+  ms: number;
+  /** Its plan; empty when it wrote none. */
+  steps: readonly BotRunStep[];
+}
 
 /** A step the person can picture, as the working row names it (`botPage.chat.step.<key>`). */
 export type WorkStep = keyof typeof WORK_STEPS;

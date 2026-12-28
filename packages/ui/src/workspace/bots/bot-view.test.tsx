@@ -261,7 +261,7 @@ let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
   await cleanup?.();
   cleanup = undefined;
-  useBotPanelTabs.setState({ agents: {} });
+  useBotPanelTabs.setState({ agents: {}, closed: {}, open: {}, sizes: {} });
   bot = BOT;
   tasks = [];
   artifacts = [];

@@ -45,7 +45,7 @@ import { useContextRingVisible } from './context-ring-visibility';
 import { ChatInputOverridesProvider } from './chat-input/chat-input-overrides';
 import type { ComposerEditorHandle } from './editor/composer-editor';
 import { controlToOpenFor, type SlashAction } from './menus/slash-actions';
-import type { AttachedFile } from './types';
+import type { AttachedFile, ComposerMenuRow } from './types';
 import { resolveProgramAgent } from './agent-selector';
 import { availableMentionCategories, categoryTrigger, type MentionCategoryId } from './menus/mention-categories';
 import { useUiHostConfig } from '../../providers/ui-provider';
@@ -115,6 +115,9 @@ export interface ComposerCardDerived {
   handleFileSelect: ChangeEventHandler<HTMLInputElement>;
   /** Unset: the host takes no device files (`hideUpload`), so no upload control and no ⌘U. */
   handleAttachClick?: () => void;
+  onAttachFiles?: (files: File[]) => void;
+  /** The host's own rows of the `+` menu. */
+  menuRows?: readonly ComposerMenuRow[];
   primaryAgents: Agent[];
   availableSelectedModel: { providerID: string; modelID: string } | null;
   agentMenuOpen: boolean;
@@ -177,6 +180,8 @@ export function ComposerCard({
   handleFileSelect,
   sessionId,
   handleAttachClick,
+  onAttachFiles,
+  menuRows,
   primaryAgents,
   availableSelectedModel,
   agentMenuOpen,
@@ -356,6 +361,8 @@ export function ComposerCard({
   // The agent rail (`agent_rail`, desktop): the agent is the one picked on the rail, whose
   // sidebar is open, so the composer offers no second way to change it.
   const agentRailOn = useFeatureFlag(projectId ?? null, 'agent_rail').enabled;
+  // Where agent pages are on, the ring waits until the chat gets nearly full: before that it asks nothing of the person.
+  const agentPages = useFeatureFlag(projectId ?? null, 'kortix_v2_ux').enabled === true;
   // The context window ring shows unless turned off in Settings › Appearance.
   const contextRingVisible = useContextRingVisible();
   const hideContextMeter = hideContextMeterProp || !contextRingVisible;
@@ -371,6 +378,10 @@ export function ComposerCard({
   );
   const handleMentionCategory = useCallback(
     (id: MentionCategoryId) => editorRef.current?.typeTrigger?.(categoryTrigger(id)),
+    [editorRef],
+  );
+  const handleMenuRow = useCallback(
+    (row: ComposerMenuRow) => editorRef.current?.insertAtStart?.(row.insertText),
     [editorRef],
   );
   const chatInputOpen = agentMenuOpen || modelMenuOpen || reasoningMenuOpen;
@@ -663,8 +674,11 @@ export function ComposerCard({
                   variant="inline"
                   agentPickerCompact={agentPickerCompact}
                   onAttachClick={handleAttachClick}
+                  onAttachFiles={onAttachFiles}
                   mentionCategories={mentionCategories}
                   onMentionCategory={handleMentionCategory}
+                  menuRows={menuRows}
+                  onMenuRow={handleMenuRow}
                   agents={primaryAgents}
                   selectedAgent={selectedAgent}
                   defaultAgent={defaultAgent}
@@ -679,6 +693,7 @@ export function ComposerCard({
                   selectedModel={availableSelectedModel}
                   onContextClick={hideContextMeter ? undefined : onContextClick}
                   plainContextCard
+                  contextWhenFull={agentPages}
                   agentsSlot={underbarSlot}
                   chatInput={chatInput}
                 />
@@ -771,8 +786,12 @@ export function ComposerCard({
       <ComposerUnderbar
         hideAgentPicker={noAgentPicker}
         onAttachClick={handleAttachClick}
+        onAttachFiles={onAttachFiles}
         mentionCategories={mentionCategories}
         onMentionCategory={handleMentionCategory}
+        contextWhenFull={agentPages}
+        menuRows={menuRows}
+        onMenuRow={handleMenuRow}
         agents={primaryAgents}
         selectedAgent={selectedAgent}
         defaultAgent={defaultAgent}

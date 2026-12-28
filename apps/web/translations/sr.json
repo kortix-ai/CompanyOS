@@ -2440,7 +2440,10 @@
       "uploadFiles": "Отпреми датотеке",
       "attachOrMention": "Приложи или помени",
       "catGoals": "Циљеви",
-      "catReview": "Преглед"
+      "catReview": "Преглед",
+      "agentWorking": "Radi",
+      "pastedAsFile": "Dugačak tekst nalepljen kao datoteka",
+      "keepAsText": "Zadrži kao tekst"
     },
     "history": {
       "restoreTitle": "Део ранијег садржаја није могао да се врати",
@@ -2539,6 +2542,14 @@
       "approveAsk": "Одобрити ову измену?",
       "hideCard": "Сакриј из ћаскања",
       "waitingOnOthers": "Чека се неко ко може да споји измене у овом радном простору."
+    },
+    "codeBlock": {
+      "wrap": "Prelomi redove",
+      "unwrap": "Ne prelamaj redove",
+      "showAll": "Prikaži svih {count} redova",
+      "showLess": "Prikaži manje",
+      "copyTable": "Kopiraj tabelu",
+      "tableCopied": "Kopirano"
     }
   },
   "agents": {
@@ -2748,7 +2759,8 @@
     "expandQueue": "Прошири поруке на чекању",
     "chatInputReset": "Reset",
     "queuedDisconnected": "Ova sesija je izgubila vezu sa Kortixom. Pokreni novu sesiju da nastaviš.",
-    "chatReachTitle": "Чему овај чет има приступ"
+    "chatReachTitle": "Чему овај чет има приступ",
+    "sendWhileBusy": "Pošalji sada. Rad se nastavlja."
   },
   "billing": {
     "ledger": {
@@ -31256,7 +31268,64 @@
         "phone": "Poziv",
         "changeRequest": "Zahtev za izmenu #{number}",
         "changeRequestPlain": "Zahtev za izmenu"
-      }
+      },
+      "progress": {
+        "stillOnStep": "Još uvek na ovom koraku",
+        "place": "{number} od {total}",
+        "plan": "Koraci",
+        "next": "Sledeće: {title}",
+        "last": "Poslednji korak: {title}",
+        "workedFor": "Radio {time}",
+        "doneIn": "Gotovo za {time}",
+        "steps": "{count, plural, one {# korak} few {# koraka} other {# koraka}}",
+        "more": "{count, plural, other {još #}}"
+      },
+      "stepOn": {
+        "read": "Čita {name}",
+        "change": "Menja {name}",
+        "search": "Traži {name}"
+      },
+      "backToPlace": "Nazad gde ste bili",
+      "dayToday": "Danas",
+      "dayYesterday": "Juče",
+      "placeholderWorking": "Dodajte nešto, rad se nastavlja",
+      "placeholderAsk": "Odgovorite ili napišite nešto drugo",
+      "stopFailed": "Rad nije zaustavljen. Pokušajte ponovo.",
+      "notRightStart": "Ovo nije u redu:",
+      "aboutFile": "O {name}:",
+      "copyLink": "Kopiraj link do poruke",
+      "useAgain": "Koristi ponovo",
+      "askAgain": "Pitaj ponovo",
+      "notRight": "Nije u redu",
+      "sources": "Izvori",
+      "sourcesFailed": "Izvori nisu učitani",
+      "sourcesNone": "Za ovaj odgovor nije pročitana nijedna stranica ni datoteka.",
+      "showMore": "Prikaži više",
+      "showLess": "Prikaži manje",
+      "find": {
+        "title": "Pronađi u razgovoru",
+        "placeholder": "Pronađi poruku",
+        "filesPlaceholder": "Pronađi datoteku",
+        "messages": "Poruke",
+        "files": "Datoteke",
+        "close": "Zatvori",
+        "none": "Nema poruka koje odgovaraju",
+        "noFiles": "Nema datoteka u ovom razgovoru",
+        "reading": "Čitanje starijih poruka"
+      },
+      "away": {
+        "done": "{count, plural, one {# zadatak završen} few {# zadatka završena} other {# zadataka završeno}}",
+        "needsYou": "{count, plural, one {# čeka vas} other {# čeka vas}}",
+        "line": "Dok vas nije bilo: {summary}"
+      },
+      "uploads": {
+        "sending": "{count, plural, one {Otprema se # datoteka, pa se šalje} few {Otpremaju se # datoteke, pa se šalje} other {Otprema se # datoteka, pa se šalje}}",
+        "cancel": "Otkaži"
+      },
+      "remindHow": "Unesite vreme na engleskom, npr. /remind tomorrow 9am pošalji račun",
+      "remindUnread": "U podsetniku nema vremena",
+      "remindNoChat": "Prvo pošaljite poruku, pa postavite podsetnik",
+      "remindThisChat": "ovaj razgovor"
     },
     "add": {
       "tabsLabel": "Закачено",
@@ -31268,7 +31337,9 @@
       "unpin": "Откачи",
       "unpinned": "Откачено: {name}",
       "morePins": "Још {count} закачено",
-      "full": "Заглавље прима {count} ставки. Прво откачи једну."
+      "full": "Заглавље прима {count} ставки. Прво откачи једну.",
+      "changed": "Promenjeno od poslednjeg otvaranja",
+      "rename": "Preimenuj"
     },
     "panel": {
       "label": "Детаљи за {name}",
@@ -31347,7 +31418,10 @@
         "search": "Pretraži ili otvori…",
         "sections": "Odeljci",
         "recent": "Nedavno",
-        "matches": "Rezultati"
+        "matches": "Rezultati",
+        "working": "{count, plural, other {# u toku}}",
+        "open": "Otvoreno",
+        "closed": "Nedavno zatvoreno"
       },
       "editSkills": "Uredi veštine",
       "noSkills": "Još nema veština.",
@@ -31368,7 +31442,8 @@
         "access": "Pristup",
         "goal": "Cilj",
         "task": "Zadatak"
-      }
+      },
+      "askAbout": "Pitaj o ovome"
     },
     "tabs": {
       "work": "Задаци",
@@ -31517,7 +31592,23 @@
       "unpinTop": "Откачи са врха",
       "pinRail": "Закачи на леву траку",
       "unpinRail": "Откачи са леве траке",
-      "chatSettings": "Подешавања ћаскања"
+      "chatSettings": "Подешавања ћаскања",
+      "step": "{title} · {number} od {total}",
+      "draft": "Nacrt: {text}",
+      "needs": {
+        "answer": "Odgovorite: {title}",
+        "approve": "Odobrite: {title}",
+        "review": "Pregledajte: {title}"
+      },
+      "markUnread": "Označi kao nepročitano",
+      "markUnreadFailed": "Nije označeno kao nepročitano",
+      "quiet": "Bez aktivnosti",
+      "only": {
+        "needs_you": "Samo agenti koji vas čekaju",
+        "unread": "Samo nepročitani agenti",
+        "working": "Samo agenti koji rade"
+      },
+      "clearFilter": "Ukloni"
     },
     "home": {
       "templates": "Počni od šablona",
@@ -31536,7 +31627,9 @@
       "archived": "Arhivirano",
       "textFromPhone": "Piši sa telefona",
       "changeRequests": "{count, plural, one {# захтев за измену} few {# захтева за измену} other {# захтева за измену}}",
-      "workingOn": "Ради на {count, plural, one {# ствари} few {# ствари} other {# ствари}}"
+      "workingOn": "Ради на {count, plural, one {# ствари} few {# ствари} other {# ствари}}",
+      "more": "Još",
+      "openAgent": "Otvori razgovor sa {name}"
     },
     "apps": {
       "search": "Pretraži aplikacije",
@@ -31557,7 +31650,9 @@
       "openFile": "Otvori {name}",
       "copyLink": "Kopiraj link",
       "copied": "Kopirano",
-      "download": "Preuzmi"
+      "download": "Preuzmi",
+      "openAll": "Otvori svih {count}",
+      "updated": "Ažurirano"
     },
     "media": {
       "empty": "{name} još ništa nije podelio",
@@ -31693,7 +31788,8 @@
       "open": "Отвори",
       "waiting": "Чека ваш одговор",
       "cancelReminder": "Cancel reminder",
-      "cancelReminderOf": "Cancel the reminder “{title}”"
+      "cancelReminderOf": "Cancel the reminder “{title}”",
+      "step": "{title} · {number} od {total}"
     },
     "add": {
       "label": "Додај задатак",
@@ -32427,7 +32523,8 @@
       "emptyTeamDescription": "Агенти подељени са радним простором појављују се овде.",
       "activityLoadFailed": "Активност агената није учитана",
       "tasksNeedYou": "{count, plural, one {# задатак те чека} few {# задатка те чекају} other {# задатака те чека}}",
-      "openTasks": "Отвори задатке"
+      "openTasks": "Отвори задатке",
+      "step": "{title} · {number} od {total}"
     },
     "create": {
       "nameTaken": "Други агент већ има ово име. Изаберите друго.",

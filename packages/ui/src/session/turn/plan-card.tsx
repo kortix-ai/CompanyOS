@@ -28,13 +28,12 @@ import { useTranslations } from '../../i18n';
  * `useRuntimeSessionTodo` reads, so the card tracks the agent in real time.
  */
 
-import { useRuntimeSessionTodo } from '@kortix/sdk/react';
+import { useSessionPlan } from './session-plan';
 import { useId, useMemo, useState } from 'react';
 
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
 import { STATUS_RING, STATUS_RING_PITCH } from '../../primitives/status-ring';
 import {
-  parseTodos,
   TodoStatusIcon,
   type TodoItem,
 } from '../tool/shared/todo-helpers';
@@ -347,8 +346,7 @@ export function PlanRing({
  * @deprecated Renders an OpenCode-only tool or todo list (pi has none). Only a transcript OpenCode wrote holds one; this keeps it readable. No new code.
  */
 export function useHasPlan(sessionId: string): boolean {
-  const { data } = useRuntimeSessionTodo(sessionId);
-  return parseTodos(data).length > 0;
+  return useSessionPlan(sessionId).length > 0;
 }
 
 /** @deprecated Renders an OpenCode-only tool or todo list (pi has none). Only a transcript OpenCode wrote holds one; this keeps it readable. No new code. */
@@ -409,10 +407,9 @@ export function keyTodos(todos: ReadonlyArray<TodoItem>): Array<{ todo: TodoItem
 /** @deprecated Renders an OpenCode-only tool or todo list (pi has none). Only a transcript OpenCode wrote holds one; this keeps it readable. No new code. */
 export function PlanCard({ sessionId }: { sessionId: string }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const { data } = useRuntimeSessionTodo(sessionId);
   const [open, setOpen] = useState(false);
 
-  const todos = useMemo(() => parseTodos(data), [data]);
+  const todos = useSessionPlan(sessionId);
   const keyedTodos = useMemo(() => planListTodos(keyTodos(todos)), [todos]);
 
   if (todos.length === 0) return null;

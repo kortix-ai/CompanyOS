@@ -88,13 +88,14 @@ function Cover({ open }: { open: ChatOutcomeOpen }) {
 }
 
 /** The card's row: the kind glyph, the name, and the action above the cover, on hover and focus (always on a touch screen). */
-function Row({ glyph, title, titleText, action }: { glyph?: ReactNode; title: ReactNode; titleText?: string; action?: ReactNode }) {
+function Row({ glyph, title, titleText, note, action }: { glyph?: ReactNode; title: ReactNode; titleText?: string; note?: string; action?: ReactNode }) {
   return (
     <div className="flex h-9 w-full min-w-0 items-center gap-2 pr-1 pl-2.5">
       {glyph}
       <span className="text-foreground min-w-0 flex-1 truncate text-sm" title={titleText}>
         {title}
       </span>
+      {note ? <span className="text-muted-foreground shrink-0 text-xs">{note}</span> : null}
       {action ? (
         <span className="duration-normal relative shrink-0 opacity-0 transition-opacity ease-out group-focus-within/outcome:opacity-100 group-hover/outcome:opacity-100 pointer-coarse:opacity-100">
           {action}
@@ -117,6 +118,7 @@ export function ChatOutcomeCard({
   glyph,
   title,
   titleText,
+  note,
   action,
   state,
   fallback,
@@ -130,6 +132,8 @@ export function ChatOutcomeCard({
   title: ReactNode;
   /** The full name, for a name the header truncates. */
   titleText?: string;
+  /** One quiet word after the name ("Updated"). */
+  note?: string;
   action?: ReactNode;
   state: ChatOutcomePageState;
   fallback?: ReactNode;
@@ -140,7 +144,7 @@ export function ChatOutcomeCard({
   return (
     <div className={cn(SURFACE, 'flex-col', shape, className)}>
       <Cover open={open} />
-      <Row glyph={glyph} title={title} titleText={titleText} action={action} />
+      <Row glyph={glyph} title={title} titleText={titleText} note={note} action={action} />
       {/* No pointer here: a click on the page lands on the cover under it. */}
       <div
         ref={pageRef}
@@ -173,18 +177,21 @@ export function ChatOutcomeTile({
   open,
   glyph,
   title,
+  note,
   action,
 }: {
   shape?: string;
   open: ChatOutcomeOpen;
   glyph: ReactNode;
   title: string;
+  /** One quiet word after the name ("Updated"). */
+  note?: string;
   action?: ReactNode;
 }) {
   return (
     <div className={cn(SURFACE, shape)}>
       <Cover open={open} />
-      <Row glyph={glyph} title={title} titleText={title} action={action} />
+      <Row glyph={glyph} title={title} titleText={title} note={note} action={action} />
     </div>
   );
 }

@@ -128,6 +128,18 @@ export interface BotAvatar {
   icon_name?: string;
 }
 
+/** The work a Bot does now, for its row in a list (`Bot.current_work`). */
+export interface BotCurrentWork {
+  session_id: string;
+  /** The step in progress; null while the work has no plan. */
+  step: string | null;
+  /** The place of that step, from 1, and how many there are. Both 0 without a plan. */
+  step_number: number;
+  steps_total: number;
+  /** ISO 8601: when the person asked for it, or when the Bot started it. */
+  started_at: string;
+}
+
 export interface Bot {
   review_policy?: AgentReviewPolicy;
   bot_id: string;
@@ -190,6 +202,8 @@ export interface Bot {
   needs_you_count?: number;
   /** Working sessions of the caller's chat that are still running. */
   working_count?: number;
+  /** What it works on now for the caller: the newest running work with a plan, else the newest running work. Null while it rests. Absent from an older server. */
+  current_work?: BotCurrentWork | null;
   /** Working sessions of the caller's chat, running or finished in the last 30 days. */
   sessions_count?: number;
   /** The Bot's own Drive folder (`drive_path`) mounts at `/drives/agent` in its sessions. */
@@ -308,6 +322,10 @@ export interface BotChatWorker {
   starting?: boolean;
   /** ISO 8601. */
   created_at: string;
+  /** ISO 8601: when its last turn ended. Absent while it runs and from an older server. */
+  finished_at?: string;
+  /** The plan of its current or last answer, in order. Absent: it wrote none, or an older server. */
+  steps?: BotRunStep[];
 }
 
 /**
@@ -358,6 +376,9 @@ export interface BotRunStep {
   /** Short and verb-first, e.g. "Install the repo". */
   title: string;
   status: BotRunStepStatus;
+  /** ISO 8601: when it was first in progress, and when it was done. The API stamps them. Absent on an older server. */
+  started_at?: string;
+  finished_at?: string;
 }
 
 /** One run = one session the Bot owns: who asked, what started it, where. */
@@ -584,6 +605,11 @@ export async function listBotRuns(projectId: string, botId: string): Promise<Bot
  */
 export async function markBotRead(projectId: string, botId: string): Promise<void> {
   unwrap(await backendApi.post<unknown>(`${botPath(projectId, botId)}/read`, {}, { showErrors: false }), 'Bot read failed');
+}
+
+/** Mark the caller's chat with a Bot unread: `unread` is true again until the next `markBotRead`. A chat the Bot never wrote in stays read. */
+export async function markBotUnread(projectId: string, botId: string): Promise<void> {
+  unwrap(await backendApi.post<unknown>(`${botPath(projectId, botId)}/read`, { unread: true }, { showErrors: false }), 'Bot unread failed');
 }
 
 /** The working sessions of all the caller's Bot chats, newest first. */

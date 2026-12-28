@@ -1,7 +1,7 @@
 'use client';
 
 import { useCreateSessionReminder, useFeatureFlag } from '@kortix/sdk/react';
-import { ArrowBendUpLeftIcon, ArrowUpRightIcon, BellSimpleIcon, BrowserIcon, DotsThreeIcon, MarkdownLogoIcon, TerminalWindowIcon } from '@phosphor-icons/react';
+import { ArrowBendUpLeftIcon, ArrowClockwiseIcon, ArrowUpRightIcon, BellSimpleIcon, BrowserIcon, DotsThreeIcon, GlobeSimpleIcon, LinkSimpleIcon, MarkdownLogoIcon, PencilSimpleIcon, TerminalWindowIcon, ThumbsDownIcon } from '@phosphor-icons/react';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { AnimatedCopyIcon } from '../../animated-copy-icon';
@@ -30,6 +30,7 @@ import { useSessionIds } from '../../providers/session-ids';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { postWords, replyExcerpt } from './bot-conversation-items';
+import { ReplySources } from './reply-sources';
 import { remindPresets, type RemindPreset } from './tasks/task-model';
 
 /** A small round ghost icon button beside a bubble. */
@@ -79,6 +80,12 @@ export function BotMessageActions({
   onOpenWork,
   onOpenTool,
   remindSessionId,
+  menu = !!reply,
+  link,
+  onUseAgain,
+  onAskAgain,
+  onNotRight,
+  sources,
 }: {
   text: string;
   /** A Bot reply (markdown): copy as plain text; its menu adds Copy as Markdown. */
@@ -99,10 +106,25 @@ export function BotMessageActions({
   onOpenTool?: (tool: 'terminal' | 'browser') => void;
   /** The session "Remind me" sets its reminder on. Absent: the scope's session. */
   remindSessionId?: string;
+  /** The message has a More menu. A reply always has one. */
+  menu?: boolean;
+  /** The message's own address: the menu adds "Copy link". */
+  link?: string;
+  /** Put this message of the person back in the box. */
+  onUseAgain?: () => void;
+  /** Send the question of this reply once more. */
+  onAskAgain?: () => void;
+  /** Tell the Agent what is wrong with this reply. */
+  onNotRight?: () => void;
+  /** The session whose web pages the reply rests on: the menu adds "Sources". */
+  sources?: { projectId: string; sessionId: string };
 }) {
   const t = useTranslations('botPage');
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   // One copy state for the button and the menu: Copy as Markdown flips the same icon.
   const { copied, copy } = useCopy({ toast: false });
+  // Its own state: the Copy button's check is about the words.
+  const { copy: copyLink } = useCopy();
   const readable = useReadable(text);
   const label = copied ? t('chat.copied') : t('chat.copy');
 
@@ -155,6 +177,30 @@ export function BotMessageActions({
             {t('chat.copy')}
           </DropdownMenuItem>
         )}
+        {link ? (
+          <DropdownMenuItem onSelect={() => void copyLink(link)}>
+            <LinkSimpleIcon />
+            {t('chat.copyLink')}
+          </DropdownMenuItem>
+        ) : null}
+        {onUseAgain ? (
+          <DropdownMenuItem onSelect={onUseAgain}>
+            <PencilSimpleIcon />
+            {t('chat.useAgain')}
+          </DropdownMenuItem>
+        ) : null}
+        {onAskAgain ? (
+          <DropdownMenuItem onSelect={onAskAgain}>
+            <ArrowClockwiseIcon />
+            {t('chat.askAgain')}
+          </DropdownMenuItem>
+        ) : null}
+        {onNotRight ? (
+          <DropdownMenuItem onSelect={onNotRight}>
+            <ThumbsDownIcon />
+            {t('chat.notRight')}
+          </DropdownMenuItem>
+        ) : null}
         {reply && remind ? <RemindMeMenu text={text} sessionId={remindSessionId} /> : null}
         {reply && onOpenWork ? (
           <DropdownMenuItem onSelect={onOpenWork}>
@@ -167,6 +213,12 @@ export function BotMessageActions({
               <ArrowUpRightIcon />
               {t('chat.viewWork')}
             </Link>
+          </DropdownMenuItem>
+        ) : null}
+        {sources ? (
+          <DropdownMenuItem onSelect={() => setSourcesOpen(true)}>
+            <GlobeSimpleIcon />
+            {t('chat.sources')}
           </DropdownMenuItem>
         ) : null}
         {reply && onOpenTool ? (
@@ -185,8 +237,8 @@ export function BotMessageActions({
     </DropdownMenu>
   );
   // One order on both sides, so the eye finds the same control in the same place:
-  // Copy, Reply, More. A person's message has no More menu.
-  // Your own message opens the session that works on it: there is no More menu to hold the link.
+  // Copy, Reply, More.
+  // Debugging only: your own message opens the session that works on it.
   const workButton =
     !reply && workHref ? (
       <Hint key="work" label={t('chat.viewWork')} side="top">
@@ -197,7 +249,7 @@ export function BotMessageActions({
         </Button>
       </Hint>
     ) : null;
-  const actions = reply ? [copyButton, replyButton, moreMenu] : [copyButton, replyButton, workButton];
+  const actions = menu ? [copyButton, replyButton, workButton, moreMenu] : [copyButton, replyButton, workButton];
   return (
     <div
       data-slot="message-actions"
@@ -210,6 +262,7 @@ export function BotMessageActions({
       )}
     >
       <div className="flex items-center">{actions}</div>
+      {sources && sourcesOpen ? <ReplySources {...sources} onClose={() => setSourcesOpen(false)} /> : null}
       {/* Announces the copy to a screen reader: the check is visual only. */}
       <span role="status" aria-live="polite" className="sr-only">
         {copied ? t('chat.copied') : ''}

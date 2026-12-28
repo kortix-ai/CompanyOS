@@ -162,7 +162,7 @@ export function SendStopControl({
   const callLabel = call?.inCall ? tCall('inCall') : tCall('start');
 
   const sendButton = (
-    <Hint side="top" label={callOffered ? callLabel : (refusal ?? t('sendMessage'))}>
+    <Hint side="top" label={callOffered ? callLabel : (refusal ?? (isBusy && !lockForQuestion ? t('sendWhileBusy') : t('sendMessage')))}>
       {/* The span, not the button, carries the tooltip trigger: a disabled
           button takes no pointer events, so the reason the send is off would
           never open — which is exactly the state where the reason matters

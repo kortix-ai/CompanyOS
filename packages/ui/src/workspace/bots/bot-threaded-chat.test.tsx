@@ -242,7 +242,7 @@ describe('the working state', () => {
     const { registerChatSidePanel, useChatSidePanelStore } = await import('../../internal/stores/chat-side-panel-store');
     const leave = registerChatSidePanel();
     const menu = async () => {
-      await act(async () => (document.querySelector('[aria-label="More actions"]') as unknown as HTMLElement).click());
+      await act(async () => ([...document.querySelectorAll('[aria-label="More actions"]')].at(-1) as unknown as HTMLElement).click());
       return [...document.querySelectorAll('[role="menuitem"]')] as unknown as HTMLElement[];
     };
     try {

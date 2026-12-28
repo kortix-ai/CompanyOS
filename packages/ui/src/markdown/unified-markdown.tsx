@@ -1,5 +1,6 @@
 'use client';
 
+import { CopyableTable } from './copyable-table';
 import { appLink } from './app-links';
 import { AppLinkHoverCard } from './app-link-hover-card';
 import { ArtifactLink, isArtifactLink } from './artifact-link';
@@ -642,9 +643,11 @@ const MARKDOWN_COMPONENTS = {
   hr: () => <hr className="border-border my-6 h-px border-0 border-t" />,
 
   table: ({ children }: { children?: React.ReactNode }) => (
-    <div className="kx-md-table border-border my-5 overflow-x-auto rounded-lg border">
-      <table className="!m-0 w-full text-sm">{children}</table>
-    </div>
+    <CopyableTable>
+      <div className="kx-md-table border-border overflow-x-auto rounded-lg border">
+        <table className="!m-0 w-full text-sm">{children}</table>
+      </div>
+    </CopyableTable>
   ),
   thead: ({ children }: { children?: React.ReactNode }) => (
     <thead className="border-border bg-muted border-b">{children}</thead>

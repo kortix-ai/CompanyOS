@@ -287,7 +287,7 @@ The page asks for these through `kortix:invoke`; `src/native-files.js`,
 
 | What | Where |
 |---|---|
-| Open in default app, Show in Finder / File Explorer / folder, Copy as file (macOS), Quick Look (macOS, Space), Share (macOS), Save As, Copy path | a file's right-click menu, its ⋯ and the File menu |
+| Open in default app, Show in Finder / File Explorer / folder, Copy as file (macOS), Quick Look (macOS), Share (macOS), Save As, Copy path | a file's right-click menu, its ⋯ and the File menu |
 | Drag a file out to the desktop, a folder or an email | file cards in a chat |
 | Download progress on the Dock or taskbar icon; a finished download offers Open and Show | every download |
 | Dock menu (macOS), jump list (Windows), tray: new session, the last 3 agents, what works and what needs you | the page sends the list (`set_shell_activity`) |

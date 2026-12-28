@@ -31326,7 +31326,8 @@
       "remindUnread": "リマインダーの時刻が見つかりません",
       "remindNoChat": "最初のメッセージを送ってからリマインダーを設定してください",
       "remindThisChat": "このチャット",
-      "stopped": "回答の前に停止しました"
+      "stopped": "回答の前に停止しました",
+      "sessionsBehind": "{count, plural, other {# 件のセッション}}"
     },
     "add": {
       "tabsLabel": "固定済み",

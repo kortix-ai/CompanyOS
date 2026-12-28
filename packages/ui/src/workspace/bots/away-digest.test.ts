@@ -12,4 +12,6 @@ test('the first answer after the reader left, and the tasks that ended since', (
   const runs = [run(2, 'done'), run(7, 'done'), run(8, 'done'), run(8, 'failed'), run(null, 'running'), run(8, 'done', 'thread')];
   expect(awaySince(messages, runs, Date.parse(at(4)))).toEqual({ messageId: 'b', done: 2 });
   expect(awaySince(messages, runs, Date.parse(at(9)))).toBeNull();
+  // The reader came back before the answer landed: they saw it arrive.
+  expect(awaySince(messages, runs, Date.parse(at(4)), Date.parse(at(4)) + 1)).toBeNull();
 });

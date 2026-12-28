@@ -31326,7 +31326,8 @@
       "remindUnread": "Nenhum horário encontrado nesse lembrete",
       "remindNoChat": "Envie uma primeira mensagem e depois crie o lembrete",
       "remindThisChat": "este chat",
-      "stopped": "Interrompido antes de uma resposta"
+      "stopped": "Interrompido antes de uma resposta",
+      "sessionsBehind": "{count, plural, one {# sessão} other {# sessões}}"
     },
     "add": {
       "tabsLabel": "Fixados",

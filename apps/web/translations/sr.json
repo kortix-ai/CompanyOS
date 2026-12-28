@@ -31326,7 +31326,8 @@
       "remindUnread": "U podsetniku nema vremena",
       "remindNoChat": "Prvo pošaljite poruku, pa postavite podsetnik",
       "remindThisChat": "ovaj razgovor",
-      "stopped": "Zaustavljeno pre odgovora"
+      "stopped": "Zaustavljeno pre odgovora",
+      "sessionsBehind": "{count, plural, one {# sesija} few {# sesije} other {# sesija}}"
     },
     "add": {
       "tabsLabel": "Закачено",

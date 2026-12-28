@@ -31326,7 +31326,8 @@
       "remindUnread": "该提醒中没有找到时间",
       "remindNoChat": "请先发送一条消息，再设置提醒",
       "remindThisChat": "此聊天",
-      "stopped": "在回答之前已停止"
+      "stopped": "在回答之前已停止",
+      "sessionsBehind": "{count, plural, other {# 个会话}}"
     },
     "add": {
       "tabsLabel": "已固定",

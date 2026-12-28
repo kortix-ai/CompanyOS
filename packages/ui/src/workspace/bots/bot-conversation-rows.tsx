@@ -3,7 +3,7 @@
 import type { Bot, BotRun, BotRunStep, BotTask, ToolCallBlock } from '@kortix/sdk';
 import { useBotTasks, useBotThreadLiveReply, useFeatureFlag, useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
 import { ArrowBendDownRightIcon, BellSimpleIcon, GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
@@ -27,6 +27,7 @@ import { ApprovalNoticeRow } from '../../session/turn/approval-notice-row';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
+import { ReplySessionsLine } from './reply-sessions-line';
 import { bubbleCorners, messageTime, originIsButton, originsOnce, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type PostPart, type WorkStep } from './bot-conversation-items';
 import { dmKey, storedIdOf } from './bot-conversation-dm';
 import { shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
@@ -468,6 +469,7 @@ function PostItem({
         ) : item.answers ? (
           <AnswersLine answers={item.answers} onShow={onShowMessage} align="start" />
         ) : null}
+        {v2 && !writing && item.sessions && onOpenWork ? <ReplySessionsLine sessions={item.sessions} onOpen={onOpenWork} /> : null}
         {message}
         {!writing && artifacts.length > 0 ? <MessageArtifacts urls={artifacts} shapes={cards} entering={entering} /> : null}
         {!writing && files.length > 0 ? <ResultItems items={files} shapes={cards.slice(artifacts.length)} entering={entering} messageId={storedIdOf(item) ?? undefined} /> : null}
@@ -1285,6 +1287,21 @@ function useDayTime(at: string): { time: string; full: string } {
   return { time, full };
 }
 
+/** A thin wave as wide as its slot. It repeats and never stretches, so its curves are the same at every width. */
+function Wave() {
+  const id = useId();
+  return (
+    <svg aria-hidden className="text-kortix-blue h-1.5 min-w-0 flex-1" width="100%" height="6">
+      <defs>
+        <pattern id={id} width="16" height="6" patternUnits="userSpaceOnUse">
+          <path d="M-4 3 Q0 0.5 4 3 T12 3 T20 3" fill="none" stroke="currentColor" />
+        </pattern>
+      </defs>
+      <rect width="100%" height="6" fill={`url(#${id})`} />
+    </svg>
+  );
+}
+
 /** The line above messages that arrived while the reader was away. Blue means unread, as on agent rows. */
 export function UnreadLine({ marker }: { marker: UnreadMarker }) {
   const t = useTranslations('botPage');
@@ -1295,13 +1312,12 @@ export function UnreadLine({ marker }: { marker: UnreadMarker }) {
       aria-label={marker.digest ?? t('chat.unread')}
       className={cn('flex items-center gap-2 transition-opacity duration-(--duration-normal) ease-out', marker.leaving && 'opacity-0')}
     >
-      {/* The hairline carries the unread hue; the word stays meta ink (an accent paints a line or glyph, never text). */}
-      <span aria-hidden className="border-kortix-blue flex-1 border-t" />
+      {/* The wave carries the unread hue; the word stays meta ink (an accent paints a line or glyph, never text). */}
+      <Wave />
       <span aria-hidden className="text-muted-foreground text-xs">
         {marker.digest ?? t('chat.unread')}
       </span>
-      {/* A sentence stands in the middle of its line. */}
-      {marker.digest ? <span aria-hidden className="border-kortix-blue flex-1 border-t" /> : null}
+      <Wave />
     </div>
   );
 }

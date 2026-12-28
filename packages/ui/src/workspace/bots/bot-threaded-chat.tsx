@@ -85,6 +85,7 @@ import { plainWords } from './chat-search';
 import { ChatActionsContext, type ChatActions } from './chat-actions-context';
 import { UploadStatus, useSendUploads } from './send-uploads';
 import { useAwayDigest } from './away-digest';
+import { replySessions } from './reply-sessions';
 import { PlanBar } from './work-progress-parts';
 import { BotEarlierSessions } from './bot-earlier-sessions';
 import { AGENT_MOUNT, boxPathOf, ME_MOUNT, uploadFolderOf } from './bot-file-paths';
@@ -636,17 +637,21 @@ function ThreadedConversation({
   const { background, waitingRoots, decided } = source;
   // Finished work asks once: a new message, or its ×, puts the card away. Needs you keeps the row.
   const work = useAskingReviews(asks.work, reviewOfItem, lastWroteAt(dm.messages, dm.hasOlder));
+  const behind = useMemo(() => replySessions(dm.messages, source.runs), [dm.messages, source.runs]);
   const shown = useMemo<ConversationItem[]>(() => {
     // While the Agent looks for suggestions, what it writes is for the Tasks panel, unless the person wrote since.
     const suggesting = suggestionsAt !== null && now - suggestionsAt < BOT_SUGGESTIONS_WAIT_MS && !dm.messages.some((message) => message.author === 'person' && Date.parse(message.created_at) > suggestionsAt);
-    const items = chatTimeline({ messages: dm.messages, workers, waitingRoots, decided, now, background, drafts: suggesting ? [] : live.drafts, adopted: live.adopted });
+    const items: ConversationItem[] = chatTimeline({ messages: dm.messages, workers, waitingRoots, decided, now, background, drafts: suggesting ? [] : live.drafts, adopted: live.adopted }).map((item) => {
+      const sessions = item.kind === 'bot' ? behind.get(storedIdOf(item) ?? '') : undefined;
+      return sessions ? { ...item, sessions } : item;
+    });
     const working = (item: ConversationItem) => item.kind === 'working';
     // What asks the person says that the Agent waits: no working line beside it.
     const sentAt = dm.messages.findLast((message) => message.author === 'person')?.created_at ?? null;
     const works = items.filter((item) => item.kind === 'working' && !workWaitsOnAsk(item, asks, sentAt));
     // What works now stays last, under a message that did not send.
     return [...items.filter((item) => !working(item)), ...failures.map((entry) => failedItem(entry, viewerId)), ...works];
-  }, [dm.messages, live, workers, now, failures, viewerId, background, waitingRoots, decided, asks, suggestionsAt]);
+  }, [dm.messages, live, workers, now, behind, failures, viewerId, background, waitingRoots, decided, asks, suggestionsAt]);
   // The plan of what works now stands over the message box; the row says the step.
   const workRow = shown.findLast((item) => item.kind === 'working');
   const planSessionId = workRow ? (workRow.about ? workRow.workSessionId : workRow.sessionId) : null;

@@ -11,6 +11,7 @@ import { Progress } from '../../../primitives/progress';
 import { STATUS_TEXT } from '../../../primitives/status';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../primitives/table';
 import { useTranslations } from '../../../i18n';
+import { DONE_ROW, DONE_TEXT } from '../../../lib/done-text';
 import { cn } from '../../../lib/utils';
 
 import type { GenuiComponentProps } from '../sdk';
@@ -330,13 +331,13 @@ export function GenuiChecklist({ props, streaming }: GenuiComponentProps) {
       </div>
       <ul className="flex flex-col">
         {items.map((item, index) => (
-          <li key={index}>
+          <li key={index} className={DONE_ROW}>
             {/* -mx-3 w-auto: the box lines up with the title, and the row tint spans the card's padding on both sides. */}
             <Checkbox
               checked={done.has(index)}
               onCheckedChange={(value) => toggle(index, value === true)}
               className="-mx-3 w-auto"
-              label={<span className={cn('text-foreground', done.has(index) && 'text-muted-foreground font-normal line-through')}>{item}</span>}
+              label={<span className={cn('text-foreground', done.has(index) && cn('font-normal', DONE_TEXT))}>{item}</span>}
             />
           </li>
         ))}

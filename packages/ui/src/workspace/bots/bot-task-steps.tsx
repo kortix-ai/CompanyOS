@@ -5,6 +5,7 @@ import { CaretRightIcon, CircleDashedIcon, XCircleIcon } from '@phosphor-icons/r
 
 import { useTranslations } from '../../i18n';
 import { SolidCheckIcon } from '../../internal/icons/solid-check-icon';
+import { DONE_ROW, DONE_TEXT } from '../../lib/done-text';
 import { cn } from '../../lib/utils';
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
 import Loading from '../../primitives/loading';
@@ -79,12 +80,12 @@ const GLYPH: Record<ShownStepState, React.ReactNode> = {
   stopped: <XCircleIcon weight="fill" className="text-destructive size-4" />,
 };
 
-/** A step's words: full ink in progress, quiet before, and a thin line through them once done. */
+/** A step's words: full ink in progress, quiet before, and a thin line through them once done, until the pointer rests on the row. */
 const stepText = (state: ShownStepState) =>
   cn(
-    'block truncate text-sm leading-5 transition-colors duration-(--duration-fast)',
+    'block text-sm leading-5 text-pretty break-words',
     state === 'now' ? 'text-foreground' : 'text-muted-foreground',
-    state === 'done' && 'decoration-muted-foreground/50 line-through',
+    state === 'done' && DONE_TEXT,
   );
 
 /**
@@ -129,17 +130,17 @@ export function BotTaskSteps({
   }
   const { earlier, rest } = fold ? foldSteps(steps) : { earlier: [], rest: [...steps] };
   const row = (step: ShownStep, index: number) => (
-    <li key={`${index}:${step.title}`} className="flex gap-2.5">
+    <li key={`${index}:${step.title}`} className={cn('flex gap-2.5', step.state === 'done' && DONE_ROW)}>
       <span role="img" aria-label={t(`step.${step.state}`)} className="flex h-6 w-4 shrink-0 items-center justify-center">
         {GLYPH[step.state]}
       </span>
       <div className="min-w-0 flex-1 py-0.5">
         {onOpenStep && step.state !== 'todo' ? (
-          <button type="button" onClick={onOpenStep} title={step.title} className={cn(stepText(step.state), 'hover:text-foreground focus-visible:ring-ring max-w-full rounded-sm text-left outline-none focus-visible:ring-2')}>
+          <button type="button" onClick={onOpenStep} className={cn(stepText(step.state), 'hover:text-foreground focus-visible:ring-ring max-w-full rounded-sm text-left outline-none focus-visible:ring-2')}>
             {step.title}
           </button>
         ) : (
-          <p className={stepText(step.state)} title={step.title}>
+          <p className={stepText(step.state)}>
             {step.title}
           </p>
         )}

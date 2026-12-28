@@ -31326,7 +31326,8 @@
       "remindUnread": "In dieser Erinnerung fehlt eine Zeit",
       "remindNoChat": "Sende zuerst eine Nachricht, dann setze eine Erinnerung",
       "remindThisChat": "diesen Chat",
-      "stopped": "Vor einer Antwort gestoppt"
+      "stopped": "Vor einer Antwort gestoppt",
+      "sessionsBehind": "{count, plural, one {# Sitzung} other {# Sitzungen}}"
     },
     "add": {
       "tabsLabel": "Angeheftet",

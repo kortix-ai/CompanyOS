@@ -37,6 +37,7 @@ import {
   TodoStatusIcon,
   type TodoItem,
 } from '../tool/shared/todo-helpers';
+import { DONE_ROW, DONE_TEXT } from '../../lib/done-text';
 import { cn } from '../../lib/utils';
 
 // ============================================================================
@@ -527,14 +528,13 @@ export function PlanSteps({
     // implies.
     <ul className={cn('flex w-full flex-col gap-2', className)}>
       {rows.map(({ todo, key }) => (
-        <li key={key} className={cn(RAIL_ROW, 'items-start')}>
+        <li key={key} className={cn(RAIL_ROW, 'items-start', DONE_ROW)}>
           <TodoStatusIcon status={todo.status} className={cn(RAIL_SLOT, GLYPH_ON_FIRST_LINE)} />
           <p
             className={cn(
               'min-w-0 flex-1 text-pretty',
               ROW_TEXT,
-              todo.status === 'completed' && 'text-muted-foreground line-through',
-              todo.status === 'cancelled' && 'text-muted-foreground line-through',
+              (todo.status === 'completed' || todo.status === 'cancelled') && DONE_TEXT,
               todo.status === 'in_progress' && 'text-foreground font-medium',
               todo.status === 'pending' && 'text-foreground/85',
             )}

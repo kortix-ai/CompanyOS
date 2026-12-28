@@ -31326,7 +31326,8 @@
       "remindUnread": "No se encontró una hora en ese recordatorio",
       "remindNoChat": "Envía un primer mensaje y luego crea el recordatorio",
       "remindThisChat": "este chat",
-      "stopped": "Detenido antes de responder"
+      "stopped": "Detenido antes de responder",
+      "sessionsBehind": "{count, plural, one {# sesión} other {# sesiones}}"
     },
     "add": {
       "tabsLabel": "Fijado",

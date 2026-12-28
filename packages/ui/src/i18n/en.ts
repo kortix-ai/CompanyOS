@@ -14158,7 +14158,8 @@ const catalog = {
       "remindUnread": "No time found in that reminder",
       "remindNoChat": "Send a first message, then set a reminder",
       "remindThisChat": "this chat",
-      "stopped": "Stopped before an answer"
+      "stopped": "Stopped before an answer",
+      "sessionsBehind": "{count, plural, one {# session} other {# sessions}}"
     },
     "add": {
       "tabsLabel": "Pinned",

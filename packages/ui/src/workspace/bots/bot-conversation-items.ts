@@ -6,6 +6,7 @@ import { fileTagBlocks, isBotHandoff, parseApprovalNotice, parseBotSender, parse
 import { stripKortixSystemTags, withoutReviewMark } from '../../internal/lib/utils/kortix-system-tags';
 import { separateGenuiClosers, splitGenui } from '../../markdown/code/genui-fence';
 import { shownResults } from './bot-media';
+import type { ReplySession } from './reply-sessions';
 import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '../../session/thread/reply-context';
 
 /**
@@ -68,6 +69,8 @@ export type ConversationItem =
       answers?: AnswersMessage;
       /** The last answer of a thread whose work ended: how long it took and the plan it followed (`chatTimeline`). */
       work?: FinishedWork;
+      /** The sessions this post brings together, two or more (`replySessions`). */
+      sessions?: readonly ReplySession[];
     }
   | { kind: 'result'; key: string; calls: ToolCallBlock[]; at: string }
   | {

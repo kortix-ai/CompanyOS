@@ -31326,7 +31326,8 @@
       "remindUnread": "Nessun orario trovato in questo promemoria",
       "remindNoChat": "Invia un primo messaggio, poi imposta il promemoria",
       "remindThisChat": "questa chat",
-      "stopped": "Fermato prima di una risposta"
+      "stopped": "Fermato prima di una risposta",
+      "sessionsBehind": "{count, plural, one {# sessione} other {# sessioni}}"
     },
     "add": {
       "tabsLabel": "In evidenza",

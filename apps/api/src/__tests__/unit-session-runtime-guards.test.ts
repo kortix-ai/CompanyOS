@@ -2666,7 +2666,9 @@ environments:
         repositoryAccess: false,
       });
       expect(env.KORTIX_META_AGENT).toBe('1');
-      expect(JSON.parse(Buffer.from(env.KORTIX_WORKSPACE_SETUP!, 'base64').toString())).toMatchObject({
+      const workspaceSetup = env.KORTIX_WORKSPACE_SETUP;
+      if (typeof workspaceSetup !== 'string') throw new Error('Expected workspace setup');
+      expect(JSON.parse(Buffer.from(workspaceSetup, 'base64').toString())).toMatchObject({
         setup: [{ run: 'echo synthetic-workspace' }],
       });
       expect(warn.mock.calls.filter(([message]) => message === '[session-env] My Kortix could not read the workspace environment')).toEqual([]);

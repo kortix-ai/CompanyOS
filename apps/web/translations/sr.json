@@ -31535,6 +31535,7 @@
       "settings": "Podešavanja",
       "archived": "Arhivirano",
       "textFromPhone": "Piši sa telefona",
+      "changeRequests": "{count, plural, one {# захтев за измену} few {# захтева за измену} other {# захтева за измену}}",
       "workingOn": "Ради на {count, plural, one {# ствари} few {# ствари} other {# ствари}}"
     },
     "apps": {

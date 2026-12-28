@@ -14367,6 +14367,7 @@ const catalog = {
       "settings": "Settings",
       "archived": "Archived",
       "textFromPhone": "Text from your phone",
+      "changeRequests": "{count, plural, one {# change request} other {# change requests}}",
       "workingOn": "Working on {count, plural, one {# thing} other {# things}}"
     },
     "apps": {

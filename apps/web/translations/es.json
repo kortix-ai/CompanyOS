@@ -31535,6 +31535,7 @@
       "settings": "Ajustes",
       "archived": "Archivado",
       "textFromPhone": "Escribe desde tu teléfono",
+      "changeRequests": "{count, plural, one {# solicitud de cambio} other {# solicitudes de cambio}}",
       "workingOn": "Trabajando en {count, plural, one {# cosa} other {# cosas}}"
     },
     "apps": {

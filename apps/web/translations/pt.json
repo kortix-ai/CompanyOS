@@ -2537,6 +2537,7 @@
       "autoDismissed": "Descartada automaticamente após {days, plural, one {# dia} other {# dias}}",
       "reopenFailed": "Não foi possível restaurar a solicitação de alteração.",
       "approveAsk": "Aprovar esta alteração?",
+      "hideCard": "Ocultar do chat",
       "waitingOnOthers": "Aguardando alguém que possa mesclar neste espaço de trabalho."
     }
   },
@@ -2662,6 +2663,7 @@
     "scrollToLatestAnswer": "{count, plural, =1 {Responder pergunta} other {Responder # perguntas}}",
     "scrollToLatestPermission": "Aprovar ação",
     "scrollToLatestAccess": "Permitir acesso",
+    "scrollToLatestReview": "Pronta para revisão",
     "scrollToLatestWorking": "Ir para o mais recente. O agente está trabalhando",
     "newThread": "Nova Thread",
     "sendMessage": "Enviar mensagem",

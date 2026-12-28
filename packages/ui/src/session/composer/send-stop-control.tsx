@@ -322,7 +322,8 @@ export function SendStopControl({
     );
     if (!followUp) return stop;
     return (
-      <div className="flex items-center gap-1.5">
+      // Its own key: without one React reuses Stop's box and hands its tooltip to Send, whose hint then never opens.
+      <div key="follow-up" className="flex items-center gap-1.5">
         {stop}
         {sendButton}
       </div>

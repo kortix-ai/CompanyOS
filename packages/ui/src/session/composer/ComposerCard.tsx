@@ -356,6 +356,9 @@ export function ComposerCard({
   // The agent rail (`agent_rail`, desktop): the agent is the one picked on the rail, whose
   // sidebar is open, so the composer offers no second way to change it.
   const agentRailOn = useFeatureFlag(projectId ?? null, 'agent_rail').enabled;
+  // A session page without `kortix_v2_ux`: the card is 94px, 10% under the home's 105px, to leave the chat more room.
+  const v2Ux = useFeatureFlag(projectId ?? null, 'kortix_v2_ux').enabled;
+  const shortCard = !!sessionId && !v2Ux;
   // The context window ring shows unless turned off in Settings › Appearance.
   const contextRingVisible = useContextRingVisible();
   const hideContextMeter = hideContextMeterProp || !contextRingVisible;
@@ -594,7 +597,7 @@ export function ComposerCard({
               collapsed
                 ? // One line, centred on the buttons: no empty min-height under it, and the paperclip's own inset as the gap.
                   // Up 1px: the line box centres the descenders too, so the letters sat ~1.5px under the icons' centre.
-                  'col-start-2 row-start-1 -translate-y-px py-1 pr-1 pl-0 [&_[contenteditable]]:min-h-0' : inline ? 'px-1.5 pt-2 pb-3' : 'px-1 pb-4 sm:pb-9',
+                  'col-start-2 row-start-1 -translate-y-px py-1 pr-1 pl-0 [&_[contenteditable]]:min-h-0' : inline ? 'px-1.5 pt-2 pb-3' : cn('px-1 pb-4', shortCard ? 'sm:pb-6' : 'sm:pb-9'),
             )}
             onMouseDown={(e) => {
               if (

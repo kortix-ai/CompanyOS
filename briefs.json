@@ -681,6 +681,57 @@
       "slack": {
         "status": "skipped"
       }
+    },
+    "2026-W52": {
+      "week": "2026-W52",
+      "start": "2026-12-21T00:00:00.000Z",
+      "end": "2026-12-28T00:00:00.000Z",
+      "releases": [
+        "v0.18.29",
+        "v0.18.28",
+        "v0.18.27",
+        "v0.18.26",
+        "v0.18.25",
+        "v0.18.24",
+        "v0.18.23"
+      ],
+      "highlights": [
+        {
+          "text": "Agents can answer with cards, tables and charts in chats on web and mobile.",
+          "tags": [
+            "v0.18.29"
+          ]
+        },
+        {
+          "text": "Subagents and workflows no longer have fixed count limits, and launches wait for available capacity.",
+          "tags": [
+            "v0.18.29"
+          ]
+        },
+        {
+          "text": "Create and edit docs, sheets and slides in any workspace, and share editing access with members.",
+          "tags": [
+            "v0.18.24"
+          ]
+        },
+        {
+          "text": "Set model fallback chains for agents and manage their backups together on the Routing tab.",
+          "tags": [
+            "v0.18.28",
+            "v0.18.29"
+          ]
+        },
+        {
+          "text": "Request access to a private session from its link, and approve change requests directly above the chat input.",
+          "tags": [
+            "v0.18.28"
+          ]
+        }
+      ],
+      "generated_at": "2026-12-28T06:05:48.239Z",
+      "slack": {
+        "status": "skipped"
+      }
     }
   }
 }

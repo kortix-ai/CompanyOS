@@ -208,6 +208,7 @@ function createdSessionRow(): ProjectSessionRow {
     requiredConnectors: null,
     connectorBindingsConfigured: false,
     connectorBindingsInheritUnbound: false,
+    searchMetadata: null,
     metadata: {},
     createdAt: now,
     updatedAt: now,

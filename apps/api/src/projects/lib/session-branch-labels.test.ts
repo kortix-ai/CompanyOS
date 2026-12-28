@@ -97,6 +97,7 @@ describe('labelSessionBranches', () => {
 
 describe('the branch label and the session read resolve the same name', () => {
   const sessionRow = (metadata: Record<string, unknown>, runtimeSessionId: string | null): ProjectSessionRow => ({
+    searchMetadata: null,
     sessionId: SESSION_A,
     accountId: '11111111-1111-4111-8111-111111111111',
     projectId: '22222222-2222-4222-8222-222222222222',

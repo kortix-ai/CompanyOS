@@ -156,11 +156,8 @@ function searchMatchSql(t: SessionTable, q: string): SQL {
   const agentByName = agentKey
     ? sql`or regexp_replace(lower(${t.agentName}), '[-_[:space:]]+', ' ', 'g') like ${likePattern(agentKey)}`
     : sql``;
-  // `metadata` holds a session's whole context, often tens of kilobytes stored
-  // out of line, and every `metadata->>'key'` reads and unpacks all of it. So
-  // the columns go first, and one `jsonb_to_record` reads the keys together: a
-  // search visits every session of the workspace, on one pool connection. The
-  // path is the guard for a value that is not an object, still in one read.
+  // Old rows remain searchable while the batched projection backfill runs.
+  // COALESCE never reads the large metadata value for a projected row.
   return sql`(
     ${t.initiatorId} ilike ${pattern}
     or ${t.agentName} ilike ${pattern}
@@ -177,7 +174,7 @@ function searchMatchSql(t: SessionTable, q: string): SQL {
               or owner_users.raw_user_meta_data->>'name' ilike ${pattern})
     )
     or exists (
-      select 1 from jsonb_to_record(jsonb_path_query_first(${t.metadata}, 'strict $ ? (@.type() == "object")'))
+      select 1 from jsonb_to_record(jsonb_path_query_first(coalesce(${t.searchMetadata}, ${t.metadata}), 'strict $ ? (@.type() == "object")'))
         as m(custom_name text, name text, first_prompt text, source text, runtime_sessions jsonb)
        where m.custom_name ilike ${pattern}
           or m.name ilike ${pattern}

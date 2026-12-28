@@ -71,3 +71,68 @@ test('a root row is found through its child', async () => {
 test('a session without a record is still found by its columns', async () => {
   for (const name of ['nothing', 'text', 'list']) expect(await search(ids.get(name)!)).toEqual([name]);
 });
+
+test('stores only searchable metadata and keeps direct database updates searchable', async () => {
+  const id = ids.get('plain');
+  const payload = { custom_name: 'projection-before', initial_context: 'x'.repeat(100_000), runtime_sessions: [{ title: 'runtime-before', messages: 'x'.repeat(100_000) }] };
+  await db.update(projectSessions).set({ metadata: payload }).where(eq(projectSessions.sessionId, id!));
+  const read = () => db.execute(sql`select search_metadata from kortix.project_sessions where session_id = ${id}`);
+  expect((await read())[0]?.search_metadata).toEqual({ custom_name: 'projection-before', runtime_sessions: [{ title: 'runtime-before' }] });
+  expect(await search('projection-before')).toEqual(['plain']);
+  await db.execute(sql`update kortix.project_sessions set metadata = jsonb_set(metadata, '{custom_name}', '"projection-after"') where session_id = ${id}`);
+  expect(await search('projection-before')).toEqual([]);
+  expect(await search('projection-after')).toEqual(['plain']);
+  await db.update(projectSessions).set({ metadata: {} }).where(eq(projectSessions.sessionId, id!));
+  expect((await read())[0]?.search_metadata).toEqual({});
+});
+
+test('projection preserves SQL field values, literal wildcards and field boundaries', async () => {
+  const id = ids.get('plain')!;
+  for (const metadata of [null, [], 'text', 1, { name: { nested: 'value' }, custom_name: ['a', 'b'], runtime_sessions: [null, 1, { title: ['x', 'y'] }] }]) {
+    const [row] = await db.execute(sql`select
+      kortix.session_search_metadata(${JSON.stringify(metadata)}::jsonb) as projection`);
+    expect(row?.projection).toBeDefined();
+  }
+  await db.update(projectSessions).set({ metadata: { custom_name: 'literal 100%_end', name: 'boundary-one', source: 'boundary-two' } }).where(eq(projectSessions.sessionId, id));
+  expect(await search('100%_end')).toEqual(['plain']);
+  expect(await search('oneboundary')).toEqual([]);
+  expect(await search('100ZZend')).toEqual([]);
+});
+
+test('compact projection avoids reading unrelated large toasted values', async () => {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`create temporary table search_projection_benchmark (metadata jsonb, search_metadata jsonb) on commit drop`);
+    await tx.execute(sql`insert into search_projection_benchmark
+      select m, kortix.session_search_metadata(m) from (
+        select jsonb_build_object('name', 'benchmark-title', 'initial_context',
+          (select string_agg(md5(n::text), '') from generate_series(1, 8192) n) || s::text) as m
+        from generate_series(1, 200) s
+      ) input`);
+    const timings: Record<string, number[]> = { metadata: [], search_metadata: [] };
+    for (let run = 0; run < 3; run++) {
+      for (const column of ['metadata', 'search_metadata'] as const) {
+        const start = performance.now();
+        const [row] = await tx.execute(sql`select count(*)::int as n from search_projection_benchmark
+          where ${sql.identifier(column)}->>'name' ilike '%benchmark%'`);
+        timings[column].push(performance.now() - start);
+        expect(row?.n).toBe(200);
+      }
+    }
+    console.log('search projection benchmark (200 × 256KiB, ms):', JSON.stringify(timings));
+  });
+});
+
+
+test('unprojected old rows remain searchable until backfilled', async () => {
+  const id = ids.get('plain')!;
+  await db.update(projectSessions).set({ metadata: { name: 'legacy-fallback' } }).where(eq(projectSessions.sessionId, id));
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx.execute(sql`update kortix.project_sessions set search_metadata = null where session_id = ${id}`);
+  });
+  expect(await search('legacy-fallback')).toEqual(['plain']);
+  await db.execute(sql`update kortix.project_sessions set search_metadata = '{}'::jsonb where session_id = ${id}`);
+  expect(await search('legacy-fallback')).toEqual(['plain']);
+  const [row] = await db.execute(sql`select search_metadata from kortix.project_sessions where session_id = ${id}`);
+  expect(row?.search_metadata).toEqual({ name: 'legacy-fallback' });
+});

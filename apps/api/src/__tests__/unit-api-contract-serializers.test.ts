@@ -71,6 +71,7 @@ function sessionRow(
     connectorBindingsInheritUnbound: false,
     connectorBindingsConfigured: false,
     labels: [],
+    searchMetadata: null,
     metadata: { name: 'Fix the login bug' },
     createdAt: NOW,
     updatedAt: NOW,

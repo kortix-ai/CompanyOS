@@ -137,6 +137,7 @@ function commandFor(body: Record<string, unknown>): CreateSessionCommand {
 function createdSessionRow(): ProjectSessionRow {
   const now = new Date(0);
   return {
+    searchMetadata: null,
     sessionId: SESSION_ID,
     accountId: ACCOUNT_ID,
     projectId: PROJECT_ID,

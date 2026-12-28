@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, expect, mock, test } from 'bun:test';
+import { afterEach, beforeAll, beforeEach, expect, jest, mock, test } from 'bun:test';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useToolPreviewStore } from '@/stores/tool-preview-store';
@@ -9,6 +9,11 @@ const WebView = (_props: {
   sharedCookiesEnabled?: boolean;
   onNavigationStateChange?: (nav: { url: string }) => void;
 }) => null;
+const Image = (_props: {
+  source: { uri: string; headers: Record<string, string> } | null;
+  onLoad: () => void;
+  onError: () => void;
+}) => null;
 const Button = (_props: { children?: React.ReactNode; onPress: () => void }) => null;
 let resolveToken: () => Promise<string | null> = async () => 'first';
 // The SDK's `authenticatedRequest` rejects without a token.
@@ -17,8 +22,9 @@ const authenticatedRequest = mock(async (url: string) => {
   if (!token) throw new Error('Synthetic missing token');
   return { url, headers: { authorization: `Bearer ${token}` } };
 });
-mock.module('react-native', () => ({ View: Pass }));
+mock.module('react-native', () => ({ View: Pass, Platform: { OS: 'ios' }, BackHandler: {} }));
 mock.module('react-native-webview', () => ({ WebView }));
+mock.module('expo-image', () => ({ Image }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
 mock.module('@/api/config', () => ({ API_URL: 'https://api.example.test/v1' }));
@@ -146,4 +152,36 @@ test('changing a trusted URL unmounts its old credential before the next request
   resolveToken = () => new Promise(() => {});
   await open('https://api.example.test/v1/p/synthetic/4000');
   expect(views()).toHaveLength(0);
+});
+
+test('the agent desktop is a picture, read again every 5 s with the current token, and says when it is not running', async () => {
+  jest.useFakeTimers();
+  try {
+    const url = 'https://api.example.test/v1/p/synthetic/6901/screenshot';
+    await mount();
+    await act(async () => { useToolPreviewStore.getState().openPreview(url, 'Agent desktop', 'screenshot'); });
+    const image = () => tree!.root.findByType(Image).props;
+    const text = () => JSON.stringify(tree!.toJSON());
+    expect(views()).toHaveLength(0);
+    expect(image().source?.uri).toStartWith(`${url}?t=`);
+    expect(image().source?.headers).toEqual({ authorization: 'Bearer first' });
+
+    const first = image().source?.uri;
+    resolveToken = async () => 'second';
+    await act(async () => { jest.advanceTimersByTime(5_000); });
+    expect(image().source?.uri).not.toBe(first);
+    expect(image().source?.headers).toEqual({ authorization: 'Bearer second' });
+
+    await act(async () => image().onError());
+    expect(text()).toContain('The agent desktop is not running');
+    await act(async () => image().onLoad());
+    expect(text()).not.toContain('The agent desktop is not running');
+
+    await act(async () => { useToolPreviewStore.getState().closePreview(); });
+    const reads = authenticatedRequest.mock.calls.length;
+    await act(async () => { jest.advanceTimersByTime(20_000); });
+    expect(authenticatedRequest).toHaveBeenCalledTimes(reads);
+  } finally {
+    jest.useRealTimers();
+  }
 });

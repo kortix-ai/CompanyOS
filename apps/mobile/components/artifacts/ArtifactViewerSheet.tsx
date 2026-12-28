@@ -18,7 +18,7 @@
  */
 
 import * as React from 'react';
-import { BackHandler, Platform, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -33,6 +33,7 @@ import { ArtifactWebView } from '@/components/artifacts/ArtifactWebView';
 import { HEADER_ICON_SIZE } from '@/components/kortix/header-button';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { KortixBottomSheetModal } from '@/components/kortix/sheet';
+import { useAndroidBack } from '@/components/kortix/use-android-back';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -85,16 +86,8 @@ export function ArtifactViewerSheet({
     if (target?.projectId === projectId) modalRef.current?.present();
   }, [target, projectId]);
 
-  // Android back closes the viewer before it reaches the project stack.
-  React.useEffect(() => {
-    if (Platform.OS !== 'android' || !target) return undefined;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      // The actions sheet over the viewer registers its own handler, which runs first.
-      modalRef.current?.dismiss();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [target]);
+  // The actions sheet over the viewer registers its own handler, which runs first.
+  useAndroidBack(!!target, () => modalRef.current?.dismiss());
 
   const query = useArtifact(target?.projectId, target?.artifactId);
   const artifact =
@@ -131,6 +124,8 @@ export function ArtifactViewerSheet({
     <>
       <KortixBottomSheetModal
         ref={modalRef}
+        // Over the session panel when it opened from there: closing it returns to that list.
+        stackBehavior="push"
         title={artifact?.title ?? target?.title ?? t('artifacts.title')}
         titleTrailing={
           artifact ? (

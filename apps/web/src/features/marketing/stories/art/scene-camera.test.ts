@@ -2,7 +2,7 @@
  * Pins where each scroll story's camera looks, through the real scenes: their
  * own keys, their own `resize`, on a wide and a narrow stage. A row is
  * `[t, x, y, z]`: at story time `t` the camera looks at the world point (x, y)
- * at zoom `z`. The rows cover zooms in and out, a held zoom, a key, and `t`
+ * at zoom `z`. The rows cover zooms in and out, a held zoom, a key itself, and `t`
  * before the first key and after the last.
  */
 import { expect, test } from 'bun:test';
@@ -61,6 +61,7 @@ const STORIES: Record<string, { make: () => Scene; eye: number; wide: Row[]; nar
     wide: [
       [-1, 800, 470, 1],
       [0.5, 800, 448.411492, 1.086278],
+      [1, 800, 430, 1.18],
       [1.4, 800, 364.00895, 4.87082],
       [6.5, 804.75368, 471.383983, 0.952879],
       [7, 1536.340252, 684.377542, 2.216551],
@@ -70,6 +71,7 @@ const STORIES: Record<string, { make: () => Scene; eye: number; wide: Row[]; nar
     narrow: [
       [-1, 800, 470, 1],
       [0.5, 800, 448.411492, 1.086278],
+      [1, 800, 430, 1.18],
       [1.4, 800, 367.552498, 3.858653],
       [6.5, 804.75368, 471.383983, 0.952879],
       [7, 1536.340252, 684.377542, 2.216551],
@@ -83,6 +85,7 @@ const STORIES: Record<string, { make: () => Scene; eye: number; wide: Row[]; nar
     wide: [
       [-1, 797, 620, 5.2],
       [0.7, 802.005828, 629.455453, 6.9103],
+      [0.95, 806, 637, 10.4],
       [3.5, 797.905615, 627.443549, 8.129164],
       [5.4, 795.313584, 622, 6.736124],
       [6.4, 826.519187, 601.416458, 1.977524],
@@ -92,6 +95,7 @@ const STORIES: Record<string, { make: () => Scene; eye: number; wide: Row[]; nar
     narrow: [
       [-1, 790, 616, 5],
       [0.7, 798.89925, 627.680266, 6.644519],
+      [0.95, 806, 637, 10],
       [3.5, 794.770341, 625.710622, 7.705702],
       [5.4, 782.719509, 622, 6.477042],
       [6.4, 784.996388, 604.29638, 1.425514],
@@ -109,6 +113,7 @@ const STORIES: Record<string, { make: () => Scene; eye: number; wide: Row[]; nar
       [5.3, 691.523101, 304.097494, 2.694856],
       [6.5, 735, 622, 5.333333],
       [8.5, 601.881305, 693.060832, 3.748292],
+      [9.36, 660, 690, 3.789474],
       [12, 740, 222, 1.25],
     ],
     narrow: [
@@ -118,6 +123,7 @@ const STORIES: Record<string, { make: () => Scene; eye: number; wide: Row[]; nar
       [5.3, 675.614744, 350.447682, 1.305792],
       [6.5, 726, 604, 3.249037],
       [8.5, 589.467859, 743.675367, 2.24308],
+      [9.36, 640, 690, 1.80816],
       [12, 700, 256, 0.884844],
     ],
   },
@@ -128,6 +134,7 @@ const STORIES: Record<string, { make: () => Scene; eye: number; wide: Row[]; nar
       [-1, 316, 484, 4.42623],
       [1, 316.380513, 487.853846, 3.656598],
       [2.9, 689.983461, 485.905392, 1.052474],
+      [3.1, 950, 476, 0.830769],
       [4.46, 340, 484, 4.42623],
       [6.6, 1216.492627, 387.106172, 1.232376],
       [7.5, 1223.27945, 371.752116, 1.335887],
@@ -137,6 +144,7 @@ const STORIES: Record<string, { make: () => Scene; eye: number; wide: Row[]; nar
       [-1, 316, 484, 3.898845],
       [1, 316.340125, 488.401253, 3.003647],
       [2.9, 866.434746, 476.454901, 1.18466],
+      [3.05, 990, 470, 1.134209],
       [4.46, 316, 487.336523, 3.715381],
       [6.6, 1339.787211, 350.106394, 1.158288],
       [7.5, 1091.057258, 400.487731, 1.050508],
@@ -157,7 +165,7 @@ for (const [slug, story] of Object.entries(STORIES)) {
         scene.draw({ t, raw: t, W, H, DPR: 1, reduced: false });
         const k = z * S;
         const want = [k, 0, 0, k, W / 2 - x * k, H * story.eye - y * k];
-        const hit = transforms.some((m) => m.every((v, i) => Math.abs(v - want[i]!) < 0.01));
+        const hit = transforms.some((m) => m.every((v, i) => Math.abs(v - want[i]) < 0.01));
         expect({ t, hit }).toEqual({ t, hit: true });
       }
     });

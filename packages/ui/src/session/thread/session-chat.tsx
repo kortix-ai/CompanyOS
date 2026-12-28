@@ -2826,12 +2826,13 @@ export function SessionChat({
    * pin the route's shell, cannot outlive a navigation, and is invisible to
    * every other reader of the store.
    */
-  // SETTLED: loaded and answered (a fast answer can land before the content of
-  // its prompt, KRTX-6064), or the session is finished with it (idle, nothing
+  // SETTLED: shown and answered (a fast answer can land before the text of its
+  // prompt, KRTX-6064), or the session is finished with it (idle, nothing
   // left in the inbox — Stop, a failure, a delivery that never ran).
   const firstPromptSettled =
     turns.length > 0 &&
-    ((turns[0].user.blocks.length > 0 && turns[0].assistant.some((reply) => reply.completed_at !== null)) ||
+    (((transcriptShowsFirstPrompt || turns[0].user.blocks.some((block) => block.type === 'attachment')) &&
+      turns[0].assistant.some((reply) => reply.completed_at !== null)) ||
       (!isBusy && promptInbox.prompts.length === 0));
   // Guarded render-phase updates, the same shape as `contentPainted` below:
   // mirror the store's copy while the prompt is live, drop it once settled. The

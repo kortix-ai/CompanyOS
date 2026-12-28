@@ -1174,10 +1174,12 @@ test('the first prompt keeps its text when its answer lands before the text of i
     await show([userFixture('user-fixture', PROMPT)]);
     expect(bubbles()).toBe(1);
     expect(useFirstPromptPreviewStore.getState().previewBySession).toEqual({});
-    // The runtime's echo replaces the tab's copy without its text, and a finished answer is already there.
-    await show([{ ...userFixture('user-fixture', PROMPT), parts: [] }, answer]);
-    expect(JSON.stringify(mounted!.toJSON())).toContain('synthetic answer');
-    expect(bubbles()).toBe(1);
+    // The runtime's echo replaces the tab's copy without its text (no part, or a part still empty), and a finished answer is already there.
+    for (const echo of [{ ...userFixture('user-fixture', PROMPT), parts: [] }, userFixture('user-fixture', '')]) {
+      await show([echo, answer]);
+      expect(JSON.stringify(mounted!.toJSON())).toContain('synthetic answer');
+      expect(bubbles()).toBe(1);
+    }
     // The text lands: still one bubble, the transcript's own.
     await show([userFixture('user-fixture', PROMPT), answer]);
     expect(bubbles()).toBe(1);

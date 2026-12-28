@@ -37,8 +37,8 @@ import { closePanelTab, NEW_TAB, openPanelTab, panelKey, tabSection, usePanelTab
 import { TaskRowsSkeleton } from './tasks/task-row';
 import { TasksPanel } from './tasks/tasks-panel';
 import { browserSession, useBotBrowser, type BotChatSessionRef } from './use-bot-browser';
-import { WorkSessionTranscript } from './work-session-transcript';
 
+const PanelSession = lazy(() => import('./agent-panel-session').then((m) => ({ default: m.PanelSession })));
 const DrivePanel = lazy(() => import('./agent-panel-drive').then((m) => ({ default: m.DrivePanel })));
 const DriveFileTab = lazy(() => import('./agent-panel-drive').then((m) => ({ default: m.DriveFileTab })));
 const TriggersPanel = lazy(() => import('./agent-panel-triggers').then((m) => ({ default: m.TriggersPanel })));
@@ -252,7 +252,7 @@ function TabLabel({ projectId, tab }: { projectId: string; tab: PanelTab }) {
   const artifact = useArtifact(projectId, item?.kind === 'artifact' && !item.url ? item.id : null);
   const goal = useWorkspaceGoal(projectId, item?.kind === 'goal' ? item.id : null);
   const apps = useProjectApps(item?.kind === 'app' ? projectId : null);
-  const session = useLinkedSession(projectId, item);
+  const session = useOpenSession(projectId, item);
   const name =
     item?.kind === 'artifact'
       ? artifact.data?.title
@@ -264,9 +264,9 @@ function TabLabel({ projectId, tab }: { projectId: string; tab: PanelTab }) {
   return <>{(name !== UNTITLED_SESSION_LABEL && name) || labelOf(tab, t)}</>;
 }
 
-/** The session a link in the chat opened: the entry the link's own card read. A session the Agent started keeps the name of its work. */
-function useLinkedSession(projectId: string, item: PanelItem | undefined) {
-  const id = item?.kind === 'session' && item.page ? item.id : '';
+/** An open session, for its own name: the entry a link's card reads too. */
+function useOpenSession(projectId: string, item: PanelItem | undefined) {
+  const id = item?.kind === 'session' ? item.id : '';
   return useQuery({
     queryKey: qk.project.session(projectId, id),
     queryFn: () => getWorkspaceSession(projectId, id, { showErrors: false }),
@@ -340,7 +340,7 @@ function ItemBody({ projectId, item, onClose }: { projectId: string; item: Panel
   if (item.kind === 'app') body = <BotAppFrame projectId={projectId} appId={item.id} />;
   else if (item.kind === 'artifact') body = <ArtifactPanelPreview url={item.url ?? `/workspaces/${projectId}/artifacts/${item.id}`} onClose={onClose} besideChat />;
   else if (item.kind === 'goal') body = GoalViewer ? <GoalViewer projectId={projectId} goalId={item.id} onClose={onClose} /> : <GoalLink projectId={projectId} item={item} />;
-  else if (item.kind === 'session') body = item.page ? <LinkedSession projectId={projectId} sessionId={item.id} /> : <WorkSessionTranscript sessionId={item.id} />;
+  else if (item.kind === 'session') body = <OpenSession projectId={projectId} sessionId={item.id} />;
   else if (item.owner) body = <FilePreview path={item.path} name={item.title} owner={item.owner} onClose={onClose} />;
   // A file of the Drive, opened from the Drive section or by a link in the chat.
   else body = <DriveFileTab projectId={projectId} path={item.path} title={item.title} onClose={onClose} />;
@@ -351,8 +351,8 @@ function ItemBody({ projectId, item, onClose }: { projectId: string; item: Panel
   );
 }
 
-/** A session a link opened: what was said in it, and the way to its own page, where it goes on. */
-function LinkedSession({ projectId, sessionId }: { projectId: string; sessionId: string }) {
+/** An open session, live, and the way to its own page. */
+function OpenSession({ projectId, sessionId }: { projectId: string; sessionId: string }) {
   const t = useTranslations('artifacts');
   return (
     <div className="flex flex-col">
@@ -365,7 +365,7 @@ function LinkedSession({ projectId, sessionId }: { projectId: string; sessionId:
         </Button>
       </div>
       <div className="min-h-0 flex-1">
-        <WorkSessionTranscript key={sessionId} sessionId={sessionId} />
+        <PanelSession key={sessionId} projectId={projectId} sessionId={sessionId} />
       </div>
     </div>
   );

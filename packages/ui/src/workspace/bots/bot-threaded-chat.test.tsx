@@ -211,6 +211,33 @@ describe('the working state', () => {
     expect(document.querySelector('[data-testid="working-step"]')?.textContent).toBe('Thinking');
   });
 
+  test('a click on the line of a working session opens that session beside the chat, before and after its first answer', async () => {
+    const { registerChatSidePanel, useChatSidePanelStore } = await import('../../internal/stores/chat-side-panel-store');
+    const leave = registerChatSidePanel();
+    const opened = async (label: string) => {
+      useChatSidePanelStore.setState({ target: null });
+      const line = [...document.querySelectorAll('button')].find((node) => node.textContent?.includes(label));
+      await act(async () => line?.click());
+      return useChatSidePanelStore.getState().target;
+    };
+    try {
+      const old = new Date(Date.now() - 60_000).toISOString();
+      const first = { ...ask, text: 'Close the May books', created_at: old };
+      stored = [first];
+      await draw({ chat: working });
+      expect(await opened('Thinking')).toMatchObject({ kind: 'session', sessionId: 's' });
+      // Answered, and still at it: "Working on <ask>".
+      stored = [first, message({ message_id: 'b', seq: 2, author: 'agent', session_id: 's', thread_root_id: 'a', text: 'On it.', created_at: old })];
+      await draw({ chat: working });
+      expect(await opened('Close the May books')).toEqual({ kind: 'session', sessionId: 's', title: 'Close the May books' });
+      v2 = false;
+      await draw({ chat: { ...working } });
+      expect(await opened('Close the May books')).toBeNull();
+    } finally {
+      leave();
+    }
+  });
+
   test('a message no worker runs on yet says it starts, never Thinking (KRTX-6061)', async () => {
     stored = [message({ message_id: 'a', text: 'Close the month', created_at: new Date().toISOString() })];
     await draw({ chat: { ...CHAT, waiting_thread_root_ids: ['a'] } });

@@ -357,7 +357,7 @@ interface ThreadedSource {
   readBot: Pick<Bot, 'bot_id' | 'unread'>;
   /** The sessions the Agent started that run now, newest first. The newest is the working row when no thread works. */
   background?: readonly BotRun[];
-  /** Open a session the Agent started in the right panel: My Kortix only (`bot.builtin`). Absent: the started line is plain text. */
+  /** Open a session that works for this chat in the right panel. Absent: its line is plain text. */
   onOpenWork?: (sessionId: string, title: string) => void;
   /** The conversation's top (`BotConversationEmpty`). */
   intro: (props: Omit<BotConversationEmptyProps, 'bot'>) => ReactNode;
@@ -452,6 +452,7 @@ export function BotThreadedChat({
   const expecting = waiting || waitingRoots.length > 0;
   const writers = useMemo(() => liveSessions(workers, expecting), [workers, expecting]);
   // What it asks shows as soon as it asks, not at the next poll of what waits on the person.
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
   const queryClient = useQueryClient();
   // The Agent's sidebar row reads the same fact ("Waiting for you") from the Agents list.
   const readAsks = useCallback(() => {
@@ -507,8 +508,8 @@ export function BotThreadedChat({
       readBot: bot,
       intro: (props) => <BotConversationEmpty bot={bot} {...props} />,
       background,
-      // My Kortix runs other agents for you: its started line opens that work. Any other agent's line stays text.
-      onOpenWork: bot.builtin === true ? openWorkInPanel : undefined,
+      // The Agent's panel shows a live session (`kortix_v2_ux`). Without it, only My Kortix's started line opens its work.
+      onOpenWork: v2 || bot.builtin === true ? openWorkInPanel : undefined,
       history,
       composer: (props) => (
         // The Agent's model sits inside the card, before the voice button.
@@ -524,7 +525,7 @@ export function BotThreadedChat({
         </>
       ),
     }),
-    [bot, chat.workers, waitingRoots, decided, chat.member_count, t, history, projectId, agentFolder, background, asks.work.length],
+    [bot, chat.workers, waitingRoots, decided, chat.member_count, t, history, projectId, agentFolder, background, asks.work.length, v2],
   );
 
   const main = (

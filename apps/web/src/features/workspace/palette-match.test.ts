@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { agentChatResults, agentSettingResults } from './palette-match';
+import { agentChatResults, agentSettingResults, correctQuery, namesAgents } from './palette-match';
 
 const bot = (bot_id: string, name: string, description = '', archived_at: string | null = null) => ({ bot_id, name, description, archived_at });
 const BOTS = [
@@ -60,5 +60,40 @@ describe('agentSettingResults', () => {
   test('at most eight', () => {
     const many = Array.from({ length: 12 }, (_, i) => bot(`a${i}`, `Worker ${i}`));
     expect(agentSettingResults(many, SETTINGS, 'review')).toHaveLength(8);
+  });
+});
+
+describe('namesAgents', () => {
+  test('an agent name or the word for agents, never a word from what an agent is for', () => {
+    expect(namesAgents(BOTS, 'scout', 'Agenten')).toBe(true);
+    expect(namesAgents(BOTS, 'agenten', 'Agenten')).toBe(true);
+    expect(namesAgents(BOTS, 'books', 'Agenten')).toBe(false);
+    expect(namesAgents(BOTS, '', 'Agenten')).toBe(false);
+  });
+});
+
+describe('correctQuery', () => {
+  const TEXTS = ['Triggers schedule cron', 'Review approvals', 'Connectors mcp', 'Settings', 'Auto review', 'Open Session'];
+  const fix = (query: string) => correctQuery(query, TEXTS);
+
+  test('puts a missing, a wrong and a swapped letter right', () => {
+    expect(fix('triger')).toBe('trigger');
+    expect(fix('connecter')).toBe('connector');
+    expect(fix('reveiw')).toBe('review');
+    expect(fix('setings')).toBe('settings');
+    expect(fix('sesion')).toBe('session');
+  });
+
+  test('splits two words typed as one, and keeps the words that match', () => {
+    expect(fix('autoreview')).toBe('auto review');
+    expect(fix('open sesion')).toBe('open session');
+  });
+
+  test('leaves a match, a short word and an unknown word alone', () => {
+    expect(fix('trig')).toBeNull();
+    expect(fix('mpc')).toBeNull();
+    expect(fix('pricing')).toBeNull();
+    expect(fix('zriggers')).toBeNull();
+    expect(fix('')).toBeNull();
   });
 });

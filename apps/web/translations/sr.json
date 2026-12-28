@@ -13161,7 +13161,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + дугачак текст",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "Пријавите се поново да бисте наставили.",
-      "texte3b9f31f9549": "конектори везе mcp openapi postman колекције конектор",
+      "texte3b9f31f9549": "конектори везе mcp openapi postman колекције конектор integrations gmail google calendar notion github",
       "text410083735735": "дозволи",
       "text41089bf34bc8": "Исти конектор видљив је једном агенту, а невидљив другом.",
       "text41112adcd22c": "Обезбеђивање",
@@ -13323,7 +13323,7 @@
       "text45989de49fb7": "Детаљи",
       "text459a23a5980f": "Удобно",
       "text459ff8f45278": "Аутоматски обезбеди групе",
-      "text45a12827a72e": "подршка помоћ faq контакт повраћај новца грешка пријава проблем питање",
+      "text45a12827a72e": "подршка помоћ faq контакт повраћај новца грешка пријава проблем питање feedback",
       "text45afe4152eb7": "Уклонити мапирање?",
       "text45b37f9e9c85": "PageShell",
       "text45b895cb8502": "Тачно поређење, уз разликовање великих и малих слова, са ставком у захтеву групе који шаље IdP.",
@@ -21746,7 +21746,7 @@
       "textba98740fde39": "Потрошња ChatGPT претплате",
       "text856bf8853b69": "Потрошња Claude претплате",
       "text116cd3982a9b": "Ciljevi",
-      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact",
+      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact tasks",
       "textb0571ad96905": "ciljevi cilj ishodi rezultati",
       "text20d55e8c3373": "Отказује се",
       "text3bd428ea044b": "Код за кредите је креиран",
@@ -22759,7 +22759,8 @@
     "appearanceSettings": "Подешавања изгледа",
     "searchWallpapers": "Претражи позадине...",
     "autoReview": "Аутоматски преглед",
-    "agentSettings": "Подешавања агента"
+    "agentSettings": "Подешавања агента",
+    "downloadApps": "Преузми апликације"
   },
   "personalWelcome": {
     "dismiss": "Затвори",

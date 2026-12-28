@@ -13161,7 +13161,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + 长正文",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "重新登录以继续。",
-      "texte3b9f31f9549": "连接器 连接 mcp openapi postman 集合 连接器",
+      "texte3b9f31f9549": "连接器 连接 mcp openapi postman 集合 连接器 integrations gmail google calendar notion github",
       "text410083735735": "允许",
       "text41089bf34bc8": "同一个连接器，一个 agent 可读取，另一个 agent 不可见。",
       "text41112adcd22c": "配置",
@@ -13323,7 +13323,7 @@
       "text45989de49fb7": "详情",
       "text459a23a5980f": "舒适",
       "text459ff8f45278": "自动配置群组",
-      "text45a12827a72e": "支持 帮助 faq 联系 退款 bug 报告 问题 疑问",
+      "text45a12827a72e": "支持 帮助 faq 联系 退款 bug 报告 问题 疑问 feedback",
       "text45afe4152eb7": "移除映射？",
       "text45b37f9e9c85": "PageShell",
       "text45b895cb8502": "与 IdP 发送的群组声明中的条目进行精确、区分大小写的匹配。",
@@ -21746,7 +21746,7 @@
       "textba98740fde39": "ChatGPT 订阅用量",
       "text856bf8853b69": "Claude 订阅用量",
       "text116cd3982a9b": "目标",
-      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact",
+      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact tasks",
       "textb0571ad96905": "目标 目的 成果 结果",
       "text20d55e8c3373": "取消中",
       "text3bd428ea044b": "积分码已创建",
@@ -22759,7 +22759,8 @@
     "appearanceSettings": "外观设置",
     "searchWallpapers": "搜索壁纸...",
     "autoReview": "自动审查",
-    "agentSettings": "智能体设置"
+    "agentSettings": "智能体设置",
+    "downloadApps": "下载应用"
   },
   "personalWelcome": {
     "dismiss": "关闭",

@@ -3950,7 +3950,7 @@ const catalog = {
       "text45808d75bf89": "Webhooks",
       "text45823eaac0c8": "Cookie",
       "text45989de49fb7": "Details",
-      "text45a12827a72e": "support help faq contact refund bug report issue question",
+      "text45a12827a72e": "support help faq contact refund bug report issue question feedback",
       "text45bfe4f17af7": "Browse the catalogue",
       "text45c4fc064e52": "Isolation",
       "text45eca4a01ff2": "Queued prompts may still send. Press Stop again to pause them.",
@@ -7470,7 +7470,8 @@ const catalog = {
     "appearanceSettings": "Appearance settings",
     "searchWallpapers": "Search wallpapers...",
     "autoReview": "Auto review",
-    "agentSettings": "Agent settings"
+    "agentSettings": "Agent settings",
+    "downloadApps": "Download apps"
   },
   "customProvider": {
     "intro": "Endpoints the catalogue does not carry.",

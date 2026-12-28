@@ -13161,7 +13161,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + corpo longo",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "Faça login novamente para continuar.",
-      "texte3b9f31f9549": "conectores conexões mcp openapi postman coleções conector",
+      "texte3b9f31f9549": "conectores conexões mcp openapi postman coleções conector integrations gmail google calendar notion github",
       "text410083735735": "permitir",
       "text41089bf34bc8": "O mesmo conector, legível por um agente e invisível para outro.",
       "text41112adcd22c": "Provisionar",
@@ -13323,7 +13323,7 @@
       "text45989de49fb7": "Detalhes",
       "text459a23a5980f": "Confortável",
       "text459ff8f45278": "Provisionar grupos automaticamente",
-      "text45a12827a72e": "suporte ajuda faq contato reembolso bug relatório problema pergunta",
+      "text45a12827a72e": "suporte ajuda faq contato reembolso bug relatório problema pergunta feedback",
       "text45afe4152eb7": "Remover mapeamento?",
       "text45b37f9e9c85": "PageShell",
       "text45b895cb8502": "Correspondência exata, diferenciando maiúsculas de minúsculas, com uma entrada na declaração de grupo enviada pelo seu IdP.",
@@ -21746,7 +21746,7 @@
       "textba98740fde39": "Uso da assinatura do ChatGPT",
       "text856bf8853b69": "Uso da assinatura do Claude",
       "text116cd3982a9b": "Objetivos",
-      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact",
+      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact tasks",
       "textb0571ad96905": "objetivos objetivo metas resultados",
       "text20d55e8c3373": "Cancelando",
       "text3bd428ea044b": "Código de créditos criado",
@@ -22759,7 +22759,8 @@
     "appearanceSettings": "Configurações de aparência",
     "searchWallpapers": "Pesquisar papéis de parede...",
     "autoReview": "Revisão automática",
-    "agentSettings": "Configurações do agente"
+    "agentSettings": "Configurações do agente",
+    "downloadApps": "Baixar aplicativos"
   },
   "personalWelcome": {
     "dismiss": "Fechar",

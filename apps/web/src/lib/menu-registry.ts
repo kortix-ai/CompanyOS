@@ -632,7 +632,7 @@ export const menuRegistry: MenuItemDef[] = [
     // 'apps' removed: it is the label of `proj-apps` (deployments), so the
     // one-word query for that page returned Connectors as well. 'connector' /
     // 'connectors' / 'connections' still cover everything this row is called.
-    keywords: 'connectors connections mcp openapi postman collections connector',
+    keywords: 'connectors connections mcp openapi postman collections connector integrations gmail google calendar notion github',
   },
   {
     // The person's notification inbox, across projects: the workspace menu's
@@ -789,7 +789,7 @@ export const menuRegistry: MenuItemDef[] = [
     href: '/workspaces/{projectId}/agent',
     requiresProject: true,
     requiresFlag: 'kortix_v2_ux',
-    keywords: 'agents agent all agents bots bot assistant teammate chat needs you sessions point of contact',
+    keywords: 'agents agent all agents bots bot assistant teammate chat needs you sessions tasks point of contact',
   },
   {
     // The project's goals (flag `goals`): the sidebar Goals row
@@ -999,7 +999,7 @@ export const menuRegistry: MenuItemDef[] = [
     // delete-account action, and a support row answering them would push the
     // real destination down the list (command-palette-search.test.ts pins the
     // exact hit set for "account" for this reason).
-    keywords: 'support help faq contact refund bug report issue question',
+    keywords: 'support help faq contact refund bug report issue question feedback',
   },
 
   // ──────────────────────────────────────────────────────────────────────────

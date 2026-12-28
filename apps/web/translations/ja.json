@@ -13161,7 +13161,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + 長い本文",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "続行するにはもう一度サインインしてください。",
-      "texte3b9f31f9549": "コネクター 接続 mcp openapi postman コレクション コネクター",
+      "texte3b9f31f9549": "コネクター 接続 mcp openapi postman コレクション コネクター integrations gmail google calendar notion github",
       "text410083735735": "許可",
       "text41089bf34bc8": "同じコネクターでも、あるエージェントには見え、別のエージェントには見えません。",
       "text41112adcd22c": "Provision",
@@ -13323,7 +13323,7 @@
       "text45989de49fb7": "詳細",
       "text459a23a5980f": "ゆったり",
       "text459ff8f45278": "グループを自動プロビジョニング",
-      "text45a12827a72e": "サポート ヘルプ faq 問い合わせ 返金 バグ報告 問題 質問",
+      "text45a12827a72e": "サポート ヘルプ faq 問い合わせ 返金 バグ報告 問題 質問 feedback",
       "text45afe4152eb7": "マッピングを削除しますか？",
       "text45b37f9e9c85": "PageShell",
       "text45b895cb8502": "IdPが送信するグループクレームのエントリと、大文字と小文字を区別して完全一致します。",
@@ -21746,7 +21746,7 @@
       "textba98740fde39": "ChatGPTサブスクリプションの使用量",
       "text856bf8853b69": "Claudeサブスクリプションの使用量",
       "text116cd3982a9b": "ゴール",
-      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact",
+      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact tasks",
       "textb0571ad96905": "ゴール 目標 目的 成果",
       "text20d55e8c3373": "解約予定",
       "text3bd428ea044b": "クレジットコードを作成しました",
@@ -22759,7 +22759,8 @@
     "appearanceSettings": "外観の設定",
     "searchWallpapers": "壁紙を検索…",
     "autoReview": "自動レビュー",
-    "agentSettings": "エージェントの設定"
+    "agentSettings": "エージェントの設定",
+    "downloadApps": "アプリをダウンロード"
   },
   "personalWelcome": {
     "dismiss": "閉じる",

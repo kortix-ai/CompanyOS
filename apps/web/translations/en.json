@@ -13208,7 +13208,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + long body",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "Sign in again to continue.",
-      "texte3b9f31f9549": "connectors connections mcp openapi postman collections connector",
+      "texte3b9f31f9549": "connectors connections mcp openapi postman collections connector integrations gmail google calendar notion github",
       "text410083735735": "allow",
       "text41089bf34bc8": "The same connector, readable by one agent and invisible to another.",
       "text41112adcd22c": "Provision",
@@ -13370,7 +13370,7 @@
       "text45989de49fb7": "Details",
       "text459a23a5980f": "Comfortable",
       "text459ff8f45278": "Auto-provision groups",
-      "text45a12827a72e": "support help faq contact refund bug report issue question",
+      "text45a12827a72e": "support help faq contact refund bug report issue question feedback",
       "text45afe4152eb7": "Remove mapping?",
       "text45b37f9e9c85": "PageShell",
       "text45b895cb8502": "Exact, case-sensitive match against an entry in the group claim your IdP sends.",
@@ -21793,7 +21793,7 @@
       "textba98740fde39": "ChatGPT subscription usage",
       "text856bf8853b69": "Claude subscription usage",
       "text116cd3982a9b": "Goals",
-      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact",
+      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions tasks point of contact",
       "textb0571ad96905": "goals goal objectives outcomes",
       "text20d55e8c3373": "Cancelling",
       "text3bd428ea044b": "Credit code created",
@@ -22806,7 +22806,8 @@
     "appearanceSettings": "Appearance settings",
     "searchWallpapers": "Search wallpapers...",
     "autoReview": "Auto review",
-    "agentSettings": "Agent settings"
+    "agentSettings": "Agent settings",
+    "downloadApps": "Download apps"
   },
   "personalWelcome": {
     "dismiss": "Dismiss",

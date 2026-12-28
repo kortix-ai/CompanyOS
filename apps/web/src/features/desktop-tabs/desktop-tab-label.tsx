@@ -9,6 +9,7 @@ import { cn } from '@kortix/ui';
 import { ProjectFilesProvider } from '@kortix/ui/files/project/context';
 import { useSessionChangeRequests } from '@kortix/ui/files/project/hooks/use-change-requests';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@kortix/ui/hover-card';
+import { BotMarkTile } from '@kortix/ui/internal/components/bot-mark';
 import { AgentInlineMark } from '@kortix/ui/internal/components/agent-mark';
 import { CustomizeGlyph } from '@kortix/ui/internal/layout/project-settings-nav';
 import { getSessionDisplayTitle } from '@kortix/ui/session/actions/project-session-list-helpers';
@@ -92,13 +93,18 @@ function TabLabelBody({
       <SessionSpaceLabel projectId={projectId} groupId={route.groupId} pinned={pinned} t={t} />
     );
   }
+  if (route?.kind === 'bot') {
+    return <BotLabel projectId={projectId} botId={route.botId} pinned={pinned} t={t} />;
+  }
   if (route?.kind === 'agent') {
     return (
       <Label
         pinned={pinned}
         title={route.name}
         icon={
-          <AgentTabMark projectId={projectId} name={route.name} />
+          <span className="flex size-4 items-center justify-center">
+            <AgentInlineMark slug={route.name} known />
+          </span>
         }
       />
     );
@@ -121,16 +127,26 @@ function TabLabelBody({
   );
 }
 
-/** An agent's mark, with the sidebar row's state on its corner: it works, or it waits for you. */
-function AgentTabMark({ projectId, name }: { projectId: string; name: string }) {
+/** The open agent's name and mark, with the sidebar row's state on its corner: it works, or it waits for you. */
+function BotLabel({ projectId, botId, pinned, t }: { projectId: string; botId: string; pinned: boolean; t: Translate }) {
   const { data: bots } = useBots(projectId);
-  const bot = bots?.find((item) => item.bot_id === name || item.agent_name === name);
+  const bot = bots?.find((item) => item.bot_id === botId);
   const signal = bot ? botRowSignal(bot) : null;
   return (
-    <span className="relative flex size-4 items-center justify-center">
-      <AgentInlineMark slug={name} known />
-      {signal ? <StatusDot tone={BOT_SIGNAL_TONE[signal]} className="absolute -right-0.5 -bottom-0.5 size-1.5" /> : null}
-    </span>
+    <Label
+      pinned={pinned}
+      title={bot?.name ?? t('pages.bots')}
+      icon={
+        bot ? (
+          <span className="relative flex size-4 items-center justify-center">
+            <BotMarkTile bot={bot} tile={16} />
+            {signal ? <StatusDot tone={BOT_SIGNAL_TONE[signal]} className="ring-background absolute -right-1 -bottom-1 size-1.5 ring-2" /> : null}
+          </span>
+        ) : (
+          <AgentIcon className="size-3.5 shrink-0" />
+        )
+      }
+    />
   );
 }
 

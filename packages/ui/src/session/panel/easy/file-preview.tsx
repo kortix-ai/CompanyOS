@@ -64,6 +64,7 @@ import {
   fileShareInput,
 } from '../../../files/viewer/viewer-actions';
 import type { FileTarget } from '../../../files/actions/file-operations';
+import { useDriveLink } from '../../../files/actions/use-drive-link';
 import { sessionFileLink } from '../../../files/actions/file-paths';
 import { useOpenFile } from '../../../files/actions/open-file';
 import { useSessionIds } from '../../../providers/session-ids';
@@ -264,11 +265,12 @@ export function FilePreview({
   const rich = !!owner || isRich(fileName);
 
   const holder = owner ?? (ids.projectId && ids.sessionId ? { projectId: ids.projectId, sessionId: ids.sessionId } : null);
+  const driveLink = useDriveLink(path);
   const target: FileTarget = {
     path,
     name: fileName,
     source: owner ? ownerSource : workspaceFileSource,
-    link: holder ? sessionFileLink(holder, path) : null,
+    link: holder ? sessionFileLink(holder, path) : driveLink,
   };
   // The desktop app's File menu acts on the file this shows.
   useOpenFile(target, useToggleExpanded());

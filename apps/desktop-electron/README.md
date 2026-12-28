@@ -475,8 +475,8 @@ Flow (`src/updater.js`, wired from `src/main.js`):
    shows `Checking…/Downloading… N%`.
 2. A newer version downloads in the **background** — the window stays usable; we
    never block on the download.
-3. Once staged, a **Restart to update** row appears in the sidebar and in the
-   application menu. A web page older than that row gets the native dialog. An
+3. Once staged, a **Restart to update** row appears in the sidebar.
+   A web page older than that row gets the native dialog. An
    update nobody takes installs on the next quit (`autoInstallOnAppQuit`). A 6-hour
    re-check covers long sessions, and **Kortix → Check for Updates…** runs it on
    demand with explicit feedback.

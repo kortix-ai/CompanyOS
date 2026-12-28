@@ -357,7 +357,7 @@ const TabItem = memo(function TabItem({
           </div>
         </ContextMenuTrigger>
         {menuOpen && (
-          <ContextMenuContent className="w-64">
+          <ContextMenuContent className="w-72">
             <ContextMenuItem onClick={() => onNewToRight(tab.id)}>
               <PlusIcon />
               {t('newTabToRight')}

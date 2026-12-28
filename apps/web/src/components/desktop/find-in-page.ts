@@ -8,12 +8,21 @@ export function findVisible(root: HTMLElement, query: string): Range[] {
   const visible: Range[] = [];
   for (const range of findTextRanges(root, query)) {
     const parent = range.startContainer.parentElement;
-    if (!parent || parent.closest('[data-kx-find-bar], .sr-only')) continue;
+    if (!parent || parent.closest('[data-kx-find-bar], [data-sonner-toaster], .sr-only')) continue;
     if (parent.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) continue;
     visible.push(range);
     if (visible.length === FIND_LIMIT) break;
   }
   return visible;
+}
+
+/** Where a fresh search starts: the first match in the page itself, not in the sidebar, the tabs or the header around it. */
+export function firstInContent(ranges: readonly Range[]): number {
+  const at = ranges.findIndex((range) => {
+    const parent = range.startContainer.parentElement;
+    return !!parent?.closest('main, [role="dialog"]') && !parent.closest('header, [role="tablist"], [role="tab"]');
+  });
+  return Math.max(at, 0);
 }
 
 /**

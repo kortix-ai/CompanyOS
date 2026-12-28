@@ -8,6 +8,7 @@ import { FileTypeIcon, fileTypeKind } from '../../icons/file-type-icon';
 import { Download } from '../../internal/icons/download';
 import { FileContextMenu } from '../../files/actions/file-menu';
 import { downloadTarget, type FileTarget } from '../../files/actions/file-operations';
+import { useDriveLink } from '../../files/actions/use-drive-link';
 import { sessionFileLink } from '../../files/actions/file-paths';
 import { useDragOut } from '../../files/actions/use-drag-out';
 import { track } from '../../lib/telemetry';
@@ -48,11 +49,12 @@ export function BotFileCard({ result, shape }: { result: FileResult; shape?: str
   const source = owner ? ownerSource : workspaceFileSource;
   const preview = resultPreview(result.path);
   const open = { label: t('openFile', { name: result.name }), onOpen: () => openPreview(result.path) };
+  const driveLink = useDriveLink(result.path);
   const target: FileTarget = {
     path: result.path,
     name: result.path.split('/').pop() || result.name,
     source,
-    link: owner ? sessionFileLink(owner, result.path) : null,
+    link: owner ? sessionFileLink(owner, result.path) : driveLink,
   };
   return (
     <FileContextMenu target={target} onOpen={open.onOpen}>

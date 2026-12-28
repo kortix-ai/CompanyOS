@@ -6,10 +6,11 @@ import { Input } from '@kortix/ui/input';
 import { KeyHint } from '@kortix/ui/key-hint';
 import { CaretDownIcon, CaretUpIcon, XIcon } from '@phosphor-icons/react';
 import { clearMatches, FIND_HIGHLIGHT_CSS, paintMatches } from '@kortix/ui/workspace/spaces/thread-find';
+import { floatingZ } from '@kortix/ui/lib/z-stack';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useTranslations } from '@/i18n/use-translations';
-import { FIND_LIMIT, findVisible, stepFrom } from './find-in-page';
+import { FIND_LIMIT, findVisible, firstInContent, stepFrom } from './find-in-page';
 
 /** The part of the page a search covers: the dialog on top, else everything. */
 function searchRoot(): HTMLElement {
@@ -74,7 +75,10 @@ export function DesktopFindBar() {
 
   useEffect(() => {
     if (!open) return;
-    const timer = setTimeout(() => show(findVisible(searchRoot(), query), 0), 80);
+    const timer = setTimeout(() => {
+      const list = findVisible(searchRoot(), query);
+      show(list, firstInContent(list));
+    }, 80);
     return () => clearTimeout(timer);
   }, [open, query, show]);
   useEffect(() => clearMatches, []);
@@ -85,7 +89,8 @@ export function DesktopFindBar() {
   return (
     <search
       data-kx-find-bar=""
-      className="bg-popover text-foreground smooth-shadow-ring-sm fixed top-12 right-4 z-[60] flex items-center gap-1 rounded-xl p-1 [-webkit-app-region:no-drag]"
+      style={{ zIndex: floatingZ(1) }}
+      className="bg-popover text-foreground smooth-shadow-ring-sm fixed top-12 right-4 flex items-center gap-1 rounded-xl p-1 [-webkit-app-region:no-drag]"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.stopPropagation();

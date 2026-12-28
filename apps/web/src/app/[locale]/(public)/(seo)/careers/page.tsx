@@ -43,6 +43,15 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function CareersPage() {
+/**
+ * The one-link form is for local review only. `next dev` with
+ * `CAREERS_LINK_APPLY=true` shows it. A build inlines `NODE_ENV`, so it drops
+ * this branch and no deployed environment can turn the form on.
+ */
+export default async function CareersPage() {
+  if (process.env.NODE_ENV === 'development' && process.env.CAREERS_LINK_APPLY === 'true') {
+    const { LinkApply } = await import('@/features/marketing/careers/link-apply');
+    return <CareersPageContent linkApply={<LinkApply />} />;
+  }
   return <CareersPageContent />;
 }

@@ -163,6 +163,10 @@ const ignoredPathParts = [
   // Stories remain English while campaign copy changes. Translate this folder
   // when the copy locks; every other marketing path remains audited.
   '/src/features/marketing/stories/',
+  // The one-link careers form runs only under a local flag, never in a build.
+  // Translate it before it can reach a visitor.
+  '/src/features/marketing/careers/link-apply.tsx',
+  '/src/features/marketing/careers/link-apply-sample.ts',
   '/src/app/[locale]/(public)/(marketing)/launch/',
   // Unannounced Loopmaxxing landing behind KORTIX_PUBLIC_LOOPMAXXING_ENABLED
   // (#12644): the copy is still being cut for the launch. Remove these entries

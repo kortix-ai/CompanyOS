@@ -48,7 +48,7 @@ const ENV_KEYS: [RegExp, Use][] = [
   [/^(TAVILY|SERPER|FIRECRAWL)_/, { rows: ['Tavily; Serper; Firecrawl'] }],
   [/^STAAN_/, { needsRow: 'European Perspective SAS (Staan): held out 2026-12-09, the current offer keeps a US fallback' }],
   [/^TREG_/, { rows: ['Superdesign Dev Pty Ltd'] }],
-  [/^TYPESAFE_/, { needsRow: 'TypeSafe (the agent chat thread router): no row yet, so prod never calls it (threadRouterNoticeServed)' }],
+  [/^TYPESAFE_/, { rows: ['TypeSafe AI, Inc.'] }],
   [/^STRIPE_/, { rows: ['Stripe, Inc.'] }],
   [/^TELNYX_/, { rows: ['Telnyx LLC'] }],
   [/^COMPOSIO_/, { rows: ['Composio'] }],
@@ -87,6 +87,10 @@ const OTHER_EVIDENCE: Record<string, { path?: string; note: string }> = {
   'Superdesign Dev Pty Ltd': {
     path: 'apps/api/src/connectors/kortix-agent/treg.ts',
     note: "Kortix Toolbox's catalog calls treg; on prod only from the row's effective date (tregNoticeServed), when TREG_API_TOKEN is set there",
+  },
+  'TypeSafe AI, Inc.': {
+    path: 'apps/api/src/projects/lib/agent-bots/thread-router.ts',
+    note: "the agent chat thread router; on prod only from the row's effective date (threadRouterNoticeServed), when TYPESAFE_API_KEY is set there",
   },
 };
 

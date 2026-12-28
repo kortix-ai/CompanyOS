@@ -37,7 +37,7 @@ export const SUBPROCESSOR_NOTICE_DAYS = 30;
 /** The time a merged row has to reach prod before its notice gives fewer than 30 days. */
 export const SUBPROCESSOR_RELEASE_DAYS = 7;
 
-export const SUBPROCESSORS_UPDATED = "2026-12-07";
+export const SUBPROCESSORS_UPDATED = "2026-12-28";
 
 /** The first day `row` may process customer personal data (`YYYY-MM-DD`), or null for an established row. */
 export function subprocessorEffectiveDate(row: Subprocessor): string | null {
@@ -172,6 +172,13 @@ export const SUBPROCESSORS_CORE: readonly Subprocessor[] = [
     purpose: "Data tools in Kortix Toolbox (Treg) when an agent uses them",
     location: "United States",
     addedOn: "2026-12-05",
+  },
+  {
+    name: "TypeSafe AI, Inc.",
+    purpose:
+      "Picks the thread a chat message to an agent belongs to, from the message and the chat's recent messages, in workspaces without the EU data boundary",
+    location: "United States",
+    addedOn: "2026-12-28",
   },
   {
     name: "Plain",

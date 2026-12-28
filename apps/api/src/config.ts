@@ -514,10 +514,12 @@ const envSchema = z.object({
   STAAN_API_URL: optUrl('https://api.staan.ai'),
   STAAN_API_KEY: optStr,
   // TypeSafe (Jev): picks the thread of a plain agent chat message
-  // (projects/lib/agent-bots/thread-router.ts). It runs in the United States
-  // only, so it is never called for an account inside the EU data boundary.
+  // (projects/lib/agent-bots/thread-router.ts). The US endpoint: the default
+  // host, api.typesafe.ai, picks a region per request, and the subprocessor row
+  // names the United States. Never called for an account inside the EU data
+  // boundary.
   // Unset: the time rules of threads.ts pick the thread.
-  TYPESAFE_API_URL: optUrl('https://api.typesafe.ai'),
+  TYPESAFE_API_URL: optUrl('https://api.us.typesafe.ai'),
   TYPESAFE_API_KEY: optStr,
 
   // ── Proxy Providers (optional) ───────────────────────────────────────────

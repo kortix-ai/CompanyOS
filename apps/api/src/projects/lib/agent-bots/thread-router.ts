@@ -26,7 +26,7 @@
  * without `TYPESAFE_API_KEY`, and for an account inside the EU data boundary:
  * the service runs in the US only.
  *
- * In prod it also waits for the vendor's subprocessor row to take effect.
+ * In prod it also waits for the effective date of the vendor's subprocessor row.
  *
  * Nothing here throws into a post, and nothing here logs a message, a topic
  * or the model's answer: ids, numbers and the vendor's status only.

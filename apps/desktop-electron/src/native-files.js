@@ -21,21 +21,23 @@ const EXPECT_TTL_MS = 2 * 60_000;
 const ERROR_BAR_MS = 4_000;
 
 /**
- * Types the system runs instead of showing. Kortix never opens one: an agent
- * wrote the file, and one click must not run it. It is shown in its folder.
+ * Types Kortix hands to the system's default app: they show something and run
+ * nothing. An agent wrote the file, so one click must not run it. Every other
+ * type, and a file with no type, is shown in its folder instead. A list of what
+ * to refuse would miss the next type a system learns to run.
  */
-const RUNNABLE = new Set(
+const OPENABLE = new Set(
   (
-    'app action appimage appref-ms bash bat bin cmd com command cpl csh deb desktop dmg exe fish gadget hta inetloc fileloc ' +
-    'inf iso jar js jse ksh lnk mobileconfig mpkg msc msi msix msp osx out pif pkg prefpane ps1 psm1 py rb reg rpm run scf scpt scptd ' +
-    'scr sh terminal tool url vb vbe vbs webloc wflow workflow wsf wsh zsh'
+    'avif bmp gif heic jpeg jpg png tif tiff webp ' +
+    'aac flac m4a m4v mov mp3 mp4 oga ogg wav webm ' +
+    'csv json log markdown md rtf tsv txt yaml yml ' +
+    'docx epub key numbers odp ods odt pages pdf pptx xlsx'
   ).split(' '),
 );
 
-/** Whether opening this file runs something. A file with no extension may be a program. */
+/** Whether opening this file may run something: true for all but the types above. */
 function runsWhenOpened(fileName) {
-  const extension = path.extname(fileName).slice(1).toLowerCase();
-  return extension === '' || RUNNABLE.has(extension);
+  return !OPENABLE.has(path.extname(fileName).slice(1).toLowerCase());
 }
 
 /** A name that stays inside its folder on every system. */

@@ -76,8 +76,8 @@ describe('names', () => {
   });
 
   test('programs and scripts run when opened, documents do not', () => {
-    for (const name of ['a.exe', 'a.COMMAND', 'a.sh', 'a.webloc', 'a.py', 'Makefile']) expect(runsWhenOpened(name)).toBe(true);
-    for (const name of ['q3.pdf', 'plan.md', 'data.xlsx', 'photo.png']) expect(runsWhenOpened(name)).toBe(false);
+    for (const name of ['a.exe', 'a.COMMAND', 'a.sh', 'a.webloc', 'a.py', 'a.docm', 'a.xls', 'a.jnlp', 'a.application', 'a.library-ms', 'a.html', 'a.pdf.exe', 'a.newtype', 'Makefile']) expect(runsWhenOpened(name)).toBe(true);
+    for (const name of ['q3.pdf', 'plan.md', 'data.xlsx', 'photo.PNG']) expect(runsWhenOpened(name)).toBe(false);
   });
 });
 

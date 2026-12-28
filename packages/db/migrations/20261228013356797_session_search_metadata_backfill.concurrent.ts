@@ -25,6 +25,8 @@ export const up = async (pgm) => {
     if (rows[0]?.last == null) break;
     after = rows[0].last;
   }
+  // Whole-table maintenance can outlast an individual 100-row batch.
+  await pgm.db.query(`set statement_timeout = '30min'`);
   await pgm.db.query('vacuum (analyze) kortix.project_sessions');
 };
 export const down = false;

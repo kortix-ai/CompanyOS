@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (a session's chat, terminal and browser as an Agent page tab)
+- `BotTabKind` takes `'session'`, `'terminal'` and `'browser'`. The tab's `ref` is the session id. An older API answers
+  `400` to `setBotTabs` with one of them. A `switch` over the kinds needs a default.
+
 ### Added (a link to every ask)
 - `SessionAsk` and `GrantRequest` carry `review_url`: the ask's page in Review, to pass to whoever decides. Absent from an
   older API.

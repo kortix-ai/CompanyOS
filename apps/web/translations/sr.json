@@ -31284,6 +31284,7 @@
       "noArtifacts": "Još ništa nije objavljeno.",
       "artifactsFailed": "Artefakti nisu učitani",
       "noTerminal": "Terminal se otvara kada agent uradi nešto.",
+      "sessionFailed": "Ova sesija nije mogla da se otvori.",
       "tab": {
         "review": "Pregled",
         "artifacts": "Artefakti",

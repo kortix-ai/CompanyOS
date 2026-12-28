@@ -283,6 +283,12 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       // An artifact, App or goal tab names one of this workspace.
       for (const kind of ['app', 'goal']) (await world.owner.put(BOT_TABS, { tabs: [{ ...plan, kind, ref: 'none' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
       (await world.owner.put(BOT_TABS, { tabs: [{ ...plan, kind: 'artifact', ref: '/Users/nobody/Artifacts/none' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
+      // A session, its terminal and its browser: three tabs of one session the caller may open, by id or by link.
+      const tools = ['session', 'terminal', 'browser'].map((kind) => ({ id: kind, title: 'Books', kind, ref: task.sessionId }));
+      const linked = tools.map((tab) => ({ ...tab, ref: `/workspaces/${params.projectId}/sessions/${tab.ref}` }));
+      (await task.client.put(BOT_TABS, { tabs: linked }, { params: ledger })).status(200).body().has('$.tabs', tools);
+      (await asMember.get(BOT_TABS, { params: ledger })).status(200).body().has('$.tabs', tools);
+      for (const kind of ['session', 'terminal', 'browser']) (await world.owner.put(BOT_TABS, { tabs: [{ ...plan, kind, ref: 'none' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
       (await world.owner.put(BOT_TABS, { tabs: [plan, { ...drive, id: 'plan' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
       (await task.client.put(BOT_TABS, { tabs: [drive] }, { params: ledger })).status(200).body().has('$.tabs', [drive]).has('$.can_edit', true);
       // Another agent's page: 403 when the session may see that Bot, 404 when it may not; never written.

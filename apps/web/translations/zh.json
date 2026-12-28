@@ -31284,6 +31284,7 @@
       "noArtifacts": "还没有发布内容。",
       "artifactsFailed": "制品未能加载",
       "noTerminal": "智能体开始工作后即可打开终端。",
+      "sessionFailed": "无法打开此会话。",
       "tab": {
         "review": "审阅",
         "artifacts": "制品",

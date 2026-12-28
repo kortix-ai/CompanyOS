@@ -31284,6 +31284,7 @@
       "noArtifacts": "Noch nichts veröffentlicht.",
       "artifactsFailed": "Artefakte wurden nicht geladen",
       "noTerminal": "Das Terminal öffnet sich, sobald der Agent an etwas gearbeitet hat.",
+      "sessionFailed": "Diese Sitzung konnte nicht geöffnet werden.",
       "tab": {
         "review": "Review",
         "artifacts": "Artefakte",

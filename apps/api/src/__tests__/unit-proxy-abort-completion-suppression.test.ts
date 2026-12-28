@@ -59,7 +59,9 @@ describe('the completion line of a daemon not-ready 503 on the sandbox proxy', (
     try {
       const app = new OpenAPIHono();
       installHttpMiddleware(app);
-      app.post('/v1/p/:sandboxId/:port/*', notReadyResponse);
+      app.post('/v1/p/:sandboxId/:port/*', (c) => c.req.path.endsWith('/log')
+        ? new Response(null, { status: 503, headers: { 'x-kortix-proxy-hop': 'control_plane' } })
+        : notReadyResponse());
       app.post('/v1/p/:sandboxId/:port', notReadyResponse);
       const env = {
         fetch: (request: Request): Promise<Response> =>
@@ -67,6 +69,8 @@ describe('the completion line of a daemon not-ready 503 on the sandbox proxy', (
             app.fetch(request),
           ) as Promise<Response>,
       };
+      // Best-effort telemetry refused before dialing must not become an outage.
+      await env.fetch(new Request('http://local/v1/p/synthetic/8000/log', { method: 'POST' }));
       // The Stop press during the boot window: the designed pass-through.
       await env.fetch(
         new Request('http://local/v1/p/<sandbox>/8000/session/<session>/abort', { method: 'POST' }),

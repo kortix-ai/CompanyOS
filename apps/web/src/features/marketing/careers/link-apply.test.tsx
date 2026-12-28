@@ -108,16 +108,20 @@ describe('the /careers gate', () => {
     },
   );
 
-  test('without the form, every Apply button opens the application modal', () => {
-    const host = mount(<CareersPage />);
-    const applyButtons = [...host.querySelectorAll('button')].filter(
-      (b) => b.textContent === 'Apply',
-    );
-    expect(applyButtons).toHaveLength(6);
-    expect(host.querySelector('#work-link')).toBeNull();
-    act(() => applyButtons[0].click());
-    expect(document.querySelector('#apply-email')).not.toBeNull();
-  });
+  test.each([0, 1, 2, 3, 4, 5])(
+    'without the form, Apply button %i of 6 opens the application modal',
+    (index) => {
+      const host = mount(<CareersPage />);
+      const applyButtons = [...host.querySelectorAll('button')].filter(
+        (b) => b.textContent === 'Apply',
+      );
+      expect(applyButtons).toHaveLength(6);
+      expect(host.querySelector('#work-link')).toBeNull();
+      expect(document.querySelector('#apply-email')).toBeNull();
+      act(() => applyButtons[index].click());
+      expect(document.querySelector('#apply-email')).not.toBeNull();
+    },
+  );
 
   test('with the form, it is the only field and Apply buttons move focus to it', () => {
     const host = mount(<CareersPage linkApply={<LinkApply />} />);
@@ -149,6 +153,8 @@ describe('LinkApply', () => {
   test('an empty field cannot be submitted and an invalid one explains why', async () => {
     const host = mount(<LinkApply />);
     expect(submitButton(host).disabled).toBe(true);
+    // No name: a native submit before hydration cannot put the link in the address bar.
+    expect(field(host).hasAttribute('name')).toBe(false);
     type(host, 'Ada Example');
     expect(submitButton(host).disabled).toBe(false);
     await submit(host);
@@ -187,6 +193,7 @@ describe('LinkApply', () => {
     expect(host.querySelector('section')).toBeNull();
     expect(field(host).value).toBe(SAMPLE_LINKS[1].href);
     expect(submitButton(host).textContent).toBe('Try again');
+    expect(document.activeElement?.id).toBe('work-link');
     await submit(host);
     await settle();
     expect(host.querySelector('[role="alert"]')).toBeNull();

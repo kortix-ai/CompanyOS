@@ -166,7 +166,7 @@ export function LinkApply(): ReactNode {
           </ul>
           <p className="text-muted-foreground p-6 text-sm text-pretty">
             No application was sent. A summary lists facts from the link, with no score or ranking.
-            A person reads the work and decides.
+            A person would read the work and decide.
           </p>
         </section>
       ) : null}

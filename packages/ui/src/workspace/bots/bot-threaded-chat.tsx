@@ -462,6 +462,7 @@ export function BotThreadedChat({
   const live = useBotChatDrafts(projectId, writers, { messages: stored.messages, onPosted: dm.refetch, onAsked: readAsks });
   // The chat and the messages poll apart: a worker that ends after the last message read gets one more read.
   useRefetchWhenDone(runningIds, dm.refetch);
+  useRefetchWhenDone(runningIds, readAsks);
   // And the other way: an answer that lands while its worker still reads as running re-reads the workers.
   useRefetchWhenAnswered(dm.messages, chat.workers, refetchChat);
   // The workers' sessions are this page's: their turn ends must not toast "Turn finished" over the chat.
@@ -477,8 +478,11 @@ export function BotThreadedChat({
     if (seenAnswerId.current === lastAnswerId) return;
     const first = seenAnswerId.current === undefined;
     seenAnswerId.current = lastAnswerId;
-    if (!first) void queryClient.invalidateQueries({ queryKey: qk.project.bot(projectId, bot.bot_id) });
-  }, [lastAnswerId, queryClient, projectId, bot.bot_id]);
+    if (first) return;
+    void queryClient.invalidateQueries({ queryKey: qk.project.bot(projectId, bot.bot_id) });
+    // The answer can name a change request it opened: what waits on the person is read with it too.
+    readAsks();
+  }, [lastAnswerId, queryClient, projectId, bot.bot_id, readAsks]);
   // A 1:1 has two folders, the viewer's and the Agent's: a file in them opens before any session starts.
   const knownMounts = useCallback(async () => {
     const drive = await queryClient.fetchQuery(projectDriveQueryOptions(projectId, viewerId));

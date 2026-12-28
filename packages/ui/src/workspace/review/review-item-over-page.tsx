@@ -37,7 +37,7 @@ import { afterAnswer, useAutoAdvance, useReviewQueue } from './review-queue';
 import { ReviewCard, ReviewNote } from './review-card';
 import { reviewStatusLabel } from './review-meta';
 import { CloseAction } from '../../session/agents/subagent-dialog-content';
-import { ReviewChat } from './review-chat';
+import { chatAbout, ReviewChat } from './review-chat';
 import { ActivitySide, ReviewSideButtons, type ReviewSide } from './review-side';
 import { SnoozeMenu, useSnoozeLabel } from './snooze-menu';
 import { WorkCard } from './work-card';
@@ -171,7 +171,7 @@ export function ReviewItemOverPage({
                 projectId={projectId}
                 projectName={project.data?.name ?? ''}
                 row={row}
-                chat={<ReviewChat key={chatId} projectId={projectId} sessionId={chatId} item={toItem(row, project.data?.name ?? '')} onClose={close} onLeave={close} />}
+                chat={<ReviewChat key={chatId} projectId={projectId} sessionId={chatId} {...chatAbout(toItem(row, project.data?.name ?? ''))} onClose={close} onLeave={close} />}
                 side={side}
                 activityTarget={side === 'activity' ? activity : null}
                 activity={<ActivitySide target={setActivity} end={<CloseAction onClose={close} />} />}

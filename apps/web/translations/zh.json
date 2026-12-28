@@ -31053,11 +31053,9 @@
       "modelLabel": "模型",
       "modelDefault": "工作区默认",
       "accessLabel": "访问权限",
-      "addPeople": "添加成员或群组",
       "searchPeople": "搜索成员和群组",
       "loadingPeople": "正在加载成员",
       "noPeople": "未找到成员或群组",
-      "owner": "所有者",
       "addPeopleFailed": "智能体已创建，但无法添加以下成员：{names}"
     },
     "chat": {

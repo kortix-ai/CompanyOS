@@ -1,7 +1,7 @@
 'use client';
 
-import type { Bot } from '@kortix/sdk';
-import { useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
+import { getProject, type Bot } from '@kortix/sdk';
+import { contract, qk, useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
 import {
   ArrowsDownUpIcon,
   CheckCircleIcon,
@@ -12,7 +12,10 @@ import {
   TextAaIcon,
 } from '@phosphor-icons/react';
 import { SessionStatusMark } from '../../session/list/session-status-mark';
+import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
+
+import { ProjectFilesProvider } from '../../files/project/context';
 
 import { useTranslations } from '../../i18n';
 import { AgentIcon } from '../../icons';
@@ -38,6 +41,8 @@ import { Skeleton } from '../../primitives/skeleton';
 import { Switch } from '../../primitives/switch';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { FoldButton } from '../sidebar/fold-button';
+import { UndoMergeHost } from '../../session/prompts/session-change-request-prompt';
+import { NeedsYouHoverCard } from './needs-you-hover-card';
 import { needsYouHref } from './bot-needs-you-section';
 import {
   setBotRailAgentShown,
@@ -331,7 +336,21 @@ function RowGlyph({ children }: { children: ReactNode }) {
  * none open. Drawn only while something waits, under a rule; a row opens the
  * place that answers it.
  */
-export function NeedsYouSection({ projectId, botId }: { projectId: string; botId: string | null }) {
+export function NeedsYouSection(props: { projectId: string; botId: string | null }) {
+  const { projectId } = props;
+  const project = useQuery({ queryKey: qk.project.summary(projectId), queryFn: () => getProject(projectId), ...contract('config') });
+  const branch = project.data?.default_branch;
+  return (
+    <ProjectFilesProvider value={{ projectId, ref: branch ?? 'main', defaultBranch: branch }}>
+      {/* Above the rows: Undo merge asks after the merged row, or the whole section, left. */}
+      <UndoMergeHost>
+        <NeedsYouRows {...props} />
+      </UndoMergeHost>
+    </ProjectFilesProvider>
+  );
+}
+
+function NeedsYouRows({ projectId, botId }: { projectId: string; botId: string | null }) {
   const tText = useTranslations('hardcodedUi.i18nComplete');
   const feed = useNeedsYou(projectId, botId ? { bot: botId } : undefined);
   const [expanded, setExpanded] = useState(false);
@@ -368,9 +387,11 @@ export function NeedsYouSection({ projectId, botId }: { projectId: string; botId
           return (
             <SidebarMenuItem key={item.id}>
               {href ? (
-                <SidebarMenuButton asChild className="text-sidebar-foreground" title={item.title}>
-                  <Link href={href}>{body}</Link>
-                </SidebarMenuButton>
+                <NeedsYouHoverCard projectId={projectId} item={item} href={href}>
+                  <SidebarMenuButton asChild className="text-sidebar-foreground">
+                    <Link href={href}>{body}</Link>
+                  </SidebarMenuButton>
+                </NeedsYouHoverCard>
               ) : (
                 <div className="text-sidebar-foreground flex h-8 items-center gap-2 px-2 text-sm">{body}</div>
               )}

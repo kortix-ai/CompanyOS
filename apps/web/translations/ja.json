@@ -31053,11 +31053,9 @@
       "modelLabel": "モデル",
       "modelDefault": "ワークスペースの既定",
       "accessLabel": "アクセス",
-      "addPeople": "メンバーまたはグループを追加",
       "searchPeople": "メンバーとグループを検索",
       "loadingPeople": "メンバーを読み込み中",
       "noPeople": "メンバーまたはグループが見つかりません",
-      "owner": "オーナー",
       "addPeopleFailed": "エージェントは作成されましたが、次のメンバーを追加できませんでした: {names}"
     },
     "chat": {

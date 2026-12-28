@@ -31053,11 +31053,9 @@
       "modelLabel": "Modèle",
       "modelDefault": "Valeur par défaut de l’espace",
       "accessLabel": "Accès",
-      "addPeople": "Ajouter des personnes ou des groupes",
       "searchPeople": "Rechercher des personnes et des groupes",
       "loadingPeople": "Chargement des personnes",
       "noPeople": "Aucune personne ni aucun groupe trouvé",
-      "owner": "Propriétaire",
       "addPeopleFailed": "L’agent est créé, mais ces personnes n’ont pas pu être ajoutées : {names}"
     },
     "chat": {

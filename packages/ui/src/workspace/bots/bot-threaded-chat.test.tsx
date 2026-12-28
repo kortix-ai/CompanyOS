@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { createElement, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Window } from 'happy-dom';
@@ -323,6 +323,23 @@ describe('the working state', () => {
 });
 
 describe('the Agent waits on the person', () => {
+  test('a new answer, and a worker that ends, read what waits on the person at once (a change request)', async () => {
+    const reads = spyOn(client, 'invalidateQueries');
+    const asksRead = () => reads.mock.calls.filter(([filter]) => JSON.stringify(filter?.queryKey) === JSON.stringify(sdk.qk.project.needsYou('p1'))).length;
+    const worker = (status: string) => ({ ...CHAT, workers: [{ run_id: 'r', session_id: 's1', thread_root_id: 'q', status, created_at: new Date().toISOString() }] }) as unknown as BotChat;
+    const question = message({ message_id: 'q', text: 'Rename it' });
+    const answer = (id: string, seq: number) => message({ message_id: id, seq, author: 'agent', user_id: null, thread_root_id: 'q', text: id });
+    stored = [question, answer('a1', 2)];
+    await draw({ chat: worker('running') });
+    expect(asksRead()).toBe(0);
+    stored = [question, answer('a1', 2), answer('a2', 3)];
+    await draw({ chat: worker('running') });
+    expect(asksRead()).toBe(1);
+    await draw({ chat: worker('done') });
+    expect(asksRead()).toBe(2);
+    reads.mockRestore();
+  });
+
   const waitsOn = { ...CHAT, waiting_thread_root_ids: ['m'] };
   const ask = (over: object) => [{ sessionId: 's1', root: null, item: { kind: 'question', created_at: '2026-12-24T10:01:00.000Z' }, ...over }] as typeof asked;
 

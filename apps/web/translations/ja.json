@@ -9429,10 +9429,8 @@
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "フォルダーを開く",
-      "line231JsxTextCopyPath": "パスをコピー",
       "line390JsxTextOpenInTab": "タブで開く",
       "line402JsxTextCheckpointHistory": "バージョン履歴",
-      "line420JsxTextCopyPath": "パスをコピー",
       "line604JsxTextThisFolderIsEmpty": "このフォルダーは空です",
       "line606JsxTextNoFilesOrSubfoldersAtThisPathIn": "現在のバージョンでは、このパスにファイルやサブフォルダーはありません。"
     },
@@ -32678,9 +32676,8 @@
     "openInDefaultApp": "デフォルトのアプリで開く",
     "quickLook": "クイックルック",
     "copyLink": "リンクをコピー",
-    "copyPath": "パスをコピー",
-    "copyAbsolutePath": "絶対パスをコピー",
-    "copyRelativePath": "相対パスをコピー",
+    "copyAbsolutePath": "絶対パス",
+    "copyRelativePath": "相対パス",
     "copyFile": "ファイルをコピー",
     "download": "ダウンロード",
     "downloadAs": "名前を付けてダウンロード…",

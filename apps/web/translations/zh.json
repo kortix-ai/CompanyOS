@@ -9429,10 +9429,8 @@
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "打开文件夹",
-      "line231JsxTextCopyPath": "复制路径",
       "line390JsxTextOpenInTab": "在标签页中打开",
       "line402JsxTextCheckpointHistory": "版本历史",
-      "line420JsxTextCopyPath": "复制路径",
       "line604JsxTextThisFolderIsEmpty": "此文件夹为空",
       "line606JsxTextNoFilesOrSubfoldersAtThisPathIn": "当前版本中此路径下没有文件或子文件夹。"
     },
@@ -32678,9 +32676,8 @@
     "openInDefaultApp": "用默认应用打开",
     "quickLook": "快速查看",
     "copyLink": "复制链接",
-    "copyPath": "复制路径",
-    "copyAbsolutePath": "复制绝对路径",
-    "copyRelativePath": "复制相对路径",
+    "copyAbsolutePath": "绝对路径",
+    "copyRelativePath": "相对路径",
     "copyFile": "复制文件",
     "download": "下载",
     "downloadAs": "下载为…",

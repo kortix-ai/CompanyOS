@@ -3011,9 +3011,7 @@ const catalog = {
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "Open folder",
-      "line231JsxTextCopyPath": "Copy path",
-      "line402JsxTextCheckpointHistory": "Version history",
-      "line420JsxTextCopyPath": "Copy path"
+      "line402JsxTextCheckpointHistory": "Version history"
     },
     "featuresProjectFilesComponentsDriveListView": {
       "line396JsxTextThisFolderIsEmpty": "This folder is empty",
@@ -15298,9 +15296,8 @@ const catalog = {
     "openInDefaultApp": "Open in default app",
     "quickLook": "Quick Look",
     "copyLink": "Copy link",
-    "copyPath": "Copy path",
-    "copyAbsolutePath": "Copy absolute path",
-    "copyRelativePath": "Copy relative path",
+    "copyAbsolutePath": "Absolute path",
+    "copyRelativePath": "Relative path",
     "copyFile": "Copy file",
     "download": "Download",
     "downloadAs": "Download as…",

@@ -9476,10 +9476,8 @@
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "Open folder",
-      "line231JsxTextCopyPath": "Copy path",
       "line390JsxTextOpenInTab": "Open in tab",
       "line402JsxTextCheckpointHistory": "Version history",
-      "line420JsxTextCopyPath": "Copy path",
       "line604JsxTextThisFolderIsEmpty": "This folder is empty",
       "line606JsxTextNoFilesOrSubfoldersAtThisPathIn": "No files or subfolders at this path in the current version."
     },
@@ -32678,9 +32676,8 @@
     "openInDefaultApp": "Open in default app",
     "quickLook": "Quick Look",
     "copyLink": "Copy link",
-    "copyPath": "Copy path",
-    "copyAbsolutePath": "Copy absolute path",
-    "copyRelativePath": "Copy relative path",
+    "copyAbsolutePath": "Absolute path",
+    "copyRelativePath": "Relative path",
     "copyFile": "Copy file",
     "download": "Download",
     "downloadAs": "Download as…",

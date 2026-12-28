@@ -9429,10 +9429,8 @@
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "Отворите фасциклу",
-      "line231JsxTextCopyPath": "Копирај путању",
       "line390JsxTextOpenInTab": "Отвори у таб",
       "line402JsxTextCheckpointHistory": "Историја верзија",
-      "line420JsxTextCopyPath": "Копирај путању",
       "line604JsxTextThisFolderIsEmpty": "Овај фолдер је празан",
       "line606JsxTextNoFilesOrSubfoldersAtThisPathIn": "Нема датотека или поддиректорија на овој путањи у тренутној верзији."
     },
@@ -32678,9 +32676,8 @@
     "openInDefaultApp": "Otvori u podrazumevanoj aplikaciji",
     "quickLook": "Brzi pregled",
     "copyLink": "Kopiraj link",
-    "copyPath": "Kopiraj putanju",
-    "copyAbsolutePath": "Kopiraj apsolutnu putanju",
-    "copyRelativePath": "Kopiraj relativnu putanju",
+    "copyAbsolutePath": "Apsolutna putanja",
+    "copyRelativePath": "Relativna putanja",
     "copyFile": "Kopiraj fajl",
     "download": "Preuzmi",
     "downloadAs": "Preuzmi kao…",

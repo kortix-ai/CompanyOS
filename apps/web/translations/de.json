@@ -9429,10 +9429,8 @@
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "Ordner öffnen",
-      "line231JsxTextCopyPath": "Pfad kopieren",
       "line390JsxTextOpenInTab": "In Tab öffnen",
       "line402JsxTextCheckpointHistory": "Versionsverlauf",
-      "line420JsxTextCopyPath": "Pfad kopieren",
       "line604JsxTextThisFolderIsEmpty": "Dieser Ordner ist leer",
       "line606JsxTextNoFilesOrSubfoldersAtThisPathIn": "In der aktuellen Version gibt es an diesem Pfad keine Dateien oder Unterordner."
     },
@@ -32678,9 +32676,8 @@
     "openInDefaultApp": "In Standard-App öffnen",
     "quickLook": "Übersicht",
     "copyLink": "Link kopieren",
-    "copyPath": "Pfad kopieren",
-    "copyAbsolutePath": "Absoluten Pfad kopieren",
-    "copyRelativePath": "Relativen Pfad kopieren",
+    "copyAbsolutePath": "Absoluter Pfad",
+    "copyRelativePath": "Relativer Pfad",
     "copyFile": "Datei kopieren",
     "download": "Herunterladen",
     "downloadAs": "Herunterladen unter…",

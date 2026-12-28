@@ -117,7 +117,7 @@ export function FileMenuRows({
         }
       >
         <Copy />
-        {t(relative ? 'copyAbsolutePath' : 'copyPath')}
+        {t('copyAbsolutePath')}
       </Item>
       {relative ? (
         <Item onClick={() => copyText(relative, t('pathCopied'))}>

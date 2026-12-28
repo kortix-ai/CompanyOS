@@ -1202,6 +1202,7 @@ test('a starting session left and reopened shows its first prompt before the ser
   }
   const { act, create } = await import('react-test-renderer');
   const { useFirstPromptPreviewStore } = await import('../composer/stores/session-composer-handoff-store');
+  const { resetAllRegisteredPersistedStores } = await import('../../internal/stores/persisted-store-registry');
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const PROMPT = 'synthetic prompt';
   // Ids of its own: the SDK shares a request in flight, and this server never answers them.
@@ -1271,6 +1272,12 @@ test('a starting session left and reopened shows its first prompt before the ser
     await reopenTextless('user-fixture');
     expect(bubbles()).toBe(1);
     await reopenTextless('another-prompt');
+    expect(bubbles()).toBe(0);
+    await reopenTextless('user-fixture');
+    expect(bubbles()).toBe(1);
+    // The next person who signs in on this tab gets none of it.
+    resetAllRegisteredPersistedStores();
+    await reopenTextless('user-fixture');
     expect(bubbles()).toBe(0);
   } finally {
     await act(async () => chat?.unmount());

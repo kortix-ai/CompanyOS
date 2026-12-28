@@ -1335,11 +1335,9 @@ export function SessionChat({
   );
   // The user messages on screen when this session's first authors read
   // landed. A message after them arrived live: the drain may re-mint its id
-  // and the ledger records it a moment later, so its avatar slot is held.
+  // and the ledger records it a moment later, so its avatar slot is held. Set
+  // below, once `working` is known.
   const [loadedUserIds, setLoadedUserIds] = useState<{ sessionId: string; ids: ReadonlySet<string> } | null>(null);
-  if (messageAuthors && loadedUserIds?.sessionId !== sessionId) {
-    setLoadedUserIds({ sessionId, ids: new Set(userMessageIds) });
-  }
   // Names a queued prompt's sender before the authors read lists it. Same
   // cache as the header.
   const { data: sessionParticipants } = useSessionParticipants(projectId, projectSessionId);
@@ -1763,6 +1761,11 @@ export function SessionChat({
     runtimeSessionId: sessionId,
   });
   const isServerBusy = working.state === 'working';
+  // A running turn's message is live too: a session reopened mid-turn paints it
+  // from its first render (KRTX-6064).
+  if (messageAuthors && loadedUserIds?.sessionId !== sessionId) {
+    setLoadedUserIds({ sessionId, ids: new Set(isServerBusy ? userMessageIds.slice(0, -1) : userMessageIds) });
+  }
   // In a shared session only the member who started the run, the session owner
   // or a project manager may stop it. Without it: no Stop, no Esc×3, no "Stop
   // and send" — a send queues behind the turn.
@@ -2823,11 +2826,12 @@ export function SessionChat({
    * pin the route's shell, cannot outlive a navigation, and is invisible to
    * every other reader of the store.
    */
-  // SETTLED: answered, or the session is finished with it (idle, nothing left
-  // in the inbox — Stop, a failure, a delivery that never ran).
+  // SETTLED: loaded and answered (a fast answer can land before the content of
+  // its prompt, KRTX-6064), or the session is finished with it (idle, nothing
+  // left in the inbox — Stop, a failure, a delivery that never ran).
   const firstPromptSettled =
     turns.length > 0 &&
-    (turns[0].assistant.some((reply) => reply.completed_at !== null) ||
+    ((turns[0].user.blocks.length > 0 && turns[0].assistant.some((reply) => reply.completed_at !== null)) ||
       (!isBusy && promptInbox.prompts.length === 0));
   // Guarded render-phase updates, the same shape as `contentPainted` below:
   // mirror the store's copy while the prompt is live, drop it once settled. The

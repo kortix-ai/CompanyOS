@@ -18,7 +18,6 @@ import { useKortixComputerStore } from '../../internal/stores/kortix-computer-st
 import { cn } from '../../lib/utils';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { Button } from '../../primitives/button';
-import { CountBadge } from '../../primitives/count-badge';
 import { ErrorState } from '../../primitives/error-state';
 import Loading from '../../primitives/loading';
 import Hint from '../../primitives/hint';
@@ -766,9 +765,16 @@ function BotHeader({
       <div className="flex shrink-0 items-center gap-px">
         {v2 && changeRequests > 0 ? (
           <Hint side="bottom" label={changeRequestsLabel}>
-            <Button variant="ghost" aria-label={changeRequestsLabel} aria-pressed={panelTab === 'review'} className={cn('px-2', panelTab === 'review' && 'bg-active')} onClick={() => onTogglePanelTab({ key: 'review' })}>
+            <Button variant="ghost" size="icon" aria-label={changeRequestsLabel} aria-pressed={panelTab === 'review'} className={cn('relative mr-2', panelTab === 'review' && 'bg-active')} onClick={() => onTogglePanelTab({ key: 'review' })}>
               <SECTION_ICON.review />
-              <CountBadge count={changeRequests} tone="waiting" />
+              {/* A round count on the button's top right corner, cut out of the bar behind it. It grows to the right, off the icon. */}
+              <span
+                aria-hidden
+                data-slot="change-request-count"
+                className="bg-kortix-blue ring-background pointer-events-none absolute -top-1 left-4.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 pb-px text-[10px] leading-none font-semibold text-white tabular-nums ring-1" // audit:allow a numeral in a 16px disc; no type rung fits
+              >
+                {changeRequests > 9 ? '9+' : changeRequests}
+              </span>
             </Button>
           </Hint>
         ) : null}

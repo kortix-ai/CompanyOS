@@ -136,6 +136,7 @@ describe('the Agent page header', () => {
       updates = ['update', 'own'];
       expect(shown()).toEqual(['2 change requests']);
       expect(labels().indexOf('2 change requests')).toBe(labels().indexOf('Tasks') - 1);
+      expect(render(<BotView projectId={PROJECT} botId="ledger" />)).toMatch(/data-slot="change-request-count"[^>]*>2</);
       v2 = false;
       expect(shown()).toEqual([]);
     } finally {

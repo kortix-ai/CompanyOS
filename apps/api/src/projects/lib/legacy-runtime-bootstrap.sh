@@ -71,6 +71,11 @@ done
 mkdir -p "$STATE_DIR" 2>/dev/null || fail preflight "cannot create $STATE_DIR"
 API=$(readenv KORTIX_API_URL); API="${API%/}"; API="${API%/v1}"
 TOKEN=$(readenv KORTIX_SANDBOX_TOKEN); [ -n "$TOKEN" ] || TOKEN=$(readenv KORTIX_TOKEN)
+# Provider exec does not inherit pt-init's environment. Preserve the recovered
+# gateway identity before stopping the old daemon; the replacement inherits it.
+GATEWAY=$(readenv KORTIX_LLM_BASE_URL)
+[ -z "$TOKEN" ] || export KORTIX_TOKEN="$TOKEN"
+[ -z "$GATEWAY" ] || export KORTIX_LLM_BASE_URL="$GATEWAY"
 # What this run authenticates its own downloads with. Never the box's token
 # when the control plane issued one.
 FETCH_TOKEN="$REPAIR_TOKEN"; [ -n "$FETCH_TOKEN" ] || FETCH_TOKEN="$TOKEN"

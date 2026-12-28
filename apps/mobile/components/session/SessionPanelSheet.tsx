@@ -58,6 +58,7 @@ import { AppWindowIcon, BrowserIcon, GlobeIcon, MonitorIcon } from '@/lib/icons'
 import { getSandboxPortUrl } from '@/lib/platform/client';
 import { artifactsRowVisible } from '@/lib/session/nav-access';
 import { deriveSessionFiles, deriveShownPages, type SessionFile, type ShownPage } from '@/lib/session/session-files';
+import { createRowStore, type RowStore } from '@/lib/session/turn-row-store';
 import { showRowModel } from '@/lib/session/tools/web-show';
 import { useArtifactViewerStore } from '@/stores/artifact-viewer-store';
 import { useToolFilePreviewStore } from '@/stores/tool-file-preview-store';
@@ -83,11 +84,15 @@ export const SessionPanelSheet = React.memo(
     const insets = useSafeAreaInsets();
     const { sandboxUrl } = useSandboxContext();
     const [open, setOpen] = React.useState(false);
-    const modalRef = useSheetHandle(ref, () => setOpen(true));
+    // The portal can still render the previous props when an answer arrives. Read
+    // the transition synchronously and subscribe so it can also resume on return.
+    const [leaving] = React.useState(() => createRowStore(false));
+    const modalRef = useSheetHandle(ref, () => {
+      leaving.set(false);
+      setOpen(true);
+    });
     const previewSheetRef = React.useRef<SheetRef>(null);
     const [previewFile, setPreviewFile] = React.useState<SessionFile | null>(null);
-    // From the start of a close (`onDismiss` runs only after the animation) until the panel is gone or comes back.
-    const [leaving, setLeaving] = React.useState(false);
     const addToChat = useToolFilePreviewStore((s) => s.addToChat);
     useAndroidBack(open, () => modalRef.current?.dismiss());
     useAndroidBack(!!previewFile, () => previewSheetRef.current?.close());
@@ -99,10 +104,10 @@ export const SessionPanelSheet = React.memo(
           title="Previews and files"
           topInset={insets.top}
           enablePanDownToClose
-          onAnimate={(_from, to) => setLeaving(to === -1)}
+          onAnimate={(_from, to) => leaving.set(to === -1)}
           onDismiss={() => {
             setOpen(false);
-            setLeaving(false);
+            leaving.set(true);
           }}>
           {open ? (
             <SessionPanelBody
@@ -110,8 +115,6 @@ export const SessionPanelSheet = React.memo(
               key={`${props.projectId}/${props.projectSessionId}/${props.sessionId}`}
               {...props}
               leaving={leaving}
-              // Android does not report a close that a finger caught halfway: a tap on a row does.
-              onPick={() => setLeaving(false)}
               onPreviewFile={(file) => {
                 setPreviewFile(file);
                 previewSheetRef.current?.open();
@@ -146,9 +149,8 @@ function SessionPanelBody({
   projectId,
   projectSessionId,
   leaving,
-  onPick,
   onPreviewFile,
-}: SessionPanelSheetProps & { leaving: boolean; onPick: () => void; onPreviewFile: (file: SessionFile) => void }) {
+}: SessionPanelSheetProps & { leaving: RowStore<boolean>; onPreviewFile: (file: SessionFile) => void }) {
   const insets = useSafeAreaInsets();
   const thread = useRuntimeThread(sessionId);
   // Counts the rows picked: a browser link opens only while its own tap is the newest.
@@ -156,10 +158,11 @@ function SessionPanelBody({
   const pick = () => {
     haptics.tap();
     picks.current += 1;
-    onPick();
+    // Android may not report a canceled close at the same detent.
+    leaving.set(false);
   };
-  const atRest = React.useContext(SheetSettledContext) && !leaving;
-  const browser = useAgentBrowser(projectId, projectSessionId, picks, atRest);
+  const settled = React.useContext(SheetSettledContext);
+  const browser = useAgentBrowser(projectId, projectSessionId, picks, settled, leaving);
   const desktopUrl = useAgentDesktopUrl();
 
   const files = React.useMemo(() => deriveSessionFiles(thread?.messages), [thread]);
@@ -301,7 +304,10 @@ function PageRow({ page, onPick }: { page: ShownPage; onPick: () => void }) {
 PageRow.ownsRowSeparator = true;
 
 /** The session's cloud browser: whether it runs, what it shows, and a tap that watches it. */
-function useAgentBrowser(projectId: string, projectSessionId: string, picks: React.RefObject<number>, atRest: boolean) {
+function useAgentBrowser(
+  projectId: string, projectSessionId: string, picks: React.RefObject<number>,
+  settled: boolean, leaving: RowStore<boolean>,
+) {
   const toast = useToast();
   const enabled = useFeatureFlag(projectId, 'platinum_browser').enabled;
   const status = useSessionBrowser(projectId, projectSessionId, { enabled });
@@ -313,11 +319,12 @@ function useAgentBrowser(projectId: string, projectSessionId: string, picks: Rea
   React.useLayoutEffect(() => () => { picks.current += 1; }, [picks]);
   /** The answer to the last tap, until the panel rests. It goes with the list: a panel that leaves opens nothing. */
   const [answer, setAnswer] = React.useState<(() => void) | null>(null);
+  const isLeaving = React.useSyncExternalStore(leaving.subscribe, leaving.get);
   React.useEffect(() => {
-    if (!answer || !atRest) return;
+    if (!answer || !settled || isLeaving || leaving.get()) return;
     setAnswer(null);
     answer();
-  }, [answer, atRest]);
+  }, [answer, settled, isLeaving, leaving]);
   /** Shows a new link. `replaces`: the link on screen, for a refresh. */
   const watch = React.useCallback(
     (replaces?: string) => {

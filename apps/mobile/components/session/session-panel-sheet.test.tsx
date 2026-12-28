@@ -43,6 +43,7 @@ let dismiss: (() => void) | undefined;
 let animate: ((from: number, to: number) => void) | undefined;
 let settle: ((settled: boolean) => void) | undefined;
 let opensSettled = true;
+let holdPortalUpdate = false;
 let taps = 0;
 let dismissed = 0;
 const backHandlers: Array<() => boolean> = [];
@@ -66,6 +67,7 @@ await mockGraph(
     'components/session/tool/shared/show-helpers',
     'components/session/SessionFileScope',
     'lib/session/session-files',
+    'lib/session/turn-row-store',
     'lib/session/nav-access',
     'lib/session/tools/web-show',
     'lib/session/tools/web-media',
@@ -93,7 +95,9 @@ await mockGraph(
         dismiss = onDismiss;
         const [settled, setSettled] = React.useState(opensSettled);
         settle = setSettled;
-        return React.createElement('sheet', { title }, <SheetSettledContext.Provider value={settled}>{children}</SheetSettledContext.Provider>);
+        const portal = React.useRef(children);
+        if (!holdPortalUpdate || !children) portal.current = children;
+        return React.createElement('sheet', { title }, <SheetSettledContext.Provider value={settled}>{portal.current}</SheetSettledContext.Provider>);
       },
       useSheetHandle: (ref: React.Ref<SheetHandle>, onOpen?: () => void) => {
         React.useImperativeHandle(ref, () => ({ open: () => onOpen?.(), close: () => {} }));
@@ -175,6 +179,7 @@ beforeEach(() => {
   errors.length = 0;
   mintFails = false;
   opensSettled = true;
+  holdPortalUpdate = false;
   dismissed = 0;
   taps = 0;
   useToolPreviewStore.getState().closePreview();
@@ -485,6 +490,17 @@ for (const refused of [false, true]) {
     expect(errors).toHaveLength(refused ? 1 : 0);
   });
 }
+
+test('a close wins before the Android portal receives updated panel props', async () => {
+  const arrive = await tapBrowserAndHold();
+  holdPortalUpdate = true;
+  await act(async () => animate?.(0, -1));
+  await arrive();
+  expect(watched()).toBeNull();
+  holdPortalUpdate = false;
+  await act(async () => animate?.(-1, 0));
+  expect(watched()).toBe('https://live.example.test/1');
+});
 
 test('a browser link still opens after a swipe that was let go before it arrived', async () => {
   const arrive = await tapBrowserAndHold();

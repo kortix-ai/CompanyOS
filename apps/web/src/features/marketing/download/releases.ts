@@ -23,7 +23,6 @@ export const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`;
 
 export type ReleaseAsset = { name: string; url: string; size: number };
 export type Release = { version: string; assets: ReleaseAsset[] };
-export type CliArch = 'arm64' | 'x64';
 
 /**
  * Whether an asset is the installer for `os`. GitHub publishes `.blockmap`
@@ -102,17 +101,6 @@ export function desktopReleasesPage(channel: DesktopChannel = deploymentChannel(
 export function pickCaptureAsset(assets: ReleaseAsset[], os: DesktopOs): ReleaseAsset | undefined {
   const pattern = { windows: /^kortixcapture.*\.msi$/, macos: /^kortixcapture.*\.pkg$/, linux: /^kortix-capture.*\.deb$/ }[os];
   return pattern ? assets.find((a) => pattern.test(a.name.toLowerCase())) : undefined;
-}
-
-/** CLI binaries are named `kortix-<goos>-<arch>`. Windows publishes none. */
-export function pickCliAsset(
-  assets: ReleaseAsset[],
-  os: DesktopOs,
-  arch: CliArch,
-): ReleaseAsset | undefined {
-  if (os === 'windows') return undefined;
-  const target = `kortix-${os === 'macos' ? 'darwin' : 'linux'}-${arch}`;
-  return assets.find((a) => a.name.toLowerCase() === target);
 }
 
 /** Whole megabytes — the page never needs more precision than that. */

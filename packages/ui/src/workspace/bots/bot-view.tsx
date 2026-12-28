@@ -18,6 +18,7 @@ import { useKortixComputerStore } from '../../internal/stores/kortix-computer-st
 import { cn } from '../../lib/utils';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { Button } from '../../primitives/button';
+import { CountBadge } from '../../primitives/count-badge';
 import { ErrorState } from '../../primitives/error-state';
 import Loading from '../../primitives/loading';
 import Hint from '../../primitives/hint';
@@ -39,9 +40,11 @@ import { BotMarkTile } from '../../internal/components/bot-mark';
 import { isMyKortixBot } from '../../lib/bot-identity';
 import { MyKortixHoverCard } from './my-kortix-hover-card';
 import { agentLinkTarget } from './agent-page-link';
+import { SECTION_ICON } from './agent-panel-icons';
 import { chatTargetTab, openPanelTab, panelKey, usePanelTabs, type PanelTab } from './bot-panel-tabs';
 import { OriginPanelProvider } from './message-origin';
 import type { BotChatSessionRef } from './use-bot-browser';
+import { useAgentChangeRequests } from './use-agent-change-requests';
 import { useChatSidePanel, usePanelFullScreen } from './use-chat-side-panel';
 import { MOD_KEY } from './tasks/task-model';
 
@@ -637,8 +640,9 @@ function BotLayout({
  * A DM is one person and the Bot, so there are no faces, no lock and no
  * Share. At the right, in this order: the
  * tasks (flag `kortix_v2_ux`), the gear and the details panel button
- * (⌘I, only when the Bot has a details panel). Review is in the sidebar's
- * bottom bar, not here.
+ * (⌘I, only when the Bot has a details panel). The Agent's change
+ * requests show here only while some are open; Review itself is in the
+ * sidebar's bottom bar.
  */
 function BotHeader({
   projectId,
@@ -669,6 +673,8 @@ function BotHeader({
   const sidebar = useOptionalSidebar();
   // The v2 Agent page: the name at the leading edge, then what is pinned. Without the flag the bar is as it was.
   const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  const changeRequests = useAgentChangeRequests(projectId, bot, v2).length;
+  const changeRequestsLabel = t('header.changeRequests', { count: changeRequests });
   // The name opens the Agent's settings; a person who cannot change them gets the details panel, if the Bot has one.
   const openName = onOpenSettings ?? onToggleDetails;
   const nameLabel = onOpenSettings ? t('header.settings') : onToggleDetails ? t('chatHeader.details') : undefined;
@@ -758,6 +764,14 @@ function BotHeader({
         </>
       )}
       <div className="flex shrink-0 items-center gap-px">
+        {v2 && changeRequests > 0 ? (
+          <Hint side="bottom" label={changeRequestsLabel}>
+            <Button variant="ghost" aria-label={changeRequestsLabel} aria-pressed={panelTab === 'review'} className={cn('px-2', panelTab === 'review' && 'bg-active')} onClick={() => onTogglePanelTab({ key: 'review' })}>
+              <SECTION_ICON.review />
+              <CountBadge count={changeRequests} tone="waiting" />
+            </Button>
+          </Hint>
+        ) : null}
         {v2 ? (
           <Hint side="bottom" label={tTasks('title')}>
             <Button variant="ghost" size="icon" aria-label={tTasks('title')} aria-pressed={panelTab === 'tasks'} className={cn(panelTab === 'tasks' && 'bg-active')} onClick={() => onTogglePanelTab({ key: 'tasks' })}>

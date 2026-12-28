@@ -31533,6 +31533,7 @@
       "settings": "設定",
       "archived": "アーカイブ済み",
       "textFromPhone": "スマホからメッセージ",
+      "changeRequests": "{count, plural, other {# 件の変更リクエスト}}",
       "workingOn": "{count, plural, other {# 件の作業中}}"
     },
     "apps": {

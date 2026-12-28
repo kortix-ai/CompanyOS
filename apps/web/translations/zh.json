@@ -31533,6 +31533,7 @@
       "settings": "设置",
       "archived": "已归档",
       "textFromPhone": "用手机发消息",
+      "changeRequests": "{count, plural, other {# 个更改请求}}",
       "workingOn": "正在处理 {count, plural, other {# 件事}}"
     },
     "apps": {

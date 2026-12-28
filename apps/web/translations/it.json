@@ -31533,6 +31533,7 @@
       "settings": "Impostazioni",
       "archived": "Archiviato",
       "textFromPhone": "Scrivi dal telefono",
+      "changeRequests": "{count, plural, one {# richiesta di modifica} other {# richieste di modifica}}",
       "workingOn": "Al lavoro su {count, plural, one {# cosa} other {# cose}}"
     },
     "apps": {

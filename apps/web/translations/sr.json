@@ -32671,5 +32671,42 @@
         "cta": "Изабери резервни модел"
       }
     }
+  },
+  "fileActions": {
+    "open": "Otvori",
+    "openInNewWindow": "Otvori u novom prozoru",
+    "openInDefaultApp": "Otvori u podrazumevanoj aplikaciji",
+    "quickLook": "Brzi pregled",
+    "copyLink": "Kopiraj link",
+    "copyPath": "Kopiraj putanju",
+    "copyRelativePath": "Kopiraj relativnu putanju",
+    "copyLocalPath": "Kopiraj putanju na ovom računaru",
+    "copyFile": "Kopiraj fajl",
+    "download": "Preuzmi",
+    "downloadAs": "Preuzmi kao…",
+    "showInFinder": "Prikaži u Finderu",
+    "showInExplorer": "Prikaži u Exploreru",
+    "showInFolder": "Prikaži u folderu",
+    "share": "Podeli…",
+    "linkCopied": "Link je kopiran",
+    "pathCopied": "Putanja je kopirana",
+    "fileCopied": "Fajl je kopiran",
+    "failed": "To nije uspelo",
+    "downloaded": "{name} je preuzet",
+    "downloadFailed": "{name} nije preuzet"
+  },
+  "desktopApp": {
+    "restartToUpdate": "Ponovo pokreni radi ažuriranja",
+    "openAtLogin": "Otvori pri prijavi",
+    "openAtLoginDescription": "Kortix se pokreće kada se prijaviš na ovaj računar.",
+    "offline": "Nisi na mreži. Ono što ovde napišeš ostaje sačuvano.",
+    "find": {
+      "placeholder": "Pronađi na ovoj stranici",
+      "none": "Nema rezultata",
+      "count": "{at} od {count}",
+      "previous": "Prethodni rezultat",
+      "next": "Sledeći rezultat",
+      "close": "Zatvori"
+    }
   }
 }

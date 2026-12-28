@@ -92,9 +92,13 @@ function Row({ glyph, title, titleText, action }: { glyph?: ReactNode; title: Re
   return (
     <div className="flex h-9 w-full min-w-0 items-center gap-2 pr-1 pl-2.5">
       {glyph}
-      <span className="text-foreground min-w-0 flex-1 truncate text-sm" title={titleText}>
-        {title}
-      </span>
+      {titleText ? (
+        <Hint label={titleText} side="top">
+          <span className="text-foreground relative min-w-0 flex-1 truncate text-sm">{title}</span>
+        </Hint>
+      ) : (
+        <span className="text-foreground min-w-0 flex-1 truncate text-sm">{title}</span>
+      )}
       {action ? (
         <span className="duration-normal relative shrink-0 opacity-0 transition-opacity ease-out group-focus-within/outcome:opacity-100 group-hover/outcome:opacity-100 pointer-coarse:opacity-100">
           {action}

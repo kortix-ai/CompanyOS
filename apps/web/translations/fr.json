@@ -32671,5 +32671,42 @@
         "cta": "Choisir un modèle de secours"
       }
     }
+  },
+  "fileActions": {
+    "open": "Ouvrir",
+    "openInNewWindow": "Ouvrir dans une nouvelle fenêtre",
+    "openInDefaultApp": "Ouvrir dans l’app par défaut",
+    "quickLook": "Coup d’œil",
+    "copyLink": "Copier le lien",
+    "copyPath": "Copier le chemin",
+    "copyRelativePath": "Copier le chemin relatif",
+    "copyLocalPath": "Copier le chemin sur cet ordinateur",
+    "copyFile": "Copier le fichier",
+    "download": "Télécharger",
+    "downloadAs": "Télécharger sous…",
+    "showInFinder": "Afficher dans le Finder",
+    "showInExplorer": "Afficher dans l’Explorateur",
+    "showInFolder": "Afficher dans le dossier",
+    "share": "Partager…",
+    "linkCopied": "Lien copié",
+    "pathCopied": "Chemin copié",
+    "fileCopied": "Fichier copié",
+    "failed": "Cela n’a pas fonctionné",
+    "downloaded": "{name} téléchargé",
+    "downloadFailed": "{name} n’a pas été téléchargé"
+  },
+  "desktopApp": {
+    "restartToUpdate": "Redémarrer pour mettre à jour",
+    "openAtLogin": "Ouvrir à la connexion",
+    "openAtLoginDescription": "Kortix démarre quand vous ouvrez votre session sur cet ordinateur.",
+    "offline": "Vous êtes hors ligne. Ce que vous écrivez ici est conservé.",
+    "find": {
+      "placeholder": "Rechercher dans cette page",
+      "none": "Aucun résultat",
+      "count": "{at} sur {count}",
+      "previous": "Résultat précédent",
+      "next": "Résultat suivant",
+      "close": "Fermer"
+    }
   }
 }

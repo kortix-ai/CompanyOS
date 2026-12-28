@@ -8,6 +8,7 @@ import { AnimatedCopyIcon } from '../../animated-copy-icon';
 import { useLocale, useTranslations } from '../../i18n';
 import { Copy } from '../../icons/copy';
 import { useCopy } from '../../internal/hooks/use-copy';
+import { useRightClickMenu } from '../../internal/hooks/use-right-click-menu';
 import { SolidCheckIcon } from '../../internal/icons/solid-check-icon';
 import { cn } from '../../lib/utils';
 import { genuiCopyText, mayHoldGenui } from '../../markdown/genui/to-markdown';
@@ -128,16 +129,17 @@ export function BotMessageActions({
       </Button>
     </Hint>
   ) : null;
+  const rightClick = useRightClickMenu('.group\\/message');
   const moreMenu = (
-    <DropdownMenu key="more">
+    <DropdownMenu key="more" open={rightClick.open} onOpenChange={rightClick.onOpenChange}>
       <Hint label={t('chat.moreActions')} side="top">
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-xs" className={ACTION} aria-label={t('chat.moreActions')}>
+          <Button ref={rightClick.ref} variant="ghost" size="icon-xs" className={ACTION} aria-label={t('chat.moreActions')}>
             <DotsThreeIcon />
           </Button>
         </DropdownMenuTrigger>
       </Hint>
-      <DropdownMenuContent align={reply ? 'start' : 'end'} className="min-w-48">
+      <DropdownMenuContent align={reply ? 'start' : 'end'} className="min-w-48" anchor={rightClick.anchor}>
         {time ? (
           <>
             <DropdownMenuLabel className="text-muted-foreground font-normal tabular-nums">{time}</DropdownMenuLabel>

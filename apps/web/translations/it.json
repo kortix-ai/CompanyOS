@@ -32671,5 +32671,42 @@
         "cta": "Scegli modello di riserva"
       }
     }
+  },
+  "fileActions": {
+    "open": "Apri",
+    "openInNewWindow": "Apri in una nuova finestra",
+    "openInDefaultApp": "Apri nell’app predefinita",
+    "quickLook": "Visualizzazione rapida",
+    "copyLink": "Copia link",
+    "copyPath": "Copia percorso",
+    "copyRelativePath": "Copia percorso relativo",
+    "copyLocalPath": "Copia percorso su questo computer",
+    "copyFile": "Copia file",
+    "download": "Scarica",
+    "downloadAs": "Scarica come…",
+    "showInFinder": "Mostra nel Finder",
+    "showInExplorer": "Mostra in Esplora file",
+    "showInFolder": "Mostra nella cartella",
+    "share": "Condividi…",
+    "linkCopied": "Link copiato",
+    "pathCopied": "Percorso copiato",
+    "fileCopied": "File copiato",
+    "failed": "Non ha funzionato",
+    "downloaded": "{name} scaricato",
+    "downloadFailed": "{name} non è stato scaricato"
+  },
+  "desktopApp": {
+    "restartToUpdate": "Riavvia per aggiornare",
+    "openAtLogin": "Apri all’accesso",
+    "openAtLoginDescription": "Kortix si avvia quando accedi a questo computer.",
+    "offline": "Sei offline. Quello che scrivi qui resta salvato.",
+    "find": {
+      "placeholder": "Cerca in questa pagina",
+      "none": "Nessun risultato",
+      "count": "{at} di {count}",
+      "previous": "Risultato precedente",
+      "next": "Risultato successivo",
+      "close": "Chiudi"
+    }
   }
 }

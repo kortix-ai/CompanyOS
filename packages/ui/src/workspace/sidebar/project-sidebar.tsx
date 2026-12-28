@@ -82,6 +82,7 @@ const SpaceFormModal = lazy(() =>
   import('../session-spaces/space-form-modal').then((m) => ({ default: m.SpaceFormModal })),
 );
 import { SidebarReviewButton } from './footer/project-review-nav';
+import { DesktopUpdateRow } from './footer/desktop-update-row';
 import { SidebarBalanceWarning } from './footer/project-balance-warning';
 import { SidebarUpgradeButton } from './footer/project-upgrade-button';
 import { AgentIcon } from '../../icons/agent';
@@ -163,6 +164,7 @@ const ProjectSidebarFooter = memo(function ProjectSidebarFooter({
             left the sidebar: it stays in Settings → Connected. */}
         <ProjectRepositoryDisconnectedAlert projectId={projectId} />
         <SidebarBalanceWarning accountId={accountId} />
+        <DesktopUpdateRow />
         {chat ? null : (
           <ProjectSidebarConnectRows
             projectId={projectId}

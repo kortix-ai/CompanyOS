@@ -4,7 +4,7 @@ import { AppIcon } from '@kortix/ui/apps';
 import Hint from '@kortix/ui/hint';
 
 import { directSubsessions, sessionParentId, type Artifact, type ProjectSession } from '@kortix/sdk';
-import { useArtifact, useCachedWorkspaceSessions, useFeatureFlag, useProjectApps, useProjectSession, useWorkspaceSessionGroups } from '@kortix/sdk/react';
+import { useArtifact, useBots, useCachedWorkspaceSessions, useFeatureFlag, useProjectApps, useProjectSession, useWorkspaceSessionGroups } from '@kortix/sdk/react';
 import { cn } from '@kortix/ui';
 import { ProjectFilesProvider } from '@kortix/ui/files/project/context';
 import { useSessionChangeRequests } from '@kortix/ui/files/project/hooks/use-change-requests';
@@ -22,6 +22,9 @@ import { relativeTime } from '@/features/artifacts/artifact-meta';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
 import { isPrototypeKey, ownEntry, type TabRoute } from './tab-route';
 import { AgentIcon } from '@kortix/ui/icons';
+import { StatusDot } from '@kortix/ui/status';
+import { botRowSignal } from '@kortix/ui/workspace/bots/bot-nav-model';
+import { BOT_SIGNAL_TONE } from '@kortix/ui/workspace/bots/bot-status';
 /* ─── Session signals: the sidebar's own data ─────────────────────────────── */
 
 interface SessionSignals {
@@ -95,9 +98,7 @@ function TabLabelBody({
         pinned={pinned}
         title={route.name}
         icon={
-          <span className="flex size-4 items-center justify-center">
-            <AgentInlineMark slug={route.name} known />
-          </span>
+          <AgentTabMark projectId={projectId} name={route.name} />
         }
       />
     );
@@ -117,6 +118,19 @@ function TabLabelBody({
         )
       }
     />
+  );
+}
+
+/** An agent's mark, with the sidebar row's state on its corner: it works, or it waits for you. */
+function AgentTabMark({ projectId, name }: { projectId: string; name: string }) {
+  const { data: bots } = useBots(projectId);
+  const bot = bots?.find((item) => item.bot_id === name || item.agent_name === name);
+  const signal = bot ? botRowSignal(bot) : null;
+  return (
+    <span className="relative flex size-4 items-center justify-center">
+      <AgentInlineMark slug={name} known />
+      {signal ? <StatusDot tone={BOT_SIGNAL_TONE[signal]} className="absolute -right-0.5 -bottom-0.5 size-1.5" /> : null}
+    </span>
   );
 }
 

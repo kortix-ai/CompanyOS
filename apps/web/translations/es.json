@@ -32671,5 +32671,42 @@
         "cta": "Elegir modelo de respaldo"
       }
     }
+  },
+  "fileActions": {
+    "open": "Abrir",
+    "openInNewWindow": "Abrir en una ventana nueva",
+    "openInDefaultApp": "Abrir en la app predeterminada",
+    "quickLook": "Vista rápida",
+    "copyLink": "Copiar enlace",
+    "copyPath": "Copiar ruta",
+    "copyRelativePath": "Copiar ruta relativa",
+    "copyLocalPath": "Copiar la ruta en este ordenador",
+    "copyFile": "Copiar archivo",
+    "download": "Descargar",
+    "downloadAs": "Descargar como…",
+    "showInFinder": "Mostrar en el Finder",
+    "showInExplorer": "Mostrar en el Explorador",
+    "showInFolder": "Mostrar en la carpeta",
+    "share": "Compartir…",
+    "linkCopied": "Enlace copiado",
+    "pathCopied": "Ruta copiada",
+    "fileCopied": "Archivo copiado",
+    "failed": "No ha funcionado",
+    "downloaded": "{name} descargado",
+    "downloadFailed": "{name} no se ha descargado"
+  },
+  "desktopApp": {
+    "restartToUpdate": "Reiniciar para actualizar",
+    "openAtLogin": "Abrir al iniciar sesión",
+    "openAtLoginDescription": "Kortix se abre cuando inicias sesión en este ordenador.",
+    "offline": "No tienes conexión. Lo que escribas aquí se guarda.",
+    "find": {
+      "placeholder": "Buscar en esta página",
+      "none": "Sin resultados",
+      "count": "{at} de {count}",
+      "previous": "Resultado anterior",
+      "next": "Resultado siguiente",
+      "close": "Cerrar"
+    }
   }
 }

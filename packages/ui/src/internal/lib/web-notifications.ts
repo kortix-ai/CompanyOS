@@ -45,6 +45,7 @@ import {
   type SessionStackItem,
 } from '../notifications/session-toast-cards';
 import { decodeSpaceSegment } from '../../lib/routes';
+import { focusDesktopWindow, isDesktop } from './desktop';
 import { logger } from './logger';
 import { softNavigate } from './navigation/router-bridge';
 import { projectSessionHref } from './navigation/session-href';
@@ -493,6 +494,8 @@ export function sendWebNotification(
 
       notification.onclick = () => {
         window.focus();
+        // The desktop app: `focus()` alone leaves a hidden or minimized window where it is.
+        if (isDesktop()) void focusDesktopWindow();
         notification?.close();
         openPayload(payload);
         payload.onClick?.();

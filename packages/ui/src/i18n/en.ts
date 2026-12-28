@@ -15291,6 +15291,43 @@ const catalog = {
         "cta": "Choose backup model"
       }
     }
+  },
+  "fileActions": {
+    "open": "Open",
+    "openInNewWindow": "Open in new window",
+    "openInDefaultApp": "Open in default app",
+    "quickLook": "Quick Look",
+    "copyLink": "Copy link",
+    "copyPath": "Copy path",
+    "copyRelativePath": "Copy relative path",
+    "copyLocalPath": "Copy path on this computer",
+    "copyFile": "Copy file",
+    "download": "Download",
+    "downloadAs": "Download as…",
+    "showInFinder": "Show in Finder",
+    "showInExplorer": "Show in Explorer",
+    "showInFolder": "Show in folder",
+    "share": "Share…",
+    "linkCopied": "Link copied",
+    "pathCopied": "Path copied",
+    "fileCopied": "File copied",
+    "failed": "That did not work",
+    "downloaded": "Downloaded {name}",
+    "downloadFailed": "{name} did not download"
+  },
+  "desktopApp": {
+    "restartToUpdate": "Restart to update",
+    "openAtLogin": "Open at login",
+    "openAtLoginDescription": "Kortix starts when you sign in to this computer.",
+    "offline": "You are offline. What you type here is kept.",
+    "find": {
+      "placeholder": "Find on this page",
+      "none": "No results",
+      "count": "{at} of {count}",
+      "previous": "Previous match",
+      "next": "Next match",
+      "close": "Close"
+    }
   }
 };
 

@@ -153,6 +153,7 @@ export function useSessionFileSource(owner: FileOwner, asleep: AsleepPolicy = 'r
         }, [query.data]);
         return { blobUrl, blob: query.data ?? null, isLoading: query.isLoading, error: query.error?.message ?? null };
       },
+      read: (path) => bytes(path, asleep === 'report' ? 'report' : 'wake'),
       download: async (path, name) => {
         const url = URL.createObjectURL(await bytes(path, asleep === 'report' ? 'report' : 'wake'));
         const link = document.createElement('a');

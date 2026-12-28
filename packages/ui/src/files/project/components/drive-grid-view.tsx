@@ -25,6 +25,7 @@ import { cn } from '../../../lib/utils';
 import { ManifestIssueMark } from './manifest-issue-mark';
 import Loading from '../../../primitives/loading';
 import { Copy } from '../../../icons/copy';
+import { relativeFilePath } from '../../actions/file-paths';
 import {
   ArrowUpRightIcon as ArrowUpRight,
   ClipboardIcon as ClipboardCopy,
@@ -33,6 +34,7 @@ import {
   DotsThreeIcon as MoreVertical,
   HardDriveIcon,
   LockSimpleIcon,
+  PathIcon,
   PencilSimpleIcon,
   ScissorsIcon as Scissors,
   ShareNetworkIcon,
@@ -152,6 +154,7 @@ function DriveMenuSharedItems({
   | 'copyPathLabel'
 >) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tFile = useTranslations('fileActions');
   const hasEditActions = Boolean(onRename || onDelete);
 
   return (
@@ -172,6 +175,12 @@ function DriveMenuSharedItems({
         <Copy />
         {copyPathLabel}
       </Item>
+      {node.path.startsWith('/workspace/') ? (
+        <Item onClick={() => navigator.clipboard.writeText(relativeFilePath(node.path) ?? node.path)}>
+          <PathIcon />
+          {tFile('copyRelativePath')}
+        </Item>
+      ) : null}
       {hasEditActions && (
         <>
           <Separator />

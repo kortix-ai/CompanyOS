@@ -1,5 +1,6 @@
 'use client';
 
+import { OfflineLine } from './offline-line';
 import { errorToast } from '../../primitives/toast';
 import { type UiSlashAction, useUiHostConfig, useUiViewerId } from '../../providers/ui-provider';
 import { attachmentMime } from '../../internal/lib/attachment-mime';
@@ -2644,6 +2645,7 @@ function ComposerImpl(props: SessionChatInputProps) {
       )}
     >
       {providerModal}
+      <OfflineLine />
       <ComposerAboveCard {...props} {...aboveProps} />
       <ComposerCard {...props} {...cardProps} />
     </div>

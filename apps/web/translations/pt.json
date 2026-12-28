@@ -32671,5 +32671,42 @@
         "cta": "Escolher modelo reserva"
       }
     }
+  },
+  "fileActions": {
+    "open": "Abrir",
+    "openInNewWindow": "Abrir em nova janela",
+    "openInDefaultApp": "Abrir no app padrão",
+    "quickLook": "Visualização rápida",
+    "copyLink": "Copiar link",
+    "copyPath": "Copiar caminho",
+    "copyRelativePath": "Copiar caminho relativo",
+    "copyLocalPath": "Copiar caminho neste computador",
+    "copyFile": "Copiar arquivo",
+    "download": "Baixar",
+    "downloadAs": "Baixar como…",
+    "showInFinder": "Mostrar no Finder",
+    "showInExplorer": "Mostrar no Explorador",
+    "showInFolder": "Mostrar na pasta",
+    "share": "Compartilhar…",
+    "linkCopied": "Link copiado",
+    "pathCopied": "Caminho copiado",
+    "fileCopied": "Arquivo copiado",
+    "failed": "Não funcionou",
+    "downloaded": "{name} baixado",
+    "downloadFailed": "{name} não foi baixado"
+  },
+  "desktopApp": {
+    "restartToUpdate": "Reiniciar para atualizar",
+    "openAtLogin": "Abrir ao iniciar sessão",
+    "openAtLoginDescription": "O Kortix abre quando você entra neste computador.",
+    "offline": "Você está offline. O que você escrever aqui fica guardado.",
+    "find": {
+      "placeholder": "Buscar nesta página",
+      "none": "Nenhum resultado",
+      "count": "{at} de {count}",
+      "previous": "Resultado anterior",
+      "next": "Próximo resultado",
+      "close": "Fechar"
+    }
   }
 }

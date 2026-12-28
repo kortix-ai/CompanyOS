@@ -58,6 +58,7 @@ import { useBotRailView } from './bot-rail-state';
 import { BotRowMenu, plainPreview, useBotOpenIntent } from './bot-sidebar-list';
 import { FoldButton } from '../sidebar/fold-button';
 import { BOT_SIGNAL_TONE, useBotRowPreview } from './bot-status';
+import { useAgentFileDrop } from './use-agent-file-drop';
 import { MyKortixHoverCard } from './my-kortix-hover-card';
 
 const QuickAgentDialog = lazy(() =>
@@ -132,6 +133,7 @@ function AgentRow({
   const sidebar = useOptionalSidebar();
   const intent = useBotOpenIntent(projectId, bot.bot_id);
   const raw = useBotRowPreview(bot);
+  const fileDrop = useAgentFileDrop(projectId, bot.bot_id);
   const href = uiRoutes().bots?.(projectId, bot.bot_id);
   if (!href) return null;
   const signal = botRowSignal(bot);
@@ -190,7 +192,7 @@ function AgentRow({
     </SidebarMenuButton>
   );
   return (
-    <SidebarMenuItem>
+    <SidebarMenuItem {...fileDrop.props} className={cn('rounded-lg', fileDrop.over && 'bg-sidebar-accent')}>
       {isMyKortixBot(bot) ? (
         <MyKortixHoverCard projectId={projectId} botId={bot.bot_id} side="right" align="start">
           {button}

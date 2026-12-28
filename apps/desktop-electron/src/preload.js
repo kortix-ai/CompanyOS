@@ -82,6 +82,10 @@ contextBridge.exposeInMainWorld('kortixDesktop', {
   // the composer's dictation on macOS only when the shell says so: an older
   // build has no entitlement, and macOS refuses its microphone silently.
   microphone: true,
+  // Downloads end in a `kortix-desktop-download` event, and the `file_*`
+  // commands exist. An older shell has neither, and the web app keeps its own
+  // "Downloaded" toast there.
+  files: true,
 });
 
 ipcRenderer.on('kortix:command', (_event, command) => {
@@ -100,6 +104,15 @@ ipcRenderer.on('kortix:quick-entry-select', (_event, kind, value) => {
   window.dispatchEvent(
     new CustomEvent('kortix-desktop-quick-entry-select', { detail: JSON.stringify({ kind, value }) }),
   );
+});
+
+// A download ended, or an update is ready. The detail is a JSON string: an
+// object built in this isolated world would reach the page as null.
+ipcRenderer.on('kortix:download', (_event, download) => {
+  window.dispatchEvent(new CustomEvent('kortix-desktop-download', { detail: JSON.stringify(download) }));
+});
+ipcRenderer.on('kortix:update', (_event, state) => {
+  window.dispatchEvent(new CustomEvent('kortix-desktop-update', { detail: JSON.stringify(state) }));
 });
 
 const setFullscreenState = (fullscreen) => {

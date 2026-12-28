@@ -38,7 +38,10 @@ const {
   freshPrompt,
   normalizeAttachments,
   normalizeTarget,
+  isAgentTarget,
   keptPick,
+  MAX_ATTACHMENTS,
+  MAX_ATTACHMENT_BYTES,
   pickedSession,
   pickerItems,
   quickEntryBounds,
@@ -288,17 +291,19 @@ function setupQuickEntry({ dir, openMainWindow, getMainWindow }) {
       pickedId = sessionId;
       sendState();
     };
+    const row = (item) => ({
+      label: item.label,
+      sublabel: item.statusText,
+      icon: statusIcon(item.status),
+      type: 'checkbox',
+      checked: item.checked,
+      click: choose(item.sessionId),
+    });
+    const group = (title, items) => (items.length ? [{ type: 'separator' }, { label: title, enabled: false }, ...items.map(row)] : []);
     const template = [
       { label: fresh.label, type: 'checkbox', checked: fresh.checked, click: choose(null) },
-      ...(recent.length ? [{ type: 'separator' }, { label: 'Recent sessions', enabled: false }] : []),
-      ...recent.map((item) => ({
-        label: item.label,
-        sublabel: item.statusText,
-        icon: statusIcon(item.status),
-        type: 'checkbox',
-        checked: item.checked,
-        click: choose(item.sessionId),
-      })),
+      ...group('Agents', recent.filter((item) => isAgentTarget(item.sessionId))),
+      ...group('Recent sessions', recent.filter((item) => !isAgentTarget(item.sessionId))),
     ];
     Menu.buildFromTemplate(template).popup({
       window: win,
@@ -482,8 +487,27 @@ function setupQuickEntry({ dir, openMainWindow, getMainWindow }) {
       const prompt = freshPrompt(pending, Date.now());
       pending = null;
       if (!prompt) return null;
-      const { text, files, projectId, sessionId } = prompt;
-      return { text, files, ...(sessionId ? { projectId, sessionId } : {}) };
+      const { text, files, projectId, sessionId, draft } = prompt;
+      return { text, files, ...(draft ? { draft: true } : {}), ...(sessionId ? { projectId, sessionId } : {}) };
+    },
+    /**
+     * Files dropped on the Dock icon: a new message with them attached, unsent.
+     * Read here, at most 10 files of 20 MB each (`normalizeAttachments`).
+     */
+    attachFiles(paths) {
+      const read = paths.slice(0, MAX_ATTACHMENTS).flatMap((filePath) => {
+        try {
+          if (!fs.statSync(filePath).isFile() || fs.statSync(filePath).size > MAX_ATTACHMENT_BYTES) return [];
+          return [{ name: path.basename(filePath), bytes: new Uint8Array(fs.readFileSync(filePath)) }];
+        } catch {
+          return [];
+        }
+      });
+      const files = normalizeAttachments(read);
+      openMainWindow();
+      if (!files.length) return;
+      pending = { text: '', files, draft: true, at: Date.now() };
+      getMainWindow()?.webContents.send('kortix:quick-entry');
     },
     /** The project a new session starts in, and its recent sessions, for the picker. */
     setTarget(value) {

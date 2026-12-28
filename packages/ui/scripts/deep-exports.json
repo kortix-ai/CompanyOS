@@ -71,6 +71,7 @@
     "./customize/shared/with-search",
     "./customize/triggers/schedule-view",
     "./customize/triggers/schedule/schedule-copy",
+    "./files/actions/desktop-downloads",
     "./files/file-preview-host",
     "./files/project/components/change-request-detail-dialog",
     "./files/project/components/drive-upload-tray",
@@ -313,7 +314,11 @@
     "./workspace/admin/project-admin-dashboard",
     "./workspace/admin/simple-settings",
     "./workspace/admin/workspace-settings-rail",
+    "./workspace/bots/agent-composer-key",
     "./workspace/bots/agent-sections",
+    "./workspace/bots/bot-nav-model",
+    "./workspace/bots/bot-needs-you-section",
+    "./workspace/bots/bot-status",
     "./workspace/bots/bots-home-skeleton",
     "./workspace/bots/bots-page",
     "./workspace/home/access-requests-bell",
@@ -377,6 +382,7 @@
     "./workspace/sidebar/use-workspace-list",
     "./workspace/sidebar/workspace-menu-model",
     "./workspace/sidebar/workspace-menu-section",
-    "./workspace/space/space-page"
+    "./workspace/space/space-page",
+    "./workspace/spaces/thread-find"
   ]
 }

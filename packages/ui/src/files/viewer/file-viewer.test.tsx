@@ -285,7 +285,6 @@ describe('FileViewer actions', () => {
       </Wrapped>,
     );
     expect(nested).toContain('src / pages /');
-    expect(nested).toContain('title="/workspace/src/pages/Home.tsx"');
   });
 
   test('Copy is an icon button in the pill, before Copy link', () => {

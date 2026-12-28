@@ -1,5 +1,9 @@
 "use client";
 
+import { downloadTarget, type FileTarget } from '../actions/file-operations';
+import { sessionFileLink } from '../actions/file-paths';
+import { useOpenFile } from '../actions/open-file';
+import { desktopHasFiles } from '../../internal/lib/desktop';
 import { RequestAccess } from "../../access/grant-requests/request-access";
 import { Button } from "../../primitives/button";
 import { ButtonGroup } from "../../primitives/button-group";
@@ -256,6 +260,12 @@ export function FilePreviewModal({
   );
 
 
+  const target: FileTarget | null =
+    isOpen && selectedFilePath && !listed
+      ? { path: selectedFilePath, name: fileName, source, link: shareContext ? sessionFileLink(shareContext, selectedFilePath) : null }
+      : null;
+  useOpenFile(target, embedded ? () => setExpanded((on) => !on) : undefined);
+
   // The dialog surface — focus target for the trap and the focus-on-open below.
   const surfaceRef = useRef<HTMLDivElement | null>(null);
 
@@ -414,8 +424,9 @@ export function FilePreviewModal({
   const handleDownload = useCallback(async () => {
     if (!selectedFilePath) return;
     try {
-      await source.download(selectedFilePath, fileName);
-      successToast(
+      await downloadTarget({ path: selectedFilePath, name: fileName, source });
+      // The desktop app says it itself, with Open and Show in Finder.
+      if (!desktopHasFiles()) successToast(
         tI18nHardcoded("i18nComplete.text7eca5e05f915", { value0: fileName }),
       );
     } catch {
@@ -442,6 +453,7 @@ export function FilePreviewModal({
           path={selectedFilePath ?? undefined}
           fileName={fileName}
           nameRef={nameRef}
+          target={target ?? undefined}
         >
           {source.useRefresh && (
             <RefreshButton onRefresh={refresh} refreshing={refreshing} />

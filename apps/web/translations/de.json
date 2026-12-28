@@ -32671,5 +32671,42 @@
         "cta": "Ersatzmodell wählen"
       }
     }
+  },
+  "fileActions": {
+    "open": "Öffnen",
+    "openInNewWindow": "In neuem Fenster öffnen",
+    "openInDefaultApp": "In Standard-App öffnen",
+    "quickLook": "Übersicht",
+    "copyLink": "Link kopieren",
+    "copyPath": "Pfad kopieren",
+    "copyRelativePath": "Relativen Pfad kopieren",
+    "copyLocalPath": "Pfad auf diesem Computer kopieren",
+    "copyFile": "Datei kopieren",
+    "download": "Herunterladen",
+    "downloadAs": "Herunterladen unter…",
+    "showInFinder": "Im Finder anzeigen",
+    "showInExplorer": "Im Explorer anzeigen",
+    "showInFolder": "Im Ordner anzeigen",
+    "share": "Teilen…",
+    "linkCopied": "Link kopiert",
+    "pathCopied": "Pfad kopiert",
+    "fileCopied": "Datei kopiert",
+    "failed": "Das hat nicht geklappt",
+    "downloaded": "{name} heruntergeladen",
+    "downloadFailed": "{name} wurde nicht heruntergeladen"
+  },
+  "desktopApp": {
+    "restartToUpdate": "Zum Aktualisieren neu starten",
+    "openAtLogin": "Bei der Anmeldung öffnen",
+    "openAtLoginDescription": "Kortix startet, wenn du dich an diesem Computer anmeldest.",
+    "offline": "Du bist offline. Was du hier schreibst, bleibt erhalten.",
+    "find": {
+      "placeholder": "Auf dieser Seite suchen",
+      "none": "Keine Treffer",
+      "count": "{at} von {count}",
+      "previous": "Vorheriger Treffer",
+      "next": "Nächster Treffer",
+      "close": "Schließen"
+    }
   }
 }

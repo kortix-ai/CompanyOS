@@ -45,6 +45,8 @@ import type { AttachmentSubmission } from '../../session/composer/attachment-sub
 import { SessionChatInput, type AttachedFile, type TrackedMention } from '../../session/composer/session-chat-input';
 import { appendMentionRefs } from '../../internal/lib/project-preamble';
 import { markdownToPlainText } from '../spaces/space-timeline';
+import { useSessionComposerPrefillStore, useSessionPrefill } from '../../session/composer/stores/session-composer-prefill-store';
+import { agentComposerKey } from './agent-composer-key';
 import { useAgentMentions } from './use-agent-mentions';
 import { BOT_CARD_CLASS, focusBotComposer, ReplyComposer, type BotReplyTarget } from './bot-composer';
 import { BotChatSkeleton } from './bot-chat-skeleton';
@@ -524,6 +526,7 @@ export function BotThreadedChat({
           projectId={projectId}
           agentName={bot.bot_id}
           agentFolder={agentFolder}
+          prefillKey={agentComposerKey(projectId, bot.bot_id)}
           modelSwitcher={<BotModelSwitcher projectId={projectId} bot={bot} />}
           {...props}
         />
@@ -892,7 +895,10 @@ function AgentMessageComposer({
   history,
   onSend,
   modelSwitcher,
+  prefillKey = '',
 }: ThreadComposerProps & {
+  /** Takes a draft handed over from outside the chat: Quick Entry, or files dropped on the Agent's row. */
+  prefillKey?: string;
   projectId: string;
   agentName: string;
   /** The Agent's model control, drawn in the card before the voice button. */
@@ -903,6 +909,8 @@ function AgentMessageComposer({
   const t = useTranslations('botPage.chat');
   const draftScope = useMemo(() => ({ kind: 'session' as const, sessionId: scope }), [scope]);
   const mentions = useAgentMentions(projectId, agentName);
+  const prefill = useSessionPrefill(prefillKey);
+  const clearPrefill = useCallback((id: number) => useSessionComposerPrefillStore.getState().clearPrefill(prefillKey, id), [prefillKey]);
   const drivesOn = useFeatureFlag(projectId, 'drives').enabled;
   const viewerId = useUiViewerId();
   const queryClient = useQueryClient();
@@ -985,6 +993,8 @@ function AgentMessageComposer({
       placeholder={placeholder}
       hint={placeholder}
       canStop={false}
+      prefill={prefill ? { ...prefill, mode: prefill.mode ?? 'merge' } : null}
+      onPrefillApplied={clearPrefill}
       onSend={handleSend}
     />
   );

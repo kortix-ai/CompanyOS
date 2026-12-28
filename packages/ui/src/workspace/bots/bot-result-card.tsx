@@ -1,11 +1,15 @@
 'use client';
 
 import { isSandboxNotReadyError } from '@kortix/sdk';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { FileTypeIcon, fileTypeKind } from '../../icons/file-type-icon';
 import { Download } from '../../internal/icons/download';
+import { FileContextMenu } from '../../files/actions/file-menu';
+import { downloadTarget, type FileTarget } from '../../files/actions/file-operations';
+import { sessionFileLink } from '../../files/actions/file-paths';
+import { useDragOut } from '../../files/actions/use-drag-out';
 import { track } from '../../lib/telemetry';
 import { FileAnnotationsProvider } from '../../files/viewer/file-annotations';
 import { HTML_PREVIEW_IFRAME_CLASS } from '../../files/viewer/html-preview';
@@ -43,16 +47,38 @@ export function BotFileCard({ result, shape }: { result: FileResult; shape?: str
   const ownerSource = useSessionFileSource(owner ?? NO_OWNER, 'skip');
   const source = owner ? ownerSource : workspaceFileSource;
   const preview = resultPreview(result.path);
-  const open = { label: t('openFile', { name: result.name }), title: result.name, onOpen: () => openPreview(result.path) };
-  if (preview !== 'tile') return <FilePreviewCard key={source.id} source={source} result={result} preview={preview} shape={shape} open={open} />;
+  const open = { label: t('openFile', { name: result.name }), onOpen: () => openPreview(result.path) };
+  const target: FileTarget = {
+    path: result.path,
+    name: result.path.split('/').pop() || result.name,
+    source,
+    link: owner ? sessionFileLink(owner, result.path) : null,
+  };
   return (
+    <FileContextMenu target={target} onOpen={open.onOpen}>
+      <DraggableFile target={target}>
+        {preview !== 'tile' ? (
+          <FilePreviewCard key={source.id} source={source} result={result} preview={preview} shape={shape} open={open} target={target} />
+        ) : (
     <ChatOutcomeTile
       shape={shape}
       open={open}
       glyph={<FileGlyph result={result} />}
       title={result.name}
-      action={<DownloadAction source={source} path={result.path} label={t('download')} />}
+      action={<DownloadAction target={target} label={t('download')} />}
     />
+        )}
+      </DraggableFile>
+    </FileContextMenu>
+  );
+}
+
+/** The card's right-click area, and in the desktop app its drag out to the desktop. */
+function DraggableFile({ target, children, ...menu }: { target: FileTarget; children: ReactNode } & ComponentProps<'div'>) {
+  return (
+    <div {...menu} {...useDragOut(target)} className="max-w-full min-w-0">
+      {children}
+    </div>
   );
 }
 
@@ -64,12 +90,12 @@ function FileGlyph({ result }: { result: FileResult }) {
 }
 
 /** Download: the bytes take a moment to arrive, so the button spins and takes no second click meanwhile. */
-function DownloadAction({ source, path, label }: { source: FileSource; path: string; label: string }) {
+function DownloadAction({ target, label }: { target: FileTarget; label: string }) {
   const [pending, setPending] = useState(false);
   const run = async () => {
     setPending(true);
     try {
-      await source.download(path, path.split('/').pop() || path);
+      await downloadTarget(target);
       track('deliverable_downloaded', { scope: 'one' });
     } catch {
       // The browser reports its own failure; the button recovers.
@@ -94,13 +120,15 @@ function FilePreviewCard({
   preview,
   shape,
   open,
+  target,
 }: {
+  target: FileTarget;
   /** Where the file's bytes come from. Fixed per mount (the card is keyed by it). */
   source: FileSource;
   result: FileResult;
   preview: Exclude<ResultPreview, 'tile'>;
   shape?: string;
-  open: { label: string; title: string; onOpen: () => void };
+  open: { label: string; onOpen: () => void };
 }) {
   const t = useTranslations('botPage.files');
   const [pageRef, near] = useNearViewport<HTMLDivElement>();
@@ -122,7 +150,7 @@ function FilePreviewCard({
       glyph={<FileGlyph result={result} />}
       title={result.name}
       titleText={result.name}
-      action={<DownloadAction source={source} path={result.path} label={t('download')} />}
+      action={<DownloadAction target={target} label={t('download')} />}
       state={state}
       fallback={<FileTypeIcon name={result.path} className="size-8" />}
       pageRef={pageRef}

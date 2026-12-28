@@ -32671,5 +32671,42 @@
         "cta": "バックアップモデルを選ぶ"
       }
     }
+  },
+  "fileActions": {
+    "open": "開く",
+    "openInNewWindow": "新しいウインドウで開く",
+    "openInDefaultApp": "デフォルトのアプリで開く",
+    "quickLook": "クイックルック",
+    "copyLink": "リンクをコピー",
+    "copyPath": "パスをコピー",
+    "copyRelativePath": "相対パスをコピー",
+    "copyLocalPath": "このコンピュータ上のパスをコピー",
+    "copyFile": "ファイルをコピー",
+    "download": "ダウンロード",
+    "downloadAs": "名前を付けてダウンロード…",
+    "showInFinder": "Finderに表示",
+    "showInExplorer": "エクスプローラーで表示",
+    "showInFolder": "フォルダに表示",
+    "share": "共有…",
+    "linkCopied": "リンクをコピーしました",
+    "pathCopied": "パスをコピーしました",
+    "fileCopied": "ファイルをコピーしました",
+    "failed": "うまくいきませんでした",
+    "downloaded": "{name}をダウンロードしました",
+    "downloadFailed": "{name}をダウンロードできませんでした"
+  },
+  "desktopApp": {
+    "restartToUpdate": "再起動してアップデート",
+    "openAtLogin": "ログイン時に開く",
+    "openAtLoginDescription": "このコンピュータにログインするとKortixが起動します。",
+    "offline": "オフラインです。ここに入力した内容は保持されます。",
+    "find": {
+      "placeholder": "このページを検索",
+      "none": "結果なし",
+      "count": "{at} / {count}",
+      "previous": "前の一致",
+      "next": "次の一致",
+      "close": "閉じる"
+    }
   }
 }

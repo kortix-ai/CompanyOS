@@ -205,6 +205,7 @@
     "./file-tree": "./src/primitives/file-tree.tsx",
     "./file-viewer": "./src/files/viewer/index.ts",
     "./files": "./src/files/index.ts",
+    "./files/actions/desktop-downloads": "./src/files/actions/desktop-downloads.tsx",
     "./files/file-preview-host": "./src/files/file-preview-host.tsx",
     "./files/project/components/change-request-detail-dialog": "./src/files/project/components/change-request-detail-dialog.tsx",
     "./files/project/components/drive-upload-tray": "./src/files/project/components/drive-upload-tray.tsx",
@@ -394,6 +395,7 @@
     "./internal/tunnel/tunnel-connect-command": "./src/internal/tunnel/tunnel-connect-command.ts",
     "./item": "./src/primitives/item.tsx",
     "./kbd": "./src/primitives/kbd.tsx",
+    "./key-hint": "./src/primitives/key-hint.tsx",
     "./kind-glyphs": "./src/primitives/kind-glyphs.tsx",
     "./kortix-asterisk": "./src/primitives/kortix-asterisk.tsx",
     "./kortix-glyphs": "./src/primitives/kortix-glyphs.tsx",
@@ -558,7 +560,11 @@
     "./workspace/admin/project-admin-dashboard": "./src/workspace/admin/project-admin-dashboard.tsx",
     "./workspace/admin/simple-settings": "./src/workspace/admin/simple-settings.ts",
     "./workspace/admin/workspace-settings-rail": "./src/workspace/admin/workspace-settings-rail.tsx",
+    "./workspace/bots/agent-composer-key": "./src/workspace/bots/agent-composer-key.ts",
     "./workspace/bots/agent-sections": "./src/workspace/bots/agent-sections.ts",
+    "./workspace/bots/bot-nav-model": "./src/workspace/bots/bot-nav-model.ts",
+    "./workspace/bots/bot-needs-you-section": "./src/workspace/bots/bot-needs-you-section.tsx",
+    "./workspace/bots/bot-status": "./src/workspace/bots/bot-status.tsx",
     "./workspace/bots/bots-home-skeleton": "./src/workspace/bots/bots-home-skeleton.tsx",
     "./workspace/bots/bots-page": "./src/workspace/bots/bots-page.tsx",
     "./workspace/home/access-requests-bell": "./src/workspace/home/access-requests-bell.tsx",
@@ -622,7 +628,8 @@
     "./workspace/sidebar/use-workspace-list": "./src/workspace/sidebar/use-workspace-list.ts",
     "./workspace/sidebar/workspace-menu-model": "./src/workspace/sidebar/workspace-menu-model.ts",
     "./workspace/sidebar/workspace-menu-section": "./src/workspace/sidebar/workspace-menu-section.tsx",
-    "./workspace/space/space-page": "./src/workspace/space/space-page.tsx"
+    "./workspace/space/space-page": "./src/workspace/space/space-page.tsx",
+    "./workspace/spaces/thread-find": "./src/workspace/spaces/thread-find.ts"
   },
   "publishConfig": {
     "access": "public",
@@ -1347,6 +1354,10 @@
       "./files": {
         "types": "./dist/files/index.d.ts",
         "import": "./dist/files/index.js"
+      },
+      "./files/actions/desktop-downloads": {
+        "types": "./dist/files/actions/desktop-downloads.d.ts",
+        "import": "./dist/files/actions/desktop-downloads.js"
       },
       "./files/file-preview-host": {
         "types": "./dist/files/file-preview-host.d.ts",
@@ -2101,6 +2112,10 @@
         "types": "./dist/primitives/kbd.d.ts",
         "import": "./dist/primitives/kbd.js"
       },
+      "./key-hint": {
+        "types": "./dist/primitives/key-hint.d.ts",
+        "import": "./dist/primitives/key-hint.js"
+      },
       "./kind-glyphs": {
         "types": "./dist/primitives/kind-glyphs.d.ts",
         "import": "./dist/primitives/kind-glyphs.js"
@@ -2739,9 +2754,25 @@
         "types": "./dist/workspace/admin/workspace-settings-rail.d.ts",
         "import": "./dist/workspace/admin/workspace-settings-rail.js"
       },
+      "./workspace/bots/agent-composer-key": {
+        "types": "./dist/workspace/bots/agent-composer-key.d.ts",
+        "import": "./dist/workspace/bots/agent-composer-key.js"
+      },
       "./workspace/bots/agent-sections": {
         "types": "./dist/workspace/bots/agent-sections.d.ts",
         "import": "./dist/workspace/bots/agent-sections.js"
+      },
+      "./workspace/bots/bot-nav-model": {
+        "types": "./dist/workspace/bots/bot-nav-model.d.ts",
+        "import": "./dist/workspace/bots/bot-nav-model.js"
+      },
+      "./workspace/bots/bot-needs-you-section": {
+        "types": "./dist/workspace/bots/bot-needs-you-section.d.ts",
+        "import": "./dist/workspace/bots/bot-needs-you-section.js"
+      },
+      "./workspace/bots/bot-status": {
+        "types": "./dist/workspace/bots/bot-status.d.ts",
+        "import": "./dist/workspace/bots/bot-status.js"
       },
       "./workspace/bots/bots-home-skeleton": {
         "types": "./dist/workspace/bots/bots-home-skeleton.d.ts",
@@ -2998,6 +3029,10 @@
       "./workspace/space/space-page": {
         "types": "./dist/workspace/space/space-page.d.ts",
         "import": "./dist/workspace/space/space-page.js"
+      },
+      "./workspace/spaces/thread-find": {
+        "types": "./dist/workspace/spaces/thread-find.d.ts",
+        "import": "./dist/workspace/spaces/thread-find.js"
       }
     },
     "files": [

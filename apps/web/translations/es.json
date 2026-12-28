@@ -1730,18 +1730,6 @@
     }
   },
   "sidebar": {
-    "customizeSidebar": "Personalizar barra lateral",
-    "customizeSidebarDescription": "Arrastra los elementos entre los dos grupos.",
-    "resetSidebar": "Restablecer",
-    "reorderItem": "Reordenar {name}",
-    "reorderHint": "Arrastra para reordenar. O pulsa las flechas arriba y abajo; pasar de «Más» oculta el elemento de la barra lateral.",
-    "reorderAnnouncement": "{name}: {group}, posición {position} de {total}",
-    "more": "Más",
-    "inSidebar": "Barra lateral",
-    "underMore": "Más",
-    "sidebarEmpty": "Arrastra un elemento aquí para mostrarlo en la barra lateral.",
-    "moreEmpty": "Arrastra un elemento aquí para moverlo a Más.",
-    "moreCaption": "Los elementos en Más se abren desde el menú Más, bajo la navegación.",
     "goals": "Objetivos",
     "evals": "Evals",
     "referAndEarn": "Referir y Ganar",
@@ -13185,7 +13173,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + cuerpo largo",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "Vuelve a iniciar sesión para continuar.",
-      "texte3b9f31f9549": "conectores conexiones mcp openapi postman colecciones conector",
+      "texte3b9f31f9549": "conectores conexiones mcp openapi postman colecciones conector integrations gmail google calendar notion github",
       "text410083735735": "permitir",
       "text41089bf34bc8": "El mismo conector, visible para un agente e invisible para otro.",
       "text41112adcd22c": "Aprovisionar",
@@ -13347,7 +13335,7 @@
       "text45989de49fb7": "Detalles",
       "text459a23a5980f": "Cómodo",
       "text459ff8f45278": "Aprovisionar grupos automáticamente",
-      "text45a12827a72e": "soporte ayuda preguntas frecuentes contacto reembolso informe de error problema pregunta",
+      "text45a12827a72e": "soporte ayuda preguntas frecuentes contacto reembolso informe de error problema pregunta feedback",
       "text45afe4152eb7": "¿Eliminar la asignación?",
       "text45b37f9e9c85": "PageShell",
       "text45b895cb8502": "Coincidencia exacta y sensible a mayúsculas frente a una entrada de la afirmación de grupo que envía tu IdP.",
@@ -20930,7 +20918,6 @@
       "textffeb0c99532f": "Instantáneas guardadas {value0} días",
       "text6f52b07880a0": "Tomar instantánea ahora",
       "text91dc861375bc": "Política de versiones móviles consultada",
-      "texta37dd5ef6ef2": "Personalizar barra lateral",
       "text8c712bd7c1ec": "barra lateral personalizar reordenar ocultar mostrar navegación sidebar",
       "text2313fe21ea84": "Editar {name}",
       "text2b2c3ec032a6": "Espacio de trabajo transferido",
@@ -21771,7 +21758,7 @@
       "textba98740fde39": "Uso de la suscripción de ChatGPT",
       "text856bf8853b69": "Uso de la suscripción de Claude",
       "text116cd3982a9b": "Objetivos",
-      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact",
+      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact tasks",
       "textb0571ad96905": "objetivos objetivo metas resultados",
       "text20d55e8c3373": "Cancelando",
       "text3bd428ea044b": "Código de créditos creado",
@@ -21952,7 +21939,9 @@
       "textcee36c8326dc": "Disparador de sesión creado",
       "textbfe2a37f3dad": "Disparador de sesión activado o desactivado",
       "textce08d1b39568": "Disparador de sesión ejecutado ahora",
-      "textf187e0cb213a": "Disparador de sesión eliminado"
+      "textf187e0cb213a": "Disparador de sesión eliminado",
+      "text98a23e6db343": "Nuevo agente",
+      "textab9963284132": "crear agente añadir nuevo bot"
     },
     "publicShareConfirm": {
       "title": "¿Crear un enlace público?",
@@ -22780,7 +22769,10 @@
     "themesHeading": "Temas",
     "wallpapersHeading": "Fondos",
     "appearanceSettings": "Ajustes de apariencia",
-    "searchWallpapers": "Buscar fondos..."
+    "searchWallpapers": "Buscar fondos...",
+    "autoReview": "Revisión automática",
+    "agentSettings": "Ajustes del agente",
+    "downloadApps": "Descargar aplicaciones"
   },
   "personalWelcome": {
     "dismiss": "Cerrar",
@@ -29100,6 +29092,13 @@
       "no": "No"
     }
   },
+  "imageMenu": {
+    "copyImage": "Copiar imagen",
+    "saveImage": "Guardar imagen",
+    "imageCopied": "Imagen copiada",
+    "imageCopyFailed": "No se pudo copiar la imagen",
+    "imageSaveFailed": "No se pudo guardar la imagen"
+  },
   "mediaViewer": {
     "title": "Vista previa",
     "close": "Cerrar vista previa",
@@ -31073,11 +31072,9 @@
       "modelLabel": "Modelo",
       "modelDefault": "Predeterminado del espacio",
       "accessLabel": "Acceso",
-      "addPeople": "Añadir personas o grupos",
       "searchPeople": "Buscar personas y grupos",
       "loadingPeople": "Cargando personas",
       "noPeople": "No se encontraron personas ni grupos",
-      "owner": "Propietario",
       "addPeopleFailed": "El agente se ha creado, pero no se pudo añadir a estas personas: {names}"
     },
     "chat": {

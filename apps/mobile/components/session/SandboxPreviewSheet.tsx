@@ -68,8 +68,8 @@ export function SandboxPreviewSheet() {
   return (
     <KortixBottomSheetModal
       ref={modalRef}
-      // Over the sheet it was opened from (the session panel, the activity
-      // sheet): closing it returns there. The default would drop that sheet.
+      // Over the sheet it was opened from (the session panel): closing it
+      // returns there. With gorhom's default the panel did not come back (Android).
       stackBehavior="push"
       title={label || 'Preview'}
       snapPoints={['100%']}

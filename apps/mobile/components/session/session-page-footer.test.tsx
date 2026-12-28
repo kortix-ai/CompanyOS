@@ -1049,6 +1049,10 @@ test('the thread header has a panel button that opens the previews and files of 
   expect(panelButtons()).toHaveLength(1);
   await act(async () => panelButtons()[0].props.onPress());
   expect(calls).toEqual(['panel ses_test']);
+  // The two buttons touch: neither one's touch area reaches over the other.
+  const more = () => tree!.root.findAll((node) => typeof node.type === 'string' && node.props.accessibilityLabel === 'Session actions')[0];
+  expect(panelButtons()[0].props.hitSlop.right).toBeUndefined();
+  expect(more().props.hitSlop.left).toBe(0);
   // A thread with no project session behind it has no panel to open.
   await act(async () => tree!.update(page(undefined)));
   expect(panelButtons()).toHaveLength(0);

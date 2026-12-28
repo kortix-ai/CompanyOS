@@ -65,7 +65,8 @@ export function ProjectHeaderActions({ onOpenMore, onOpenPanel, children }: Proj
         haptics.tap();
         onOpenPanel();
       }}
-      accessibilityLabel="Previews and files">
+      accessibilityLabel="Previews and files"
+      hitSlop={{ top: 10, bottom: 10 }}>
       <Icon as={AppWindowIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
     </Button>
   ) : null;
@@ -92,7 +93,8 @@ export function ProjectHeaderActions({ onOpenMore, onOpenPanel, children }: Proj
               onOpenMore();
             }}
             accessibilityLabel="Session actions"
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+            // Beside the panel button its touch area stops at its own edge.
+            hitSlop={{ top: 10, bottom: 10, left: panelButton ? 0 : 10, right: 10 }}>
             <Icon as={DotsThreeIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
           </Button>
         </GlassButtons>

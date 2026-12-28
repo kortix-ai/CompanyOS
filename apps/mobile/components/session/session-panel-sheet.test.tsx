@@ -5,7 +5,7 @@
  * server's answers.
  */
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
-import type { Artifact } from '@kortix/sdk';
+import { PROJECT_ACTIONS, type Artifact } from '@kortix/sdk';
 import React from 'react';
 import { type ReactTestRenderer, act, create } from 'react-test-renderer';
 
@@ -23,6 +23,11 @@ const host =
 let thread: ReturnType<typeof threadOf> | null = null;
 let artifacts: Partial<Artifact>[] = [];
 let artifactsLoading = false;
+let artifactsFailed = false;
+let artifactsFlag = true;
+let mayReadArtifacts = true;
+let refetches = 0;
+let mintGate: Promise<void> | null = null;
 let browser: { state: string; activity?: { kind: string; detail: string | null } } | null = null;
 let browserFlag = false;
 let hasDesktop: boolean | undefined;
@@ -55,6 +60,7 @@ await mockGraph(
     'components/session/tool/shared/show-helpers',
     'components/session/SessionFileScope',
     'lib/session/session-files',
+    'lib/session/nav-access',
     'lib/session/tools/web-show',
     'lib/session/tools/web-media',
     'lib/session/tool-part-accessors',
@@ -93,6 +99,7 @@ await mockGraph(
       },
     },
     'components/kortix/sheet-parts': { SheetScrollView: host('scroll') },
+    'components/ui/button': { Button: host('button') },
     'components/kortix/settings-list': { SettingsGroup: host('group'), SettingsRow: host('row') },
     'components/kortix/kortix-loader': { KortixLoader: host('loader') },
     'components/kortix/toast-provider': { useToast: () => TOAST },
@@ -104,12 +111,20 @@ await mockGraph(
     'lib/artifacts/open-artifact-link': { openArtifactLink: () => false },
     '@tanstack/react-query': { useQueryClient: () => ({}) },
     '@kortix/sdk/react': {
-      useArtifacts: () => ({ data: artifacts, isLoading: artifactsLoading }),
-      useFeatureFlag: () => ({ enabled: browserFlag }),
+      useArtifacts: (projectId: string | null) => ({
+        data: projectId && !artifactsFailed ? artifacts : undefined,
+        isLoading: artifactsLoading,
+        isError: !!projectId && artifactsFailed,
+        refetch: async () => { refetches += 1; },
+      }),
+      useCans: () => ({ [PROJECT_ACTIONS.PROJECT_ARTIFACT_READ]: { allowed: mayReadArtifacts, isLoading: false } }),
+      useFeatureFlag: (_projectId: string, key: string) => ({ enabled: key === 'artifacts' ? artifactsFlag : browserFlag }),
       useHasSessionDesktop: () => hasDesktop,
       useSessionBrowser: (_p: string, _s: string, options: { enabled: boolean }) => ({
         data: options.enabled ? { browser } : undefined,
         isLoading: false,
+        isError: false,
+        refetch: async () => {},
       }),
       useSessionBrowserLiveLink: () => LINK,
     },
@@ -119,6 +134,7 @@ const TOAST = { error: (message: string) => errors.push(message) };
 const LINK = {
   mutateAsync: async (mode: string) => {
     minted.push(mode);
+    await mintGate;
     if (mintFails) throw new Error('synthetic');
     links += 1;
     return { url: `https://live.example.test/${links}` };
@@ -136,6 +152,11 @@ beforeEach(() => {
   thread = null;
   artifacts = [];
   artifactsLoading = false;
+  artifactsFailed = false;
+  artifactsFlag = true;
+  mayReadArtifacts = true;
+  refetches = 0;
+  mintGate = null;
   browser = null;
   browserFlag = false;
   hasDesktop = undefined;
@@ -296,6 +317,30 @@ test('a session with nothing to show says so, after the reads end', async () => 
   ]);
 });
 
+test('a failed read says so and offers Try again, never "nothing to preview"', async () => {
+  artifactsFailed = true;
+  await openPanel();
+  const shown = () => JSON.stringify(tree?.toJSON());
+  expect(shown()).toContain('Some items did not load.');
+  expect(shown()).not.toContain('Nothing to preview yet');
+  await act(async () => all('button')[0].props.onPress());
+  expect(refetches).toBe(1);
+});
+
+test('artifacts are read only where the workspace stores them and the viewer may read them', async () => {
+  artifacts = [{ artifact_id: 'a1', project_id: 'p1', title: 'Launch plan' }];
+  for (const [flag, may] of [[false, true], [true, false]]) {
+    artifactsFlag = flag;
+    mayReadArtifacts = may;
+    // A read that is not made cannot fail either: no error line for these viewers.
+    artifactsFailed = true;
+    await openPanel();
+    expect(listed()).toEqual({});
+    expect(all('button')).toHaveLength(0);
+    await act(async () => tree?.unmount());
+  }
+});
+
 test('a shown link to a published artifact is one row', async () => {
   const [project, artifact] = ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'];
   thread = threadWith(tool('show', { url: `https://kortix.com/workspaces/${project}/artifacts/${artifact}`, title: 'Launch plan' }));
@@ -312,6 +357,44 @@ test('without a computer a port row is dimmed and the desktop is not offered', a
   await openPanel();
   expect(listed()).toEqual({ Previews: ['Landing page'] });
   expect(row('Landing page')?.disabled).toBe(true);
+});
+
+test('a port the sandbox proxy does not serve is dimmed: its tap would do nothing', async () => {
+  thread = threadWith(tool('show', { url: 'http://localhost:22', title: 'Shell' }));
+  await openPanel();
+  expect(row('Shell')?.disabled).toBe(true);
+});
+
+test('a browser link that arrives late never opens what the person closed', async () => {
+  jest.useFakeTimers();
+  try {
+    browserFlag = true;
+    browser = { state: 'running' };
+    let arrive = () => {};
+    const hold = () => { mintGate = new Promise((resolve) => { arrive = resolve; }); };
+
+    // The panel closed before the first link arrived.
+    await openPanel();
+    hold();
+    await tap('Agent browser');
+    await act(async () => dismiss?.());
+    await act(async () => arrive());
+    expect(useToolPreviewStore.getState().url).toBeNull();
+    await act(async () => tree?.unmount());
+
+    // The browser closed while its next link was on the way.
+    mintGate = null;
+    await openPanel();
+    await tap('Agent browser');
+    expect(useToolPreviewStore.getState().url).not.toBeNull();
+    hold();
+    await act(async () => { jest.advanceTimersByTime(12 * 60_000); });
+    await act(async () => useToolPreviewStore.getState().closePreview());
+    await act(async () => arrive());
+    expect(useToolPreviewStore.getState().url).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test('the agent browser shows only while it runs, and only with its flag on', async () => {

@@ -10,7 +10,8 @@
  *   - Previews: the pages the agent showed (`deriveShownPages`) and the
  *     artifacts this session published.
  *   - Files, then Other files: Recent files' rows (`SessionFileGroups`).
- * Nothing in any of them: one line says so.
+ * Nothing in any of them: one line says so. A read that failed says that
+ * instead, with Try again.
  *
  * Every row opens a viewer the app already has, over this sheet: the preview
  * sheet, the artifact viewer, the file preview. Closing it returns to this
@@ -27,9 +28,10 @@
 import * as React from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { parseArtifactUrl, parseLocalhostUrl, type Artifact } from '@kortix/sdk';
+import { PROJECT_ACTIONS, parseArtifactUrl, parseLocalhostUrl, type Artifact } from '@kortix/sdk';
 import {
   useArtifacts,
+  useCans,
   useFeatureFlag,
   useHasSessionDesktop,
   useSessionBrowser,
@@ -45,12 +47,15 @@ import { useAndroidBack } from '@/components/kortix/use-android-back';
 import { useToast } from '@/components/kortix/toast-provider';
 import { SessionFileGroups } from '@/components/session/SessionFilesSheet';
 import { useRuntimeThread } from '@/components/session/SessionRuntime';
+import { useProxyUrl } from '@/components/session/tool/shared/navigation';
 import { useShowOpenInTab } from '@/components/session/tool/shared/show-helpers';
+import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { useSandboxContext } from '@/contexts/SandboxContext';
 import { haptics } from '@/lib/haptics';
 import { AppWindowIcon, BrowserIcon, GlobeIcon, MonitorIcon } from '@/lib/icons';
 import { getSandboxPortUrl } from '@/lib/platform/client';
+import { artifactsRowVisible } from '@/lib/session/nav-access';
 import { deriveSessionFiles, deriveShownPages, type SessionFile, type ShownPage } from '@/lib/session/session-files';
 import { showRowModel } from '@/lib/session/tools/web-show';
 import { useArtifactViewerStore } from '@/stores/artifact-viewer-store';
@@ -63,6 +68,7 @@ const BROWSER_LIVE_STATES = new Set(['running', 'unresponsive', 'resuming']);
 const BROWSER_LINK_REFRESH_MS = 12 * 60_000;
 /** The desktop's own server (voxl) in the session's computer. */
 const DESKTOP_PORT = '6901';
+const ARTIFACT_ACTIONS = [PROJECT_ACTIONS.PROJECT_ARTIFACT_READ];
 
 interface SessionPanelSheetProps {
   /** The runtime thread on screen: whose pages and files are listed. */
@@ -137,12 +143,15 @@ function SessionPanelBody({
 
   const files = React.useMemo(() => deriveSessionFiles(thread?.messages), [thread]);
   const shown = React.useMemo(() => deriveShownPages(thread?.messages), [thread]);
-  const published = useArtifacts(projectId, { session_id: projectSessionId });
+  const artifactsOn = useFeatureFlag(projectId, 'artifacts').enabled;
+  const canReadArtifacts = artifactsRowVisible(useCans({ projectId }, ARTIFACT_ACTIONS), artifactsOn);
+  const published = useArtifacts(canReadArtifacts ? projectId : null, { session_id: projectSessionId });
   const artifacts = published.data ?? [];
   // A shown link to an artifact in the list is that artifact: one row.
   const listed = new Set(artifacts.map((artifact) => artifact.artifact_id));
   const pages = shown.filter((page) => !listed.has(parseArtifactUrl(page.url)?.artifactId ?? ''));
 
+  const failed = browser.failed || (published.isError && !published.data);
   const isEmpty = !browser.live && !desktopUrl && !artifacts.length && !pages.length && !files.length;
 
   return (
@@ -191,7 +200,22 @@ function SessionPanelBody({
 
       <SessionFileGroups files={files} title="Files" onPreview={onPreviewFile} />
 
-      {isEmpty ? (
+      {failed ? (
+        <View className="items-center gap-3 py-2">
+          <Text variant="muted">Some items did not load.</Text>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="rounded-full"
+            onPress={() => {
+              haptics.tap();
+              void published.refetch();
+              browser.retry();
+            }}>
+            <Text>Try again</Text>
+          </Button>
+        </View>
+      ) : isEmpty ? (
         <View className="items-center py-6">
           {published.isLoading || browser.loading ? (
             <KortixLoader size="small" />
@@ -227,18 +251,18 @@ ArtifactRow.ownsRowSeparator = true;
 
 /** A shown page: opens where its row in the transcript opens it (`useShowOpenInTab`). */
 function PageRow({ page }: { page: ShownPage }) {
-  const { sandboxId } = useSandboxContext();
   const entry = { type: 'url', path: '', url: page.url, title: page.title };
   const open = useShowOpenInTab(entry);
   const { title, subtitle } = showRowModel(entry);
   const local = !!parseLocalhostUrl(page.url);
+  const proxy = useProxyUrl(page.url);
   return (
     <SettingsRow
       icon={local ? AppWindowIcon : GlobeIcon}
       label={title}
       description={subtitle === title ? undefined : subtitle}
-      // A port needs the session's computer; without one the tap would do nothing.
-      disabled={local && !sandboxId}
+      // A port needs the session's computer and a port its proxy serves; else the tap would do nothing.
+      disabled={local && !proxy}
       onPress={() => {
         haptics.tap();
         open();
@@ -257,30 +281,48 @@ function useAgentBrowser(projectId: string, projectSessionId: string) {
   const browser = enabled ? status.data?.browser : null;
 
   const [link, setLink] = React.useState<string | null>(null);
-  const open = React.useCallback(() => {
-    mintLink('view').then(
-      ({ url }) => {
-        setLink(url);
-        useToolPreviewStore.getState().openPreview(url, 'Agent browser');
-      },
-      () => toast.error('Unable to open the agent browser. Try again.')
-    );
-  }, [mintLink, toast]);
+  const mounted = React.useRef(true);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  /** Shows a new link. `replaces`: the link on screen, for a refresh. */
+  const watch = React.useCallback(
+    (replaces?: string) => {
+      // The answer can land after the person closed the panel or the browser: it must not open again.
+      const wanted = () => mounted.current && (!replaces || useToolPreviewStore.getState().url === replaces);
+      mintLink('view').then(
+        ({ url }) => {
+          if (!wanted()) return;
+          setLink(url);
+          useToolPreviewStore.getState().openPreview(url, 'Agent browser');
+        },
+        () => {
+          if (wanted()) toast.error('Unable to open the agent browser. Try again.');
+        }
+      );
+    },
+    [mintLink, toast]
+  );
 
   // The link on screen ends before a long watch does.
   const watching = useToolPreviewStore((s) => !!link && s.url === link);
   React.useEffect(() => {
-    if (!watching) return;
-    const timer = setTimeout(open, BROWSER_LINK_REFRESH_MS);
+    if (!watching || !link) return;
+    const timer = setTimeout(() => watch(link), BROWSER_LINK_REFRESH_MS);
     return () => clearTimeout(timer);
-  }, [watching, link, open]);
+  }, [watching, link, watch]);
 
   return {
     live: !!browser && BROWSER_LIVE_STATES.has(browser.state),
     loading: enabled && status.isLoading,
+    failed: enabled && status.isError && !status.data,
+    retry: () => void status.refetch(),
     /** The site it shows, once the server reads one. */
     site: browser?.activity?.kind === 'page' ? (browser.activity.detail ?? undefined) : undefined,
-    open,
+    open: () => watch(),
   };
 }
 

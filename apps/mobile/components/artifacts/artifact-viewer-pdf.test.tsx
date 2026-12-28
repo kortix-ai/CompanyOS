@@ -38,11 +38,12 @@ const detail = () => ({
   version: { view_url: url },
 });
 const opened: string[] = [];
+const platform = { OS: 'android' };
 
 mock.module('react-native', () => ({
   View: host('view'),
   ScrollView: host('scroll'),
-  Platform: { OS: 'android' },
+  Platform: platform,
   BackHandler: { addEventListener: () => ({ remove: none }) },
   useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
@@ -119,6 +120,7 @@ afterEach(async () => {
   store.setState({ projectId: null, target: null, userId: null, byUser: {} });
   globalThis.fetch = realFetch;
   jest.useRealTimers();
+  platform.OS = 'android';
   entry = 'report.pdf';
   url = nextRead = FIRST;
   readError = null;
@@ -159,6 +161,14 @@ test('a PDF draws in the viewer from its signed URL, with no session credential'
   await pageSays('ready');
   expect(all('webview')).toHaveLength(1);
   expect(buttons()).toEqual([]);
+});
+
+test('iOS keeps its own PDF page: the artifact WebView on the signed URL', async () => {
+  platform.OS = 'ios';
+  await openViewer();
+  expect(requests).toHaveLength(0);
+  expect(all('webview')).toHaveLength(0);
+  expect(all('page').map((page) => page.props.viewUrl)).toEqual([FIRST]);
 });
 
 test('a file that is not a PDF keeps the Download state and reads nothing', async () => {

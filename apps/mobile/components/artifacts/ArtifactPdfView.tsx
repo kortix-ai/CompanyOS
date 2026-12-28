@@ -56,7 +56,6 @@ export function ArtifactPdfView({
       const blob = tooLarge ? null : await response.blob();
       if (controller.signal.aborted) return;
       if (!blob || blob.size > MAX_BYTES) {
-        controller.abort();
         onFailure('too-large');
         return;
       }

@@ -449,8 +449,6 @@ test('a browser link that arrives while the panel closes opens nothing and repor
     mintGate = new Promise((resolve) => { arrive = resolve; });
     mintFails = refused;
     await openPanel();
-    // The sheet comes to rest: not a close.
-    await act(async () => animate?.(-1, 0));
     await tap('Agent browser');
     // Both sheet engines call `onDismiss` only after the close animation.
     await act(async () => animate?.(0, -1));
@@ -459,6 +457,18 @@ test('a browser link that arrives while the panel closes opens nothing and repor
     expect(errors).toEqual([]);
     await act(async () => tree?.unmount());
   }
+});
+
+test('a panel that settles or is dragged up still opens the browser link it waits for', async () => {
+  browserFlag = true;
+  browser = { state: 'running' };
+  let arrive = () => {};
+  mintGate = new Promise((resolve) => { arrive = resolve; });
+  await openPanel();
+  await tap('Agent browser');
+  await act(async () => { animate?.(-1, 0); animate?.(0, 1); });
+  await act(async () => arrive());
+  expect(useToolPreviewStore.getState().url).toBe('https://live.example.test/1');
 });
 
 test('two quick taps on the agent browser open the link of the last one, once', async () => {

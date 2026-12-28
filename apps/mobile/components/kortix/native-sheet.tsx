@@ -49,8 +49,11 @@
  * - `enableContentPanningGesture={false}` turns off
  *   `prefersScrollingExpandsWhenScrolledToEdge`; a drag on a scroll view does
  *   not resize the sheet, but iOS can still dismiss it from a scroll at its top.
- * - `onAnimate` runs once, with `toIndex` -1, when `dismiss()` starts. A swipe
- *   down or a backdrop tap reports only its end (`onDismiss`).
+ * - `onAnimate` runs with `toIndex` -1 when the sheet starts to leave the
+ *   screen (`dismiss()`, a swipe down, a backdrop tap, a full-screen page over
+ *   it), and from -1 to its detent when it comes on screen: it opens, a swipe
+ *   is let go, the page over it closes. A move between detents reports only its
+ *   end (`onChange`). `onDismiss` alone says that the sheet is gone.
  * - gorhom's `stackBehavior` ("switch": hide the lower sheet) has no
  *   counterpart: native sheets stack.
  */
@@ -350,6 +353,11 @@ export const NativeSheet = React.forwardRef<BottomSheetModal, NativeSheetProps>(
       nativeContainerStyle={background ? { backgroundColor: background } : undefined}
       onWillAppear={() => {
         appearedRef.current = true;
+        onAnimateRef.current?.(-1, detentAt, 0, 0);
+      }}
+      onWillDisappear={() => {
+        // A close from code was reported by `dismiss`.
+        if (phaseRef.current === 'open') onAnimateRef.current?.(detentAt, -1, 0, 0);
       }}
       onDidAppear={() => {
         setSettled(true);

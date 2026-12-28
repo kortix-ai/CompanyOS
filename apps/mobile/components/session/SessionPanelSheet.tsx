@@ -43,6 +43,7 @@ import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { SettingsGroup, SettingsRow } from '@/components/kortix/settings-list';
 import { KortixBottomSheetModal, useSheetHandle, type SheetRef } from '@/components/kortix/sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
+import { SheetSettledContext } from '@/components/kortix/sheet-settled';
 import { useAndroidBack } from '@/components/kortix/use-android-back';
 import { useToast } from '@/components/kortix/toast-provider';
 import { SessionFileGroups } from '@/components/session/SessionFilesSheet';
@@ -85,13 +86,8 @@ export const SessionPanelSheet = React.memo(
     const modalRef = useSheetHandle(ref, () => setOpen(true));
     const previewSheetRef = React.useRef<SheetRef>(null);
     const [previewFile, setPreviewFile] = React.useState<SessionFile | null>(null);
-    // Counts what the person did since a browser link was asked for (another row, a close):
-    // the link opens only while this has not moved.
-    const picks = React.useRef(0);
-    // A close counts from its start: `onDismiss` runs only after the animation.
-    const onAnimate = React.useCallback((_from: number, to: number) => {
-      if (to === -1) picks.current += 1;
-    }, []);
+    // From the start of a close (`onDismiss` runs only after the animation) until the panel is gone or comes back.
+    const [leaving, setLeaving] = React.useState(false);
     const addToChat = useToolFilePreviewStore((s) => s.addToChat);
     useAndroidBack(open, () => modalRef.current?.dismiss());
     useAndroidBack(!!previewFile, () => previewSheetRef.current?.close());
@@ -103,14 +99,16 @@ export const SessionPanelSheet = React.memo(
           title="Previews and files"
           topInset={insets.top}
           enablePanDownToClose
-          onAnimate={onAnimate}
+          onAnimate={(_from, to) => setLeaving(to === -1)}
           onDismiss={() => setOpen(false)}>
           {open ? (
             <SessionPanelBody
               // Another session is another list: nothing the last one waited for opens over it.
               key={props.projectSessionId}
               {...props}
-              picks={picks}
+              leaving={leaving}
+              // Android does not report a close that a finger caught halfway: a tap on a row does.
+              onPick={() => setLeaving(false)}
               onPreviewFile={(file) => {
                 setPreviewFile(file);
                 previewSheetRef.current?.open();
@@ -144,16 +142,21 @@ function SessionPanelBody({
   sessionId,
   projectId,
   projectSessionId,
-  picks,
+  leaving,
+  onPick,
   onPreviewFile,
-}: SessionPanelSheetProps & { picks: React.RefObject<number>; onPreviewFile: (file: SessionFile) => void }) {
+}: SessionPanelSheetProps & { leaving: boolean; onPick: () => void; onPreviewFile: (file: SessionFile) => void }) {
   const insets = useSafeAreaInsets();
   const thread = useRuntimeThread(sessionId);
+  // Counts the rows picked: a browser link opens only while its own tap is the newest.
+  const picks = React.useRef(0);
   const pick = () => {
     haptics.tap();
     picks.current += 1;
+    onPick();
   };
-  const browser = useAgentBrowser(projectId, projectSessionId, picks);
+  const atRest = React.useContext(SheetSettledContext) && !leaving;
+  const browser = useAgentBrowser(projectId, projectSessionId, picks, atRest);
   const desktopUrl = useAgentDesktopUrl();
 
   const files = React.useMemo(() => deriveSessionFiles(thread?.messages), [thread]);
@@ -295,7 +298,7 @@ function PageRow({ page, onPick }: { page: ShownPage; onPick: () => void }) {
 PageRow.ownsRowSeparator = true;
 
 /** The session's cloud browser: whether it runs, what it shows, and a tap that watches it. */
-function useAgentBrowser(projectId: string, projectSessionId: string, picks: React.RefObject<number>) {
+function useAgentBrowser(projectId: string, projectSessionId: string, picks: React.RefObject<number>, atRest: boolean) {
   const toast = useToast();
   const enabled = useFeatureFlag(projectId, 'platinum_browser').enabled;
   const status = useSessionBrowser(projectId, projectSessionId, { enabled });
@@ -303,28 +306,32 @@ function useAgentBrowser(projectId: string, projectSessionId: string, picks: Rea
   const browser = enabled ? status.data?.browser : null;
 
   const [link, setLink] = React.useState<string | null>(null);
-  // The panel is gone, or shows another session: a pending link opens nothing.
-  React.useEffect(
-    () => () => {
-      picks.current += 1;
-    },
-    [picks]
-  );
+  /** The answer to the last tap, until the panel rests. It goes with the list: a panel that leaves opens nothing. */
+  const [answer, setAnswer] = React.useState<(() => void) | null>(null);
+  React.useEffect(() => {
+    if (!answer || !atRest) return;
+    setAnswer(null);
+    answer();
+  }, [answer, atRest]);
   /** Shows a new link. `replaces`: the link on screen, for a refresh. */
   const watch = React.useCallback(
     (replaces?: string) => {
       // The answer can land after the person moved on, or closed the browser: then it opens nothing.
       const asked = picks.current;
       const wanted = () => picks.current === asked && (!replaces || useToolPreviewStore.getState().url === replaces);
+      const settle = (show: () => void) => {
+        if (!wanted()) return;
+        // A refresh swaps the link in the viewer that is up: the panel under it does not matter.
+        if (replaces) show();
+        else setAnswer(() => () => wanted() && show());
+      };
       mintLink('view').then(
-        ({ url }) => {
-          if (!wanted()) return;
-          setLink(url);
-          useToolPreviewStore.getState().openPreview(url, 'Agent browser');
-        },
-        () => {
-          if (wanted()) toast.error('Unable to open the agent browser. Try again.');
-        }
+        ({ url }) =>
+          settle(() => {
+            setLink(url);
+            useToolPreviewStore.getState().openPreview(url, 'Agent browser');
+          }),
+        () => settle(() => toast.error('Unable to open the agent browser. Try again.'))
       );
     },
     [mintLink, picks, toast]

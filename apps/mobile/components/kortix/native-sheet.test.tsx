@@ -162,19 +162,56 @@ describe('NativeSheet', () => {
     expect(changes).toEqual([0, 1]);
   });
 
-  test('dismiss() reports the start of the close through onAnimate, before onDismiss', () => {
-    const calls: string[] = [];
-    mount({
-      onAnimate: (_from: number, to: number) => calls.push(`animate ${to}`),
-      onDismiss: () => calls.push('dismiss'),
+  describe('onAnimate reports the sheet leaving from its start, and coming back', () => {
+    let calls: string[];
+    beforeEach(() => {
+      calls = [];
+      mount({
+        snapPoints: ['40%', '100%'],
+        enableDynamicSizing: false,
+        onAnimate: (from: number, to: number) => calls.push(`${from} to ${to}`),
+        onDismiss: () => calls.push('dismiss'),
+      });
+      call((r) => r.present());
+      fire('onWillAppear');
+      fire('onDidAppear');
     });
-    call((r) => r.present());
-    fire('onWillAppear');
-    fire('onDidAppear');
-    call((r) => r.dismiss());
-    expect(calls).toEqual(['animate -1']);
-    fire('onDismiss');
-    expect(calls).toEqual(['animate -1', 'dismiss']);
+    /** What it reported since the last read. */
+    const reported = () => calls.splice(0);
+
+    test('it comes on screen', () => {
+      expect(reported()).toEqual(['-1 to 0']);
+    });
+
+    test('dismiss() from code: once, although the native side reports the same close', () => {
+      reported();
+      call((r) => r.dismiss());
+      expect(reported()).toEqual(['0 to -1']);
+      fire('onWillDisappear');
+      fire('onDismiss');
+      expect(reported()).toEqual(['dismiss']);
+    });
+
+    test('a swipe down or a backdrop tap: when it starts, not when it ends', () => {
+      reported();
+      fire('onWillDisappear');
+      expect(reported()).toEqual(['0 to -1']);
+      fire('onNativeDismiss');
+      expect(reported()).toEqual(['dismiss']);
+    });
+
+    test('a swipe let go: the sheet comes back to the detent it left, and the next close reports again', () => {
+      fire('onDetentChanged', { index: 1 });
+      reported();
+      fire('onWillDisappear');
+      expect(reported()).toEqual(['1 to -1']);
+      fire('onWillAppear');
+      fire('onDidAppear');
+      expect(reported()).toEqual(['-1 to 1']);
+      expect(sheet().props.isOpen).toBe(true);
+      fire('onWillDisappear');
+      expect(reported()).toEqual(['1 to -1']);
+    });
   });
 
   test('dismiss() closes natively; the body unmounts and onDismiss runs once the close finishes', () => {

@@ -9,6 +9,7 @@ import { PROJECT_ACTIONS, type Artifact } from '@kortix/sdk';
 import React from 'react';
 import { type ReactTestRenderer, act, create } from 'react-test-renderer';
 
+import { SheetSettledContext } from '@/components/kortix/sheet-settled';
 import { mockGraph } from '@/lib/testing/mock-graph';
 import { threadOf } from '@/lib/testing/session-log';
 import '@/stores/in-memory-async-storage';
@@ -40,6 +41,8 @@ let mintFails = false;
 type SheetHandle = { open: () => void; close: () => void };
 let dismiss: (() => void) | undefined;
 let animate: ((from: number, to: number) => void) | undefined;
+let settle: ((settled: boolean) => void) | undefined;
+let opensSettled = true;
 let taps = 0;
 let dismissed = 0;
 const backHandlers: Array<() => boolean> = [];
@@ -58,6 +61,7 @@ await mockGraph(
     '@kortix/sdk',
     'components/session/SessionFilesSheet',
     'components/kortix/use-android-back',
+    'components/kortix/sheet-settled',
     'components/session/tool/shared/navigation',
     'components/session/tool/shared/show-helpers',
     'components/session/SessionFileScope',
@@ -87,7 +91,9 @@ await mockGraph(
       KortixBottomSheetModal: ({ onAnimate, onDismiss, children, title }: React.PropsWithChildren<{ onAnimate?: typeof animate; onDismiss?: () => void; title?: string }>) => {
         animate = onAnimate;
         dismiss = onDismiss;
-        return React.createElement('sheet', { title }, children);
+        const [settled, setSettled] = React.useState(opensSettled);
+        settle = setSettled;
+        return React.createElement('sheet', { title }, <SheetSettledContext.Provider value={settled}>{children}</SheetSettledContext.Provider>);
       },
       useSheetHandle: (ref: React.Ref<SheetHandle>, onOpen?: () => void) => {
         React.useImperativeHandle(ref, () => ({ open: () => onOpen?.(), close: () => {} }));
@@ -168,6 +174,7 @@ beforeEach(() => {
   minted.length = 0;
   errors.length = 0;
   mintFails = false;
+  opensSettled = true;
   dismissed = 0;
   taps = 0;
   useToolPreviewStore.getState().closePreview();
@@ -441,34 +448,102 @@ test('a browser link that arrives after another row was picked never replaces th
   }
 });
 
-test('a browser link that arrives while the panel closes opens nothing and reports nothing', async () => {
+/** Opens the panel, taps the agent browser and holds the answer: `arrive` lets it land. */
+async function tapBrowserAndHold() {
   browserFlag = true;
   browser = { state: 'running' };
-  for (const refused of [false, true]) {
-    let arrive = () => {};
-    mintGate = new Promise((resolve) => { arrive = resolve; });
-    mintFails = refused;
-    await openPanel();
-    await tap('Agent browser');
-    // Both sheet engines call `onDismiss` only after the close animation.
-    await act(async () => animate?.(0, -1));
-    await act(async () => arrive());
-    expect(useToolPreviewStore.getState().url).toBeNull();
-    expect(errors).toEqual([]);
-    await act(async () => tree?.unmount());
-  }
-});
-
-test('a panel that settles or is dragged up still opens the browser link it waits for', async () => {
-  browserFlag = true;
-  browser = { state: 'running' };
-  let arrive = () => {};
-  mintGate = new Promise((resolve) => { arrive = resolve; });
+  let release = () => {};
+  mintGate = new Promise((resolve) => { release = resolve; });
   await openPanel();
   await tap('Agent browser');
-  await act(async () => { animate?.(-1, 0); animate?.(0, 1); });
-  await act(async () => arrive());
-  expect(useToolPreviewStore.getState().url).toBe('https://live.example.test/1');
+  return () => act(async () => release());
+}
+const watched = () => useToolPreviewStore.getState().url;
+
+for (const refused of [false, true]) {
+  const answer = refused ? 'refusal' : 'link';
+
+  test(`a browser ${answer} that arrives while the panel closes opens nothing and reports nothing`, async () => {
+    mintFails = refused;
+    const arrive = await tapBrowserAndHold();
+    // Both sheet engines call `onDismiss` only after the close animation.
+    await act(async () => animate?.(0, -1));
+    await arrive();
+    expect({ watched: watched(), errors }).toEqual({ watched: null, errors: [] });
+    await act(async () => dismiss?.());
+    expect({ watched: watched(), errors }).toEqual({ watched: null, errors: [] });
+  });
+
+  test(`a browser ${answer} that arrives during a swipe shows once the swipe is let go`, async () => {
+    mintFails = refused;
+    const arrive = await tapBrowserAndHold();
+    await act(async () => animate?.(0, -1));
+    await arrive();
+    expect({ watched: watched(), errors }).toEqual({ watched: null, errors: [] });
+    await act(async () => animate?.(-1, 0));
+    expect(watched()).toBe(refused ? null : 'https://live.example.test/1');
+    expect(errors).toHaveLength(refused ? 1 : 0);
+  });
+}
+
+test('a browser link still opens after a swipe that was let go before it arrived', async () => {
+  const arrive = await tapBrowserAndHold();
+  await act(async () => { animate?.(0, -1); animate?.(-1, 0); animate?.(0, 1); });
+  await arrive();
+  expect(watched()).toBe('https://live.example.test/1');
+});
+
+test('a browser link that waits out a swipe never replaces a newer pick', async () => {
+  hasDesktop = true;
+  const arrive = await tapBrowserAndHold();
+  await act(async () => animate?.(0, -1));
+  await arrive();
+  await tap('Agent desktop');
+  await act(async () => animate?.(-1, 0));
+  expect(watched()).toEndWith('/screenshot');
+});
+
+test('a browser link waits for the panel to finish opening: closed before that, it opens nothing', async () => {
+  // gorhom reports no `onAnimate` for a close that starts before the sheet came to rest.
+  opensSettled = false;
+  let arrive = await tapBrowserAndHold();
+  await arrive();
+  expect(watched()).toBeNull();
+  await act(async () => dismiss?.());
+  expect(watched()).toBeNull();
+  await act(async () => tree?.unmount());
+
+  arrive = await tapBrowserAndHold();
+  await arrive();
+  expect(watched()).toBeNull();
+  await act(async () => settle?.(true));
+  expect(watched()).toBe('https://live.example.test/2');
+});
+
+test('a tap on a panel whose close was caught halfway opens the agent browser', async () => {
+  // gorhom reports the close, but not a drag that catches the sheet and brings it back.
+  browserFlag = true;
+  browser = { state: 'running' };
+  await openPanel();
+  await act(async () => animate?.(0, -1));
+  await tap('Agent browser');
+  expect(watched()).toBe('https://live.example.test/1');
+});
+
+test('a watched agent browser gets its new link also while a full-screen page covers the panel', async () => {
+  jest.useFakeTimers();
+  try {
+    browserFlag = true;
+    browser = { state: 'running' };
+    await openPanel();
+    await tap('Agent browser');
+    // iOS reports a full-screen cover the way it reports a close.
+    await act(async () => animate?.(0, -1));
+    await act(async () => { jest.advanceTimersByTime(12 * 60_000); });
+    expect(watched()).toBe('https://live.example.test/2');
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test('two quick taps on the agent browser open the link of the last one, once', async () => {

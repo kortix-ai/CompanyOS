@@ -41,8 +41,7 @@ import { useChatActions } from './chat-actions-context';
 import { isLongMessage, personMarkdown } from './person-text';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../primitives/hover-card';
 import { useFilePreview } from '../../internal/stores/file-preview-store';
-import { planPlace } from './work-progress';
-import { FinishedWorkLine, WorkClock, WorkPlace } from './work-progress-parts';
+import { FinishedWorkLine, PlanCard, WorkClock, WorkPlace } from './work-progress-parts';
 import { uiRoutes } from '../../lib/routes';
 import { ArtifactChatCard } from '../../artifacts/artifact-session';
 
@@ -508,7 +507,8 @@ const OTHER_WORK_SHOWN = 2;
  * them the step its worker's log names now (`useBotThreadLiveReply`), or that
  * its start takes longer than usual; with neither, the dots alone. The text the worker writes stays in its session: the
  * chat shows only what it posts. Other work it handed off stands under it, a
- * line each. The plan itself is over the message box (`PlanBar`).
+ * line each. Its plan stands over the line (`PlanCard`), so the line says what
+ * happens now and never repeats the step. All of it scrolls with the chat.
  */
 function ThreadWorkingItem({
   item,
@@ -524,14 +524,15 @@ function ThreadWorkingItem({
   const t = useTranslations('botPage.chat');
   const { projectId } = useSessionIds();
   const about = item.about;
-  // The orb's line only: a line that names its work (`about`) reads no log.
   const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
-  const showStep = v2 && !about;
+  const plan = v2 && item.steps?.length ? item.steps : null;
+  // The orb's line: under a plan, which says what the work is, or for work with no answer yet. A line that names its work reads no log.
+  const showStep = v2 && (plan !== null || !about);
   const live = useBotThreadLiveReply(projectId, item.sessionId, { enabled: showStep && item.sessionId !== null, threadRootId: item.rootId });
   // The orb's line opens its worker in the panel of tabs; before a worker runs there is nothing to open.
   const workSessionId = about ? item.workSessionId : v2 ? item.sessionId : null;
   const open = workSessionId && onOpenWork ? () => onOpenWork(workSessionId, about ?? t('viewWork')) : undefined;
-  const line = about ? (
+  const line = about && !plan ? (
     <BackgroundWorkLine about={about} goesOn={item.answered} since={item.since} steps={item.steps} onOpen={open} />
   ) : (
     <WorkingLine
@@ -539,7 +540,6 @@ function ThreadWorkingItem({
       step={showStep ? workStepOf(live?.activity) : null}
       target={showStep ? live?.activityTarget : undefined}
       slow={showStep && item.slowStart}
-      planStep={planPlace(item.steps)?.current}
       starting={item.starting && !live?.activity}
       since={v2 ? item.since : undefined}
       onOpen={open}
@@ -547,7 +547,8 @@ function ThreadWorkingItem({
   );
   const others = v2 ? (item.others ?? []) : [];
   return (
-    <div className={cn('flex max-w-full min-w-0 flex-col items-start gap-1', entering && ENTER)}>
+    <div className={cn('flex max-w-full min-w-0 flex-col items-start gap-1', plan && 'w-full not-first:mt-3', entering && ENTER)}>
+      {plan ? <PlanCard steps={plan} className={cn('mb-2', BUBBLE_WIDTH)} onOpen={open} /> : null}
       {/* Debugging only (`debugWorkLinks`): a person never opens the hidden session from the chat. */}
       {debugWorkLinks() && projectId && item.sessionId ? (
         <div className="group/working flex max-w-full min-w-0 items-center gap-1">
@@ -586,7 +587,6 @@ export function WorkingLine({
   name = 'Kortix',
   step,
   target,
-  planStep,
   slow = false,
   starting = false,
   quiet = false,
@@ -598,8 +598,6 @@ export function WorkingLine({
   step?: WorkStep | null;
   /** What the step works on ("pricing.md"): the line names it in place of "files". */
   target?: string;
-  /** The step of its plan it works on: says more than "Thinking", less than a named file. */
-  planStep?: string;
   slow?: boolean;
   starting?: boolean;
   quiet?: boolean;
@@ -612,7 +610,7 @@ export function WorkingLine({
   const t = useTranslations('botPage.chat');
   const tTurn = useTranslations('sessionUi.turn');
   const on = step && target ? STEP_ON[step] : undefined;
-  const detail = on ? t(`stepOn.${on}`, { name: target! }) : planStep ? planStep : step ? t(`step.${step}`) : slow ? t('slowStart') : starting ? tTurn('starting') : t('step.thinking');
+  const detail = on ? t(`stepOn.${on}`, { name: target! }) : step ? t(`step.${step}`) : slow ? t('slowStart') : starting ? tTurn('starting') : t('step.thinking');
   const line = 'relative flex min-h-7 max-w-full min-w-0 items-center gap-2';
   const body = (
     <>

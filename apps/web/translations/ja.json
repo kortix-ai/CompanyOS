@@ -31272,9 +31272,6 @@
       "progress": {
         "stillOnStep": "まだこのステップです",
         "place": "{number}/{total}",
-        "plan": "ステップ",
-        "next": "次: {title}",
-        "last": "最後のステップ: {title}",
         "workedFor": "作業時間 {time}",
         "doneIn": "{time} で完了",
         "steps": "{count, plural, other {# ステップ}}",

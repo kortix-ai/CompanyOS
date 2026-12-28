@@ -14104,9 +14104,6 @@ const catalog = {
       "progress": {
         "stillOnStep": "Still on this step",
         "place": "{number} of {total}",
-        "plan": "Steps",
-        "next": "Next: {title}",
-        "last": "Last step: {title}",
         "workedFor": "Worked for {time}",
         "doneIn": "Done in {time}",
         "steps": "{count, plural, one {# step} other {# steps}}",

@@ -211,6 +211,23 @@ describe('the working state', () => {
     expect(document.querySelector('[data-testid="working-step"]')?.textContent).toBe('Thinking');
   });
 
+  test('the plan and the line under it stand at the end of the messages and scroll with them, before and after the first answer', async () => {
+    const steps = [{ title: 'Read the books', status: 'completed' }, { title: 'Check the totals', status: 'in_progress' }];
+    const old = new Date(Date.now() - 60_000).toISOString();
+    const planned = { ...working, workers: [{ ...working.workers![0]!, steps }] } as BotChat;
+    activity = 'Reading files...';
+    const answer = message({ message_id: 'b', seq: 2, author: 'agent', session_id: 's', thread_root_id: 'a', text: 'On it.', created_at: old });
+    for (const messages of [[ask], [{ ...ask, created_at: old }, answer]]) {
+      stored = messages;
+      await draw({ chat: { ...planned } });
+      const plan = document.querySelectorAll('[data-testid="plan-card"]');
+      expect(plan).toHaveLength(1);
+      expect(plan[0]!.closest('[data-chat-scroller]')).not.toBeNull();
+      expect(plan[0]!.textContent).toContain('Check the totals');
+      expect(plan[0]!.parentElement?.querySelector('[data-testid="working-step"]')?.textContent).toBe('Reading files');
+    }
+  });
+
   test('a click on the line of a working session opens that session beside the chat, before and after its first answer', async () => {
     const { registerChatSidePanel, useChatSidePanelStore } = await import('../../internal/stores/chat-side-panel-store');
     const leave = registerChatSidePanel();

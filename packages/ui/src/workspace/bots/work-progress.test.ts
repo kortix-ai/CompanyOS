@@ -13,11 +13,11 @@ describe('planPlace', () => {
   const step = (title: string, status: 'pending' | 'in_progress' | 'completed') => ({ title, status });
 
   test('the step in progress, its place and what follows it', () => {
-    expect(planPlace([step('Read', 'completed'), step('Check', 'in_progress'), step('Write', 'pending')])).toEqual({ current: 'Check', number: 2, total: 3, next: 'Write' });
+    expect(planPlace([step('Read', 'completed'), step('Check', 'in_progress'), step('Write', 'pending')])).toEqual({ current: 'Check', number: 2, total: 3 });
   });
 
-  test('between two steps the next one to do stands in; the last step has no next', () => {
-    expect(planPlace([step('Read', 'completed'), step('Check', 'pending')])).toEqual({ current: 'Check', number: 2, total: 2, next: null });
+  test('between two steps the next one to do stands in', () => {
+    expect(planPlace([step('Read', 'completed'), step('Check', 'pending')])).toEqual({ current: 'Check', number: 2, total: 2 });
   });
 
   test('no plan, or a plan that is done, has no place', () => {

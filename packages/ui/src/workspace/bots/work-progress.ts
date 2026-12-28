@@ -27,8 +27,6 @@ export interface PlanPlace {
   /** Its place, from 1. */
   number: number;
   total: number;
-  /** The step after it; null on the last one. */
-  next: string | null;
 }
 
 /** The place of running work in its plan; null without a plan, or once every step is done. Pure. */
@@ -37,5 +35,5 @@ export function planPlace(steps: readonly BotRunStep[] | undefined): PlanPlace |
   const working = steps.findIndex((step) => step.status === 'in_progress');
   const at = working >= 0 ? working : steps.findIndex((step) => step.status !== 'completed');
   if (at < 0) return null;
-  return { current: steps[at]!.title, number: at + 1, total: steps.length, next: steps.slice(at + 1).find((step) => step.status !== 'completed')?.title ?? null };
+  return { current: steps[at]!.title, number: at + 1, total: steps.length };
 }

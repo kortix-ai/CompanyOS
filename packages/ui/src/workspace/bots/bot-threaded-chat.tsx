@@ -86,7 +86,6 @@ import { ChatActionsContext, type ChatActions } from './chat-actions-context';
 import { UploadStatus, useSendUploads } from './send-uploads';
 import { useAwayDigest } from './away-digest';
 import { replySessions } from './reply-sessions';
-import { PlanBar } from './work-progress-parts';
 import { BotEarlierSessions } from './bot-earlier-sessions';
 import { AGENT_MOUNT, boxPathOf, ME_MOUNT, uploadFolderOf } from './bot-file-paths';
 
@@ -652,9 +651,7 @@ function ThreadedConversation({
     // What works now stays last, under a message that did not send.
     return [...items.filter((item) => !working(item)), ...failures.map((entry) => failedItem(entry, viewerId)), ...works];
   }, [dm.messages, live, workers, now, behind, failures, viewerId, background, waitingRoots, decided, asks, suggestionsAt]);
-  // The plan of what works now stands over the message box; the row says the step.
   const workRow = shown.findLast((item) => item.kind === 'working');
-  const planSessionId = workRow ? (workRow.about ? workRow.workSessionId : workRow.sessionId) : null;
   // What the reader can miss: a working row is no message.
   const posted = useMemo(() => shown.filter((item) => item.kind !== 'working'), [shown]);
   const introduced = !dm.hasOlder && source.history.length === 0;
@@ -985,7 +982,6 @@ function ThreadedConversation({
         <div ref={dockRef} className={cn(COLUMN, 'relative pb-4')}>
           <BackToPlace place={place} onBack={goBack} onGone={() => setPlace(null)} />
           {place === null ? <ScrollButton unseen={unseen} far={far} away={away} status={scrollStatus} questionCount={questions} onClick={ask || access ? openAsk : jump} /> : null}
-          {workRow?.steps ? <PlanBar steps={workRow.steps} onOpen={planSessionId && source.onOpenWork ? () => source.onOpenWork!(planSessionId, t('chat.viewWork')) : undefined} /> : null}
           {canChat ? (
             <ReplyComposer replyTo={replyTo} onReplyChange={setReplyTo}>
               {source.composer({ scope: source.scope, placeholder, disabled: !confirmed, history: promptHistory, onSend, onStop, prefill })}

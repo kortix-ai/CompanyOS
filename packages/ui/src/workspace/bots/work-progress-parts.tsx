@@ -1,14 +1,12 @@
 'use client';
 
 import type { BotRunStep } from '@kortix/sdk';
-import { ArrowUpRightIcon, CaretDownIcon, CaretRightIcon, ClockIcon } from '@phosphor-icons/react';
+import { CaretRightIcon, ClockIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
-import { Button } from '../../primitives/button';
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
-import Hint from '../../primitives/hint';
 import { BotTaskSteps, shownSteps } from './bot-task-steps';
 import type { FinishedWork } from './bot-conversation-items';
 import { elapsedWords, LONG_STEP_MS, planPlace, TIMER_AFTER_MS } from './work-progress';
@@ -58,67 +56,20 @@ export function WorkPlace({ steps }: { steps: readonly BotRunStep[] | undefined 
   return place ? <span className="shrink-0 whitespace-nowrap tabular-nums">{`· ${t('place', { number: place.number, total: place.total })}`}</span> : null;
 }
 
-/** Set while this browser keeps the whole plan open over the message box; one line otherwise. */
-const OPEN_KEY = 'kortix:agent-plan-open:v1';
-const readFolded = () => {
-  try {
-    return globalThis.localStorage?.getItem(OPEN_KEY) !== '1';
-  } catch {
-    return true;
-  }
-};
+/** A plan this long folds its finished steps; a shorter one shows them all. */
+const FOLD_OVER = 8;
 
 /**
- * The plan of the work that runs now, docked over the message box: what is
- * done, what it works on and what comes next stay in view however far the
- * chat is scrolled. One line, "Next: Check the totals · 2 of 4"; a click opens
- * the whole list upward, and this browser keeps the choice. It goes when the
- * work ends or has no plan.
+ * The plan of the work that runs now, in the chat over the line that says what
+ * it does: every step, a finished one struck through. It is part of the
+ * conversation: it scrolls with the messages and never covers one.
  */
-export function PlanBar({ steps, onOpen }: { steps: readonly BotRunStep[]; /** Opens the session that works. */ onOpen?: () => void }) {
-  const t = useTranslations('botPage.chat.progress');
-  const tChat = useTranslations('botPage.chat');
-  const [folded, setFolded] = useState(readFolded);
-  const place = planPlace(steps);
-  if (!place) return null;
-  const fold = (next: boolean) => {
-    setFolded(next);
-    try {
-      globalThis.localStorage?.setItem(OPEN_KEY, next ? '0' : '1');
-    } catch {
-      // Storage blocked: the choice lasts until reload.
-    }
-  };
-  const line = place.next ? t('next', { title: place.next }) : t('last', { title: place.current });
+export function PlanCard({ steps, className, onOpen }: { steps: readonly BotRunStep[]; className?: string; /** Opens the session that works. */ onOpen?: () => void }) {
+  if (steps.length === 0) return null;
   return (
-    <section data-testid="plan-bar" aria-label={t('plan')} className="bg-card mb-1.5 flex flex-col rounded-2xl border">
-      {folded ? null : (
-        <div className="max-h-56 overflow-y-auto px-3 pt-2.5 pb-1">
-          <BotTaskSteps steps={shownSteps({ status: 'running', steps })} fold />
-        </div>
-      )}
-      <div className="flex h-9 items-center gap-1 pr-1 pl-3">
-        <button
-          type="button"
-          aria-expanded={!folded}
-          onClick={() => fold(!folded)}
-          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring duration-fast flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left text-sm transition-colors outline-none focus-visible:ring-2"
-        >
-          <CaretDownIcon aria-hidden className={cn('duration-fast size-3.5 shrink-0 transition-transform ease-out motion-reduce:transition-none', folded && 'rotate-180')} />
-          <span className="min-w-0 truncate" title={line}>
-            {line}
-          </span>
-          <span className="shrink-0 text-xs whitespace-nowrap tabular-nums">{t('place', { number: place.number, total: place.total })}</span>
-        </button>
-        {onOpen ? (
-          <Hint label={tChat('viewWork')} side="top">
-            <Button variant="ghost" size="icon-xs" className="text-muted-foreground hover:text-foreground" aria-label={tChat('viewWork')} onClick={onOpen}>
-              <ArrowUpRightIcon />
-            </Button>
-          </Hint>
-        ) : null}
-      </div>
-    </section>
+    <div data-testid="plan-card" className={cn('bg-secondary w-full rounded-2xl px-4 py-3', className)}>
+      <BotTaskSteps steps={shownSteps({ status: 'running', steps })} fold={steps.length > FOLD_OVER} onOpenStep={onOpen} />
+    </div>
   );
 }
 

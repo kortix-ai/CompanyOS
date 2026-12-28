@@ -31272,9 +31272,6 @@
       "progress": {
         "stillOnStep": "Noch bei diesem Schritt",
         "place": "{number} von {total}",
-        "plan": "Schritte",
-        "next": "Als Nächstes: {title}",
-        "last": "Letzter Schritt: {title}",
         "workedFor": "Hat {time} gearbeitet",
         "doneIn": "Fertig in {time}",
         "steps": "{count, plural, one {# Schritt} other {# Schritte}}",

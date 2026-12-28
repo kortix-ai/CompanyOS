@@ -35,6 +35,14 @@ interface SessionBusyIndicatorProps {
   style?: StyleProp<ViewStyle>;
 }
 
+export function SessionStartingRow({ label }: { label: string }) {
+  return (
+    <View accessibilityLiveRegion="polite" style={{ paddingVertical: webSpace(0.5) }}>
+      <Text variant="muted" style={TURN_TYPE.sm}>{label}</Text>
+    </View>
+  );
+}
+
 function SessionBusyIndicatorImpl({ statusText, elapsedLabel, retryLabel, style }: SessionBusyIndicatorProps) {
   const palette = useTurnPalette();
   const retryText = retryLabel?.trim();
@@ -102,7 +110,13 @@ export const SessionBusyIndicator = memo(SessionBusyIndicatorImpl);
 SessionBusyIndicator.displayName = 'SessionBusyIndicator';
 
 /**
- * Busy status throttle and stall clock for one turn.
+ * Web session-chat.tsx's busy status for one turn:
+ * - the SDK's activity line (`busyStatusText`) only once the turn has an assistant message;
+ * - a new status applies at most once per 2.5s, measured from mount;
+ * - after 20s on one status, `elapsedLabel` carries the time and the phrase
+ *   drops its trailing ellipsis.
+ *
+ * Pass the result straight to `SessionBusyIndicator`.
  */
 export function useTurnBusyStatus({
   blocks,
@@ -161,5 +175,5 @@ export function useTurnBusyStatus({
   const elapsedMs =
     elapsedState.status === throttledStatus && elapsedState.working === working ? elapsedState.elapsedMs : 0;
   const { phrase, elapsedLabel } = busyStatusLabels({ throttledStatus, working, elapsedMs });
-  return { statusText: phrase || (working ? BUSY_WORKING_LABEL : undefined), elapsedLabel };
+  return { statusText: phrase || rawStatus || (working ? BUSY_WORKING_LABEL : undefined), elapsedLabel };
 }

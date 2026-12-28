@@ -199,7 +199,7 @@ interface AgentTabsResponse {
   can_edit: boolean;
 }
 
-const AGENT_TAB_KINDS = ['artifact', 'app', 'goal', 'page'] as const;
+const AGENT_TAB_KINDS = ['artifact', 'app', 'goal', 'session', 'terminal', 'browser', 'page'] as const;
 
 /**
  * The agent a `tabs` call names and the verb after it (pure). A first word

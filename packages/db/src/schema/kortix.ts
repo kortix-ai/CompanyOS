@@ -6136,6 +6136,10 @@ export const sessionPendingQuestions = kortixSchema.table(
       table.requestId,
     ),
     // The only hot read: "does this session have an open question?"
+    // The board also checks the session displaying a hidden worker’s question.
+    index('session_pending_questions_open_surface_idx')
+      .on(table.surfaceSessionId)
+      .where(sql`answered_at IS NULL`),
     index('session_pending_questions_open_idx')
       .on(table.sessionId)
       .where(sql`answered_at IS NULL`),
@@ -12258,7 +12262,7 @@ export const agentProfiles = kortixSchema.table(
     capabilities: jsonb('capabilities').$type<string[]>(),
     /**
      * The Agent page's tabs after Chat, in order (at most 20, `BotTabSchema` in
-     * api-contract bots.ts: kinds artifact|app|goal|page). The same for every
+     * api-contract bots.ts: kinds artifact|app|goal|session|terminal|browser|page). The same for every
      * member. Null: no tabs. A person who may configure the agent, or the
      * agent's own session, replaces the list (`PUT /bots/:botId/tabs`); a
      * stored tab the schema no longer accepts is dropped on read.

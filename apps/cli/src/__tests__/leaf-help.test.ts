@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { commandFeatureFlag } from '../command-table.ts';
+import { compiledCli, sourceCommand } from './support/cli-command.ts';
 
 // The root help promises `kortix <cmd> <subcommand> --help`. This asserts the
 // promise for EVERY group command and EVERY subcommand its own `--help` block
@@ -12,8 +13,6 @@ import { commandFeatureFlag } from '../command-table.ts';
 // The matrix is generated, not hand-written — a new subcommand documented in a
 // group's help is covered the moment it is added.
 
-const CLI_ROOT = resolve(import.meta.dir, '..', '..');
-const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
 const ORIGINAL_ENV = { ...process.env };
 
 const GROUPS = [
@@ -142,15 +141,7 @@ describe('kortix <group> <subcommand> --help', () => {
     process.env = { ...ORIGINAL_ENV };
     tmp = mkdtempSync(join(tmpdir(), 'kortix-leaf-help-'));
     // Compile this checkout once, but keep a fresh CLI process for every leaf.
-    executable = join(tmp, 'kortix');
-    await Bun.build({
-      entrypoints: [CLI_ENTRY],
-      compile: { outfile: executable },
-      target: 'bun',
-      format: 'esm',
-      bytecode: true,
-      minify: { whitespace: true },
-    });
+    executable = await compiledCli(join(tmp, 'kortix'));
     server = Bun.serve({
       port: 0,
       fetch: (req) => {
@@ -175,7 +166,7 @@ describe('kortix <group> <subcommand> --help', () => {
     const before = requests.length;
     for (const args of [['hosts', 'login', '--help'], ['goals', '--help']]) {
       const env = { KORTIX_FEATURE_FLAGS: '' };
-      const source = await runCli(args, env, [process.execPath, CLI_ENTRY]);
+      const source = await runCli(args, env, sourceCommand);
       expect(await runCli(args, env)).toEqual(source);
     }
     expect(requests.slice(before)).toEqual([]);

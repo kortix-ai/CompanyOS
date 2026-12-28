@@ -40,4 +40,11 @@ describe('ProviderFailureRecovery', () => {
     const html = render({});
     expect(html).toContain('No saved prompt is available.');
   });
+
+  test('a refused Git credential leads with Git settings, beside Retry', () => {
+    const html = render({ established: true, gitSettingsProjectId: 'p1' });
+    expect(html).toMatch(/<a [^>]*href="[^"]*\/p1\/[^"]*git"[^>]*>Open Git settings<\/a>/);
+    expect(html).toContain('Retry');
+    expect(render({ established: true })).not.toContain('Open Git settings');
+  });
 });

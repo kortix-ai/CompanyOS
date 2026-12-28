@@ -133,4 +133,15 @@ run "prod_outage_alarms_page_and_resolve" {
     )
     error_message = "The API 5xx rate counts the API's own /v1 routes without the sandbox proxy, and the gateway rate pages above 5 %."
   }
+
+  assert {
+    condition = (
+      contains(aws_cloudwatch_metric_alarm.onboarding_chat_daily_limit.alarm_actions, "arn:aws:sns:eu-central-1:123456789012:kortix-prod-euc1-outage-alerts") &&
+      length(aws_cloudwatch_metric_alarm.onboarding_chat_daily_limit.ok_actions) == 0 &&
+      aws_cloudwatch_metric_alarm.onboarding_chat_daily_limit.threshold == 1 &&
+      startswith(aws_cloudwatch_metric_alarm.onboarding_chat_daily_limit.alarm_name, "kortix-prod-euc1-") &&
+      aws_cloudwatch_log_metric_filter.onboarding_chat_daily_limit.pattern == "\"[onboarding-chat] daily AI limit reached\""
+    )
+    error_message = "One line of the onboarding chat's daily limit opens a Better Stack incident that a person resolves."
+  }
 }

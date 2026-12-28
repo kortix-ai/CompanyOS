@@ -96,7 +96,7 @@ import { MOTION, THEME } from '@/lib/utils/theme';
 import { ComposerBottomFade, composerSafeAreaPadding } from '@/components/session/composer-bottom-fade';
 import { GlassButtons, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 
-import { useThreadWithoutEchoedSeed } from '@/lib/session/first-prompt-seed';
+import { seededPromptOf, useThreadWithoutEchoedSeed } from '@/lib/session/first-prompt-seed';
 import {
   addOptimisticMessage,
   markOptimisticAccepted,
@@ -136,6 +136,7 @@ import {
   useSessionLogThread,
   useSessionMessages,
   useSessionSync,
+  useSessionTurnOutcome,
   useSessionWorkingStore,
   useSessionAgentSwitch,
 } from '@kortix/sdk/react';
@@ -380,10 +381,9 @@ const TRANSCRIPT_RENDER_INTERVAL_MS = 64;
 const PULL_REFRESH_SPINNER_MS = 800;
 
 /**
- * Keeps the first visible turn in place while older turns prepend (COR-144).
- * Never always on: iOS anchors the first cell whose top is on screen, so a
- * fold opened in a taller turn above it ("Worked for", a burst) moved the
- * whole thread on every tap (2026-10-20).
+ * Keeps the first visible turn in place while older turns prepend, and while
+ * the reader scrolls up into them (COR-144, KRTX-6207). Off for a thread that
+ * follows its end: it would move the list under the auto-scroll physics.
  */
 const MAINTAIN_FIRST_VISIBLE = { minIndexForVisible: 0 } as const;
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 1 } as const;
@@ -732,6 +732,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const {
     prompts: inboxRows,
     sent,
+    paired,
     refetch: refreshQueue,
     remove: removeQueued,
     retry: retryQueued,
@@ -1017,6 +1018,15 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   // ── Send / Stop handlers (defined early so queue drain logic can reference them) ──
 
+  // The prompt this device acknowledges with Starting: its last idle send, or
+  // the connecting view's accepted first send (`messageId: null`, the first turn).
+  // Neither a saved transcript nor someone else's queue can create this identity,
+  // and a follow-up queued behind it does not replace it.
+  const [startingSend, setStartingSend] = useState<{ sessionId: string; messageId: string | null; worked?: true } | null>(
+    () => (seededPromptOf(sessionId) ? { sessionId, messageId: null } : null),
+  );
+  // A failed row stays listed until someone removes it, but nothing waits behind it.
+  const hasWaitingPrompts = inboxRows.some((row) => row.state !== 'failed');
   const handleSend = useCallback(
     async (
       text: string,
@@ -1065,6 +1075,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         info: { id: messageId, role: 'user', sessionID: sessionId, time: { created: sentAtMs } },
         parts: optimisticUserParts(finalText, attachments?.files ?? [], sentAtMs),
       });
+      if (!isSubThread && !isBusy && !hasWaitingPrompts) setStartingSend({ sessionId, messageId });
       setLocalSessionStatus(sessionId, { type: 'busy' });
       // The receipt holds the session's thread on "working" from this instant
       // until the server's turn answers for the send (`useSession().isBusy`).
@@ -1080,6 +1091,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       // connector, no access) keeps it too: the composer is already empty.
       const markFailed = () => {
         userSentRef.current = false;
+        setStartingSend((sent) => (sent?.messageId === messageId ? null : sent));
         setLocalSessionStatus(sessionId, { type: 'idle' });
         if (receiptSessionId) useSessionWorkingStore.getState().clearSendReceipt(receiptSessionId, messageId);
         removeOptimisticMessage(sessionId, messageId);
@@ -1189,7 +1201,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         }
       }
     },
-    [sessionId, projectId, projectSessionId, isSubThread, toast, promptOverrides],
+    [sessionId, projectId, projectSessionId, isSubThread, isBusy, hasWaitingPrompts, toast, promptOverrides],
   );
 
   // "Try again" on a failed send: the failed copy leaves the thread and the
@@ -1237,6 +1249,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   const stopWhenReadyRef = useRef<string | null>(null);
   const handleStop = useCallback(async () => {
+    setStartingSend(null);
     const failed = (reason: unknown, rollbackSubStatus?: SessionStatus) => {
       log.error('[SessionPage] Abort failed:', reason instanceof Error ? reason.message : reason);
       if (rollbackSubStatus) setLocalSessionStatus(sessionId, rollbackSubStatus);
@@ -1561,6 +1574,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // server holds whose newest reply is open does run, although the word that
   // the runtime accepted it was lost.
   const working = runtime && !isSubThread ? runtime.working : null;
+  const stoppedHere = useSessionWorkingStore((s) => !!projectSessionId && !!s.aborts[projectSessionId]);
   const newestReply = thread?.messages.findLast((message) => message.role === 'assistant');
   const writes = !!working?.serverOpenTurnToken && newestReply?.completed_at === null && !newestReply.error;
   const turnBusy = isBusy && (!working?.pendingDelivery || writes);
@@ -1568,6 +1582,38 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     () => reuseStableTurns(prevTurnsRef.current, thread ? sessionLogTurns(thread, { busy: turnBusy }) : EMPTY_TURNS),
     [thread, turnBusy],
   );
+  // A reply under a later prompt (a follow-up that joined the run) means the
+  // session already works: only the last replied turn or a newer one can start.
+  const lastRepliedIndex = turns.findLastIndex((turn) => turn.assistant.length > 0);
+  // The server may place the send under a new id; its row, then `paired`, names both.
+  const placedSend = [...inboxRows, ...sent, ...paired].find((prompt) => prompt.wire_message_id && prompt.wire_message_id === startingSend?.messageId);
+  const startupTurn = startingSend?.sessionId === sessionId
+    ? turns.find((turn, index) => index >= lastRepliedIndex &&
+        (startingSend.messageId ? turn.id === startingSend.messageId || turn.id === placedSend?.message_id : index === 0))
+    : undefined;
+  const startupPrompt = startupTurn && inboxRows.find((prompt) =>
+    prompt.message_id === startupTurn.id || prompt.wire_message_id === startupTurn.id ||
+    (!startingSend?.messageId && prompt.client_message_id === `pending:${projectSessionId}`),
+  );
+  // A startup is over once its turn ended, or once the session worked on it and then went
+  // idle. That is final, also with no reply (a Stop on another device): the next turn must
+  // not show it again. Any end reason but these two is a delivery that never ran. A prompt
+  // the inbox still has to send is not over, and a failed one can be retried.
+  const lastEnded = useSessionTurnOutcome(projectId ?? '', projectSessionId ?? '').last_ended;
+  // `held`: Stop parked the prompt. The runtime can still take it before the turn ends.
+  const startupEnded = startupPrompt?.reason === 'held' || (!!startupTurn && lastEnded?.message_id === startupTurn.id &&
+    (lastEnded.end_reason === 'completed' || lastEnded.end_reason === 'failed'));
+  const startupWorks = (!!startupPrompt && startupPrompt.state !== 'waiting') || (isBusy && !startupEnded);
+  if (working && startingSend?.sessionId === sessionId) {
+    if (startupWorks && !startingSend.worked) setStartingSend({ ...startingSend, worked: true });
+    else if (!startupWorks && (startingSend.worked || startupEnded)) setStartingSend(null);
+  }
+  const startingTurnId = startupTurn && isBusy && !stoppedHere && !runtime?.isError &&
+    pendingPermissions.length === 0 && pendingQuestions.length === 0 &&
+    !startupTurn.error && !startupTurn.assistant.some((reply) => reply.completed_at !== null) && !failedSends[startupTurn.id] &&
+    (!startupPrompt || (!startupPrompt.no_reply && !startupPrompt.synthetic &&
+      startupPrompt.state !== 'failed' && startupPrompt.state !== 'waiting'))
+    ? startupTurn.id : null;
   // A person's agents report back as one unit: the turns of a run fold into the turn that answers it.
   const agentRunLayout = useAgentRunLayout(turns);
   useEffect(() => {
@@ -1910,12 +1956,17 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     [setScrollButton],
   );
 
+  // Native position hold (`MAINTAIN_FIRST_VISIBLE`): on from an older page's
+  // load until the thread follows its end again.
+  const [holdPosition, setHoldPosition] = useState(false);
+
   const setFollow = useCallback(
     (next: boolean) => {
       followRef.current = next;
       if (next) {
         releasedByTouchRef.current = false;
         setScrollButton(false);
+        setHoldPosition(false);
       }
     },
     [setScrollButton],
@@ -2099,6 +2150,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     if (firstOpen) {
       releasedByTouchRef.current = false;
       settledAtEndRef.current = false;
+      setHoldPosition(false);
       cancelGlide();
       if (savedScrollOffset > 0) {
         followRef.current = false;
@@ -2270,21 +2322,25 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     [endGlide, handleScrollRest],
   );
 
-  // A drag is reader intent: follow off, any glide or armed glide dropped.
+  // Reader intent: follow off, any glide or armed glide dropped, and no turn
+  // that arrives before the next rest at the end pulls the reader back to it.
+  const leaveEnd = useCallback(() => {
+    setFollow(nextFollow(followRef.current, { type: 'drag-begin' }));
+    releasedByTouchRef.current = false;
+    settledAtEndRef.current = false;
+    sendGlideUntilRef.current = 0;
+    cancelGlide();
+  }, [setFollow, cancelGlide]);
+
   const handleScrollBeginDrag = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const offset = Math.max(0, event.nativeEvent.contentOffset.y || 0);
-      currentOffsetRef.current = offset;
+      currentOffsetRef.current = Math.max(0, event.nativeEvent.contentOffset.y || 0);
       draggingRef.current = true;
       dragMovedUpRef.current = false;
-      settledAtEndRef.current = false;
-      setFollow(nextFollow(followRef.current, { type: 'drag-begin' }));
-      releasedByTouchRef.current = false;
-      sendGlideUntilRef.current = 0;
-      cancelGlide();
+      leaveEnd();
       ownScrollUntilRef.current = 0;
     },
-    [setFollow, cancelGlide],
+    [leaveEnd],
   );
 
   // A touch pauses streaming `settle()` immediately so content does not slide
@@ -2679,6 +2735,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             {...runProps}
             sessionStatus={status}
             suppressBusyIndicator={isWorkingTurn && suppressWorkingBusy}
+            startingLabel={startingTurnId === id ? t('bots.chat.starting') : undefined}
             sessionId={sessionId}
             permissions={pendingPermissions}
             pendingQuestions={pendingQuestions}
@@ -2709,7 +2766,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         </View>
       );
     },
-    [lastCompactionTurnIndex, suppressWorkingBusy, turnGapAt, timestampsByTurn, sessionId, pendingPermissions, pendingQuestions, handlePermissionReply, agentNames, handleFileMention, handleSessionMention, commands, rewindTarget, editPending, handleEditStart, handleEditCancel, handleEditSend, rewindDisabled, interruptedIds, uploadStatusByTurnId, senderOf, changesByTurn, changeRequestsOf, openChangeRequest, sessionAuthorOf, stoppedByOf],
+    [lastCompactionTurnIndex, suppressWorkingBusy, startingTurnId, t, turnGapAt, timestampsByTurn, sessionId, pendingPermissions, pendingQuestions, handlePermissionReply, agentNames, handleFileMention, handleSessionMention, commands, rewindTarget, editPending, handleEditStart, handleEditCancel, handleEditSend, rewindDisabled, interruptedIds, uploadStatusByTurnId, senderOf, changesByTurn, changeRequestsOf, openChangeRequest, sessionAuthorOf, stoppedByOf],
   );
 
   const renderTurn = useCallback(
@@ -2774,33 +2831,22 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   ]);
 
   // ── Older history (COR-144) ─────────────────────────────────────────────
-  // "Show 100 earlier messages" above the first turn. While a page loads and
-  // lays out, `maintainVisibleContentPosition` keeps the turn the reader sees
-  // in place as older turns prepend above it. It is on only for that window:
-  // always on, it would move the list under the auto-scroll physics above.
-  const [holdPosition, setHoldPosition] = useState(false);
-  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
-  }, []);
+  // "Show 100 earlier messages" above the first turn. The older turns prepend
+  // above the reader, and most of them mount only as the reader scrolls up: the
+  // list holds a guess of their height until then. `holdPosition` keeps the turn
+  // the reader sees in place through both.
   const handleLoadOlder = useCallback(() => {
     haptics.tap();
-    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    leaveEnd();
     setHoldPosition(true);
     void loadOlderRef.current()
       .catch((error: unknown) => {
         log.warn('[SessionPage] Loading older messages failed:', error instanceof Error ? error.message : error);
         toast.error('Could not load earlier messages');
       })
-      .finally(() => {
-        // The native position fix scrolls the list: not the reader's scroll.
-        markOwnScroll(OLDER_HOLD_POSITION_MS);
-        holdTimerRef.current = setTimeout(() => {
-          holdTimerRef.current = null;
-          setHoldPosition(false);
-        }, OLDER_HOLD_POSITION_MS);
-      });
-  }, [markOwnScroll, toast]);
+      // The native position fix scrolls the list: not the reader's scroll.
+      .finally(() => markOwnScroll(OLDER_HOLD_POSITION_MS));
+  }, [leaveEnd, markOwnScroll, toast]);
   const hasTurns = turns.length > 0;
   const olderHistoryHeader = useMemo(
     () =>

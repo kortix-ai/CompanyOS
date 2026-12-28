@@ -169,6 +169,45 @@ describe('useComposerDraft after a send that keeps its text on screen', () => {
     expect(savedText(SESSION)).toBeNull();
   });
 
+  test('the session page opening before the send settles does not get the sent text', () => {
+    const editor = fakeEditor('');
+    const home = mountHome(editor.ref, []);
+    const type = (text: string) =>
+      act(() => {
+        editor.set(text);
+        home.hook().handleDocChange(doc(text), false);
+        jest.advanceTimersByTime(1000);
+      });
+
+    type('Do this job');
+    act(() => home.hook().sendStarted());
+    // Not accepted yet: a reload still finds the message.
+    expect(savedText(HOME)).toBe('Do this job');
+    home.navigate();
+
+    expect(savedText(SESSION)).toBeNull();
+    expect(savedText(HOME)).toBeNull();
+  });
+
+  test('a refused send, or text typed while it runs, is a draft again', () => {
+    for (const again of ['refused', 'typed'] as const) {
+      const editor = fakeEditor('');
+      const home = mountHome(editor.ref, []);
+      const type = (text: string) =>
+        act(() => {
+          editor.set(text);
+          home.hook().handleDocChange(doc(text), false);
+          jest.advanceTimersByTime(1000);
+        });
+      type('First');
+      act(() => home.hook().sendStarted());
+      if (again === 'refused') act(() => home.hook().sendRefused());
+      else type('First and more');
+      home.navigate();
+      expect(savedText(SESSION)).toBe(again === 'refused' ? 'First' : 'First and more');
+    }
+  });
+
   test('a text-only send leaves no draft behind', () => {
     const editor = fakeEditor('Plain text, no files');
     const home = mountHome(editor.ref, []);

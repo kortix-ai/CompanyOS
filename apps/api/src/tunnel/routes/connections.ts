@@ -70,13 +70,15 @@ const SAFE_CONNECTION_COLUMNS = {
 
 function serializeConnection(conn: Omit<typeof tunnelConnections.$inferSelect, 'setupTokenHash' | 'setupTokenLastUsedAt'>) {
   const isLive = isTunnelConnectionLive(conn);
+  const access = computerAccessView(conn.machineInfo);
   return {
     ...conn,
     approvedCapabilities: Array.isArray(conn.capabilities) ? conn.capabilities : [],
     capabilities: effectiveMachineCapabilities(conn),
     status: isLive ? 'online' : 'offline',
     isLive,
-    access: computerAccessView(conn.machineInfo),
+    // An offline machine has no live links, whatever it reported last.
+    access: access && !isLive ? { ...access, links: undefined } : access,
   };
 }
 

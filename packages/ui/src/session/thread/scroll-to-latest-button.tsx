@@ -21,11 +21,12 @@ import { STATUS_BG } from '../../primitives/status';
  *   button opens into an amber pill whose verb names what to do: answer the
  *   agent's question, approve the action it asked to run (a tool permission
  *   or a connector approval), or allow a colleague's access.
+ * - `review`: finished work waits for a look. Nothing stopped for it.
  *
  * Pointing at the button (mouse) or focusing it from the keyboard brings the
  * caret back in every state: it says what a click does, the status says why.
  */
-export type ScrollToLatestStatus = 'idle' | 'working' | 'question' | 'permission' | 'access';
+export type ScrollToLatestStatus = 'idle' | 'working' | 'question' | 'permission' | 'access' | 'review';
 
 type ScrollToLatestButtonProps = {
   visible: boolean;
@@ -57,7 +58,7 @@ export function ScrollToLatestButton({
   onClick,
 }: ScrollToLatestButtonProps) {
   const t = useTranslations('threads');
-  const needsYou = status === 'question' || status === 'permission' || status === 'access';
+  const needsYou = status === 'question' || status === 'permission' || status === 'access' || status === 'review';
   const label =
     status === 'question'
       ? t('scrollToLatestAnswer', { count: questionCount })
@@ -65,7 +66,9 @@ export function ScrollToLatestButton({
         ? t('scrollToLatestPermission')
         : status === 'access'
           ? t('scrollToLatestAccess')
-          : null;
+          : status === 'review'
+            ? t('scrollToLatestReview')
+            : null;
   const ariaLabel = label ?? (status === 'working' ? t('scrollToLatestWorking') : (idleLabel ?? t('scrollToBottom')));
   // The label column collapses over `duration-fast`; keep the last words in
   // it so the text slides out with the pill instead of vanishing at once.

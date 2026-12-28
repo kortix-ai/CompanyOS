@@ -52,6 +52,8 @@ type ReadOptions = { enabled?: boolean };
 const inventory = contract('inventory');
 /** How often the needs-you feed and the Bot reads re-read (`useNeedsYou`, `useBots`, `useBot`). */
 const NEEDS_YOU_POLL_MS = 15_000;
+/** The poll stops while the page is hidden: coming back to it reads at once, not at the next tick. */
+const feedReads = { refetchInterval: NEEDS_YOU_POLL_MS, refetchOnWindowFocus: 'always' } as const;
 const on = (options: ReadOptions | undefined, ...ids: Id[]) => options?.enabled !== false && ids.every((id) => !!id);
 /** A missing or forbidden Bot does not appear on a retry. */
 const retryUnlessRefused = (count: number, error: unknown) =>
@@ -104,7 +106,7 @@ export function useBots(projectId: Id, options?: ReadOptions & { archived?: bool
     queryFn: async () => withoutDeleted(projectId as string, await listBots(projectId as string, { archived })),
     enabled: on(options, projectId),
     ...inventory,
-    refetchInterval: poll ? NEEDS_YOU_POLL_MS : false,
+    ...(poll ? feedReads : { refetchInterval: false as const }),
   });
 }
 
@@ -246,7 +248,7 @@ export function useAllBotRuns(projectId: Id, options?: ReadOptions) {
 /**
  * What waits on the caller across the workspace (`GET /workspaces/:id/needs-you`):
  * `{ items, resolved_today, by_bot }`. `bot` keeps one Bot's items (its slug).
- * Re-reads every 15 s. Each item resolves at its own `href`; this read never
+ * Re-reads every 15 s, and when the page comes back to the front. Each item resolves at its own `href`; this read never
  * resolves anything.
  */
 export function useNeedsYou(projectId: Id, options?: ReadOptions & { bot?: string; poll?: boolean }) {
@@ -258,7 +260,7 @@ export function useNeedsYou(projectId: Id, options?: ReadOptions & { bot?: strin
     queryFn: () => getNeedsYou(projectId as string, { ...(bot ? { bot } : {}), ...localTimeZone() }),
     enabled: on(options, projectId),
     ...inventory,
-    refetchInterval: poll ? NEEDS_YOU_POLL_MS : false,
+    ...(poll ? feedReads : { refetchInterval: false as const }),
   });
 }
 

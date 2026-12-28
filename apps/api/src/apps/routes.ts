@@ -58,7 +58,7 @@ import {
   serializeAppAccessPolicy,
   validateAppAccessPrincipals,
 } from './access';
-import { secretMappingRefusal, authorizedProject, capabilityRefusal, visibleApp } from './route-access';
+import { secretMappingRefusal, authorizedProject, capabilityRefusal, withVisibleApp } from './route-access';
 import { AppObject, appJson, appsJson } from './serialize';
 import { accessibleApps, madeByAgent } from './space-apps';
 import { commitAppFields, commitAppRemoval, manifestFieldsOf } from './app-manifest';
@@ -361,10 +361,9 @@ export function registerAppsRoutes(): void {
     }),
     async (c: any) => {
       const { workspaceId: projectId, appId } = c.req.param();
-      const loaded = await authorizedProject(c, projectId, 'write');
-      if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded);
-      return row ? c.json(await serializeAppAccessPolicy(row)) : c.json({ error: 'Not found' }, 404);
+      return withVisibleApp(c, projectId, appId, 'write', 'manage', async (_loaded, row) => {
+        return c.json(await serializeAppAccessPolicy(row));
+      });
     },
   );
 
@@ -388,46 +387,44 @@ export function registerAppsRoutes(): void {
     }),
     async (c: any) => {
       const { workspaceId: projectId, appId } = c.req.param();
-      const loaded = await authorizedProject(c, projectId, 'write');
-      if (loaded instanceof Response) return loaded;
-      const current = await visibleApp(projectId, appId, loaded);
-      if (!current) return c.json({ error: 'Not found' }, 404);
-      const body = c.req.valid('json');
-      if (body.mode === 'password' && !body.password && !current.accessPasswordHash) {
-        return c.json({ error: 'password is required when password access is enabled' }, 400);
-      }
-      const memberIds: string[] = [...new Set<string>((body.member_ids ?? []) as string[])];
-      const groupIds: string[] = [...new Set<string>((body.group_ids ?? []) as string[])];
-      if (body.mode === 'restricted' && memberIds.length + groupIds.length === 0) {
-        return c.json({ error: 'restricted access requires at least one member or group' }, 400);
-      }
-      if (body.mode === 'restricted') {
-        const validation = await validateAppAccessPrincipals(loaded.row.accountId, {
+      return withVisibleApp(c, projectId, appId, 'write', 'manage', async (loaded, current) => {
+        const body = c.req.valid('json');
+        if (body.mode === 'password' && !body.password && !current.accessPasswordHash) {
+          return c.json({ error: 'password is required when password access is enabled' }, 400);
+        }
+        const memberIds: string[] = [...new Set<string>((body.member_ids ?? []) as string[])];
+        const groupIds: string[] = [...new Set<string>((body.group_ids ?? []) as string[])];
+        if (body.mode === 'restricted' && memberIds.length + groupIds.length === 0) {
+          return c.json({ error: 'restricted access requires at least one member or group' }, 400);
+        }
+        if (body.mode === 'restricted') {
+          const validation = await validateAppAccessPrincipals(loaded.row.accountId, {
+            memberIds,
+            groupIds,
+          });
+          if (!validation.ok) {
+            return c.json({
+              error: `${validation.principalType} not found in this account`,
+              principal_id: validation.principalId,
+            }, 404);
+          }
+        }
+        const row = await persistAppAccessPolicy(current, {
+          mode: body.mode,
           memberIds,
           groupIds,
+          password: body.password,
+          viewerTokenScope: body.viewer_token_scope,
         });
-        if (!validation.ok) {
-          return c.json({
-            error: `${validation.principalType} not found in this account`,
-            principal_id: validation.principalId,
-          }, 404);
-        }
-      }
-      const row = await persistAppAccessPolicy(current, {
-        mode: body.mode,
-        memberIds,
-        groupIds,
-        password: body.password,
-        viewerTokenScope: body.viewer_token_scope,
+        // Every viewer token this App minted dies with the old policy. Narrowing
+        // access has to take effect NOW, not in up to an hour: the cookie is
+        // revision-checked on the next request, and this closes the same door on
+        // the token an App is already holding.
+        await revokeAppViewerTokens(current.appId).catch((error) => {
+          console.warn(`[apps] viewer-token revoke failed for ${current.appId}:`, error);
+        });
+        return c.json(await serializeAppAccessPolicy(row));
       });
-      // Every viewer token this App minted dies with the old policy. Narrowing
-      // access has to take effect NOW, not in up to an hour: the cookie is
-      // revision-checked on the next request, and this closes the same door on
-      // the token an App is already holding.
-      await revokeAppViewerTokens(current.appId).catch((error) => {
-        console.warn(`[apps] viewer-token revoke failed for ${current.appId}:`, error);
-      });
-      return c.json(await serializeAppAccessPolicy(row));
     },
   );
 
@@ -449,31 +446,29 @@ export function registerAppsRoutes(): void {
     }),
     async (c: any) => {
       const { workspaceId: projectId, appId } = c.req.param();
-      const loaded = await authorizedProject(c, projectId);
-      if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded, 'open');
-      if (!row) return c.json({ error: 'Not found' }, 404);
-      const project = loaded.row;
-      if (!project.defaultBranch) return c.json({ agents: [] });
-      try {
-        const agents = await readAgentsGrantingApp({
-          projectId: project.projectId,
-          repoUrl: project.repoUrl,
-          defaultBranch: project.defaultBranch,
-          manifestPath: project.manifestPath ?? 'kortix.yaml',
-          gitAuthToken: null,
-          // The `config_volume` flag without a query (`configVolumeFlag`).
-          metadata: project.metadata,
-        }, row.slug);
-        // What an agent is granted is a line of its file: one the caller may not read is left out.
-        const unread = await unreadAgentConfigs(loaded.actor, projectId, loaded.row);
-        return c.json({ agents: unread ? agents.filter((agent) => !unread(agent.agent_name)) : agents });
-      } catch (error) {
-        rethrowDatabaseError(error);
-        // A config volume outage: the one 503 every config read answers (http-errors.ts).
-        rethrowConfigVolumeUnavailable(error);
-        return c.json({ error: `kortix.yaml could not be read: ${(error as Error).message}` }, 503);
-      }
+      return withVisibleApp(c, projectId, appId, 'read', 'open', async (loaded, row) => {
+        const project = loaded.row;
+        if (!project.defaultBranch) return c.json({ agents: [] });
+        try {
+          const agents = await readAgentsGrantingApp({
+            projectId: project.projectId,
+            repoUrl: project.repoUrl,
+            defaultBranch: project.defaultBranch,
+            manifestPath: project.manifestPath ?? 'kortix.yaml',
+            gitAuthToken: null,
+            // The `config_volume` flag without a query (`configVolumeFlag`).
+            metadata: project.metadata,
+          }, row.slug);
+          // What an agent is granted is a line of its file: one the caller may not read is left out.
+          const unread = await unreadAgentConfigs(loaded.actor, projectId, loaded.row);
+          return c.json({ agents: unread ? agents.filter((agent) => !unread(agent.agent_name)) : agents });
+        } catch (error) {
+          rethrowDatabaseError(error);
+          // A config volume outage: the one 503 every config read answers (http-errors.ts).
+          rethrowConfigVolumeUnavailable(error);
+          return c.json({ error: `kortix.yaml could not be read: ${(error as Error).message}` }, 503);
+        }
+      });
     },
   );
 
@@ -488,44 +483,42 @@ export function registerAppsRoutes(): void {
     }),
     async (c: any) => {
       const { workspaceId: projectId, appId } = c.req.param();
-      const loaded = await authorizedProject(c, projectId);
-      if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded, 'open');
-      if (!row) return c.json({ error: 'Not found' }, 404);
-      // An external App opens in a new tab when its site refuses a frame, so
-      // its URL is handed out whether or not it can be previewed.
-      const refusal = row.externalUrl ? null : capabilityRefusal(c, 'preview');
-      if (refusal) return refusal;
-      // The link names the caller, and that caller decides: an agent by its own access.
-      const subject = await accessSessionSubject(c, row, loaded);
-      if (subject instanceof Response) return subject;
-      // Hosted elsewhere: its own site signs people in. Kortix only decides who sees it.
-      if (row.externalUrl) {
-        return c.json({ url: row.externalUrl, expires_at: new Date(Date.now() + 24 * 3_600_000).toISOString() });
-      }
-      // A PASSWORD App gets the bare URL: the door is the password prompt, and a
-      // Kortix session cannot stand in for knowing the secret.
-      if (row.accessMode === 'password') {
-        return c.json({ url: appPublicUrl(row), expires_at: new Date(Date.now() + 5 * 60_000).toISOString() });
-      }
-      // A PUBLIC App gets a real session URL, the same as a gated one.
-      //
-      // It used to get the bare URL, which meant a public App could never
-      // recognise anyone: no access link, so no identity cookie, so no viewer
-      // header — `public` silently also meant `anonymous`. Opening it from Kortix
-      // now carries who you are, while the bare URL underneath stays shareable
-      // with someone who has no Kortix account at all. The gate does not GATE a
-      // public App either way; this only decides whether it can greet you.
-      // Only a browser session at aal2 marks the link. A PAT or an agent
-      // session token skips the MFA gate without a second factor, so the
-      // viewer token it leads to must not count as one.
-      const aal = c.get('authType') === 'supabase' && c.get('mfaAal') === 'aal2' ? 'aal2' : undefined;
-      if (!subject.subjectUserId) {
-        return c.json({ url: appPublicUrl(row), expires_at: new Date(Date.now() + 5 * 60_000).toISOString() });
-      }
-      const session = appAccessSessionUrl(appPublicUrl(row), row, subject.subjectUserId, new Date(), aal,
-        c.get('authType') === 'supabase' ? 'browser' : 'access_link', subject.actingTokenId);
-      return c.json({ url: session.url, expires_at: session.expiresAt.toISOString() });
+      return withVisibleApp(c, projectId, appId, 'read', 'open', async (loaded, row) => {
+        // An external App opens in a new tab when its site refuses a frame, so
+        // its URL is handed out whether or not it can be previewed.
+        const refusal = row.externalUrl ? null : capabilityRefusal(c, 'preview');
+        if (refusal) return refusal;
+        // The link names the caller, and that caller decides: an agent by its own access.
+        const subject = await accessSessionSubject(c, row, loaded);
+        if (subject instanceof Response) return subject;
+        // Hosted elsewhere: its own site signs people in. Kortix only decides who sees it.
+        if (row.externalUrl) {
+          return c.json({ url: row.externalUrl, expires_at: new Date(Date.now() + 24 * 3_600_000).toISOString() });
+        }
+        // A PASSWORD App gets the bare URL: the door is the password prompt, and a
+        // Kortix session cannot stand in for knowing the secret.
+        if (row.accessMode === 'password') {
+          return c.json({ url: appPublicUrl(row), expires_at: new Date(Date.now() + 5 * 60_000).toISOString() });
+        }
+        // A PUBLIC App gets a real session URL, the same as a gated one.
+        //
+        // It used to get the bare URL, which meant a public App could never
+        // recognise anyone: no access link, so no identity cookie, so no viewer
+        // header — `public` silently also meant `anonymous`. Opening it from Kortix
+        // now carries who you are, while the bare URL underneath stays shareable
+        // with someone who has no Kortix account at all. The gate does not GATE a
+        // public App either way; this only decides whether it can greet you.
+        // Only a browser session at aal2 marks the link. A PAT or an agent
+        // session token skips the MFA gate without a second factor, so the
+        // viewer token it leads to must not count as one.
+        const aal = c.get('authType') === 'supabase' && c.get('mfaAal') === 'aal2' ? 'aal2' : undefined;
+        if (!subject.subjectUserId) {
+          return c.json({ url: appPublicUrl(row), expires_at: new Date(Date.now() + 5 * 60_000).toISOString() });
+        }
+        const session = appAccessSessionUrl(appPublicUrl(row), row, subject.subjectUserId, new Date(), aal,
+          c.get('authType') === 'supabase' ? 'browser' : 'access_link', subject.actingTokenId);
+        return c.json({ url: session.url, expires_at: session.expiresAt.toISOString() });
+      });
     },
   );
 
@@ -748,10 +741,9 @@ export function registerAppsRoutes(): void {
     }),
     async (c: any) => {
       const { workspaceId: projectId, appId } = c.req.param();
-      const loaded = await authorizedProject(c, projectId);
-      if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded, 'open');
-      return row ? c.json(await appJson(row, loaded.userId)) : c.json({ error: 'Not found' }, 404);
+      return withVisibleApp(c, projectId, appId, 'read', 'open', async (loaded, row) => {
+        return c.json(await appJson(row, loaded.userId));
+      });
     },
   );
 
@@ -780,77 +772,73 @@ export function registerAppsRoutes(): void {
     }),
     async (c: any) => {
       const { workspaceId: projectId, appId } = c.req.param();
-      const loaded = await authorizedProject(c, projectId, 'write');
-      if (loaded instanceof Response) return loaded;
-      const current = await visibleApp(projectId, appId, loaded);
-      if (!current) {
-        return c.json({ error: 'Not found' }, 404);
-      }
-      const body = c.req.valid('json');
-      if (body.external_url !== undefined && !current.externalUrl) {
-        return c.json({ error: 'Only an external App has an external_url. Create a new App with external_url instead.', code: 'app_not_external' }, 409);
-      }
-      const externalSite = body.external_url !== undefined
-        ? await probeExternalSite(body.external_url, config.FRONTEND_URL)
-        : undefined;
-      const externalFrameable = externalSite?.frameable;
-      const nextMachine = {
-        cpuCores: body.cpu ?? current.cpuCores,
-        memoryGb: body.memory_gb ?? current.memoryGb,
-        diskGb: body.disk_gb ?? current.diskGb,
-        alwaysOn: body.always_on ?? current.alwaysOn,
-      };
-      try {
-        assertAppMachineWithinLimits({ cpu: body.cpu, memoryGb: body.memory_gb, diskGb: body.disk_gb });
-      } catch (error) {
-        const refusal = appLimitResponse(c, error);
-        if (refusal) return refusal;
-        throw error;
-      }
-      const sizeChanged = nextMachine.cpuCores !== current.cpuCores || nextMachine.memoryGb !== current.memoryGb
-        || nextMachine.diskGb !== current.diskGb;
-      // Every refusal comes before any write: the links resolve (400), the
-      // folder exists (404), the resize claims its operation (402/409), then one
-      // transaction writes the links and the row, so a refused PATCH changes nothing.
-      const links = body.uses === undefined ? undefined : await resolveLinksOrRefuse(c, current, body.uses, loaded.userId);
-      if (links instanceof Response) return links;
-      if (body.folder_id && !(await lockGalleryFolder(db, projectId, body.folder_id))) {
-        return c.json({ error: 'Folder not found', code: 'folder_not_found' }, 404);
-      }
-      // kortix.yaml owns these fields: commit them to apps.<slug> first; a
-      // refused commit writes nothing, so the row never disagrees with the file.
-      const declared = await commitAppFields(projectId, current.slug, manifestFieldsOf(body), requestConfigWriter(c, loaded.row.accountId));
-      if (!declared.ok) {
-        // An agent's change waits for a person (202): nothing in this request is written.
-        const held = heldBodyOf(declared);
-        if (held) return c.json(held, 202);
-        return c.json({ ...declared.body, error: declared.error, code: declared.code ?? 'manifest_write_failed' }, declared.status);
-      }
-      // Filing an App in a folder is grouping only: alone it is not an update
-      // (the gallery sorts by updated_at), as for an artifact.
-      const touched = body.folder_id === undefined
-        || Object.entries(body).some(([key, value]) => key !== 'folder_id' && value !== undefined);
-      const [row] = await db.transaction(async (tx) => {
-        if (body.folder_id && !(await lockGalleryFolder(tx, projectId, body.folder_id))) return [FOLDER_NOT_FOUND] as const;
-        if (links) await writeAppLinks(tx, appId, links);
-        return tx.update(apps).set({
-          ...(body.name !== undefined ? { name: body.name.trim() } : {}),
-          ...(body.cpu !== undefined ? { cpuCores: body.cpu } : {}),
-          ...(body.memory_gb !== undefined ? { memoryGb: body.memory_gb } : {}),
-          ...(body.disk_gb !== undefined ? { diskGb: body.disk_gb } : {}),
-          ...(body.idle_timeout_seconds !== undefined ? { idleTimeoutSeconds: body.idle_timeout_seconds } : {}),
-          ...(body.always_on !== undefined ? { alwaysOn: body.always_on } : {}),
-          ...(body.labels !== undefined ? { labels: [...new Set(body.labels as string[])] } : {}),
-          ...(body.display !== undefined ? { display: body.display } : {}),
-          ...(body.external_url !== undefined ? { externalUrl: body.external_url, externalFrameable, externalIconUrl: externalSite?.iconUrl ?? null } : {}),
-          ...(body.folder_id !== undefined ? { galleryFolderId: body.folder_id } : {}),
-          ...(touched ? { updatedAt: new Date() } : {}),
-        }).where(and(eq(apps.appId, appId), eq(apps.projectId, projectId), isNull(apps.deletedAt))).returning();
+      return withVisibleApp(c, projectId, appId, 'write', 'manage', async (loaded, current) => {
+        const body = c.req.valid('json');
+        if (body.external_url !== undefined && !current.externalUrl) {
+          return c.json({ error: 'Only an external App has an external_url. Create a new App with external_url instead.', code: 'app_not_external' }, 409);
+        }
+        const externalSite = body.external_url !== undefined
+          ? await probeExternalSite(body.external_url, config.FRONTEND_URL)
+          : undefined;
+        const externalFrameable = externalSite?.frameable;
+        const nextMachine = {
+          cpuCores: body.cpu ?? current.cpuCores,
+          memoryGb: body.memory_gb ?? current.memoryGb,
+          diskGb: body.disk_gb ?? current.diskGb,
+          alwaysOn: body.always_on ?? current.alwaysOn,
+        };
+        try {
+          assertAppMachineWithinLimits({ cpu: body.cpu, memoryGb: body.memory_gb, diskGb: body.disk_gb });
+        } catch (error) {
+          const refusal = appLimitResponse(c, error);
+          if (refusal) return refusal;
+          throw error;
+        }
+        const sizeChanged = nextMachine.cpuCores !== current.cpuCores || nextMachine.memoryGb !== current.memoryGb
+          || nextMachine.diskGb !== current.diskGb;
+        // Every refusal comes before any write: the links resolve (400), the
+        // folder exists (404), the resize claims its operation (402/409), then one
+        // transaction writes the links and the row, so a refused PATCH changes nothing.
+        const links = body.uses === undefined ? undefined : await resolveLinksOrRefuse(c, current, body.uses, loaded.userId);
+        if (links instanceof Response) return links;
+        if (body.folder_id && !(await lockGalleryFolder(db, projectId, body.folder_id))) {
+          return c.json({ error: 'Folder not found', code: 'folder_not_found' }, 404);
+        }
+        // kortix.yaml owns these fields: commit them to apps.<slug> first; a
+        // refused commit writes nothing, so the row never disagrees with the file.
+        const declared = await commitAppFields(projectId, current.slug, manifestFieldsOf(body), requestConfigWriter(c, loaded.row.accountId));
+        if (!declared.ok) {
+          // An agent's change waits for a person (202): nothing in this request is written.
+          const held = heldBodyOf(declared);
+          if (held) return c.json(held, 202);
+          return c.json({ ...declared.body, error: declared.error, code: declared.code ?? 'manifest_write_failed' }, declared.status);
+        }
+        // Filing an App in a folder is grouping only: alone it is not an update
+        // (the gallery sorts by updated_at), as for an artifact.
+        const touched = body.folder_id === undefined
+          || Object.entries(body).some(([key, value]) => key !== 'folder_id' && value !== undefined);
+        const [row] = await db.transaction(async (tx) => {
+          if (body.folder_id && !(await lockGalleryFolder(tx, projectId, body.folder_id))) return [FOLDER_NOT_FOUND] as const;
+          if (links) await writeAppLinks(tx, appId, links);
+          return tx.update(apps).set({
+            ...(body.name !== undefined ? { name: body.name.trim() } : {}),
+            ...(body.cpu !== undefined ? { cpuCores: body.cpu } : {}),
+            ...(body.memory_gb !== undefined ? { memoryGb: body.memory_gb } : {}),
+            ...(body.disk_gb !== undefined ? { diskGb: body.disk_gb } : {}),
+            ...(body.idle_timeout_seconds !== undefined ? { idleTimeoutSeconds: body.idle_timeout_seconds } : {}),
+            ...(body.always_on !== undefined ? { alwaysOn: body.always_on } : {}),
+            ...(body.labels !== undefined ? { labels: [...new Set(body.labels as string[])] } : {}),
+            ...(body.display !== undefined ? { display: body.display } : {}),
+            ...(body.external_url !== undefined ? { externalUrl: body.external_url, externalFrameable, externalIconUrl: externalSite?.iconUrl ?? null } : {}),
+            ...(body.folder_id !== undefined ? { galleryFolderId: body.folder_id } : {}),
+            ...(touched ? { updatedAt: new Date() } : {}),
+          }).where(and(eq(apps.appId, appId), eq(apps.projectId, projectId), isNull(apps.deletedAt))).returning();
+        });
+        if (row === FOLDER_NOT_FOUND) return c.json({ error: 'Folder not found', code: 'folder_not_found' }, 404);
+        if (!row) return c.json({ error: 'Not found' }, 404);
+        const warnings = body.external_url !== undefined ? framingWarnings(body.external_url, externalFrameable!) : [];
+        return c.json({ ...(await appJson(row, loaded.userId)), warnings });
       });
-      if (row === FOLDER_NOT_FOUND) return c.json({ error: 'Folder not found', code: 'folder_not_found' }, 404);
-      if (!row) return c.json({ error: 'Not found' }, 404);
-      const warnings = body.external_url !== undefined ? framingWarnings(body.external_url, externalFrameable!) : [];
-      return c.json({ ...(await appJson(row, loaded.userId)), warnings });
     },
   );
 
@@ -876,83 +864,81 @@ export function registerAppsRoutes(): void {
     }),
     async (c: any) => {
       const { workspaceId: projectId, appId } = c.req.param();
-      const loaded = await authorizedProject(c, projectId, 'write');
-      if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded);
-      if (!row) return c.json({ error: 'Not found' }, 404);
-      // Deleting an App destroys its volumes: the same power as `volumes destroy`.
-      if ((await listAppVolumes(appId)).length > 0) {
-        const admin = await authorizedProject(c, projectId, 'admin');
-        if (admin instanceof Response) return admin;
-      }
-      // The triggers that name the App go with it: without the App they fail on
-      // every fire or raise a silence alert nothing can clear. Removing them is
-      // a trigger delete, so it takes the same permission.
-      const mayRemoveTriggers = await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_DELETE);
-      const runtimeTriggers = await runtimeTriggersNamingApp(projectId, row.slug);
-      if (runtimeTriggers.length > 0 && !mayRemoveTriggers) {
-        return c.json({
-          error: `Deleting ${row.slug} also removes the triggers that name it (${runtimeTriggers.join(', ')}); you need permission to delete triggers.`,
-          code: 'app_triggers_need_delete',
-        }, 403);
-      }
-      // kortix.yaml owns the App's block: remove it (and references to it, and
-      // its triggers) first, or the next `kortix apps deploy` would recreate it.
-      const undeclared = await commitAppRemoval(projectId, row.slug, { mayRemoveTriggers }, requestConfigWriter(c, loaded.row.accountId));
-      if (!undeclared.ok) {
-        // An agent's change waits for a person (202): the App stays until it merges.
-        const held = heldBodyOf(undeclared);
-        if (held) return c.json(held, 202);
-        return c.json({ ...undeclared.body, error: undeclared.error, code: undeclared.code ?? 'manifest_write_failed' }, undeclared.status);
-      }
-      const triggersRemoved = [...new Set([...undeclared.removedTriggers, ...runtimeTriggers])].sort();
-      // Delete first, tear down second. A deleted App stops routing and leaves
-      // the idle reaper at once; if this request dies mid-teardown, project
-      // maintenance (`reclaimAppDeploymentImages`) removes what it left behind.
-      await db.update(apps).set({ deletedAt: new Date(), desiredState: 'stopped', activeDeploymentId: null, updatedAt: new Date() })
-        .where(eq(apps.appId, appId));
-      await dropRetiredAppTriggers(projectId, triggersRemoved);
-      const deployments = await db
-        .select({
-          deploymentId: appDeployments.deploymentId,
-          hostingProvider: appDeployments.hostingProvider,
-          providerBuildId: appDeployments.providerBuildId,
-          status: appDeployments.status,
-        })
-        .from(appDeployments)
-        .where(eq(appDeployments.appId, appId));
-      // Static files: the manifests go now, so `reclaimAppSiteBlobs` frees the
-      // blobs after its grace. A publish still running writes after this; the
-      // retention sweep drops those rows (the App is deleted).
-      if (deployments.length > 0) {
-        await db.delete(appSiteFiles).where(inArray(appSiteFiles.deploymentId, deployments.map((d) => d.deploymentId)));
-      }
-      const runtimes = await db
-        .select({ runtimeId: appRuntimes.runtimeId, provider: appRuntimes.provider, externalId: appRuntimes.externalId })
-        .from(appRuntimes)
-        .innerJoin(appDeployments, eq(appRuntimes.deploymentId, appDeployments.deploymentId))
-        .where(and(eq(appDeployments.appId, appId), ne(appRuntimes.status, 'deleted')));
-      // A runtime's provider may since have been disabled or retired; removal
-      // then counts it gone (`removeAppRuntime`), so a dead provider never blocks
-      // the delete. Its compute meter closes either way.
-      await teardownAppRuntimes(runtimes);
-      // Volumes leave with the App: a final snapshot each, purged after 7 days.
-      await destroyAppVolumes(appId);
-      // Each deployment build left one provider image. Platinum counts them
-      // against a per-org template cap, so the App is not gone until they are.
-      // A build still running may register its image after this request, so it
-      // is reported pending, never released; maintenance reclaims it once the
-      // worker stops (the worker refuses to start a runtime for a deleted App).
-      const building = deployments.filter((deployment) =>
-        deployment.hostingProvider && IN_PROGRESS_DEPLOYMENT_STATUSES.includes(deployment.status));
-      // A deployment its owner already deleted released (or queued) its image
-      // then; counting it again would report one image as freed twice. Any of
-      // those still pending is retried by maintenance.
-      const finished = deployments.filter((deployment) =>
-        deployment.status !== 'deleted' && !IN_PROGRESS_DEPLOYMENT_STATUSES.includes(deployment.status));
-      const released = await releaseDeploymentImages(finished);
-      const images = { released: released.released, pending: released.pending + building.length };
-      return c.json({ ok: true, images, triggers_removed: triggersRemoved });
+      return withVisibleApp(c, projectId, appId, 'write', 'manage', async (loaded, row) => {
+        // Deleting an App destroys its volumes: the same power as `volumes destroy`.
+        if ((await listAppVolumes(appId)).length > 0) {
+          const admin = await authorizedProject(c, projectId, 'admin');
+          if (admin instanceof Response) return admin;
+        }
+        // The triggers that name the App go with it: without the App they fail on
+        // every fire or raise a silence alert nothing can clear. Removing them is
+        // a trigger delete, so it takes the same permission.
+        const mayRemoveTriggers = await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_DELETE);
+        const runtimeTriggers = await runtimeTriggersNamingApp(projectId, row.slug);
+        if (runtimeTriggers.length > 0 && !mayRemoveTriggers) {
+          return c.json({
+            error: `Deleting ${row.slug} also removes the triggers that name it (${runtimeTriggers.join(', ')}); you need permission to delete triggers.`,
+            code: 'app_triggers_need_delete',
+          }, 403);
+        }
+        // kortix.yaml owns the App's block: remove it (and references to it, and
+        // its triggers) first, or the next `kortix apps deploy` would recreate it.
+        const undeclared = await commitAppRemoval(projectId, row.slug, { mayRemoveTriggers }, requestConfigWriter(c, loaded.row.accountId));
+        if (!undeclared.ok) {
+          // An agent's change waits for a person (202): the App stays until it merges.
+          const held = heldBodyOf(undeclared);
+          if (held) return c.json(held, 202);
+          return c.json({ ...undeclared.body, error: undeclared.error, code: undeclared.code ?? 'manifest_write_failed' }, undeclared.status);
+        }
+        const triggersRemoved = [...new Set([...undeclared.removedTriggers, ...runtimeTriggers])].sort();
+        // Delete first, tear down second. A deleted App stops routing and leaves
+        // the idle reaper at once; if this request dies mid-teardown, project
+        // maintenance (`reclaimAppDeploymentImages`) removes what it left behind.
+        await db.update(apps).set({ deletedAt: new Date(), desiredState: 'stopped', activeDeploymentId: null, updatedAt: new Date() })
+          .where(eq(apps.appId, appId));
+        await dropRetiredAppTriggers(projectId, triggersRemoved);
+        const deployments = await db
+          .select({
+            deploymentId: appDeployments.deploymentId,
+            hostingProvider: appDeployments.hostingProvider,
+            providerBuildId: appDeployments.providerBuildId,
+            status: appDeployments.status,
+          })
+          .from(appDeployments)
+          .where(eq(appDeployments.appId, appId));
+        // Static files: the manifests go now, so `reclaimAppSiteBlobs` frees the
+        // blobs after its grace. A publish still running writes after this; the
+        // retention sweep drops those rows (the App is deleted).
+        if (deployments.length > 0) {
+          await db.delete(appSiteFiles).where(inArray(appSiteFiles.deploymentId, deployments.map((d) => d.deploymentId)));
+        }
+        const runtimes = await db
+          .select({ runtimeId: appRuntimes.runtimeId, provider: appRuntimes.provider, externalId: appRuntimes.externalId })
+          .from(appRuntimes)
+          .innerJoin(appDeployments, eq(appRuntimes.deploymentId, appDeployments.deploymentId))
+          .where(and(eq(appDeployments.appId, appId), ne(appRuntimes.status, 'deleted')));
+        // A runtime's provider may since have been disabled or retired; removal
+        // then counts it gone (`removeAppRuntime`), so a dead provider never blocks
+        // the delete. Its compute meter closes either way.
+        await teardownAppRuntimes(runtimes);
+        // Volumes leave with the App: a final snapshot each, purged after 7 days.
+        await destroyAppVolumes(appId);
+        // Each deployment build left one provider image. Platinum counts them
+        // against a per-org template cap, so the App is not gone until they are.
+        // A build still running may register its image after this request, so it
+        // is reported pending, never released; maintenance reclaims it once the
+        // worker stops (the worker refuses to start a runtime for a deleted App).
+        const building = deployments.filter((deployment) =>
+          deployment.hostingProvider && IN_PROGRESS_DEPLOYMENT_STATUSES.includes(deployment.status));
+        // A deployment its owner already deleted released (or queued) its image
+        // then; counting it again would report one image as freed twice. Any of
+        // those still pending is retried by maintenance.
+        const finished = deployments.filter((deployment) =>
+          deployment.status !== 'deleted' && !IN_PROGRESS_DEPLOYMENT_STATUSES.includes(deployment.status));
+        const released = await releaseDeploymentImages(finished);
+        const images = { released: released.released, pending: released.pending + building.length };
+        return c.json({ ok: true, images, triggers_removed: triggersRemoved });
+      });
     },
   );
 
@@ -990,91 +976,89 @@ export function registerAppsRoutes(): void {
     }),
     async (c: any) => {
       const { workspaceId: projectId, appId } = c.req.param();
-      const loaded = await authorizedProject(c, projectId, 'deploy');
-      if (loaded instanceof Response) return loaded;
-      const app = await visibleApp(projectId, appId, loaded);
-      if (!app) return c.json({ error: 'Not found' }, 404);
-      const refusal = capabilityRefusal(c, 'deployments', null, app);
-      if (refusal) return refusal;
-      const body = c.req.valid('json');
-      if (!body.artifact_id) return c.json({ error: 'artifact_id is required' }, 400);
-      const secretRefusal = await secretMappingRefusal(c, loaded, projectId, body.secrets);
-      if (secretRefusal) return secretRefusal;
-      const [artifact] = await db.select().from(appArtifacts).where(and(
-        eq(appArtifacts.artifactId, body.artifact_id), eq(appArtifacts.projectId, projectId),
-      )).limit(1);
-      if (!artifact || !['uploaded', 'ready'].includes(artifact.status)) return c.json({ error: 'Artifact is not ready to deploy' }, 409);
-      if (artifact.kind === 'oci_image' && body.source.kind !== 'oci_image') return c.json({ error: 'OCI artifacts require an oci_image source' }, 400);
-      if (artifact.kind === 'archive' && body.source.kind === 'oci_image') return c.json({ error: 'Archive artifacts cannot use an oci_image source' }, 400);
-      if (body.source.kind === 'oci_image' && body.source.image !== artifact.imageReference) return c.json({ error: 'source.image must match the immutable artifact image' }, 400);
-      const source = sourceFromWire(body.source);
-      // A static site runs no machine: it has no release config.
-      let releaseConfig = null;
-      let hostingProvider: string | null = body.provider ?? null;
-      if (source.kind !== 'static') {
-        const resolved = resolveDeployConfig(body.config, app, 'port' in source ? source.port : undefined);
-        if ('issues' in resolved) {
-          return c.json({ error: 'The release config is invalid', code: 'app_config_invalid', ...boundedIssues(resolved.issues) }, 400);
+      return withVisibleApp(c, projectId, appId, 'deploy', 'manage', async (loaded, app) => {
+        const refusal = capabilityRefusal(c, 'deployments', null, app);
+        if (refusal) return refusal;
+        const body = c.req.valid('json');
+        if (!body.artifact_id) return c.json({ error: 'artifact_id is required' }, 400);
+        const secretRefusal = await secretMappingRefusal(c, loaded, projectId, body.secrets);
+        if (secretRefusal) return secretRefusal;
+        const [artifact] = await db.select().from(appArtifacts).where(and(
+          eq(appArtifacts.artifactId, body.artifact_id), eq(appArtifacts.projectId, projectId),
+        )).limit(1);
+        if (!artifact || !['uploaded', 'ready'].includes(artifact.status)) return c.json({ error: 'Artifact is not ready to deploy' }, 409);
+        if (artifact.kind === 'oci_image' && body.source.kind !== 'oci_image') return c.json({ error: 'OCI artifacts require an oci_image source' }, 400);
+        if (artifact.kind === 'archive' && body.source.kind === 'oci_image') return c.json({ error: 'Archive artifacts cannot use an oci_image source' }, 400);
+        if (body.source.kind === 'oci_image' && body.source.image !== artifact.imageReference) return c.json({ error: 'source.image must match the immutable artifact image' }, 400);
+        const source = sourceFromWire(body.source);
+        // A static site runs no machine: it has no release config.
+        let releaseConfig = null;
+        let hostingProvider: string | null = body.provider ?? null;
+        if (source.kind !== 'static') {
+          const resolved = resolveDeployConfig(body.config, app, 'port' in source ? source.port : undefined);
+          if ('issues' in resolved) {
+            return c.json({ error: 'The release config is invalid', code: 'app_config_invalid', ...boundedIssues(resolved.issues) }, 400);
+          }
+          releaseConfig = resolved.config;
+          const [latest] = await db.select({ provider: appDeployments.hostingProvider }).from(appDeployments)
+            .where(and(eq(appDeployments.appId, appId), isNotNull(appDeployments.hostingProvider)))
+            .orderBy(desc(appDeployments.version)).limit(1);
+          const choice = chooseReleaseProvider({
+            requested: body.provider,
+            hasMounts: releaseConfig.mounts.length > 0,
+            previous: config.ALLOWED_SANDBOX_PROVIDERS.find((name) => name === latest?.provider),
+            platinumEnabled: config.isPlatinumEnabled(),
+            platformDefault: config.getDefaultProvider(),
+          });
+          if (!choice.ok) {
+            return c.json({ error: `Volumes need the platinum provider, not ${choice.provider}.`, code: 'app_volumes_unsupported' }, 400);
+          }
+          hostingProvider = choice.provider;
         }
-        releaseConfig = resolved.config;
-        const [latest] = await db.select({ provider: appDeployments.hostingProvider }).from(appDeployments)
-          .where(and(eq(appDeployments.appId, appId), isNotNull(appDeployments.hostingProvider)))
-          .orderBy(desc(appDeployments.version)).limit(1);
-        const choice = chooseReleaseProvider({
-          requested: body.provider,
-          hasMounts: releaseConfig.mounts.length > 0,
-          previous: config.ALLOWED_SANDBOX_PROVIDERS.find((name) => name === latest?.provider),
-          platinumEnabled: config.isPlatinumEnabled(),
-          platformDefault: config.getDefaultProvider(),
+        const deployment = await db.transaction(async (tx) => {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${appId}))`);
+          const [versionRow] = await tx.select({ value: max(appDeployments.version) }).from(appDeployments)
+            .where(eq(appDeployments.appId, appId));
+          const version = Number(versionRow?.value ?? 0) + 1;
+          const [row] = await tx.insert(appDeployments).values({
+            appId, artifactId: artifact.artifactId, version, status: 'queued',
+            sourceKind: source.kind, hostingProvider,
+            createdBy: actingWriterId(loaded),
+            sourceSessionId: callerKortixSessionId(c),
+            sourceCommit: body.source_commit,
+            sourceRef: body.source_ref,
+            sourceForce: body.source_force ?? false,
+            actorType: appDeploymentActorType(c),
+            runtimeVersion: APP_RUNTIME_VERSION,
+            buildSpec: {
+              source,
+              environment: body.environment ?? {},
+              secrets: body.secrets ?? {},
+            },
+            runtimeSpec: {},
+            config: releaseConfig,
+            strategy: releaseConfig?.deploy.strategy ?? null,
+          }).returning();
+          return row!;
         });
-        if (!choice.ok) {
-          return c.json({ error: `Volumes need the platinum provider, not ${choice.provider}.`, code: 'app_volumes_unsupported' }, 400);
-        }
-        hostingProvider = choice.provider;
-      }
-      const deployment = await db.transaction(async (tx) => {
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${appId}))`);
-        const [versionRow] = await tx.select({ value: max(appDeployments.version) }).from(appDeployments)
-          .where(eq(appDeployments.appId, appId));
-        const version = Number(versionRow?.value ?? 0) + 1;
-        const [row] = await tx.insert(appDeployments).values({
-          appId, artifactId: artifact.artifactId, version, status: 'queued',
-          sourceKind: source.kind, hostingProvider,
-          createdBy: actingWriterId(loaded),
-          sourceSessionId: callerKortixSessionId(c),
-          sourceCommit: body.source_commit,
-          sourceRef: body.source_ref,
-          sourceForce: body.source_force ?? false,
-          actorType: appDeploymentActorType(c),
-          runtimeVersion: APP_RUNTIME_VERSION,
-          buildSpec: {
-            source,
-            environment: body.environment ?? {},
-            secrets: body.secrets ?? {},
+        triggerAppDeploymentWorker();
+        // Agents deploy most apps: the event counts every deploy, attributed to the
+        // session owner, and `actor_type` says who asked (human, agent, …).
+        captureProductEvent({
+          userId: loaded.userId,
+          accountId: loaded.row.accountId,
+          event: 'app_deployed',
+          dedupeKey: deployment.deploymentId,
+          properties: {
+            project_id: projectId,
+            app_kind: source.kind,
+            hosting_provider: hostingProvider ?? null,
+            actor_type: deployment.actorType ?? null,
+            source: analyticsSource(c),
           },
-          runtimeSpec: {},
-          config: releaseConfig,
-          strategy: releaseConfig?.deploy.strategy ?? null,
-        }).returning();
-        return row!;
+        });
+        return c.json(serializeDeployment(deployment), 202);
       });
-      triggerAppDeploymentWorker();
-      // Agents deploy most apps: the event counts every deploy, attributed to the
-      // session owner, and `actor_type` says who asked (human, agent, …).
-      captureProductEvent({
-        userId: loaded.userId,
-        accountId: loaded.row.accountId,
-        event: 'app_deployed',
-        dedupeKey: deployment.deploymentId,
-        properties: {
-          project_id: projectId,
-          app_kind: source.kind,
-          hosting_provider: hostingProvider ?? null,
-          actor_type: deployment.actorType ?? null,
-          source: analyticsSource(c),
-        },
-      });
-      return c.json(serializeDeployment(deployment), 202);
     },
   );
 
@@ -1089,15 +1073,12 @@ export function registerAppsRoutes(): void {
     }),
     async (c: any) => {
       const { workspaceId: projectId, appId } = c.req.param();
-      const loaded = await authorizedProject(c, projectId, 'deploy');
-      if (loaded instanceof Response) return loaded;
-      if (!(await visibleApp(projectId, appId, loaded))) {
-        return c.json({ error: 'Not found' }, 404);
-      }
-      const rows = await db.select().from(appDeployments)
-        .where(and(eq(appDeployments.appId, appId), ne(appDeployments.status, 'deleted')))
-        .orderBy(desc(appDeployments.version));
-      return c.json({ deployments: rows.map(serializeDeployment) });
+      return withVisibleApp(c, projectId, appId, 'deploy', 'manage', async () => {
+        const rows = await db.select().from(appDeployments)
+          .where(and(eq(appDeployments.appId, appId), ne(appDeployments.status, 'deleted')))
+          .orderBy(desc(appDeployments.version));
+        return c.json({ deployments: rows.map(serializeDeployment) });
+      });
     },
   );
 
@@ -1112,22 +1093,19 @@ export function registerAppsRoutes(): void {
     }),
     async (c: any) => {
       const { workspaceId: projectId, appId, deploymentId } = c.req.param();
-      const loaded = await authorizedProject(c, projectId, 'deploy');
-      if (loaded instanceof Response) return loaded;
-      if (!(await visibleApp(projectId, appId, loaded))) {
-        return c.json({ error: 'Not found' }, 404);
-      }
-      const [deployment] = await db.select().from(appDeployments).where(and(
-        eq(appDeployments.deploymentId, deploymentId),
-        eq(appDeployments.appId, appId),
-        ne(appDeployments.status, 'deleted'),
-      )).limit(1);
-      if (!deployment) return c.json({ error: 'Not found' }, 404);
-      const events = await db.select().from(appDeploymentEvents).where(eq(appDeploymentEvents.deploymentId, deploymentId)).orderBy(appDeploymentEvents.createdAt);
-      return c.json({ deployment: serializeDeployment(deployment), events: events.map((row) => ({
-        event_id: row.eventId, runtime_id: row.runtimeId, level: row.level, type: row.type,
-        message: row.message, data: row.data, created_at: row.createdAt.toISOString(),
-      })) });
+      return withVisibleApp(c, projectId, appId, 'deploy', 'manage', async () => {
+        const [deployment] = await db.select().from(appDeployments).where(and(
+          eq(appDeployments.deploymentId, deploymentId),
+          eq(appDeployments.appId, appId),
+          ne(appDeployments.status, 'deleted'),
+        )).limit(1);
+        if (!deployment) return c.json({ error: 'Not found' }, 404);
+        const events = await db.select().from(appDeploymentEvents).where(eq(appDeploymentEvents.deploymentId, deploymentId)).orderBy(appDeploymentEvents.createdAt);
+        return c.json({ deployment: serializeDeployment(deployment), events: events.map((row) => ({
+          event_id: row.eventId, runtime_id: row.runtimeId, level: row.level, type: row.type,
+          message: row.message, data: row.data, created_at: row.createdAt.toISOString(),
+        })) });
+      });
     },
   );
 
@@ -1142,45 +1120,42 @@ export function registerAppsRoutes(): void {
     }),
     async (c: any) => {
       const { workspaceId: projectId, appId, deploymentId } = c.req.param();
-      const loaded = await authorizedProject(c, projectId, 'deploy');
-      if (loaded instanceof Response) return loaded;
-      if (!(await visibleApp(projectId, appId, loaded))) {
-        return c.json({ error: 'Not found' }, 404);
-      }
-      const [deployment] = await db.select().from(appDeployments).where(and(
-        eq(appDeployments.deploymentId, deploymentId),
-        eq(appDeployments.appId, appId),
-        ne(appDeployments.status, 'deleted'),
-      )).limit(1);
-      if (!deployment) return c.json({ error: 'Not found' }, 404);
-      const eventFallback = async () => {
-        const events = await db.select({
-          type: appDeploymentEvents.type,
-          message: appDeploymentEvents.message,
-          createdAt: appDeploymentEvents.createdAt,
-        }).from(appDeploymentEvents)
-          .where(eq(appDeploymentEvents.deploymentId, deploymentId))
-          .orderBy(appDeploymentEvents.createdAt);
-        return deploymentEventsAsLogs(
-          events,
-          Number(c.req.query('after')) || 0,
-          Number(c.req.query('limit')) || 200,
-        );
-      };
-      const [row] = await db.select().from(appRuntimes)
-        .where(eq(appRuntimes.deploymentId, deploymentId))
-        .orderBy(desc(appRuntimes.createdAt)).limit(1);
-      if (!row) return c.json(await eventFallback());
-      if (row.status === 'stopped' || row.status === 'error' || row.status === 'deleted') {
-        return c.json(await eventFallback());
-      }
-      try {
-        const logs = await new AppHostingProvider().logs(row.provider as SandboxProviderName, row.externalId, row.runtimeId, Number(c.req.query('after')) || 0, Number(c.req.query('limit')) || 200);
-        return c.json(logs);
-      } catch (error) {
-        console.warn(`[apps] logs unavailable for runtime ${row.runtimeId}:`, error);
-        return c.json(await eventFallback());
-      }
+      return withVisibleApp(c, projectId, appId, 'deploy', 'manage', async () => {
+        const [deployment] = await db.select().from(appDeployments).where(and(
+          eq(appDeployments.deploymentId, deploymentId),
+          eq(appDeployments.appId, appId),
+          ne(appDeployments.status, 'deleted'),
+        )).limit(1);
+        if (!deployment) return c.json({ error: 'Not found' }, 404);
+        const eventFallback = async () => {
+          const events = await db.select({
+            type: appDeploymentEvents.type,
+            message: appDeploymentEvents.message,
+            createdAt: appDeploymentEvents.createdAt,
+          }).from(appDeploymentEvents)
+            .where(eq(appDeploymentEvents.deploymentId, deploymentId))
+            .orderBy(appDeploymentEvents.createdAt);
+          return deploymentEventsAsLogs(
+            events,
+            Number(c.req.query('after')) || 0,
+            Number(c.req.query('limit')) || 200,
+          );
+        };
+        const [row] = await db.select().from(appRuntimes)
+          .where(eq(appRuntimes.deploymentId, deploymentId))
+          .orderBy(desc(appRuntimes.createdAt)).limit(1);
+        if (!row) return c.json(await eventFallback());
+        if (row.status === 'stopped' || row.status === 'error' || row.status === 'deleted') {
+          return c.json(await eventFallback());
+        }
+        try {
+          const logs = await new AppHostingProvider().logs(row.provider as SandboxProviderName, row.externalId, row.runtimeId, Number(c.req.query('after')) || 0, Number(c.req.query('limit')) || 200);
+          return c.json(logs);
+        } catch (error) {
+          console.warn(`[apps] logs unavailable for runtime ${row.runtimeId}:`, error);
+          return c.json(await eventFallback());
+        }
+      });
     },
   );
 
@@ -1202,79 +1177,76 @@ export function registerAppsRoutes(): void {
     }),
     async (c: any) => {
       const { workspaceId: projectId, appId, deploymentId } = c.req.param();
-      const loaded = await authorizedProject(c, projectId, 'write');
-      if (loaded instanceof Response) return loaded;
-      if (!(await visibleApp(projectId, appId, loaded))) {
-        return c.json({ error: 'Not found' }, 404);
-      }
-      const decision = await db.transaction(async (tx) => {
-        // Deploy creation takes the same lock, and the App row lock orders this
-        // against an activation or rollback moving the live pointer.
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${appId}))`);
-        const [app] = await tx.select({ activeDeploymentId: apps.activeDeploymentId })
-          .from(apps)
-          .where(and(eq(apps.appId, appId), isNull(apps.deletedAt)))
-          .for('update')
-          .limit(1);
-        if (!app) return { kind: 'missing' as const };
-        const [deployment] = await tx.select().from(appDeployments).where(and(
-          eq(appDeployments.deploymentId, deploymentId),
-          eq(appDeployments.appId, appId),
-          ne(appDeployments.status, 'deleted'),
-        )).limit(1);
-        if (!deployment) return { kind: 'missing' as const };
-        if (app.activeDeploymentId === deploymentId) return { kind: 'live' as const };
-        if (IN_PROGRESS_DEPLOYMENT_STATUSES.includes(deployment.status)) {
-          return { kind: 'in_progress' as const, status: deployment.status };
-        }
-        await tx.update(appDeployments)
-          .set({ status: 'deleted', updatedAt: new Date() })
-          .where(and(
+      return withVisibleApp(c, projectId, appId, 'write', 'manage', async (loaded) => {
+        const decision = await db.transaction(async (tx) => {
+          // Deploy creation takes the same lock, and the App row lock orders this
+          // against an activation or rollback moving the live pointer.
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${appId}))`);
+          const [app] = await tx.select({ activeDeploymentId: apps.activeDeploymentId })
+            .from(apps)
+            .where(and(eq(apps.appId, appId), isNull(apps.deletedAt)))
+            .for('update')
+            .limit(1);
+          if (!app) return { kind: 'missing' as const };
+          const [deployment] = await tx.select().from(appDeployments).where(and(
             eq(appDeployments.deploymentId, deploymentId),
-            notInArray(appDeployments.status, [...IN_PROGRESS_DEPLOYMENT_STATUSES, 'deleted']),
-          ));
-        return {
-          kind: 'deleted' as const,
-          hostingProvider: deployment.hostingProvider,
-          providerBuildId: deployment.providerBuildId,
-        };
-      });
-      if (decision.kind === 'missing') return c.json({ error: 'Not found' }, 404);
-      if (decision.kind === 'live') {
-        return c.json({
-          error: 'This deployment serves live traffic. Roll back to another deployment first, or delete the App.',
-          code: 'deployment_live',
-        }, 409);
-      }
-      if (decision.kind === 'in_progress') {
-        return c.json({
-          error: `This deployment is still in progress (status: ${decision.status}). Delete it after it finishes or fails.`,
-          code: 'deployment_in_progress',
-          status: decision.status,
-        }, 409);
-      }
+            eq(appDeployments.appId, appId),
+            ne(appDeployments.status, 'deleted'),
+          )).limit(1);
+          if (!deployment) return { kind: 'missing' as const };
+          if (app.activeDeploymentId === deploymentId) return { kind: 'live' as const };
+          if (IN_PROGRESS_DEPLOYMENT_STATUSES.includes(deployment.status)) {
+            return { kind: 'in_progress' as const, status: deployment.status };
+          }
+          await tx.update(appDeployments)
+            .set({ status: 'deleted', updatedAt: new Date() })
+            .where(and(
+              eq(appDeployments.deploymentId, deploymentId),
+              notInArray(appDeployments.status, [...IN_PROGRESS_DEPLOYMENT_STATUSES, 'deleted']),
+            ));
+          return {
+            kind: 'deleted' as const,
+            hostingProvider: deployment.hostingProvider,
+            providerBuildId: deployment.providerBuildId,
+          };
+        });
+        if (decision.kind === 'missing') return c.json({ error: 'Not found' }, 404);
+        if (decision.kind === 'live') {
+          return c.json({
+            error: 'This deployment serves live traffic. Roll back to another deployment first, or delete the App.',
+            code: 'deployment_live',
+          }, 409);
+        }
+        if (decision.kind === 'in_progress') {
+          return c.json({
+            error: `This deployment is still in progress (status: ${decision.status}). Delete it after it finishes or fails.`,
+            code: 'deployment_in_progress',
+            status: decision.status,
+          }, 409);
+        }
 
-      const runtimes = await db
-        .select({ runtimeId: appRuntimes.runtimeId, provider: appRuntimes.provider, externalId: appRuntimes.externalId })
-        .from(appRuntimes)
-        .where(and(eq(appRuntimes.deploymentId, deploymentId), ne(appRuntimes.status, 'deleted')));
-      // Platinum refuses to delete an image while a sandbox pins it, so the
-      // runtime goes first. Anything left `pending` is retried by maintenance.
-      await teardownAppRuntimes(runtimes);
-      // A shared image another deployment still uses stays; the outcome is then `none`.
-      const image = await releaseDeploymentImage({
-        deploymentId,
-        hostingProvider: decision.hostingProvider,
-        providerBuildId: decision.providerBuildId,
+        const runtimes = await db
+          .select({ runtimeId: appRuntimes.runtimeId, provider: appRuntimes.provider, externalId: appRuntimes.externalId })
+          .from(appRuntimes)
+          .where(and(eq(appRuntimes.deploymentId, deploymentId), ne(appRuntimes.status, 'deleted')));
+        // Platinum refuses to delete an image while a sandbox pins it, so the
+        // runtime goes first. Anything left `pending` is retried by maintenance.
+        await teardownAppRuntimes(runtimes);
+        // A shared image another deployment still uses stays; the outcome is then `none`.
+        const image = await releaseDeploymentImage({
+          deploymentId,
+          hostingProvider: decision.hostingProvider,
+          providerBuildId: decision.providerBuildId,
+        });
+        await db.delete(appSiteFiles).where(eq(appSiteFiles.deploymentId, deploymentId));
+        await db.insert(appDeploymentEvents).values({
+          deploymentId,
+          type: 'deployment_deleted',
+          message: 'Deployment deleted by its owner',
+          data: { image, userId: loaded.userId },
+        });
+        return c.json({ ok: true, deployment_id: deploymentId, image });
       });
-      await db.delete(appSiteFiles).where(eq(appSiteFiles.deploymentId, deploymentId));
-      await db.insert(appDeploymentEvents).values({
-        deploymentId,
-        type: 'deployment_deleted',
-        message: 'Deployment deleted by its owner',
-        data: { image, userId: loaded.userId },
-      });
-      return c.json({ ok: true, deployment_id: deploymentId, image });
     },
   );
 
@@ -1290,64 +1262,62 @@ export function registerAppsRoutes(): void {
       }),
       async (c: any) => {
         const { workspaceId: projectId, appId } = c.req.param();
-        const loaded = await authorizedProject(c, projectId, 'deploy');
-        if (loaded instanceof Response) return loaded;
-        const app = await visibleApp(projectId, appId, loaded);
-        if (!app) return c.json({ error: 'Not found' }, 404);
-        if (!app.activeDeploymentId) return c.json({ error: 'App has no active deployment' }, 409);
-        const [active] = await db.select({ hostingType: appDeployments.hostingType }).from(appDeployments)
-          .where(eq(appDeployments.deploymentId, app.activeDeploymentId)).limit(1);
-        if (active?.hostingType === 'static') {
-          // Served from storage: there is no runtime to start or stop. The
-          // static path ignores desired_state, so writing it would only make
-          // the App read "stopped" while it serves. Unpublish = delete the App.
-          return c.json({
-            error: 'A static App has no runtime to start or stop. It serves while it has an active deployment; delete the App to take it offline.',
-            code: 'static_app_no_runtime',
-          }, 409);
-        }
-        const [row] = await db.update(apps).set({ desiredState: action === 'start' ? 'running' : 'stopped', updatedAt: new Date() }).where(eq(apps.appId, appId)).returning();
-        if (action === 'stop') {
-          const [runtime] = await db.select().from(appRuntimes).where(and(
-            eq(appRuntimes.deploymentId, app.activeDeploymentId),
-            inArray(appRuntimes.status, ['starting', 'running']),
-          )).orderBy(desc(appRuntimes.createdAt)).limit(1);
-          if (runtime) {
-            await new AppHostingProvider().stop(runtime.provider as SandboxProviderName, runtime.externalId);
-            const now = new Date();
-            await transitionAppRuntime('stop', eq(appRuntimes.runtimeId, runtime.runtimeId), {
-              stoppedAt: now,
-              activityLeaseUntil: null,
-              idleDeadlineAt: null,
-              wakeLeaseOwner: null,
-              wakeLeaseUntil: null,
-              updatedAt: now,
-            });
-            await pauseComputeSession(runtime.runtimeId, now);
-          }
-          // Stopped on purpose: keep-alive no longer checks it, so its crash streaks end here.
-          await clearAppCrashAlerts({ projectId, appSlug: app.slug, running: false }).catch(() => 0);
-        } else {
-          const loaded = await loadPublicApp(app.routeKey);
-          if (!loaded) return c.json({ error: 'Active deployment has no runtime' }, 409);
-          try {
-            await ensureAppRuntimeRunning(loaded, new AppHostingProvider());
-          } catch (error) {
-            await db.update(apps).set({ desiredState: app.desiredState, updatedAt: new Date() })
-              .where(eq(apps.appId, appId));
-            if (error instanceof Response) {
-              return c.json(await error.json(), error.status as 402 | 409 | 503);
-            }
-            const refusal = appLimitResponse(c, error);
-            if (refusal) return refusal;
-            rethrowDatabaseError(error);
+        return withVisibleApp(c, projectId, appId, 'deploy', 'manage', async (loaded, app) => {
+          if (!app.activeDeploymentId) return c.json({ error: 'App has no active deployment' }, 409);
+          const [active] = await db.select({ hostingType: appDeployments.hostingType }).from(appDeployments)
+            .where(eq(appDeployments.deploymentId, app.activeDeploymentId)).limit(1);
+          if (active?.hostingType === 'static') {
+            // Served from storage: there is no runtime to start or stop. The
+            // static path ignores desired_state, so writing it would only make
+            // the App read "stopped" while it serves. Unpublish = delete the App.
             return c.json({
-              error: 'App start failed',
-              detail: error instanceof Error ? error.message : String(error),
-            }, 503);
+              error: 'A static App has no runtime to start or stop. It serves while it has an active deployment; delete the App to take it offline.',
+              code: 'static_app_no_runtime',
+            }, 409);
           }
-        }
-        return c.json(await appJson(row!, loaded.userId));
+          const [row] = await db.update(apps).set({ desiredState: action === 'start' ? 'running' : 'stopped', updatedAt: new Date() }).where(eq(apps.appId, appId)).returning();
+          if (action === 'stop') {
+            const [runtime] = await db.select().from(appRuntimes).where(and(
+              eq(appRuntimes.deploymentId, app.activeDeploymentId),
+              inArray(appRuntimes.status, ['starting', 'running']),
+            )).orderBy(desc(appRuntimes.createdAt)).limit(1);
+            if (runtime) {
+              await new AppHostingProvider().stop(runtime.provider as SandboxProviderName, runtime.externalId);
+              const now = new Date();
+              await transitionAppRuntime('stop', eq(appRuntimes.runtimeId, runtime.runtimeId), {
+                stoppedAt: now,
+                activityLeaseUntil: null,
+                idleDeadlineAt: null,
+                wakeLeaseOwner: null,
+                wakeLeaseUntil: null,
+                updatedAt: now,
+              });
+              await pauseComputeSession(runtime.runtimeId, now);
+            }
+            // Stopped on purpose: keep-alive no longer checks it, so its crash streaks end here.
+            await clearAppCrashAlerts({ projectId, appSlug: app.slug, running: false }).catch(() => 0);
+          } else {
+            const loaded = await loadPublicApp(app.routeKey);
+            if (!loaded) return c.json({ error: 'Active deployment has no runtime' }, 409);
+            try {
+              await ensureAppRuntimeRunning(loaded, new AppHostingProvider());
+            } catch (error) {
+              await db.update(apps).set({ desiredState: app.desiredState, updatedAt: new Date() })
+                .where(eq(apps.appId, appId));
+              if (error instanceof Response) {
+                return c.json(await error.json(), error.status as 402 | 409 | 503);
+              }
+              const refusal = appLimitResponse(c, error);
+              if (refusal) return refusal;
+              rethrowDatabaseError(error);
+              return c.json({
+                error: 'App start failed',
+                detail: error instanceof Error ? error.message : String(error),
+              }, 503);
+            }
+          }
+          return c.json(await appJson(row!, loaded.userId));
+        });
       },
     );
   }
@@ -1367,55 +1337,53 @@ export function registerAppsRoutes(): void {
     }),
     async (c: any) => {
       const { workspaceId: projectId, appId } = c.req.param();
-      const loaded = await authorizedProject(c, projectId, 'deploy');
-      if (loaded instanceof Response) return loaded;
-      const app = await visibleApp(projectId, appId, loaded);
-      if (!app) return c.json({ error: 'Not found' }, 404);
-      const refusal = capabilityRefusal(c, 'rollback', null, app);
-      if (refusal) return refusal;
-      const { deployment_id: deploymentId } = c.req.valid('json');
-      const [target] = await db.select().from(appDeployments).where(and(
-        eq(appDeployments.deploymentId, deploymentId),
-        eq(appDeployments.appId, appId),
-        eq(appDeployments.status, 'ready'),
-      )).limit(1);
-      if (!target) return c.json({ error: 'Only a ready release can be rolled back to', code: 'release_not_ready' }, 409);
-      if (!target.artifactId) return c.json({ error: 'That release has no artifact to rebuild', code: 'release_not_rebuildable' }, 409);
-      const release = await db.transaction(async (tx) => {
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${appId}))`);
-        const [versionRow] = await tx.select({ value: max(appDeployments.version) }).from(appDeployments)
-          .where(eq(appDeployments.appId, appId));
-        const [row] = await tx.insert(appDeployments).values({
-          appId,
-          artifactId: target.artifactId,
-          version: Number(versionRow?.value ?? 0) + 1,
-          status: 'queued',
-          sourceKind: target.sourceKind,
-          hostingProvider: target.hostingProvider,
-          createdBy: actingWriterId(loaded),
-          sourceSessionId: callerKortixSessionId(c),
-          actorType: appDeploymentActorType(c),
-          runtimeVersion: APP_RUNTIME_VERSION,
-          sourceCommit: target.sourceCommit,
-          sourceRef: target.sourceRef,
-          sourceForce: target.sourceForce,
-          buildSpec: target.buildSpec,
-          runtimeSpec: {},
-          config: target.config,
-          strategy: target.strategy,
-        }).returning();
-        await tx.update(apps).set({ desiredState: 'running', updatedAt: new Date() }).where(eq(apps.appId, appId));
-        return row!;
+      return withVisibleApp(c, projectId, appId, 'deploy', 'manage', async (loaded, app) => {
+        const refusal = capabilityRefusal(c, 'rollback', null, app);
+        if (refusal) return refusal;
+        const { deployment_id: deploymentId } = c.req.valid('json');
+        const [target] = await db.select().from(appDeployments).where(and(
+          eq(appDeployments.deploymentId, deploymentId),
+          eq(appDeployments.appId, appId),
+          eq(appDeployments.status, 'ready'),
+        )).limit(1);
+        if (!target) return c.json({ error: 'Only a ready release can be rolled back to', code: 'release_not_ready' }, 409);
+        if (!target.artifactId) return c.json({ error: 'That release has no artifact to rebuild', code: 'release_not_rebuildable' }, 409);
+        const release = await db.transaction(async (tx) => {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${appId}))`);
+          const [versionRow] = await tx.select({ value: max(appDeployments.version) }).from(appDeployments)
+            .where(eq(appDeployments.appId, appId));
+          const [row] = await tx.insert(appDeployments).values({
+            appId,
+            artifactId: target.artifactId,
+            version: Number(versionRow?.value ?? 0) + 1,
+            status: 'queued',
+            sourceKind: target.sourceKind,
+            hostingProvider: target.hostingProvider,
+            createdBy: actingWriterId(loaded),
+            sourceSessionId: callerKortixSessionId(c),
+            actorType: appDeploymentActorType(c),
+            runtimeVersion: APP_RUNTIME_VERSION,
+            sourceCommit: target.sourceCommit,
+            sourceRef: target.sourceRef,
+            sourceForce: target.sourceForce,
+            buildSpec: target.buildSpec,
+            runtimeSpec: {},
+            config: target.config,
+            strategy: target.strategy,
+          }).returning();
+          await tx.update(apps).set({ desiredState: 'running', updatedAt: new Date() }).where(eq(apps.appId, appId));
+          return row!;
+        });
+        await db.insert(appDeploymentEvents).values({
+          deploymentId: release.deploymentId,
+          type: 'deployment_rollback',
+          message: `Rollback to v${target.version}`,
+          data: { rollbackOf: target.deploymentId, rollbackVersion: target.version, previousDeploymentId: app.activeDeploymentId },
+        });
+        triggerAppDeploymentWorker();
+        const [row] = await db.select().from(apps).where(eq(apps.appId, appId)).limit(1);
+        return c.json({ ...(await appJson(row!, loaded.userId)), deployment: serializeDeployment(release) }, 202);
       });
-      await db.insert(appDeploymentEvents).values({
-        deploymentId: release.deploymentId,
-        type: 'deployment_rollback',
-        message: `Rollback to v${target.version}`,
-        data: { rollbackOf: target.deploymentId, rollbackVersion: target.version, previousDeploymentId: app.activeDeploymentId },
-      });
-      triggerAppDeploymentWorker();
-      const [row] = await db.select().from(apps).where(eq(apps.appId, appId)).limit(1);
-      return c.json({ ...(await appJson(row!, loaded.userId)), deployment: serializeDeployment(release) }, 202);
     },
   );
 }

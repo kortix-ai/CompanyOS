@@ -205,6 +205,7 @@ const ignoredPathParts = [
   '/src/features/marketing/landing-hero/sand-band-hero.tsx',
   // The hero's "Set up with your coding agent" dialog (KRTX-5433), English like the hero.
   '/src/features/marketing/agent-setup/agent-setup-cta.tsx',
+  '/src/features/marketing/agent-setup/agent-setup-dialog.tsx',
   '/src/features/marketing/landing-hero/session-window.tsx',
   '/src/features/marketing/landing-sections/content.ts',
   '/src/features/marketing/landing-sections/faq-section.tsx',

@@ -6,6 +6,7 @@ import type { ReviewVerdict } from '@kortix/sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProjectFilesProvider } from '../../files/project/context';
 import { changeRequestKeys } from '../../files/project/hooks/use-change-requests';
+import { fileContentKeys } from '../../files/project/hooks/use-file-content';
 import { IntlTestProvider } from '../../test-utils/intl';
 import { TestUiHost } from '../../test-utils/ui-host';
 import type { ReviewItem } from './types';
@@ -110,6 +111,9 @@ function mount(
   return host;
 }
 
+/** Where the diff below says its held files are. */
+const FILES_REF = 'held:synthetic-1:0a1b';
+
 /** A client whose cache holds the diff of `cr:synthetic-1` read with `revision` (the record first). */
 function pairedAt(revision: number, path = 'agents/scout.yaml') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -119,6 +123,7 @@ function pairedAt(revision: number, path = 'agents/scout.yaml') {
     head_ref: 'held:person',
     base_sha: 'vc_base1',
     head_sha: '',
+    files_ref: FILES_REF,
     merge_base: 'vc_base1',
     files: [{ path, status: 'modified', additions: 1, deletions: 1 }],
     files_changed: 1,
@@ -262,9 +267,13 @@ test('a change swiped before its diff was read names no revision: the server dec
 });
 
 test('a change that made a document shows the document; a drag and a click still belong to the card', () => {
-  const host = mount([change], () => {}, { client: pairedAt(1, 'notes/cup-sizes.md'), projectId: 'p1' });
+  const client = pairedAt(1, 'notes/cup-sizes.md');
+  // The file as the change proposes it: the card reads it there, not at the change's `held:person`.
+  client.setQueryData(fileContentKeys.file('p1', FILES_REF, 'notes/cup-sizes.md'), { type: 'text', content: 'Proposed cups' });
+  const host = mount([change], () => {}, { client, projectId: 'p1' });
   const output = host.querySelector('[data-output-hero="notes/cup-sizes.md"]');
   expect(output).not.toBeNull();
+  expect(output!.textContent).toContain('Proposed cups');
   expect(output!.closest('[inert]')).not.toBeNull();
 });
 

@@ -111,19 +111,16 @@ import { useAgentGrant } from '../shared/agent-resource-scope';
 import { CapabilityShellEmbedProvider } from '../shared/capability-page-shell';
 import { LeaveGuardProvider, useUnsavedChangesGuard } from '../shared/leave-guard';
 import { toArray } from '../shared/utils';
-import { ExtensionsPage, SkillsPage, ToolsPage } from '../skills/skills-page';
-import { SecretsPage } from '../secrets/secrets-page';
-import { TriggersPage } from '../triggers/triggers-page';
 import { editConfigPrompt, useConfigureThread } from '../use-configure-thread';
 import { Switch } from '../../primitives/switch';
 import { AgentKortixView } from './agent-kortix-view';
 import { AgentChannels } from './agent-channels';
 import type { RulesDraftHost } from '../connectors/detail/connector-tools';
-import { AgentConnections } from '../access/agent-connections';
 import { agentGrantHref } from '../connectors/add-for-agent';
 import { useBuiltInConnectorRows } from './built-in-connector-rows';
 import { AgentModel, AgentScope } from './agent-detail-aside';
 import { AgentDrivesSection } from './agent-drives-section';
+import { ExtensionsPage, SkillsPage, ToolsPage, SecretsPage, TriggersPage, AgentConnections } from './lazy-agent-panels';
 import { AgentOverview } from './agent-overview';
 import {
   AgentBreadcrumbHeader,

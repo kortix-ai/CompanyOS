@@ -1,6 +1,7 @@
+import { cliCommand } from './support/cli-command.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 // Black box: the real `kortix` process against a fake change request API
@@ -12,7 +13,6 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 // merge without it is refused (exit 2). A refused accept prints one plain
 // sentence. Synthetic ids and emails only.
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const PROJECT_ID = '5a1e0c0a-0000-4000-8000-0000000c5001';
 const TOKEN = 'kortix_pat_synthetic_cr_suggestions';
 const SESSION_ID = '5a1e0c0a-0000-4000-8000-0000000c5002';
@@ -156,7 +156,7 @@ function startApi() {
 
 async function runCli(args: string[]) {
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...cliCommand, ...args],
     cwd: tmp,
     env: {
       ...process.env,
@@ -185,7 +185,7 @@ async function runCliTty(args: string[], answer: string) {
   let output = '';
   let answered = false;
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...cliCommand, ...args],
     cwd: tmp,
     env: {
       ...process.env,

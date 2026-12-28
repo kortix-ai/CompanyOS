@@ -325,7 +325,13 @@ function ProjectHomeView({
   useEffect(() => {
     if (wizardFinished && firstChatRequested) setWizardFinished(false);
   }, [firstChatRequested, wizardFinished]);
-  const firstChat = (firstChatPending && firstChatRequested) || wizardFinished;
+  const firstChatNow = (firstChatPending && firstChatRequested) || wizardFinished;
+  // Held while a create runs. The session's address replaces `?chat=first`
+  // before this page leaves, and the other layout is another composer: it would
+  // mount with the sent message as its draft and hand that to the new session.
+  const [firstChatHeld, setFirstChatHeld] = useState(firstChatNow);
+  if (!creating && firstChatHeld !== firstChatNow) setFirstChatHeld(firstChatNow);
+  const firstChat = creating ? firstChatHeld : firstChatNow;
   // A choice is sent only while the Files row shows: with the flag off the
   // create is today's. My Kortix acts as its person and sees all their files
   // (AD84), so it has no row and sends no choice.

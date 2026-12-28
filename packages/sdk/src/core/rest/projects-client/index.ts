@@ -93,6 +93,7 @@ export * from './needs-you';
 export * from './calendar';
 export * from './goal-file';
 export * from './notifications';
+export * from './onboarding-chat';
 export * from './chrome';
 export * from './held-write';
 

@@ -10,6 +10,8 @@ import {
   mapApiReviewItem as mapSdkReviewItem,
   reviewVerdictForStatus,
   type ApiReviewItem,
+  type ChangeRequestDiffResponse,
+  type ReviewChangeDetail,
 } from '@kortix/sdk';
 import type { ReviewItem, ReviewKind } from './types';
 
@@ -38,6 +40,23 @@ export function agentInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'AI';
   return `${parts[0][0] ?? ''}${parts[1]?.[0] ?? ''}`.toUpperCase() || 'AI';
+}
+
+/** Whether `headRef` names a held config change (a session's or a person's): it is on no git branch. */
+export function isHeldRef(headRef: string | null | undefined): boolean {
+  return headRef?.startsWith('held:') === true;
+}
+
+/**
+ * The ref a change's files are read at: the held files its diff shows, its
+ * head commit, or its head branch. A held change's `head_ref` names no files:
+ * until its diff names them this is '', and nothing is previewed.
+ */
+export function changeFilesRef(
+  diff: Pick<ChangeRequestDiffResponse, 'files_ref' | 'head_sha'> | undefined,
+  advanced: Pick<ReviewChangeDetail['advanced'], 'headSha' | 'headRef'>,
+): string {
+  return diff?.files_ref || diff?.head_sha || advanced.headSha || (isHeldRef(advanced.headRef) ? '' : advanced.headRef);
 }
 
 /**

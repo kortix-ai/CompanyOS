@@ -1,9 +1,9 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
-const CLI = resolve(import.meta.dir, '../index.ts');
 const PROJECT = 'fire-proof';
 const RUN = 'a0b00000-0000-4000-8000-000000000001';
 const SESSION = 'a0b00000-0000-4000-8000-000000000002';
@@ -42,7 +42,7 @@ async function run(wait = '1s') {
   const env: Record<string, string | undefined> = { ...process.env, KORTIX_CONFIG_FILE: join(folder, 'config.json'), KORTIX_NO_UPDATE_CHECK: '1', KORTIX_DISABLE_SANDBOX_ENV_FILE: '1', NO_COLOR: '1' };
   for (const key of ['KORTIX_API_URL', 'KORTIX_TOKEN', 'KORTIX_PROJECT_ID', 'KORTIX_SESSION_ID', 'BASH_ENV']) delete env[key];
   const start = Date.now();
-  const proc = Bun.spawn([process.execPath, CLI, 'triggers', 'fire', 'proof', '--project', PROJECT, '--wait', wait], { cwd: folder, env, stdout: 'pipe', stderr: 'pipe' });
+  const proc = Bun.spawn([...cliCommand, 'triggers', 'fire', 'proof', '--project', PROJECT, '--wait', wait], { cwd: folder, env, stdout: 'pipe', stderr: 'pipe' });
   const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   return { code, stdout, stderr, elapsed: Date.now() - start };
 }

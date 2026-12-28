@@ -61,6 +61,7 @@ import { PermissionPromptCard } from '@/components/session/PermissionPromptCard'
 import { SessionAccessPrompt } from '@/components/session/SessionAccessPrompt';
 import type { PermissionReply } from '@/components/session/tool/tool-part-renderer';
 import { accessAsksFrom, mergePendingPermissions, parkedAskIdMap } from '@/lib/session/permission-prompt';
+import { SessionStartingRow } from '@/components/session/session-busy-indicator';
 import { ToolFilePreviewHost } from '@/components/session/tool/shared/navigation';
 import { ActivitySheetHost } from '@/components/session/turn/activity-sheet';
 import { ConnectorHandoffContext } from '@/components/session/tool/shared/connector-handoff-context';
@@ -158,6 +159,7 @@ export function SessionConnecting({
   const messageAuthors = useSessionMessageAuthors(projectId, projectSessionId).data;
   const isDark = colorScheme === 'dark';
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
   const now = useNow();
   const visibleImageStep = shouldShowImageStatus(imageStep, now) ? imageStep : null;
   // The floating composer area's height: the content above rests over it.
@@ -257,6 +259,10 @@ export function SessionConnecting({
               canManage={canManageLifecycle}
               sessionId={sessionId}
             />
+          </View>
+        ) : showStatus && (firstMessage || hasFiles) ? (
+          <View style={{ marginTop: webSpace(2.5) }}>
+            <SessionStartingRow label={t('bots.chat.starting')} />
           </View>
         ) : null}
       </View>

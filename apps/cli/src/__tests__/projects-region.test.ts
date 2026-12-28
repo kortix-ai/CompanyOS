@@ -1,12 +1,12 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 // `kortix workspaces region` and `workspaces create --region`, run as the real
 // CLI process against a fake API.
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const ORIGINAL_ENV = { ...process.env };
 const WORKSPACE = 'ws_region';
 const REGIONS = [
@@ -69,7 +69,7 @@ async function runCli(args: string[], configFile?: string) {
     KORTIX_CONFIG_FILE: configFile,
   };
   for (const key of ['KORTIX_API_URL', 'KORTIX_CLI_TOKEN', 'KORTIX_FRONTEND_URL', 'KORTIX_PROJECT_ID', 'KORTIX_WORKSPACE_ID', 'KORTIX_TOKEN', 'BASH_ENV']) delete env[key];
-  const proc = Bun.spawn({ cmd: [process.execPath, CLI_ENTRY, ...args], cwd: tmp, env, stdout: 'pipe', stderr: 'pipe' });
+  const proc = Bun.spawn({ cmd: [...cliCommand, ...args], cwd: tmp, env, stdout: 'pipe', stderr: 'pipe' });
   const timeout = setTimeout(() => proc.kill(), 10_000);
   const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]).finally(() =>
     clearTimeout(timeout),

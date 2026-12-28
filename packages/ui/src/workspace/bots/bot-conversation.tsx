@@ -29,9 +29,11 @@ import { UiLink as Link, useUiViewerId } from '../../providers/ui-provider';
 import { SessionPanelFallback } from '../../session/panel/panel-fallback';
 import { useSessionAudit } from '../../session/panel/session-audit-shared';
 import { ScrollToLatestButton, type ScrollToLatestStatus } from '../../session/thread/scroll-to-latest-button';
+import { useAskingReviews } from '../../session/prompts/review-card-store';
 import { approvalNoticeRows } from '../../session/prompts/session-approval-review';
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { BotAskCards, useBotAskPlan } from './bot-ask-cards';
+import { reviewOfItem } from './bot-ask-plan';
 import { BotReviewCard } from './bot-review-card';
 import { BotAsks, useBotAsk } from './bot-asks';
 import { BotComposer, focusBotComposer, type BotOutgoing, type BotReplyTarget } from './bot-composer';
@@ -302,6 +304,9 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const ask = useBotAsk(session, { onRestoreDraft: pick });
   // What waits in the Agent's other sessions; this chat draws its own session's asks.
   const others = useBotAskPlan(session.projectId, bot.bot_id, undefined, canChat ? session.sessionId : null);
+  // Finished work asks once: a new message, or its ×, puts the card away. Needs you keeps the row.
+  const sentAt = shown.findLast((item) => item.kind === 'person')?.at ?? null;
+  const work = useAskingReviews(others.work, reviewOfItem, sentAt);
   // A new ask brings the end into view once, as on the session page.
   const askKey = ask.questionLive ? ask.question?.id : ask.waiting ? 'decision' : null;
   useEffect(() => {
@@ -315,8 +320,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
         ? 'access'
         : working
           ? 'working'
-          : canChat && others.work.length > 0
-            ? 'permission'
+          : canChat && work.length > 0
+            ? 'review'
             : 'idle';
   // The chat is on screen once its log is read, and its DM too when the flag is on: what is there
   // then is history (no fade, no "New" line), not messages that just arrived.
@@ -501,7 +506,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
       <BotAskCards projectId={session.projectId} plan={canChat ? others : { ...others, pages: [...others.work, ...others.pages] }} />
       {canChat ? (
         <div className="w-full empty:hidden">
-          <BotReviewCard projectId={session.projectId} items={others.work} />
+          <BotReviewCard projectId={session.projectId} items={work} />
         </div>
       ) : null}
     </>

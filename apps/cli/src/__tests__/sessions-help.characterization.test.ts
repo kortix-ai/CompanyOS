@@ -1,8 +1,9 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 /**
  * Characterization of the sessions family's help decision (KRTX-4804): for
@@ -20,8 +21,6 @@ import { join, resolve } from 'node:path';
  * stdout — the pins hold both shapes.
  */
 
-const CLI_ROOT = resolve(import.meta.dir, '..', '..');
-const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
 
 const dir = mkdtempSync(join(tmpdir(), 'sessions-help-characterization-'));
 
@@ -99,7 +98,7 @@ async function runCli(args: string[]) {
     delete env[key];
   }
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...cliCommand, ...args],
     cwd: dir,
     env: env as Record<string, string>,
     stdin: 'ignore',

@@ -811,6 +811,41 @@ describe('handleImageRequest', () => {
     }
   });
 
+  test('an explicit ChatGPT image denial preserves provider and status without exposing the JSON envelope', async () => {
+    const { run, calls } = setup({}, async () => Response.json({ detail: 'Forbidden' }, { status: 403 }));
+    const response = await run({ model: 'codex/gpt-image-2', prompt: 'a red cube' });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      code: 'image_upstream_error',
+      provider: 'openai-codex',
+      message: 'Forbidden',
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  test('a failed image request does not leak another provider or contaminate a successful retry', async () => {
+    const google = 'google/gemini-2.5-flash-image';
+    const chatgpt = 'codex/gpt-image-2';
+    const resolved: string[] = [];
+    const { run, calls } = setup({
+      resolveUpstream: async (_principal, model) => {
+        resolved.push(model);
+        if (model === google) throw new GatewayResolutionError('provider_not_connected', 'No google API key is connected for this project.', 'Add a google API key in project settings, then retry.');
+        return [codex];
+      },
+    }, async () => calls.length === 1 ? Response.json({ detail: 'Forbidden' }, { status: 403 }) : okImage());
+
+    const denied = await run({ model: chatgpt, prompt: 'a red cube' });
+    expect(await denied.json()).toMatchObject({ provider: 'openai-codex', code: 'image_upstream_error' });
+    expect(resolved).toEqual([chatgpt]);
+    const missing = await run({ model: google, prompt: 'a red cube' });
+    expect(await missing.json()).toMatchObject({ provider: 'google', code: 'provider_not_connected', message: 'No google API key is connected for this project.' });
+    expect(calls).toHaveLength(1);
+    const success = await run({ model: chatgpt, prompt: 'a red cube' });
+    expect(success.status).toBe(200);
+    expect(await success.json()).toMatchObject({ provider: 'openai-codex', data: [{ b64_json: FAKE_B64 }] });
+  });
+
   test('a missing bearer token is 401 before the body is read', async () => {
     let authed = false;
     const { calls, run } = setup({ authorize: async () => { authed = true; return { ok: true, principal }; } });

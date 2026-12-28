@@ -1,9 +1,9 @@
-// Triggers in one list: kortix.yaml triggers and runtime triggers (loops included).
+// Triggers in one list: kortix.yaml triggers and runtime triggers (session reminders included).
 //
 // A trigger is a source (what fires it) plus a target (what a fire does).
 // A declared one is a kortix.yaml `triggers:` entry; change it with the trigger
 // functions (`updateProjectTrigger`, …). A runtime one lives in the database —
-// a loop, or one made with `createRuntimeTrigger` — and changes here.
+// a session reminder, or one made with `createRuntimeTrigger` — and changes here.
 
 import { backendApi } from '../../http/api-client';
 import type { SchedulingState } from './scheduling';
@@ -86,10 +86,10 @@ export interface UnifiedTriggerList {
 
 /**
  * A runtime trigger: a handler of the workspace's events. `target.session_id`
- * wakes that session on each fire (a loop); `target.agent` starts a new
+ * wakes that session on each fire; `target.agent` starts a new
  * session of that agent; `target.app` calls that App route with the payload
  * (deterministic code: no agent, no prompt). A schedule into a session keeps
- * the loop rules (every at least 5m). Prompts render `{{ body.x }}` and
+ * the reminder rules (every at least 5m). Prompts render `{{ body.x }}` and
  * `{{ change_request.number }}` against the fire's payload.
  */
 export interface CreateRuntimeTriggerInput {
@@ -131,15 +131,15 @@ export interface CreateRuntimeTriggerInput {
 const runtimePath = (projectId: string, triggerId: string) =>
   `/workspaces/${projectId}/triggers/runtime/${encodeURIComponent(triggerId)}`;
 
-/** Every trigger the caller can see: kortix.yaml triggers, loops, and runtime triggers. */
+/** Every trigger the caller can see: kortix.yaml triggers and runtime triggers. */
 export async function listUnifiedTriggers(projectId: string) {
   return unwrap(await backendApi.get<UnifiedTriggerList>(`/workspaces/${projectId}/triggers/all`));
 }
 
 /**
- * One runtime row — a loop (`reminder.<hex>`) or a runtime trigger
+ * One runtime row — a session reminder (`reminder.<hex>`) or a runtime trigger
  * (`trigger.<hex>`) — with `scheduling`. `null` when it is gone (404). A
- * session-target row takes the loop gates; an agent-target one
+ * session-target row takes the reminder gates; an agent-target one
  * `project.trigger.read`.
  */
 export async function getRuntimeTrigger(projectId: string, triggerId: string): Promise<UnifiedTrigger | null> {

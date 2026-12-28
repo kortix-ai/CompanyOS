@@ -1,7 +1,8 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 // `kortix chrome` outside a session box, black-box: a real CLI process against a
 // stub API. `chrome` graduated on 2026-11-24: no project turns it off, so the
@@ -50,7 +51,7 @@ async function kortix(...args: string[]): Promise<{ code: number; stdout: string
     KORTIX_NO_UPDATE_CHECK: '1',
   };
   for (const key of ['KORTIX_API_URL', 'KORTIX_TOKEN', 'KORTIX_PROJECT_ID', 'KORTIX_SESSION_ID', 'KORTIX_FEATURE_FLAGS', 'BASH_ENV']) delete env[key];
-  const proc = Bun.spawn([process.execPath, resolve(import.meta.dir, '../index.ts'), 'chrome', ...args, '--workspace', PROJECT], { cwd: dir, env, stdout: 'pipe', stderr: 'pipe' });
+  const proc = Bun.spawn([...cliCommand, 'chrome', ...args, '--workspace', PROJECT], { cwd: dir, env, stdout: 'pipe', stderr: 'pipe' });
   const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   return { code, stdout, stderr };
 }

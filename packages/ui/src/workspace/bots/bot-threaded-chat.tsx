@@ -66,11 +66,12 @@ import {
 import { dmKey } from './bot-conversation-dm';
 import { BotConversationEmpty, readGreeted, type BotConversationEmptyProps } from './bot-conversation-empty';
 import { conversationRows, GROUP_GAP_MS, parseReply, postWords, replyExcerpt, showSender, withReply, type ConversationItem } from './bot-conversation-items';
-import { RowView, UnreadLine } from './bot-conversation-rows';
+import { RowView, UnreadLine, type OpenWork } from './bot-conversation-rows';
 import { anyThreadWaits, chatTimeline, type DecidedAsk, liveSessions, runningRoots, withSending } from './bot-conversation-threads';
 import { askKindOf, BotAskCards, useBotAskPlan } from './bot-ask-cards';
 import { BotReviewCard } from './bot-review-card';
-import { type BotAskPlan, workWaitsOnAsk } from './bot-ask-plan';
+import { type BotAskPlan, lastWroteAt, reviewOfItem, workWaitsOnAsk } from './bot-ask-plan';
+import { useAskingReviews } from '../../session/prompts/review-card-store';
 import type { ScrollToLatestStatus } from '../../session/thread/scroll-to-latest-button';
 import { BotEarlierSessions } from './bot-earlier-sessions';
 import { AGENT_MOUNT, boxPathOf, ME_MOUNT, uploadFolderOf } from './bot-file-paths';
@@ -357,8 +358,8 @@ interface ThreadedSource {
   readBot: Pick<Bot, 'bot_id' | 'unread'>;
   /** The sessions the Agent started that run now, newest first. The newest is the working row when no thread works. */
   background?: readonly BotRun[];
-  /** Open a session the Agent started in the right panel: My Kortix only (`bot.builtin`). Absent: the started line is plain text. */
-  onOpenWork?: (sessionId: string, title: string) => void;
+  /** Open a session that works for this chat in the right panel. Absent: its line is plain text. */
+  onOpenWork?: OpenWork;
   /** The conversation's top (`BotConversationEmpty`). */
   intro: (props: Omit<BotConversationEmptyProps, 'bot'>) => ReactNode;
   /** Sessions from before threads: their logs read above the first stored message. */
@@ -376,10 +377,10 @@ interface ThreadComposerProps {
   onSend: (text: string, files: { path: string }[]) => void;
 }
 
-/** A session the Agent started, in the chat's right panel (`ChatSidePanel`). */
-function openWorkInPanel(sessionId: string, title: string) {
-  openInChatSidePanel({ kind: 'session', sessionId, title });
-}
+/** A session the Agent started, or a tool of its computer, in the chat's right panel. */
+const openWorkInPanel: OpenWork = (sessionId, title, view) => {
+  openInChatSidePanel({ kind: 'session', sessionId, title, view });
+};
 
 /**
  * The threaded Agent chat (`BotChat.workers` present): the stored messages,
@@ -452,6 +453,7 @@ export function BotThreadedChat({
   const expecting = waiting || waitingRoots.length > 0;
   const writers = useMemo(() => liveSessions(workers, expecting), [workers, expecting]);
   // What it asks shows as soon as it asks, not at the next poll of what waits on the person.
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
   const queryClient = useQueryClient();
   // The Agent's sidebar row reads the same fact ("Waiting for you") from the Agents list.
   const readAsks = useCallback(() => {
@@ -461,6 +463,7 @@ export function BotThreadedChat({
   const live = useBotChatDrafts(projectId, writers, { messages: stored.messages, onPosted: dm.refetch, onAsked: readAsks });
   // The chat and the messages poll apart: a worker that ends after the last message read gets one more read.
   useRefetchWhenDone(runningIds, dm.refetch);
+  useRefetchWhenDone(runningIds, readAsks);
   // And the other way: an answer that lands while its worker still reads as running re-reads the workers.
   useRefetchWhenAnswered(dm.messages, chat.workers, refetchChat);
   // The workers' sessions are this page's: their turn ends must not toast "Turn finished" over the chat.
@@ -476,8 +479,11 @@ export function BotThreadedChat({
     if (seenAnswerId.current === lastAnswerId) return;
     const first = seenAnswerId.current === undefined;
     seenAnswerId.current = lastAnswerId;
-    if (!first) void queryClient.invalidateQueries({ queryKey: qk.project.bot(projectId, bot.bot_id) });
-  }, [lastAnswerId, queryClient, projectId, bot.bot_id]);
+    if (first) return;
+    void queryClient.invalidateQueries({ queryKey: qk.project.bot(projectId, bot.bot_id) });
+    // The answer can name a change request it opened: what waits on the person is read with it too.
+    readAsks();
+  }, [lastAnswerId, queryClient, projectId, bot.bot_id, readAsks]);
   // A 1:1 has two folders, the viewer's and the Agent's: a file in them opens before any session starts.
   const knownMounts = useCallback(async () => {
     const drive = await queryClient.fetchQuery(projectDriveQueryOptions(projectId, viewerId));
@@ -507,8 +513,8 @@ export function BotThreadedChat({
       readBot: bot,
       intro: (props) => <BotConversationEmpty bot={bot} {...props} />,
       background,
-      // My Kortix runs other agents for you: its started line opens that work. Any other agent's line stays text.
-      onOpenWork: bot.builtin === true ? openWorkInPanel : undefined,
+      // The Agent's panel shows a live session (`kortix_v2_ux`). Without it, only My Kortix's started line opens its work.
+      onOpenWork: v2 || bot.builtin === true ? openWorkInPanel : undefined,
       history,
       composer: (props) => (
         // The Agent's model sits inside the card, before the voice button.
@@ -524,7 +530,7 @@ export function BotThreadedChat({
         </>
       ),
     }),
-    [bot, chat.workers, waitingRoots, decided, chat.member_count, t, history, projectId, agentFolder, background, asks.work.length],
+    [bot, chat.workers, waitingRoots, decided, chat.member_count, t, history, projectId, agentFolder, background, asks.work.length, v2],
   );
 
   const main = (
@@ -603,6 +609,8 @@ function ThreadedConversation({
   const { failures, post, resend } = send;
   const suggestionsAt = useBotSuggestionsRequestedAt(projectId, source.botId).data ?? null;
   const { background, waitingRoots, decided } = source;
+  // Finished work asks once: a new message, or its ×, puts the card away. Needs you keeps the row.
+  const work = useAskingReviews(asks.work, reviewOfItem, lastWroteAt(dm.messages, dm.hasOlder));
   const shown = useMemo<ConversationItem[]>(() => {
     // While the Agent looks for suggestions, what it writes is for the Tasks panel, unless the person wrote since.
     const suggesting = suggestionsAt !== null && now - suggestionsAt < BOT_SUGGESTIONS_WAIT_MS && !dm.messages.some((message) => message.author === 'person' && Date.parse(message.created_at) > suggestionsAt);
@@ -761,7 +769,7 @@ function ThreadedConversation({
       <BotAskCards projectId={projectId} plan={canChat ? asks : { ...asks, pages: [...asks.work, ...asks.pages] }} />
       {canChat ? (
         <div className="w-full empty:hidden">
-          <BotReviewCard projectId={projectId} items={asks.work} />
+          <BotReviewCard projectId={projectId} items={work} />
         </div>
       ) : null}
     </div>
@@ -773,7 +781,7 @@ function ThreadedConversation({
   const questions = asks.sessions.filter((entry) => askKindOf(entry.item) === 'question').length;
   // What waits on the person comes first, then what the Agent does now.
   const scrollStatus: ScrollToLatestStatus =
-    askKind === 'question' ? 'question' : askKind ? 'permission' : access ? 'access' : posted.length !== shown.length || live.drafts.length > 0 ? 'working' : canChat && asks.work.length > 0 ? 'permission' : 'idle';
+    askKind === 'question' ? 'question' : askKind ? 'permission' : access ? 'access' : posted.length !== shown.length || live.drafts.length > 0 ? 'working' : canChat && work.length > 0 ? 'review' : 'idle';
   return (
     <div ref={mainRef} data-composer-chat="" className={cn('@container/botchat relative flex min-h-0 flex-1 flex-col', loadReveal)}>
       <div

@@ -38,7 +38,7 @@ import {
   type SignupAnswers,
 } from './signup-answers';
 
-const HEARD_FROM_ICONS: Record<HeardFrom, Icon> = {
+export const HEARD_FROM_ICONS: Record<HeardFrom, Icon> = {
   youtube: YoutubeLogoIcon,
   x: XLogoIcon,
   linkedin: LinkedinLogoIcon,

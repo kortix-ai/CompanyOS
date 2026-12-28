@@ -1,7 +1,8 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 // A create while another create of the same agent session runs answers 429
 // CR_OPEN_BUSY with Retry-After, and the API wrote nothing (project flag
@@ -10,7 +11,6 @@ import { join, resolve } from 'node:path';
 // prints the error. The real CLI process runs against a stub API that answers
 // the first creates with 429.
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const PROJECT = 'proj_cr_busy';
 const CR_ID = '11111111-2222-4333-8444-666666666666';
 const ORIGINAL_ENV = { ...process.env };
@@ -115,7 +115,7 @@ async function runCli(args: string[], configFile: string) {
   ]) {
     delete env[key];
   }
-  const proc = Bun.spawn({ cmd: [process.execPath, CLI_ENTRY, ...args], cwd: tmp, env, stdout: 'pipe', stderr: 'pipe' });
+  const proc = Bun.spawn({ cmd: [...cliCommand, ...args], cwd: tmp, env, stdout: 'pipe', stderr: 'pipe' });
   const timeout = setTimeout(() => proc.kill(), 15_000);
   const [code, stdout, stderr] = await Promise.all([
     proc.exited,

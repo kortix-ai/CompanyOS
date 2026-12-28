@@ -23,6 +23,7 @@ export const AUDIT_EVENT_LABELS: Readonly<Record<string, string>> = {
   'computer.link.connect': 'Connected session computer link',
   'api.rate_limit.exceeded': 'Hit API rate limit',
   'project.artifact.doc.edit': 'Edited a live artifact doc',
+  'admin.project.config_volume.switch': 'Switched workspace to config volume',
   'drive.folder.admin_access': "Admin opened a person's own folder",
   'memory.page.saved': 'Saved memory page',
   'memory.page.deleted': 'Deleted memory store page',

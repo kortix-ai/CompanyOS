@@ -134,12 +134,12 @@ export type { FeatureFlagKey, FeatureFlagStability } from '@kortix/api-contract'
  *                   hides client surface. Requires `enforcementNote` naming
  *                   the decision. Use sparingly.
  */
-export type FeatureFlagEnforcement = 'routes' | 'behavioral' | 'ui-only';
+type FeatureFlagEnforcement = 'routes' | 'behavioral' | 'ui-only';
 
 /** The flags another flag can be withdrawn into: `chat` into `channels`, `kortix_bot` into `kortix_v2_ux`. */
-export type WithdrawnInto = Extract<FeatureFlagKey, 'channels' | 'kortix_v2_ux'>;
+type WithdrawnInto = Extract<FeatureFlagKey, 'channels' | 'kortix_v2_ux'>;
 
-export interface FeatureFlagDef {
+interface FeatureFlagDef {
   key: FeatureFlagKey;
   /** Short human label (Title Case). */
   name: string;
@@ -261,9 +261,9 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // override is inert; the API still sends `false` to older clients.
   {
     key: 'reminders',
-    name: 'Loops',
+    name: 'Scheduled session triggers',
     description:
-      'Let agents and people schedule a Loop on a session — "in 24 hours, check whether the vendor replied", once or on repeat. Each fire re-prompts that session. Adds loops to the Triggers list, the session loop chip, and `kortix loop` in the CLI.',
+      'Let agents and people schedule a check-in that wakes an existing session, once or on repeat. See it under Triggers and in the session header.',
     stability: 'beta',
     available: () => true,
     // On by default (2026-10-19): goals wake on a heartbeat reminder (kortix-goals).
@@ -360,7 +360,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     key: 'goals',
     name: 'Goals',
     description:
-      'Give an agent an objective and it owns the outcome until an independent check confirms it, for days or weeks: it plans, works, waits, chases people for what only they can give, and keeps its state in a Goals folder in the Drive. Needs Loops on (flag key `reminders`).',
+      'Give an agent an objective and it owns the outcome until an independent check confirms it, for days or weeks: it plans, works, waits, chases people for what only they can give, and keeps its state in a Goals folder in the Drive. Needs scheduled session triggers (flag key `reminders`).',
     stability: 'beta',
     // Work in progress (Marko, 2026-11-01): Settings marks the row "Not
     // recommended yet" until Goals v1 is finished.
@@ -1297,7 +1297,7 @@ export function buildFeatureFlagCatalog(metadata: unknown): FeatureFlagView[] {
  * Platinum, because git cannot serve that version (`configSourceFor`).
  */
 /** KORTIX_MANAGED_PI: `off` is the kill switch for the `managed_pi` flag; anything else leaves it to each project. */
-export function managedPiSwitch(): 'on' | 'off' | null {
+function managedPiSwitch(): 'on' | 'off' | null {
   const value = (config.KORTIX_MANAGED_PI ?? '').trim().toLowerCase();
   if (/^(1|on|true|yes)$/.test(value)) return 'on';
   if (/^(0|off|false|no)$/.test(value)) return 'off';

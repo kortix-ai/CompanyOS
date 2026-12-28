@@ -26,6 +26,8 @@
     "reconnect": "Reconectar GitHub",
     "openSettings": "Abrir configurações do Git",
     "reconnectError": "Não foi possível abrir a página de instalação do GitHub. Tente novamente.",
+    "accessRefused": "A Kortix não consegue acessar {repository}. O acesso salvo pode ter expirado ou sido revogado, ou o repositório foi movido ou excluído.",
+    "accessRefusedManaged": "A Kortix hospeda o repositório deste workspace e não conseguiu abri-lo. Tente novamente em alguns minutos. Se continuar falhando, fale com o suporte.",
     "reasons": {
       "app_uninstalled": "O GitHub App da Kortix foi desinstalado de {owner}, então a Kortix não consegue acessar {repository}. Um proprietário do GitHub de {owner} precisa reinstalá-lo.",
       "app_suspended": "O GitHub App da Kortix está suspenso em {owner}, então a Kortix não consegue acessar {repository}. Um proprietário do GitHub de {owner} precisa reativá-lo nas configurações do GitHub.",
@@ -1332,8 +1334,8 @@
       "updateFailed": "Não foi possível atualizar {key}",
       "flags": {
         "reminders": {
-          "name": "Ciclos",
-          "description": "Permite que agentes e pessoas agendem verificações em uma sessão, uma vez ou de forma recorrente. Cada disparo aciona essa sessão novamente. Adiciona os ciclos à lista de Gatilhos, o indicador de ciclos da sessão e `kortix loop`."
+          "name": "Gatilhos agendados de sessão",
+          "description": "Permite agendar uma verificação única ou recorrente que reativa uma sessão existente."
         },
         "us_region": {
           "name": "Sandboxes nos EUA",
@@ -1345,7 +1347,7 @@
         },
         "goals": {
           "name": "Objetivos",
-          "description": "Dê a um agente um objetivo pelo qual ele responde até que uma verificação independente confirme o resultado. Ele planeja, trabalha, espera, cobra as pessoas e guarda seu estado em uma pasta Goals em Arquivos. Requer Volumes e Ciclos ativados."
+          "description": "Dê a um agente um objetivo pelo qual ele responde até que uma verificação independente confirme o resultado. Ele planeja, trabalha, espera, cobra as pessoas e guarda seu estado em uma pasta Goals em Arquivos. Requer Volumes e Gatilhos ativados."
         },
         "email_channel": {
           "name": "Canal de e-mail",
@@ -1509,7 +1511,7 @@
         },
         "automation": {
           "title": "Automação",
-          "description": "Agentes que continuam trabalhando sozinhos: loops, metas, equipes e eventos."
+          "description": "Agentes que continuam trabalhando sozinhos: gatilhos, metas, equipes e eventos."
         },
         "platform": {
           "title": "Plataforma",
@@ -1993,7 +1995,7 @@
       "others": "Compartilhadas",
       "automated": "Automatizadas"
     },
-    "reminders": "Ciclos",
+    "reminders": "Gatilhos",
     "labels": {
       "menu": "Editar rótulos",
       "title": "Rótulos",
@@ -2535,6 +2537,7 @@
       "autoDismissed": "Descartada automaticamente após {days, plural, one {# dia} other {# dias}}",
       "reopenFailed": "Não foi possível restaurar a solicitação de alteração.",
       "approveAsk": "Aprovar esta alteração?",
+      "hideCard": "Ocultar do chat",
       "waitingOnOthers": "Aguardando alguém que possa mesclar neste espaço de trabalho."
     }
   },
@@ -2660,6 +2663,7 @@
     "scrollToLatestAnswer": "{count, plural, =1 {Responder pergunta} other {Responder # perguntas}}",
     "scrollToLatestPermission": "Aprovar ação",
     "scrollToLatestAccess": "Permitir acesso",
+    "scrollToLatestReview": "Pronta para revisão",
     "scrollToLatestWorking": "Ir para o mais recente. O agente está trabalhando",
     "newThread": "Nova Thread",
     "sendMessage": "Enviar mensagem",
@@ -3902,8 +3906,8 @@
       "question": "O agente faz uma pergunta e aguarda a resposta.",
       "permission": "O agente pede permissão para executar uma ferramenta.",
       "shared": "Alguém compartilha uma sessão com você.",
-      "automation_failed": "Um trigger ou ciclo começa a falhar.",
-      "automation_recovered": "Um trigger ou ciclo que falhava volta a funcionar.",
+      "automation_failed": "Um gatilho começa a falhar.",
+      "automation_recovered": "Um gatilho que falhava voltou a funcionar.",
       "capture_device_down": "Um computador do Kortix Capture não está gravando. Enviado a quem gerencia o Capture.",
       "capture_device_recovered": "Um computador do Kortix Capture que parou voltou a gravar.",
       "channel_failed": "Uma caixa de e-mail ou um app de chat não inicia nenhuma sessão a partir das mensagens. Enviado a quem gerencia o espaço de trabalho.",
@@ -3937,7 +3941,7 @@
       "inProject": "{kind} em {project}",
       "openSession": "Abrir sessão",
       "openReview": "Abrir Revisar",
-      "openReminders": "Abrir ciclos",
+      "openReminders": "Abrir gatilhos",
       "openTriggers": "Abrir triggers",
       "openChannels": "Abrir canais",
       "openConversation": "Abrir conversa"
@@ -15293,7 +15297,7 @@
       "text7f8b8908c573": "Não foi possível enviar esse prompt",
       "text7f920bb639c9": "7 dias",
       "text7fa5deaf333c": "# Prospecção",
-      "text7fa8aef486d8": "Como as equipes colocam uma força de trabalho de agentes de IA para funcionar — os loops que projetam, os entregáveis que enviam e as mudanças revisadas que tornam a empresa melhor todos os dias.",
+      "text7fa8aef486d8": "Como as equipes colocam uma força de trabalho de agentes de IA para funcionar — os gatilhos que configuram, os entregáveis que enviam e as mudanças revisadas que tornam a empresa melhor todos os dias.",
       "text7fadfca18f08": "Copiar ID do modelo",
       "text7fc00a40fb11": "Kortix vs Poetic: ambos transformam workflows em código — a diferença é quem é dono do código",
       "text7fda2b723187": "Initech Retail",
@@ -18385,7 +18389,7 @@
       "text2319ec274750": "Chave da sessão",
       "text398d270b036a": "Não foi possível carregar as execuções.",
       "text4c2e1df4570b": "Monitor",
-      "text31757bbfa17e": "Ciclo",
+      "text31757bbfa17e": "Agendado",
       "text12698ce1ea5c": "Ignorada",
       "text9daf8e05c684": "Sem assinatura",
       "text7f2b8f3a675c": "A assinatura do webhook não foi verificada.",
@@ -20463,14 +20467,9 @@
       "textd88c84258c7a": "Listou os apps conectados",
       "text37698a37f9d2": "Revogou um app conectado",
       "text8c8fb214b592": "Autorizou o GitHub como usuário",
-      "texteab7d17350fa": "Ciclos da sessão listados",
-      "textc53d93c9c90d": "Ciclo da sessão criado",
-      "texte9d677555dc8": "Ciclo da sessão ativado ou desativado",
-      "text84dbf9dd09a9": "Ciclo da sessão excluído",
       "text9dcde51d9ff2": "Descrição do agente",
       "textfa0db737cb09": "Escrita pelo agente e não verificada. O conector recebe os parâmetros abaixo.",
       "text2edf70730233": "Mensagem para o agente (opcional)",
-      "text5b5bb99354e5": "Ciclos do espaço de trabalho listados",
       "text711edad21902": "Computador adicionado ao espaço de trabalho",
       "texta3ecfa724d04": "O computador desvinculou-se",
       "text734315a9e07d": "Metadados do recurso MCP lidos",
@@ -21164,7 +21163,7 @@
       "text08f3c151d323": "Solicitar termos personalizados",
       "texta0990a4a86dc": "White-label: seu produto de IA sobre a computação do Platinum.dev",
       "text189a80625f24": "Faça um fork do Kortix, coloque sua marca e venda como seu produto. A licença é gratuita. Ela exige que sua computação rode no Platinum.dev.",
-      "text7971dd752669": "Ciclos",
+      "text7971dd752669": "Gatilhos",
       "textf952fee736ed": "Histórico de versões",
       "text68b8fd794db4": "O que lançamos",
       "textb8471beb7d98": "{count, plural, one {mais # novidade} other {mais # novidades}}",
@@ -21721,12 +21720,11 @@
       "text73738b374f4b": "Administração do espaço de trabalho",
       "text2b8a7a0458b5": "As bibliotecas que cada agente usa e como este espaço de trabalho funciona.",
       "text4da7c2d25273": "Recursos do espaço de trabalho",
-      "textc08f99e3947d": "Ciclos",
+      "textc08f99e3947d": "Gatilhos",
       "text37737d817d12": "Voltar ao espaço de trabalho",
       "text9eebeabf6094": "Não foi possível verificar seu acesso",
       "text078931e34187": "A administração do espaço de trabalho precisa da permissão de configurações",
       "textb24d48611918": "Ela precisa de {grant}. Qualquer pessoa que gerencia este espaço de trabalho pode concedê-la.",
-      "textce53edc1b757": "Ciclo da sessão executado agora",
       "textcf789cba73dc": "Pesquisar gatilhos",
       "text362ec1f12075": "Ainda não há gatilhos",
       "text8fbb8c347fc0": "Inicie agentes ou desperte sessões por agenda ou evento.",
@@ -21935,7 +21933,14 @@
       "texta91d166b8b9d": "O Kortix é de código aberto. SOC 2 Tipo II verificado. Você escolhe onde ele roda: Kortix Cloud, sua VPC ou sua própria infraestrutura local.",
       "text88baed7e33b7": "Todo o espaço de trabalho",
       "texte451b6b0d9ab": "Pessoas ou grupos específicos",
-      "text12f182a18ed9": "Somente as pessoas e grupos escolhidos."
+      "text12f182a18ed9": "Somente as pessoas e grupos escolhidos.",
+      "texte50dd18d1fde": "Gatilhos de sessão do espaço de trabalho listados",
+      "text0cf0926cf217": "Gatilhos da sessão listados",
+      "text3305bbadeca4": "Gatilho da sessão consultado",
+      "textcee36c8326dc": "Gatilho da sessão criado",
+      "textbfe2a37f3dad": "Gatilho da sessão ativado ou desativado",
+      "textce08d1b39568": "Gatilho da sessão executado agora",
+      "textf187e0cb213a": "Gatilho da sessão excluído"
     },
     "publicShareConfirm": {
       "title": "Criar um link público?",
@@ -22281,6 +22286,10 @@
       "undoNotAttributableHint": "Desfaça a mesclagem daquela alteração.",
       "undoEmpty": "Os arquivos já estão como antes desta mesclagem.",
       "personOnly": "Só uma pessoa pode desfazer uma mesclagem.",
+      "busy": "O Kortix não conseguiu salvar isto agora.",
+      "outdated": "Esta alteração é antiga demais para ser mesclada.",
+      "outdatedHint": "Descarte-a e peça ao agente para fazê-la de novo.",
+      "recoveryFailed": "Não foi possível pedir ao agente para corrigir esta alteração.",
       "action": {
         "solveWithAgent": "Resolver com o agente",
         "fixWithAgent": "Corrigir com o agente",
@@ -22714,7 +22723,8 @@
         "conflictsWhy": "O agente pode resolver. Depois isto volta para cá.",
         "nothing": "Seu workspace já tem isto. Fechar?",
         "nothingWhy": "Fechar não muda nada.",
-        "merged": "Mesclado no seu workspace."
+        "merged": "Mesclado no seu workspace.",
+        "replaced": "Substituída por #{number}"
       },
       "details": "Detalhes",
       "about": "Sobre",
@@ -23915,35 +23925,35 @@
     }
   },
   "reminders": {
-    "title": "Ciclos",
-    "docs": "Como funcionam os ciclos",
+    "title": "Gatilhos",
+    "docs": "Como funcionam os gatilhos",
     "tabActive": "Ativos",
     "tabPaused": "Pausados",
     "tabDone": "Concluídos",
-    "emptyTitle": "Ainda não há ciclos",
-    "emptyDescription": "Peça a um agente, em qualquer sessão, para verificar mais tarde ou de forma recorrente. Os ciclos dele aparecem aqui.",
-    "loadFailed": "Não foi possível carregar os ciclos",
+    "emptyTitle": "Ainda não há gatilhos",
+    "emptyDescription": "Peça a um agente, em qualquer sessão, para verificar mais tarde ou de forma recorrente. Os gatilhos dele aparecem aqui.",
+    "loadFailed": "Não foi possível carregar os gatilhos",
     "retry": "Tentar novamente",
     "sessionFilter": "Sessão: {name}",
     "clearFilter": "Mostrar todas as sessões",
     "untitledSession": "Sessão sem título",
-    "columnReminder": "Ciclo",
+    "columnReminder": "Gatilho",
     "columnSchedule": "Agendamento",
     "columnSession": "Sessão",
     "columnWhen": "Quando",
     "columnActions": "Ações",
-    "selectAll": "Selecionar todos os ciclos",
+    "selectAll": "Selecionar todos os gatilhos",
     "selectReminder": "Selecionar {title}",
     "selectedCount": "{count} selecionados",
     "clearSelection": "Limpar seleção",
     "bulkPause": "Pausar seleção",
     "bulkResume": "Retomar seleção",
     "bulkRemove": "Remover seleção",
-    "bulkPaused": "{count, plural, one {# ciclo pausado} other {# ciclos pausados}}",
-    "bulkResumed": "{count, plural, one {# ciclo retomado} other {# ciclos retomados}}",
-    "bulkRemoved": "{count, plural, one {# ciclo removido} other {# ciclos removidos}}",
-    "bulkFailed": "{count, plural, one {Não foi possível alterar # ciclo} other {Não foi possível alterar # ciclos}}",
-    "bulkRemoveTitle": "{count, plural, one {Remover # ciclo?} other {Remover # ciclos?}}",
+    "bulkPaused": "{count, plural, one {# gatilho pausado} other {# gatilhos pausados}}",
+    "bulkResumed": "{count, plural, one {# gatilho retomado} other {# gatilhos retomados}}",
+    "bulkRemoved": "{count, plural, one {# gatilho removido} other {# gatilhos removidos}}",
+    "bulkFailed": "{count, plural, one {Não foi possível alterar # gatilho} other {Não foi possível alterar # gatilhos}}",
+    "bulkRemoveTitle": "{count, plural, one {Remover # gatilho?} other {Remover # gatilhos?}}",
     "bulkRemoveDescription": "Deixam de disparar e são excluídos. As sessões mantêm o histórico.",
     "once": "Uma vez",
     "every": "A cada {period}",
@@ -23954,25 +23964,25 @@
     "pause": "Pausar",
     "resume": "Retomar",
     "remove": "Remover",
-    "removeTitle": "Remover este ciclo?",
+    "removeTitle": "Remover este gatilho?",
     "removeDescription": "Ele deixa de disparar e é excluído. A sessão mantém o histórico.",
-    "paused": "Ciclo pausado",
-    "resumed": "Ciclo retomado",
-    "removed": "Ciclo removido",
-    "updateFailed": "Não foi possível atualizar o ciclo",
-    "chipLabel": "{count, plural, one {# ciclo ativo} other {# ciclos ativos}}",
-    "chipTitle": "Ciclos desta sessão",
-    "manage": "Gerenciar ciclos",
-    "openInReminders": "Abrir em Ciclos",
+    "paused": "Gatilho pausado",
+    "resumed": "Gatilho retomado",
+    "removed": "Gatilho removido",
+    "updateFailed": "Não foi possível atualizar o gatilho",
+    "chipLabel": "{count, plural, one {# gatilho ativo} other {# gatilhos ativos}}",
+    "chipTitle": "Gatilhos desta sessão",
+    "manage": "Gerenciar gatilhos",
+    "openInReminders": "Abrir em Gatilhos",
     "nextRun": "Próxima execução {time}",
     "repeats": "Repetição",
     "timeZone": "Fuso horário",
     "lastRun": "Última execução",
     "lastRunFailed": "A última execução falhou",
-    "runQueued": "Ciclo enviado para a sessão",
-    "runFailed": "Não foi possível executar o ciclo",
+    "runQueued": "Gatilho enviado para a sessão",
+    "runFailed": "Não foi possível executar o gatilho",
     "neverRun": "Ainda não executado",
-    "searchPlaceholder": "Pesquisar ciclos",
+    "searchPlaceholder": "Pesquisar gatilhos",
     "statusAll": "Todos",
     "timeFilterLabel": "Próxima execução",
     "timeAny": "Qualquer momento",
@@ -23980,18 +23990,18 @@
     "timeDay": "Próximas 24 horas",
     "timeWeek": "Próximos 7 dias",
     "timeLater": "Mais tarde",
-    "noMatch": "Nenhum ciclo corresponde",
-    "cardLabel": "Ciclo",
+    "noMatch": "Nenhum gatilho corresponde",
+    "cardLabel": "Gatilho",
     "cardOneTime": "Uma vez",
     "cardRecurring": "Recorrente",
     "cardManage": "Gerenciar",
-    "gateDescription": "Ative Ciclos para que agentes e pessoas agendem verificações que voltam a acionar uma sessão.",
+    "gateDescription": "Ative Gatilhos para que agentes e pessoas agendem verificações que voltam a acionar uma sessão.",
     "emptyActive": "Nada ativo",
-    "emptyPaused": "Nada pausado — pause um ciclo para que ele pare de disparar sem removê-lo",
+    "emptyPaused": "Nada pausado — pause um gatilho para que ele pare de disparar sem removê-lo",
     "emptyDone": "Nada concluído ainda",
     "allSessions": "Todas as sessões",
     "clearSessionFilter": "Limpar filtro de sessão",
-    "filterFooter": "{count} de {total, plural, one {# ciclo} other {# ciclos}}",
+    "filterFooter": "{count} de {total, plural, one {# gatilho} other {# gatilhos}}",
     "viewLabel": "Visualização",
     "viewList": "Lista",
     "viewCalendar": "Calendário",
@@ -24009,7 +24019,7 @@
     "calendarPreviousMonth": "Mês anterior",
     "calendarNextMonth": "Próximo mês",
     "calendarMore": "+{count} mais",
-    "calendarMoreOn": "{count, plural, one {Mais # ciclo} other {Mais # ciclos}} em {date}",
+    "calendarMoreOn": "{count, plural, one {Mais # gatilho} other {Mais # gatilhos}} em {date}",
     "calendarSession": "Sessão",
     "calendarEmptyWeek": "Nada é disparado nesta semana",
     "calendarEmptyDay": "Nada é disparado neste dia",
@@ -24245,6 +24255,13 @@
     "connectAgain": "Conectar de novo",
     "lastSeen": "visto por último {time}",
     "scopeLine": "Só você pode usá-lo, nas suas sessões privadas, em todos os espaços de trabalho.",
+    "links": {
+      "title": "Sessões vinculadas",
+      "empty": "Nenhuma sessão está usando este computador agora. Uma sessão privada se vincula ao abrir um arquivo ou uma porta aqui.",
+      "untitled": "Sessão sem título",
+      "shifted": "Porta {port} na sessão",
+      "count": "{count, plural, one {# sessão vinculada} other {# sessões vinculadas}}"
+    },
     "capabilitiesTitle": "O que o Kortix pode usar",
     "capabilitiesHint": "Ative ou desative qualquer um a qualquer momento. A próxima solicitação segue a escolha.",
     "capability": {
@@ -24318,7 +24335,11 @@
   },
   "workingSession": {
     "cta": "Agendar uma conversa",
-    "solutions": "Soluções"
+    "solutions": "Soluções",
+    "email": "E-mail de trabalho",
+    "continue": "Continuar",
+    "errorEmail": "Digite um e-mail válido.",
+    "errorWorkEmail": "Use o e-mail da sua empresa, não um pessoal como o Gmail."
   },
   "workingSessionPage": {
     "title": "Agende uma conversa com nossa equipe.",
@@ -24334,14 +24355,6 @@
     "agenda2Body": "Conheça a plataforma e tire suas dúvidas na hora.",
     "agenda3Title": "Implantação",
     "agenda3Body": "Falamos sobre hospedagem, segurança, preços e próximos passos.",
-    "securityLabel": "Segurança",
-    "proofSecurity": "SOC 2 Tipo II verificado",
-    "deploymentLabel": "Implantação",
-    "proofDeployment": "Nuvem, VPC ou infraestrutura própria",
-    "starsLabel": "Código aberto",
-    "proofStars": "Mais de 20 mil estrelas no GitHub",
-    "microsoftLabel": "Financiamento",
-    "proofMicrosoft": "Com investimento da Microsoft",
     "contact": "Prefere escrever?",
     "contactLink": "Fale conosco"
   },
@@ -25403,9 +25416,9 @@
   },
   "automationsPause": {
     "groupTitle": "Gatilhos",
-    "groupDescription": "Agendamentos, loops, webhooks, eventos de conector e eventos de app neste workspace.",
+    "groupDescription": "Agendamentos, webhooks, eventos de conector e eventos de app neste workspace.",
     "label": "Pausar todos os gatilhos",
-    "description": "Nada neste workspace é executado sozinho: nenhum agendamento, loop, webhook, evento de conector ou evento de app. Executar um gatilho manualmente ainda funciona.",
+    "description": "Nada neste workspace é executado sozinho: nenhum agendamento, webhook, evento de conector ou evento de app. Executar um gatilho manualmente ainda funciona.",
     "readOnlyDescription": "Apenas um proprietário ou administrador pode pausar ou retomar os gatilhos.",
     "pausedSince": "Pausado desde {date}.",
     "pauseTitle": "Pausar todos os gatilhos?",
@@ -25502,8 +25515,8 @@
       "closed": "Encerrado"
     },
     "issue": {
-      "no_heartbeat": "Nada vai acordar este objetivo: falta o ciclo de batimento.",
-      "heartbeat_paused": "O ciclo de batimento está pausado.",
+      "no_heartbeat": "Nada vai acordar este objetivo: falta o gatilho de batimento.",
+      "heartbeat_paused": "O gatilho de batimento está pausado.",
       "heartbeat_failed": "O último despertar falhou: {error}",
       "missed_wake": "O último despertar está atrasado.",
       "ask_overdue": "Um pedido passou do prazo.",
@@ -28578,7 +28591,7 @@
       "appsLoadError": "Não foi possível carregar os apps.",
       "triggers": {
         "loadError": "Não foi possível carregar os gatilhos.",
-        "privateNote": "Gatilhos não podem publicar em um espaço privado. Peça a um agente em um thread para definir um ciclo."
+        "privateNote": "Os gatilhos do espaço de trabalho não podem publicar em um espaço privado. Peça a um agente em um thread desse espaço para definir um gatilho de sessão."
       },
       "reply": "Responder",
       "rosterTitlePeople": "Pessoas",
@@ -29760,6 +29773,19 @@
     "modeCustom": "Usar meus reservas",
     "modeInherit": "Deixar o Kortix escolher",
     "modeDisabled": "Mostrar o erro",
+    "noBackups": "Sem reservas",
+    "addBackup": "Adicionar um reserva",
+    "tryEarlier": "Tentar antes",
+    "tryLater": "Tentar depois",
+    "remove": "Remover",
+    "useOwn": "Usar reservas próprios",
+    "openAgent": "Abrir agente",
+    "special": "Solicitações especiais",
+    "imageRequests": "Solicitações com imagens",
+    "undo": "Desfazer",
+    "saved": "Roteamento salvo",
+    "agentSaved": "{agent}: reservas salvos",
+    "agentFollows": "{agent} segue o espaço de trabalho",
     "autoModel": "Auto ({model})",
     "sameModels": "Os mesmos modelos",
     "addException": "Adicionar exceção",
@@ -29779,20 +29805,7 @@
     "sourceWorkspace": "Segue o espaço de trabalho",
     "sourceException": "Exceção de {model}",
     "pickedByKortix": "Escolhido pelo Kortix",
-    "errorShown": "O erro é exibido",
-    "noBackups": "Sem reservas",
-    "addBackup": "Adicionar um reserva",
-    "tryEarlier": "Tentar antes",
-    "tryLater": "Tentar depois",
-    "remove": "Remover",
-    "useOwn": "Usar reservas próprios",
-    "openAgent": "Abrir agente",
-    "special": "Solicitações especiais",
-    "imageRequests": "Solicitações com imagens",
-    "undo": "Desfazer",
-    "saved": "Roteamento salvo",
-    "agentSaved": "{agent}: reservas salvos",
-    "agentFollows": "{agent} segue o espaço de trabalho"
+    "errorShown": "O erro é exibido"
   },
   "sessionModelSwitch": {
     "agentSession": "Sessão do agente · {id}",
@@ -30488,7 +30501,7 @@
       "models": "Modelos",
       "repo": "Código",
       "review": "Revisão",
-      "reminders": "Loops",
+      "reminders": "Gatilhos",
       "members": "Membros",
       "settings": "Configurações"
     }
@@ -31273,6 +31286,7 @@
       "noArtifacts": "Nada publicado ainda.",
       "artifactsFailed": "Os artefatos não carregaram",
       "noTerminal": "O terminal abre depois que o agente trabalha em algo.",
+      "sessionFailed": "Não foi possível abrir esta sessão.",
       "tab": {
         "review": "Revisão",
         "artifacts": "Artefatos",
@@ -31521,6 +31535,7 @@
       "settings": "Configurações",
       "archived": "Arquivado",
       "textFromPhone": "Escreva pelo telefone",
+      "changeRequests": "{count, plural, one {# pedido de alteração} other {# pedidos de alteração}}",
       "workingOn": "Trabalhando em {count, plural, one {# coisa} other {# coisas}}"
     },
     "apps": {
@@ -32040,6 +32055,127 @@
     "setupFailedTitle": "Seu workspace ainda não está pronto",
     "setupFailedDescription": "Seu teste está ativo e nada foi perdido. Tente novamente para concluir a configuração.",
     "invitesFailed": "Alguns convites não foram enviados: {emails}. Convide-os novamente nas configurações."
+  },
+  "signupChat": {
+    "label": "Configuração com o Kortix",
+    "change": "Alterar",
+    "send": "Enviar",
+    "skip": "Pular",
+    "placeholder": {
+      "work": "Descreva a tarefa com suas palavras",
+      "job": "Ou escreva a tarefa com suas palavras"
+    },
+    "work": {
+      "ask": "Me dê uma tarefa e eu começo agora mesmo. Que tipo de trabalho é?"
+    },
+    "company": {
+      "fromEmail": "Certo. Seu e-mail diz que você trabalha em {domain}, então vou ler isso primeiro.",
+      "fromEmailWithJob": "Posso começar por aí. Seu e-mail diz que você trabalha em {domain}, então vou ler isso primeiro.",
+      "notMine": "Não é minha empresa",
+      "ask": "Certo. Antes uma pergunta, para eu começar pela tarefa certa.",
+      "askWithJob": "Posso começar por aí. Antes uma pergunta.",
+      "askName": "Obrigado por avisar. Para quem você trabalha?",
+      "who": "O Kortix é para sua empresa ou para você?",
+      "mine": "Minha empresa",
+      "mineHint": "Primeiro leio o site dela",
+      "personal": "Só para mim",
+      "personalHint": "Projetos pessoais e meu próprio trabalho",
+      "which": "Qual empresa? Escreva o site ou o nome dela.",
+      "later": "Digo mais tarde",
+      "understood": "Isto é o que entendi sobre {company}.",
+      "sells": "O que vocês vendem",
+      "buyers": "Quem compra",
+      "stands_out": "O que se destaca"
+    },
+    "activity": {
+      "workspace": "Preparando seu espaço de trabalho",
+      "reading": "Lendo {site}",
+      "read": "{site} lido",
+      "unread": "Não encontrei nada legível sobre {site}",
+      "jobs": "Procurando tarefas adequadas"
+    },
+    "job": {
+      "ask": "Qual tarefa faço primeiro?",
+      "askPersonal": "Então esta é para você. Qual tarefa faço primeiro?",
+      "fallback": {
+        "company": {
+          "first": "Pesquisar nossos três principais concorrentes",
+          "second": "Escrever um resumo de uma página do nosso mercado",
+          "third": "Encontrar dez empresas com quem poderíamos trabalhar"
+        },
+        "personal": {
+          "first": "Comparar três opções de algo que quero comprar",
+          "second": "Planejar uma viagem de quatro dias",
+          "third": "Fazer um plano de estudo para uma habilidade nova"
+        }
+      }
+    },
+    "draft": {
+      "label": "Rascunho",
+      "started": "Comecei. A primeira parte leva alguns segundos.",
+      "failed": "Não consegui escrever a primeira parte aqui. Vou fazer isso no seu espaço de trabalho.",
+      "untitled": "Seu rascunho",
+      "researching": "Pesquisando na web",
+      "writing": "Escrevendo a parte 1 de {total}",
+      "written": "Parte 1 de {total} pronta",
+      "left": "Falta escrever",
+      "finish": "Terminar este documento",
+      "finishNote": "Adicione um cartão para começar seu teste grátis de {days} dias. US$ 0 hoje.",
+      "close": "Fechar o rascunho",
+      "preparedFor": "Preparado para {name}"
+    },
+    "tools": {
+      "ask": "Enquanto escrevo: quais ferramentas sua equipe usa? Você entra nelas depois, só quando uma tarefa precisar.",
+      "askPersonal": "Enquanto escrevo: quais ferramentas você usa? Você entra nelas depois, só quando uma tarefa precisar.",
+      "continue": "{count, plural, one {Continuar com # ferramenta} other {Continuar com # ferramentas}}"
+    },
+    "heard": {
+      "ask": "Anotado. Uma pergunta para nós: como você conheceu o Kortix?"
+    },
+    "pay": {
+      "almost": "Terminando a primeira parte",
+      "ready": "A primeira parte está pronta: “{first}”. {count, plural, one {Falta uma parte} other {Faltam # partes}}, e a última é “{last}”.",
+      "finish": "Para terminar, preciso de um espaço de trabalho ativo. Comece o teste grátis e eu escrevo o resto enquanto você assiste.",
+      "noDraft": "Tenho sua tarefa: “{job}”.",
+      "finishNoDraft": "Para fazê-la, preciso de um espaço de trabalho ativo. Comece o teste grátis e eu começo enquanto você assiste.",
+      "questions": "Perguntas sobre o teste",
+      "faq": {
+        "card": {
+          "question": "Por que é preciso um cartão?",
+          "answer": "Para que seus agentes continuem trabalhando sem parar depois do dia {days}. Quem guarda o cartão é a Stripe, não o Kortix. Nada é cobrado hoje."
+        },
+        "after": {
+          "question": "O que acontece em {date}?",
+          "answer": "O plano de {price} começa e se renova todo mês. Os membros da sua equipe são gratuitos. Se você cancelar antes de {date}, não paga nada."
+        },
+        "credits": {
+          "question": "O que são créditos?",
+          "answer": "Os créditos pagam os modelos que uso e os computadores em que trabalho. 100 créditos são US$ 1. Seu teste tem {credits}."
+        },
+        "later": {
+          "question": "Agora não",
+          "answer": "Sem problema. Sua tarefa fica aqui, e seu espaço de trabalho também. Comece o teste quando quiser que eu termine."
+        }
+      }
+    },
+    "trial": {
+      "today": "Hoje",
+      "todayTerms": "US$ 0. Você recebe {credits} créditos e modelos gerenciados.",
+      "laterTerms": "{price} por mês até você cancelar.",
+      "orCard": "ou pague com cartão",
+      "loading": "Carregando o formulário do cartão",
+      "declined": "O cartão não foi aceito. Confira e tente de novo.",
+      "starting": "Iniciando seu teste",
+      "note": "Nenhuma cobrança hoje. Cancele antes de {date} e não pague nada."
+    },
+    "kickoff": {
+      "job": "Faça esta tarefa: {job}",
+      "company": "É para {company}.",
+      "finish": "O rascunho anexado tem a primeira parte. Mantenha essa parte e escreva as outras: {parts}.",
+      "tools": "Quando o documento estiver pronto, me ajude a conectar estas ferramentas: {tools}.",
+      "askTools": "Quando o documento estiver pronto, pergunte quais ferramentas conectar.",
+      "invite": "Depois me ajude a convidar minha equipe."
+    }
   },
   "signupQuestions": {
     "heardFrom": {

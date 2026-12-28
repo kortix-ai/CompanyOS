@@ -8,7 +8,7 @@ import { sql } from 'drizzle-orm';
 import { ensureProjectDrive, openVolumeFor } from '../../drives/service';
 import { runConfigSwitchBatch, type ConfigSwitchBatchOptions } from '../../scripts/config-switch-batch';
 import { db } from '../../shared/db';
-import { platinum, putFakeFile } from './config-import';
+import { platinum, pushRaw, putFakeFile } from './config-import';
 import type { GitWorkspace } from './config-switch';
 
 type Record_ = Record<string, any>;
@@ -42,6 +42,11 @@ export async function rowsOf(ws: GitWorkspace): Promise<string> {
   return row!.rows;
 }
 
+/** Commit a symlink at `path` with the text `target`. */
+export function commitLink(ws: GitWorkspace, path: string, target: string): void {
+  pushRaw(ws.repo, [['bash', '-c', 'mkdir -p "$(dirname "$1")" && ln -s "$2" "$1"', 'link', path, target]]);
+}
+
 /** What people keep in the workspace's Files before the switch. */
 export async function inFiles(ws: GitWorkspace, files: Record<string, string>): Promise<void> {
   const drive = await ensureProjectDrive(ws.accountId, ws.projectId);
@@ -58,6 +63,8 @@ const same = (record: Record_) => ({
   project_folder: record.project_folder,
   left_out: record.left_out,
   agents: record.agents,
+  converted_from: record.converted_from,
+  converted: record.converted,
   one_tree: record.one_tree,
 });
 

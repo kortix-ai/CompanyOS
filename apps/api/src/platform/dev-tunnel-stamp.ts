@@ -16,7 +16,7 @@
  */
 import { config } from '../config';
 
-export const DEV_TUNNEL_URL_KEY = 'devTunnelUrl';
+const DEV_TUNNEL_URL_KEY = 'devTunnelUrl';
 
 const tunnelUrl = (kortixUrl: string) => kortixUrl.replace(/\/+$/, '');
 

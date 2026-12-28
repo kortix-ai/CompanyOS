@@ -1,6 +1,6 @@
 'use client';
 
-import { useReducedMotion } from 'motion/react';
+import { useReducedMotion } from '@kortix/ui/internal/hooks/use-reduced-motion';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 /*
@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
  */
 
 export function useWalkthrough(count: number, intervalMs: number) {
-  const reduced = Boolean(useReducedMotion());
+  const reduced = useReducedMotion();
   const [selected, setSelected] = useState(0);
   const [held, setHeld] = useState(false);
 

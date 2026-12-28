@@ -98,6 +98,8 @@ async function look(id: string, opts: ConfigSwitchBatchOptions): Promise<Looked>
       project_folder: report.project_folder,
       left_out: report.left_out,
       agents: report.agents,
+      converted_from: report.converted_from,
+      converted: report.converted,
       one_tree: ahead && { config: ahead.config, memory: ahead.memory, left_out: ahead.left_out },
       open_change_requests: steps.config ? await openChangeRequests(id) : 0,
       running_sessions: steps.config ? await runningSessions(id) : 0,
@@ -116,7 +118,7 @@ async function switchOne(id: string, opts: ConfigSwitchBatchOptions): Promise<Ou
     await audited(id, 'config_volume', true, { left_out: (report as ConfigSwitchReport | null)?.left_out.length ?? 0 });
   }
   const r = report as ConfigSwitchReport | null;
-  const switched: Outcome = { ...outcome, state: r?.status === 'healed' ? 'healed' : 'switched', ...(r ? { git_sha: r.git_sha, config: r.config, project_folder: r.project_folder, left_out: r.left_out, agents: r.agents } : {}) };
+  const switched: Outcome = { ...outcome, state: r?.status === 'healed' ? 'healed' : 'switched', ...(r ? { git_sha: r.git_sha, config: r.config, project_folder: r.project_folder, left_out: r.left_out, agents: r.agents, converted_from: r.converted_from, converted: r.converted } : {}) };
   if (!steps.oneTree) return switched;
   // What the first step runs behind its answer: a file a box wrote meanwhile is in `/Project` before the move reads it.
   await toggleEffectsSettled();
@@ -187,13 +189,14 @@ async function runBatch(ids: readonly string[], step: string, opts: Omit<ConfigS
 /** Returns how many workspaces were refused, failed or stopped between the two steps. */
 export function runConfigSwitchBatch(ids: readonly string[], opts: ConfigSwitchBatchOptions): Promise<number> {
   return runBatch(ids, opts.oneTree ? 'switch_one_tree' : 'switch', opts, (id) => switchOne(id, opts), (outcome) => {
-    const { config, project_folder: folder, left_out: left, one_tree: tree } = outcome as Partial<ConfigSwitchReport> & { one_tree?: { config: { files: number }; memory: { files: number }; left_out: unknown[] } | null };
+    const { config, project_folder: folder, left_out: left, one_tree: tree, converted_from: from, converted } = outcome as Partial<ConfigSwitchReport> & { one_tree?: { config: { files: number }; memory: { files: number }; left_out: unknown[] } | null };
     if (!config) return '';
     return [
       `  config ${config.files} (${config.bytes} bytes)`,
       `project_folder ${folder?.files ?? 0} (${folder?.bytes ?? 0} bytes)`,
       `kept ${folder?.kept.length ?? 0}`,
       `left_out ${left?.length ?? 0}`,
+      ...(from ? [`converted_from ${from}`, `converted ${converted!.rewrites.length + converted!.deletes.length}`] : []),
       ...(tree ? [`one_tree ${tree.config.files}`, `memory ${tree.memory.files}`, `one_tree_left_out ${tree.left_out.length}`] : []),
       `open_change_requests ${outcome.open_change_requests}`,
       `running_sessions ${outcome.running_sessions}`,

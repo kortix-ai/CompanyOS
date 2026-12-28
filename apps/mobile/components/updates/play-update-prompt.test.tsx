@@ -2,8 +2,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, mock, test } from '
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useBootStore } from '@/stores/boot-store';
+import { storage } from '@/stores/in-memory-async-storage';
 
-const storage = new Map<string, string>();
 let appStateListeners: Array<(state: string) => void> = [];
 let checkImpl: () => Promise<{ available: boolean; downloaded: boolean; versionCode: number }> = async () => ({
   available: true,
@@ -24,14 +24,6 @@ mock.module('react-native', () => ({
           appStateListeners = appStateListeners.filter((l) => l !== listener);
         },
       };
-    },
-  },
-}));
-mock.module('@react-native-async-storage/async-storage', () => ({
-  default: {
-    getItem: async (key: string) => storage.get(key) ?? null,
-    setItem: async (key: string, value: string) => {
-      storage.set(key, value);
     },
   },
 }));

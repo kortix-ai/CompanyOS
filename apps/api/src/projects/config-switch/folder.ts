@@ -44,6 +44,7 @@ import { type FolderFile, type FolderListing, listProjectFolder, readFolderFile,
 import { blobOid, repositoryPath } from '../repo-sync/plan';
 import { findSyncLink, readSyncFiles } from '../repo-sync/store';
 import { ConfigSwitchRefusedError } from './errors';
+import { repeatingLinks } from './links';
 
 const READ_CONCURRENCY = 8;
 
@@ -144,7 +145,12 @@ export async function planFolderCopy(input: FolderCopyInput): Promise<{ plan: Fo
       ),
     );
   }
-  if (plan.leftOut.length && !input.acceptLeftOut) refusals.push(leftOut(sha, plan.leftOut));
+  if (plan.leftOut.length && !input.acceptLeftOut) {
+    const moves = new Set([...input.config, ...placed.filter((file) => !uncopyable.has(file.path)).map((file) => file.path)]);
+    const repeats = await repeatingLinks(repoPath, tree, moves);
+    const lost = plan.leftOut.filter((file) => !repeats.has(file.path));
+    if (lost.length) refusals.push(leftOut(sha, lost));
+  }
   try {
     await assertRoom(project, drive, plan);
   } catch (err) {

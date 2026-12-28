@@ -1,16 +1,17 @@
 'use client';
 
-import { listWorkspaces } from '@kortix/sdk';
+import { getAccountState, listWorkspaces } from '@kortix/sdk';
 import { qk } from '@kortix/sdk/react';
 import { uiRoutes } from '@kortix/ui';
 import { Button } from '@kortix/ui/button';
-import { invalidateAccountState } from '@kortix/ui/internal/billing/index';
+import { accountStateKeys, invalidateAccountState } from '@kortix/ui/internal/billing/index';
 import { useComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
 import { firstChatHref, useFirstChatStore } from '@kortix/ui/internal/stores/first-chat-store';
 import { KortixLogo } from '@kortix/ui/kortix-logo';
 import Loading from '@kortix/ui/loading';
 import { errorToast, infoToast, successToast } from '@kortix/ui/toast';
 import { useQueryClient } from '@tanstack/react-query';
+import dynamic from 'next/dynamic';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -19,6 +20,8 @@ import { useAuth } from '@/features/providers/auth-provider';
 import { forgetOnboardingDraft, sendHeldInvites } from '@kortix/ui/workspace/home/onboarding-draft';
 import { forgetSignupChannel } from '@kortix/ui/workspace/home/workspace-onboarding-steps';
 import { useTranslations } from '@/i18n/use-translations';
+import { signupChatKickoff } from '@/features/workspace/signup-chat/kickoff';
+import { heardFromLeft, useSignupChatStore } from '@/features/workspace/signup-chat/signup-chat-store';
 import { fireConfetti } from '@/lib/confetti';
 import { track } from '@/lib/track';
 import {
@@ -31,8 +34,13 @@ import {
   waitForTrialStart,
 } from './signup-trial';
 
+const HeardFromQuestion = dynamic(
+  () => import('@/features/workspace/signup-chat/heard-from-question').then((module) => module.HeardFromQuestion),
+  { ssr: false },
+);
+
 /** What the return shows over the held workspace page. */
-type Screen = 'setting_up' | 'pending' | 'failed' | 'offer' | 'resuming' | null;
+type Screen = 'setting_up' | 'heard_from' | 'pending' | 'failed' | 'offer' | 'resuming' | null;
 
 /**
  * Back from the signup trial's Checkout, on `/workspaces/<id>` (KRTX-5516).
@@ -66,6 +74,7 @@ type Screen = 'setting_up' | 'pending' | 'failed' | 'offer' | 'resuming' | null;
 export function SignupTrialReturnWatcher() {
   const t = useTranslations('signupTrial');
   const tFirstChat = useTranslations('firstChat');
+  const tKickoff = useTranslations('signupChat.kickoff');
   const tCommon = useTranslations('hardcodedUi.i18nComplete');
   const { signOut } = useAuth();
   const searchParams = useSearchParams();
@@ -75,6 +84,7 @@ export function SignupTrialReturnWatcher() {
   const handled = useRef<string | null>(null);
   const [screen, setScreen] = useState<Screen>(null);
   const [starting, setStarting] = useState(false);
+  const heardFromDone = useRef(() => {});
 
   const routeId = params?.id;
   const started = searchParams.get(SIGNUP_TRIAL_PARAM);
@@ -85,8 +95,20 @@ export function SignupTrialReturnWatcher() {
 
   const finishStarted = useCallback(
     async (account: string, route: string) => {
-      setScreen('setting_up');
-      if (!(await waitForTrialStart(account))) {
+      // The onboarding chat's last question, for a person who went to the card
+      // before it: asked while the trial arrives. The setup waits for the
+      // answer, so a reload asks again and the first chat still starts.
+      const asked = heardFromLeft(route)
+        ? new Promise<void>((resolve) => {
+            heardFromDone.current = () => {
+              setScreen('setting_up');
+              resolve();
+            };
+            setScreen('heard_from');
+          })
+        : setScreen('setting_up');
+      const [arrived] = await Promise.all([waitForTrialStart(account), asked]);
+      if (!arrived) {
         setScreen('pending');
         return;
       }
@@ -101,10 +123,18 @@ export function SignupTrialReturnWatcher() {
       });
       forgetOnboardingDraft(projectId);
       forgetSignupChannel();
+      // The page may still hold the account from before the card (the card form
+      // in the onboarding chat loads no new page): read it before the page sees
+      // an onboarded workspace, or it offers a plan to someone on the trial.
+      const state = await getAccountState({ accountId: account, skipCache: true }).catch(() => null);
+      if (state) queryClient.setQueryData(accountStateKeys.state(account), state);
       invalidateAccountState(queryClient, true, true, account);
       void refreshModelAvailability(queryClient);
       await queryClient.invalidateQueries({ queryKey: qk.project.summary(projectId) });
-      successToast(t('startedTitle'), { description: t('startedDescription') });
+      // The onboarding chat hands its job to the first message, and is over.
+      const chatJob = signupChatKickoff(projectId, tKickoff);
+      useSignupChatStore.getState().stop();
+      successToast(t('startedTitle'), chatJob ? undefined : { description: t('startedDescription') });
       if (!firstVisit) {
         setScreen(null);
         if (projectId !== route) router.replace(uiRoutes().project(encodeURIComponent(projectId)));
@@ -124,9 +154,12 @@ export function SignupTrialReturnWatcher() {
         const { pathname, origin } = window.location;
         window.history.replaceState(null, '', pathname + new URL(firstChat, origin).search);
       } else router.replace(firstChat);
-      useComposerPrefillStore.getState().setPrefill(projectId, tFirstChat('kickoff'), { submit: 'when-ready' });
+      useComposerPrefillStore.getState().setPrefill(projectId, chatJob?.text ?? tFirstChat('kickoff'), {
+        submit: 'when-ready',
+        files: chatJob?.files,
+      });
     },
-    [queryClient, router, t, tFirstChat],
+    [queryClient, router, t, tFirstChat, tKickoff],
   );
 
   const finishCanceled = useCallback(
@@ -182,6 +215,8 @@ export function SignupTrialReturnWatcher() {
   }, [accountId, canceled, finishCanceled, finishStarted, reminderStep, resume, routeId, started]);
 
   if (!screen || !accountId || !routeId) return null;
+
+  if (screen === 'heard_from') return <HeardFromQuestion onDone={() => heardFromDone.current()} />;
 
   const retry = () => void finishStarted(accountId, routeId).catch(() => setScreen('failed'));
   const startTrial = () => {

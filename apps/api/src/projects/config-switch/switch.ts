@@ -5,6 +5,8 @@
  * 1. {@link prepareConfigSwitch}: plan, and stop at the first refusal before
  *    anything is written (./plan.ts). Then the config goes to the config
  *    volume and every other file to `/Project`, both at one commit.
+ *    A manifest in an old format is converted between the two, in a version
+ *    of its own (./convert.ts).
  * 2. write.ts splits the agents and seeds access on the volume.
  * 3. {@link gitMovedSince}: a commit that landed meanwhile starts a new round
  *    from it. The flag is written only when the default branch stands still.
@@ -33,6 +35,7 @@ import { remoteKeyOf } from '../repo-sync/pass';
 import { type FileRecord, recordSwitchedState, repoSyncEnabled } from '../repo-sync/store';
 import { noteOpenChangeRequests } from './change-requests';
 import { ConfigSwitchRefusedError, switchRefusalOf, type SwitchRefusal } from './errors';
+import { saveConversion } from './convert';
 import { applyFolderCopy } from './folder';
 import { type ConfigSwitchOptions, type ConfigSwitchPlan, planConfigSwitch } from './plan';
 
@@ -52,6 +55,10 @@ export interface ConfigSwitchReport {
   project_folder: { files: number; bytes: number; unchanged: number; replaced: number; removed: number; kept: string[] } | null;
   left_out: Array<{ path: string; reason: string }>;
   agents: number;
+  /** The old format the manifest was in; null: the current one. */
+  converted_from: 1 | 2 | null;
+  /** The version that converts it: the files it writes and deletes, and what the current format has no place for. */
+  converted: { rewrites: string[]; deletes: string[]; dropped: string[] } | null;
 }
 
 export interface PreparedSwitch {
@@ -83,7 +90,7 @@ export async function githubSyncOf(project: ProjectRow): Promise<'on' | 'off' | 
 
 /** What the switch did once `plan` ran; a dry run says the same with `would_`. */
 export const doneStatus = (plan: ConfigSwitchPlan): 'switched' | 'healed' | 'already_switched' =>
-  plan.heal && plan.folder ? 'healed' : plan.heal && !plan.split ? 'already_switched' : 'switched';
+  plan.heal && (plan.folder || (plan.conversion && !plan.split)) ? 'healed' : plan.heal && !plan.split ? 'already_switched' : 'switched';
 
 export function reportOf(plan: ConfigSwitchPlan | null, projectId: string, status: ConfigSwitchReport['status']): ConfigSwitchReport {
   const folder = plan?.folder ?? null;
@@ -104,6 +111,8 @@ export function reportOf(plan: ConfigSwitchPlan | null, projectId: string, statu
     },
     left_out: folder?.leftOut ?? [],
     agents: plan?.split?.agents ?? 0,
+    converted_from: plan?.conversion?.from ?? null,
+    converted: plan?.conversion ? { rewrites: plan.conversion.files.map((file) => file.path), deletes: plan.conversion.removes, dropped: plan.conversion.dropped } : null,
   };
 }
 
@@ -121,6 +130,7 @@ export async function prepareConfigSwitch(projectId: string, after: Record<strin
   // Before the first write to any store: a version nobody is named for, in a switch that never ended, is the switch's.
   if (plan.folder && plan.config === 'import') await startProjectFolderCopy(projectId, plan.folder.sha);
   const imported = plan.config === 'import' ? await importTipForSwitch(plan.project, plan.reader, plan.tip!, opts.actorUserId) : null;
+  if (plan.conversion) await saveConversion({ ...plan.project, metadata: plan.after } as ProjectRow, plan.conversion, imported?.version_id ?? plan.version!);
   if (plan.folder) {
     await applyFolderCopy(plan.project, plan.folder, { heal: plan.heal });
     await recordSwitchedState(projectId, remoteKeyOf(plan.project), switchedFiles(plan, imported !== null), imported && { commit: plan.tip!.sha, version: imported.version_id! });

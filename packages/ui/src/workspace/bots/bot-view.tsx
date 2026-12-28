@@ -29,7 +29,7 @@ import { SessionPanelProvider, useOptionalSessionPanel } from '../../session/pan
 import { useSessionPanelSessionSync } from '../../session/panel/use-session-panel-state';
 import { AgentPinBar, useAgentPins, useMoveBrowserTabs, type AgentPins } from './agent-pins';
 import { AGENT_SETTINGS_PARAM, agentSettingsFocusOf, agentSettingsRowOf } from './agent-sections';
-import { BotChatSkeleton } from './bot-chat-skeleton';
+import { BOT_BAR, BotChatSkeleton, BotLoadingShell } from './bot-chat-skeleton';
 import { AGENT_TINT_CLASS, agentBubbleStyle, agentMessageColor } from '../../internal/lib/agent-bubble';
 import { BotConversation } from './bot-conversation';
 import { BotThreadedChat } from './bot-threaded-chat';
@@ -39,9 +39,11 @@ import { BotMarkTile } from '../../internal/components/bot-mark';
 import { isMyKortixBot } from '../../lib/bot-identity';
 import { MyKortixHoverCard } from './my-kortix-hover-card';
 import { agentLinkTarget } from './agent-page-link';
+import { SECTION_ICON } from './agent-panel-icons';
 import { chatTargetTab, openPanelTab, panelKey, usePanelTabs, type PanelTab } from './bot-panel-tabs';
 import { OriginPanelProvider } from './message-origin';
 import type { BotChatSessionRef } from './use-bot-browser';
+import { useAgentChangeRequests } from './use-agent-change-requests';
 import { useChatSidePanel, usePanelFullScreen } from './use-chat-side-panel';
 import { MOD_KEY } from './tasks/task-model';
 
@@ -103,22 +105,6 @@ export function BotView({ projectId, botId }: { projectId: string; botId: string
   return <BotChat projectId={projectId} bot={bot.data} chat={chat} layout={layout} />;
 }
 
-/** The Bot header's row: the session bar's height and rule, on the desktop title bar's row. */
-const BOT_BAR = 'kx-titlebar-row kx-capability-titlebar flex h-11 shrink-0 items-center border-b border-border';
-
-/**
- * A Bot page before its Bot loads: an empty bar of the header's height, then
- * the chat's skeleton, on the lines every later loading stage draws it.
- */
-export function BotLoadingShell() {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className={cn(BOT_BAR, 'px-2')} />
-      <ChatLoading />
-    </div>
-  );
-}
-
 /** The right panel while its code loads: it holds a file, an artifact or a list, so the chat's skeleton does not fit it. */
 function PanelLoading() {
   return (
@@ -126,11 +112,6 @@ function PanelLoading() {
       <Loading className="size-5" />
     </div>
   );
-}
-
-/** Every loading stage of a Bot draws this one skeleton, in the chat column, so nothing jumps between stages. */
-function ChatLoading() {
-  return <BotChatSkeleton />;
 }
 
 /**
@@ -191,7 +172,7 @@ function BotChat({
 
   let body: ReactNode;
   if (!failed) {
-    body = <ChatLoading />;
+    body = <BotChatSkeleton />;
   } else if (refused) {
     // Final: the viewer may not use this Bot (`bot_forbidden`) or it is gone. A retry cannot change it.
     const botsHref = uiRoutes().bots?.(projectId);
@@ -658,8 +639,9 @@ function BotLayout({
  * A DM is one person and the Bot, so there are no faces, no lock and no
  * Share. At the right, in this order: the
  * tasks (flag `kortix_v2_ux`), the gear and the details panel button
- * (⌘I, only when the Bot has a details panel). Review is in the sidebar's
- * bottom bar, not here.
+ * (⌘I, only when the Bot has a details panel). The Agent's change
+ * requests show here only while some are open; Review itself is in the
+ * sidebar's bottom bar.
  */
 function BotHeader({
   projectId,
@@ -690,6 +672,8 @@ function BotHeader({
   const sidebar = useOptionalSidebar();
   // The v2 Agent page: the name at the leading edge, then what is pinned. Without the flag the bar is as it was.
   const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  const changeRequests = useAgentChangeRequests(projectId, bot, v2).length;
+  const changeRequestsLabel = t('header.changeRequests', { count: changeRequests });
   // The name opens the Agent's settings; a person who cannot change them gets the details panel, if the Bot has one.
   const openName = onOpenSettings ?? onToggleDetails;
   const nameLabel = onOpenSettings ? t('header.settings') : onToggleDetails ? t('chatHeader.details') : undefined;
@@ -779,6 +763,21 @@ function BotHeader({
         </>
       )}
       <div className="flex shrink-0 items-center gap-px">
+        {v2 && changeRequests > 0 ? (
+          <Hint side="bottom" label={changeRequestsLabel}>
+            <Button variant="ghost" size="icon" aria-label={changeRequestsLabel} aria-pressed={panelTab === 'review'} className={cn('relative mr-2', panelTab === 'review' && 'bg-active')} onClick={() => onTogglePanelTab({ key: 'review' })}>
+              <SECTION_ICON.review />
+              {/* A round count on the button's top right corner, cut out of the bar behind it. It grows to the right, off the icon. */}
+              <span
+                aria-hidden
+                data-slot="change-request-count"
+                className="bg-kortix-blue ring-background pointer-events-none absolute -top-1 left-4.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 pb-px text-[10px] leading-none font-semibold text-white tabular-nums ring-1" // audit:allow a numeral in a 16px disc; no type rung fits
+              >
+                {changeRequests > 9 ? '9+' : changeRequests}
+              </span>
+            </Button>
+          </Hint>
+        ) : null}
         {v2 ? (
           <Hint side="bottom" label={tTasks('title')}>
             <Button variant="ghost" size="icon" aria-label={tTasks('title')} aria-pressed={panelTab === 'tasks'} className={cn(panelTab === 'tasks' && 'bg-active')} onClick={() => onTogglePanelTab({ key: 'tasks' })}>

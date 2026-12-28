@@ -57,12 +57,12 @@ export function workspaceVolumePath(filePath: string): string | null {
 }
 
 /**
- * The path a delete, mkdir or move names, as the box daemon resolves it: an
- * absolute path as written, a relative one under /workspace. The box refuses
- * `/drives/x` (outside its roots), so the API gets it as written and refuses
- * it too (400), instead of acting on `/workspace/drives/x`.
+ * The path a delete, mkdir, move or image reference names, as the box daemon
+ * resolves it: an absolute path as written, a relative one under /workspace.
+ * The box refuses `/drives/x` (outside its roots), so the API gets it as
+ * written and refuses it too (400), instead of acting on `/workspace/drives/x`.
  */
-function namedVolumePath(filePath: string): string {
+export function namedVolumePath(filePath: string): string {
   return filePath.startsWith('/') ? resolvedPath(filePath) : (workspaceVolumePath(filePath) ?? filePath);
 }
 

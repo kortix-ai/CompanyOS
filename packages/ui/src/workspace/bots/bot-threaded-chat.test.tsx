@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { createElement, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Window } from 'happy-dom';
@@ -135,21 +135,21 @@ describe('a new chat', () => {
 
   test('an agent with no description says what it can do', async () => {
     await draw({ bot: { ...BOT, description: '' } });
-    expect(text()).toContain('I can set and track goals, write documents, build small apps, and check things on a schedule.');
+    expect(text()).toContain('I can write documents, build small apps, and check things on a schedule.');
   });
 
   test('a card sends its message once, as the person, and leaves with the empty chat; the dots show at once', async () => {
     await draw();
-    expect(cards().map((card) => card.dataset.starter)).toEqual(['goal', 'document', 'check']);
-    const goal = cards()[0]!;
+    expect(cards().map((card) => card.dataset.starter)).toEqual(['document', 'app', 'check']);
+    const card = cards()[0]!;
     await act(async () => {
-      goal.click();
-      goal.click();
+      card.click();
+      card.click();
     });
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0]![0]).toMatchObject({ text: messages.botPage.chat.starters.goal.message, continue_thread: true });
+    expect(send.mock.calls[0]![0]).toMatchObject({ text: messages.botPage.chat.starters.document.message, continue_thread: true });
     expect(cards()).toHaveLength(0);
-    expect(text()).toContain(messages.botPage.chat.starters.goal.message);
+    expect(text()).toContain(messages.botPage.chat.starters.document.message);
     expect(dots()).toBe(1);
   });
 
@@ -209,6 +209,56 @@ describe('the working state', () => {
     await draw({ chat: { ...working } });
     expect(dots()).toBe(1);
     expect(document.querySelector('[data-testid="working-step"]')?.textContent).toBe('Thinking');
+  });
+
+  test('a click on the line of a working session opens that session beside the chat, before and after its first answer', async () => {
+    const { registerChatSidePanel, useChatSidePanelStore } = await import('../../internal/stores/chat-side-panel-store');
+    const leave = registerChatSidePanel();
+    const opened = async (label: string) => {
+      useChatSidePanelStore.setState({ target: null });
+      const line = [...document.querySelectorAll('button')].find((node) => node.textContent?.includes(label));
+      await act(async () => line?.click());
+      return useChatSidePanelStore.getState().target;
+    };
+    try {
+      const old = new Date(Date.now() - 60_000).toISOString();
+      const first = { ...ask, text: 'Close the May books', created_at: old };
+      stored = [first];
+      await draw({ chat: working });
+      expect(await opened('Thinking')).toMatchObject({ kind: 'session', sessionId: 's' });
+      // Answered, and still at it: "Working on <ask>".
+      stored = [first, message({ message_id: 'b', seq: 2, author: 'agent', session_id: 's', thread_root_id: 'a', text: 'On it.', created_at: old })];
+      await draw({ chat: working });
+      expect(await opened('Close the May books')).toEqual({ kind: 'session', sessionId: 's', title: 'Close the May books' });
+      v2 = false;
+      await draw({ chat: { ...working } });
+      expect(await opened('Close the May books')).toBeNull();
+    } finally {
+      leave();
+    }
+  });
+
+  test("a reply's menu opens the terminal and the browser of the session that wrote it, only with the flag on", async () => {
+    const { registerChatSidePanel, useChatSidePanelStore } = await import('../../internal/stores/chat-side-panel-store');
+    const leave = registerChatSidePanel();
+    const menu = async () => {
+      await act(async () => (document.querySelector('[aria-label="More actions"]') as unknown as HTMLElement).click());
+      return [...document.querySelectorAll('[role="menuitem"]')] as unknown as HTMLElement[];
+    };
+    try {
+      stored = [ask, message({ message_id: 'b', seq: 2, author: 'agent', session_id: 's', thread_root_id: 'a', source: 'cli', text: 'Done.' })];
+      await draw();
+      for (const [label, view] of [['Terminal', 'terminal'], ['Browser', 'browser']] as const) {
+        const item = (await menu()).find((node) => node.textContent === label);
+        await act(async () => item!.click());
+        expect(useChatSidePanelStore.getState().target).toEqual({ kind: 'session', sessionId: 's', title: label, view });
+      }
+      v2 = false;
+      await draw({ chat: { ...CHAT } });
+      expect((await menu()).some((node) => ['Terminal', 'Browser'].includes(node.textContent ?? ''))).toBe(false);
+    } finally {
+      leave();
+    }
   });
 
   test('a message no worker runs on yet says it starts, never Thinking (KRTX-6061)', async () => {
@@ -273,6 +323,23 @@ describe('the working state', () => {
 });
 
 describe('the Agent waits on the person', () => {
+  test('a new answer, and a worker that ends, read what waits on the person at once (a change request)', async () => {
+    const reads = spyOn(client, 'invalidateQueries');
+    const asksRead = () => reads.mock.calls.filter(([filter]) => JSON.stringify(filter?.queryKey) === JSON.stringify(sdk.qk.project.needsYou('p1'))).length;
+    const worker = (status: string) => ({ ...CHAT, workers: [{ run_id: 'r', session_id: 's1', thread_root_id: 'q', status, created_at: new Date().toISOString() }] }) as unknown as BotChat;
+    const question = message({ message_id: 'q', text: 'Rename it' });
+    const answer = (id: string, seq: number) => message({ message_id: id, seq, author: 'agent', user_id: null, thread_root_id: 'q', text: id });
+    stored = [question, answer('a1', 2)];
+    await draw({ chat: worker('running') });
+    expect(asksRead()).toBe(0);
+    stored = [question, answer('a1', 2), answer('a2', 3)];
+    await draw({ chat: worker('running') });
+    expect(asksRead()).toBe(1);
+    await draw({ chat: worker('done') });
+    expect(asksRead()).toBe(2);
+    reads.mockRestore();
+  });
+
   const waitsOn = { ...CHAT, waiting_thread_root_ids: ['m'] };
   const ask = (over: object) => [{ sessionId: 's1', root: null, item: { kind: 'question', created_at: '2026-12-24T10:01:00.000Z' }, ...over }] as typeof asked;
 

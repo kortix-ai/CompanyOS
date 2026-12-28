@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, mock, test } from 'bun:test';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { storage } from '@/stores/in-memory-async-storage';
 
-const storage = new Map<string, string>();
 let mockColorScheme: 'light' | 'dark' = 'dark';
 
 mock.module('expo-router/react-navigation', () => ({
@@ -18,14 +18,6 @@ mock.module('react-native', () => ({
 mock.module('nativewind', () => ({
   useColorScheme: () => ({ colorScheme: mockColorScheme }),
   colorScheme: { set: () => {} },
-}));
-mock.module('@react-native-async-storage/async-storage', () => ({
-  default: {
-    getItem: async (key: string) => storage.get(key) ?? null,
-    setItem: async (key: string, value: string) => {
-      storage.set(key, value);
-    },
-  },
 }));
 mock.module('@/lib/logger', () => ({
   log: { log: () => {}, warn: () => {}, error: () => {} },

@@ -2,6 +2,7 @@ import { pauseComputeSession } from '../../billing/services/compute-metering';
 import { config, type SandboxProviderName } from '../../config';
 import { logger } from '../../lib/logger';
 import { getProvider } from '../../platform/providers';
+import { restorePlatinumCreateAttempt } from '../../platform/services/session-sandbox';
 import { db } from '../../shared/db';
 import { projectSessions, sessionSandboxes } from '@kortix/db';
 import { isMyKortixAgentName } from '@kortix/shared';
@@ -296,7 +297,13 @@ export async function restartSession(
       .set({ sandboxProvider: providerName })
       .where(eq(projectSessions.sessionId, sessionId));
   }
-  await provisionReplacementRuntime(input, providerName);
+  // The replacement is a new provider create: its attempt moves on from the last
+  // one, or Platinum refuses a create key this session already used.
+  await provisionReplacementRuntime(
+    input,
+    providerName,
+    (restorePlatinumCreateAttempt(existingSandbox?.metadata) || 1) + 1,
+  );
   return {
     status: 202,
     body: { ok: true, session_id: sessionId, status: 'provisioning' },
@@ -307,6 +314,7 @@ export async function restartSession(
 async function provisionReplacementRuntime(
   { loaded, session, projectId, sessionId }: RestartSessionInput,
   providerName: SandboxProviderName,
+  platinumCreateAttempt: number,
 ): Promise<void> {
   const initialPrompt = session.runtimeSessionId
     ? null
@@ -337,7 +345,7 @@ async function provisionReplacementRuntime(
     { project: loaded.row },
   );
 
-  const runtimeMetadata = { restarted_at: new Date().toISOString() };
+  const runtimeMetadata = { restarted_at: new Date().toISOString(), platinumCreateAttempt };
   allocateSessionRuntime({
     sessionId,
     accountId: loaded.row.accountId,

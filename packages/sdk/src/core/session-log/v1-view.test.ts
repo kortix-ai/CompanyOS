@@ -198,6 +198,23 @@ describe('sessionLogRowsFor: merged with the v1 store rows', () => {
     expect(second).toHaveLength(first.length);
     second.forEach((r, i) => expect(r).toBe(first[i]!));
   });
+
+  test('threads the log names but has not loaded keep their own rows, however often they are read in turn (KRTX-6089)', () => {
+    const { threads, ...session } = structuredClone(v1Golden);
+    const [root, child] = threads.map(({ messages: _m, ...head }) => head);
+    const sibling = { ...child!, thread_id: 'ses_sibling', ext: { opencode: { version: 'kortix.transcript.v1', native_id: 'ses_sibling' } } };
+    const state = applySessionLogPage(EMPTY_SESSION_LOG_STATE, { session, generation: 1, threads: [root!, child!, sibling], thread_id: ROOT, messages: [], has_more: false });
+    const stub: V1MessageRow = { info: { id: 'msg_zz_local', role: 'user', time: { created: 9_999_999_999_999 } } as unknown as Message, parts: [] };
+    const read = (id: string, v1Rows: V1MessageRow[]) => sessionLogRowsFor({ kses_1: state }, id, v1Rows);
+    for (const v1Rows of [NONE, [stub]]) {
+      const first = read(child!.thread_id, v1Rows);
+      const second = read(sibling.thread_id, v1Rows);
+      expect(first).toEqual(v1Rows);
+      // A subscribed selector re-reads: a new array reads as a change and renders again, forever.
+      expect(read(child!.thread_id, v1Rows)).toBe(first);
+      expect(read(sibling.thread_id, v1Rows)).toBe(second);
+    }
+  });
 });
 
 describe('sessionLogThreadWithV1Rows: a v2 thread with the v1 rows the log lacks (an optimistic send)', () => {

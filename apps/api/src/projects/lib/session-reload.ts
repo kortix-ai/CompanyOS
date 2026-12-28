@@ -1073,9 +1073,9 @@ export function convergeToReloadResult(
  * 409 = a convergence already runs (single flight). It is over in seconds to
  * ~90 s (the proven-check budget), so it is waited out.
  */
-async function convergeSandboxConfig(
+export async function convergeSandboxConfig(
   sessionId: string,
-  deps: SessionReloadDeps,
+  deps: SessionReloadDeps = defaultReloadDeps(),
 ): Promise<DaemonConvergeResponse | null> {
   try {
     const endpoint = await deps.endpoint(sessionId);

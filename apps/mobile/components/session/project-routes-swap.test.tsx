@@ -9,11 +9,11 @@ import { act, create } from 'react-test-renderer';
 // and lib/session/project-stack. Stubbed: the navigator.
 
 const STACK_KEY = 'stack-1';
-const dispatched: Array<{ type: string; name: string; params?: object }> = [];
+const dispatched: Array<{ type: string; name: string; params?: object; target?: string }> = [];
 let routes: Array<{ key: string; name: string }> = [{ key: 'index-1', name: 'index' }];
 let searchParams: { pageId?: string } = {};
 const navigation = {
-  dispatch: (action: { type: string; name: string; params?: object }) => dispatched.push(action),
+  dispatch: (action: { type: string; name: string; params?: object; target?: string }) => dispatched.push(action),
   getState: () => ({ key: STACK_KEY, routes }),
   addListener: () => () => {},
   // Pops whatever is on top by the time the queue runs: never the screen's own way out.
@@ -119,7 +119,7 @@ describe('deep-link recovery on view and sub-page routes', () => {
   test('ProjectViewRoute replaces with home when deep-linked directly onto a 1-route stack', async () => {
     routes = [{ key: 'r-1', name: 'view' }];
     await mount(React.createElement(Routes.ProjectViewRoute), false, { isHome: true, viewKey: null });
-    expect(dispatched).toEqual([{ type: 'replace', name: 'index', params: undefined }]);
+    expect(dispatched).toEqual([{ type: 'replace', name: 'index', params: undefined, target: STACK_KEY }]);
   });
 
   /** What the queued actions of the route `r-1` leave on `stack`, on the real router. */

@@ -38,11 +38,16 @@ mock.module('../../files/project/merge-feedback', () => ({
   useMergeFeedback: () => ({ report: () => {} }),
   useUndoMerge: () => () => {},
 }));
+let recovered: Array<{ target: { originSessionId?: string | null }; blocker: unknown }> = [];
 mock.module('../../files/project/hooks/use-change-request-recovery', () => ({
-  useChangeRequestRecovery: () => ({ startRecovery: () => {}, startingCrId: null }),
+  useChangeRequestRecovery: () => ({
+    startRecovery: (target: { originSessionId?: string | null }, blocker: unknown) => void recovered.push({ target, blocker }),
+    startingCrId: null,
+  }),
 }));
 
 const { ChangeRequestLinkCard } = await import('./change-request-link-card');
+const { useChangeRequestDecision } = await import('./use-change-request-decision');
 
 function render(
   status: ChangeRequest['status'],
@@ -165,4 +170,22 @@ describe('ChangeRequestLinkCard reads only near the screen', () => {
     render('merged');
     expect(asked).toEqual({ poll: true, diff: true, preview: false });
   });
+});
+
+test('Resolve conflict goes to the session that proposed the change, not to a new one', () => {
+  recovered = [];
+  let resolve = () => {};
+  function Probe() {
+    resolve = useChangeRequestDecision({ projectId: 'synthetic-project', crId: 'cr-synthetic-1', undoAction: () => ({ label: '', onClick: () => {} }) }).onResolve;
+    return null;
+  }
+  render('open', { conflicts: ['skills/notes/SKILL.md'], extra: { origin_session_id: 'session-origin', head_ref: 'held:session-origin' } });
+  renderToStaticMarkup(<Probe />);
+  resolve();
+  expect(recovered).toEqual([
+    {
+      target: expect.objectContaining({ headRef: 'held:session-origin', originSessionId: 'session-origin' }),
+      blocker: { kind: 'merge_conflict', conflicts: ['skills/notes/SKILL.md'] },
+    },
+  ]);
 });

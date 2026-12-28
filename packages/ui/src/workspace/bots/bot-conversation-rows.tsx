@@ -87,6 +87,8 @@ export interface UnreadMarker {
 /** No "New" line: history read later (`BotEarlierSessions`). */
 export const NO_UNREAD: UnreadMarker = { key: null, lineRef: () => {} };
 
+/** Opens a session beside the chat; `view`: its computer's terminal or browser instead of the session itself. */
+export type OpenWork = (sessionId: string, title: string, view?: 'terminal' | 'browser') => void;
 
 export interface GroupProps {
   enter: ReadonlySet<string>;
@@ -113,7 +115,7 @@ export interface GroupProps {
   /** A threaded 1:1: scroll to a message (the line over a message that names what it answers). Absent: that line is plain text. */
   onShowMessage?: (messageId: string) => void;
   /** Open a session the Agent started in the chat's right panel (My Kortix only). Absent: the started line and the task chips open nothing. */
-  onOpenWork?: (sessionId: string, title: string) => void;
+  onOpenWork?: OpenWork;
 }
 
 type RowViewProps = GroupProps & {
@@ -284,7 +286,7 @@ function BotItem({
   onReply?: (item: ConversationItem) => void;
   onShowMessage?: (messageId: string) => void;
   agentName?: string;
-  onOpenWork?: (sessionId: string, title: string) => void;
+  onOpenWork?: OpenWork;
 }) {
   const t = useTranslations('botPage');
   const shape = shapes[0] ?? '';
@@ -344,7 +346,7 @@ function BotItem({
     );
   }
   if (item.kind !== 'bot') return null;
-  return <PostItem item={item} shapes={shapes} entering={entering} onReply={onReply} onShowMessage={onShowMessage} />;
+  return <PostItem item={item} shapes={shapes} entering={entering} onReply={onReply} onShowMessage={onShowMessage} onOpenWork={onOpenWork} />;
 }
 
 /**
@@ -358,14 +360,21 @@ function PostItem({
   entering,
   onReply,
   onShowMessage,
+  onOpenWork,
 }: {
   item: Extract<ConversationItem, { kind: 'bot' }>;
   shapes: readonly string[];
   entering: boolean;
   onReply?: (item: ConversationItem) => void;
   onShowMessage?: (messageId: string) => void;
+  onOpenWork?: OpenWork;
 }) {
+  const t = useTranslations('botPage.chat');
+  const tPanel = useTranslations('botPage.panel');
   const { projectId } = useSessionIds();
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  const workSessionId = item.workSessionId;
+  const openWork = v2 && workSessionId && onOpenWork ? onOpenWork.bind(null, workSessionId) : undefined;
   const written = useWrittenText(item.key, item.text, { live: item.streaming, fresh: entering && (item.streaming || item.post === 'stored') });
   const writing = written !== null;
   // The stored message, for a link, a quote or a reply that points at it.
@@ -379,8 +388,10 @@ function PostItem({
       remind
       onReply={onReply ? () => onReply(item) : undefined}
       time={<FullTime at={item.at} />}
-      workHref={item.workSessionId && projectId ? uiRoutes().session(projectId, item.workSessionId) : undefined}
-      remindSessionId={item.workSessionId}
+      workHref={workSessionId && projectId ? uiRoutes().session(projectId, workSessionId) : undefined}
+      onOpenWork={openWork && (() => openWork(t('viewWork')))}
+      onOpenTool={openWork && ((tool) => openWork(tPanel(tool), tool))}
+      remindSessionId={workSessionId}
     />
   );
   const draw = (part: PostPart, index: number) => {
@@ -477,17 +488,19 @@ function ThreadWorkingItem({
   item: Extract<ConversationItem, { kind: 'working' }>;
   entering: boolean;
   agentName?: string;
-  onOpenWork?: (sessionId: string, title: string) => void;
+  onOpenWork?: OpenWork;
 }) {
   const t = useTranslations('botPage.chat');
   const { projectId } = useSessionIds();
   const about = item.about;
   // The orb's line only: a line that names its work (`about`) reads no log.
-  const showStep = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true && !about;
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  const showStep = v2 && !about;
   const live = useBotThreadLiveReply(projectId, item.sessionId, { enabled: showStep && item.sessionId !== null, threadRootId: item.rootId });
-  const workSessionId = item.workSessionId;
-  const open = about && workSessionId && onOpenWork ? () => onOpenWork(workSessionId, about) : undefined;
-  const line = about ? <BackgroundWorkLine about={about} goesOn={item.answered} onOpen={open} /> : <WorkingLine name={agentName} step={showStep ? workStepOf(live?.activity) : null} slow={showStep && item.slowStart} starting={item.starting && !live?.activity} />;
+  // The orb's line opens its worker in the panel of tabs; before a worker runs there is nothing to open.
+  const workSessionId = about ? item.workSessionId : v2 ? item.sessionId : null;
+  const open = workSessionId && onOpenWork ? () => onOpenWork(workSessionId, about ?? t('viewWork')) : undefined;
+  const line = about ? <BackgroundWorkLine about={about} goesOn={item.answered} onOpen={open} /> : <WorkingLine name={agentName} step={showStep ? workStepOf(live?.activity) : null} slow={showStep && item.slowStart} starting={item.starting && !live?.activity} onOpen={open} />;
   return (
     <div className={cn('flex max-w-full min-w-0 flex-col items-start gap-1', entering && ENTER)}>
       {/* Debugging only (`debugWorkLinks`): a person never opens the hidden session from the chat. */}
@@ -518,12 +531,13 @@ function ThreadWorkingItem({
  * (`slow`), "Starting…" with a still orb while no worker runs yet (`starting`),
  * or "Thinking" while one does. `quiet`: the orb alone, for the pause between two messages of the introduction.
  */
-export function WorkingLine({ name = 'Kortix', step, slow = false, starting = false, quiet = false, className }: { name?: string; step?: WorkStep | null; slow?: boolean; starting?: boolean; quiet?: boolean; className?: string }) {
+export function WorkingLine({ name = 'Kortix', step, slow = false, starting = false, quiet = false, className, onOpen }: { name?: string; step?: WorkStep | null; slow?: boolean; starting?: boolean; quiet?: boolean; className?: string; /** Opens the session that works. Absent: the line is plain text. */ onOpen?: () => void }) {
   const t = useTranslations('botPage.chat');
   const tTurn = useTranslations('sessionUi.turn');
   const detail = step ? t(`step.${step}`) : slow ? t('slowStart') : starting ? tTurn('starting') : t('step.thinking');
-  return (
-    <div className={cn('relative flex min-h-7 max-w-full min-w-0 items-center gap-2', className)}>
+  const line = 'relative flex min-h-7 max-w-full min-w-0 items-center gap-2';
+  const body = (
+    <>
       <TypingIndicator name={name} state={slow && !step ? 'connecting' : orbOf(step)} still={starting && !step} />
       {quiet ? null : (
         // A new step fades in at the same place. No live region: a reader hears "typing", not every step.
@@ -531,7 +545,18 @@ export function WorkingLine({ name = 'Kortix', step, slow = false, starting = fa
           {detail}
         </span>
       )}
-    </div>
+    </>
+  );
+  if (!onOpen) return <div className={cn(line, className)}>{body}</div>;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`${detail}. ${t('viewWork')}`}
+      className={cn(line, 'focus-visible:ring-ring rounded-md outline-none hover:[&_[data-testid=working-step]]:text-foreground [&_[data-testid=working-step]]:transition-colors focus-visible:ring-2', className)}
+    >
+      {body}
+    </button>
   );
 }
 
@@ -558,7 +583,7 @@ function BackgroundWorkLine({ about, goesOn = false, onOpen }: { about: string; 
   const line = 'text-muted-foreground flex max-w-full min-w-0 items-center gap-1.5 px-1 text-xs';
   // A polite status region: the running mark is hidden from assistive tech, the words say it.
   if (!onOpen) return <p role="status" className={line}>{body}</p>;
-  // My Kortix: the line opens the session it started in the right panel.
+  // The line opens the session in the right panel.
   return (
     <div role="status" className="flex max-w-full min-w-0">
       <button
@@ -817,7 +842,7 @@ function TaskChip({
 }: {
   item: Extract<ConversationItem, { kind: 'task' }>;
   entering: boolean;
-  onOpenWork?: (sessionId: string, title: string) => void;
+  onOpenWork?: OpenWork;
 }) {
   const t = useTranslations('botPage.tasks');
   const statusWord = useTaskStatusWord();

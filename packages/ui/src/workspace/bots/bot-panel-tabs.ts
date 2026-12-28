@@ -18,7 +18,10 @@ export type PanelItem =
   | { kind: 'app'; id: string; title: string }
   | { kind: 'goal'; id: string; title: string }
   | { kind: 'file'; path: string; title: string; /** The session whose computer holds it. Absent: a Drive file. */ owner?: FileOwner }
-  | { kind: 'session'; id: string; title: string; /** Opened by a link to its page: the tab names it and links the page. */ page?: boolean };
+  /** A session, and the tools of its own computer: its shell, its preview browser. `id` is the session's. */
+  | { kind: 'session'; id: string; title: string }
+  | { kind: 'terminal'; id: string; title: string }
+  | { kind: 'browser'; id: string; title: string };
 
 /** A tab of the panel: the new-tab page, a section, or one open thing. */
 export type PanelTab = { key: string; item?: PanelItem };
@@ -32,7 +35,7 @@ const isSection = (key: string): key is PanelSection => (PANEL_SECTIONS as reado
 /** The section a tab shows; null: the new-tab page, or one open thing. */
 export const tabSection = (tab: PanelTab): PanelSection | null => (!tab.item && isSection(tab.key) ? tab.key : null);
 
-const ITEM_KINDS: ReadonlySet<string> = new Set<PanelItem['kind']>(['artifact', 'app', 'goal', 'file', 'session']);
+const ITEM_KINDS: ReadonlySet<string> = new Set<PanelItem['kind']>(['artifact', 'app', 'goal', 'file', 'session', 'terminal', 'browser']);
 /** The tab of one open thing: the same thing is always the same tab (pure). */
 export function itemTab(item: PanelItem): PanelTab {
   const ref = item.kind === 'file' ? `${item.owner ? `${fileOwnerScope(item.owner)}:` : ''}${item.path}` : item.id;
@@ -106,9 +109,9 @@ export const usePanelTabs = (key: string): PanelTabs => useBotPanelTabs((state) 
 export const openPanelTab = (key: string, tab: PanelTab) => change(key, (state) => withTab(state, tab));
 export const closePanelTab = (key: string, tab: string) => change(key, (state) => withoutTab(state, tab));
 
-/** The tab for what the chat opened: a file, an artifact or a session (pure). */
+/** The tab for what the chat opened: a file, an artifact, a session or a tool of its computer (pure). */
 export function chatTargetTab(target: ChatSidePanelTarget, artifactId: (url: string) => string | null, artifactTitle: string): PanelTab {
-  if (target.kind === 'session') return itemTab({ kind: 'session', id: target.sessionId, title: target.title });
+  if (target.kind === 'session') return itemTab({ kind: target.view ?? 'session', id: target.sessionId, title: target.title });
   if (target.kind === 'file')
     return itemTab({ kind: 'file', path: target.path, title: target.path.replace(/\/+$/, '').split('/').pop() || target.path, ...(target.owner ? { owner: target.owner } : {}) });
   const id = artifactId(target.url);

@@ -7,6 +7,7 @@
 import { afterEach, beforeAll, beforeEach, expect, jest, mock, test } from 'bun:test';
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import '@/stores/in-memory-async-storage';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, __DEV__: false });
 
@@ -63,12 +64,6 @@ mock.module('react-native', () => ({
     absoluteFill: { position: 'absolute' },
     hairlineWidth: 0.5,
     create: <T,>(styles: T) => styles,
-  },
-}));
-mock.module('@react-native-async-storage/async-storage', () => ({
-  default: {
-    getItem: async () => null,
-    setItem: async () => {},
   },
 }));
 mock.module('react-native-reanimated', () => ({

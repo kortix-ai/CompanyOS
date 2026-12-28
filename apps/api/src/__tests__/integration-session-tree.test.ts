@@ -213,6 +213,43 @@ describe('what a session gets', () => {
   });
 });
 
+describe("the box's config release answer says that the workspace has one tree", () => {
+  const release = async (w: W, sessionId: string, token: string) =>
+    app.request(`/v1/workspaces/${w.projectId}/sessions/${sessionId}/config-release`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accept: ['config-release-v3'], capabilities: ['config.view.v1'] }),
+    });
+
+  test('the running session learns of the move from its next answer; before it the answer has no such field', async () => {
+    const w = await setUp('tree-follow', { config_volume: true, path_access: true });
+    await grant(w, 'alpha', '/Config');
+    const s = await w.session('alpha');
+    const before = await release(w, s.sessionId, s.token);
+    expect(before.status).toBe(200);
+    const old = await before.json();
+    expect([old.source_version, typeof old.view.key, 'one_tree' in old]).toEqual([V(1), 'string', false]);
+
+    await db.update(projects).set({ metadata: { experimental: ON, ...seed } }).where(eq(projects.projectId, w.projectId));
+    const after = await (await release(w, s.sessionId, s.token)).json();
+    expect(after.one_tree).toBe(true);
+    expect((await ask(w, s)).status).toBe(200);
+  });
+
+  test('config volume alone: no such field, and no view', async () => {
+    const w = await setUp('tree-follow-off', { config_volume: true });
+    const s = await w.session('alpha');
+    const body = await (await release(w, s.sessionId, s.token)).json();
+    expect([body.source_version, 'one_tree' in body, 'view' in body]).toEqual([V(1), false, false]);
+  });
+
+  test("another session's credential gets no answer", async () => {
+    const w = await setUp('tree-follow-cross');
+    const [mine, other] = [await w.session('alpha'), await w.session('beta')];
+    expect((await release(w, mine.sessionId, other.token)).status).toBeGreaterThanOrEqual(403);
+  });
+});
+
 describe('a session saves what it changed (kortix config push)', () => {
   /** A session of an agent that may land config and has write on `apps/site`. */
   async function writer(label: string) {

@@ -52,6 +52,7 @@ import { OutputHero, isPreviewableOutput } from './change-output-tiles';
 import { outputKind, outputShape } from './output-shape';
 import { OutputBody, parseOutcomeLine } from './review-detail';
 import { compactAge } from '../sessions/board-grouping';
+import { changeFilesRef } from './map';
 import { crChangeRequestId } from './review-actions';
 import { reviewSwipeVerdicts } from './review-swipe';
 import { isUnrated, mergeNeedsConfirm } from './review-v2';
@@ -617,7 +618,7 @@ function ChangeDetail({ item }: { item: Extract<ReviewItem, { kind: 'change' }> 
   if (lines.length === 0 && !conflicted && !output) return null;
   return (
     <div className="text-foreground flex flex-col gap-4 text-sm">
-      {output ? <ChangeOutput path={output} headRef={diff?.head_sha || advanced.headRef} /> : null}
+      {output ? <ChangeOutput path={output} headRef={changeFilesRef(diff, advanced)} /> : null}
       {lines.length > 0 ? (
         <ul className="flex flex-col gap-1">
           {lines.map((line) => (

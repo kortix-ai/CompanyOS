@@ -36,7 +36,7 @@ import { createPiTurnService } from '@/harness/pi/turns'
 import { createProjectEnvStore } from '@/services/sandbox-env/project-env'
 import { createEnvRouter } from '@/routes/kortix/env'
 import { expandCommandTemplate, type PiRuntimeHooks } from '@/harness/pi/runtime'
-import { workspaceTreeNote, type WorkspaceTree } from '@/services/workspace-tree'
+import { sessionWorkspaceTree, startWorkspaceTree, workspaceTreeNote, type SessionWorkspaceTree } from '@/services/workspace-tree'
 import { WORKSPACE_VIEW_NOTE_PATH } from '@/services/workspace-view'
 import { MessageIdClock } from '@/harness/pi/message-id'
 import { DISPATCH_TURN_NOTE } from '@/harness/pi/front'
@@ -53,6 +53,7 @@ import { registerHarnessAssets, resetHarnessAssetsForTests } from '@/services/ru
 import {
   FEATURE_DISABLED,
   buildRelease,
+  buildVolumeRelease,
   commitAll,
   initRepo,
   serveRelease,
@@ -63,6 +64,8 @@ import {
 
 const TOKEN = 'pi-test-token'
 const MODEL_ID = 'test-model'
+/** A parked ask's Review link, as apps/api answers its relay. */
+const REVIEW_URL = 'https://kortix.test/workspaces/proj-1/review?id=question%3Arow-1'
 
 type ToolCall = { tool: string; args: Record<string, unknown> }
 /**
@@ -273,7 +276,7 @@ async function boot(input: {
   hooks?: PiRuntimeHooks
   /** Config release store and notice paths; a rig reads no release unless its env names an API. */
   releases?: { root: string; noticePath: string }
-  tree?: WorkspaceTree
+  tree?: SessionWorkspaceTree | ((env: NodeJS.ProcessEnv, changed: () => void) => SessionWorkspaceTree)
 }): Promise<Rig> {
   const workspace = input.workspace ?? mkdtempSync(join(tmpdir(), 'pi-harness-'))
   input.prepare?.(workspace)
@@ -281,7 +284,8 @@ async function boot(input: {
   gateway.catalog(input.catalog === undefined ? TEST_CATALOG : input.catalog)
   const env = rigEnv(workspace, input.env)
   const cfg = requirePiConfig(loadConfig(env))
-  const service = createPiHarnessService(cfg, undefined, { env, hooks: input.hooks, releases: input.releases, tree: input.tree })
+  const tree = typeof input.tree === 'function' ? input.tree(env, () => service.treeChanged()) : input.tree
+  const service: PiHarnessService = createPiHarnessService(cfg, undefined, { env, hooks: input.hooks, releases: input.releases, tree })
   const bootState: PiBootState = { timeline: [], initialRuntimeSessionRequired: false }
   if (input.start !== false) await service.lifecycle.start()
   const app = buildDaemonApp(cfg, service, Date.now(), bootState)
@@ -467,7 +471,7 @@ describe('pi harness', () => {
     const health = (await r.bearer('/kortix/health').then((res) => res.json())) as Record<string, unknown>
     expect(health.runtimeReady).toBe(false)
     expect(health.status).toBe('error')
-    expect(health.boot_error).toBe('pi harness needs KORTIX_LLM_BASE_URL and KORTIX_TOKEN (the Kortix LLM gateway)')
+    expect(health.boot_error).toBe('pi harness needs KORTIX_LLM_BASE_URL (the Kortix LLM gateway)')
   })
 
   test('a prompt runs the agent with a real bash tool and lands on the v1 wire', async () => {
@@ -977,8 +981,8 @@ describe('pi harness', () => {
         { tool: 'question', args: { questions: [{ question: 'Which way?', header: 'Pick', options: [{ label: 'A', description: 'a' }] }] } },
         { text: 'went on' },
       ],
-      // apps/api says nobody watches this session: park at once.
-      hooks: { onQuestionAsked: async (_request, ask) => (relayed.push(ask), { liveWaitMs: 0 }) },
+      // apps/api says nobody watches this session: park at once. It names the ask's Review link.
+      hooks: { onQuestionAsked: async (_request, ask) => (relayed.push(ask), { liveWaitMs: 0, reviewUrl: REVIEW_URL }) },
     })
     const runtime = r.service.runtime()!
     expect((await prompt(r, runtime.rootId, { parts: [{ type: 'text', text: 'first' }] })).status).toBe(204)
@@ -986,7 +990,26 @@ describe('pi harness', () => {
     expect(relayed).toEqual([{ parkable: true }])
     const page = (await r.bearer(`/kortix/runtime/messages/${runtime.rootId}`).then((res) => res.json())) as { messages: Array<{ parts: Array<Record<string, any>> }> }
     const tool = page.messages.flatMap((m) => m.parts).find((p) => p.type === 'tool' && p.tool === 'question')!
-    expect(tool.state.output).toBe(PARKED_QUESTION_RESULT)
+    // The agent reads the link it can pass to the person who decides, or to the session that started it.
+    expect(tool.state.output).toStartWith(PARKED_QUESTION_RESULT)
+    expect(tool.state.output).toContain(REVIEW_URL)
+  })
+
+  test('a permission ask that parks names its Review link in the blocked call', async () => {
+    const r = await boot({
+      script: [{ tool: 'bash', args: { command: 'echo never > parked.txt' } }, { text: 'went on' }],
+      env: { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { build: { permission: { bash: 'ask' } } } }) },
+      hooks: { onPermissionAsked: async () => ({ liveWaitMs: 0, reviewUrl: REVIEW_URL }) },
+    })
+    const runtime = r.service.runtime()!
+    expect((await prompt(r, runtime.rootId, { parts: [{ type: 'text', text: 'go' }] })).status).toBe(204)
+    await waitFor(() => !runtime.busy() && runtime.idle())
+    expect(existsSync(join(r.workspace, 'parked.txt'))).toBe(false)
+    const page = (await r.bearer(`/kortix/runtime/messages/${runtime.rootId}`).then((res) => res.json())) as { messages: Array<{ parts: Array<Record<string, any>> }> }
+    const tool = page.messages.flatMap((m) => m.parts).find((p) => p.type === 'tool' && p.tool === 'bash')
+    expect(tool?.state.status).toBe('error')
+    expect(String(tool?.state.error)).toContain('did not run')
+    expect(String(tool?.state.error)).toContain(REVIEW_URL)
   })
 
   test('POST /kortix/runtime/asks/park parks every open ask; nothing open parks nothing', async () => {
@@ -2241,7 +2264,7 @@ describe('pi extensions', () => {
   test('a box with the session tree: every agent is told to edit in place and save with one command, a turn asks for the news, and unsaved changes are told once', async () => {
     let refreshed = 0
     let edits: Array<{ path: string; key: string }> = []
-    const tree = { note: () => workspaceTreeNote('on', '/workspace'), refresh: () => void (refreshed += 1), unsaved: async () => edits } as unknown as WorkspaceTree
+    const tree = { note: () => workspaceTreeNote('on', '/workspace'), refresh: () => void (refreshed += 1), unsaved: async () => edits, status: () => 'on' } as unknown as SessionWorkspaceTree
     const r = await boot({
       script: [{ text: 'a' }, { tool: 'task', args: { description: 'Check', prompt: 'check it', subagent_type: 'general' } }, { text: 'child done' }, { text: 'parent done' }, { text: 'edited' }, { text: '' }, { text: 'later' }],
       env: { KORTIX_FEATURE_FLAGS: 'config_volume,path_access,config_one_tree' },
@@ -2267,6 +2290,68 @@ describe('pi extensions', () => {
     expect(asked).toHaveLength(3)
     expect(asked[0]).not.toContain('[unsaved]')
     expect(asked[1]).toContain('[unsaved] 1 file you changed')
+  })
+
+  test('a running session follows its workspace to the config volume and then to one tree, with no restart: prompt, notice, skill and unsaved changes', async () => {
+    const api = startFakeApi(TOKEN)
+    const tmp = mkdtempSync(join(tmpdir(), 'pi-one-tree-'))
+    try {
+      const repo = join(tmp, 'repo')
+      initRepo(repo)
+      write(repo, 'kortix.yaml', 'agents: {}\n')
+      const commit = commitAll(repo, 'one')
+      const V1 = `vc_${'1'.padStart(26, '0')}`
+      const governance = '{"schema":3,"agent":{}}'
+      serveRelease(api, buildRelease(repo, commit, { projectId: 'proj-pi-test', governance }))
+      const file = { text: 'theirs', sha: createHash('sha256').update('theirs').digest('hex') }
+      const r = await boot({
+        script: [{ text: 'a' }, { text: 'b' }, { text: 'c' }, { text: '' }],
+        env: { KORTIX_API_URL: api.url, KORTIX_FEATURE_FLAGS: 'goals' },
+        releases: { root: join(tmp, 'store'), noticePath: join(tmp, 'notice.md') },
+        tree: (env, changed) =>
+          sessionWorkspaceTree({ dir: env.KORTIX_WORKSPACE!, apiUrl: api.url, workspaceId: 'proj-pi-test', sessionId: 'sess-pi-test', token: TOKEN }, env, changed, (options) =>
+            startWorkspaceTree({
+              ...options,
+              memory: null,
+              source: {
+                // `kept.md` is the session's own; the note must name it once the first sync says so.
+                ask: async ({ since }) => (since ? { status: 'current', version: V1, view: 'c'.repeat(64) } : { status: 'full', version: V1, view: 'c'.repeat(64), complete: true, archive: '/a', files: [['kept.md', '100644', file.sha, 6]] }),
+                archive: async () => (async function* () {})(),
+              },
+            }),
+          )!,
+      })
+      writeFileSync(join(r.workspace, 'kept.md'), 'mine')
+      const prompt = async (text: string) => {
+        const before = gateway.sent.length
+        await promptAndSettle(r, text)
+        return systemSent(gateway.sent[before]!)
+      }
+      const git = await prompt('one')
+      for (const absent of ['keeps its config in Kortix', '## Workspace files']) expect(git).not.toContain(absent)
+
+      const volume = buildVolumeRelease(repo, commit, V1, { projectId: 'proj-pi-test', governance })
+      const view = { key: 'c'.repeat(64) }
+      serveRelease(api, { ...volume, descriptor: { ...volume.descriptor, view } })
+      await r.service.releases.converge(r.service.runtime())
+      const onVolume = await prompt('two')
+      expect(onVolume).toContain('keeps its config in Kortix')
+      expect(onVolume).toContain('A clone in this computer can no longer push')
+      expect(onVolume).not.toContain('still changes through Git')
+
+      serveRelease(api, { ...volume, descriptor: { ...volume.descriptor, view, one_tree: true } })
+      await r.service.releases.converge(r.service.runtime())
+      await waitFor(() => existsSync(join(r.workspace, '.kortix', 'tree', 'state.json')))
+      const before = gateway.sent.length
+      const oneTree = await prompt('three')
+      for (const part of ['## Workspace files', '`kept.md`', 'Your editable copy of the config is in `/workspace`']) expect(oneTree).toContain(part)
+      expect(oneTree).not.toContain('keeps its config in Kortix, not in Git')
+      expect(gateway.sent.slice(before).map((request) => JSON.stringify(request)).join()).toContain('[unsaved]')
+    } finally {
+      api.stop()
+      spawnSync('chmod', ['-R', 'u+w', tmp])
+      rmSync(tmp, { recursive: true, force: true })
+    }
   })
 
   test('an extension that throws is reported and skipped; lifecycle events reach the others', async () => {

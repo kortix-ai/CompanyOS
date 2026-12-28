@@ -7,6 +7,7 @@
  */
 import type { FeatureFlagKey } from "@kortix/api-contract";
 import type { FlowContext } from "../core/types";
+import { holdDriveVolume } from "./drive-folder";
 import { asPlatformAdmin } from "./enterprise-access";
 
 
@@ -17,6 +18,14 @@ export async function setFeatureAsOperator(
   feature: FeatureFlagKey,
   enabled: boolean | null,
 ): Promise<{ enabled: boolean }> {
+  // The switch to the config volume copies the other repository files into the project's Drive (#15122).
+  // OWNER owns every flow's workspace; the operator is no member of it.
+  if (feature === "config_volume" && enabled && process.env.KE2E_FAKE_PLATINUM_URL) {
+    const listed = await ctx.client.as(ctx.P.OWNER).get("/v1/drives", { query: { projectId } });
+    const drive = listed.status(200).json<{ drives: Array<{ driveId: string }> }>().drives[0];
+    if (!drive) throw new Error(`project ${projectId} has no drive`);
+    await holdDriveVolume(drive.driveId);
+  }
   const response = await asPlatformAdmin(ctx).put(
     "/v1/admin/api/projects/:id/features",
     { feature, enabled },

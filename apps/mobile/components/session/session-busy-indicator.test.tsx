@@ -19,9 +19,10 @@ mock.module('@/components/session/tool/shared/styles', () => ({
 }));
 
 let SessionBusyIndicator: typeof import('./session-busy-indicator').SessionBusyIndicator;
+let useTurnBusyStatus: typeof import('./session-busy-indicator').useTurnBusyStatus;
 beforeAll(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  ({ SessionBusyIndicator } = await import('./session-busy-indicator'));
+  ({ SessionBusyIndicator, useTurnBusyStatus } = await import('./session-busy-indicator'));
 });
 
 let tree: ReactTestRenderer | undefined;
@@ -54,4 +55,21 @@ describe('SessionBusyIndicator', () => {
     });
     expect(tree!.root.findAllByType('text' as never).some((node) => node.props.children === 'Retrying (2)…')).toBe(true);
   });
+});
+
+
+test('real reasoning gives the native busy row its Thinking label on the first frame', () => {
+  function Probe({ reasoning }: { reasoning: boolean }) {
+    const status = useTurnBusyStatus({
+      working: true,
+      hasAssistantContent: reasoning,
+      blocks: reasoning ? [{ type: 'reasoning', id: 'real-reasoning', text: 'Synthetic reasoning' }] : [],
+    });
+    return <SessionBusyIndicator {...status} />;
+  }
+  const label = () => tree!.root.findByProps({ testID: 'session-busy-indicator' }).props.accessibilityLabel;
+  act(() => { tree = create(<Probe reasoning={false} />); });
+  expect(label()).not.toContain('Thinking');
+  act(() => tree?.update(<Probe reasoning />));
+  expect(label()).toContain('Thinking');
 });

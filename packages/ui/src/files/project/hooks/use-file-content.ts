@@ -1,9 +1,10 @@
 'use client';
 
 import type { FileContent } from '../../../internal/files/types';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { readFile } from '../api/runtime-files';
 import { useProjectContext } from '../context';
+import { rereadMovedHeldChange } from './use-change-requests';
 
 export const fileContentKeys = {
   all: ['project-files', 'content'] as const,
@@ -19,12 +20,17 @@ export function useFileContent(
   options?: { enabled?: boolean; staleTime?: number },
 ) {
   const ctx = useProjectContext();
+  const qc = useQueryClient();
   const projectId = ctx?.projectId ?? '';
   const ref = ctx?.ref ?? '';
 
   return useQuery<FileContent>({
     queryKey: filePath ? fileContentKeys.file(projectId, ref, filePath) : [],
-    queryFn: () => readFile(projectId, ref, filePath!),
+    queryFn: () =>
+      readFile(projectId, ref, filePath!).catch((error: unknown) => {
+        rereadMovedHeldChange(qc, projectId, ref, error);
+        throw error;
+      }),
     enabled: !!projectId && !!ref && !!filePath && options?.enabled !== false,
     staleTime: options?.staleTime ?? 10_000,
     gcTime: 5 * 60_000,

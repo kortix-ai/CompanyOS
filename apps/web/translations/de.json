@@ -26,6 +26,8 @@
     "reconnect": "GitHub erneut verbinden",
     "openSettings": "Git-Einstellungen öffnen",
     "reconnectError": "Die GitHub-Installationsseite konnte nicht geöffnet werden. Versuche es erneut.",
+    "accessRefused": "Kortix kann nicht auf {repository} zugreifen. Der gespeicherte Zugriff ist möglicherweise abgelaufen oder wurde widerrufen, oder das Repository wurde verschoben oder gelöscht.",
+    "accessRefusedManaged": "Kortix hostet das Repository dieses Workspace und konnte es nicht öffnen. Versuchen Sie es in ein paar Minuten erneut. Wenn es weiterhin fehlschlägt, wenden Sie sich an den Support.",
     "reasons": {
       "app_uninstalled": "Die Kortix GitHub App wurde von {owner} deinstalliert, daher erreicht Kortix {repository} nicht. Ein GitHub-Owner von {owner} muss sie neu installieren.",
       "app_suspended": "Die Kortix GitHub App ist auf {owner} gesperrt, daher erreicht Kortix {repository} nicht. Ein GitHub-Owner von {owner} muss die Sperre in den GitHub-Einstellungen aufheben.",
@@ -1332,8 +1334,8 @@
       "updateFailed": "{key} konnte nicht aktualisiert werden",
       "flags": {
         "reminders": {
-          "name": "Schleifen",
-          "description": "Agenten und Personen können Check-ins für eine Sitzung planen, einmalig oder wiederkehrend. Jede Auslösung spricht diese Sitzung erneut an. Fügt Schleifen zur Trigger-Liste, den Schleifen-Chip der Sitzung und `kortix loop` hinzu."
+          "name": "Geplante Sitzungstrigger",
+          "description": "Agenten und Personen können eine bestehende Sitzung einmalig oder wiederholt aufwecken."
         },
         "us_region": {
           "name": "US-Sandboxes",
@@ -1345,7 +1347,7 @@
         },
         "goals": {
           "name": "Ziele",
-          "description": "Gib einem Agenten ein Ziel, für das er verantwortlich bleibt, bis eine unabhängige Prüfung das Ergebnis bestätigt. Er plant, arbeitet, wartet, fragt bei Personen nach und speichert seinen Stand in einem Ordner „Goals“ unter Dateien. Erfordert aktivierte Volumes und Schleifen."
+          "description": "Gib einem Agenten ein Ziel, für das er verantwortlich bleibt, bis eine unabhängige Prüfung das Ergebnis bestätigt. Er plant, arbeitet, wartet, fragt bei Personen nach und speichert seinen Stand in einem Ordner „Goals“ unter Dateien. Erfordert aktivierte Volumes und Trigger."
         },
         "email_channel": {
           "name": "E-Mail-Kanal",
@@ -1509,7 +1511,7 @@
         },
         "automation": {
           "title": "Automatisierung",
-          "description": "Agenten, die selbstständig weiterarbeiten: Loops, Ziele, Teams und Ereignisse."
+          "description": "Agenten, die selbstständig weiterarbeiten: Trigger, Ziele, Teams und Ereignisse."
         },
         "platform": {
           "title": "Plattform",
@@ -1993,7 +1995,7 @@
       "others": "Geteilt",
       "automated": "Automatisiert"
     },
-    "reminders": "Schleifen",
+    "reminders": "Trigger",
     "labels": {
       "menu": "Labels bearbeiten",
       "title": "Labels",
@@ -2535,6 +2537,7 @@
       "autoDismissed": "Automatisch verworfen nach {days, plural, one {# Tag} other {# Tagen}}",
       "reopenFailed": "Die Änderungsanfrage konnte nicht wiederhergestellt werden.",
       "approveAsk": "Diese Änderung genehmigen?",
+      "hideCard": "Im Chat ausblenden",
       "waitingOnOthers": "Wartet auf jemanden, der in diesem Workspace zusammenführen darf."
     }
   },
@@ -2660,6 +2663,7 @@
     "scrollToLatestAnswer": "{count, plural, =1 {Frage beantworten} other {# Fragen beantworten}}",
     "scrollToLatestPermission": "Aktion genehmigen",
     "scrollToLatestAccess": "Zugriff erlauben",
+    "scrollToLatestReview": "Bereit zur Prüfung",
     "scrollToLatestWorking": "Zum Neuesten scrollen. Der Agent arbeitet",
     "newThread": "Neuer Thread",
     "sendMessage": "Nachricht senden",
@@ -3902,8 +3906,8 @@
       "question": "Der Agent stellt eine Frage und wartet auf die Antwort.",
       "permission": "Der Agent bittet um die Erlaubnis, ein Tool auszuführen.",
       "shared": "Jemand teilt eine Sitzung mit dir.",
-      "automation_failed": "Ein Trigger oder eine Schleife schlägt fehl.",
-      "automation_recovered": "Ein fehlschlagender Trigger oder eine Schleife funktioniert wieder.",
+      "automation_failed": "Ein Trigger schlägt fehl.",
+      "automation_recovered": "Ein fehlerhafter Trigger funktioniert wieder.",
       "capture_device_down": "Ein Kortix-Capture-Computer nimmt nicht auf. Geht an Personen, die Capture verwalten.",
       "capture_device_recovered": "Ein gestoppter Kortix-Capture-Computer nimmt wieder auf.",
       "channel_failed": "Ein E-Mail-Postfach oder eine Chat-App startet aus ihren Nachrichten keine Sitzung. Geht an Personen, die den Workspace verwalten.",
@@ -3937,7 +3941,7 @@
       "inProject": "{kind} in {project}",
       "openSession": "Sitzung öffnen",
       "openReview": "„Prüfen“ öffnen",
-      "openReminders": "Schleifen öffnen",
+      "openReminders": "Trigger öffnen",
       "openTriggers": "Trigger öffnen",
       "openChannels": "Kanäle öffnen",
       "openConversation": "Unterhaltung öffnen"
@@ -15293,7 +15297,7 @@
       "text7f8b8908c573": "Prompt konnte nicht gesendet werden",
       "text7f920bb639c9": "7 Tage",
       "text7fa5deaf333c": "# Neukundengewinnung",
-      "text7fa8aef486d8": "So setzen Teams eine KI-Belegschaft ein — die von ihnen entwickelten Schleifen, die gelieferten Ergebnisse und die geprüften Änderungen, die das Unternehmen täglich verbessern.",
+      "text7fa8aef486d8": "So setzen Teams eine KI-Belegschaft ein — die von ihnen eingerichteten Trigger, die gelieferten Ergebnisse und die geprüften Änderungen, die das Unternehmen täglich verbessern.",
       "text7fadfca18f08": "Modell-ID kopieren",
       "text7fc00a40fb11": "Kortix vs. Poetic: Beide verwandeln Workflows in Code — der Unterschied ist, wem der Code gehört",
       "text7fda2b723187": "Initech Retail",
@@ -18385,7 +18389,7 @@
       "text2319ec274750": "Sitzungsschlüssel",
       "text398d270b036a": "Läufe konnten nicht geladen werden.",
       "text4c2e1df4570b": "Monitor",
-      "text31757bbfa17e": "Schleife",
+      "text31757bbfa17e": "Geplant",
       "text12698ce1ea5c": "Übersprungen",
       "text9daf8e05c684": "Unsigniert",
       "text7f2b8f3a675c": "Die Webhook-Signatur wurde nicht verifiziert.",
@@ -20463,14 +20467,9 @@
       "textd88c84258c7a": "Verbundene Apps aufgelistet",
       "text37698a37f9d2": "Verbundene App widerrufen",
       "text8c8fb214b592": "GitHub als Benutzer autorisiert",
-      "texteab7d17350fa": "Sitzungsschleifen aufgelistet",
-      "textc53d93c9c90d": "Sitzungsschleife erstellt",
-      "texte9d677555dc8": "Sitzungsschleife ein- oder ausgeschaltet",
-      "text84dbf9dd09a9": "Sitzungsschleife gelöscht",
       "text9dcde51d9ff2": "Beschreibung des Agenten",
       "textfa0db737cb09": "Vom Agenten verfasst und nicht geprüft. Der Connector erhält die Parameter unten.",
       "text2edf70730233": "Nachricht an den Agenten (optional)",
-      "text5b5bb99354e5": "Workspace-Schleifen aufgelistet",
       "text711edad21902": "Computer zum Workspace hinzugefügt",
       "texta3ecfa724d04": "Computer hat sich selbst getrennt",
       "text734315a9e07d": "MCP-Ressourcenmetadaten gelesen",
@@ -21164,7 +21163,7 @@
       "text08f3c151d323": "Individuelle Bedingungen anfragen",
       "texta0990a4a86dc": "White-Label: Ihr KI-Produkt auf Rechenleistung von Platinum.dev",
       "text189a80625f24": "Forken Sie Kortix, versehen Sie es mit Ihrer Marke und verkaufen Sie es als eigenes Produkt. Die Lizenz ist kostenlos. Sie setzt voraus, dass Ihre Rechenleistung auf Platinum.dev läuft.",
-      "text7971dd752669": "Schleifen",
+      "text7971dd752669": "Trigger",
       "textf952fee736ed": "Release-Verlauf",
       "text68b8fd794db4": "Was ausgeliefert wurde",
       "textb8471beb7d98": "{count, plural, one {# weitere neue Funktion} other {# weitere neue Funktionen}}",
@@ -21721,12 +21720,11 @@
       "text73738b374f4b": "Workspace-Verwaltung",
       "text2b8a7a0458b5": "Die Bibliotheken, aus denen jeder Agent schöpft, und wie dieser Workspace läuft.",
       "text4da7c2d25273": "Workspace-Ressourcen",
-      "textc08f99e3947d": "Schleifen",
+      "textc08f99e3947d": "Trigger",
       "text37737d817d12": "Zurück zum Workspace",
       "text9eebeabf6094": "Dein Zugriff konnte nicht geprüft werden",
       "text078931e34187": "Die Workspace-Verwaltung braucht die Einstellungsberechtigung",
       "textb24d48611918": "Sie braucht {grant}. Jeder, der diesen Workspace verwaltet, kann sie erteilen.",
-      "textce53edc1b757": "Sitzungsschleife jetzt ausgeführt",
       "textcf789cba73dc": "Trigger suchen",
       "text362ec1f12075": "Noch keine Trigger",
       "text8fbb8c347fc0": "Agenten starten oder Sitzungen wecken, nach Zeitplan oder Ereignis.",
@@ -21935,7 +21933,14 @@
       "texta91d166b8b9d": "Kortix ist Open Source. SOC 2 Typ II geprüft. Sie haben die Wahl: Kortix Cloud, Ihre VPC oder Ihre eigene Infrastruktur.",
       "text88baed7e33b7": "Alle im Workspace",
       "texte451b6b0d9ab": "Bestimmte Personen oder Gruppen",
-      "text12f182a18ed9": "Nur die ausgewählten Personen und Gruppen."
+      "text12f182a18ed9": "Nur die ausgewählten Personen und Gruppen.",
+      "texte50dd18d1fde": "Sitzungstrigger des Workspace aufgelistet",
+      "text0cf0926cf217": "Sitzungstrigger aufgelistet",
+      "text3305bbadeca4": "Sitzungstrigger gelesen",
+      "textcee36c8326dc": "Sitzungstrigger erstellt",
+      "textbfe2a37f3dad": "Sitzungstrigger ein- oder ausgeschaltet",
+      "textce08d1b39568": "Sitzungstrigger jetzt ausgeführt",
+      "textf187e0cb213a": "Sitzungstrigger gelöscht"
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -22281,6 +22286,10 @@
       "undoNotAttributableHint": "Mach stattdessen das Zusammenführen dieser Änderung rückgängig.",
       "undoEmpty": "Die Dateien sind bereits so wie vor diesem Zusammenführen.",
       "personOnly": "Nur eine Person kann ein Zusammenführen rückgängig machen.",
+      "busy": "Kortix konnte das gerade nicht speichern.",
+      "outdated": "Diese Änderung ist zu alt zum Zusammenführen.",
+      "outdatedHint": "Verwirf sie und bitte den Agenten, sie neu zu erstellen.",
+      "recoveryFailed": "Der Agent konnte nicht gebeten werden, diese Änderung zu korrigieren.",
       "action": {
         "solveWithAgent": "Mit Agent lösen",
         "fixWithAgent": "Mit Agent beheben",
@@ -22714,7 +22723,8 @@
         "conflictsWhy": "Der Agent kann das lösen. Danach erscheint es wieder hier.",
         "nothing": "Dein Workspace enthält das bereits. Schließen?",
         "nothingWhy": "Das Schließen ändert nichts.",
-        "merged": "In deinen Workspace gemergt."
+        "merged": "In deinen Workspace gemergt.",
+        "replaced": "Ersetzt durch #{number}"
       },
       "details": "Details",
       "about": "Info",
@@ -23915,35 +23925,35 @@
     }
   },
   "reminders": {
-    "title": "Schleifen",
-    "docs": "So funktionieren Schleifen",
+    "title": "Trigger",
+    "docs": "So funktionieren Trigger",
     "tabActive": "Aktiv",
     "tabPaused": "Pausiert",
     "tabDone": "Erledigt",
-    "emptyTitle": "Noch keine Schleifen",
-    "emptyDescription": "Bitten Sie einen Agenten in einer beliebigen Sitzung, später noch einmal nachzusehen oder das regelmäßig zu tun. Seine Schleifen erscheinen hier.",
-    "loadFailed": "Schleifen konnten nicht geladen werden",
+    "emptyTitle": "Noch keine Trigger",
+    "emptyDescription": "Bitten Sie einen Agenten in einer beliebigen Sitzung, später noch einmal nachzusehen oder das regelmäßig zu tun. Seine Trigger erscheinen hier.",
+    "loadFailed": "Trigger konnten nicht geladen werden",
     "retry": "Erneut versuchen",
     "sessionFilter": "Sitzung: {name}",
     "clearFilter": "Alle Sitzungen anzeigen",
     "untitledSession": "Unbenannte Sitzung",
-    "columnReminder": "Schleife",
+    "columnReminder": "Trigger",
     "columnSchedule": "Zeitplan",
     "columnSession": "Sitzung",
     "columnWhen": "Wann",
     "columnActions": "Aktionen",
-    "selectAll": "Alle Schleifen auswählen",
+    "selectAll": "Alle Trigger auswählen",
     "selectReminder": "{title} auswählen",
     "selectedCount": "{count} ausgewählt",
     "clearSelection": "Auswahl aufheben",
     "bulkPause": "Auswahl pausieren",
     "bulkResume": "Auswahl fortsetzen",
     "bulkRemove": "Auswahl entfernen",
-    "bulkPaused": "{count, plural, one {# Schleife pausiert} other {# Schleifen pausiert}}",
-    "bulkResumed": "{count, plural, one {# Schleife fortgesetzt} other {# Schleifen fortgesetzt}}",
-    "bulkRemoved": "{count, plural, one {# Schleife entfernt} other {# Schleifen entfernt}}",
-    "bulkFailed": "{count, plural, one {# Schleife konnte nicht geändert werden} other {# Schleifen konnten nicht geändert werden}}",
-    "bulkRemoveTitle": "{count, plural, one {# Schleife entfernen?} other {# Schleifen entfernen?}}",
+    "bulkPaused": "{count, plural, one {# Trigger pausiert} other {# Trigger pausiert}}",
+    "bulkResumed": "{count, plural, one {# Trigger fortgesetzt} other {# Trigger fortgesetzt}}",
+    "bulkRemoved": "{count, plural, one {# Trigger entfernt} other {# Trigger entfernt}}",
+    "bulkFailed": "{count, plural, one {# Trigger konnte nicht geändert werden} other {# Trigger konnten nicht geändert werden}}",
+    "bulkRemoveTitle": "{count, plural, one {# Trigger entfernen?} other {# Trigger entfernen?}}",
     "bulkRemoveDescription": "Sie werden nicht mehr ausgelöst und gelöscht. Die Sitzungen behalten ihren Verlauf.",
     "once": "Einmalig",
     "every": "Alle {period}",
@@ -23954,25 +23964,25 @@
     "pause": "Pausieren",
     "resume": "Fortsetzen",
     "remove": "Entfernen",
-    "removeTitle": "Diese Schleife entfernen?",
-    "removeDescription": "Sie wird nicht mehr ausgelöst und gelöscht. Der Verlauf der Sitzung bleibt erhalten.",
-    "paused": "Schleife pausiert",
-    "resumed": "Schleife fortgesetzt",
-    "removed": "Schleife entfernt",
-    "updateFailed": "Die Schleife konnte nicht aktualisiert werden",
-    "chipLabel": "{count, plural, one {# aktive Schleife} other {# aktive Schleifen}}",
-    "chipTitle": "Schleifen dieser Sitzung",
-    "manage": "Schleifen verwalten",
-    "openInReminders": "In Schleifen öffnen",
+    "removeTitle": "Diesen Trigger entfernen?",
+    "removeDescription": "Der Trigger wird nicht mehr ausgelöst und wird gelöscht. Der Sitzungsverlauf bleibt erhalten.",
+    "paused": "Trigger pausiert",
+    "resumed": "Trigger fortgesetzt",
+    "removed": "Trigger entfernt",
+    "updateFailed": "Der Trigger konnte nicht aktualisiert werden",
+    "chipLabel": "{count, plural, one {# aktiver Trigger} other {# aktive Trigger}}",
+    "chipTitle": "Trigger dieser Sitzung",
+    "manage": "Trigger verwalten",
+    "openInReminders": "Unter Trigger öffnen",
     "nextRun": "Nächster Lauf {time}",
     "repeats": "Wiederholung",
     "timeZone": "Zeitzone",
     "lastRun": "Letzter Lauf",
     "lastRunFailed": "Letzter Lauf fehlgeschlagen",
-    "runQueued": "Schleife an die Sitzung gesendet",
-    "runFailed": "Die Schleife konnte nicht ausgeführt werden",
+    "runQueued": "Trigger an die Sitzung gesendet",
+    "runFailed": "Der Trigger konnte nicht ausgeführt werden",
     "neverRun": "Noch nicht gelaufen",
-    "searchPlaceholder": "Schleifen suchen",
+    "searchPlaceholder": "Trigger suchen",
     "statusAll": "Alle",
     "timeFilterLabel": "Nächster Lauf",
     "timeAny": "Jederzeit",
@@ -23980,22 +23990,22 @@
     "timeDay": "Nächste 24 Stunden",
     "timeWeek": "Nächste 7 Tage",
     "timeLater": "Später",
-    "noMatch": "Keine passenden Schleifen",
-    "cardLabel": "Schleife",
+    "noMatch": "Keine passenden Trigger",
+    "cardLabel": "Trigger",
     "cardOneTime": "Einmalig",
     "cardRecurring": "Wiederkehrend",
     "cardManage": "Verwalten",
-    "gateDescription": "Aktiviere Schleifen, damit Agenten und Personen Check-ins planen können, die eine Sitzung erneut ansprechen.",
+    "gateDescription": "Aktiviere Trigger, damit Agenten und Personen Check-ins planen können, die eine Sitzung erneut ansprechen.",
     "emptyActive": "Nichts aktiv",
-    "emptyPaused": "Nichts pausiert — pausieren Sie eine Schleife, damit sie nicht mehr ausgelöst wird, ohne sie zu entfernen",
+    "emptyPaused": "Keine pausierten Trigger",
     "emptyDone": "Noch nichts erledigt",
     "allSessions": "Alle Sitzungen",
     "clearSessionFilter": "Sitzungsfilter entfernen",
-    "filterFooter": "{count} von {total, plural, one {# Schleife} other {# Schleifen}}",
+    "filterFooter": "{count} von {total, plural, one {# Trigger} other {# Trigger}}",
     "viewLabel": "Ansicht",
     "viewList": "Liste",
     "viewCalendar": "Kalender",
-    "removeDescriptionNamed": "„{title}“ in {session} wird nicht mehr ausgelöst und gelöscht. Der Verlauf der Sitzung bleibt erhalten.",
+    "removeDescriptionNamed": "„{title}“ in {session} wird nicht mehr ausgelöst und wird gelöscht. Der Sitzungsverlauf bleibt erhalten.",
     "calendarDay": "Tag",
     "calendarWeek": "Woche",
     "calendarMonth": "Monat",
@@ -24009,7 +24019,7 @@
     "calendarPreviousMonth": "Vorheriger Monat",
     "calendarNextMonth": "Nächster Monat",
     "calendarMore": "+{count} weitere",
-    "calendarMoreOn": "{count, plural, one {# weitere Schleife} other {# weitere Schleifen}} am {date}",
+    "calendarMoreOn": "{count, plural, one {# weiterer Trigger} other {# weitere Trigger}} am {date}",
     "calendarSession": "Sitzung",
     "calendarEmptyWeek": "Diese Woche wird nichts ausgelöst",
     "calendarEmptyDay": "An diesem Tag wird nichts ausgelöst",
@@ -24245,6 +24255,13 @@
     "connectAgain": "Erneut verbinden",
     "lastSeen": "zuletzt gesehen {time}",
     "scopeLine": "Nur du kannst ihn nutzen, in deinen privaten Sitzungen, in jedem Workspace.",
+    "links": {
+      "title": "Verbundene Sitzungen",
+      "empty": "Gerade nutzt keine Sitzung diesen Computer. Eine private Sitzung verbindet sich, sobald sie hier eine Datei oder einen Port öffnet.",
+      "untitled": "Unbenannte Sitzung",
+      "shifted": "Port {port} in der Sitzung",
+      "count": "{count, plural, one {# Sitzung verbunden} other {# Sitzungen verbunden}}"
+    },
     "capabilitiesTitle": "Was Kortix nutzen darf",
     "capabilitiesHint": "Schalte jeden Zugriff jederzeit ein oder aus. Die nächste Anfrage folgt der Einstellung.",
     "capability": {
@@ -24318,7 +24335,11 @@
   },
   "workingSession": {
     "cta": "Termin vereinbaren",
-    "solutions": "Lösungen"
+    "solutions": "Lösungen",
+    "email": "Geschäftliche E-Mail",
+    "continue": "Weiter",
+    "errorEmail": "Geben Sie eine gültige E-Mail-Adresse ein.",
+    "errorWorkEmail": "Verwenden Sie Ihre geschäftliche E-Mail-Adresse, keine private wie Gmail."
   },
   "workingSessionPage": {
     "title": "Gespräch mit unserem Team buchen.",
@@ -24334,14 +24355,6 @@
     "agenda2Body": "Lernen Sie die Plattform kennen und stellen Sie direkt Ihre Fragen.",
     "agenda3Title": "Einführung",
     "agenda3Body": "Wir besprechen Bereitstellung, Sicherheit, Preise und die nächsten Schritte.",
-    "securityLabel": "Sicherheit",
-    "proofSecurity": "SOC 2 Typ II geprüft",
-    "deploymentLabel": "Bereitstellung",
-    "proofDeployment": "Cloud, VPC oder vor Ort",
-    "starsLabel": "Open Source",
-    "proofStars": "Über 20.000 Sterne auf GitHub",
-    "microsoftLabel": "Finanzierung",
-    "proofMicrosoft": "Microsoft als Investor",
     "contact": "Lieber schriftlich?",
     "contactLink": "Kontakt aufnehmen"
   },
@@ -25403,9 +25416,9 @@
   },
   "automationsPause": {
     "groupTitle": "Trigger",
-    "groupDescription": "Zeitpläne, Loops, Webhooks, Connector-Ereignisse und App-Ereignisse in diesem Workspace.",
+    "groupDescription": "Zeitpläne, Webhooks, Connector-Ereignisse und App-Ereignisse in diesem Workspace.",
     "label": "Alle Trigger pausieren",
-    "description": "In diesem Workspace läuft nichts von selbst: kein Zeitplan, Loop, Webhook, Connector-Ereignis oder App-Ereignis. Einen Trigger von Hand auszuführen funktioniert weiterhin.",
+    "description": "In diesem Workspace läuft nichts von selbst: kein Zeitplan, Webhook, Connector-Ereignis oder App-Ereignis. Einen Trigger von Hand auszuführen funktioniert weiterhin.",
     "readOnlyDescription": "Nur ein Inhaber oder Admin kann Trigger pausieren oder fortsetzen.",
     "pausedSince": "Pausiert seit {date}.",
     "pauseTitle": "Alle Trigger pausieren?",
@@ -25502,8 +25515,8 @@
       "closed": "Abgeschlossen"
     },
     "issue": {
-      "no_heartbeat": "Nichts weckt dieses Ziel: Die Heartbeat-Schleife fehlt.",
-      "heartbeat_paused": "Die Heartbeat-Schleife ist pausiert.",
+      "no_heartbeat": "Nichts weckt dieses Ziel: Der Heartbeat-Trigger fehlt.",
+      "heartbeat_paused": "Der Heartbeat-Trigger ist pausiert.",
       "heartbeat_failed": "Der letzte Weckruf ist fehlgeschlagen: {error}",
       "missed_wake": "Der letzte Weckruf ist überfällig.",
       "ask_overdue": "Eine Anfrage ist überfällig.",
@@ -28578,7 +28591,7 @@
       "appsLoadError": "Die Apps konnten nicht geladen werden.",
       "triggers": {
         "loadError": "Die Trigger konnten nicht geladen werden.",
-        "privateNote": "Trigger können nicht in einen privaten Space posten. Bitte stattdessen einen Agenten in einem Thread, eine Schleife zu setzen."
+        "privateNote": "Workspace-Trigger können nicht in einen privaten Space posten. Bitte stattdessen einen Agenten in einem Thread dort, einen Sitzungstrigger zu setzen."
       },
       "reply": "Antworten",
       "rosterTitlePeople": "Personen",
@@ -29760,6 +29773,19 @@
     "modeCustom": "Meine Ersatzmodelle nutzen",
     "modeInherit": "Kortix wählen lassen",
     "modeDisabled": "Fehler anzeigen",
+    "noBackups": "Keine Ersatzmodelle",
+    "addBackup": "Ersatzmodell hinzufügen",
+    "tryEarlier": "Früher versuchen",
+    "tryLater": "Später versuchen",
+    "remove": "Entfernen",
+    "useOwn": "Eigene Ersatzmodelle nutzen",
+    "openAgent": "Agent öffnen",
+    "special": "Besondere Anfragen",
+    "imageRequests": "Anfragen mit Bildern",
+    "undo": "Rückgängig",
+    "saved": "Routing gespeichert",
+    "agentSaved": "{agent}: Ersatzmodelle gespeichert",
+    "agentFollows": "{agent} folgt dem Workspace",
     "autoModel": "Auto ({model})",
     "sameModels": "Dieselben Modelle",
     "addException": "Ausnahme hinzufügen",
@@ -29779,20 +29805,7 @@
     "sourceWorkspace": "Folgt dem Workspace",
     "sourceException": "Ausnahme für {model}",
     "pickedByKortix": "Von Kortix gewählt",
-    "errorShown": "Der Fehler wird angezeigt",
-    "noBackups": "Keine Ersatzmodelle",
-    "addBackup": "Ersatzmodell hinzufügen",
-    "tryEarlier": "Früher versuchen",
-    "tryLater": "Später versuchen",
-    "remove": "Entfernen",
-    "useOwn": "Eigene Ersatzmodelle nutzen",
-    "openAgent": "Agent öffnen",
-    "special": "Besondere Anfragen",
-    "imageRequests": "Anfragen mit Bildern",
-    "undo": "Rückgängig",
-    "saved": "Routing gespeichert",
-    "agentSaved": "{agent}: Ersatzmodelle gespeichert",
-    "agentFollows": "{agent} folgt dem Workspace"
+    "errorShown": "Der Fehler wird angezeigt"
   },
   "sessionModelSwitch": {
     "agentSession": "Agent-Sitzung · {id}",
@@ -30488,7 +30501,7 @@
       "models": "Modelle",
       "repo": "Code",
       "review": "Review",
-      "reminders": "Loops",
+      "reminders": "Trigger",
       "members": "Mitglieder",
       "settings": "Einstellungen"
     }
@@ -31273,6 +31286,7 @@
       "noArtifacts": "Noch nichts veröffentlicht.",
       "artifactsFailed": "Artefakte wurden nicht geladen",
       "noTerminal": "Das Terminal öffnet sich, sobald der Agent an etwas gearbeitet hat.",
+      "sessionFailed": "Diese Sitzung konnte nicht geöffnet werden.",
       "tab": {
         "review": "Review",
         "artifacts": "Artefakte",
@@ -31521,6 +31535,7 @@
       "settings": "Einstellungen",
       "archived": "Archiviert",
       "textFromPhone": "Vom Handy schreiben",
+      "changeRequests": "{count, plural, one {# Änderungsanfrage} other {# Änderungsanfragen}}",
       "workingOn": "Arbeitet an {count, plural, one {# Sache} other {# Sachen}}"
     },
     "apps": {
@@ -32040,6 +32055,127 @@
     "setupFailedTitle": "Dein Workspace ist noch nicht bereit",
     "setupFailedDescription": "Deine Testphase ist aktiv, und nichts ist verloren. Versuche es erneut, um die Einrichtung abzuschließen.",
     "invitesFailed": "Einige Einladungen wurden nicht gesendet: {emails}. Laden Sie sie in den Einstellungen erneut ein."
+  },
+  "signupChat": {
+    "label": "Einrichtung mit Kortix",
+    "change": "Ändern",
+    "send": "Senden",
+    "skip": "Überspringen",
+    "placeholder": {
+      "work": "Beschreibe die Aufgabe in eigenen Worten",
+      "job": "Oder schreib die Aufgabe in eigenen Worten"
+    },
+    "work": {
+      "ask": "Gib mir eine Aufgabe und ich fange sofort an. Um welche Art von Arbeit geht es?"
+    },
+    "company": {
+      "fromEmail": "Gut. Laut deiner E-Mail arbeitest du bei {domain}, das lese ich zuerst.",
+      "fromEmailWithJob": "Damit kann ich anfangen. Laut deiner E-Mail arbeitest du bei {domain}, das lese ich zuerst.",
+      "notMine": "Nicht meine Firma",
+      "ask": "Gut. Vorher eine Frage, damit ich mit der richtigen Aufgabe anfange.",
+      "askWithJob": "Damit kann ich anfangen. Vorher eine Frage.",
+      "askName": "Danke für den Hinweis. Für wen arbeitest du?",
+      "who": "Ist Kortix für deine Firma oder für dich?",
+      "mine": "Meine Firma",
+      "mineHint": "Ich lese zuerst ihre Website",
+      "personal": "Nur für mich",
+      "personalHint": "Persönliche Projekte und meine eigene Arbeit",
+      "which": "Welche Firma? Schreib ihre Website oder ihren Namen.",
+      "later": "Das sage ich dir später",
+      "understood": "Das habe ich über {company} verstanden.",
+      "sells": "Was ihr verkauft",
+      "buyers": "Wer kauft",
+      "stands_out": "Was heraussticht"
+    },
+    "activity": {
+      "workspace": "Dein Workspace wird eingerichtet",
+      "reading": "{site} wird gelesen",
+      "read": "{site} gelesen",
+      "unread": "Ich habe nichts Lesbares über {site} gefunden",
+      "jobs": "Passende Aufgaben werden gesucht"
+    },
+    "job": {
+      "ask": "Welche Aufgabe soll ich zuerst erledigen?",
+      "askPersonal": "Dann ist diese für dich. Welche Aufgabe soll ich zuerst erledigen?",
+      "fallback": {
+        "company": {
+          "first": "Unsere drei wichtigsten Wettbewerber recherchieren",
+          "second": "Einen einseitigen Überblick über unseren Markt schreiben",
+          "third": "Zehn Firmen finden, mit denen wir arbeiten könnten"
+        },
+        "personal": {
+          "first": "Drei Optionen für etwas vergleichen, das ich kaufen möchte",
+          "second": "Eine viertägige Reise planen",
+          "third": "Einen Lernplan für eine neue Fähigkeit erstellen"
+        }
+      }
+    },
+    "draft": {
+      "label": "Entwurf",
+      "started": "Ich habe angefangen. Teil eins dauert ein paar Sekunden.",
+      "failed": "Ich konnte den ersten Teil hier nicht schreiben. Das mache ich in deinem Workspace.",
+      "untitled": "Dein Entwurf",
+      "researching": "Websuche läuft",
+      "writing": "Teil 1 von {total} wird geschrieben",
+      "written": "Teil 1 von {total} fertig",
+      "left": "Noch zu schreiben",
+      "finish": "Dokument fertigstellen",
+      "finishNote": "Füge eine Karte hinzu und starte deine {days}-tägige kostenlose Testphase. Heute 0 $.",
+      "close": "Entwurf schließen",
+      "preparedFor": "Erstellt für {name}"
+    },
+    "tools": {
+      "ask": "Während ich schreibe: Welche Tools nutzt dein Team? Du meldest dich erst an, wenn eine Aufgabe sie braucht.",
+      "askPersonal": "Während ich schreibe: Welche Tools nutzt du? Du meldest dich erst an, wenn eine Aufgabe sie braucht.",
+      "continue": "{count, plural, one {Mit # Tool weiter} other {Mit # Tools weiter}}"
+    },
+    "heard": {
+      "ask": "Notiert. Eine Frage für uns: Wie hast du von Kortix erfahren?"
+    },
+    "pay": {
+      "almost": "Teil eins wird fertiggestellt",
+      "ready": "Teil eins ist fertig: „{first}“. {count, plural, one {Es fehlt noch ein Teil} other {Es fehlen noch # Teile}}, der letzte ist „{last}“.",
+      "finish": "Für den Rest brauche ich einen laufenden Workspace. Starte die kostenlose Testphase und ich schreibe weiter, während du zusiehst.",
+      "noDraft": "Ich habe deine Aufgabe: „{job}“.",
+      "finishNoDraft": "Dafür brauche ich einen laufenden Workspace. Starte die kostenlose Testphase und ich fange an, während du zusiehst.",
+      "questions": "Fragen zur Testphase",
+      "faq": {
+        "card": {
+          "question": "Warum braucht ihr eine Karte?",
+          "answer": "Damit deine Agenten nach Tag {days} ohne Unterbrechung weiterarbeiten. Stripe verwahrt die Karte, nicht Kortix. Heute wird nichts abgebucht."
+        },
+        "after": {
+          "question": "Was passiert am {date}?",
+          "answer": "Der Tarif für {price} beginnt und verlängert sich jeden Monat. Deine Teammitglieder sind kostenlos. Wenn du vor dem {date} kündigst, zahlst du nichts."
+        },
+        "credits": {
+          "question": "Was sind Credits?",
+          "answer": "Credits bezahlen die Modelle, die ich nutze, und die Computer, auf denen ich arbeite. 100 Credits sind 1 $. Deine Testphase hat {credits}."
+        },
+        "later": {
+          "question": "Nicht jetzt",
+          "answer": "Kein Problem. Deine Aufgabe bleibt hier und dein Workspace auch. Starte die Testphase, wenn ich fertig werden soll."
+        }
+      }
+    },
+    "trial": {
+      "today": "Heute",
+      "todayTerms": "0 $. Du bekommst {credits} Credits und verwaltete Modelle.",
+      "laterTerms": "{price} pro Monat, bis du kündigst.",
+      "orCard": "oder mit Karte zahlen",
+      "loading": "Kartenformular wird geladen",
+      "declined": "Die Karte wurde nicht akzeptiert. Prüfe sie und versuch es noch einmal.",
+      "starting": "Deine Testphase wird gestartet",
+      "note": "Heute keine Abbuchung. Kündige vor dem {date} und du zahlst nichts."
+    },
+    "kickoff": {
+      "job": "Erledige diese Aufgabe: {job}",
+      "company": "Sie ist für {company}.",
+      "finish": "Der angehängte Entwurf enthält Teil eins. Behalte ihn und schreib die anderen Teile: {parts}.",
+      "tools": "Wenn das Dokument fertig ist, hilf mir, diese Tools zu verbinden: {tools}.",
+      "askTools": "Wenn das Dokument fertig ist, frag mich, welche Tools ich verbinden will.",
+      "invite": "Hilf mir dann, mein Team einzuladen."
+    }
   },
   "signupQuestions": {
     "heardFrom": {

@@ -129,7 +129,7 @@ export function createTurnLifecycle(
   const acceptTurnLifecycle = async (): Promise<void> => {
     if (!turnLifecycleBegun || !turnToken || turnLifecycleAccepted) return;
     try {
-      turnLifecycleAccepted = await acceptSandboxTurn({ externalId: sandboxId }, turnToken);
+      turnLifecycleAccepted = await acceptSandboxTurn({ externalId: sandboxId }, turnToken, turnIdentity);
     } catch (error) {
       // The runtime already accepted this non-idempotent request. Do not convert a
       // post-delivery database outage into a failed send or delete the durable

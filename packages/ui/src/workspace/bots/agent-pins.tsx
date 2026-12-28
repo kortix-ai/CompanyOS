@@ -16,10 +16,11 @@ import { artifactKindOf, KIND_GLYPH } from '../../primitives/kind-glyphs';
 import { Skeleton } from '../../primitives/skeleton';
 import { errorToast, undoToast } from '../../primitives/toast';
 import { itemTab, type PanelSection, type PanelTab } from './bot-panel-tabs';
-import { SECTION_ICON } from './agent-panel-icons';
+import { SECTION_ICON, SESSION_ICON } from './agent-panel-icons';
+import { useUiHostConfig } from '../../providers/ui-provider';
 import { PanelEmpty } from './bot-panel-empty';
 
-/** What can be kept in the Agent's header: an artifact, an App, a goal (by id) or a section of its panel (`page`). */
+/** What can be kept in the Agent's header: an artifact, an App, a goal, a session, its terminal or its browser (by id), or a section of its panel (`page`). */
 export interface Pinnable {
   kind: BotTabKind;
   id: string;
@@ -35,17 +36,17 @@ export interface AgentPin extends Pinnable {
 const TABS_MAX = 20;
 /** The panel sections a `page` pin opens (`BOT_TAB_PAGES` in @kortix/api-contract). Browser and Tasks have their own header buttons. */
 const PIN_PAGES: ReadonlySet<string> = new Set<PanelSection>(['drive', 'review', 'skills', 'triggers', 'connectors', 'artifacts', 'apps', 'goals']);
-const TAB_KINDS: ReadonlySet<string> = new Set<BotTabKind>(['artifact', 'app', 'goal', 'page']);
+const TAB_KINDS: ReadonlySet<string> = new Set<BotTabKind>(['artifact', 'app', 'goal', 'session', 'terminal', 'browser', 'page']);
 /** How long a removed pin can be brought back (ms). */
 const TAB_UNDO_MS = 8_000;
 const NO_STORED: readonly StoredBotTab[] = [];
 
-/** The pin a panel tab makes; null: nothing the header can keep (a file, a session, Browser, Tasks) (pure). */
+/** The pin a panel tab makes; null: nothing the header can keep (a file, the Browser, Terminal and Tasks sections) (pure). */
 export function pinOf(tab: PanelTab, sectionLabel: (section: PanelSection) => string): Pinnable | null {
   const { item } = tab;
   if (!item) return PIN_PAGES.has(tab.key) ? { kind: 'page', id: tab.key, label: sectionLabel(tab.key as PanelSection) } : null;
   if (item.kind === 'artifact') return item.url ? null : { kind: 'artifact', id: item.id, label: item.title };
-  return item.kind === 'app' || item.kind === 'goal' ? { kind: item.kind, id: item.id, label: item.title } : null;
+  return item.kind === 'file' ? null : { kind: item.kind, id: item.id, label: item.title };
 }
 
 /** The panel tab a pin opens (pure). */
@@ -86,14 +87,17 @@ export function useAgentPins(projectId: string, botId: string, /** The viewer ma
   // Goals can be turned off after one was pinned: its pin waits, stored, until they are on again.
   const goalsFlag = useFeatureFlag(projectId, 'goals');
   const goalsOff = !goalsFlag.isLoading && !goalsFlag.enabled;
+  const { standaloneGoalsEnabled } = useUiHostConfig();
   const pins = useMemo(
     () =>
       stored.flatMap((tab): AgentPin[] =>
-        (tab.kind === 'page' && !PIN_PAGES.has(tab.ref)) || (goalsOff && (tab.kind === 'goal' || (tab.kind === 'page' && tab.ref === 'goals')))
+        // A kind a newer server stores is kept, not drawn.
+        !TAB_KINDS.has(tab.kind) || (tab.kind === 'page' && !PIN_PAGES.has(tab.ref)) || (goalsOff && tab.kind === 'goal') ||
+        ((goalsOff || !standaloneGoalsEnabled) && tab.kind === 'page' && tab.ref === 'goals')
           ? []
           : [{ tabId: tab.id, kind: tab.kind, id: tab.kind === 'app' ? (appOf(apps, tab.ref)?.app_id ?? tab.ref) : tab.ref, label: tab.title }],
       ),
-    [stored, apps, goalsOff],
+    [stored, apps, goalsOff, standaloneGoalsEnabled],
   );
   const { mutate } = setTabs;
   const write = useCallback((next: StoredBotTab[]) => mutate({ botId, tabs: next }, { onError: () => errorToast(t('saveFailed')) }), [mutate, botId, t]);
@@ -222,7 +226,7 @@ function PinGlyph({ projectId, pin }: { projectId: string; pin: AgentPin }) {
   if (pin.kind === 'artifact') return <ArtifactTabGlyph projectId={projectId} id={pin.id} />;
   if (pin.kind === 'app') return <AppTabGlyph projectId={projectId} id={pin.id} />;
   if (pin.kind === 'goal') return <TargetIcon />;
-  const Glyph = SECTION_ICON[pin.id as PanelSection];
+  const Glyph = pin.kind === 'page' ? SECTION_ICON[pin.id as PanelSection] : SESSION_ICON[pin.kind];
   return <Glyph />;
 }
 

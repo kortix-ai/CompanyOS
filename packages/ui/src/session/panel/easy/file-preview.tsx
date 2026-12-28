@@ -34,7 +34,7 @@ import { volumeFileSource, workspaceFileSource } from '../../../files/runtime/fi
 import { useServerHealth } from '../../../files/runtime/hooks/use-server-health';
 import { NO_OWNER, sessionFilesKey, useSessionFileSource } from '../../../files/runtime/session-file-source';
 import { useWorkspaceVolumeSource, volumeBlobVersion } from '../../../internal/files/session-workspace-volume';
-import type { FileOwner } from '../../../internal/stores/file-preview-store';
+import { type FileOwner, PostedFileOwnerContext } from '../../../internal/stores/file-preview-store';
 import { useFileContent } from '../../../files/runtime/hooks';
 import { useFileRefresh } from '../../../files/runtime/hooks/use-file-refresh';
 import { getFileIcon } from '../../../files/project/components/file-icon';
@@ -380,18 +380,22 @@ export function FilePreview({
             onMeasure={({ width, height }) => setPanelAspect(width / height)}
             onUnmeasurable={() => setPanelAspect(null)}
           >
-            <FileContentRenderer
-              filePath={path}
-              reloadKey={reloadKey}
-              showCaption
-              showHeader={false}
-              className="h-full"
-              fitOnOpen={isPdf}
-              onStatusChange={handleStatusChange}
-              onUnsavedChange={onUnsavedChange}
-              readOnly={!!owner}
-              editWorkbook={!owner}
-            />
+            {/* A workspace file this one links to opens from the same computer. */}
+            <PostedFileOwnerContext.Provider value={owner}>
+              <FileContentRenderer
+                filePath={path}
+                reloadKey={reloadKey}
+                showCaption
+                showHeader={false}
+                className="h-full"
+                fitOnOpen={isPdf}
+                onStatusChange={handleStatusChange}
+                onUnsavedChange={onUnsavedChange}
+                readOnly={!!owner}
+                editWorkbook={!owner}
+                docMarkdown
+              />
+            </PostedFileOwnerContext.Provider>
           </PreviewFitProvider>
         </FileSourceProvider>
       </PreviewShell>

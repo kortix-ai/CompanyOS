@@ -6,6 +6,7 @@
  * `reply-guard.ts`). The agent decides: a save is never made for it.
  */
 import type { InlineExtension } from '@earendil-works/pi-coding-agent'
+import { PLAIN_NAME } from '@/services/workspace-tree'
 
 export const UNSAVED_NOTE_TYPE = 'kortix-unsaved'
 
@@ -16,11 +17,9 @@ export interface UnsavedEdit {
 }
 
 const NAMED = 5
-/** A name the note may quote: anything else could read as instructions. */
-const PLAIN = /^[\p{L}\p{N}._@+/() -]+$/u
 
 export function unsavedNote(edits: readonly UnsavedEdit[]): string {
-  const named = edits.filter(({ path }) => PLAIN.test(path)).slice(0, NAMED)
+  const named = edits.filter(({ path }) => PLAIN_NAME.test(path)).slice(0, NAMED)
   const more = edits.length - named.length
   const list = [...named.map(({ path }) => `\`${path}\``), ...(more ? [`${named.length ? 'and ' : ''}${more} more`] : [])].join(', ')
   const count = `${edits.length} file${edits.length === 1 ? '' : 's'}`

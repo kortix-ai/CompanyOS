@@ -918,13 +918,13 @@ export async function listFiles(row: ArtifactRow, at?: string, known: Promise<Dr
     const entries = (await listVolumeFiles(volume, row.root, true, undefined, at))
       .filter((e) => e.type === 'file' && !isKortixInternalPath(e.path));
     const files: Array<{ path: string; size: number; content_type: string; revision: string }> = [];
-    // Listing mtimes miss timestamp-preserving edits. Stat returns the storage ETag without reading bytes.
-    // ponytail: one stat per file, 16 at a time; use listing ETags if storage adds them.
+    // Listing ETags identify bytes even when size and mtime are preserved.
+    // Older storage omits them: keep its bounded stat/hash fallback.
     for (let i = 0; i < entries.length; i += 16) {
       files.push(...await Promise.all(entries.slice(i, i + 16).map(async (e) => {
         try {
-          const stat = await statVolumeFile(volume, e.path, at);
-          return { path: e.path.slice(prefix.length), size: stat.size, content_type: contentTypeFor(e.path), revision: await fileRevision(volume, e.path, stat.version, at) };
+          const stat = e.version ? e : await statVolumeFile(volume, e.path, at);
+          return { path: e.path.slice(prefix.length), size: stat.size, content_type: contentTypeFor(e.path), revision: await fileRevision(volume, e.path, stat.version ?? null, at) };
         } catch (err) {
           // Files can disappear after listing, including during a versionless content read.
           if (err instanceof DriveStorageError && err.status === 404

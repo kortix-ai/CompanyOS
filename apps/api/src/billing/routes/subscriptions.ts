@@ -120,13 +120,14 @@ subscriptionsRouter.openapi(
       successUrl: String(body.success_url ?? ''),
       cancelUrl: String(body.cancel_url ?? ''),
       locale: typeof body.locale === 'string' ? body.locale : undefined,
+      embedded: body.embedded === true,
     });
     if (result.status === 'checkout_created') {
       captureProductEvent({
         userId: c.get('userId'),
         accountId,
         event: 'checkout_started',
-        properties: { kind: 'signup_trial', tier: 'credits', source: analyticsSource(c) },
+        properties: { kind: 'signup_trial', tier: 'credits', source: analyticsSource(c), embedded: body.embedded === true },
       });
     }
     return c.json(result);

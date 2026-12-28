@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
-import type { App, Artifact, Bot, BotTask, ChangeRequest } from '@kortix/sdk';
+import type { App, Artifact, Bot, BotTask, ChangeRequest, NeedsYouItem } from '@kortix/sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Window } from 'happy-dom';
 import { act, type ReactNode } from 'react';
@@ -39,12 +39,17 @@ let browserState: string | null = null;
 let tasks: BotTask[] = [];
 let bot: Bot = BOT;
 let artifacts: Artifact[] = [];
+/** What waits on the person in the workspace, and the change requests that touch this Agent's own file. */
+let waiting: NeedsYouItem[] = [];
+let updates: string[] = [];
 const real = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...real,
   useFeatureFlag: (_projectId: string | null | undefined, key: string) => ({ enabled: (key === 'kortix_v2_ux' && v2) || (key === 'drives' && drives) || (key === 'platinum_browser' && liveBrowser), isLoading: false }),
   useDriveAvailability: () => ({ enabled: drives, isLoading: false }),
   useBot: () => ({ data: bot, isLoading: false, isError: false, error: null, isPlaceholderData: false, refetch: () => {} }),
+  useNeedsYou: (_projectId: string, options?: { bot?: string }) => ({ data: { items: waiting.filter((item) => !options?.bot || item.bot_id === options.bot) }, refetch: () => {} }),
+  useConfigSuggestions: (_projectId: string, { path }: { path: string }) => ({ data: { suggestions: path === '/Config/agents/ledger.yaml' ? updates.map((cr_id) => ({ change_request: { cr_id } })) : [] }, refetch: () => {} }),
   useSetBotTabs: () => ({ mutate: () => {} }),
   useArtifacts: () => ({ data: artifacts, isError: false, refetch: () => {} }),
   useArtifact: () => ({ data: undefined, isError: false }),
@@ -113,6 +118,31 @@ describe('the Agent page header', () => {
       expect(labels).not.toContain('Agent browser');
       expect(labels.indexOf('Tasks')).toBeLessThan(labels.lastIndexOf('Settings'));
       expect(html).not.toContain('data-bot-panel');
+    }
+  });
+
+  test('its open change requests show before Tasks with their count; without one there is no icon', () => {
+    const item = (id: string, bot_id: string | null, kind: NeedsYouItem['kind'] = 'change_request'): NeedsYouItem => ({ id, kind, bot_id, title: id, detail: null, agent_name: bot_id, session_id: null, created_at: '2026-12-01T00:00:00.000Z', resolved_at: null, href: '/review' });
+    const labels = () => buttonLabels(render(<BotView projectId={PROJECT} botId="ledger" />));
+    const shown = () => labels().filter((label) => label.includes('change request'));
+    try {
+      // Another Agent's change, and a question of this one: no icon.
+      waiting = [item('cr:other', 'stock'), item('ask:question:1', 'ledger', 'question')];
+      expect(shown()).toEqual([]);
+      waiting = [...waiting, item('cr:own', 'ledger')];
+      expect(shown()).toEqual(['1 change request']);
+      // One that another Agent opened to change this Agent counts too, and one that is both counts once.
+      waiting = [...waiting, item('cr:update', 'stock')];
+      updates = ['update', 'own'];
+      expect(shown()).toEqual(['2 change requests']);
+      expect(labels().indexOf('2 change requests')).toBe(labels().indexOf('Tasks') - 1);
+      expect(render(<BotView projectId={PROJECT} botId="ledger" />)).toMatch(/data-slot="change-request-count"[^>]*>2</);
+      v2 = false;
+      expect(shown()).toEqual([]);
+    } finally {
+      v2 = true;
+      waiting = [];
+      updates = [];
     }
   });
 

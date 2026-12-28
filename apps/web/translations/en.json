@@ -26,6 +26,8 @@
     "reconnect": "Reconnect GitHub",
     "openSettings": "Open Git settings",
     "reconnectError": "Could not open the GitHub install page. Try again.",
+    "accessRefused": "Kortix cannot access {repository}. Its saved access may have expired or been revoked, or the repository was moved or deleted.",
+    "accessRefusedManaged": "Kortix hosts this workspace’s repository and could not open it. Retry in a few minutes. If it keeps failing, contact support.",
     "reasons": {
       "app_uninstalled": "The Kortix GitHub App was uninstalled from {owner}, so Kortix cannot reach {repository}. A GitHub owner of {owner} must reinstall it.",
       "app_suspended": "The Kortix GitHub App is suspended on {owner}, so Kortix cannot reach {repository}. A GitHub owner of {owner} must unsuspend it in GitHub settings.",
@@ -1147,8 +1149,8 @@
       "updateFailed": "Failed to update {key}",
       "flags": {
         "reminders": {
-          "name": "Loops",
-          "description": "Let agents and people schedule check-ins on a session, once or on repeat. Each fire re-prompts that session. Adds loops to the Triggers list, the session loop chip, and `kortix loop`."
+          "name": "Scheduled session triggers",
+          "description": "Let agents and people schedule a check-in that wakes an existing session, once or on repeat."
         },
         "us_region": {
           "name": "US sandboxes",
@@ -1160,7 +1162,7 @@
         },
         "goals": {
           "name": "Goals",
-          "description": "Give an agent an objective it owns until an independent check confirms the outcome. It plans, works, waits, follows up with people, and keeps its state in a Goals folder in Files. Needs Volumes and Loops on."
+          "description": "Give an agent an objective and independent done criteria. Goals use Files and scheduled session triggers."
         },
         "email_channel": {
           "name": "Email channel",
@@ -1324,7 +1326,7 @@
         },
         "automation": {
           "title": "Automation",
-          "description": "Agents that keep working on their own: loops, goals, teams and events."
+          "description": "Agents that keep working on their own: triggers, goals and teams."
         },
         "platform": {
           "title": "Platform",
@@ -1993,7 +1995,7 @@
       "others": "Shared",
       "automated": "Automated"
     },
-    "reminders": "Loops",
+    "reminders": "Triggers",
     "labels": {
       "menu": "Edit labels",
       "title": "Labels",
@@ -2535,6 +2537,7 @@
       "reopenFailed": "Could not restore the change request.",
       "autoDismissed": "Dismissed automatically after {days, plural, one {# day} other {# days}}",
       "approveAsk": "Approve this change?",
+      "hideCard": "Hide from chat",
       "waitingOnOthers": "Waiting for someone who can merge in this workspace."
     }
   },
@@ -2660,6 +2663,7 @@
     "scrollToLatestAnswer": "{count, plural, =1 {Answer question} other {Answer # questions}}",
     "scrollToLatestPermission": "Approve action",
     "scrollToLatestAccess": "Allow access",
+    "scrollToLatestReview": "Ready for review",
     "scrollToLatestWorking": "Scroll to the latest. The agent is working",
     "newThread": "New Thread",
     "sendMessage": "Send message",
@@ -3949,8 +3953,8 @@
       "question": "The agent asks a question and waits for the answer.",
       "permission": "The agent asks for permission to run a tool.",
       "shared": "Someone shares a session with you.",
-      "automation_failed": "A trigger or a loop starts failing.",
-      "automation_recovered": "A failing trigger or loop works again.",
+      "automation_failed": "A trigger starts failing.",
+      "automation_recovered": "A failing trigger works again.",
       "capture_device_down": "A Kortix Capture computer is not recording. Sent to people who manage Capture.",
       "capture_device_recovered": "A Kortix Capture computer that stopped records again.",
       "channel_failed": "An email inbox or a chat app starts no session from its messages. Sent to people who manage the workspace.",
@@ -3984,7 +3988,7 @@
       "inProject": "{kind} in {project}",
       "openSession": "Open session",
       "openReview": "Open Review",
-      "openReminders": "Open loops",
+      "openReminders": "Open triggers",
       "openTriggers": "Open triggers",
       "openChannels": "Open channels",
       "openConversation": "Open conversation"
@@ -15340,7 +15344,7 @@
       "text7f8b8908c573": "Could not send that prompt",
       "text7f920bb639c9": "7 days",
       "text7fa5deaf333c": "# Prospecting",
-      "text7fa8aef486d8": "How teams put a workforce of AI agents to work — the loops they engineer, the deliverables they ship, and the reviewed changes that make the company better every day.",
+      "text7fa8aef486d8": "How teams put a workforce of AI agents to work — the triggers they set up, the deliverables they ship, and the reviewed changes that make the company better every day.",
       "text7fadfca18f08": "Copy model id",
       "text7fc00a40fb11": "Kortix vs Poetic: both turn workflows into code — the difference is who owns the code",
       "text7fda2b723187": "Initech Retail",
@@ -18432,7 +18436,7 @@
       "text2319ec274750": "Session key",
       "text398d270b036a": "Could not load runs.",
       "text4c2e1df4570b": "Monitor",
-      "text31757bbfa17e": "Loop",
+      "text31757bbfa17e": "Scheduled",
       "text12698ce1ea5c": "Skipped",
       "text9daf8e05c684": "Unsigned",
       "text7f2b8f3a675c": "The webhook signature was not verified.",
@@ -20510,14 +20514,9 @@
       "textd88c84258c7a": "Listed connected apps",
       "text37698a37f9d2": "Revoked a connected app",
       "text8c8fb214b592": "Authorized GitHub as a user",
-      "texteab7d17350fa": "Listed session loops",
-      "textc53d93c9c90d": "Created session loop",
-      "texte9d677555dc8": "Turned session loop on or off",
-      "text84dbf9dd09a9": "Deleted session loop",
       "text9dcde51d9ff2": "Agent's description",
       "textfa0db737cb09": "Written by the agent and not verified. The parameters below are what the connector receives.",
       "text2edf70730233": "Message to the agent (optional)",
-      "text5b5bb99354e5": "Listed workspace loops",
       "text711edad21902": "Added computer to workspace",
       "texta3ecfa724d04": "Computer unpaired itself",
       "text734315a9e07d": "Read MCP resource metadata",
@@ -21211,7 +21210,7 @@
       "text08f3c151d323": "Ask for custom terms",
       "texta0990a4a86dc": "White-label: your AI product on Platinum.dev compute",
       "text189a80625f24": "Fork Kortix, put your brand on it, and sell it as your own product. The license is free. It requires that your compute runs on Platinum.dev.",
-      "text7971dd752669": "Loops",
+      "text7971dd752669": "Triggers",
       "textf952fee736ed": "Release history",
       "text68b8fd794db4": "What shipped",
       "textb8471beb7d98": "{count, plural, one {# more new feature} other {# more new features}}",
@@ -21768,12 +21767,11 @@
       "text73738b374f4b": "Workspace admin",
       "text2b8a7a0458b5": "The libraries every agent draws from, and how this workspace runs.",
       "text4da7c2d25273": "Workspace resources",
-      "textc08f99e3947d": "Loops",
+      "textc08f99e3947d": "Triggers",
       "text37737d817d12": "Back to workspace",
       "text9eebeabf6094": "Could not check your access",
       "text078931e34187": "Workspace admin needs the settings grant",
       "textb24d48611918": "It needs {grant}. Anyone who manages this workspace can grant it.",
-      "textce53edc1b757": "Ran session loop now",
       "textcf789cba73dc": "Search triggers",
       "text362ec1f12075": "No triggers yet",
       "text8fbb8c347fc0": "Start agents or wake sessions on a schedule or an event.",
@@ -21982,7 +21980,14 @@
       "texta91d166b8b9d": "Kortix is open source. SOC 2 Type II verified. You choose where it runs: Kortix Cloud, your VPC or your own on-prem network.",
       "text88baed7e33b7": "Everyone in workspace",
       "texte451b6b0d9ab": "Specific people or groups",
-      "text12f182a18ed9": "Only the people and groups you pick."
+      "text12f182a18ed9": "Only the people and groups you pick.",
+      "texte50dd18d1fde": "Listed workspace session triggers",
+      "text0cf0926cf217": "Listed session triggers",
+      "text3305bbadeca4": "Read a session trigger",
+      "textcee36c8326dc": "Created session trigger",
+      "textbfe2a37f3dad": "Turned session trigger on or off",
+      "textce08d1b39568": "Ran session trigger now",
+      "textf187e0cb213a": "Deleted session trigger"
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -22328,6 +22333,10 @@
       "undoNotAttributableHint": "Undo the merge of that change instead.",
       "undoEmpty": "The files are already as they were before this merge.",
       "personOnly": "Only a person can undo a merge.",
+      "busy": "Kortix could not save this right now.",
+      "outdated": "This change is too old to merge.",
+      "outdatedHint": "Dismiss it and ask the agent to make it again.",
+      "recoveryFailed": "Could not ask the agent to fix this change.",
       "action": {
         "solveWithAgent": "Solve with agent",
         "fixWithAgent": "Fix with agent",
@@ -22761,7 +22770,8 @@
         "conflictsWhy": "The agent can solve it. Then this comes back here.",
         "nothing": "Your workspace already has this. Close it?",
         "nothingWhy": "Closing it changes nothing.",
-        "merged": "Merged into your workspace."
+        "merged": "Merged into your workspace.",
+        "replaced": "Replaced by #{number}"
       },
       "details": "Details",
       "about": "About",
@@ -23915,35 +23925,35 @@
     }
   },
   "reminders": {
-    "title": "Loops",
-    "docs": "How loops work",
+    "title": "Triggers",
+    "docs": "How triggers work",
     "tabActive": "Active",
     "tabPaused": "Paused",
     "tabDone": "Done",
-    "emptyTitle": "No loops yet",
-    "emptyDescription": "Ask an agent in any session to check back later, or on repeat. Its loops show up here.",
-    "loadFailed": "Could not load loops",
+    "emptyTitle": "No triggers yet",
+    "emptyDescription": "Ask an agent to check back later or on a schedule.",
+    "loadFailed": "Could not load triggers",
     "retry": "Retry",
     "sessionFilter": "Session: {name}",
     "clearFilter": "Show all sessions",
     "untitledSession": "Untitled session",
-    "columnReminder": "Loop",
+    "columnReminder": "Trigger",
     "columnSchedule": "Schedule",
     "columnSession": "Session",
     "columnWhen": "When",
     "columnActions": "Actions",
-    "selectAll": "Select all loops",
+    "selectAll": "Select all triggers",
     "selectReminder": "Select {title}",
     "selectedCount": "{count} selected",
     "clearSelection": "Clear selection",
     "bulkPause": "Pause selected",
     "bulkResume": "Resume selected",
     "bulkRemove": "Remove selected",
-    "bulkPaused": "{count, plural, one {Paused # loop} other {Paused # loops}}",
-    "bulkResumed": "{count, plural, one {Resumed # loop} other {Resumed # loops}}",
-    "bulkRemoved": "{count, plural, one {Removed # loop} other {Removed # loops}}",
-    "bulkFailed": "{count, plural, one {# loop could not be changed} other {# loops could not be changed}}",
-    "bulkRemoveTitle": "{count, plural, one {Remove # loop?} other {Remove # loops?}}",
+    "bulkPaused": "{count, plural, one {Paused # trigger} other {Paused # triggers}}",
+    "bulkResumed": "{count, plural, one {Resumed # trigger} other {Resumed # triggers}}",
+    "bulkRemoved": "{count, plural, one {Removed # trigger} other {Removed # triggers}}",
+    "bulkFailed": "{count, plural, one {# trigger could not be changed} other {# triggers could not be changed}}",
+    "bulkRemoveTitle": "{count, plural, one {Remove # trigger?} other {Remove # triggers?}}",
     "bulkRemoveDescription": "They stop firing and are deleted. Their sessions keep their history.",
     "once": "Once",
     "every": "Every {period}",
@@ -23954,25 +23964,25 @@
     "pause": "Pause",
     "resume": "Resume",
     "remove": "Remove",
-    "removeTitle": "Remove this loop?",
+    "removeTitle": "Remove this trigger?",
     "removeDescription": "It stops firing and is deleted. The session keeps its history.",
-    "paused": "Loop paused",
-    "resumed": "Loop resumed",
-    "removed": "Loop removed",
-    "updateFailed": "Could not update the loop",
-    "chipLabel": "{count, plural, one {# active loop} other {# active loops}}",
-    "chipTitle": "Loops on this session",
-    "manage": "Manage loops",
-    "openInReminders": "Open in Loops",
+    "paused": "Trigger paused",
+    "resumed": "Trigger resumed",
+    "removed": "Trigger removed",
+    "updateFailed": "Could not update the trigger",
+    "chipLabel": "{count, plural, one {# active trigger} other {# active triggers}}",
+    "chipTitle": "Triggers on this session",
+    "manage": "Manage triggers",
+    "openInReminders": "Open in Triggers",
     "nextRun": "Next run {time}",
     "repeats": "Repeats",
     "timeZone": "Time zone",
     "lastRun": "Last run",
     "lastRunFailed": "Last run failed",
-    "runQueued": "Loop sent to the session",
-    "runFailed": "Could not run the loop",
+    "runQueued": "Trigger queued for the session",
+    "runFailed": "Could not run the trigger",
     "neverRun": "Not run yet",
-    "searchPlaceholder": "Search loops",
+    "searchPlaceholder": "Search triggers",
     "statusAll": "All",
     "timeFilterLabel": "Next run",
     "timeAny": "Any time",
@@ -23980,18 +23990,18 @@
     "timeDay": "Next 24 hours",
     "timeWeek": "Next 7 days",
     "timeLater": "Later",
-    "noMatch": "No loops match",
-    "cardLabel": "Loop",
+    "noMatch": "No triggers match",
+    "cardLabel": "Trigger",
     "cardOneTime": "One-time",
     "cardRecurring": "Recurring",
     "cardManage": "Manage",
-    "gateDescription": "Turn on Loops to let agents and people schedule check-ins that re-prompt a session.",
+    "gateDescription": "Enable scheduled session triggers to let people and agents set check-ins.",
     "emptyActive": "Nothing active",
-    "emptyPaused": "Nothing paused — pause a loop to stop it firing without removing it",
+    "emptyPaused": "Nothing paused — pause a trigger to stop it firing without removing it",
     "emptyDone": "Nothing done yet",
     "allSessions": "All sessions",
     "clearSessionFilter": "Clear session filter",
-    "filterFooter": "{count} of {total, plural, one {# loop} other {# loops}}",
+    "filterFooter": "{count} of {total, plural, one {# trigger} other {# triggers}}",
     "viewLabel": "View",
     "viewList": "List",
     "viewCalendar": "Calendar",
@@ -24009,7 +24019,7 @@
     "calendarPreviousMonth": "Previous month",
     "calendarNextMonth": "Next month",
     "calendarMore": "+{count} more",
-    "calendarMoreOn": "{count, plural, one {# more loop} other {# more loops}} on {date}",
+    "calendarMoreOn": "{count, plural, one {# more trigger} other {# more triggers}} on {date}",
     "calendarSession": "Session",
     "calendarEmptyWeek": "Nothing fires this week",
     "calendarEmptyDay": "Nothing fires this day",
@@ -24245,6 +24255,13 @@
     "connectAgain": "Connect again",
     "lastSeen": "last seen {time}",
     "scopeLine": "Only you can use it, from your private sessions, in every workspace.",
+    "links": {
+      "title": "Linked sessions",
+      "empty": "No session is using this computer now. A private session links when it opens a file or a port here.",
+      "untitled": "Untitled session",
+      "shifted": "Port {port} in the session",
+      "count": "{count, plural, one {# session linked} other {# sessions linked}}"
+    },
     "capabilitiesTitle": "What Kortix can use",
     "capabilitiesHint": "Turn any of these on or off at any time. The next request follows it.",
     "capability": {
@@ -24318,7 +24335,11 @@
   },
   "workingSession": {
     "cta": "Book a working session",
-    "solutions": "Solutions"
+    "solutions": "Solutions",
+    "email": "Work email",
+    "continue": "Continue",
+    "errorEmail": "Enter a valid email address.",
+    "errorWorkEmail": "Use your company email, not a personal one like Gmail."
   },
   "workingSessionPage": {
     "title": "Book a call with our team.",
@@ -24334,14 +24355,6 @@
     "agenda2Body": "See the platform and ask questions along the way.",
     "agenda3Title": "Rollout",
     "agenda3Body": "Discuss deployment, security, pricing and next steps.",
-    "securityLabel": "Security",
-    "proofSecurity": "SOC 2 Type II verified",
-    "deploymentLabel": "Deployment",
-    "proofDeployment": "Cloud, VPC or on-prem",
-    "starsLabel": "Open source",
-    "proofStars": "20,000+ GitHub stars",
-    "microsoftLabel": "Funding",
-    "proofMicrosoft": "Backed by Microsoft",
     "contact": "Prefer to write?",
     "contactLink": "Contact us"
   },
@@ -25503,8 +25516,8 @@
       "closed": "Closed"
     },
     "issue": {
-      "no_heartbeat": "Nothing will wake this goal: its heartbeat loop is missing.",
-      "heartbeat_paused": "The heartbeat loop is paused.",
+      "no_heartbeat": "Nothing will wake this goal: its heartbeat trigger is missing.",
+      "heartbeat_paused": "The heartbeat trigger is paused.",
       "heartbeat_failed": "The last wake failed: {error}",
       "missed_wake": "The last wake is overdue.",
       "ask_overdue": "An ask is past its due time.",
@@ -28609,7 +28622,7 @@
       "appsLoadError": "Could not load the apps.",
       "triggers": {
         "loadError": "Could not load the triggers.",
-        "privateNote": "Triggers can't post into a private channel. Ask an agent in a session to set a loop instead."
+        "privateNote": "Workspace triggers can't post into a private channel. Ask an agent in a thread there to set a session trigger instead."
       },
       "reply": "Reply",
       "rosterTitlePeople": "People",
@@ -29760,6 +29773,19 @@
     "modeCustom": "Use my backups",
     "modeInherit": "Let Kortix pick",
     "modeDisabled": "Show the error",
+    "noBackups": "No backups",
+    "addBackup": "Add a backup",
+    "tryEarlier": "Try earlier",
+    "tryLater": "Try later",
+    "remove": "Remove",
+    "useOwn": "Use its own backups",
+    "openAgent": "Open agent",
+    "special": "Special requests",
+    "imageRequests": "Requests with images",
+    "undo": "Undo",
+    "saved": "Routing saved",
+    "agentSaved": "{agent}: backups saved",
+    "agentFollows": "{agent} follows the workspace",
     "autoModel": "Auto ({model})",
     "sameModels": "The same models",
     "addException": "Add an exception",
@@ -29779,20 +29805,7 @@
     "sourceWorkspace": "Follows the workspace",
     "sourceException": "{model} exception",
     "pickedByKortix": "Picked by Kortix",
-    "errorShown": "The error is shown",
-    "noBackups": "No backups",
-    "addBackup": "Add a backup",
-    "tryEarlier": "Try earlier",
-    "tryLater": "Try later",
-    "remove": "Remove",
-    "useOwn": "Use its own backups",
-    "openAgent": "Open agent",
-    "special": "Special requests",
-    "imageRequests": "Requests with images",
-    "undo": "Undo",
-    "saved": "Routing saved",
-    "agentSaved": "{agent}: backups saved",
-    "agentFollows": "{agent} follows the workspace"
+    "errorShown": "The error is shown"
   },
   "sessionModelSwitch": {
     "agentSession": "Agent session · {id}",
@@ -30488,7 +30501,7 @@
       "models": "Models",
       "repo": "Code",
       "review": "Review",
-      "reminders": "Loops",
+      "reminders": "Triggers",
       "members": "Members",
       "settings": "Settings"
     }
@@ -31273,6 +31286,7 @@
       "noArtifacts": "Nothing published yet.",
       "artifactsFailed": "Artifacts did not load",
       "noTerminal": "The terminal opens once the agent has worked on something.",
+      "sessionFailed": "This session could not be opened.",
       "tab": {
         "review": "Review",
         "artifacts": "Artifacts",
@@ -31521,6 +31535,7 @@
       "settings": "Settings",
       "archived": "Archived",
       "textFromPhone": "Text from your phone",
+      "changeRequests": "{count, plural, one {# change request} other {# change requests}}",
       "workingOn": "Working on {count, plural, one {# thing} other {# things}}"
     },
     "apps": {
@@ -32040,6 +32055,127 @@
     "setupFailedTitle": "Your workspace is not ready yet",
     "setupFailedDescription": "Your trial is active and nothing is lost. Try again to finish the setup.",
     "invitesFailed": "Some invites were not sent: {emails}. Invite them again in Settings."
+  },
+  "signupChat": {
+    "label": "Setting up with Kortix",
+    "change": "Change",
+    "send": "Send",
+    "skip": "Skip",
+    "placeholder": {
+      "work": "Describe the job in your own words",
+      "job": "Or type the job in your own words"
+    },
+    "work": {
+      "ask": "Give me one job and I’ll start on it right now. What kind of work is it?"
+    },
+    "company": {
+      "fromEmail": "Good. Your email says you work at {domain}, so I’ll read that first.",
+      "fromEmailWithJob": "I can start on that. Your email says you work at {domain}, so I’ll read that first.",
+      "notMine": "Not my company",
+      "ask": "Good. One question first, so I start with the right job.",
+      "askWithJob": "I can start on that. One question first.",
+      "askName": "Thanks for telling me. Who do you work for?",
+      "who": "Is Kortix for your company or for you?",
+      "mine": "My company",
+      "mineHint": "I read its website first",
+      "personal": "Just me",
+      "personalHint": "Personal projects and my own work",
+      "which": "Which company? Type its website or its name.",
+      "later": "I’ll tell you later",
+      "understood": "Here is what I understood about {company}.",
+      "sells": "What you sell",
+      "buyers": "Who buys",
+      "stands_out": "What stands out"
+    },
+    "activity": {
+      "workspace": "Setting up your workspace",
+      "reading": "Reading {site}",
+      "read": "Read {site}",
+      "unread": "I found nothing I could read about {site}",
+      "jobs": "Looking for jobs that fit"
+    },
+    "job": {
+      "ask": "Which job should I do first?",
+      "askPersonal": "Then this one is for you. Which job should I do first?",
+      "fallback": {
+        "company": {
+          "first": "Research our top three competitors",
+          "second": "Write a one-page overview of our market",
+          "third": "Find ten companies we could work with"
+        },
+        "personal": {
+          "first": "Compare three options for something I want to buy",
+          "second": "Plan a four-day trip",
+          "third": "Make a study plan for a new skill"
+        }
+      }
+    },
+    "draft": {
+      "label": "Draft",
+      "started": "I started. Part one takes a few seconds.",
+      "failed": "I could not write the first part here. I’ll do it in your workspace.",
+      "untitled": "Your draft",
+      "researching": "Searching the web",
+      "writing": "Writing part 1 of {total}",
+      "written": "Part 1 of {total} ready",
+      "left": "Still to write",
+      "finish": "Finish this document",
+      "finishNote": "Add a card to start your {days}-day free trial. $0 today.",
+      "close": "Close the draft",
+      "preparedFor": "Prepared for {name}"
+    },
+    "tools": {
+      "ask": "While I write: which tools does your team use? You sign in later, only when a job needs it.",
+      "askPersonal": "While I write: which tools do you use? You sign in later, only when a job needs it.",
+      "continue": "{count, plural, one {Continue with # tool} other {Continue with # tools}}"
+    },
+    "heard": {
+      "ask": "Noted. One question for us: how did you hear about Kortix?"
+    },
+    "pay": {
+      "almost": "Finishing part one",
+      "ready": "Part one is ready: “{first}”. {count, plural, one {One part is} other {# parts are}} left, and the last one is “{last}”.",
+      "finish": "To finish, I need a running workspace. Start the free trial and I write the rest while you watch.",
+      "noDraft": "I have your job: “{job}”.",
+      "finishNoDraft": "To do it, I need a running workspace. Start the free trial and I begin while you watch.",
+      "questions": "Questions about the trial",
+      "faq": {
+        "card": {
+          "question": "Why do you need a card?",
+          "answer": "So your agents keep working after day {days} without a stop. Stripe holds the card, not Kortix. You are not charged today."
+        },
+        "after": {
+          "question": "What happens on {date}?",
+          "answer": "The {price} plan starts and renews every month. Your team members are free. If you cancel before {date}, you pay nothing."
+        },
+        "credits": {
+          "question": "What are credits?",
+          "answer": "Credits pay for the models I use and the computers I work on. 100 credits are $1. Your trial has {credits}."
+        },
+        "later": {
+          "question": "Not now",
+          "answer": "No problem. Your job stays here, and so does your workspace. Start the trial when you want me to finish."
+        }
+      }
+    },
+    "trial": {
+      "today": "Today",
+      "todayTerms": "$0. You get {credits} credits and managed models.",
+      "laterTerms": "{price} a month until you cancel.",
+      "orCard": "or pay by card",
+      "loading": "Loading the card form",
+      "declined": "The card was not accepted. Check it and try again.",
+      "starting": "Starting your trial",
+      "note": "No charge today. Cancel before {date} and you pay nothing."
+    },
+    "kickoff": {
+      "job": "Do this job: {job}",
+      "company": "It is for {company}.",
+      "finish": "The attached draft has part one. Keep it and write the other parts: {parts}.",
+      "tools": "When the document is finished, help me connect these tools: {tools}.",
+      "askTools": "When the document is finished, ask me which tools to connect.",
+      "invite": "Then help me invite my team."
+    }
   },
   "signupQuestions": {
     "heardFrom": {

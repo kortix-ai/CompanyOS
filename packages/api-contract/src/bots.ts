@@ -198,10 +198,11 @@ export type BotAvatar = z.infer<typeof BotAvatarSchema>;
 /**
  * What an Agent page's tab shows, after Chat. Chat is not a kind: it is
  * always the first tab and is never stored. `ref` names the target: an
- * artifact id (`artifact`), an App id or slug (`app`), a goal id (`goal`), or
- * one of {@link BOT_TAB_PAGES} (`page`).
+ * artifact id (`artifact`), an App id or slug (`app`), a goal id (`goal`), a
+ * session id (`session`: its chat, `terminal`: its shell, `browser`: its
+ * preview browser), or one of {@link BOT_TAB_PAGES} (`page`).
  */
-export const BOT_TAB_KINDS = ['artifact', 'app', 'goal', 'page'] as const;
+export const BOT_TAB_KINDS = ['artifact', 'app', 'goal', 'session', 'terminal', 'browser', 'page'] as const;
 /** The sections of the Agent's panel a `page` tab opens. */
 export const BOT_TAB_PAGES = ['drive', 'review', 'skills', 'triggers', 'connectors', 'artifacts', 'apps', 'goals'] as const;
 

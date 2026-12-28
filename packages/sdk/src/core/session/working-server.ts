@@ -11,6 +11,7 @@
  * is down and the tab polls `GET .../turn` instead.
  */
 
+import type { SessionTurn } from '../rest/projects-client/sessions';
 import type { WorkingProjection, SendReceipt, AbortReceipt } from './working';
 import { OPTIMISTIC_ABORT_MAX_MS, OPTIMISTIC_RECEIPT_MAX_MS } from './working';
 
@@ -45,6 +46,7 @@ export function serverWorkingVerdictFresh(atMs: number | undefined, nowMs: numbe
 
 export interface ServerWorkingInput {
   working: SessionWorkingVerdict;
+  turns: readonly Pick<SessionTurn, 'turn_token' | 'message_id'>[];
   /** This tab's clock when the frame arrived. */
   atMs: number;
   optimistic: SendReceipt | null;
@@ -96,7 +98,10 @@ export function projectServerWorking(input: ServerWorkingInput): WorkingProjecti
     state: working.state,
     ...(serverWorking && working.pending_delivery ? { pendingDelivery: true as const } : {}),
     source: 'server',
-    turnId: working.turn_token,
+    // A turn token authorizes lifecycle operations; a message id selects a transcript row.
+    turnId: serverWorking && working.turn_token !== null
+      ? input.turns.find((turn) => turn.turn_token === working.turn_token)?.message_id ?? null
+      : null,
     since: Number.isFinite(sinceMs) ? sinceMs : atMs,
     serverOpenTurnToken: serverWorking ? working.turn_token : null,
   };

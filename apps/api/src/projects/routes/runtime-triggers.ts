@@ -149,7 +149,7 @@ export function registerRuntimeTriggersRoutes(): void {
       tags: ['triggers'],
       summary: 'List the kortix.yaml and runtime triggers of a project',
       description:
-        'kortix.yaml triggers (`origin: declared`) and runtime triggers: loops and rows created through POST /triggers/runtime (`origin: runtime`). Each row has a `source` and a `target`. Rows the caller may not read are left out: declared and agent-target rows need project.trigger.read, session-target rows a session the caller can open. `origin=runtime` lists the runtime rows only and reads no kortix.yaml: the response then has no `triggers_paused`, `account_automations_paused` or `errors` (GET /triggers has them).',
+        'kortix.yaml triggers (`origin: declared`) and runtime triggers: scheduled session triggers and rows created through POST /triggers/runtime (`origin: runtime`). Each row has a `source` and a `target`. Rows the caller may not read are left out: declared and agent-target rows need project.trigger.read, session-target rows a session the caller can open. `origin=runtime` lists the runtime rows only and reads no kortix.yaml: the response then has no `triggers_paused`, `account_automations_paused` or `errors` (GET /triggers has them).',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -212,7 +212,7 @@ export function registerRuntimeTriggersRoutes(): void {
       tags: ['triggers'],
       summary: 'Create a runtime trigger',
       description:
-        'Stored in the database, not kortix.yaml: no commit. `target.session_id` wakes that session on every fire (a loop); `target.agent` starts a new session of that agent. A schedule into a session keeps the loop rules (every at least 5m, at/in for a first fire).',
+        'Stored in the database, not kortix.yaml: no commit. `target.session_id` wakes that session on every fire; `target.agent` starts a new session of that agent. A schedule into a session keeps the session trigger rules (every at least 5m, at/in for a first fire).',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -332,7 +332,7 @@ export function registerRuntimeTriggersRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'Read one runtime trigger',
-      description: 'The runtime trigger, with `scheduling`. A session-target one takes the loop gates; an agent-target one project.trigger.read.',
+      description: 'The runtime trigger, with `scheduling`. A session-target one takes the session trigger gates; an agent-target one project.trigger.read.',
       ...auth,
       request: { params: idParams },
       responses: {

@@ -72,6 +72,7 @@ import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
 import { logWindowDecision } from '../../shared/log-window';
 import { PlatinumHttpError } from '../../shared/platinum';
+import { TimeoutError, withTimeout } from '../../shared/with-timeout';
 import { assertUploadName, assertUploadType, UPLOAD_SNIFF_BYTES } from '../../shared/upload-type-policy';
 import { PROVIDER_REMOVED_KEY } from '../reaping/archived-box-removal';
 
@@ -253,7 +254,17 @@ function startCommit(volume: WorkspaceVolume): Promise<void> {
 async function freshen(sessionId: string, volume: WorkspaceVolume, requestedAt: number): Promise<void> {
   const began = performance.now();
   for (let look = 0; ; look++) {
-    const behind = await whatIsMissing(sessionId, volume, requestedAt);
+    let behind: Behind | null;
+    try {
+      // A shared checkpoint can take 120s (including the older queued one),
+      // but this HTTP read must yield before the server's 25s deadline. Keep
+      // the checkpoint running for other readers; never serve its old snapshot.
+      behind = await withTimeout(whatIsMissing(sessionId, volume, requestedAt), Math.max(1, (freshenWaitMs || 8_000) - (performance.now() - began)), 'Workspace freshness');
+    } catch (cause) {
+      if (!(cause instanceof TimeoutError)) throw cause;
+      logRefusal('pending', { session_id: sessionId, waited_ms: Math.round(performance.now() - began), reason: 'freshness_timeout' }, 'info');
+      throw syncPending(503, cause);
+    }
     const waited = Math.round(performance.now() - began);
     if (!behind) {
       if (look > 0) logger.info('[workspace-volume] a read waited for the box’s last writes', { session_id: sessionId, waited_ms: waited, looks: look + 1 });

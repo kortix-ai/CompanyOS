@@ -29088,10 +29088,10 @@
       "no": "いいえ"
     }
   },
-  "imageMenu": {
+  "chatMenu": {
     "copyImage": "画像をコピー",
     "saveImage": "画像を保存",
-    "copyMarkdown": "メッセージをMarkdownでコピー",
+    "copyMessage": "メッセージをコピー",
     "copyRaw": "メッセージをプレーンテキストでコピー",
     "imageCopied": "画像をコピーしました",
     "imageCopyFailed": "画像をコピーできませんでした",

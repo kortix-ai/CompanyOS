@@ -29088,10 +29088,10 @@
       "no": "Não"
     }
   },
-  "imageMenu": {
+  "chatMenu": {
     "copyImage": "Copiar imagem",
     "saveImage": "Salvar imagem",
-    "copyMarkdown": "Copiar mensagem como Markdown",
+    "copyMessage": "Copiar mensagem",
     "copyRaw": "Copiar mensagem como texto simples",
     "imageCopied": "Imagem copiada",
     "imageCopyFailed": "Não foi possível copiar a imagem",

@@ -26,7 +26,7 @@ import { parseFileReferences } from '../../session/thread/message-parsing';
 import { ApprovalNoticeRow } from '../../session/turn/approval-notice-row';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
-import { messageOfImage } from '../../session/media/image-menu';
+import { messageMenu } from '../../session/media/chat-menu';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
 import { bubbleCorners, messageTime, originIsButton, originsOnce, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type PostPart, type WorkStep } from './bot-conversation-items';
 import { dmKey } from './bot-conversation-dm';
@@ -436,7 +436,6 @@ function PostItem({
     <PostedBy sessionId={item.workSessionId}>
       <div
         data-item-key={message ? undefined : target}
-        onContextMenuCapture={messageOfImage(() => item.text)}
         className={cn('flex w-full flex-col items-start gap-0.5', item.origin && 'not-first:mt-3', !message && ITEM_SCROLL_MARGIN)}
       >
         {item.origin ? (
@@ -720,7 +719,6 @@ function PersonItem({
   return (
     <div
       data-item-key={item.key}
-      onContextMenuCapture={messageOfImage(() => text)}
       className={cn('group/message flex w-full flex-col gap-1', ITEM_SCROLL_MARGIN, entering && ENTER)}
     >
       {/* The actions stand at the bubble's bottom edge, beside its last line. */}
@@ -764,7 +762,7 @@ function PersonBubble({
   const own = align === 'end' && OWN_BUBBLE_CLASS;
   if (!quote) {
     return (
-      <Bubble align={align} className={cn(own, edge, shape, width)}>
+      <Bubble align={align} onContextMenuCapture={messageMenu(() => text)} className={cn(own, edge, shape, width)}>
         {text ? <BubbleContent className={MESSAGE_TEXT_CLASS}>{text}</BubbleContent> : null}
       </Bubble>
     );
@@ -772,7 +770,7 @@ function PersonBubble({
   // A reply: a tight inset holds the quote, one line in a page-coloured block, then the
   // person's words on the quote text's left edge.
   return (
-    <Bubble align={align} className={cn(own, edge, 'flex flex-col gap-0.5 p-1 pb-1.5', shape, width)}>
+    <Bubble align={align} onContextMenuCapture={messageMenu(() => text)} className={cn(own, edge, 'flex flex-col gap-0.5 p-1 pb-1.5', shape, width)}>
       <blockquote
         className={cn(
           'bg-background min-w-0 rounded-b-md px-2 py-1',

@@ -29088,10 +29088,10 @@
       "no": "否"
     }
   },
-  "imageMenu": {
+  "chatMenu": {
     "copyImage": "复制图片",
     "saveImage": "保存图片",
-    "copyMarkdown": "将消息复制为 Markdown",
+    "copyMessage": "复制消息",
     "copyRaw": "将消息复制为纯文本",
     "imageCopied": "图片已复制",
     "imageCopyFailed": "无法复制图片",

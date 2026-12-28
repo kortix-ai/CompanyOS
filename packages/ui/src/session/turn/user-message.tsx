@@ -58,6 +58,7 @@ import { MentionChip } from '../thread/mention-chip';
 import {
   type SentAttachment,
 } from '../composer/sent-attachment-previews';
+import { messageMenu } from '../media/chat-menu';
 import type { AttachedFile } from '../composer/types';
 import { uploadedFileRefXml } from '../composer/uploaded-file-refs';
 import {
@@ -701,8 +702,11 @@ export function UserMessageBubble({
   textRef,
   quoted,
   tail = false,
+  onContextMenuCapture,
   children,
 }: {
+  /** The right-click menu of the message (`messageMenu`). */
+  onContextMenuCapture?: React.MouseEventHandler;
   /** The sender's avatar sits above: the top-right corner, under it, is 4px. */
   tail?: boolean;
   /** The text overflows its clamp, so there is something to expand. */
@@ -724,6 +728,7 @@ export function UserMessageBubble({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   return (
     <div
+      onContextMenuCapture={onContextMenuCapture}
       className={cn(
         BUBBLE_SURFACE,
         'relative overflow-hidden',
@@ -1462,7 +1467,7 @@ export const UserMessage = memo(function UserMessage({
     return (
       <div className="flex w-full min-w-0 flex-col items-start gap-1.5">
         {(bodyText || quotedPieces || effectiveCommandInfo) && (
-          <div className={cn(MESSAGE_TEXT_CLASS, 'w-full min-w-0 whitespace-pre-wrap wrap-anywhere select-text')}>
+          <div onContextMenuCapture={messageMenu(() => copyText)} className={cn(MESSAGE_TEXT_CLASS, 'w-full min-w-0 whitespace-pre-wrap wrap-anywhere select-text')}>
             {quotedPieces ? (
               <QuotedMessageBody pieces={quotedPieces} renderText={renderQuotedRun} />
             ) : (
@@ -1540,6 +1545,7 @@ export const UserMessage = memo(function UserMessage({
           reserve={showAuthor && !author}
         >
           <UserMessageBubble
+            onContextMenuCapture={messageMenu(() => copyText)}
             tail={showAuthor && author?.kind !== 'session'}
             canExpand={canExpand}
             expanded={expanded}

@@ -29088,10 +29088,10 @@
       "no": "Ne"
     }
   },
-  "imageMenu": {
+  "chatMenu": {
     "copyImage": "Копирај слику",
     "saveImage": "Сачувај слику",
-    "copyMarkdown": "Копирај поруку као Markdown",
+    "copyMessage": "Копирај поруку",
     "copyRaw": "Копирај поруку као обичан текст",
     "imageCopied": "Слика је копирана",
     "imageCopyFailed": "Копирање слике није успело",

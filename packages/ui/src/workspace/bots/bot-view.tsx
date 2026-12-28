@@ -25,7 +25,7 @@ import { Kbd, KbdGroup } from '../../primitives/kbd';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiPathname, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
-import { ImageMenuArea } from '../../session/media/image-menu';
+import { ChatMenuArea } from '../../session/media/chat-menu';
 import { SessionPanelProvider, useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { useSessionPanelSessionSync } from '../../session/panel/use-session-panel-state';
 import { AgentPinBar, useAgentPins, useMoveBrowserTabs, type AgentPins } from './agent-pins';
@@ -551,8 +551,8 @@ function BotLayout({
   }, [mode, closeDetails]);
 
   return (
-    // One right-click menu for every image of the page: the chat, the message box and the panel.
-    <ImageMenuArea>
+    // One right-click menu for the page's images and the person's own messages.
+    <ChatMenuArea>
       <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:bot-panel-split" className={cn('relative min-h-0 flex-1 overflow-hidden', AGENT_TINT_CLASS)} style={v2 ? agentBubbleStyle(bot.builtin ? bot.color : agentMessageColor(bot.bot_id, bot)) : undefined}>
         <ResizablePanel
           id="bot-chat"
@@ -634,7 +634,7 @@ function BotLayout({
           </Suspense>
         ) : null}
       </ResizablePanelGroup>
-    </ImageMenuArea>
+    </ChatMenuArea>
   );
 }
 

@@ -29,7 +29,7 @@ import { dialogContentZ, dialogOverlayZ, useDialogDepth } from '../../lib/z-stac
 import { Button } from '../../primitives/button';
 import { Dialog, DialogClose, DialogPopup, DialogPortal } from '../../primitives/dialog';
 import Loading from '../../primitives/loading';
-import { ImageMenuArea } from './image-menu';
+import { ChatMenuArea } from './chat-menu';
 
 /** What an item shows: its address, `null` while its bytes load, or that they never came. */
 export type MediaSource = { src: string | null; failed?: boolean };
@@ -172,13 +172,13 @@ function MediaViewerPopup({
           onPointerUp={onPointerUp}
           onPointerCancel={() => (swipeFrom.current = null)}
         >
-          <ImageMenuArea>
+          <ChatMenuArea>
             {items.map((item, at) =>
               seen.has(item.key) || Math.abs(at - index) <= 1 ? (
                 <Slide key={item.key} item={item} distance={at - index} onSelect={() => onMove(item.key)} />
               ) : null,
             )}
-          </ImageMenuArea>
+          </ChatMenuArea>
         </div>
 
         <DialogClose asChild>

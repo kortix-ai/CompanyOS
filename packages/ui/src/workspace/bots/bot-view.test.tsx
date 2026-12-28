@@ -377,6 +377,14 @@ describe('the right panel of tabs beside the chat', () => {
     expect(page.panel()).not.toBeNull();
   });
 
+  test('several files opened at once take a tab each, the last one in front', async () => {
+    const { openInChatSidePanel } = await import('../../internal/stores/chat-side-panel-store');
+    const page = await mount();
+    await act(async () => ['c.md', 'b.csv', 'a.md'].forEach((name) => void openInChatSidePanel({ kind: 'file', path: `/drives/agent/${name}` })));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(strip(page)).toEqual(['Artifacts', 'Apps', 'Tasks', 'c.md', 'b.csv', 'a.md']);
+  });
+
   test('"+" opens a page, not a menu: sections as cards, and a search that also finds things by name', async () => {
     artifacts = [ARTIFACT, { ...ARTIFACT, artifact_id: 'artifact-2', title: 'Another agent\'s plan', agent: 'scribe' }];
     const page = await mount();

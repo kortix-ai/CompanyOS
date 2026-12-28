@@ -153,6 +153,19 @@ describe('chatTimeline', () => {
     expect(anyThreadWaits(followUp.slice(0, 2), T0 + 3_000)).toBe(false);
   });
 
+  test('a run this reader stopped says so at once; a run that ended by itself keeps its moment for the answer', () => {
+    const messages = [msg('a', 1, 'person')];
+    const done = { ...worker('a', 'done'), finished_at: at(10) };
+    const now = T0 + 10_500;
+    expect(chatTimeline({ messages, workers: [done], now }).at(-1)).toMatchObject({ kind: 'working' });
+    const pressed = new Map([[done.session_id, T0 + 9_500]]);
+    expect(chatTimeline({ messages, workers: [done], now, pressed }).at(-1)).toMatchObject({ kind: 'notice', stopped: true });
+    expect(anyThreadWaits(messages, now, [done], pressed)).toBe(false);
+    // An old press says nothing about a later run of the same session.
+    const old = new Map([[done.session_id, T0 - 60_000]]);
+    expect(chatTimeline({ messages, workers: [done], now, pressed: old }).at(-1)).toMatchObject({ kind: 'working' });
+  });
+
   test('a run that ended with no answer (Stop) waits for nothing and says so; an answer or a new ask clears it', () => {
     const messages = [msg('a', 1, 'person')];
     const workers = [{ ...worker('a', 'done'), finished_at: at(10) }];

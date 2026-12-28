@@ -13,7 +13,7 @@ import { markSessionOnScreen } from '../../internal/lib/web-notifications';
 import { ProjectScope } from '../../internal/project-scope';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { uiRoutes } from '../../lib/routes';
-import { closeChatSidePanel } from '../../internal/stores/chat-side-panel-store';
+import { closeChatSidePanel, useChatSidePanelStore, type ChatSidePanelTarget } from '../../internal/stores/chat-side-panel-store';
 import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
 import { cn } from '../../lib/utils';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
@@ -428,18 +428,23 @@ function BotLayout({
   const pins = useAgentPins(projectId, bot.bot_id, canConfigure);
   useMoveBrowserTabs(projectId, bot.bot_id, v2 && canConfigure);
   const key = panelKey(projectId, bot.bot_id);
-  // What the chat opens takes a tab, before the page paints without it.
+  // What the chat opens takes a tab. Read from the store, not from a render: "Open all" asks for several files at once, and a render sees only the last.
   const tPanel = useTranslations('botPage.panel');
   useLayoutEffect(() => {
-    if (!v2 || !opened) return;
+    if (!v2) return;
     const ownArtifact = (url: string) => {
       const ref = parseArtifactUrl(url);
       return ref?.projectId === projectId ? ref.artifactId : null;
     };
-    openPanelTab(key, chatTargetTab(opened, ownArtifact, tPanel('artifact')));
-    closeChatSidePanel();
-    setDetailsOpen(true);
-  }, [v2, opened, key, projectId, tPanel, setDetailsOpen]);
+    const take = ({ target }: { target: ChatSidePanelTarget | null }) => {
+      if (!target) return;
+      openPanelTab(key, chatTargetTab(target, ownArtifact, tPanel('artifact')));
+      closeChatSidePanel();
+      setDetailsOpen(true);
+    };
+    take(useChatSidePanelStore.getState());
+    return useChatSidePanelStore.subscribe(take);
+  }, [v2, key, projectId, tPanel, setDetailsOpen]);
   const mode: PanelMode | null = fileOpen ? 'file' : detailsOpen ? 'details' : null;
   const layer = mode === 'file';
   // Full screen: the same panel, restyled, so a live shell keeps its connection.

@@ -71,7 +71,7 @@ import { dmKey, storedIdOf } from './bot-conversation-dm';
 import { BotConversationEmpty, readGreeted, type BotConversationEmptyProps } from './bot-conversation-empty';
 import { conversationRows, GROUP_GAP_MS, parseReply, postWords, replyExcerpt, showSender, withReply, type ConversationItem } from './bot-conversation-items';
 import { RowView, UnreadLine, type OpenWork } from './bot-conversation-rows';
-import { anyThreadWaits, chatTimeline, type DecidedAsk, liveSessions, runningRoots, withSending } from './bot-conversation-threads';
+import { anyThreadWaits, chatTimeline, type DecidedAsk, endedByStop, liveSessions, runningRoots, withSending } from './bot-conversation-threads';
 import { askKindOf, BotAskCards, useBotAskPlan } from './bot-ask-cards';
 import { BotReviewCard } from './bot-review-card';
 import { type BotAskPlan, lastWroteAt, reviewOfItem, workWaitsOnAsk } from './bot-ask-plan';
@@ -271,6 +271,9 @@ function useSettlingRoots(workers: readonly BotChatWorker[]): readonly string[] 
   return settling;
 }
 
+/** After Stop, when the chat reads its workers again: the run ends a moment after the answer to Stop (ms). */
+const STOP_REREADS_MS = [400, 1_200, 2_500];
+
 /** How long a decided ask keeps its thread waiting while its worker does not run yet (ms): the decision reaches it as a message. */
 const DECIDED_HOLD_MS = 10_000;
 
@@ -355,6 +358,10 @@ interface ThreadedSource {
   workers: readonly BotChatWorker[] | undefined;
   /** The threads with no worker yet (`BotChat.waiting_thread_root_ids`). */
   waitingRoots?: readonly string[];
+  /** The sessions this reader stopped, and when. */
+  pressed?: ReadonlyMap<string, number>;
+  /** Stop was accepted for these sessions. */
+  onStopped?: (sessions: readonly string[]) => void;
   /** The ask the person decided last (`useDecidedAsk`). */
   decided?: DecidedAsk | null;
   /** People who write here: more than one draws other people's runs on the left. */
@@ -454,14 +461,27 @@ export function BotThreadedChat({
   const { sending } = send;
   const dm = useMemo<BotMessagesView>(() => ({ ...stored, messages: withSending(stored.messages, sending) }), [stored, sending]);
   const settling = useSettlingRoots(workers);
+  // Stop: the chat reads its workers again as the run ends, and says so at once.
+  const [pressed, setPressed] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const onStopped = useCallback(
+    (sessions: readonly string[]) => {
+      const at = Date.now();
+      setPressed((map) => new Map([...map, ...sessions.map((id) => [id, at] as const)]));
+      for (const ms of STOP_REREADS_MS) setTimeout(() => void refetchChat(), ms);
+    },
+    [refetchChat],
+  );
   const asks = useBotAskPlan(projectId, bot.bot_id, chat.workers);
   const { decided, held } = useDecidedAsk(asks, stored.messages);
   const waitingRoots = useMemo(
-    () => [...(chat.waiting_thread_root_ids ?? []), ...settling, ...(decided && held ? [decided.rootId] : [])],
-    [chat.waiting_thread_root_ids, settling, decided, held],
+    () => {
+      const stopped = new Set(workers.filter((worker) => endedByStop(worker, pressed)).map((worker) => worker.thread_root_id));
+      return [...(chat.waiting_thread_root_ids ?? []), ...settling.filter((root) => !stopped.has(root)), ...(decided && held ? [decided.rootId] : [])];
+    },
+    [chat.waiting_thread_root_ids, settling, workers, pressed, decided, held],
   );
   // A person's message with no answer yet waits, after a reload too: keep reading until the Agent answers.
-  const waiting = useMemo(() => anyThreadWaits(dm.messages, now, workers), [dm.messages, now, workers]);
+  const waiting = useMemo(() => anyThreadWaits(dm.messages, now, workers, pressed), [dm.messages, now, workers, pressed]);
   // A thread can wait longer than a message reads as waiting: the server's line keeps the chat reading.
   const busy = running || waiting || waitingRoots.length > 0;
   // The clock and the live read follow `busy`, which needs the messages they read: set during render, as React allows.
@@ -525,6 +545,8 @@ export function BotThreadedChat({
       scope: agentChatScope(bot.bot_id),
       workers: chat.workers ?? undefined,
       waitingRoots,
+      pressed,
+      onStopped,
       decided,
       memberCount: chat.member_count,
       canPost: bot.access.use,
@@ -555,7 +577,7 @@ export function BotThreadedChat({
         </>
       ),
     }),
-    [bot, chat.workers, waitingRoots, decided, chat.member_count, t, history, projectId, agentFolder, background, runs, asks.work.length, v2],
+    [bot, chat.workers, waitingRoots, pressed, onStopped, decided, chat.member_count, t, history, projectId, agentFolder, background, runs, asks.work.length, v2],
   );
 
   const main = (
@@ -633,14 +655,14 @@ function ThreadedConversation({
   const workers = source.workers;
   const { failures, post, resend } = send;
   const suggestionsAt = useBotSuggestionsRequestedAt(projectId, source.botId).data ?? null;
-  const { background, waitingRoots, decided } = source;
+  const { background, waitingRoots, decided, pressed, onStopped } = source;
   // Finished work asks once: a new message, or its ×, puts the card away. Needs you keeps the row.
   const work = useAskingReviews(asks.work, reviewOfItem, lastWroteAt(dm.messages, dm.hasOlder));
   const behind = useMemo(() => replySessions(dm.messages, source.runs), [dm.messages, source.runs]);
   const shown = useMemo<ConversationItem[]>(() => {
     // While the Agent looks for suggestions, what it writes is for the Tasks panel, unless the person wrote since.
     const suggesting = suggestionsAt !== null && now - suggestionsAt < BOT_SUGGESTIONS_WAIT_MS && !dm.messages.some((message) => message.author === 'person' && Date.parse(message.created_at) > suggestionsAt);
-    const items: ConversationItem[] = chatTimeline({ messages: dm.messages, workers, waitingRoots, decided, now, background, drafts: suggesting ? [] : live.drafts, adopted: live.adopted }).map((item) => {
+    const items: ConversationItem[] = chatTimeline({ messages: dm.messages, workers, waitingRoots, pressed, decided, now, background, drafts: suggesting ? [] : live.drafts, adopted: live.adopted }).map((item) => {
       const sessions = item.kind === 'bot' ? behind.get(storedIdOf(item) ?? '') : undefined;
       return sessions ? { ...item, sessions } : item;
     });
@@ -650,7 +672,7 @@ function ThreadedConversation({
     const works = items.filter((item) => item.kind === 'working' && !workWaitsOnAsk(item, asks, sentAt));
     // What works now stays last, under a message that did not send.
     return [...items.filter((item) => !working(item)), ...failures.map((entry) => failedItem(entry, viewerId)), ...works];
-  }, [dm.messages, live, workers, now, behind, failures, viewerId, background, waitingRoots, decided, asks, suggestionsAt]);
+  }, [dm.messages, live, workers, now, behind, failures, viewerId, background, waitingRoots, pressed, decided, asks, suggestionsAt]);
   const workRow = shown.findLast((item) => item.kind === 'working');
   // What the reader can miss: a working row is no message.
   const posted = useMemo(() => shown.filter((item) => item.kind !== 'working'), [shown]);
@@ -876,8 +898,8 @@ function ThreadedConversation({
   const { mutate: stopWork } = stop;
   const runningSessions = useMemo(() => (workers ?? []).filter((worker) => worker.status === 'running').map((worker) => worker.session_id), [workers]);
   const onStop = useMemo(
-    () => (canChat && runningSessions.length > 0 ? () => stopWork(runningSessions, { onError: () => errorToast(t('chat.stopFailed')) }) : undefined),
-    [canChat, runningSessions, stopWork, t],
+    () => (canChat && runningSessions.length > 0 ? () => stopWork(runningSessions, { onSuccess: () => onStopped?.(runningSessions), onError: () => errorToast(t('chat.stopFailed')) }) : undefined),
+    [canChat, runningSessions, stopWork, onStopped, t],
   );
   const promptHistory = useMemo(
     () => dm.messages.filter((m) => m.author === 'person' && (!m.user_id || m.user_id === viewerId)).map((m) => m.text),
@@ -935,7 +957,8 @@ function ThreadedConversation({
         ref={setScroller}
         data-chat-scroller=""
         onScroll={onScrollAndSee}
-        className="min-h-0 flex-1 overflow-y-auto"
+        // `relative`: the hidden labels in the messages stay inside. Placed against the page, they made it taller, and a jump to a message slid the header away.
+        className="relative min-h-0 flex-1 overflow-y-auto"
       >
         {empty ? (
           <div className={cn(COLUMN, 'flex flex-col gap-4 pt-24', DOCK_CLEARANCE)}>

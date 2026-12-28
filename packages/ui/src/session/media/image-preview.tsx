@@ -4,7 +4,7 @@ import { Modal, ModalContent, ModalTitle } from '../../primitives/modal';
 import { VisuallyHidden } from '../../lib/base-ui-compat';
 import { useState } from 'react';
 
-import { ChatMenuArea } from './chat-menu';
+import { ImageMenuArea } from './image-menu';
 
 interface ImagePreviewProps {
   src: string;
@@ -34,14 +34,14 @@ export function ImagePreview({ src, alt = 'Image preview', children }: ImagePrev
           <VisuallyHidden>
             <ModalTitle>{alt}</ModalTitle>
           </VisuallyHidden>
-          <ChatMenuArea>
+          <ImageMenuArea>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={src}
               alt={alt}
               className="mx-auto max-h-[85vh] max-w-full rounded-lg object-contain"
             />
-          </ChatMenuArea>
+          </ImageMenuArea>
         </ModalContent>
       </Modal>
     </>

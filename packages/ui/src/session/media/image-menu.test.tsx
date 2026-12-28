@@ -1,4 +1,4 @@
-/** Right-click in a chat: what an image and a message offer, and when the browser keeps the click. */
+/** Right-click in a chat: an image copies or saves, everything else keeps the browser's menu. */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import React, { act } from 'react';
@@ -21,35 +21,12 @@ for (const key of ['Event', 'CustomEvent', 'FocusEvent', 'KeyboardEvent', 'Mouse
   globals[key] = Reflect.get(win, key);
 }
 
-const { ChatMenuArea, messageMenu } = await import('./chat-menu');
-
-let copied = '';
-let copiedHtml = '';
-Object.defineProperty(win.navigator, 'clipboard', {
-  configurable: true,
-  value: {
-    write: async ([item]: { getType(type: string): Promise<Blob> | Blob }[]) => {
-      copied = await (await item!.getType('text/plain')).text();
-      copiedHtml = await (await item!.getType('text/html')).text();
-    },
-    writeText: async (text: string) => {
-      copied = text;
-    },
-  },
-});
-globals.ClipboardItem = class {
-  constructor(private readonly data: Record<string, Promise<Blob> | Blob>) {}
-  getType(type: string) {
-    return this.data[type]!;
-  }
-};
+const { ImageMenuArea } = await import('./image-menu');
 
 let root: Root | null = null;
 afterEach(() => {
   act(() => root?.unmount());
   root = null;
-  copied = '';
-  copiedHtml = '';
   win.document.body.innerHTML = '';
 });
 
@@ -60,11 +37,10 @@ async function rightClick(node: React.ReactNode, side = 200): Promise<boolean> {
   const host = win.document.createElement('div');
   win.document.body.appendChild(host);
   root = createRoot(host as unknown as Container);
-  await act(async () => root?.render(<ChatMenuArea>{node}</ChatMenuArea>));
+  await act(async () => root?.render(<ImageMenuArea>{node}</ImageMenuArea>));
   for (const image of win.document.querySelectorAll('img')) (image as unknown as { getBoundingClientRect: unknown }).getBoundingClientRect = box(side);
   const event = new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 });
   await act(async () => {
-    win.document.querySelector('#target')!.dispatchEvent(new win.MouseEvent('mousedown', { bubbles: true, clientX: 10, clientY: 10 }));
     win.document.querySelector('#target')!.dispatchEvent(event);
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
@@ -75,73 +51,9 @@ const rows = () => [...win.document.querySelectorAll('[role="menuitem"]')].map((
 const IMAGE = ['Copy image', 'Save image'];
 const SRC = 'blob:https://app.example.test/1';
 
-const bubble = (inside: React.ReactNode, text = 'The **new** chart') => <div onContextMenuCapture={messageMenu(() => text)}>{inside}</div>;
-
-describe('right-click on a message', () => {
-  test('offers the two ways to copy it', async () => {
-    expect(await rightClick(bubble(<p id="target">The new chart</p>))).toBe(true);
-    expect(rows()).toEqual(['Copy message', 'Copy message as Markdown']);
-  });
-
-  for (const [row, text, html] of [
-    ['Copy message', 'The new chart', '<p>The <strong>new</strong> chart</p>'],
-    ['Copy message as Markdown', 'The **new** chart', ''],
-  ] as const) {
-    test(row, async () => {
-      await rightClick(bubble(<p id="target">The new chart</p>));
-      const item = [...win.document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent!.trim() === row)!;
-      await act(async () => {
-        (item as unknown as { click(): void }).click();
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      });
-      expect(copied).toBe(text);
-      expect(copiedHtml).toBe(html);
-    });
-  }
-
-  test('a link, a text field, and a message with no words keep the browser menu', async () => {
-    for (const node of [
-      bubble(<a id="target" href="/x">link</a>),
-      bubble(<textarea id="target" />),
-      bubble(<p id="target">x</p>, ' '),
-    ]) {
-      expect(await rightClick(node)).toBe(false);
-      expect(rows()).toEqual([]);
-      act(() => root?.unmount());
-      win.document.body.innerHTML = '';
-    }
-  });
-});
-
-describe('right-click with words selected', () => {
-  const select = (left: number) => {
-    globals.window = Object.assign(Object.create(win), {
-      getSelection: () => ({
-        rangeCount: 1,
-        toString: () => 'chart',
-        removeAllRanges() {},
-        getRangeAt: () => ({ getClientRects: () => [{ left, right: left + 50, top: 0, bottom: 20 }] }),
-      }),
-    });
-  };
-  afterEach(() => {
-    globals.window = win;
-  });
-
-  test('on the words keeps the browser menu', async () => {
-    select(0);
-    expect(await rightClick(bubble(<p id="target">The new chart</p>))).toBe(false);
-  });
-
-  test('somewhere else on the page changes nothing', async () => {
-    select(500);
-    expect(await rightClick(bubble(<p id="target">The new chart</p>))).toBe(true);
-  });
-});
-
 describe('right-click on an image', () => {
-  test('offers the image only, in a message too', async () => {
-    expect(await rightClick(bubble(<img id="target" src={SRC} alt="chart.png" />))).toBe(true);
+  test('offers copy and save', async () => {
+    expect(await rightClick(<img id="target" src={SRC} alt="chart.png" />)).toBe(true);
     expect(rows()).toEqual(IMAGE);
   });
 

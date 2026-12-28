@@ -21,6 +21,7 @@ import { useTranslations } from '../../i18n';
 import {
   channelPromptTail,
   isChannelFileLabel,
+  expandPastedContent,
   neutralizePastedTags,
   sanitizePromptUploadFilename,
   serializePromptWithPastes,
@@ -58,7 +59,6 @@ import { MentionChip } from '../thread/mention-chip';
 import {
   type SentAttachment,
 } from '../composer/sent-attachment-previews';
-import { messageMenu } from '../media/chat-menu';
 import type { AttachedFile } from '../composer/types';
 import { uploadedFileRefXml } from '../composer/uploaded-file-refs';
 import {
@@ -702,11 +702,8 @@ export function UserMessageBubble({
   textRef,
   quoted,
   tail = false,
-  onContextMenuCapture,
   children,
 }: {
-  /** The right-click menu of the message (`messageMenu`). */
-  onContextMenuCapture?: React.MouseEventHandler;
   /** The sender's avatar sits above: the top-right corner, under it, is 4px. */
   tail?: boolean;
   /** The text overflows its clamp, so there is something to expand. */
@@ -728,7 +725,6 @@ export function UserMessageBubble({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   return (
     <div
-      onContextMenuCapture={onContextMenuCapture}
       className={cn(
         BUBBLE_SURFACE,
         'relative overflow-hidden',
@@ -935,11 +931,9 @@ function messagePromptText(blocks: readonly SessionLogBlock[]): string {
   return lines.join('\n').trim();
 }
 
-/** What "Copy message" copies: the prompt with each paste as its text, not its XML, and no `<file>` tag of an attachment. */
+/** What "Copy message" copies: the prompt with each paste as its text, not its XML. */
 export function userMessageCopyText(blocks: readonly SessionLogBlock[]): string {
-  // The tags go from the typed text only: a paste can hold a `<file>` tag as its own words.
-  const { text, pastes } = splitPastedContent(messagePromptText(blocks));
-  return [...pastes.map((paste) => paste.text), parseFileReferences(text).cleanText].filter(Boolean).join('\n\n');
+  return expandPastedContent(messagePromptText(blocks));
 }
 
 /** Memoized: the turn around it renders on every streamed frame of its reply, the prompt never changes. */
@@ -1148,7 +1142,7 @@ export const UserMessage = memo(function UserMessage({
   }, [partPastes, commandBefore.pastes, commandArgs.pastes, fileAttachments]);
 
   const promptText = useMemo(() => messagePromptText(message.blocks), [message.blocks]);
-  const copyText = useMemo(() => userMessageCopyText(message.blocks), [message.blocks]);
+  const copyText = useMemo(() => expandPastedContent(promptText), [promptText]);
 
   const rewindPromptText = useMemo(() => {
     return editablePromptText(promptText, effectiveCommandInfo);
@@ -1467,7 +1461,7 @@ export const UserMessage = memo(function UserMessage({
     return (
       <div className="flex w-full min-w-0 flex-col items-start gap-1.5">
         {(bodyText || quotedPieces || effectiveCommandInfo) && (
-          <div onContextMenuCapture={messageMenu(() => copyText)} className={cn(MESSAGE_TEXT_CLASS, 'w-full min-w-0 whitespace-pre-wrap wrap-anywhere select-text')}>
+          <div className={cn(MESSAGE_TEXT_CLASS, 'w-full min-w-0 whitespace-pre-wrap wrap-anywhere select-text')}>
             {quotedPieces ? (
               <QuotedMessageBody pieces={quotedPieces} renderText={renderQuotedRun} />
             ) : (
@@ -1545,7 +1539,6 @@ export const UserMessage = memo(function UserMessage({
           reserve={showAuthor && !author}
         >
           <UserMessageBubble
-            onContextMenuCapture={messageMenu(() => copyText)}
             tail={showAuthor && author?.kind !== 'session'}
             canExpand={canExpand}
             expanded={expanded}

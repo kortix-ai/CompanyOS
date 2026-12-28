@@ -29088,16 +29088,12 @@
       "no": "No"
     }
   },
-  "chatMenu": {
+  "imageMenu": {
     "copyImage": "Copiar imagen",
     "saveImage": "Guardar imagen",
-    "copyMessage": "Copiar mensaje",
-    "copyMarkdown": "Copiar mensaje como Markdown",
     "imageCopied": "Imagen copiada",
     "imageCopyFailed": "No se pudo copiar la imagen",
-    "imageSaveFailed": "No se pudo guardar la imagen",
-    "messageCopied": "Mensaje copiado",
-    "messageCopyFailed": "No se pudo copiar el mensaje"
+    "imageSaveFailed": "No se pudo guardar la imagen"
   },
   "mediaViewer": {
     "title": "Vista previa",

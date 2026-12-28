@@ -12153,16 +12153,12 @@ const catalog = {
       "no": "No"
     }
   },
-  "chatMenu": {
+  "imageMenu": {
     "copyImage": "Copy image",
     "saveImage": "Save image",
-    "copyMessage": "Copy message",
-    "copyMarkdown": "Copy message as Markdown",
     "imageCopied": "Image copied",
     "imageCopyFailed": "Couldn't copy the image",
-    "imageSaveFailed": "Couldn't save the image",
-    "messageCopied": "Message copied",
-    "messageCopyFailed": "Couldn't copy the message"
+    "imageSaveFailed": "Couldn't save the image"
   },
   "mediaViewer": {
     "title": "Preview",

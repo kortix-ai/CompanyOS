@@ -1,0 +1,86 @@
+/** Right-click in a chat: an image copies or saves, everything else keeps the browser's menu. */
+import { afterEach, describe, expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
+import React, { act } from 'react';
+import { createRoot, type Container, type Root } from 'react-dom/client';
+
+Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
+
+const win = new Window({ width: 1440, height: 900, url: 'https://app.example.test/' });
+const globals = globalThis as Record<string, unknown>;
+globals.window = win;
+globals.document = win.document;
+globals.navigator = win.navigator;
+globals.getComputedStyle = win.getComputedStyle.bind(win);
+globals.requestAnimationFrame = (cb: () => void) => setTimeout(cb, 0);
+globals.cancelAnimationFrame = (id: number) => clearTimeout(id);
+for (const key of Object.getOwnPropertyNames(win)) {
+  if (/^[A-Z]/.test(key) && !(key in globals)) globals[key] = Reflect.get(win, key);
+}
+for (const key of ['Event', 'CustomEvent', 'FocusEvent', 'KeyboardEvent', 'MouseEvent', 'PointerEvent']) {
+  globals[key] = Reflect.get(win, key);
+}
+
+const { ImageMenuArea } = await import('./image-menu');
+
+let root: Root | null = null;
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  win.document.body.innerHTML = '';
+});
+
+const box = (side: number) => () => ({ left: 0, top: 0, right: side, bottom: side, width: side, height: side }) as DOMRect;
+
+/** Right-clicks `#target`; returns whether the page took the click. */
+async function rightClick(node: React.ReactNode, side = 200): Promise<boolean> {
+  const host = win.document.createElement('div');
+  win.document.body.appendChild(host);
+  root = createRoot(host as unknown as Container);
+  await act(async () => root?.render(<ImageMenuArea>{node}</ImageMenuArea>));
+  for (const image of win.document.querySelectorAll('img')) (image as unknown as { getBoundingClientRect: unknown }).getBoundingClientRect = box(side);
+  const event = new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 });
+  await act(async () => {
+    win.document.querySelector('#target')!.dispatchEvent(event);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  return event.defaultPrevented;
+}
+
+const rows = () => [...win.document.querySelectorAll('[role="menuitem"]')].map((row) => row.textContent!.trim());
+const IMAGE = ['Copy image', 'Save image'];
+const SRC = 'blob:https://app.example.test/1';
+
+describe('right-click on an image', () => {
+  test('offers copy and save', async () => {
+    expect(await rightClick(<img id="target" src={SRC} alt="chart.png" />)).toBe(true);
+    expect(rows()).toEqual(IMAGE);
+  });
+
+  test('on the button that holds the image', async () => {
+    expect(await rightClick(<button id="target" type="button"><img src={SRC} alt="" /></button>)).toBe(true);
+    expect(rows()).toEqual(IMAGE);
+  });
+});
+
+describe('the browser keeps its own menu', () => {
+  test('on text, on a link, on an icon and on an image of another site', async () => {
+    const cases: { node: React.ReactNode; side?: number }[] = [
+      { node: <p id="target">words</p> },
+      { node: <a href="/x"><img id="target" src={SRC} alt="" /></a> },
+      { node: <img id="target" src={SRC} alt="" />, side: 20 },
+      { node: <img id="target" src="https://images.example.org/cat.png" alt="" /> },
+    ];
+    for (const { node, side } of cases) {
+      expect(await rightClick(node, side)).toBe(false);
+      expect(rows()).toEqual([]);
+      act(() => root?.unmount());
+      win.document.body.innerHTML = '';
+    }
+  });
+
+  test('and a menu that already answered keeps the click', async () => {
+    await rightClick(<div onContextMenu={(event) => event.preventDefault()}><img id="target" src={SRC} alt="" /></div>);
+    expect(rows()).toEqual([]);
+  });
+});

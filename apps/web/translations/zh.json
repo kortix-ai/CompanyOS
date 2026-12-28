@@ -1730,18 +1730,6 @@
     }
   },
   "sidebar": {
-    "customizeSidebar": "自定义侧边栏",
-    "customizeSidebarDescription": "在两个分组之间拖动项目。",
-    "resetSidebar": "恢复默认",
-    "reorderItem": "重新排序 {name}",
-    "reorderHint": "拖动以重新排序。也可按上下方向键；越过“更多”分隔线会将项目从侧边栏隐藏。",
-    "reorderAnnouncement": "{name}：{group}，第 {position} 位，共 {total} 位",
-    "more": "更多",
-    "inSidebar": "侧边栏",
-    "underMore": "更多",
-    "sidebarEmpty": "将项目拖到这里以在侧边栏中显示。",
-    "moreEmpty": "将项目拖到这里以移入“更多”。",
-    "moreCaption": "“更多”中的项目可从导航下方的“更多”菜单打开。",
     "goals": "目标",
     "evals": "Evals",
     "referAndEarn": "推荐赚取",
@@ -13171,7 +13159,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + 长正文",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "重新登录以继续。",
-      "texte3b9f31f9549": "连接器 连接 mcp openapi postman 集合 连接器",
+      "texte3b9f31f9549": "连接器 连接 mcp openapi postman 集合 连接器 integrations gmail google calendar notion github",
       "text410083735735": "允许",
       "text41089bf34bc8": "同一个连接器，一个 agent 可读取，另一个 agent 不可见。",
       "text41112adcd22c": "配置",
@@ -13333,7 +13321,7 @@
       "text45989de49fb7": "详情",
       "text459a23a5980f": "舒适",
       "text459ff8f45278": "自动配置群组",
-      "text45a12827a72e": "支持 帮助 faq 联系 退款 bug 报告 问题 疑问",
+      "text45a12827a72e": "支持 帮助 faq 联系 退款 bug 报告 问题 疑问 feedback",
       "text45afe4152eb7": "移除映射？",
       "text45b37f9e9c85": "PageShell",
       "text45b895cb8502": "与 IdP 发送的群组声明中的条目进行精确、区分大小写的匹配。",
@@ -20916,7 +20904,6 @@
       "textffeb0c99532f": "快照保留 {value0} 天",
       "text6f52b07880a0": "立即创建快照",
       "text91dc861375bc": "已查看移动端发布策略",
-      "texta37dd5ef6ef2": "自定义侧边栏",
       "text8c712bd7c1ec": "侧边栏 自定义 排序 隐藏 显示 导航 sidebar",
       "text2313fe21ea84": "编辑 {name}",
       "text2b2c3ec032a6": "已转移工作区",
@@ -21757,7 +21744,7 @@
       "textba98740fde39": "ChatGPT 订阅用量",
       "text856bf8853b69": "Claude 订阅用量",
       "text116cd3982a9b": "目标",
-      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact",
+      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact tasks",
       "textb0571ad96905": "目标 目的 成果 结果",
       "text20d55e8c3373": "取消中",
       "text3bd428ea044b": "积分码已创建",
@@ -21938,7 +21925,9 @@
       "textcee36c8326dc": "已创建会话触发器",
       "textbfe2a37f3dad": "已开启或关闭会话触发器",
       "textce08d1b39568": "已立即运行会话触发器",
-      "textf187e0cb213a": "已删除会话触发器"
+      "textf187e0cb213a": "已删除会话触发器",
+      "text98a23e6db343": "新建智能体",
+      "textab9963284132": "创建 添加 智能体 新 机器人"
     },
     "publicShareConfirm": {
       "title": "创建公开链接？",
@@ -22766,7 +22755,10 @@
     "themesHeading": "主题",
     "wallpapersHeading": "壁纸",
     "appearanceSettings": "外观设置",
-    "searchWallpapers": "搜索壁纸..."
+    "searchWallpapers": "搜索壁纸...",
+    "autoReview": "自动审查",
+    "agentSettings": "智能体设置",
+    "downloadApps": "下载应用"
   },
   "personalWelcome": {
     "dismiss": "关闭",
@@ -29086,6 +29078,13 @@
       "no": "否"
     }
   },
+  "imageMenu": {
+    "copyImage": "复制图片",
+    "saveImage": "保存图片",
+    "imageCopied": "图片已复制",
+    "imageCopyFailed": "无法复制图片",
+    "imageSaveFailed": "无法保存图片"
+  },
   "mediaViewer": {
     "title": "预览",
     "close": "关闭预览",
@@ -31059,11 +31058,9 @@
       "modelLabel": "模型",
       "modelDefault": "工作区默认",
       "accessLabel": "访问权限",
-      "addPeople": "添加成员或群组",
       "searchPeople": "搜索成员和群组",
       "loadingPeople": "正在加载成员",
       "noPeople": "未找到成员或群组",
-      "owner": "所有者",
       "addPeopleFailed": "智能体已创建，但无法添加以下成员：{names}"
     },
     "chat": {

@@ -58,6 +58,7 @@ import { useBotRailView } from './bot-rail-state';
 import { BotRowMenu, plainPreview, useBotOpenIntent } from './bot-sidebar-list';
 import { FoldButton } from '../sidebar/fold-button';
 import { BOT_SIGNAL_TONE, useBotRowPreview } from './bot-status';
+import { AgentHoverCard } from './agent-hover-card';
 import { useAgentFileDrop } from './use-agent-file-drop';
 import { MyKortixHoverCard } from './my-kortix-hover-card';
 
@@ -193,16 +194,15 @@ function AgentRow({
   );
   return (
     <SidebarMenuItem {...fileDrop.props} className={cn('rounded-lg', fileDrop.over && 'bg-sidebar-accent')}>
-      {isMyKortixBot(bot) ? (
+      {/* My Kortix says what it is until it has said something. */}
+      {isMyKortixBot(bot) && !bot.last_message ? (
         <MyKortixHoverCard projectId={projectId} botId={bot.bot_id} side="right" align="start">
           {button}
         </MyKortixHoverCard>
-      ) : words ? (
-        <Hint label={words} side="right">
-          {button}
-        </Hint>
       ) : (
-        button
+        <AgentHoverCard projectId={projectId} bot={bot} state={words}>
+          {button}
+        </AgentHoverCard>
       )}
       <BotRowMenu
         projectId={projectId}

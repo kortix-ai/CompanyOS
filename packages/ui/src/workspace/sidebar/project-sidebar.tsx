@@ -29,7 +29,6 @@ import { NewAgentButton } from '../bots/agents-section';
 import { KortixLogo } from '../../primitives/kortix-logo';
 import { ALL_SIDEBAR_BOTS, ProjectBotsNavItem } from './footer/project-bots-nav';
 import { botIdForAgentChat, chatSidebarLayout } from '../bots/bot-nav-model';
-import { CustomizeSidebarModal } from './customize-sidebar-modal';
 import { ProjectSessionList } from './project-session-list';
 import { ProjectSpacesNav } from './project-spaces-nav';
 import { AgentSwitcher } from './agent-switcher';
@@ -274,7 +273,6 @@ export function ProjectSidebar({
           sidebar mode, so opening Customize draws its rows at once instead of a
           skeleton that only the settings page could end. */}
       {settingsHost ? <WorkspaceSettingsRailPublisher projectId={projectId} host={settingsHost} /> : null}
-      <CustomizeSidebarModal projectId={projectId} />
       {railed ? (
         <RailedProjectSidebar
           projectId={projectId}

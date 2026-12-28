@@ -19,7 +19,7 @@ import { isApplePlatform } from '../../internal/lib/keys';
 import { track } from '../../lib/telemetry';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '../../primitives/context-menu';
 import { errorToast, successToast } from '../../primitives/toast';
-import { copyFile, downloadOf, downloadTarget, openInDefaultApp, quickLook, shareFile, type FileTarget } from './file-operations';
+import { copyFile, copyTargetImage, downloadOf, downloadTarget, imageType, openInDefaultApp, quickLook, shareFile, type FileTarget } from './file-operations';
 import { absoluteFilePath, relativeFilePath } from './file-paths';
 
 /** The word this system uses for its file manager. */
@@ -61,6 +61,7 @@ export function FileMenuRows({
   Separator?: ComponentType;
 }) {
   const t = useTranslations('fileActions');
+  const tImage = useTranslations('imageMenu');
   const run = useFileAction();
   const shell = desktopHasFiles();
   const mac = isApplePlatform();
@@ -123,6 +124,19 @@ export function FileMenuRows({
         <Item onClick={() => copyText(relative, t('pathCopied'))}>
           <Copy />
           {t('copyRelativePath')}
+        </Item>
+      ) : null}
+      {target.source.read && imageType(target.name) ? (
+        <Item
+          onClick={() =>
+            run(async () => {
+              await copyTargetImage(target);
+              successToast(tImage('imageCopied'), { compact: true });
+            })
+          }
+        >
+          <Copy />
+          {tImage('copyImage')}
         </Item>
       ) : null}
       {shell && mac && target.source.read ? (

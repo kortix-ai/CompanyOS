@@ -1730,18 +1730,6 @@
     }
   },
   "sidebar": {
-    "customizeSidebar": "Personalizza barra laterale",
-    "customizeSidebarDescription": "Trascina gli elementi tra i due gruppi.",
-    "resetSidebar": "Ripristina predefiniti",
-    "reorderItem": "Riordina {name}",
-    "reorderHint": "Trascina per riordinare. Oppure usa i tasti freccia su e giù; superare «Altro» nasconde l'elemento dalla barra laterale.",
-    "reorderAnnouncement": "{name}: {group}, posizione {position} di {total}",
-    "more": "Altro",
-    "inSidebar": "Barra laterale",
-    "underMore": "Altro",
-    "sidebarEmpty": "Trascina qui un elemento per mostrarlo nella barra laterale.",
-    "moreEmpty": "Trascina qui un elemento per spostarlo in Altro.",
-    "moreCaption": "Gli elementi in Altro si aprono dal menu Altro, sotto la navigazione.",
     "goals": "Obiettivi",
     "evals": "Evals",
     "referAndEarn": "Invita e Guadagna",
@@ -13171,7 +13159,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + corpo lungo",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "Accedi di nuovo per continuare.",
-      "texte3b9f31f9549": "connettori connessioni mcp openapi postman raccolte connettore",
+      "texte3b9f31f9549": "connettori connessioni mcp openapi postman raccolte connettore integrations gmail google calendar notion github",
       "text410083735735": "consenti",
       "text41089bf34bc8": "Lo stesso connettore, leggibile da un agente e invisibile a un altro.",
       "text41112adcd22c": "Provision",
@@ -13333,7 +13321,7 @@
       "text45989de49fb7": "Dettagli",
       "text459a23a5980f": "Confortevole",
       "text459ff8f45278": "Provisiona gruppi automaticamente",
-      "text45a12827a72e": "supporto aiuto faq contatto rimborso segnalazione bug problema domanda",
+      "text45a12827a72e": "supporto aiuto faq contatto rimborso segnalazione bug problema domanda feedback",
       "text45afe4152eb7": "Rimuovere la mappatura?",
       "text45b37f9e9c85": "PageShell",
       "text45b895cb8502": "Corrispondenza esatta, con distinzione tra maiuscole e minuscole, con una voce del claim dei gruppi inviato dall'IdP.",
@@ -20916,7 +20904,6 @@
       "textffeb0c99532f": "Snapshot conservati {value0} giorni",
       "text6f52b07880a0": "Crea snapshot ora",
       "text91dc861375bc": "Criteri di versione mobile visualizzati",
-      "texta37dd5ef6ef2": "Personalizza barra laterale",
       "text8c712bd7c1ec": "barra laterale personalizza riordina nascondi mostra navigazione sidebar",
       "text2313fe21ea84": "Modifica {name}",
       "text2b2c3ec032a6": "Workspace trasferito",
@@ -21757,7 +21744,7 @@
       "textba98740fde39": "Utilizzo dell'abbonamento ChatGPT",
       "text856bf8853b69": "Utilizzo dell'abbonamento Claude",
       "text116cd3982a9b": "Obiettivi",
-      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact",
+      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact tasks",
       "textb0571ad96905": "obiettivi obiettivo traguardi risultati",
       "text20d55e8c3373": "In annullamento",
       "text3bd428ea044b": "Codice credito creato",
@@ -21938,7 +21925,9 @@
       "textcee36c8326dc": "Trigger di sessione creato",
       "textbfe2a37f3dad": "Trigger di sessione attivato o disattivato",
       "textce08d1b39568": "Trigger di sessione eseguito ora",
-      "textf187e0cb213a": "Trigger di sessione eliminato"
+      "textf187e0cb213a": "Trigger di sessione eliminato",
+      "text98a23e6db343": "Nuovo agente",
+      "textab9963284132": "crea agente aggiungi nuovo bot"
     },
     "publicShareConfirm": {
       "title": "Creare un link pubblico?",
@@ -22766,7 +22755,10 @@
     "themesHeading": "Temi",
     "wallpapersHeading": "Sfondi",
     "appearanceSettings": "Impostazioni aspetto",
-    "searchWallpapers": "Cerca sfondi..."
+    "searchWallpapers": "Cerca sfondi...",
+    "autoReview": "Revisione automatica",
+    "agentSettings": "Impostazioni dell'agente",
+    "downloadApps": "Scarica le app"
   },
   "personalWelcome": {
     "dismiss": "Chiudi",
@@ -29086,6 +29078,13 @@
       "no": "No"
     }
   },
+  "imageMenu": {
+    "copyImage": "Copia immagine",
+    "saveImage": "Salva immagine",
+    "imageCopied": "Immagine copiata",
+    "imageCopyFailed": "Impossibile copiare l’immagine",
+    "imageSaveFailed": "Impossibile salvare l’immagine"
+  },
   "mediaViewer": {
     "title": "Anteprima",
     "close": "Chiudi anteprima",
@@ -31059,11 +31058,9 @@
       "modelLabel": "Modello",
       "modelDefault": "Predefinito dello spazio",
       "accessLabel": "Accesso",
-      "addPeople": "Aggiungi persone o gruppi",
       "searchPeople": "Cerca persone e gruppi",
       "loadingPeople": "Caricamento delle persone",
       "noPeople": "Nessuna persona o gruppo trovato",
-      "owner": "Proprietario",
       "addPeopleFailed": "L’agente è stato creato, ma non è stato possibile aggiungere queste persone: {names}"
     },
     "chat": {

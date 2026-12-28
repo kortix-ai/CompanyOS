@@ -12,6 +12,7 @@ import {
   stageDesktopFile,
   type DesktopDownload,
 } from '../../internal/lib/desktop';
+import { copyImageBytes } from '../../session/media/image-actions';
 import type { FileSource } from '../viewer/file-source';
 import { printKind } from './file-paths';
 
@@ -63,6 +64,17 @@ export async function downloadTarget(target: FileTarget, options: { saveAs?: boo
   anchor.download = name;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** The image types a browser can draw, by ending. A read may not say what it holds. */
+const IMAGE_TYPE: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml' };
+
+export const imageType = (name: string): string | undefined => IMAGE_TYPE[name.split('.').pop()!.toLowerCase()];
+
+/** Puts the picture of an image file on the clipboard, as the menu of an image in a chat does. */
+export function copyTargetImage(target: FileTarget): Promise<void> {
+  const { source, path, name } = target;
+  return copyImageBytes(reading(async () => new Blob([await source.read!(path)], { type: imageType(name) })));
 }
 
 /** A copy made for the system stays good this long, then the file is read again. */

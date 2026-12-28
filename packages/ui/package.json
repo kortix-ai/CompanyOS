@@ -308,6 +308,7 @@
     "./internal/icons/solid-check-icon": "./src/internal/icons/solid-check-icon.tsx",
     "./internal/layout/connect-mcp-modal": "./src/internal/layout/connect-mcp-modal.tsx",
     "./internal/layout/open-command-palette": "./src/internal/layout/open-command-palette.ts",
+    "./internal/layout/project-capability-nav": "./src/internal/layout/project-capability-nav.tsx",
     "./internal/layout/project-settings-nav": "./src/internal/layout/project-settings-nav.tsx",
     "./internal/layout/sidebar-opener": "./src/internal/layout/sidebar-opener.ts",
     "./internal/layout/sidebar-toggle": "./src/internal/layout/sidebar-toggle.tsx",
@@ -1763,6 +1764,10 @@
       "./internal/layout/open-command-palette": {
         "types": "./dist/internal/layout/open-command-palette.d.ts",
         "import": "./dist/internal/layout/open-command-palette.js"
+      },
+      "./internal/layout/project-capability-nav": {
+        "types": "./dist/internal/layout/project-capability-nav.d.ts",
+        "import": "./dist/internal/layout/project-capability-nav.js"
       },
       "./internal/layout/project-settings-nav": {
         "types": "./dist/internal/layout/project-settings-nav.d.ts",

@@ -31284,6 +31284,7 @@
       "noArtifacts": "Aún no hay nada publicado.",
       "artifactsFailed": "No se cargaron los artefactos",
       "noTerminal": "La terminal se abre cuando el agente ha trabajado en algo.",
+      "sessionFailed": "No se pudo abrir esta sesión.",
       "tab": {
         "review": "Revisión",
         "artifacts": "Artefactos",

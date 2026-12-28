@@ -211,9 +211,10 @@ export interface Bot {
 
 /**
  * What an Agent page's tab shows. `artifact`: an artifact id. `app`: an App
- * id or slug. `goal`: a goal id. `page`: one of {@link BotTabPage}.
+ * id or slug. `goal`: a goal id. `session`, `terminal`, `browser`: a session id, for
+ * its chat, its shell or its preview browser. `page`: one of {@link BotTabPage}.
  */
-export type BotTabKind = 'artifact' | 'app' | 'goal' | 'page';
+export type BotTabKind = 'artifact' | 'app' | 'goal' | 'session' | 'terminal' | 'browser' | 'page';
 
 /** The sections a `page` tab opens in the Agent's panel. */
 export type BotTabPage = 'drive' | 'review' | 'skills' | 'triggers' | 'connectors' | 'artifacts' | 'apps' | 'goals';

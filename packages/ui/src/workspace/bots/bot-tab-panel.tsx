@@ -2,7 +2,7 @@
 
 import { getWorkspaceSession, type Bot } from '@kortix/sdk';
 import { qk, useArtifact, useProjectApps, useWorkspaceGoal } from '@kortix/sdk/react';
-import { ArrowUpRightIcon, ChatCircleIcon, FileTextIcon, PlusIcon, TargetIcon } from '@phosphor-icons/react';
+import { ArrowUpRightIcon, FileTextIcon, PlusIcon, TargetIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
@@ -25,7 +25,7 @@ import { FilePreview } from '../../session/panel/easy/file-preview';
 import { AppsPanel } from './agent-panel-apps';
 import { AgentPanelProvider, type AgentPanel } from './agent-panel-context';
 import { GoalsPanel } from './agent-panel-goals';
-import { SECTION_ICON } from './agent-panel-icons';
+import { SECTION_ICON, SESSION_ICON } from './agent-panel-icons';
 import { NewTabPage } from './agent-panel-new-tab';
 import { PANEL_TOOLBAR, PinButton } from './agent-panel-toolbar';
 import { AppTabGlyph, ArtifactTabGlyph, appOf, BotAppFrame, pinOf, type AgentPins } from './agent-pins';
@@ -38,6 +38,8 @@ import { TaskRowsSkeleton } from './tasks/task-row';
 import { TasksPanel } from './tasks/tasks-panel';
 import { browserSession, useBotBrowser, type BotChatSessionRef } from './use-bot-browser';
 
+const SessionTerminal = lazy(() => import('./agent-panel-session-tools').then((m) => ({ default: m.SessionTerminal })));
+const SessionBrowser = lazy(() => import('./agent-panel-session-tools').then((m) => ({ default: m.SessionBrowser })));
 const PanelSession = lazy(() => import('./agent-panel-session').then((m) => ({ default: m.PanelSession })));
 const DrivePanel = lazy(() => import('./agent-panel-drive').then((m) => ({ default: m.DrivePanel })));
 const DriveFileTab = lazy(() => import('./agent-panel-drive').then((m) => ({ default: m.DriveFileTab })));
@@ -49,7 +51,7 @@ const TerminalPanel = lazy(() => import('./agent-panel-terminal').then((m) => ({
 /**
  * The Agent page's right panel (⌘I, flag `kortix_v2_ux`): everything the Agent makes, does and holds,
  * in tabs. A tab is a section (Artifacts, Apps, Tasks, …), or one open thing: an artifact, an App, a
- * goal, a file. Whatever opens takes a tab beside the others, so the way to the rest never leaves. "+"
+ * goal, a file, a session, or that session's own terminal or browser. Whatever opens takes a tab beside the others, so the way to the rest never leaves. "+"
  * opens the new-tab page, which lists every section and finds anything by name. The pin keeps the tab
  * on show in the Agent's header, for every member.
  */
@@ -86,7 +88,9 @@ export function BotTabPanel({
   // What the chat opened has no name until it is read.
   const artifact = useArtifact(projectId, shown.item?.kind === 'artifact' && !shown.item.url ? shown.item.id : null);
   const pin = pinOf(shown, (section) => t(`tab.${section}`));
-  const pinTarget = pin && artifact.data ? { ...pin, label: artifact.data.title } : pin;
+  const session = useOpenSession(projectId, shown.item);
+  const ownName = artifact.data?.title ?? sessionName(session.data);
+  const pinTarget = pin && ownName ? { ...pin, label: ownName } : pin;
 
   // A file's key is its path: encoded, so an id never holds a space.
   const tabId = (tab: PanelTab) => `agent-panel-tab-${encodeURIComponent(tab.key)}`;
@@ -260,13 +264,19 @@ function TabLabel({ projectId, tab }: { projectId: string; tab: PanelTab }) {
         ? goal.data?.record.title
         : item?.kind === 'app'
           ? appOf(apps.data, item.id)?.name
-          : session.data && getSessionDisplayTitle(session.data);
-  return <>{(name !== UNTITLED_SESSION_LABEL && name) || labelOf(tab, t)}</>;
+          : sessionName(session.data);
+  return <>{name || labelOf(tab, t)}</>;
 }
 
-/** An open session, for its own name: the entry a link's card reads too. */
+/** A session's own name; null while it has none. */
+function sessionName(session: Parameters<typeof getSessionDisplayTitle>[0] | undefined): string | null {
+  const name = session ? getSessionDisplayTitle(session) : null;
+  return name && name !== UNTITLED_SESSION_LABEL ? name : null;
+}
+
+/** The session a tab is of (its chat, its terminal or its browser), for its own name: the entry a link's card reads too. */
 function useOpenSession(projectId: string, item: PanelItem | undefined) {
-  const id = item?.kind === 'session' ? item.id : '';
+  const id = item?.kind === 'session' || item?.kind === 'terminal' || item?.kind === 'browser' ? item.id : '';
   return useQuery({
     queryKey: qk.project.session(projectId, id),
     queryFn: () => getWorkspaceSession(projectId, id, { showErrors: false }),
@@ -286,7 +296,10 @@ function TabGlyph({ projectId, tab }: { projectId: string; tab: PanelTab }) {
   if (!item) return <PlusIcon />;
   if (item.kind === 'artifact') return <ArtifactTabGlyph projectId={projectId} id={item.id} />;
   if (item.kind === 'app') return <AppTabGlyph projectId={projectId} id={item.id} />;
-  return item.kind === 'goal' ? <TargetIcon /> : item.kind === 'session' ? <ChatCircleIcon /> : <FileTextIcon />;
+  if (item.kind === 'goal') return <TargetIcon />;
+  if (item.kind === 'file') return <FileTextIcon />;
+  const Glyph = SESSION_ICON[item.kind];
+  return <Glyph />;
 }
 
 /** A section while its code loads: the toolbar and rows it draws next. */
@@ -341,6 +354,8 @@ function ItemBody({ projectId, item, onClose }: { projectId: string; item: Panel
   else if (item.kind === 'artifact') body = <ArtifactPanelPreview url={item.url ?? `/workspaces/${projectId}/artifacts/${item.id}`} onClose={onClose} besideChat />;
   else if (item.kind === 'goal') body = GoalViewer ? <GoalViewer projectId={projectId} goalId={item.id} onClose={onClose} /> : <GoalLink projectId={projectId} item={item} />;
   else if (item.kind === 'session') body = <OpenSession projectId={projectId} sessionId={item.id} />;
+  else if (item.kind === 'terminal') body = <SessionTerminal key={item.id} projectId={projectId} sessionId={item.id} />;
+  else if (item.kind === 'browser') body = <SessionBrowser key={item.id} projectId={projectId} sessionId={item.id} onClose={onClose} />;
   else if (item.owner) body = <FilePreview path={item.path} name={item.title} owner={item.owner} onClose={onClose} />;
   // A file of the Drive, opened from the Drive section or by a link in the chat.
   else body = <DriveFileTab projectId={projectId} path={item.path} title={item.title} onClose={onClose} />;

@@ -238,6 +238,29 @@ describe('the working state', () => {
     }
   });
 
+  test("a reply's menu opens the terminal and the browser of the session that wrote it, only with the flag on", async () => {
+    const { registerChatSidePanel, useChatSidePanelStore } = await import('../../internal/stores/chat-side-panel-store');
+    const leave = registerChatSidePanel();
+    const menu = async () => {
+      await act(async () => (document.querySelector('[aria-label="More actions"]') as unknown as HTMLElement).click());
+      return [...document.querySelectorAll('[role="menuitem"]')] as unknown as HTMLElement[];
+    };
+    try {
+      stored = [ask, message({ message_id: 'b', seq: 2, author: 'agent', session_id: 's', thread_root_id: 'a', source: 'cli', text: 'Done.' })];
+      await draw();
+      for (const [label, view] of [['Terminal', 'terminal'], ['Browser', 'browser']] as const) {
+        const item = (await menu()).find((node) => node.textContent === label);
+        await act(async () => item!.click());
+        expect(useChatSidePanelStore.getState().target).toEqual({ kind: 'session', sessionId: 's', title: label, view });
+      }
+      v2 = false;
+      await draw({ chat: { ...CHAT } });
+      expect((await menu()).some((node) => ['Terminal', 'Browser'].includes(node.textContent ?? ''))).toBe(false);
+    } finally {
+      leave();
+    }
+  });
+
   test('a message no worker runs on yet says it starts, never Thinking (KRTX-6061)', async () => {
     stored = [message({ message_id: 'a', text: 'Close the month', created_at: new Date().toISOString() })];
     await draw({ chat: { ...CHAT, waiting_thread_root_ids: ['a'] } });

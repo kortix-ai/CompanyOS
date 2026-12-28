@@ -563,19 +563,35 @@ test('two quick taps on the agent browser open the link of the last one, once', 
   expect(useToolPreviewStore.getState().url).toBe('https://live.example.test/2');
 });
 
-test('a browser link of the session before never opens over the next session', async () => {
-  browserFlag = true;
-  browser = { state: 'running' };
-  let arrive = () => {};
-  await openPanel();
-  mintGate = new Promise((resolve) => { arrive = resolve; });
-  await tap('Agent browser');
-  await act(async () => {
-    tree?.update(<SessionPanelSheet ref={panelRef} sessionId="ses_next" projectId="p1" projectSessionId="s2" />);
+for (const projectSessionId of ['s1', 's2']) {
+  test(`a browser link from another thread never opens over project session ${projectSessionId}`, async () => {
+    const arrive = await tapBrowserAndHold();
+    // ProjectScreen can switch to a child thread without changing the durable session id.
+    await act(async () => {
+      tree?.update(<SessionPanelSheet ref={panelRef} sessionId="ses_next" projectId="p1" projectSessionId={projectSessionId} />);
+    });
+    expect(row('Agent browser')).toBeDefined();
+    await arrive();
+    expect(watched()).toBeNull();
   });
-  expect(row('Agent browser')).toBeDefined();
-  await act(async () => arrive());
-  expect(useToolPreviewStore.getState().url).toBeNull();
+}
+
+test('a browser renewal is discarded when the panel unmounts while its link is in flight', async () => {
+  jest.useFakeTimers();
+  try {
+    const arrive = await tapBrowserAndHold();
+    await arrive();
+    expect(watched()).toBe('https://live.example.test/1');
+    let release = () => {};
+    mintGate = new Promise((resolve) => { release = resolve; });
+    await act(async () => { jest.advanceTimersByTime(12 * 60_000); });
+    expect(minted).toEqual(['view', 'view']);
+    await act(async () => tree?.unmount());
+    await act(async () => release());
+    expect(watched()).toBe('https://live.example.test/1');
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test('the agent browser shows only while it runs, and only with its flag on', async () => {

@@ -100,11 +100,14 @@ export const SessionPanelSheet = React.memo(
           topInset={insets.top}
           enablePanDownToClose
           onAnimate={(_from, to) => setLeaving(to === -1)}
-          onDismiss={() => setOpen(false)}>
+          onDismiss={() => {
+            setOpen(false);
+            setLeaving(false);
+          }}>
           {open ? (
             <SessionPanelBody
               // Another session is another list: nothing the last one waited for opens over it.
-              key={props.projectSessionId}
+              key={`${props.projectId}/${props.projectSessionId}/${props.sessionId}`}
               {...props}
               leaving={leaving}
               // Android does not report a close that a finger caught halfway: a tap on a row does.
@@ -306,6 +309,8 @@ function useAgentBrowser(projectId: string, projectSessionId: string, picks: Rea
   const browser = enabled ? status.data?.browser : null;
 
   const [link, setLink] = React.useState<string | null>(null);
+  // Retire in-flight renewals as soon as the list unmounts.
+  React.useLayoutEffect(() => () => { picks.current += 1; }, [picks]);
   /** The answer to the last tap, until the panel rests. It goes with the list: a panel that leaves opens nothing. */
   const [answer, setAnswer] = React.useState<(() => void) | null>(null);
   React.useEffect(() => {

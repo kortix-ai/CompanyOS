@@ -51,7 +51,7 @@
  *   not resize the sheet, but iOS can still dismiss it from a scroll at its top.
  * - `onAnimate` runs with `toIndex` -1 when the sheet starts to leave the
  *   screen (`dismiss()`, a swipe down, a backdrop tap, a full-screen page over
- *   it), and from -1 to its detent when it comes on screen: it opens, a swipe
+ *   it), and from -1 to its detent once it is back on screen: it opens, a swipe
  *   is let go, the page over it closes. A move between detents reports only its
  *   end (`onChange`). `onDismiss` alone says that the sheet is gone.
  * - gorhom's `stackBehavior` ("switch": hide the lower sheet) has no
@@ -353,13 +353,15 @@ export const NativeSheet = React.forwardRef<BottomSheetModal, NativeSheetProps>(
       nativeContainerStyle={background ? { backgroundColor: background } : undefined}
       onWillAppear={() => {
         appearedRef.current = true;
-        onAnimateRef.current?.(-1, detentAt, 0, 0);
       }}
       onWillDisappear={() => {
         // A close from code was reported by `dismiss`.
         if (phaseRef.current === 'open') onAnimateRef.current?.(detentAt, -1, 0, 0);
       }}
       onDidAppear={() => {
+        // If a dismiss interrupted the open, the native side finishes opening before it closes.
+        if (phaseRef.current !== 'open') return;
+        onAnimateRef.current?.(-1, detentAt, 0, 0);
         setSettled(true);
         // A body that changed height while the sheet presented (a list that
         // loaded) sends no new layout once it rests: apply the latest one.

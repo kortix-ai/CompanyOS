@@ -2,7 +2,7 @@
 
 import { getWorkspaceSession, type Bot } from '@kortix/sdk';
 import { qk, useArtifact, useProjectApps, useWorkspaceGoal } from '@kortix/sdk/react';
-import { ArrowUpRightIcon, FileTextIcon, PlusIcon, TargetIcon } from '@phosphor-icons/react';
+import { ArrowUpRightIcon, FileTextIcon, PlusIcon, PushPinIcon, PushPinSlashIcon, TargetIcon, XSquareIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
@@ -17,13 +17,14 @@ import { UNTITLED_SESSION_LABEL, getSessionDisplayTitle } from '../../internal/l
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '../../primitives/context-menu';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import Hint from '../../primitives/hint';
 import { Skeleton } from '../../primitives/skeleton';
 import { UiLink, useUiComponents, useUiHostConfig } from '../../providers/ui-provider';
 import { FilePreview } from '../../session/panel/easy/file-preview';
 import { AppsPanel } from './agent-panel-apps';
-import { AgentPanelProvider, type AgentPanel } from './agent-panel-context';
+import { AgentPanelProvider, useAgentPanel, type AgentPanel } from './agent-panel-context';
 import { GoalsPanel } from './agent-panel-goals';
 import { SECTION_ICON, SESSION_ICON } from './agent-panel-icons';
 import { NewTabPage } from './agent-panel-new-tab';
@@ -114,6 +115,10 @@ export function BotTabPanel({
   }, [shownId, tabs.length]);
   // The new-tab page alone has nothing to go back to.
   const closable = tabs.length > 1 || shown.key !== NEW_TAB;
+  const closeOtherTabs = (kept: PanelTab) => {
+    open(kept);
+    for (const tab of tabs) if (tab.key !== kept.key) closePanelTab(key, tab.key);
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!(event.target as HTMLElement).matches('[role="tab"]')) return;
     const at = tabs.indexOf(shown);
@@ -166,8 +171,9 @@ export function BotTabPanel({
               {tabs.map((tab) => {
                 const on = tab === shown;
                 return (
+                  <ContextMenu key={tab.key}>
+                  <ContextMenuTrigger asChild>
                   <span
-                    key={tab.key}
                     role="presentation"
                     className="group/tab relative flex shrink-0 items-center"
                     onAuxClick={(event) => {
@@ -213,6 +219,15 @@ export function BotTabPanel({
                       </Button>
                     ) : null}
                   </span>
+                  </ContextMenuTrigger>
+                  <ContextMenuContent>
+                    <TabMenu
+                      tab={tab}
+                      onClose={closable ? () => closePanelTab(key, tab.key) : undefined}
+                      onCloseOthers={tabs.length > 1 ? () => closeOtherTabs(tab) : undefined}
+                    />
+                  </ContextMenuContent>
+                  </ContextMenu>
                 );
               })}
             </FadedScrollArea>
@@ -244,6 +259,54 @@ export function BotTabPanel({
         </div>
       </aside>
     </AgentPanelProvider>
+  );
+}
+
+/**
+ * What a right click on a tab offers, the same for every tab: the way to the session's own page, the
+ * pin and Close. What acts on a whole tab stands here, never as a button inside the tab's content.
+ */
+function TabMenu({ tab, onClose, onCloseOthers }: { tab: PanelTab; onClose?: () => void; onCloseOthers?: () => void }) {
+  const t = useTranslations('botPage.panel');
+  const tArtifacts = useTranslations('artifacts');
+  const tTabs = useTranslations('desktopTabs');
+  const { projectId, pins } = useAgentPanel();
+  const { item } = tab;
+  const artifact = useArtifact(projectId, item?.kind === 'artifact' && !item.url ? item.id : null);
+  const session = useOpenSession(projectId, item);
+  const target = pins.canEdit ? pinOf(tab, (section) => t(`tab.${section}`)) : null;
+  const pinned = target ? pins.find(target) : undefined;
+  const ofSession = item?.kind === 'session' || item?.kind === 'terminal' || item?.kind === 'browser' ? item.id : null;
+  return (
+    <>
+      {ofSession ? (
+        <ContextMenuItem asChild>
+          <UiLink href={uiRoutes().session(projectId, ofSession)}>
+            <ArrowUpRightIcon />
+            {tArtifacts('openSession')}
+          </UiLink>
+        </ContextMenuItem>
+      ) : null}
+      {target ? (
+        <ContextMenuItem onSelect={() => (pinned ? pins.remove(pinned) : pins.add({ ...target, label: artifact.data?.title ?? sessionName(session.data) ?? target.label }))}>
+          {pinned ? <PushPinSlashIcon /> : <PushPinIcon />}
+          {tArtifacts(pinned ? 'unpin' : 'pin')}
+        </ContextMenuItem>
+      ) : null}
+      {(ofSession || target) && (onClose || onCloseOthers) ? <ContextMenuSeparator /> : null}
+      {onClose ? (
+        <ContextMenuItem onSelect={onClose}>
+          <Close />
+          {t('close')}
+        </ContextMenuItem>
+      ) : null}
+      {onCloseOthers ? (
+        <ContextMenuItem onSelect={onCloseOthers}>
+          <XSquareIcon />
+          {tTabs('closeOthers')}
+        </ContextMenuItem>
+      ) : null}
+    </>
   );
 }
 
@@ -353,7 +416,7 @@ function ItemBody({ projectId, item, onClose }: { projectId: string; item: Panel
   if (item.kind === 'app') body = <BotAppFrame projectId={projectId} appId={item.id} />;
   else if (item.kind === 'artifact') body = <ArtifactPanelPreview url={item.url ?? `/workspaces/${projectId}/artifacts/${item.id}`} onClose={onClose} besideChat />;
   else if (item.kind === 'goal') body = GoalViewer ? <GoalViewer projectId={projectId} goalId={item.id} onClose={onClose} /> : <GoalLink projectId={projectId} item={item} />;
-  else if (item.kind === 'session') body = <OpenSession projectId={projectId} sessionId={item.id} />;
+  else if (item.kind === 'session') body = <PanelSession key={item.id} projectId={projectId} sessionId={item.id} />;
   else if (item.kind === 'terminal') body = <SessionTerminal key={item.id} projectId={projectId} sessionId={item.id} />;
   else if (item.kind === 'browser') body = <SessionBrowser key={item.id} projectId={projectId} sessionId={item.id} onClose={onClose} />;
   else if (item.owner) body = <FilePreview path={item.path} name={item.title} owner={item.owner} onClose={onClose} />;
@@ -363,26 +426,6 @@ function ItemBody({ projectId, item, onClose }: { projectId: string; item: Panel
     <InPanelTabProvider>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden [&>*]:min-h-0 [&>*]:flex-1">{body}</div>
     </InPanelTabProvider>
-  );
-}
-
-/** An open session, live, and the way to its own page. */
-function OpenSession({ projectId, sessionId }: { projectId: string; sessionId: string }) {
-  const t = useTranslations('artifacts');
-  return (
-    <div className="flex flex-col">
-      <div className={cn(PANEL_TOOLBAR, 'justify-end')}>
-        <Button asChild variant="outline">
-          <UiLink href={uiRoutes().session(projectId, sessionId)}>
-            <ArrowUpRightIcon />
-            {t('openSession')}
-          </UiLink>
-        </Button>
-      </div>
-      <div className="min-h-0 flex-1">
-        <PanelSession key={sessionId} projectId={projectId} sessionId={sessionId} />
-      </div>
-    </div>
   );
 }
 

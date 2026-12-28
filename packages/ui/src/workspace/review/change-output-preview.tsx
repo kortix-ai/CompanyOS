@@ -17,6 +17,7 @@ import { ProjectFilesProvider } from '../../files/project/context';
 import { useProjectFileSource } from '../../files/project/file-source';
 import { getFileIcon } from '../../files/project/components/file-icon';
 import { FilePreviewModal } from '../../files/viewer/file-preview-modal';
+import { hasViewSwitch } from '../../files/viewer/view-switch';
 import type { FileSource } from '../../files/viewer/file-source';
 import {
   CommentModeButton,
@@ -117,7 +118,7 @@ function OutputPreviewModal({
       source={source}
       positionLabel={paths.length > 1 ? tOutcome('position', { index: index + 1, total: paths.length }) : undefined}
       statusSlot={
-        type ? (
+        type && !hasViewSwitch(path) ? (
           <span data-file-type={type} className="text-muted-foreground shrink-0 text-xs font-medium">
             {type}
           </span>

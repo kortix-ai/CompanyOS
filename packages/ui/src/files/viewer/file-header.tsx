@@ -5,15 +5,10 @@ import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
 import Loading from '../../primitives/loading';
 import { StatusDot } from '../../primitives/status';
-import { cn } from '../../lib/utils';
 import {
   WarningIcon as AlertTriangle,
-  BracketsCurlyIcon as Braces,
   CheckIcon as Check,
   WarningCircleIcon as CircleAlert,
-  CodeIcon as Code,
-  EyeIcon as Eye,
-  GlobeIcon as Globe,
   ArrowCounterClockwiseIcon as RotateCcw,
   FloppyDiskIcon as Save,
   PaperPlaneTiltIcon,
@@ -21,13 +16,14 @@ import {
 import type { ComponentType, ReactNode, Dispatch, SetStateAction, MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { FileContent } from './file-source';
+import { ViewSwitch } from './view-switch';
 import { Download } from '../../internal/icons/download';
 
 interface FileHeaderProps {
   showHeader: boolean;
   /** A host toolbar to render into (`FilePreviewModal`). The host owns the
-   *  name, path, Download and the Markdown toggle, so only the edit state and
-   *  the HTML/JSON view toggles go there. */
+   *  name, path, Download and the Preview / Code switch, so only the edit state
+   *  and the JSON switch go there. */
   headerSlot?: HTMLElement | null;
   Breadcrumbs: ComponentType<{ filePath: string }> | undefined;
   filePath: string;
@@ -46,7 +42,7 @@ interface FileHeaderProps {
   handleDiscard: () => void;
   isHtmlFile: boolean;
   isHtmlPreview: boolean;
-  setIsHtmlPreview: Dispatch<SetStateAction<boolean>>;
+  setIsHtmlPreview: (next: boolean) => void;
   isJsonFile: boolean;
   isJsonTreeView: boolean;
   setIsJsonTreeView: Dispatch<SetStateAction<boolean>>;
@@ -174,56 +170,26 @@ export function FileHeader({
           </Hint>
         </>
       )}
-
-      {/* HTML preview toggle */}
-      {isHtmlFile && (
-        <Hint
-          label={isHtmlPreview ? tI18nHardcoded.raw('i18nComplete.text6ee818aa2de3') : 'Preview'}
-          side="bottom"
-        >
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={
-              isHtmlPreview ? tI18nHardcoded.raw('i18nComplete.text6ee818aa2de3') : 'Preview'
-            }
-            aria-pressed={isHtmlPreview}
-            className={cn('active:scale-[0.96]', isHtmlPreview && 'text-primary')}
-            onClick={() => setIsHtmlPreview((v) => !v)}
-          >
-            {isHtmlPreview ? <Code className="h-4 w-4" /> : <Globe className="h-4 w-4" />}
-          </Button>
-        </Hint>
-      )}
-
-      {/* JSON tree toggle */}
-      {isJsonFile && fileContent?.type === 'text' && (
-        <Hint
-          label={
-            isJsonTreeView
-              ? tI18nHardcoded.raw('i18nComplete.text6ee818aa2de3')
-              : tI18nHardcoded.raw('i18nComplete.text4f50bda41e87')
-          }
-          side="bottom"
-        >
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={
-              isJsonTreeView
-                ? tI18nHardcoded.raw('i18nComplete.text6ee818aa2de3')
-                : tI18nHardcoded.raw('i18nComplete.text4f50bda41e87')
-            }
-            aria-pressed={isJsonTreeView}
-            className={cn('active:scale-[0.96]', isJsonTreeView && 'text-primary')}
-            onClick={() => setIsJsonTreeView((v) => !v)}
-          >
-            <Braces className="h-4 w-4" />
-          </Button>
-        </Hint>
-      )}
     </>
   );
+
+  // One switch for every file with two forms. A host toolbar draws it for HTML and Markdown itself.
+  const text = fileContent?.type === 'text';
+  let viewSwitch: ReactNode = null;
+  if (isJsonFile && text) {
+    viewSwitch = (
+      <ViewSwitch
+        fileName={filePath}
+        rendered={isJsonTreeView}
+        onRenderedChange={setIsJsonTreeView}
+        renderedLabel={tI18nHardcoded.raw('i18nComplete.text4f50bda41e87')}
+      />
+    );
+  } else if (headerSlot === undefined && isHtmlFile) {
+    viewSwitch = <ViewSwitch fileName={filePath} rendered={isHtmlPreview} onRenderedChange={setIsHtmlPreview} />;
+  } else if (headerSlot === undefined && hasPreviewToggle && text) {
+    viewSwitch = <ViewSwitch fileName={filePath} rendered={isMarkdownPreview} onRenderedChange={setIsMarkdownPreview} />;
+  }
 
   // `null` while the host toolbar mounts: render nothing rather than a row.
   if (headerSlot !== undefined) {
@@ -231,6 +197,7 @@ export function FileHeader({
       ? createPortal(
           <div className="flex shrink-0 items-center gap-1">
             {status}
+            {viewSwitch}
             {editActions}
           </div>,
           headerSlot,
@@ -242,35 +209,13 @@ export function FileHeader({
   return (
     <div className="border-border flex h-10 shrink-0 items-center gap-2 border-b px-3 py-1.5">
       <div className="flex min-w-0 flex-1 items-center gap-1">
+        {viewSwitch}
         {Breadcrumbs && <Breadcrumbs filePath={filePath} />}
         {status}
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5">
         {editActions}
-
-        {/* Markdown / Mermaid preview toggle */}
-        {hasPreviewToggle && fileContent?.type === 'text' && (
-          <Hint
-            label={
-              isMarkdownPreview ? tI18nHardcoded.raw('i18nComplete.text6ee818aa2de3') : 'Preview'
-            }
-            side="bottom"
-          >
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={
-                isMarkdownPreview ? tI18nHardcoded.raw('i18nComplete.text6ee818aa2de3') : 'Preview'
-              }
-              aria-pressed={isMarkdownPreview}
-              className={cn('active:scale-[0.96]', isMarkdownPreview && 'text-primary')}
-              onClick={() => setIsMarkdownPreview((v) => !v)}
-            >
-              {isMarkdownPreview ? <Code className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </Button>
-          </Hint>
-        )}
 
         {/* Additional header actions from parent */}
         {headerActions}

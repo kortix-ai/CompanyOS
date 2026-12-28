@@ -197,6 +197,9 @@ export interface FileContentRendererProps {
    *  preview/source toggle into its own chrome. */
   markdownPreview?: boolean;
   onMarkdownPreviewChange?: (preview: boolean) => void;
+  /** The same for an HTML page: rendered or its code. */
+  htmlPreview?: boolean;
+  onHtmlPreviewChange?: (preview: boolean) => void;
   /**
    * Optional: report load status to the caller. Used by `show` tool cards to
    * hide a dead/renamed file reference (→ 'error') instead of rendering the
@@ -268,6 +271,8 @@ function SingleFileRenderer({
   readOnly = false,
   markdownPreview,
   onMarkdownPreviewChange,
+  htmlPreview,
+  onHtmlPreviewChange,
   onStatusChange,
   imageControls,
   fitOnOpen = false,
@@ -298,6 +303,8 @@ function SingleFileRenderer({
     readOnly,
     markdownPreview,
     onMarkdownPreviewChange,
+    htmlPreview,
+    onHtmlPreviewChange,
     onStatusChange,
     targetLine,
     lastSaves,

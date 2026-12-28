@@ -207,8 +207,10 @@ test('an output from a session opens beside its conversation; the activity takes
     expect(document.querySelector('[data-testid="review-bar"]')?.textContent).toContain('Monthly report');
     expect(body.querySelector('header')).toBeNull();
     expect(chat.querySelector(':scope > header')).not.toBeNull();
-    // What the reply is about, and the review's own verdicts, stay on screen together.
-    expect(document.querySelector('[data-testid="review-chat-about"]')?.textContent).toBe('Monthly report');
+    // The work names itself beside the chat: no chip repeats it over the reply box, and no button stands for the
+    // session's page. The bar's menu opens it.
+    expect(document.querySelector('[data-testid="review-chat-about"]')).toBeNull();
+    expect(chat.querySelector('a[aria-label="Open page"]')).toBeNull();
     expect(button('Request changes')).toBeDefined();
     expect(chat.textContent).toContain('Make it blue');
     expect(chat.textContent).toContain('Not sent');

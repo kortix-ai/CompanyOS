@@ -29,7 +29,7 @@ test.skipIf(!url)('session backfill keeps short batches and gives vacuum its own
     const builder = new MigrationBuilder({
       query: client.query.bind(client),
       select: async (query, values?) => (await client.query(query, values)).rows,
-    }, {}, false, { log: () => {} });
+    }, {}, false, { info: () => {}, warn: () => {}, error: () => {} });
     await up(builder);
     expect((await client.query('show statement_timeout')).rows[0].statement_timeout).toBe('30min');
     expect((await client.query('select distinct value from public.batch_budgets')).rows).toEqual([{ value: '30s' }]);

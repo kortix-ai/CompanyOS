@@ -71,6 +71,7 @@ import { useOpenFile } from '../../../files/actions/open-file';
 import { useSessionIds } from '../../../providers/session-ids';
 import { SESSION_BAR_CLASS } from '../../../internal/layout/panel-chrome';
 import { cn } from '../../../lib/utils';
+import { useOverPage } from '../../../files/viewer/over-page';
 import { useFilesScope } from '../../../files/runtime/hooks/use-files-scope';
 
 // zustand v5's own hook feeds React's `useSyncExternalStore` a
@@ -83,6 +84,8 @@ import { useFilesScope } from '../../../files/runtime/hooks/use-files-scope';
 // reactivity via `subscribe`, no behavior change in the browser or real SSR.
 /** The toolbar's Refresh control, as both toolbars take it. */
 type ViewerRefresh = { onRefresh: () => void; refreshing: boolean };
+
+const noPanel = () => {};
 
 const getSandboxAliveSnapshot = () => {
   const s = useRuntimeConnectionStore.getState();
@@ -274,7 +277,9 @@ export function FilePreview({
     link: holder ? sessionFileLink(holder, path) : driveLink,
   };
   // The desktop app's File menu acts on the file this shows.
-  useOpenFile(target, useToggleExpanded());
+  const overPage = useOverPage();
+  const toggleExpanded = useToggleExpanded();
+  useOpenFile(target, overPage ? overPage.toPanel : toggleExpanded);
 
   // Opening at fit-to-page is PDF-only. It is the one renderer here whose zoom
   // is a real mode rather than a scaled stage, so it can meet the fitted column
@@ -321,7 +326,9 @@ export function FilePreview({
   // `resolveSideSize`). Only the branches that actually SHOW a document report:
   // the loading, error, and text branches keep today's width, because a spinner
   // and a paragraph have no shape of their own to honor.
-  const setPanelAspect = useKortixComputerStore((s) => s.setPanelAspect);
+  // Over the page there is no panel to size.
+  const setStoredAspect = useKortixComputerStore((s) => s.setPanelAspect);
+  const setPanelAspect = overPage ? noPanel : setStoredAspect;
 
   const sandboxAlive = useSyncExternalStore(
     useRuntimeConnectionStore.subscribe,

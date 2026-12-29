@@ -645,8 +645,10 @@ export interface BotMessageOrigin {
   kind: 'task' | 'suggestions' | 'reminder' | 'trigger' | 'channel' | 'change_request';
   /** The task's id, the trigger's slug, the channel (`slack`, `email`, …) or the change request's id. */
   id: string | null;
-  /** The task's title, the trigger's slug or the change request's number. */
+  /** The task's title, the first words of the reminder, the trigger's slug, the channel's place (`#general`, an email's subject) or sender, or the change request's number. */
   label: string | null;
+  /** What fires a `trigger`: `cron`, `webhook`, `monitor`, `event`, `app`, `log`, `change_request` or `manual`. Absent for other kinds and from an older server. */
+  trigger_type?: string | null;
 }
 
 /** A file a message carries: a path in the workspace of the session that posted it. */

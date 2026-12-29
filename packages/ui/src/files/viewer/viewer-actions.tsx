@@ -49,6 +49,7 @@ import {
 import { track } from '../../lib/telemetry';
 import { cn } from '../../lib/utils';
 import { useInPanelTab } from './in-panel-tab';
+import { useOverPage } from './over-page';
 import { useIsExpanded, useToggleExpanded } from '../../internal/stores/kortix-computer-store';
 import type { CreateSessionPublicShareInput } from '@kortix/sdk';
 import {
@@ -572,6 +573,7 @@ export function RefreshButton({
  *
  * Absent on mobile, where the drawer never reads `isExpanded` and the control
  * would be dead weight. Self-gating so every toolbar can mount it the same way.
+ * In the window over the page (`FileOverPage`) the bigger place is the right panel.
  */
 export function PanelWidthButton({
   isMobile,
@@ -583,21 +585,24 @@ export function PanelWidthButton({
   const isExpanded = useIsExpanded();
   const toggleExpanded = useToggleExpanded();
   const inTab = useInPanelTab();
+  const overPage = useOverPage();
+  const tMedia = useTranslations('mediaViewer');
 
-  if (isMobile || inTab) return null;
+  if ((isMobile && !overPage) || inTab) return null;
 
-  const label = isExpanded ? 'Exit full screen' : 'Full screen';
+  const minimize = isExpanded && !overPage;
+  const label = overPage ? tMedia('openInPanel') : isExpanded ? 'Exit full screen' : 'Full screen';
 
   return (
     <Hint label={label} side="bottom">
       <Button
         variant={variant}
         size="icon"
-        onClick={toggleExpanded}
+        onClick={overPage ? overPage.toPanel : toggleExpanded}
         aria-label={label}
         className="shrink-0 active:scale-[0.96]"
       >
-        {isExpanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+        {minimize ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
       </Button>
     </Hint>
   );

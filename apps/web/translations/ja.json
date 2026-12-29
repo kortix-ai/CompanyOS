@@ -31275,6 +31275,10 @@
         "task": "タスク",
         "reminder": "リマインダー",
         "trigger": "トリガー",
+        "schedule": "スケジュール",
+        "webhook": "Webhook",
+        "monitor": "モニター",
+        "event": "アプリイベント",
         "channel": "チャンネル",
         "email": "メール",
         "phone": "電話",
@@ -31284,7 +31288,6 @@
       "progress": {
         "stillOnStep": "まだこのステップです",
         "place": "{number}/{total}",
-        "steps": "{count, plural, other {# ステップ}}",
         "more": "{count, plural, other {他 # 件}}"
       },
       "stepOn": {
@@ -31334,6 +31337,12 @@
       "remindNoChat": "最初のメッセージを送ってからリマインダーを設定してください",
       "remindThisChat": "このチャット",
       "stopped": "回答の前に停止しました",
+      "session": {
+        "versions": "{count, plural, other {# 個のバージョン}}",
+        "images": "{count, plural, other {# 枚の画像}}",
+        "files": "{count, plural, other {# 件のファイル}}",
+        "hide": "{name} を非表示"
+      },
       "sessionsBehind": "{count, plural, other {# 件のセッション}}"
     },
     "add": {

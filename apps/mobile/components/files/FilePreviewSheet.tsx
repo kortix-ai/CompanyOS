@@ -24,7 +24,7 @@
  * (`lib/files/save-to-device`).
  */
 import * as React from 'react';
-import { Platform, View } from 'react-native';
+import { View } from 'react-native';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useColorScheme } from 'nativewind';
 
@@ -48,7 +48,7 @@ import { mediaIndex, mediaKind, type MediaItem } from '@/lib/files/media-items';
 import { canShare, saveToPhone, shareFile } from '@/lib/files/photos';
 import { previewFailure } from '@/lib/files/preview-failure';
 import { haptics } from '@/lib/haptics';
-import { DownloadSimpleIcon, ExportIcon, InfoIcon, PlusIcon, ShareNetworkIcon } from '@/lib/icons';
+import { DownloadSimpleIcon, InfoIcon, PlusIcon, ShareNetworkIcon } from '@/lib/icons';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { previewsInline, sessionFileKindLabel, type SessionFileKind } from '@/lib/session/session-files';
@@ -197,9 +197,6 @@ function openedMedia(file: PreviewFile | null, gallery?: readonly MediaItem[] | 
   return { items: [{ key: file.uri ?? file.path, name: file.name, path: file.path, kind, ...(file.uri ? { uri: file.uri } : null) }], index: 0 };
 }
 
-/** The mark each phone uses for its own share sheet. */
-const SHARE_ICON = Platform.OS === 'ios' ? ExportIcon : ShareNetworkIcon;
-
 /** Hands the open image or video to another app; the system sheet also copies it. */
 function ShareButton({ file, sandboxUrl, source }: {
   file: PreviewFile;
@@ -230,7 +227,7 @@ function ShareButton({ file, sandboxUrl, source }: {
       accessibilityLabel={busy ? 'Preparing to share' : 'Share'}
       accessibilityState={{ busy }}
       onPress={() => void share()}>
-      {busy ? <KortixLoader size="small" /> : <Icon as={SHARE_ICON} size={20} className="text-foreground" />}
+      {busy ? <KortixLoader size="small" /> : <Icon as={ShareNetworkIcon} size={20} className="text-foreground" />}
     </Button>
   );
 }

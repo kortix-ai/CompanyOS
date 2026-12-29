@@ -6,6 +6,7 @@ import {
   WORKSPACE_ROOTS,
   answeredQuestionCalls,
   imagePathsDrawnByImageGen,
+  mediaShownInTurn,
   busyStatusText,
   commandPromptText,
   compactionTurnView,
@@ -815,5 +816,24 @@ describe('imagePathsDrawnByImageGen: the D5 path set, read from the segments', (
     // The show of that file draws nothing: the image_gen card already drew it.
     const show = segments.flatMap((s) => (s.kind === 'standalone' ? [s.block] : [])).find((b) => b.name === 'show')!;
     expect(showDrawnByImageGen(show, paths)).toBe(true);
+  });
+
+  test('the full view swipes through the images and videos of every show in the turn, each once', () => {
+    const show = (id: string, input: Record<string, unknown>): SessionLogBlock => ({
+      type: 'tool_call', id, call_id: id, name: 'show', kind: 'other', input, status: 'complete', result: { content: [], is_error: false },
+    });
+    const turn = sessionLogTurns({
+      ...V, thread_id: 't', parent_thread_id: null, spawned_by: null, agent: null, title: null, created_at: '',
+      messages: [
+        message('u', 'user', [{ type: 'text', id: 'q', text: 'Make samples' }], 1),
+        message('a', 'assistant', [
+          show('s1', { items: [{ type: 'video', path: '/workspace/hoop.mp4' }, { type: 'image', path: 'a.png' }, { type: 'file', path: 'posts.zip' }] }),
+          { type: 'text', id: 't1', text: 'And one more.' },
+          show('s2', { type: 'image', path: '/workspace/a.png' }),
+          show('s3', { type: 'image', path: '/workspace/b.png' }),
+        ], 2),
+      ],
+    })[0]!;
+    expect(mediaShownInTurn(turnSegments(turnBlocks(turn), new Set())).map((item) => item.name)).toEqual(['hoop.mp4', 'a.png', 'b.png']);
   });
 });

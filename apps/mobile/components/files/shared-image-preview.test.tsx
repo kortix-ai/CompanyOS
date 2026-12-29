@@ -5,6 +5,7 @@
  * with no probe. Native surfaces are host stand-ins.
  */
 import { afterEach, beforeAll, expect, mock, test } from 'bun:test';
+import { mockMediaPager, pagerHosts } from '@/lib/testing/media-pager-mock';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -14,7 +15,10 @@ const none = () => null;
 const SANDBOX = 'https://sandbox.example/v1/p/synthetic/8000';
 
 mock.module('@/components/markdown/markdown-parse', () => ({ MARKDOWN_IT: { parse: () => [] } }));
+mockMediaPager();
+mock.module('@/components/kortix/settings-list', () => ({ DENSE_ROW: {}, SettingsGroup: host('group'), ResultRow: host('row') }));
 mock.module('react-native', () => ({
+  ...pagerHosts,
   Platform: { OS: 'ios' },
   View: host('view'),
   Image: host('image'),
@@ -68,7 +72,7 @@ mock.module('@/lib/utils/open-link', () => ({ openLink: async () => {} }));
 mock.module('@/lib/utils/html-embed', () => ({ HTML_SANITIZER_SCRIPT: '', decidePreviewNavigation: () => 'allow', escapeForInlineScript: (s: string) => s }));
 mock.module('@/lib/icons', () =>
   Object.fromEntries(
-    ['ArrowSquareOutIcon', 'FileIcon', 'FileTextIcon', 'FileXIcon', 'GlobeIcon', 'MusicNotesIcon', 'PlayIcon', 'WarningIcon', 'WarningCircleIcon', 'InfoIcon', 'DownloadSimpleIcon', 'PlusIcon', 'CaretRightIcon'].map((name) => [name, none]),
+    ['ArrowSquareOutIcon', 'FileIcon', 'FileTextIcon', 'FileXIcon', 'GlobeIcon', 'MusicNotesIcon', 'PlayIcon', 'WarningIcon', 'WarningCircleIcon', 'InfoIcon', 'DownloadSimpleIcon', 'PlusIcon', 'CaretRightIcon', 'CheckIcon', 'CopyIcon'].map((name) => [name, none]),
   ),
 );
 mock.module('@/contexts/SandboxContext', () => ({ useSandboxContext: () => ({ sandboxUrl: SANDBOX }) }));

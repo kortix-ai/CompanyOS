@@ -11,6 +11,11 @@
  * image. **`FileViewer` (the full-screen modal) is not used for any of those
  * any more.**
  *
+ * An image or a video is a page of `MediaPager`: pinch or double-tap zooms, and
+ * a swipe goes to the next one of its `gallery` (the reply's, or the file
+ * list's). Its Copy and Download stand in the title row, so nothing covers the
+ * picture (Jay, 2026-12-29); they, the title and Add to chat follow the open page.
+ *
  * The body renders markdown, HTML, CSV, JSON, code, text, images, PDF, DOCX,
  * XLSX, PPTX, zip archives and SQLite, and plays video and audio — every type
  * web renders. A file it does not render — a legacy or non-Microsoft Office
@@ -24,11 +29,12 @@ import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useColorScheme } from 'nativewind';
 
 import { isSessionAttachmentRef } from '@kortix/sdk';
+import * as Clipboard from 'expo-clipboard';
 import * as FileSystem from 'expo-file-system/legacy';
 import { SessionFileSourceProvider, useSessionFileSource } from '@/components/session/SessionFileScope';
-import type { SandboxFile } from '@/api/types';
 import { FilePreview } from '@/components/files/FilePreviewRenderers';
 import { FilePreviewBottomInsetContext } from '@/components/files/file-preview-webview';
+import { MediaPager, toSandboxFile } from '@/components/files/media-pager';
 import { useFilePreviewData } from '@/components/files/use-file-preview-data';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { PinnedBar, usePinnedBarInset } from '@/components/kortix/pinned-bar';
@@ -39,11 +45,13 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { downloadSandboxFileToCache } from '@/lib/files/hooks';
+import { mediaIndex, mediaKind, type MediaItem } from '@/lib/files/media-items';
 import { saveFileToDevice } from '@/lib/files/save-to-device';
 import { previewFailure } from '@/lib/files/preview-failure';
 import { haptics } from '@/lib/haptics';
-import { DownloadSimpleIcon, InfoIcon, PlusIcon } from '@/lib/icons';
+import { CheckIcon, CopyIcon, DownloadSimpleIcon, InfoIcon, PlusIcon } from '@/lib/icons';
 import { useTranslation } from 'react-i18next';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { previewsInline, sessionFileKindLabel, type SessionFileKind } from '@/lib/session/session-files';
 import { MOTION, THEME } from '@/lib/utils/theme';
 import type { FileCaption } from '@/stores/tool-file-preview-store';
@@ -60,25 +68,25 @@ export interface PreviewFile {
   kind?: SessionFileKind;
   /** A generated image's prompt and model, shown under it; only the image card's open sets it. */
   caption?: FileCaption;
+  /** A direct link, for an image or a video with no path. */
+  uri?: string;
 }
 
 /** `Button` default height: the pinned bar's row. */
 const BAR_CONTROL_HEIGHT = 40;
+/** The "3 of 8" line under the page. */
+const COUNTER_HEIGHT = 32;
 /** kortix-brand motion: a disclosure enters at `moderate` and leaves faster at `normal`, ease-out. */
 const CAPTION_TIMING = {
   open: { duration: MOTION.duration.moderate, easing: Easing.bezier(...MOTION.easing.out) },
   close: { duration: MOTION.duration.normal, easing: Easing.bezier(...MOTION.easing.out) },
 };
 
-/** Sandbox paths are absolute; a relative one is workspace-relative. */
-function toSandboxFile(file: PreviewFile): SandboxFile {
-  const path = file.path.startsWith('/') || isSessionAttachmentRef(file.path) ? file.path : `/workspace/${file.path}`;
-  return { name: file.name, path, type: 'file' } as SandboxFile;
-}
-
 interface FilePreviewSheetProps {
   /** The file to show, or null while the sheet is closed. */
   file: PreviewFile | null;
+  /** The images and videos to swipe between, `file` among them. A lone one needs none. */
+  gallery?: readonly MediaItem[] | null;
   /** The session's sandbox: where the file loads from. */
   sandboxUrl: string | undefined;
   /** "Add to chat". Omit where there is no composer to add it to, and the bar keeps Download alone. */
@@ -95,13 +103,22 @@ interface FilePreviewSheetProps {
  * paint, so title row, preview, fades and actions read as one sheet.
  */
 export const FilePreviewSheet = React.forwardRef<SheetRef, FilePreviewSheetProps>(
-  ({ file, sandboxUrl, onAdd, onDismiss, pushed = false }, ref) => {
+  ({ file: opened, gallery, sandboxUrl, onAdd, onDismiss, pushed = false }, ref) => {
     const source = useSessionFileSource();
     const modalRef = React.useRef<BottomSheetModal>(null);
     const { colorScheme } = useColorScheme();
     const pageBackground = THEME[colorScheme === 'dark' ? 'dark' : 'light'].background;
     // The previewed file's text, once it has loaded: what the title row's Copy copies.
     const [copyText, setCopyText] = React.useState('');
+    // An image or a video is a page of the full view, with the others around it.
+    const media = React.useMemo(() => openedMedia(opened, gallery), [opened, gallery]);
+    const [turned, setTurned] = React.useState<{ media: OpenedMedia; index: number } | null>(null);
+    const index = media ? (turned?.media === media ? turned.index : media.index) : 0;
+    const page = media?.items[index];
+    const file: PreviewFile | null = !media || !page || index === media.index
+      ? opened
+      : { name: page.name, path: page.path, ...(page.uri ? { uri: page.uri } : null), ...(page.caption ? { caption: page.caption } : null) };
+    const [zoomed, setZoomed] = React.useState(false);
 
     React.useImperativeHandle(ref, () => ({
       open: () => modalRef.current?.present(),
@@ -112,25 +129,44 @@ export const FilePreviewSheet = React.forwardRef<SheetRef, FilePreviewSheetProps
       <KortixBottomSheetModal
         ref={modalRef}
         title={file?.name}
-        titleTrailing={copyText ? <CopyContentButton text={copyText} /> : undefined}
+        titleTrailing={
+          page && file ? (
+            <React.Fragment key={page.key}>
+              {page.kind === 'image' ? <CopyImageButton file={file} sandboxUrl={sandboxUrl} source={source} /> : null}
+              <DownloadButton file={file} sandboxUrl={sandboxUrl} source={source} />
+            </React.Fragment>
+          ) : copyText ? (
+            <CopyContentButton text={copyText} />
+          ) : undefined
+        }
+        titleTrailingButtons={page?.kind === 'image' ? 2 : 1}
         {...(pushed ? { stackBehavior: 'push' as const } : null)}
         enableDynamicSizing={false}
-        enablePanDownToClose
+        // Zoomed, a drag down looks around the picture.
+        enablePanDownToClose={!zoomed}
         enableContentPanningGesture={false}
         backgroundStyle={{ backgroundColor: pageBackground }}
         onDismiss={() => {
           setCopyText('');
+          setTurned(null);
+          setZoomed(false);
           onDismiss?.();
         }}>
         {file ? (
           <SessionFileSourceProvider source={source}>
             <FilePreviewBody
-              key={JSON.stringify([source?.key ?? sandboxUrl, file.path])}
+              // One body for a whole gallery: a swipe keeps the pages on either side.
+              key={JSON.stringify([source?.key ?? sandboxUrl, (media ? opened : file)?.path])}
               file={file}
+              pager={
+                media
+                  ? { items: media.items, index, onIndexChange: (next) => setTurned({ media, index: next }), onZoomChange: setZoomed }
+                  : undefined
+              }
               sandboxUrl={sandboxUrl}
               onCopyTextChange={setCopyText}
               onAdd={
-                onAdd
+                onAdd && file.path
                   ? () => {
                       haptics.selection();
                       modalRef.current?.dismiss();
@@ -147,54 +183,87 @@ export const FilePreviewSheet = React.forwardRef<SheetRef, FilePreviewSheetProps
 );
 FilePreviewSheet.displayName = 'FilePreviewSheet';
 
-export function FilePreviewBody({
-  file,
-  sandboxUrl,
-  onCopyTextChange,
-  onAdd,
-}: {
+interface OpenedMedia {
+  items: readonly MediaItem[];
+  index: number;
+}
+
+/** The pages for an opened image or video; null for any other file. */
+function openedMedia(file: PreviewFile | null, gallery?: readonly MediaItem[] | null): OpenedMedia | null {
+  if (!file) return null;
+  const kind = mediaKind(file.name);
+  if (!kind) return null;
+  const at = gallery ? mediaIndex(gallery, file) : -1;
+  if (gallery && at >= 0) return { items: gallery, index: at };
+  return { items: [{ key: file.uri ?? file.path, name: file.name, path: file.path, kind, ...(file.uri ? { uri: file.uri } : null) }], index: 0 };
+}
+
+/** Copies the picture itself, to paste in another app. */
+function CopyImageButton({ file, sandboxUrl, source }: {
   file: PreviewFile;
   sandboxUrl: string | undefined;
-  /** The file's text once it has loaded, else ''. */
-  onCopyTextChange: (text: string) => void;
-  /** Omit to leave Download alone in the bar. */
-  onAdd?: () => void;
+  source: ReturnType<typeof useSessionFileSource>;
 }) {
-  const { colorScheme } = useColorScheme();
-  const pageBackground = THEME[colorScheme === 'dark' ? 'dark' : 'light'].background;
-  const barInset = usePinnedBarInset(BAR_CONTROL_HEIGHT);
-  // A generated image's caption (prompt + model) is hidden until the bar's ⓘ
-  // toggle opens it, as on web; open, it sits above the bar and the preview ends at it.
-  const { t } = useTranslation();
-  const [captionOpen, setCaptionOpen] = React.useState(false);
-  const reduceMotion = useReduceMotion();
-  // With a caption, the preview always ends at the caption band above the bar,
-  // so only the caption's own height moves when it opens or closes.
-  const contentInset = file.caption ? 0 : barInset;
   const toast = useToast();
-  const source = useSessionFileSource();
-  const hasSource = Boolean(source || sandboxUrl || isSessionAttachmentRef(file.path));
-  const sandboxFile = React.useMemo(() => toSandboxFile(file), [file]);
-  // A file `previewsInline` refuses (a legacy Office file, a tar) is not
-  // rendered here and nothing is fetched for it: the body is its file card.
-  // An SVG is never drawn (Jay, 2026-09-22, `lib/files/svg-policy`): it reads
-  // as its markup, so the title row's Copy has something to put on the
-  // clipboard and Download hands the real file to the device.
-  const inline = previewsInline(file.name);
-  const preview = useFilePreviewData(sandboxFile, sandboxUrl, { enabled: inline });
+  const [state, setState] = React.useState<'idle' | 'busy' | 'copied'>('idle');
+  const copy = async () => {
+    if (state === 'busy') return;
+    haptics.tap();
+    setState('busy');
+    let uri: string | undefined;
+    try {
+      uri = await fetchToCache(file, sandboxUrl, source);
+      await Clipboard.setImageAsync(await FileSystem.readAsStringAsync(uri, { encoding: 'base64' }));
+      haptics.success();
+      setState('copied');
+    } catch {
+      haptics.warning();
+      setState('idle');
+      toast.error('Unable to copy the image. Try again.');
+    } finally {
+      if (uri) void FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }
+  };
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="rounded-full"
+      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+      accessibilityLabel={state === 'copied' ? 'Copied' : 'Copy image'}
+      accessibilityState={{ busy: state === 'busy' }}
+      onPress={() => void copy()}>
+      {state === 'busy' ? <KortixLoader size="small" /> : <Icon as={state === 'copied' ? CheckIcon : CopyIcon} size={20} className="text-foreground" />}
+    </Button>
+  );
+}
 
-  const failed = inline && (Boolean(preview.error) || !hasSource);
-  const failure = failed ? previewFailure(preview.error, hasSource, Boolean(source || isSessionAttachmentRef(file.path))) : null;
+/** Saves the open image or video on the device. */
+function DownloadButton({ file, sandboxUrl, source }: {
+  file: PreviewFile;
+  sandboxUrl: string | undefined;
+  source: ReturnType<typeof useSessionFileSource>;
+}) {
+  const { downloading, download } = useFileDownload(file, sandboxUrl, source);
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="rounded-full"
+      hitSlop={{ top: 10, bottom: 10, left: 4, right: 10 }}
+      accessibilityLabel={downloading ? 'Downloading' : 'Download file'}
+      accessibilityState={{ busy: downloading }}
+      onPress={() => void download()}>
+      {downloading ? <KortixLoader size="small" /> : <Icon as={DownloadSimpleIcon} size={20} className="text-foreground" />}
+    </Button>
+  );
+}
 
-  const copyText =
-    inline && !failed && typeof preview.textContent === 'string' ? preview.textContent : '';
-  React.useEffect(() => {
-    onCopyTextChange(copyText);
-  }, [copyText, onCopyTextChange]);
-
+function useFileDownload(file: PreviewFile, sandboxUrl: string | undefined, source: ReturnType<typeof useSessionFileSource>) {
+  const toast = useToast();
   const [downloading, setDownloading] = React.useState(false);
-  const handleDownload = async () => {
-    if (!hasSource || downloading) return;
+  const download = async () => {
+    if (downloading) return;
     haptics.tap();
     setDownloading(true);
     let uri: string | undefined;
@@ -203,8 +272,8 @@ export function FilePreviewBody({
       // streamed to the cache natively (any size or type), then saved in a
       // folder on the device (`lib/files/save-to-device`), never opened in
       // another app.
-      uri = await downloadSandboxFileToCache(sandboxUrl, sandboxFile.path, sandboxFile.name, source);
-      const result = await saveFileToDevice(uri, sandboxFile.name);
+      uri = await fetchToCache(file, sandboxUrl, source);
+      const result = await saveFileToDevice(uri, file.name);
       if (result.status === 'saved') {
         haptics.success();
         toast.success(`Saved to ${result.folder}`);
@@ -217,6 +286,73 @@ export function FilePreviewBody({
       setDownloading(false);
     }
   };
+  return { downloading, download };
+}
+
+/** The file's bytes in the cache, from the session's files or from its link. */
+async function fetchToCache(file: PreviewFile, sandboxUrl: string | undefined, source: ReturnType<typeof useSessionFileSource>): Promise<string> {
+  if (!file.uri) return downloadSandboxFileToCache(sandboxUrl, toSandboxFile(file).path, file.name, source);
+  const target = `${FileSystem.cacheDirectory}download-${Date.now()}-${file.name.replace(/[^A-Za-z0-9._-]/g, '_')}`;
+  const { uri, status } = await FileSystem.downloadAsync(file.uri, target);
+  if (status >= 400) throw new Error(`Download failed: ${status}`);
+  return uri;
+}
+
+export function FilePreviewBody({
+  file,
+  pager: pages,
+  sandboxUrl,
+  onCopyTextChange,
+  onAdd,
+}: {
+  file: PreviewFile;
+  /** The images and videos to swipe between; `file` is the open one. Without it, an image or a video is the only page. */
+  pager?: { items: readonly MediaItem[]; index: number; onIndexChange: (index: number) => void; onZoomChange: (zoomed: boolean) => void };
+  sandboxUrl: string | undefined;
+  /** The file's text once it has loaded, else ''. */
+  onCopyTextChange: (text: string) => void;
+  /** Omit to leave Download alone in the bar. */
+  onAdd?: () => void;
+}) {
+  const { colorScheme } = useColorScheme();
+  const pageBackground = THEME[colorScheme === 'dark' ? 'dark' : 'light'].background;
+  // The sheet's title row holds an image's or a video's Download: the bar is
+  // there only for what is left.
+  const showBar = !pages || Boolean(onAdd || file.caption);
+  const pinnedInset = usePinnedBarInset(BAR_CONTROL_HEIGHT);
+  const safeBottom = useSafeAreaInsets().bottom;
+  const barInset = showBar ? pinnedInset : Math.max(safeBottom, 12);
+  // A generated image's caption (prompt + model) is hidden until the bar's ⓘ
+  // toggle opens it, as on web; open, it sits above the bar and the preview ends at it.
+  const { t } = useTranslation();
+  const [captionOpen, setCaptionOpen] = React.useState(false);
+  const reduceMotion = useReduceMotion();
+  // With a caption, the preview always ends at the caption band above the bar,
+  // so only the caption's own height moves when it opens or closes.
+  const contentInset = file.caption ? 0 : barInset;
+  const source = useSessionFileSource();
+  const hasSource = Boolean(file.uri || source || sandboxUrl || isSessionAttachmentRef(file.path));
+  const sandboxFile = React.useMemo(() => toSandboxFile(file), [file]);
+  // A file `previewsInline` refuses (a legacy Office file, a tar) is not
+  // rendered here and nothing is fetched for it: the body is its file card.
+  // An SVG is never drawn (Jay, 2026-09-22, `lib/files/svg-policy`): it reads
+  // as its markup, so the title row's Copy has something to put on the
+  // clipboard and Download hands the real file to the device.
+  const alone = React.useMemo(() => (pages ? null : openedMedia(file)), [pages, file]);
+  const pager = pages ?? (alone ? { ...alone, onIndexChange: () => {}, onZoomChange: () => {} } : undefined);
+  const inline = !pager && previewsInline(file.name);
+  const preview = useFilePreviewData(sandboxFile, sandboxUrl, { enabled: inline });
+
+  const failed = inline && (Boolean(preview.error) || !hasSource);
+  const failure = failed ? previewFailure(preview.error, hasSource, Boolean(source || isSessionAttachmentRef(file.path))) : null;
+
+  const copyText =
+    inline && !failed && typeof preview.textContent === 'string' ? preview.textContent : '';
+  React.useEffect(() => {
+    onCopyTextChange(copyText);
+  }, [copyText, onCopyTextChange]);
+
+  const { downloading, download } = useFileDownload(file, sandboxUrl, source);
 
   return (
     // A plain `View`: `BottomSheetView` sizes to its content, and this sheet has a
@@ -225,7 +361,18 @@ export function FilePreviewBody({
       {/* The document fills the sheet and scrolls under the pinned bar; the
           renderers end their content `contentInset` above the edge. */}
       <FilePreviewBottomInsetContext.Provider value={contentInset}>
-        {!inline ? (
+        {pager ? (
+          <>
+            <MediaPager {...pager} sandboxUrl={sandboxUrl} bottomInset={contentInset + (pager.items.length > 1 ? COUNTER_HEIGHT : 0)} />
+            {pager.items.length > 1 ? (
+              <View pointerEvents="none" className="absolute inset-x-0 items-center justify-center" style={{ bottom: contentInset, height: COUNTER_HEIGHT }}>
+                <Text variant="muted" className="text-sm" style={{ fontVariant: ['tabular-nums'] }} accessibilityLiveRegion="polite">
+                  {pager.index + 1} of {pager.items.length}
+                </Text>
+              </View>
+            ) : null}
+          </>
+        ) : !inline ? (
           <View
             className="flex-1 items-center justify-center gap-3 px-8"
             style={{ paddingBottom: contentInset }}>
@@ -295,19 +442,22 @@ export function FilePreviewBody({
 
       {/* The project drawer's pinned bar: equal cells, default button size,
           floating over a fade of the surface. Download · Add to chat. */}
+      {showBar ? (
       <PinnedBar
         controlHeight={BAR_CONTROL_HEIGHT}
         background={pageBackground}
-        className="gap-2 px-4">
+        className={pages && !onAdd ? 'justify-center px-4' : 'gap-2 px-4'}>
+        {pages ? null : (
         <Button
           variant="secondary"
           className="flex-1 rounded-full"
           disabled={!hasSource || downloading || failure?.kind === 'missing'}
-          onPress={() => void handleDownload()}
+          onPress={() => void download()}
           accessibilityLabel={downloading ? 'Downloading' : 'Download file'}>
           {downloading ? <KortixLoader size="small" /> : <Icon as={DownloadSimpleIcon} size={18} />}
           <Text>Download</Text>
         </Button>
+        )}
         {/* A file that did not load is not offered to the chat either. */}
         {onAdd ? (
           <Button className="flex-1 rounded-full" disabled={failed} onPress={onAdd}>
@@ -332,6 +482,7 @@ export function FilePreviewBody({
           </Button>
         ) : null}
       </PinnedBar>
+      ) : null}
     </View>
   );
 }

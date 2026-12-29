@@ -36,10 +36,12 @@ import {
   type ToolCallBlock,
 } from '@kortix/sdk';
 
+import { mediaItem, uniqueMedia, type MediaItem } from '../files/media-items';
 import { burstView } from './activity';
 import { connectorHandoffCallIds } from './connector-handoff';
 import { callHeldByPause, pausedTriggersOfCall } from './scheduling-pause';
-import { partRawOutput, partStatus } from './tool-part-accessors';
+import { partInput, partRawOutput, partStatus } from './tool-part-accessors';
+import { parseShowItems } from './tools/web-show';
 import { messageAborted } from './turn-error';
 
 /** Web `isPlanWriteTool` (turn/plan-anchor.ts): the runtime emits both spellings. */
@@ -252,6 +254,18 @@ export function turnSegments(
  */
 export function imagePathsDrawnByImageGen(segments: ReadonlyArray<TurnSegment>): Set<string> {
   return imagePathsShownByImageGen(segments.flatMap((s) => (s.kind === 'burst' ? s.blocks : [s.block])));
+}
+
+/** The images and videos this turn's `show` calls handed over, each once, in order: what the full view swipes through. */
+export function mediaShownInTurn(segments: ReadonlyArray<TurnSegment>): MediaItem[] {
+  const calls = segments.flatMap((s) => (s.kind === 'burst' ? s.blocks : [s.block]));
+  return uniqueMedia(
+    calls.flatMap((block) => {
+      if (block.type !== 'tool_call' || (block.name !== 'show' && block.name !== 'show-user')) return [];
+      const input = partInput(block) as { items?: unknown; path?: string; url?: string };
+      return (parseShowItems(input.items) ?? [input]).map(mediaItem);
+    }),
+  );
 }
 
 /** The sha256 of the images this turn's `image_gen` calls drew: a `show` of the same bytes at another path draws nothing either (R38). */

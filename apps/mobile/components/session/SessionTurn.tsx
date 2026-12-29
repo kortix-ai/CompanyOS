@@ -36,6 +36,8 @@
  */
 
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ReplyMediaContext } from '@/lib/files/reply-media';
+import type { MediaItem } from '@/lib/files/media-items';
 import { View } from 'react-native';
 import { LoopMotionContext } from '@/components/kortix/text-shimmer';
 import { Text } from '@/components/ui/text';
@@ -66,6 +68,7 @@ import {
   compactionTurnView,
   imageDigestsDrawnByImageGen,
   imagePathsDrawnByImageGen,
+  mediaShownInTurn,
   inlineContentItems,
   isOpenTextBlock,
   liveTextBlockId,
@@ -209,6 +212,7 @@ interface SessionTurnProps {
 const EMPTY_QUESTIONS: QuestionRequest[] = Object.freeze([]) as unknown as QuestionRequest[];
 const EMPTY_PERMISSIONS: PermissionRequest[] = Object.freeze([]) as unknown as PermissionRequest[];
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
+const NO_MEDIA: readonly MediaItem[] = [];
 const EMPTY_IMAGE_GEN_RUNS: ReadonlyMap<string, ToolCallBlock[]> = new Map();
 
 function sameImageGenRuns(
@@ -412,6 +416,14 @@ function SessionTurnImpl({
     prevImageGenRunsRef.current = computed;
     return computed;
   }, [segments, imageGenPaths, imageGenDigests]);
+  // What the full view swipes through. Keyed like the paths above: one identity across stream frames.
+  const replyMediaRef = useRef<readonly MediaItem[]>(NO_MEDIA);
+  const replyMedia = useMemo(() => {
+    const next = mediaShownInTurn(segments);
+    const before = replyMediaRef.current;
+    if (next.length !== before.length || next.some((item, i) => item.key !== before[i]!.key)) replyMediaRef.current = next;
+    return replyMediaRef.current;
+  }, [segments]);
   // KRTX-2113: settled, the work folds behind one "Worked for" row; `null` while working.
   // A run member draws no row of its own: the split only says which half it draws.
   const workSplit = useMemo(
@@ -666,6 +678,7 @@ function SessionTurnImpl({
        <ImageGenPathsContext.Provider value={imageGenPaths}>
        <ImageGenDigestsContext.Provider value={imageGenDigests}>
        <ImageGenRunsContext.Provider value={imageGenRuns}>
+       <ReplyMediaContext.Provider value={replyMedia}>
         <View style={{ gap: SEGMENT_STACK_GAP }}>
           {split && !runLabel && !runMember && (
             <WorkRow key="work" durationMs={durationMs} onPress={openWorkSheet} />
@@ -687,6 +700,7 @@ function SessionTurnImpl({
             );
           })}
         </View>
+       </ReplyMediaContext.Provider>
        </ImageGenRunsContext.Provider>
        </ImageGenDigestsContext.Provider>
        </ImageGenPathsContext.Provider>

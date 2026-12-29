@@ -207,6 +207,7 @@ type TitleSlots = {
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
   trailingGlass: boolean;
+  trailingButtons: number;
   center?: React.ReactNode;
   /** Shown as a page over another sheet (Android): Back instead of the close button, no grabber. */
   page?: boolean;
@@ -262,6 +263,7 @@ function TitledHandle({
         leading={slots.leading}
         trailing={slots.trailing}
         trailingGlass={slots.trailingGlass}
+        trailingButtons={slots.trailingButtons}
         center={slots.center}
         onClose={slots.onClose}
       />
@@ -279,7 +281,9 @@ function TitledHandle({
  * `leading` replaces the close button's slot with the sheet's own control (a
  * Back chevron inside a multi-step sheet). `trailing` fills the far right, the
  * slot that is empty otherwise, with one 40pt icon `Button` (the file preview's
- * Copy). The slot mirrors the leading one, so the title stays centred.
+ * Copy). The slot mirrors the leading one, so the title stays centred. A second
+ * icon button beside it needs `trailingButtons={2}`: both share one glass, and
+ * the close side keeps the same width free.
  *
  * iOS 26+ (Jay, 2026-10-20): the close button, `leading` and `trailing` each
  * sit on the system Liquid Glass (`GlassSlot`): each `Button` in the slot
@@ -298,6 +302,7 @@ export function SheetTitleRow({
   leading,
   trailing,
   trailingGlass = true,
+  trailingButtons = 1,
   center,
 }: {
   title?: string;
@@ -309,10 +314,13 @@ export function SheetTitleRow({
   trailing?: React.ReactNode;
   /** `false` when `trailing` is not a button: no glass behind it. */
   trailingGlass?: boolean;
+  /** How many icon buttons `trailing` holds. */
+  trailingButtons?: number;
   /** Replaces the centred title text (e.g. a tab list). */
   center?: React.ReactNode;
 }) {
   const glass = useGlass();
+  const several = trailing && trailingButtons > 1;
   return (
     // `gap-3`: 12pt between the close button, the title (or `center`) and the
     // trailing slot, so a long title or a centred control never touches a
@@ -341,6 +349,7 @@ export function SheetTitleRow({
           </Button>
         </GlassSlot>
       )}
+      {several ? <View style={{ width: (trailingButtons - 1) * 40 - 12 }} /> : null}
       {center ? (
         <View className="flex-1 items-center">{center}</View>
       ) : (
@@ -355,7 +364,9 @@ export function SheetTitleRow({
       )}
       {trailing ? (
         trailingGlass ? (
-          <GlassSlot className={glass ? undefined : '-mr-2.5'}>{trailing}</GlassSlot>
+          <GlassSlot shared={!!several} className={glass ? undefined : '-mr-2.5'}>
+            {trailing}
+          </GlassSlot>
         ) : (
           <View className="-mr-2.5">{trailing}</View>
         )
@@ -370,13 +381,13 @@ export function SheetTitleRow({
 
 /**
  * A title-row control on iOS 26+ Liquid Glass (`GlassButtons`: a 40pt icon
- * button becomes a glass circle). `className` carries the non-glass edge pull.
+ * button becomes a glass circle; `shared` puts several in one capsule). `className` carries the non-glass edge pull.
  */
-function GlassSlot({ children, className }: { children: React.ReactNode; className?: string }) {
+function GlassSlot({ children, className, shared }: { children: React.ReactNode; className?: string; shared?: boolean }) {
   const { GlassButtons } = liquidGlass;
   return (
     <View className={className}>
-      <GlassButtons>{children}</GlassButtons>
+      <GlassButtons shared={shared}>{children}</GlassButtons>
     </View>
   );
 }
@@ -418,6 +429,8 @@ interface KortixBottomSheetModalProps extends BottomSheetModalProps {
   titleTrailing?: React.ReactNode;
   /** `false` when `titleTrailing` is not a button (a count): no Liquid Glass behind it. */
   titleTrailingGlass?: boolean;
+  /** How many icon buttons `titleTrailing` holds; the title stays centred. */
+  titleTrailingButtons?: number;
   /** Replaces the centred title text with a control (a tab list). Needs `title` (used as the accessible name). */
   titleCenter?: React.ReactNode;
   /**
@@ -456,6 +469,7 @@ const NativeKortixSheet = React.forwardRef<BottomSheetModal, KortixBottomSheetMo
       titleLeading,
       titleTrailing,
       titleTrailingGlass = true,
+      titleTrailingButtons = 1,
       titleCenter,
       onBackPress: _onBackPress,
       ...props
@@ -472,6 +486,7 @@ const NativeKortixSheet = React.forwardRef<BottomSheetModal, KortixBottomSheetMo
           leading={titleLeading}
           trailing={titleTrailing}
           trailingGlass={titleTrailingGlass}
+          trailingButtons={titleTrailingButtons}
           center={titleCenter}
         />
       }
@@ -498,6 +513,7 @@ function NativeSheetHeader(slots: Omit<TitleSlots, 'onClose'>) {
         leading={slots.leading}
         trailing={slots.trailing}
         trailingGlass={slots.trailingGlass}
+        trailingButtons={slots.trailingButtons}
         center={slots.center}
         onClose={() => native?.dismiss()}
       />
@@ -516,6 +532,7 @@ const GorhomSheetModal = React.forwardRef<
     titleLeading,
     titleTrailing,
     titleTrailingGlass = true,
+    titleTrailingButtons = 1,
     titleCenter,
     nativeFullDetent: _native,
     onBackPress,
@@ -652,6 +669,7 @@ const GorhomSheetModal = React.forwardRef<
     leading: titleLeading,
     trailing: titleTrailing,
     trailingGlass: titleTrailingGlass,
+    trailingButtons: titleTrailingButtons,
     center: titleCenter,
     page: asPage,
     onClose: () => dismissRef.current(),

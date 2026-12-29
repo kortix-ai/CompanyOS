@@ -635,7 +635,7 @@ export function SettingsRow({
         {value ? (
           <Text
             variant="muted"
-            className={cn('ml-3 shrink tabular-nums', !dense && ROW_TEXT, valueDestructive && 'text-destructive')}
+            className={cn('ml-3 shrink grow text-right tabular-nums', !dense && ROW_TEXT, valueDestructive && 'text-destructive')}
             style={!dense ? VALUE_TEXT_STYLE : TABULAR_NUMS_STYLE}
             ellipsizeMode="tail"
             numberOfLines={1}>

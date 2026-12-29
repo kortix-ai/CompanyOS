@@ -98,26 +98,33 @@ export function ToolFilePreviewHost() {
   const name = useToolFilePreviewStore((s) => s.name);
   const source = useSessionFileSource();
   const caption = useToolFilePreviewStore((s) => s.caption);
+  const gallery = useToolFilePreviewStore((s) => s.gallery);
   const closePreview = useToolFilePreviewStore((s) => s.closePreview);
   const addToChat = useToolFilePreviewStore((s) => s.addToChat);
   const { sandboxUrl } = useSandboxContext();
   const sheetRef = useRef<SheetRef>(null);
   const file = useMemo<PreviewFile | null>(() => {
     if (!path || owner !== (source?.key ?? null)) return null;
+    // A direct link has no path in the session's files.
+    const link = gallery?.find((item) => item.uri === path);
+    if (link) return { name: link.name, path: '', uri: path };
     const fullPath = path.startsWith('/') || isSessionAttachmentRef(path) ? path : `/workspace/${path}`;
     return { name: name || fullPath.split('/').pop() || fullPath, path: fullPath, ...(caption ? { caption } : {}) };
-  }, [path, caption, owner, name, source?.key]);
+  }, [path, caption, gallery, owner, name, source?.key]);
 
   // The store is the source of truth: a row's tap sets the path, which opens
   // the sheet; the sheet's close clears it.
   useEffect(() => {
     if (file) sheetRef.current?.open();
   }, [file]);
+  // A screen left with its preview open must not open it again on return.
+  useEffect(() => closePreview, [closePreview]);
 
   return (
     <FilePreviewSheet
       ref={sheetRef}
       file={file}
+      gallery={gallery}
       sandboxUrl={sandboxUrl}
       onAdd={addToChat && file && !isSessionAttachmentRef(file.path) ? (picked) => addToChat(picked.path) : undefined}
       onDismiss={closePreview}

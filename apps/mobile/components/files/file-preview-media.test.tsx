@@ -7,6 +7,7 @@
  */
 import { afterEach, beforeAll, expect, mock, test } from 'bun:test';
 import type { FakeVideoPlayer } from '@/lib/testing/expo-video-mock';
+import { mockMediaPager, pagerHosts } from '@/lib/testing/media-pager-mock';
 import React from 'react';
 import { type ReactTestInstance, type ReactTestRenderer, act, create } from 'react-test-renderer';
 
@@ -20,7 +21,9 @@ const SANDBOX = 'https://sandbox.example/v1/p/synthetic/8000';
 
 mock.module('@/components/markdown/markdown-parse', () => ({ MARKDOWN_IT: { parse: () => [] } }));
 const platform = { OS: 'ios' };
+mockMediaPager();
 mock.module('react-native', () => ({
+  ...pagerHosts,
   Platform: platform,
   View: host('view'),
   Image: host('image'),
@@ -102,6 +105,9 @@ mock.module('@/lib/icons', () =>
       'DownloadSimpleIcon',
       'PlusIcon',
       'CaretRightIcon',
+      'CheckIcon',
+      'CopyIcon',
+      'PlayIcon',
     ].map((name) => [name, none]),
   ),
 );
@@ -240,7 +246,8 @@ test('an MP4 streams to a cache file and plays in the native player, with no tex
   const videos = all('video');
   expect(videos).toHaveLength(1);
   expect(videos[0]?.props).toMatchObject({
-    nativeControls: true,
+    // Not before the video can play.
+    nativeControls: false,
     fullscreenOptions: { enable: true },
     contentFit: 'contain',
     accessibilityLabel: 'Video player: demo.mp4',
@@ -250,6 +257,7 @@ test('an MP4 streams to a cache file and plays in the native player, with no tex
   expect(all('loader')).toHaveLength(1);
   await act(async () => player().emit('statusChange', { status: 'readyToPlay' }));
   expect(all('loader')).toHaveLength(0);
+  expect(all('video')[0]?.props.nativeControls).toBe(true);
   // Android reports a finished video as `idle`: the frame stays, with no loader over it.
   await act(async () => player().emit('statusChange', { status: 'idle' }));
   expect(all('loader')).toHaveLength(0);
@@ -488,3 +496,47 @@ test.each(['brief.docx', 'forecast.xlsx', 'inventory.sqlite'])(
     expect(texts()).toEqual(expect.arrayContaining([name, 'Preview not available']));
   },
 );
+
+test('a gallery: one page per file, the counter, and a swipe that opens the next one and stops the video', async () => {
+  const items = ['clip.mp4', 'fox.png', 'end.mp4'].map((name) => ({
+    key: name,
+    name,
+    path: `/workspace/${name}`,
+    kind: name.endsWith('.mp4') ? ('video' as const) : ('image' as const),
+  }));
+  const turned: number[] = [];
+  const body = (index: number) => (
+    <FilePreviewBody
+      file={{ name: items[index]!.name, path: items[index]!.path }}
+      pager={{ items, index, onIndexChange: (next) => turned.push(next), onZoomChange: none }}
+      sandboxUrl={SANDBOX}
+      onCopyTextChange={none}
+    />
+  );
+  await act(async () => {
+    tree = create(body(0));
+  });
+  expect(texts()).toContain('1 of 3');
+  // The tapped video plays; the picture beside it loads; the video two pages on waits.
+  const clip = player();
+  expect(clip.playing).toBe(true);
+  expect(reads.filter(Boolean)).toEqual(['file:/workspace/clip.mp4', 'file:/workspace/fox.png']);
+
+  await act(async () => all('pager')[0]!.props.onScroll({ nativeEvent: { contentOffset: { x: 400 } } }));
+  expect(turned).toEqual([1]);
+  await act(async () => tree!.update(body(1)));
+  expect(texts()).toContain('2 of 3');
+  expect(clip.playing).toBe(false);
+
+  // A video reached by a swipe waits for its Play button, then shows the system controls.
+  await act(async () => tree!.update(body(2)));
+  const last = all('video').at(-1)!;
+  const end = last.props.player as FakeVideoPlayer;
+  expect(end.playing).toBe(false);
+  expect(last.props.nativeControls).toBe(false);
+  await act(async () => end.emit('statusChange', { status: 'readyToPlay' }));
+  const play = root().find((node) => (node.type as unknown) === 'pressable' && node.props.accessibilityLabel === 'Play end.mp4');
+  await act(async () => (play.props.onPress as () => void)());
+  expect(end.playing).toBe(true);
+  expect(all('video').at(-1)!.props.nativeControls).toBe(true);
+});

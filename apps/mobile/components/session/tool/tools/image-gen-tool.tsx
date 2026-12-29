@@ -1,4 +1,4 @@
-import { useSessionFileSource } from '@/components/session/SessionFileScope';
+import { useOpenSessionMedia, useSessionFileSource } from '@/components/session/SessionFileScope';
 /**
  * `image-gen`. Port of packages/ui `session/tool/tools/image-gen-tool.tsx`
  * and its frame (`files/renderers/image-frame.tsx`); the state mapping is
@@ -53,6 +53,7 @@ import { TextShimmer } from '@/components/kortix/text-shimmer';
 import { SessionDotMatrix } from '@/components/session/dot-matrix/session-dot-matrix';
 import { useSandboxImage, useSandboxUrl } from '@/components/session/turn/use-sandbox-image';
 import { imageCachePolicy, withContentKey } from '@/lib/files/image-cache';
+import { mediaIndex, mediaItem, uniqueMedia, type MediaItem } from '@/lib/files/media-items';
 import { rememberSharedImage, useSharedImage } from '@/lib/files/shared-image';
 import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Button } from '@/components/ui/button';
@@ -314,18 +315,21 @@ function capped(ratio: number, maxHeight: number) {
  * frame whose file is still on the way says "Loading image". The frame shows
  * no prompt: a tap hands its prompt and `model` to the file sheet.
  */
-function ImageGenFrame({ image, seed, busy, model, fill }: {
+function ImageGenFrame({ image, seed, busy, model, fill, pages }: {
   image: ImageGenImage;
   seed: string;
   busy: ReactNode;
   model: string | null;
   /** A bento tile: fill the slot and crop the image to it. */
   fill: boolean;
+  /** The grid's images, to swipe between in the full view. */
+  pages: readonly MediaItem[];
 }) {
   const { t } = useTranslation();
   const palette = useTurnPalette();
   const plate = usePlate();
   const { openFile, openExternal } = useToolNavigation();
+  const openMedia = useOpenSessionMedia();
   const filePath = image.imagePath && isLocalSandboxFilePath(image.imagePath) ? image.imagePath : null;
   // A remount starts at the ratio the image already measured (R38).
   const fileSource = useSessionFileSource();
@@ -350,6 +354,12 @@ function ImageGenFrame({ image, seed, busy, model, fill }: {
   const alt = image.prompt || t('imageGen.generating');
   const openLabel = image.prompt ? t('imageGen.openFullScreenPrompt', { prompt: image.prompt }) : t('imageGen.openFullScreen');
   const caption = image.prompt ? { text: image.prompt, model } : undefined;
+  const open = () => {
+    if (!filePath) return;
+    const page = pages[mediaIndex(pages, { path: filePath })];
+    if (page && pages.length > 1) openMedia(page, pages);
+    else openFile(filePath, undefined, caption);
+  };
   const directUrl = image.directUrl;
   let content: ReactNode = null;
   if (image.phase === 'generating') {
@@ -380,7 +390,7 @@ function ImageGenFrame({ image, seed, busy, model, fill }: {
     );
   } else if (filePath) {
     content = (
-      <SandboxImage path={filePath} sha256={image.sha256} alt={alt} openLabel={openLabel} seed={seed} cover={fill} onRatio={onRatio} onPress={() => openFile(filePath, undefined, caption)} />
+      <SandboxImage path={filePath} sha256={image.sha256} alt={alt} openLabel={openLabel} seed={seed} cover={fill} onRatio={onRatio} onPress={open} />
     );
   }
   return (
@@ -409,6 +419,16 @@ export function ImageGenTool({ call }: ToolProps) {
   const run = useContext(ImageGenRunsContext).get(call.id);
   const views = useMemo(() => (run ? run.map(sessionLogOpenCall) : [call]).map((one) => imageGenView(one, live)), [run, call, live]);
   const grid = useMemo(() => imageGenGrid(views), [views]);
+  const pages = useMemo(
+    () =>
+      uniqueMedia(
+        grid.tiles.map(({ image, call: at }) => {
+          const page = image.imagePath && isLocalSandboxFilePath(image.imagePath) ? mediaItem({ path: image.imagePath }) : null;
+          return page && image.prompt ? { ...page, caption: { text: image.prompt, model: views[at]!.model } } : page;
+        }),
+      ),
+    [grid, views],
+  );
   const maxHeight = useMaxImageHeight();
   const view = views[0]!;
   // One tile: a lone image, or one left beside calls the image cap refused.
@@ -440,6 +460,7 @@ export function ImageGenTool({ call }: ToolProps) {
         seed={seed}
         model={callView.model}
         fill={!solo}
+        pages={pages}
         // Each call's first frame carries its busy line, the one announced
         // status per call; the others show its glyph alone, hidden from assistive tech.
         busy={

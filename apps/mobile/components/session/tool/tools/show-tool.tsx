@@ -22,6 +22,10 @@
  * no toolbar but a safe external URL gets an open-link control
  * (`useShowOpenInTab`), because a phone has no hover target to reach it.
  *
+ * In the transcript, images and videos are tiles (`MediaGallery`) that open the
+ * full view on that one, with the reply's others to swipe to; any other output
+ * is one `ShowResultRow`.
+ *
  * Refresh in the file toolbar re-reads the file queries and remounts the body
  * (`refreshNonce`), so a sandbox image requests its bytes again too.
  */
@@ -38,6 +42,7 @@ import {
   type ShowLoadStatus,
 } from '@kortix/sdk';
 import { prefersPreviewLink, safeHttpUrl } from '@kortix/shared';
+import { MediaGallery } from '@/components/files/media-gallery';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -54,6 +59,7 @@ import {
   showRowModel,
   showUnavailableLabel,
 } from '@/lib/session/tools/web-show';
+import { mediaItem, uniqueMedia } from '@/lib/files/media-items';
 import { webSpace } from '@/lib/session/user-message';
 import { THEME } from '@/lib/utils/theme';
 import {
@@ -199,6 +205,7 @@ export function ShowTool({ call, sessionId }: ToolProps) {
         entry: { type: entry.type, url: entry.url, path: entry.path, title: entry.title },
         directImageUrl: !entry.path && entry.url && SHOW_IMAGE_EXT_RE.test(entry.url) ? entry.url : '',
         model: showRowModel(entry),
+        media: mediaItem(entry),
         // A running app gets the screen glyph, never the globe (Jay, 2026-09-22).
         icon:
           !entry.path && parseLocalhostUrl(entry.url)
@@ -296,9 +303,12 @@ export function ShowTool({ call, sessionId }: ToolProps) {
   // never embedded in the bubble. The activity sheet's detail body keeps the
   // full renderer above.
   if (!detailBody && rows.length > 0 && bodyKind === 'content') {
-    return (
+    // Images and videos stand as tiles; every other output keeps its row under them.
+    const media = uniqueMedia(rows.map((row) => row.media));
+    const others = rows.filter((row) => !row.media);
+    const list = others.length ? (
       <SettingsGroup parentClassName='rounded-lg'>
-        {rows.map((row) => (
+        {others.map((row) => (
           <ShowResultRow
             key={row.key}
             entry={row.entry}
@@ -308,6 +318,13 @@ export function ShowTool({ call, sessionId }: ToolProps) {
           />
         ))}
       </SettingsGroup>
+    ) : null;
+    if (!media.length) return list;
+    return (
+      <View style={{ gap: TURN_SPACE.gap2 }}>
+        <MediaGallery items={media} scope={call.id} enabled={navigationEnabled} />
+        {list}
+      </View>
     );
   }
 

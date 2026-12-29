@@ -84,6 +84,7 @@ mock.module('react-native-worklets', () => ({
 }));
 mock.module('react-native', () => ({
   View: host('view'),
+  Pressable: host('pressable'),
   StyleSheet: { absoluteFill: {}, create: <T,>(styles: T) => styles },
   Share: { share: async () => {} },
   ScrollView: host('scroll'),
@@ -141,6 +142,7 @@ mock.module('@/lib/icons', () => ({
   ExportIcon: none,
   XIcon: none,
   MusicNotesIcon: none,
+  PlayIcon: none,
   WarningCircleIcon: none,
 }));
 mock.module('@/lib/haptics', () => ({ haptics: { tap: none } }));

@@ -20,6 +20,7 @@ mock.module('@/components/markdown/markdown-parse', () => ({ MARKDOWN_IT: { pars
 mock.module('react-native', () => ({
   Platform: platform,
   View: host('view'),
+  Pressable: host('pressable'),
   Image: host('image'),
   ScrollView: host('scroll'),
   useWindowDimensions: () => ({ width: 400, height: 800 }),
@@ -54,7 +55,7 @@ mock.module('@/lib/utils/html-embed', () => ({
   decidePreviewNavigation: () => 'allow',
   escapeForInlineScript: (s: string) => s,
 }));
-mock.module('@/lib/icons', () => ({ WarningCircleIcon: none, FileTextIcon: none, MusicNotesIcon: none }));
+mock.module('@/lib/icons', () => ({ WarningCircleIcon: none, FileTextIcon: none, MusicNotesIcon: none, PlayIcon: none }));
 mock.module('@/lib/files/hooks', () => ({
   useSandboxFileContent: none,
   useSandboxFileDataUrl: none,

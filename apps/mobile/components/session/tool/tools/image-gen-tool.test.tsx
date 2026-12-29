@@ -299,13 +299,16 @@ describe('ImageGenTool', () => {
     expect(tree?.root.findAll((node) => node.type === 'button')).toHaveLength(0);
   });
 
-  test('clicking a tile opens full screen', async () => {
-    opened.length = 0;
+  test('clicking a tile opens full screen on it, with the grid\'s other images to swipe to', async () => {
+    const { useToolFilePreviewStore } = await import('@/stores/tool-file-preview-store');
     const output = batch([[FOX, '1024x1024', 'a fox'], ['/workspace/output/images/b.png', '1024x1024', 'b owl']], [], 'codex/gpt-image-2');
     await render(call({ status: 'completed', input: { action: 'generate', prompts: ['a fox', 'b owl'] }, output }), false);
     const tap = tiles()[1]!.findAll((node) => (node.type as string) === 'pressable')[0]!;
     await act(async () => (tap.props.onPress as () => void)());
-    expect(opened).toEqual([['/workspace/output/images/b.png', undefined, { text: 'b owl', model: 'codex/gpt-image-2' }]]);
+    const { path, caption, gallery } = useToolFilePreviewStore.getState();
+    expect(path).toBe('/workspace/output/images/b.png');
+    expect(caption).toEqual({ text: 'b owl', model: 'codex/gpt-image-2' });
+    expect(gallery?.map((item) => [item.path, item.caption?.text])).toEqual([[FOX, 'a fox'], ['/workspace/output/images/b.png', 'b owl']]);
   });
 
   test('the busy line wraps in a narrow tile, and only the first tile is announced', async () => {

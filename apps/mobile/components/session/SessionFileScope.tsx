@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { platformConfig, sessionFiles, type SessionHandle } from '@kortix/sdk';
+import type { MediaItem } from '@/lib/files/media-items';
 import { useToolFilePreviewStore, type FileCaption } from '@/stores/tool-file-preview-store';
 
 export interface SessionFileSource {
@@ -40,5 +41,13 @@ export function useOpenSessionFile() {
   const source = useSessionFileSource();
   return useCallback((path: string, line?: number, caption?: FileCaption, name?: string) => {
     useToolFilePreviewStore.getState().openPreview(path, line, caption, source?.key, name);
+  }, [source?.key]);
+}
+
+/** Opens an image or a video full screen, with the others of its reply to swipe to. */
+export function useOpenSessionMedia() {
+  const source = useSessionFileSource();
+  return useCallback((item: MediaItem, gallery: readonly MediaItem[]) => {
+    useToolFilePreviewStore.getState().openMedia(item, gallery, source?.key);
   }, [source?.key]);
 }

@@ -17,7 +17,8 @@ import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRe
 import { Keyboard, Pressable, StyleSheet, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useOpenSessionFile, useSessionFileSource } from '@/components/session/SessionFileScope';
+import { useOpenSessionFile, useOpenSessionMedia, useSessionFileSource } from '@/components/session/SessionFileScope';
+import { mediaKind, uniqueMedia, type MediaItem } from '@/lib/files/media-items';
 import { isSessionAttachmentRef } from '@kortix/sdk';
 import { useColorScheme } from 'nativewind';
 import { MarkdownText } from '@/components/markdown/markdown-text';
@@ -1357,7 +1358,7 @@ export function MessageAttachments({
       {visible.length > 0 ? (
         <View className="flex-row flex-wrap justify-end" style={{ gap: webSpace(2) }}>
           {visible.map((file) => (
-            <MessageAttachmentTile key={file.key} file={file} onOpenPath={onOpenPath} onLongPressPaste={onLongPressPaste} />
+            <MessageAttachmentTile key={file.key} file={file} siblings={attachments} onOpenPath={onOpenPath} onLongPressPaste={onLongPressPaste} />
           ))}
           {overflowCount > 0 ? (
             <AttachmentOverflowTile count={overflowCount} onPress={() => setExpanded(true)} />
@@ -1396,12 +1397,27 @@ export function MessageAttachments({
  * fails, the tile is the named tile. Tapping opens the file in the file sheet;
  * a paste opens its text in the "Pasted text" sheet.
  */
+/** A sent image or video as a page of the full view; null for any other file. */
+function attachmentMedia(file: MessageAttachment, hasFiles: boolean): MediaItem | null {
+  const kind = file.pasted ? null : mediaKind(file.filename);
+  if (!kind) return null;
+  const ref = isSessionAttachmentRef(file.attachment) ? file.attachment : isSessionAttachmentRef(file.src) ? file.src : undefined;
+  const source = localOrResolvedSource(file.localUri, ref ?? file.src);
+  if (ref && hasFiles) return { key: ref, name: file.filename, path: ref, kind };
+  if (source && 'path' in source) return { key: source.path, name: file.filename, path: source.path, kind };
+  if (source && 'uri' in source) return { key: source.uri, name: file.filename, path: '', uri: source.uri, kind };
+  return null;
+}
+
 function MessageAttachmentTile({
   file,
+  siblings,
   onOpenPath,
   onLongPressPaste,
 }: {
   file: MessageAttachment;
+  /** The message's files: its images and videos open together. */
+  siblings?: readonly MessageAttachment[];
   onOpenPath?: (path: string) => void;
   onLongPressPaste?: () => void;
 }) {
@@ -1414,7 +1430,11 @@ function MessageAttachmentTile({
   const isImage = isPreviewableImage(file.filename, file.mime);
   const imagePath = source && 'attachmentRef' in source && fileSource ? source.attachmentRef : path;
   const image = useSandboxImage(imagePath, isImage && !!imagePath);
-  const open = storedRef && fileSource ? () => openFile(storedRef, undefined, undefined, file.filename)
+  const openMedia = useOpenSessionMedia();
+  const page = siblings ? attachmentMedia(file, !!fileSource) : null;
+  const open = page && (page.uri || onOpenPath || fileSource)
+    ? () => openMedia(page, uniqueMedia(siblings!.map((other) => attachmentMedia(other, !!fileSource))))
+    : storedRef && fileSource ? () => openFile(storedRef, undefined, undefined, file.filename)
     : path && onOpenPath ? () => onOpenPath(path) : undefined;
 
   // After the hook (rules of hooks): a paste has no path, so it loads nothing.

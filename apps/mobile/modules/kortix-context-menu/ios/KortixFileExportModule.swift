@@ -34,13 +34,14 @@ public final class KortixFileExportModule: Module {
       panel.delegate = request
       panel.presentationController?.delegate = request
       self.pending = request
-      presenter.present(panel, animated: true) { [weak panel] in
+      presenter.present(panel, animated: true)
+      // UIKit reports a refused `present` nowhere, and it holds an accepted one
+      // back until the panel's process answers: over 2 s on a cold start. So ask
+      // late. A false failure deletes the file under a panel that then opens.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak panel] in
         if panel?.presentingViewController == nil {
           request.fail("ERR_EXPORT_PRESENT_FAILED", "Could not present the export panel.")
         }
-      }
-      if panel.presentingViewController == nil {
-        request.fail("ERR_EXPORT_PRESENT_FAILED", "Could not present the export panel.")
       }
     }.runOnQueue(.main)
   }

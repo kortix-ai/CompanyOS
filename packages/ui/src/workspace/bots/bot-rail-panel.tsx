@@ -41,6 +41,7 @@ import { Skeleton } from '../../primitives/skeleton';
 import { Switch } from '../../primitives/switch';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { FoldButton } from '../sidebar/fold-button';
+import { SessionBriefCardHost } from '../sidebar/session-brief-hover-card';
 import { UndoMergeHost } from '../../session/prompts/session-change-request-prompt';
 import { NeedsYouHoverCard } from './needs-you-hover-card';
 import { needsYouHref } from './bot-needs-you-section';
@@ -347,6 +348,7 @@ export function NeedsYouSection(props: { projectId: string; botId: string | null
       {/* Above the rows: Undo merge asks after the merged row, or the whole section, left. */}
       <UndoMergeHost>
         <NeedsYouRows {...props} />
+        <SessionBriefCardHost />
       </UndoMergeHost>
     </ProjectFilesProvider>
   );

@@ -65,7 +65,8 @@ import { FoldButton } from '../sidebar/fold-button';
 import { BOT_SIGNAL_TONE, useBotRowPreview } from './bot-status';
 import { AgentHoverCard } from './agent-hover-card';
 import { useAgentFileDrop } from './use-agent-file-drop';
-import { MyKortixHoverCard } from './my-kortix-hover-card';
+import { MyKortixSidebarCard } from './my-kortix-hover-card';
+import { SessionBriefCardHost } from '../sidebar/session-brief-hover-card';
 import { NameField } from './name-field';
 
 const QuickAgentDialog = lazy(() =>
@@ -212,9 +213,9 @@ function AgentRow({
     <SidebarMenuItem {...fileDrop.props} className={cn('rounded-lg', fileDrop.over && 'bg-sidebar-accent')}>
       {/* My Kortix says what it is until it has said something. */}
       {isMyKortixBot(bot) && !bot.last_message ? (
-        <MyKortixHoverCard projectId={projectId} botId={bot.bot_id} side="right" align="start">
+        <MyKortixSidebarCard projectId={projectId} botId={bot.bot_id}>
           {button}
-        </MyKortixHoverCard>
+        </MyKortixSidebarCard>
       ) : (
         <AgentHoverCard projectId={projectId} bot={bot} state={words}>
           {button}
@@ -782,6 +783,7 @@ export function AgentsSection({
         </li>
       ) : null}
       {body}
+      <SessionBriefCardHost />
     </>
   );
 }

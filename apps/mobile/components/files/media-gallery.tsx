@@ -122,6 +122,8 @@ function DownloadAll({ items }: { items: readonly MediaItem[] }) {
       size="sm"
       className="-ml-3 self-start"
       hitSlop={{ top: 6, bottom: 6 }}
+      // Named here: Android otherwise keeps saying "busy" after the save.
+      accessibilityLabel="Download all"
       accessibilityState={{ busy }}
       onPress={() => void start()}>
       {busy ? <KortixLoader size="small" /> : <Icon as={DownloadSimpleIcon} size={16} className="text-muted-foreground" />}

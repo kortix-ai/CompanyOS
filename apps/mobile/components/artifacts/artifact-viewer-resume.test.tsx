@@ -144,7 +144,7 @@ const namedIcon = (displayName: string) => Object.assign(() => null, { displayNa
 mock.module('@/lib/icons', () => ({
   CaretLeftIcon: namedIcon('CaretLeftIcon'),
   DotsThreeIcon: namedIcon('DotsThreeIcon'),
-  ExportIcon: namedIcon('ExportIcon'),
+  ShareNetworkIcon: namedIcon('ShareNetworkIcon'),
   XIcon: namedIcon('XIcon'),
 }));
 mock.module('@/lib/haptics', () => ({

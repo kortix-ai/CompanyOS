@@ -125,7 +125,7 @@ import {
   CaretUpDownIcon,
   CopyIcon,
   DotsThreeIcon,
-  ExportIcon,
+  ShareNetworkIcon,
   FilePdfIcon,
   FileTextIcon,
   GlobeIcon,
@@ -1292,7 +1292,7 @@ function AppContextMenuWrapper({
               <Text>{t('library.copyUrl', { defaultValue: 'Copy URL' })}</Text>
             </ContextMenuItem>
             <ContextMenuItem onPress={() => onContextAction(app, 'share')}>
-              <Icon as={ExportIcon} size={16} className="text-foreground" />
+              <Icon as={ShareNetworkIcon} size={16} className="text-foreground" />
               <Text>{t('artifacts.shareLink')}</Text>
             </ContextMenuItem>
           </>

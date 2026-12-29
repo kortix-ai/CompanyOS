@@ -139,7 +139,7 @@ mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('@/lib/icons', () => ({
   CaretLeftIcon: none,
   DotsThreeIcon: none,
-  ExportIcon: none,
+  ShareNetworkIcon: none,
   XIcon: none,
   MusicNotesIcon: none,
   PlayIcon: none,

@@ -95,7 +95,7 @@ import {
   artifactShareUrl,
 } from '@/lib/artifacts/artifacts';
 import { haptics } from '@/lib/haptics';
-import { CaretLeftIcon, DotsThreeIcon, ExportIcon, XIcon } from '@/lib/icons';
+import { CaretLeftIcon, DotsThreeIcon, ShareNetworkIcon, XIcon } from '@/lib/icons';
 import { log } from '@/lib/logger';
 import { openLink } from '@/lib/utils/open-link';
 import { resolveLocalUrl } from '@/lib/utils/resolve-local-url';
@@ -633,7 +633,7 @@ export function ArtifactViewerSheet({
           onPress={handleShare}
           hitSlop={{ top: 10, bottom: 10 }}
           accessibilityLabel={t('artifacts.shareLink')}>
-          <Icon as={ExportIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
+          <Icon as={ShareNetworkIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
         </Button>
         {NATIVE_MENU_AVAILABLE ? (
           <NativeMenuButton
@@ -663,7 +663,7 @@ export function ArtifactViewerSheet({
           onPress={handleShare}
           hitSlop={{ top: 10, bottom: 10 }}
           accessibilityLabel={t('artifacts.shareLink')}>
-          <Icon as={ExportIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
+          <Icon as={ShareNetworkIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
         </Button>
         {NATIVE_MENU_AVAILABLE ? (
           <View className="overflow-hidden rounded-full bg-secondary">

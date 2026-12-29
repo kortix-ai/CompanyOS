@@ -248,7 +248,7 @@ mock.module('@/lib/icons', () => ({
   CaretUpDownIcon: icon('sort'),
   CopyIcon: icon('copy'),
   DotsThreeIcon: icon('dots'),
-  ExportIcon: icon('share'),
+  ShareNetworkIcon: icon('share'),
   FilePdfIcon: icon('pdf'),
   FileTextIcon: icon('doc'),
   GlobeIcon: icon('globe'),

@@ -64,7 +64,7 @@ mock.module('@/components/session/ParticipantAvatar', () => ({ ParticipantAvatar
 mock.module('@/components/ui/button', () => ({ Button: host('Button') }));
 mock.module('@/components/ui/text', () => ({ Text: host('Text') }));
 mock.module('@/lib/haptics', () => ({ haptics: { tap() {}, selection() {}, success() {}, warning() {} } }));
-mock.module('@/lib/icons', () => ({ ExportIcon: 'Export', LinkSimpleIcon: 'Link', GlobeIcon: 'G', LockIcon: 'L', UsersIcon: 'U' }));
+mock.module('@/lib/icons', () => ({ ShareNetworkIcon: 'Export', LinkSimpleIcon: 'Link', GlobeIcon: 'G', LockIcon: 'L', UsersIcon: 'U' }));
 mock.module('@/lib/kortix-web', () => ({
   sessionWebUrl: (projectId: string, sessionId: string) => `https://kortix.test/workspaces/${projectId}/sessions/${sessionId}`,
 }));

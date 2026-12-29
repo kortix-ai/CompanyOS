@@ -45,7 +45,7 @@ import { Text } from '@/components/ui/text';
 import { FilePreviewType, getFilePreviewType } from '@/lib/files/preview-type';
 import { saveFileToDevice } from '@/lib/files/save-to-device';
 import { haptics } from '@/lib/haptics';
-import { CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, ExportIcon } from '@/lib/icons';
+import { CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, ShareNetworkIcon } from '@/lib/icons';
 import { log } from '@/lib/logger';
 import { outputExtension, parseCsv, splitOutputPath } from '@/lib/review/change-outputs';
 import { imageViewerHtml, isImageDataUrl, sheetViewerHtml, type ViewerColors } from '@/lib/review/output-viewer-html';
@@ -145,7 +145,7 @@ export const ChangeOutputPreviewSheet = React.forwardRef<SheetRef, ChangeOutputP
         disabled={saving}
         onPress={() => void (iosShare ? share() : download())}
         accessibilityLabel={iosShare ? t('review.outputs.share') : t('review.outputs.download')}>
-        <Icon as={iosShare ? ExportIcon : DownloadSimpleIcon} size={20} className="text-foreground" />
+        <Icon as={iosShare ? ShareNetworkIcon : DownloadSimpleIcon} size={20} className="text-foreground" />
       </Button>
     ) : undefined;
 
@@ -346,7 +346,7 @@ function NoPreview({
       <View className="mt-3 flex-row gap-3">
         {onShare ? (
           <Button variant="secondary" size="lg" className="rounded-full" onPress={onShare}>
-            <Icon as={ExportIcon} size={18} />
+            <Icon as={ShareNetworkIcon} size={18} />
             <Text>{t('review.outputs.share')}</Text>
           </Button>
         ) : null}

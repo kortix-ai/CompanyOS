@@ -290,6 +290,7 @@ The page asks for these through `kortix:invoke`; `src/native-files.js`,
 | What | Where |
 |---|---|
 | Open in default app, Show in Finder / File Explorer / folder, Copy file, Quick Look (macOS), Share (macOS), Save As, Copy path | a file's right-click menu, its ⋯ and the File menu |
+| An image's right-click menu: Copy image, Save image, Copy ▸ (Absolute path, Relative path, Filename), Show in Finder / File Explorer / folder. An image not on this computer yet is saved to Downloads first | any picture in a chat, the panel or the full-screen viewer (`ImageMenuRows`) |
 | Drag a file out to the desktop, a folder or an email | file cards in a chat |
 | Download progress on the Dock or taskbar icon; a finished download offers Open and Show | every download |
 | Dock menu (macOS), jump list (Windows), tray: new session, the last 3 agents, what works and what needs you | the page sends the list (`set_shell_activity`) |

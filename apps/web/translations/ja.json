@@ -29105,7 +29105,8 @@
   "imageMenu": {
     "copyImage": "画像をコピー",
     "saveImage": "画像を保存",
-    "imageCopied": "画像をコピーしました",
+    "copy": "コピー",
+    "filename": "ファイル名",
     "imageCopyFailed": "画像をコピーできませんでした",
     "imageSaveFailed": "画像を保存できませんでした"
   },

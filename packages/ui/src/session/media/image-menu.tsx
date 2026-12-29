@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 
-import { useTranslations } from '../../i18n';
-import { Copy } from '../../icons/copy';
-import { Download } from '../../internal/icons/download';
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../../primitives/context-menu';
-import { errorToast, successToast } from '../../primitives/toast';
-import { canReadImage, copyImage, saveImage } from './image-actions';
+import { ImageMenuRows } from '../../files/actions/file-menu';
+import { downloadByKey, showInFolder } from '../../files/actions/file-operations';
+import { desktopHasFiles, expectDesktopDownload } from '../../internal/lib/desktop';
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '../../primitives/context-menu';
+import { canReadImage, copyImage, namedImage, saveImage } from './image-actions';
+import { imagePathOf } from './image-path';
 
 /** Smaller than this it is an icon or an avatar, not a picture to keep. */
 const MIN_SIDE = 40;
@@ -33,12 +33,14 @@ function imageAt(event: ReactMouseEvent): HTMLImageElement | null {
 interface Opened {
   src: string;
   label: string;
+  /** The image's file on the agent's computer, when the page knows it. */
+  path: string | null;
   x: number;
   y: number;
 }
 
 /**
- * The right-click menu of a chat's images: copy or save. A menu that already
+ * The right-click menu of a chat's images (`ImageMenuRows`). A menu that already
  * answered the click keeps it, and everything else keeps the browser's own.
  *
  * A dialog needs its own area, inside the dialog: a menu drawn outside one
@@ -52,7 +54,7 @@ export function ImageMenuArea({ children }: { children: ReactNode }) {
     const src = image?.currentSrc || image?.src;
     if (!image || !src || !canReadImage(src)) return;
     event.preventDefault();
-    setOpened({ src, label: image.alt, x: event.clientX, y: event.clientY });
+    setOpened({ src, label: image.alt, path: imagePathOf(image), x: event.clientX, y: event.clientY });
   };
 
   return (
@@ -64,7 +66,6 @@ export function ImageMenuArea({ children }: { children: ReactNode }) {
 }
 
 function ImageMenu({ opened }: { opened: Opened }) {
-  const t = useTranslations('imageMenu');
   const trigger = useRef<HTMLSpanElement>(null);
 
   // The right-click is replayed on the menu's own trigger, which opens it at the pointer.
@@ -74,27 +75,23 @@ function ImageMenu({ opened }: { opened: Opened }) {
     );
   }, [opened]);
 
-  const run = async (work: Promise<unknown>, failed: string, done?: string) => {
-    try {
-      await work;
-      if (done) successToast(done, { compact: true });
-    } catch {
-      errorToast(failed);
-    }
-  };
-
+  const { src, label, path } = opened;
+  const key = `image\n${path ?? src}`;
+  const save = () => saveImage(src, label, desktopHasFiles() ? () => expectDesktopDownload({ key }) : undefined);
   return (
     <ContextMenu>
       <ContextMenuTrigger ref={trigger} className="hidden" />
       <ContextMenuContent>
-        <ContextMenuItem onSelect={() => void run(copyImage(opened.src), t('imageCopyFailed'), t('imageCopied'))}>
-          <Copy />
-          {t('copyImage')}
-        </ContextMenuItem>
-        <ContextMenuItem onSelect={() => void run(saveImage(opened.src, opened.label), t('imageSaveFailed'))}>
-          <Download />
-          {t('saveImage')}
-        </ContextMenuItem>
+        <ImageMenuRows
+          image={{
+            copy: () => copyImage(src),
+            save,
+            path,
+            name: path?.split('/').pop() || namedImage(label, src),
+            localId: downloadByKey(key)?.id,
+            reveal: () => showInFolder(key, save),
+          }}
+        />
       </ContextMenuContent>
     </ContextMenu>
   );

@@ -48,7 +48,7 @@ async function rightClick(node: React.ReactNode, side = 200): Promise<boolean> {
 }
 
 const rows = () => [...win.document.querySelectorAll('[role="menuitem"]')].map((row) => row.textContent!.trim());
-const IMAGE = ['Copy image', 'Save image'];
+const IMAGE = ['Copy image', 'Save image', 'Copy'];
 const SRC = 'blob:https://app.example.test/1';
 
 describe('right-click on an image', () => {
@@ -57,9 +57,25 @@ describe('right-click on an image', () => {
     expect(rows()).toEqual(IMAGE);
   });
 
+  test('the Copy row holds the paths and the file name', async () => {
+    await rightClick(<div data-image-path="/workspace/out/chart.png"><img id="target" src={SRC} alt="A chart" /></div>);
+    expect(rows()).toEqual(IMAGE);
+    const copy = [...win.document.querySelectorAll('[role="menuitem"]')].find((row) => row.textContent === 'Copy')!;
+    await act(async () => {
+      copy.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(rows().slice(3)).toEqual(['Absolute path', 'Relative path', 'Filename']);
+  });
+
+  test('a picture with no file and no name has no Copy row', async () => {
+    await rightClick(<img id="target" src={SRC} alt="" />);
+    expect(rows()).toEqual(['Copy image', 'Save image']);
+  });
+
   test('on the button that holds the image', async () => {
     expect(await rightClick(<button id="target" type="button"><img src={SRC} alt="" /></button>)).toBe(true);
-    expect(rows()).toEqual(IMAGE);
+    expect(rows()).toEqual(['Copy image', 'Save image']);
   });
 });
 

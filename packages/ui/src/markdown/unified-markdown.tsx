@@ -1,5 +1,6 @@
 'use client';
 
+import { imagePathProps } from '../session/media/image-path';
 import { CopyableTable } from './copyable-table';
 import { appLink } from './app-links';
 import { AppLinkHoverCard } from './app-link-hover-card';
@@ -501,7 +502,7 @@ export function MarkdownImage({
     );
   }
   return (
-    <span className={cn('block', !flush && 'my-5')}>
+    <span {...imagePathProps(src)} className={cn('block', !flush && 'my-5')}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={resolvedSrc}

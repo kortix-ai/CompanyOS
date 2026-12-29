@@ -8,6 +8,18 @@ import { SolidCheckIcon } from '../icons/solid-check-icon';
 /** Long enough to read one word, short enough that the menu never waits for the person. */
 const COPIED_MS = 700;
 
+/** Escape closes a menu of either kind and puts the focus back where it was. A submenu takes one Escape, its parent the next. */
+function closeMenus(row: HTMLElement) {
+  const escape = (from: Element) => from.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  const inSubmenu = !!row.closest('[data-slot$="menu-sub-content"]');
+  escape(row);
+  if (!inSubmenu) return;
+  setTimeout(() => {
+    const parent = document.querySelector('[role="menu"]:not([data-closed])');
+    if (parent) escape(parent);
+  }, 0);
+}
+
 /** A dropdown's or a context menu's row. */
 export type MenuRow = ComponentType<{ onSelect?: (event: Event) => void; children?: ReactNode }>;
 
@@ -24,7 +36,8 @@ export function CopyMenuItem({
   children,
 }: {
   Item: MenuRow;
-  icon: ReactNode;
+  /** Turns into a check. None: the word alone says it. */
+  icon?: ReactNode;
   copy: () => Promise<unknown>;
   onError?: (error: unknown) => void;
   children: ReactNode;
@@ -41,11 +54,7 @@ export function CopyMenuItem({
         () => {
           setCopied(true);
           clearTimeout(timer.current);
-          // Escape closes a menu of either kind and puts the focus back where it was.
-          timer.current = setTimeout(
-            () => row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
-            COPIED_MS,
-          );
+          timer.current = setTimeout(() => closeMenus(row), COPIED_MS);
         },
         (error: unknown) => onError?.(error),
       );
@@ -54,7 +63,7 @@ export function CopyMenuItem({
   );
   return (
     <Item onSelect={onSelect}>
-      {copied ? <SolidCheckIcon /> : icon}
+      {icon && copied ? <SolidCheckIcon /> : icon}
       <span aria-live="polite">{copied ? t('copied') : children}</span>
     </Item>
   );

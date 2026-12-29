@@ -1,5 +1,6 @@
 'use client';
 
+import { imagePathProps } from '../../media/image-path';
 import { useTranslations } from '../../../i18n';
 /**
  * `FilePreview` — one file, fetched and shown.
@@ -502,6 +503,7 @@ export function FilePreview({
             <img
               src={`data:${data.mimeType};base64,${data.content}`}
               alt={name}
+              {...imagePathProps(path)}
               className="max-w-full rounded-lg"
               onLoad={(e) => {
                 // The same measurement the rich renderers publish through

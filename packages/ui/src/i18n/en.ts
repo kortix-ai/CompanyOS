@@ -12167,7 +12167,8 @@ const catalog = {
   "imageMenu": {
     "copyImage": "Copy image",
     "saveImage": "Save image",
-    "imageCopied": "Image copied",
+    "copy": "Copy",
+    "filename": "Filename",
     "imageCopyFailed": "Couldn't copy the image",
     "imageSaveFailed": "Couldn't save the image"
   },

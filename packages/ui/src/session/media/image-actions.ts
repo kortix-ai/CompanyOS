@@ -35,7 +35,7 @@ export function canReadImage(src: string): boolean {
 
 /** The file name a saved image gets: its own name when it has one, with the ending its bytes need. */
 export function imageFileName(label: string, src: string, type: string): string {
-  const name = [label, pathName(src)].map(lastSegment).find((part) => NAMED_IMAGE.test(part));
+  const name = namedImage(label, src);
   const extension = EXTENSION[type.split(';')[0]!.trim().toLowerCase()];
   if (!name) return `${withoutUnsafe(label) || 'image'}.${extension ?? 'png'}`;
   const dot = name.lastIndexOf('.');
@@ -101,8 +101,13 @@ export async function copyImageBytes(read: Promise<Blob>): Promise<void> {
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': asPng(read) })]);
 }
 
-/** Saves the image with its original bytes. */
-export async function saveImage(src: string, label: string): Promise<void> {
+/** The image's file name, when its label or its address names one. */
+export const namedImage = (label: string, src: string): string | null =>
+  [label, pathName(src)].map(lastSegment).find((part) => NAMED_IMAGE.test(part)) ?? null;
+
+/** Saves the image with its original bytes. `beforeSave` runs once they are here, right before the download starts. */
+export async function saveImage(src: string, label: string, beforeSave?: () => Promise<unknown>): Promise<void> {
   const blob = await readImage(src);
+  await beforeSave?.();
   downloadBlob(blob, imageFileName(label, src, blob.type));
 }

@@ -168,7 +168,7 @@ export function ViewerPathPill({
       {children && <ButtonGroup className="shrink-0">{children}</ButtonGroup>}
     </span>
   );
-  return target ? <FileContextMenu target={target}>{pill}</FileContextMenu> : pill;
+  return target ? <FileContextMenu target={target} everyRow>{pill}</FileContextMenu> : pill;
 }
 
 /**

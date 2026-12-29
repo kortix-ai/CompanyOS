@@ -29105,7 +29105,8 @@
   "imageMenu": {
     "copyImage": "Копирај слику",
     "saveImage": "Сачувај слику",
-    "imageCopied": "Слика је копирана",
+    "copy": "Копирај",
+    "filename": "Назив датотеке",
     "imageCopyFailed": "Копирање слике није успело",
     "imageSaveFailed": "Чување слике није успело"
   },

@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, test } from 'bun:test';
 
-import { downloadOf, downloadTarget, openInDefaultApp, rememberDownload, type FileTarget } from './file-operations';
+import { downloadOf, downloadTarget, openInDefaultApp, rememberDownload, showInFolder, type FileTarget } from './file-operations';
 
 const realWindow = globalThis.window;
 afterEach(() => {
@@ -55,4 +55,30 @@ test('only a finished download is remembered', () => {
   expect(downloadOf(file)).toBeUndefined();
   rememberDownload({ ...base, state: 'completed' });
   expect(downloadOf(file)?.id).toBe('1');
+});
+
+test('Show in Finder saves a file that is not here yet, then opens its folder with no toast', async () => {
+  const invoke = shell();
+  const save = mock(async () => {});
+  await showInFolder('chart', save);
+  await showInFolder('chart', save);
+  expect(save).toHaveBeenCalledTimes(1);
+  const done = { id: '7', key: 'chart', name: 'chart.png', canOpen: true, state: 'completed' as const };
+  expect(rememberDownload(done)).toBe(true);
+  // The next download of the same file is an ordinary one.
+  expect(rememberDownload(done)).toBe(false);
+  await showInFolder('chart', save);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(invoke.mock.calls.at(-1)).toEqual(['file_reveal', { id: '7' }]);
+});
+
+test('a saved file that was moved is saved again', async () => {
+  const invoke = shell();
+  rememberDownload({ id: '8', key: 'moved', name: 'a.png', canOpen: true, state: 'completed' });
+  invoke.mockImplementationOnce(async () => {
+    throw new Error('a.png was moved or deleted.');
+  });
+  const save = mock(async () => {});
+  await showInFolder('moved', save);
+  expect(save).toHaveBeenCalledTimes(1);
 });

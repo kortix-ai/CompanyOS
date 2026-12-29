@@ -29105,7 +29105,8 @@
   "imageMenu": {
     "copyImage": "Bild kopieren",
     "saveImage": "Bild speichern",
-    "imageCopied": "Bild kopiert",
+    "copy": "Kopieren",
+    "filename": "Dateiname",
     "imageCopyFailed": "Das Bild konnte nicht kopiert werden",
     "imageSaveFailed": "Das Bild konnte nicht gespeichert werden"
   },

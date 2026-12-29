@@ -18,9 +18,18 @@ import { Download } from '../../internal/icons/download';
 import { copyDesktopFilePath, desktopCopiesFiles, desktopHasFiles, openDesktopWindow, revealDesktopFile } from '../../internal/lib/desktop';
 import { isApplePlatform } from '../../internal/lib/keys';
 import { track } from '../../lib/telemetry';
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '../../primitives/context-menu';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from '../../primitives/context-menu';
 import { errorToast } from '../../primitives/toast';
-import { copyFile, copyTargetImage, downloadOf, downloadTarget, imageType, openInDefaultApp, quickLook, shareFile, type FileTarget } from './file-operations';
+import { copyFile, copyTargetImage, downloadOf, downloadTarget, fileKey, imageType, openInDefaultApp, quickLook, shareFile, showInFolder, type FileTarget } from './file-operations';
 import { absoluteFilePath, relativeFilePath } from './file-paths';
 
 /** The word this system uses for its file manager. */
@@ -142,13 +151,96 @@ export function FileMenuRows({
   );
 }
 
-/** A file's right-click menu, around the element that shows it. The rows mount when it opens. */
-export function FileContextMenu({ target, onOpen, children }: { target: FileTarget; onOpen?: () => void; children: ReactNode }) {
+/** What the menu of a picture works on. */
+export interface ImageMenuTarget {
+  copy: () => Promise<void>;
+  save: () => Promise<void>;
+  /** Its place on the agent's computer. Null: it has none (a pasted picture). */
+  path: string | null;
+  name: string | null;
+  /** Its own id on this computer, once saved. */
+  localId?: string;
+  reveal: () => Promise<void>;
+}
+
+/**
+ * The menu of every picture: take the picture, copy where it is, show it in
+ * the file manager (desktop app only). Words only: no row has an icon.
+ */
+export function ImageMenuRows({ image }: { image: ImageMenuTarget }) {
+  const t = useTranslations('fileActions');
+  const tImage = useTranslations('imageMenu');
+  const run = useFileAction();
+  const { path, name, localId } = image;
+  const relative = path ? relativeFilePath(path) : null;
+  const copyText = (label: string, copy: () => Promise<unknown>) => (
+    <CopyMenuItem Item={ContextMenuItem} copy={copy} onError={(error) => run(() => Promise.reject(error))}>
+      {label}
+    </CopyMenuItem>
+  );
+  const write = (text: string) => navigator.clipboard.writeText(text);
+  return (
+    <>
+      <CopyMenuItem Item={ContextMenuItem} copy={image.copy} onError={() => errorToast(tImage('imageCopyFailed'))}>
+        {tImage('copyImage')}
+      </CopyMenuItem>
+      <ContextMenuItem onSelect={() => void image.save().catch(() => errorToast(tImage('imageSaveFailed')))}>
+        {tImage('saveImage')}
+      </ContextMenuItem>
+      {path || name ? (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuSub>
+            <ContextMenuSubTrigger>{tImage('copy')}</ContextMenuSubTrigger>
+            <ContextMenuSubContent>
+              {/* Saved to this computer: its real place here. Any other: its place on the agent's computer. */}
+              {path ? copyText(t('copyAbsolutePath'), () => (localId ? copyDesktopFilePath(localId) : write(absoluteFilePath(path)))) : null}
+              {relative ? copyText(t('copyRelativePath'), () => write(relative)) : null}
+              {name ? copyText(tImage('filename'), () => write(name)) : null}
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        </>
+      ) : null}
+      {desktopHasFiles() ? (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuItem onSelect={() => run(image.reveal)}>{t(revealKey())}</ContextMenuItem>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** An image file as its menu acts on it. Null: not an image, or its bytes cannot be read here. */
+function imageOf(target: FileTarget): ImageMenuTarget | null {
+  if (!target.source.read || !imageType(target.name)) return null;
+  const save = () => downloadTarget(target);
+  return {
+    copy: () => copyTargetImage(target),
+    save,
+    path: target.path,
+    name: target.name,
+    localId: downloadOf(target)?.id,
+    reveal: () => showInFolder(fileKey(target), save),
+  };
+}
+
+/** The menu's rows, mounted when it opens: a picture has its own short set. */
+function CardRows({ target, onOpen }: { target: FileTarget; onOpen?: () => void }) {
+  const image = imageOf(target);
+  return image ? <ImageMenuRows image={image} /> : <FileMenuRows target={target} onOpen={onOpen} />;
+}
+
+/**
+ * A file's right-click menu, around the element that shows it. `everyRow`: an
+ * image gets the full file menu too (the file viewer's title).
+ */
+export function FileContextMenu({ target, onOpen, everyRow, children }: { target: FileTarget; onOpen?: () => void; everyRow?: boolean; children: ReactNode }) {
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent>
-        <FileMenuRows target={target} onOpen={onOpen} />
+        {everyRow ? <FileMenuRows target={target} onOpen={onOpen} /> : <CardRows target={target} onOpen={onOpen} />}
       </ContextMenuContent>
     </ContextMenu>
   );

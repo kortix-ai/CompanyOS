@@ -29105,7 +29105,8 @@
   "imageMenu": {
     "copyImage": "复制图片",
     "saveImage": "保存图片",
-    "imageCopied": "图片已复制",
+    "copy": "复制",
+    "filename": "文件名",
     "imageCopyFailed": "无法复制图片",
     "imageSaveFailed": "无法保存图片"
   },

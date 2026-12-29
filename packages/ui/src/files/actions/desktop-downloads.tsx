@@ -15,7 +15,10 @@ export function DesktopDownloads() {
   useEffect(() => {
     const onDownload = (event: Event) => {
       const download = JSON.parse((event as CustomEvent<string>).detail) as DesktopDownload;
-      rememberDownload(download);
+      if (rememberDownload(download)) {
+        run(() => revealDesktopFile(download.id));
+        return;
+      }
       if (download.state === 'failed') errorToast(t('downloadFailed', { name: download.name }));
       if (download.state !== 'completed') return;
       successToast(t('downloaded', { name: download.name }), {

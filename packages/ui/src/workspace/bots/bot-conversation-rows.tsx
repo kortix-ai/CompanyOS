@@ -1333,7 +1333,8 @@ export function UnreadLine({ marker, inGroup = false }: { marker: UnreadMarker; 
     >
       <div aria-hidden className="flex min-h-0 items-center overflow-hidden">
         <span className="bg-kortix-blue h-px flex-1" />
-        <span className="bg-kortix-blue max-w-[80%] truncate rounded-full px-2.5 pt-px pb-1 text-xs font-medium text-white">{words}</span>{/* audit:allow white on the accent, as the header's count badge */}
+        {/* No fill: the page shows through and the line breaks for the words. */}
+        <span className="text-foreground max-w-[80%] truncate px-2.5 text-xs font-medium">{words}</span>
         <span className="bg-kortix-blue h-px flex-1" />
       </div>
     </div>

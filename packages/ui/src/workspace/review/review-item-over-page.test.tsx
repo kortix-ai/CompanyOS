@@ -22,7 +22,7 @@ const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query
 const { IntlTestProvider } = await import('../../test-utils/intl');
 const { TestUiHost } = await import('../../test-utils/ui-host');
 const { ReviewItemOverPage } = await import('./review-item-over-page');
-const { reviewContext } = await import('./review-chat');
+const { reviewContext } = await import('./review-context');
 
 const item = {
   review_item_id: 'work-1', project_id: 'p1', kind: 'output', status: 'needs_you', risk: 'none',

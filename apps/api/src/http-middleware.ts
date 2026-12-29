@@ -347,6 +347,18 @@ app.use('*', async (c, next) => {
     : {};
   const inRequestContext = AsyncLocalStorage.snapshot();
   completions.set(c, (wireStatus) => inRequestContext(() => {
+    void emitOtelSpan({
+      name: `${method} ${route}`,
+      kind: 'SERVER',
+      startTimeMs: start,
+      endTimeMs: Date.now(),
+      attributes: {
+        'http.method': method,
+        'http.route': route,
+        'http.status_code': wireStatus,
+        'http.response.duration_ms': duration,
+      },
+    });
     // A response that failed after this point is never expected noise.
     if (suppressLog && wireStatus === expectedStatus) return;
     // WARN only for a real failure. A slow-but-successful request stays INFO —
@@ -372,18 +384,6 @@ app.use('*', async (c, next) => {
       // saturation episode is one grep instead of a post-hoc reconstruction.
       ...(serverTiming && dbPoolWaitSuspected(serverTiming) ? { db_pool_wait_suspected: true } : {}),
       ...proxyFields,
-    });
-    void emitOtelSpan({
-      name: `${method} ${route}`,
-      kind: 'SERVER',
-      startTimeMs: start,
-      endTimeMs: Date.now(),
-      attributes: {
-        'http.method': method,
-        'http.route': route,
-        'http.status_code': wireStatus,
-        'http.response.duration_ms': duration,
-      },
     });
   }));
 });

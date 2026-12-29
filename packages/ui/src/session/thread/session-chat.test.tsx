@@ -1183,6 +1183,9 @@ test('the first prompt keeps its text when its answer lands before the text of i
     // The text lands: still one bubble, the transcript's own.
     await show([userFixture('user-fixture', PROMPT), answer]);
     expect(bubbles()).toBe(1);
+    // Once settled, an incomplete frame must not resurrect the preview copy.
+    await show([{ ...userFixture('user-fixture', PROMPT), parts: [] }, answer]);
+    expect(bubbles()).toBe(0);
   } finally {
     await act(async () => mounted?.unmount());
     client.clear();

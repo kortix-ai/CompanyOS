@@ -13,12 +13,8 @@ import { FilePreviewBottomInsetContext } from '@/components/files/file-preview-w
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { artifactHttpErrorAction } from '@/lib/artifacts/artifacts';
 import { blobToDataURL } from '@/lib/files/hooks';
+import { ANDROID_PAGE_MAX_BYTES } from '@/lib/files/preview-limits';
 
-/**
- * Android's WebView loads no inline page over about 20 MB, and reports nothing.
- * A PDF takes twice its size there: 10 MB draws, 11 MB stays blank.
- */
-const MAX_BYTES = 10 * 1024 * 1024;
 /** From opening to the first drawn page. Android's HTTP client has no timeout of its own. */
 const FIRST_PAGE_TIMEOUT_MS = 60_000;
 
@@ -52,10 +48,10 @@ export function ArtifactPdfView({
         return;
       }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const tooLarge = Number(response.headers.get('content-length')) > MAX_BYTES;
+      const tooLarge = Number(response.headers.get('content-length')) > ANDROID_PAGE_MAX_BYTES;
       const blob = tooLarge ? null : await response.blob();
       if (controller.signal.aborted) return;
-      if (!blob || blob.size > MAX_BYTES) {
+      if (!blob || blob.size > ANDROID_PAGE_MAX_BYTES) {
         onFailure('too-large');
         return;
       }

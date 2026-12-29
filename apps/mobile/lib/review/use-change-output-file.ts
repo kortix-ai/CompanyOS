@@ -5,7 +5,7 @@
  *
  * The bytes go to a cache file (the iOS native viewer, Share and Download read
  * it), and, by viewer, to the file's text or a base64 data URL. A file over
- * `OUTPUT_PREVIEW_MAX_BYTES` keeps the cache file only: the sheet offers Share
+ * `outputPreviewMaxBytes` keeps the cache file only: the sheet offers Share
  * and Download. A head commit's file never changes, so a loaded file stays
  * fresh until it leaves the cache (1 min after its sheet closes).
  */
@@ -17,7 +17,7 @@ import { fetchWorkspaceFileRaw } from '@kortix/sdk';
 import { blobToDataURL } from '@/lib/files/hooks';
 import { projectKeys } from '@/lib/projects/hooks';
 import {
-  OUTPUT_PREVIEW_MAX_BYTES,
+  outputPreviewMaxBytes,
   outputViewerInput,
   outputViewerKind,
   splitOutputPath,
@@ -53,7 +53,7 @@ async function loadOutputFile(
   const kind = outputViewerKind(name, Platform.OS);
   const input = outputViewerInput(kind);
   const blob = await fetchWorkspaceFileRaw(projectId, path, ref, signal ? { signal } : undefined);
-  const tooLarge = blob.size > OUTPUT_PREVIEW_MAX_BYTES[input];
+  const tooLarge = blob.size > outputPreviewMaxBytes(input, Platform.OS);
   const dataUrl = await blobToDataURL(blob, path);
   const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
   const uri = cachePath(ref, path);

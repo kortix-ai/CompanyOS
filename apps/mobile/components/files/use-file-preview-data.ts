@@ -58,7 +58,7 @@ export function useFilePreviewData(
   const kind = previewFetchKind(previewType);
   const isBinaryFile = kind !== 'text';
   // Size from the directory listing, when it reports one.
-  const listingDecision = file ? previewDecision({ size: file.size, previewType }) : 'preview';
+  const listingDecision = file ? previewDecision({ size: file.size, previewType, os: Platform.OS }) : 'preview';
   // An image the card (or a `show`) already loaded draws from the app's shared
   // image store: its native source, no blob read and no data URL (R38). A
   // failed draw (an expired token) falls back to the blob read.
@@ -117,7 +117,7 @@ export function useFilePreviewData(
     };
   }, [downloadPath, file?.name, sandboxUrl, source, stored, fileAttempt]);
   const cachedFile = cached && cached.path === downloadPath ? cached : null;
-  const cachedTooLarge = !!cachedFile && previewDecision({ size: cachedFile.size, previewType }) === 'too-large';
+  const cachedTooLarge = !!cachedFile && previewDecision({ size: cachedFile.size, previewType, os: Platform.OS }) === 'too-large';
 
   const {
     data: textContent,
@@ -140,7 +140,7 @@ export function useFilePreviewData(
   );
 
   // The listing may not report a size; the fetched blob always does.
-  const blobTooLarge = !!blob && previewDecision({ size: blob.size, previewType }) === 'too-large';
+  const blobTooLarge = !!blob && previewDecision({ size: blob.size, previewType, os: Platform.OS }) === 'too-large';
 
   // A conversion that fails shows the preview's error state, not a loader.
   const [convertError, setConvertError] = useState<Error | null>(null);

@@ -92,7 +92,8 @@ function createNativeFiles({ platform, app, shell, clipboard, fs, fileIcon, popu
   let expected = [];
   /** Page downloads still reading their bytes from Kortix: the bar shows before the file starts. */
   let reading = 0;
-  const stageRoot = path.join(app.getPath('temp'), `kortix-files-${process.pid}`);
+  /** This run's private folder: a random name only this user can read, made on the first copy. */
+  let stageRoot = null;
 
   function remember(id, record) {
     files.set(id, record);
@@ -183,10 +184,11 @@ function createNativeFiles({ platform, app, shell, clipboard, fs, fileIcon, popu
     if (bytes.byteLength > MAX_STAGE_BYTES) throw new Error('This file is too large. Download it instead.');
     const id = randomUUID();
     const fileName = safeName(name);
+    stageRoot ??= fs.mkdtempSync(path.join(app.getPath('temp'), 'kortix-files-'));
     const dir = path.join(stageRoot, id);
-    await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
+    await fs.promises.mkdir(dir, { mode: 0o700 });
     const filePath = path.join(dir, fileName);
-    await fs.promises.writeFile(filePath, bytes, { mode: 0o600 });
+    await fs.promises.writeFile(filePath, bytes, { mode: 0o600, flag: 'wx' });
     remember(id, { path: filePath, name: fileName });
     return { id, name: fileName, canOpen: !runsWhenOpened(fileName) };
   }
@@ -252,6 +254,7 @@ function createNativeFiles({ platform, app, shell, clipboard, fs, fileIcon, popu
     invoke: (cmd, args, webContents) => commands[cmd](args ?? {}, webContents),
     /** Remove this run's private copies. */
     dispose() {
+      if (!stageRoot) return;
       try {
         fs.rmSync(stageRoot, { recursive: true, force: true });
       } catch {

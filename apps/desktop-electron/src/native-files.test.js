@@ -150,6 +150,22 @@ describe('copies for the system', () => {
     expect(fs.existsSync(dragged.file)).toBe(false);
   });
 
+  test('staged copies stand in a new private folder with a name nobody can guess', async () => {
+    const dirs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const { native } = harness();
+      const { id } = await native.invoke('file_stage', { name: 'q3.pdf', bytes: new Uint8Array([1]) });
+      let dragged;
+      await native.invoke('file_drag', { id }, { startDrag: (value) => (dragged = value) });
+      const root = path.dirname(path.dirname(dragged.file));
+      expect(path.basename(root)).not.toContain(String(process.pid));
+      if (process.platform !== 'win32') expect(fs.statSync(root).mode & 0o777).toBe(0o700);
+      dirs.push(path.basename(root));
+      native.dispose();
+    }
+    expect(dirs[0]).not.toBe(dirs[1]);
+  });
+
   test('a script is shown in its folder, never run', async () => {
     const { native, calls } = harness();
     const { id, canOpen } = await native.invoke('file_stage', { name: 'setup.command', bytes: new Uint8Array([1]) });

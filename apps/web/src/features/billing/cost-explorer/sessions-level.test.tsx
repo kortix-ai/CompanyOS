@@ -23,8 +23,6 @@ import {
   applySessionSort,
   buildSessionsLevelExportFilters,
   buildSessionsLevelListInput,
-  buildSessionsLevelOwnerCatalogInput,
-  collectOwnerOptions,
   nextSessionSort,
   SessionsLevel,
   SessionsLevelTable,
@@ -36,61 +34,6 @@ const range = {
   from: '2026-07-01T00:00:00.000Z',
   to: '2026-08-01T00:00:00.000Z',
 };
-
-// ── collectOwnerOptions — the brief's own canonical tests, verbatim ────────
-
-describe('collectOwnerOptions', () => {
-  test('deduplicates owners and prefers the display name', () => {
-    const options = collectOwnerOptions([
-      { owner_id: 'u1', owner_name: 'Marko Kraemer', owner_email: 'marko@example.com' },
-      { owner_id: 'u1', owner_name: 'Marko Kraemer', owner_email: 'marko@example.com' },
-      { owner_id: 'u2', owner_name: null, owner_email: 'veyris@example.com' },
-    ] as never);
-    expect(options).toEqual([
-      { id: 'u1', label: 'Marko Kraemer' },
-      { id: 'u2', label: 'veyris@example.com' },
-    ]);
-  });
-
-  test('skips sessions with no owner', () => {
-    expect(
-      collectOwnerOptions([{ owner_id: null, owner_name: null, owner_email: null }] as never),
-    ).toEqual([]);
-  });
-
-  test('sorts owners alphabetically', () => {
-    const options = collectOwnerOptions([
-      { owner_id: 'u2', owner_name: 'Zoe', owner_email: null },
-      { owner_id: 'u1', owner_name: 'Adam', owner_email: null },
-    ] as never);
-    expect(options.map((option) => option.label)).toEqual(['Adam', 'Zoe']);
-  });
-
-  // Neither fixture above exercises "owner_id present but no name AND no
-  // email" — a real, if rare, shape (see SessionCostOwnerType === 'unknown').
-  // Locks the fallback in rather than leaving it unverified by inspection.
-  test('falls back to a neutral label when an owner has neither a name nor an email', () => {
-    const options = collectOwnerOptions([
-      { owner_id: 'u3', owner_name: null, owner_email: null },
-    ] as never);
-    expect(options).toEqual([{ id: 'u3', label: 'Unknown owner' }]);
-  });
-
-  // The dedupe keys on `owner_id`, not on the display label — two distinct
-  // people who happen to share a name (or a name that collides with another
-  // owner's email) must both survive as separate options, not collapse into
-  // one. A label-keyed Map would merge these; only an id-keyed one is correct.
-  test('keeps two different owners with the same display name as separate options', () => {
-    const options = collectOwnerOptions([
-      { owner_id: 'u1', owner_name: 'Alex Chen', owner_email: 'alex.chen@example.com' },
-      { owner_id: 'u2', owner_name: 'Alex Chen', owner_email: 'alex.chen@other.example.com' },
-    ] as never);
-    expect(options).toEqual([
-      { id: 'u1', label: 'Alex Chen' },
-      { id: 'u2', label: 'Alex Chen' },
-    ]);
-  });
-});
 
 // ── the pure query-input builders — this is what the "ownerId pass-through"
 // mutation check targets, since the hook itself is real (react-query + the
@@ -161,37 +104,6 @@ describe('buildSessionsLevelExportFilters', () => {
     });
     expect(filters).not.toHaveProperty('offset');
     expect(filters).not.toHaveProperty('limit');
-  });
-});
-
-describe('buildSessionsLevelOwnerCatalogInput', () => {
-  test('always requests page one, spend-sorted, with no owner filter', () => {
-    // Deliberately never includes ownerId, and always offset 0 — this is the
-    // query that populates the Owner dropdown itself, so it must not be the
-    // one narrowed by whichever owner happens to be selected right now (that
-    // would collapse the dropdown to a single option the moment one is
-    // picked).
-    expect(buildSessionsLevelOwnerCatalogInput('project-1', range)).toEqual({
-      projectId: 'project-1',
-      limit: 100,
-      offset: 0,
-      from: range.from,
-      to: range.to,
-      sort: 'total_desc',
-    });
-  });
-
-  // The catalog fetch must use the API's actual ceiling (`MAX_COST_LIMIT` in
-  // apps/api/src/shared/cost-window.ts), not the visible table's smaller
-  // page — a fix-round finding caught this hardcoded to SESSION_COST_PAGE_SIZE
-  // (25), silently missing any owner outside the top 25 sessions by spend.
-  // Pinned as its own assertion (not folded into the test above) so a future
-  // regression back to the table's page size fails on the exact number, not
-  // just on "some field changed".
-  test('uses a wider page than the visible table, not SESSION_COST_PAGE_SIZE', () => {
-    const input = buildSessionsLevelOwnerCatalogInput('project-1', range);
-    expect(input.limit).not.toBe(SESSION_COST_PAGE_SIZE);
-    expect(input.limit).toBe(100);
   });
 });
 

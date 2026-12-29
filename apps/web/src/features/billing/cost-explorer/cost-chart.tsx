@@ -72,7 +72,7 @@ export function CostChart({ series, isLoading, bars }: CostChartProps) {
   if (isLoading) {
     // Skeleton only forwards `className`/`children` (see
     // packages/ui/src/primitives/skeleton.tsx), not arbitrary DOM props, so the label goes
-    // on a wrapping element — the same shape CostSummaryTiles' loading state
+    // on a wrapping element — the same shape CostSpendCard's loading state
     // uses for its own aria-label.
     return (
       <div aria-label={tI18nComplete.raw('text5ca55f86beaf')}>

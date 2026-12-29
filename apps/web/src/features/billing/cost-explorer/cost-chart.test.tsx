@@ -53,7 +53,7 @@ describe('CostChart', () => {
     expect(html).toContain('animate-pulse');
     expect(html).not.toContain('animate-spin');
     expect(html).not.toContain('data-slot="chart"');
-    // Matches CostSummaryTiles' aria-label="Loading cost summary" — sibling
+    // Matches CostSpendCard's aria-label="Loading cost summary" — sibling
     // loading states should not differ in accessibility.
     expect(html).toContain('aria-label="Loading spend chart"');
   });

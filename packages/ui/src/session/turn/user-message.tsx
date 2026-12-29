@@ -45,7 +45,6 @@ import { cn } from '../../lib/utils';
 import { getFilename } from '../../internal/lib/utils/file-utils';
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
 import { useFilePreview } from '../../internal/stores/file-preview-store';
-import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
 import { openTabAndNavigate } from '../../internal/stores/tab-store';
 import { useUiShallowNavigate } from '../../providers/ui-provider';
 import type { Command } from '../../internal/session-types';
@@ -1018,8 +1017,7 @@ export const UserMessage = memo(function UserMessage({
   onOpenPastedContent?: (id: string, text: string) => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const openFileInComputer = useKortixComputerStore((s) => s.openFileInComputer);
-  const { embedded, openPreview } = useFilePreview();
+  const { openPreview } = useFilePreview();
 
   // Extract visible text and file references in original block order. This must
   // keep the source block index because a later native file cannot move ahead
@@ -1352,8 +1350,7 @@ export const UserMessage = memo(function UserMessage({
           label={seg.text.replace(/^@/, '')}
           onClick={() => {
             const path = seg.text.replace(/^@/, '');
-            if (embedded) openPreview(path);
-            else openFileInComputer(path);
+            openPreview(path);
           }}
         />
       ) : seg.type === 'session' ? (

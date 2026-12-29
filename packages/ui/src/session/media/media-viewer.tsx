@@ -26,9 +26,12 @@ import {
 import { useFileAction } from '../../files/actions/file-menu';
 import { absoluteFilePath, relativeFilePath } from '../../files/actions/file-paths';
 import { SidebarGlyph } from '../../icons/sidebar-toggle';
+import { AnimatedCopyIcon } from '../../animated-copy-icon';
 import { Copy } from '../../icons/copy';
 import { CopyMenuItem } from '../../internal/components/copy-menu-item';
-import { Download } from '../../internal/icons/download';
+import { DownloadIcon } from '../../icons/download';
+import { SolidCheckIcon } from '../../internal/icons/solid-check-icon';
+import { isDesktop } from '../../internal/lib/desktop-detect';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../primitives/dropdown-menu';
 import Hint from '../../primitives/hint';
 import { errorToast } from '../../primitives/toast';
@@ -273,7 +276,36 @@ function MediaName({ name }: { name: string }) {
   );
 }
 
-/** What a person does with the open item: copy it or where it is, save it, open it beside the chat. */
+/** Copy image, in one press: a check stands in its place for a moment once the clipboard holds it. */
+function CopyImageButton({ src }: { src: string }) {
+  const t = useTranslations('imageMenu');
+  const tFile = useTranslations('fileActions');
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const label = copied ? tFile('copied') : t('copyImage');
+  return (
+    <Hint label={label} side="bottom">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={label}
+        onClick={() => void copyImage(src).then(() => setCopied(true), () => errorToast(t('imageCopyFailed')))}
+        className={CONTROL}
+      >
+        <span className="relative inline-flex size-4 shrink-0 items-center justify-center">
+          <AnimatedCopyIcon copied={copied}>{copied ? <SolidCheckIcon /> : <Copy />}</AnimatedCopyIcon>
+        </span>
+      </Button>
+    </Hint>
+  );
+}
+
+/** What a person does with the open item: copy it (in the desktop app, also where it is), save it, open it beside the chat. */
 function MediaViewerActions({ item, src }: { item: MediaViewerItem; src: string | null }) {
   const t = useTranslations('mediaViewer');
   const tImage = useTranslations('imageMenu');
@@ -293,21 +325,25 @@ function MediaViewerActions({ item, src }: { item: MediaViewerItem; src: string 
   const write = (text: string) => navigator.clipboard.writeText(text);
   return (
     <>
-      <DropdownMenu>
-        <Hint label={tImage('copy')} side="bottom">
-          <DropdownMenuTrigger asChild>
-            <Button type="button" variant="ghost" size="icon" aria-label={tImage('copy')} className={CONTROL}>
-              <Copy />
-            </Button>
-          </DropdownMenuTrigger>
-        </Hint>
-        <DropdownMenuContent align="end">
-          {picture ? copyRow(tImage('copyImage'), () => copyImage(src), () => errorToast(tImage('imageCopyFailed'))) : null}
-          {path ? copyRow(tFile('copyAbsolutePath'), () => write(absoluteFilePath(path))) : null}
-          {relative ? copyRow(tFile('copyRelativePath'), () => write(relative)) : null}
-          {copyRow(tImage('filename'), () => write(item.name))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {isDesktop() ? (
+        <DropdownMenu>
+          <Hint label={tImage('copy')} side="bottom">
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" size="icon" aria-label={tImage('copy')} className={CONTROL}>
+                <Copy />
+              </Button>
+            </DropdownMenuTrigger>
+          </Hint>
+          <DropdownMenuContent align="end">
+            {picture ? copyRow(tImage('copyImage'), () => copyImage(src), () => errorToast(tImage('imageCopyFailed'))) : null}
+            {path ? copyRow(tFile('copyAbsolutePath'), () => write(absoluteFilePath(path))) : null}
+            {relative ? copyRow(tFile('copyRelativePath'), () => write(relative)) : null}
+            {copyRow(tImage('filename'), () => write(item.name))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : picture ? (
+        <CopyImageButton key={src} src={src} />
+      ) : null}
       {save ? (
         <Hint label={t('download')} side="bottom">
           <Button
@@ -323,7 +359,7 @@ function MediaViewerActions({ item, src }: { item: MediaViewerItem; src: string 
             }}
             className={CONTROL}
           >
-            {busy ? <Loading /> : <Download />}
+            {busy ? <Loading /> : <DownloadIcon />}
           </Button>
         </Hint>
       ) : null}

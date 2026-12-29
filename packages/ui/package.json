@@ -298,7 +298,6 @@
     "./internal/icons/codex": "./src/internal/icons/codex.tsx",
     "./internal/icons/cursor": "./src/internal/icons/cursor.tsx",
     "./internal/icons/discord": "./src/internal/icons/discord.tsx",
-    "./internal/icons/download": "./src/internal/icons/download.tsx",
     "./internal/icons/edge": "./src/internal/icons/edge.tsx",
     "./internal/icons/github": "./src/internal/icons/github.tsx",
     "./internal/icons/home": "./src/internal/icons/home.tsx",
@@ -1728,10 +1727,6 @@
       "./internal/icons/discord": {
         "types": "./dist/internal/icons/discord.d.ts",
         "import": "./dist/internal/icons/discord.js"
-      },
-      "./internal/icons/download": {
-        "types": "./dist/internal/icons/download.d.ts",
-        "import": "./dist/internal/icons/download.js"
       },
       "./internal/icons/edge": {
         "types": "./dist/internal/icons/edge.d.ts",

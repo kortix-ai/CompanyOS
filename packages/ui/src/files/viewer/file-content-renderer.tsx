@@ -42,7 +42,7 @@ import { JsonTreeView } from './json-tree-view';
 import { FileHeader } from './file-header';
 import { type LastSaves, useFileContentState } from './use-file-content-state';
 import { type FileCaption, useFileCaption } from '../../internal/stores/file-preview-store';
-import { Download } from '../../internal/icons/download';
+import { DownloadIcon } from '../../icons/download';
 
 // ---------------------------------------------------------------------------
 // Lazy-load heavy renderers to keep initial bundle small
@@ -448,7 +448,7 @@ function SingleFileRenderer({
                 {filePath}
               </p>
               <Button variant="outline" onClick={handleDownload}>
-                <Download className="mr-1.5 h-3.5 w-3.5" />
+                <DownloadIcon className="mr-1.5 h-3.5 w-3.5" />
                 {tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
               </Button>
             </div>
@@ -727,7 +727,7 @@ function SingleFileRenderer({
                   )}
                 </p>
                 <Button variant="outline" onClick={handleDownload}>
-                  <Download className="mr-1.5 h-3.5 w-3.5" />
+                  <DownloadIcon className="mr-1.5 h-3.5 w-3.5" />
                   {tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
                 </Button>
               </div>

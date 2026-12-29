@@ -9,7 +9,7 @@ import { Button } from "../../primitives/button";
 import { ButtonGroup } from "../../primitives/button-group";
 import Hint from "../../primitives/hint";
 import { errorToast, successToast } from "../../primitives/toast";
-import { Download } from "../../internal/icons/download";
+import { DownloadIcon } from "../../icons/download";
 import { useTranslations } from "../../i18n";
 import { cn } from "../../lib/utils";
 import {
@@ -561,7 +561,7 @@ export function FilePreviewModal({
             onClick={handleDownload}
             aria-label={tI18nHardcoded.raw("i18nComplete.textd6eafe823591")}
           >
-            <Download className="h-3.5 w-3.5" />
+            <DownloadIcon className="h-3.5 w-3.5" />
             {!compactToolbar &&
               tI18nHardcoded.raw("i18nComplete.textd6eafe823591")}
           </Button>

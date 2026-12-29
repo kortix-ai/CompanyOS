@@ -201,7 +201,6 @@ import {
   TimerIcon,
   ArrowUpRightIcon,
   DiscordLogoIcon,
-  DownloadSimpleIcon,
   PulseIcon,
   SparkleIcon,
   type Icon,
@@ -218,7 +217,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { Copy, SidebarGlyph as PanelLeftClose, SidebarGlyph as PanelLeftIcon, AgentIcon as Bot } from '@kortix/ui/icons';
+import { Copy, SidebarGlyph as PanelLeftClose, SidebarGlyph as PanelLeftIcon, AgentIcon as Bot, DownloadIcon } from '@kortix/ui/icons';
 
 /**
  * The palette's pages. Every page except `root` is a **sub-command palette**:
@@ -1720,7 +1719,7 @@ export function CommandPalette({
       ...helpLinks
         .filter((link) => link.href === '/docs')
         .map((link) => ({ id: 'docs', label: link.label, href: link.href, icon: link.Icon, keywords: 'docs documentation guide help' })),
-      { id: 'download', label: tPalette('downloadApps'), href: DESKTOP_DOWNLOAD_URL, icon: DownloadSimpleIcon, keywords: 'download install desktop mobile app mac windows linux ios iphone android' },
+      { id: 'download', label: tPalette('downloadApps'), href: DESKTOP_DOWNLOAD_URL, icon: DownloadIcon, keywords: 'download install desktop mobile app mac windows linux ios iphone android' },
       ...(cloud
         ? [
             { id: 'changelog', label: tHelp('whatsNew'), href: CHANGELOG_PATH, icon: SparkleIcon, keywords: 'changelog new releases updates' },

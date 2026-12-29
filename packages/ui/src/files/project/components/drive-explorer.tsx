@@ -41,7 +41,7 @@ import {
   CheckSquareIcon,
   TrashIcon,
 } from '@phosphor-icons/react';
-import { Download } from '../../../internal/icons/download';
+import { DownloadIcon } from '../../../icons/download';
 import { useLocale, useTranslations } from '../../../i18n';
 import { formatStorageBytes } from '../../drives/drive-storage';
 import {
@@ -1204,7 +1204,7 @@ export function DriveExplorer({
         return (
           <>
             <Item onClick={() => void bulkDownload(nodes)} disabled={zippingRef.current}>
-              <Download />
+              <DownloadIcon />
               {tDrives('downloadZipCount', { count })}
             </Item>
             {canWrite ? (

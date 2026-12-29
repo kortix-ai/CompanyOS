@@ -16,7 +16,7 @@
 import { Button } from '../../../primitives/button';
 import Hint from '../../../primitives/hint';
 import Loading from '../../../primitives/loading';
-import { Download } from '../../../internal/icons/download';
+import { DownloadIcon } from '../../../icons/download';
 import { useTranslations } from '../../../i18n';
 import { cn } from '../../../lib/utils';
 
@@ -61,7 +61,7 @@ export function ViewerDownloadButton({
         {pending ? (
           <Loading className="text-muted-foreground size-3.5 shrink-0 motion-reduce:animate-none" />
         ) : (
-          <Download className="size-3.5" />
+          <DownloadIcon className="size-3.5" />
         )}
       </Button>
     </Hint>

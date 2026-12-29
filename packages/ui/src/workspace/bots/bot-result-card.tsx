@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps,
 
 import { useTranslations } from '../../i18n';
 import { FileTypeIcon, fileTypeKind } from '../../icons/file-type-icon';
-import { Download } from '../../internal/icons/download';
+import { DownloadIcon } from '../../icons/download';
 import { FileContextMenu } from '../../files/actions/file-menu';
 import { downloadTarget, type FileTarget } from '../../files/actions/file-operations';
 import { useDriveLink } from '../../files/actions/use-drive-link';
@@ -155,7 +155,7 @@ function DownloadAction({ target, label }: { target: FileTarget; label: string }
   };
   return (
     <ChatOutcomeAction label={label} busy={pending} onClick={() => void run()}>
-      <Download />
+      <DownloadIcon />
     </ChatOutcomeAction>
   );
 }

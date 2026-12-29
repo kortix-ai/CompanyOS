@@ -31284,8 +31284,6 @@
       "progress": {
         "stillOnStep": "仍在这一步",
         "place": "第 {number} 步，共 {total} 步",
-        "workedFor": "用时 {time}",
-        "doneIn": "{time} 内完成",
         "steps": "{count, plural, other {# 个步骤}}",
         "more": "{count, plural, other {还有 # 项}}"
       },

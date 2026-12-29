@@ -2429,7 +2429,10 @@
       "uploadFiles": "ファイルをアップロード",
       "attachOrMention": "添付またはメンション",
       "catGoals": "ゴール",
-      "catReview": "レビュー"
+      "catReview": "レビュー",
+      "agentWorking": "作業中",
+      "pastedAsFile": "長いテキストをファイルとして貼り付けました",
+      "keepAsText": "テキストのまま使う"
     },
     "history": {
       "restoreTitle": "以前の内容の一部を復元できませんでした",
@@ -2528,6 +2531,14 @@
       "approveAsk": "この変更を承認しますか？",
       "hideCard": "チャットで非表示にする",
       "waitingOnOthers": "このワークスペースでマージできる人を待っています。"
+    },
+    "codeBlock": {
+      "wrap": "行を折り返す",
+      "unwrap": "行を折り返さない",
+      "showAll": "{count} 行すべて表示",
+      "showLess": "折りたたむ",
+      "copyTable": "表をコピー",
+      "tableCopied": "コピーしました"
     }
   },
   "agents": {
@@ -2737,7 +2748,8 @@
     "expandQueue": "待機中のメッセージを展開",
     "chatInputReset": "Reset",
     "queuedDisconnected": "このセッションは Kortix への接続を失いました。続けるには新しいセッションを開始してください。",
-    "chatReachTitle": "このチャットがアクセスできるもの"
+    "chatReachTitle": "このチャットがアクセスできるもの",
+    "sendWhileBusy": "今すぐ送信します。作業は続きます。"
   },
   "billing": {
     "ledger": {
@@ -31263,7 +31275,63 @@
         "phone": "電話",
         "changeRequest": "変更リクエスト #{number}",
         "changeRequestPlain": "変更リクエスト"
-      }
+      },
+      "progress": {
+        "stillOnStep": "まだこのステップです",
+        "place": "{number}/{total}",
+        "workedFor": "作業時間 {time}",
+        "doneIn": "{time} で完了",
+        "steps": "{count, plural, other {# ステップ}}",
+        "more": "{count, plural, other {他 # 件}}"
+      },
+      "stepOn": {
+        "read": "{name} を読んでいます",
+        "change": "{name} を変更しています",
+        "search": "{name} を検索しています"
+      },
+      "backToPlace": "元の位置に戻る",
+      "dayToday": "今日",
+      "dayYesterday": "昨日",
+      "placeholderWorking": "追加で伝える（作業は続きます）",
+      "placeholderAsk": "回答するか、別のことを書く",
+      "stopFailed": "作業を停止できませんでした。もう一度お試しください。",
+      "notRightStart": "ここが違います:",
+      "aboutFile": "{name} について:",
+      "copyLink": "リンクをコピー",
+      "useAgain": "もう一度使う",
+      "askAgain": "もう一度聞く",
+      "notRight": "違います",
+      "sources": "出典",
+      "sourcesFailed": "出典を読み込めませんでした",
+      "sourcesNone": "このセッションで読んだウェブページやファイルはありません。",
+      "showMore": "もっと見る",
+      "showLess": "折りたたむ",
+      "find": {
+        "title": "チャット内を検索",
+        "placeholder": "メッセージを検索",
+        "filesPlaceholder": "ファイルを検索",
+        "messages": "メッセージ",
+        "files": "ファイル",
+        "close": "閉じる",
+        "none": "一致するメッセージはありません",
+        "noFiles": "このチャットにファイルはありません",
+        "reading": "以前のメッセージを読み込んでいます"
+      },
+      "away": {
+        "done": "{count, plural, other {# 件のタスクが完了}}",
+        "needsYou": "{count, plural, other {# 件が対応待ち}}",
+        "line": "不在の間: {summary}"
+      },
+      "uploads": {
+        "sending": "{count, plural, other {# 件のファイルをアップロード後に送信します}}",
+        "cancel": "キャンセル"
+      },
+      "remindHow": "時刻は英語で入力します。例: /remind tomorrow 9am 請求書を送る",
+      "remindUnread": "リマインダーの時刻が見つかりません",
+      "remindNoChat": "最初のメッセージを送ってからリマインダーを設定してください",
+      "remindThisChat": "このチャット",
+      "stopped": "回答の前に停止しました",
+      "sessionsBehind": "{count, plural, other {# 件のセッション}}"
     },
     "add": {
       "tabsLabel": "固定済み",
@@ -31275,7 +31343,9 @@
       "unpin": "固定を解除",
       "unpinned": "{name} の固定を解除しました",
       "morePins": "他 {count} 件の固定項目",
-      "full": "ヘッダーに固定できるのは {count} 件までです。先に 1 件解除してください。"
+      "full": "ヘッダーに固定できるのは {count} 件までです。先に 1 件解除してください。",
+      "changed": "前回開いてから変更あり",
+      "rename": "名前を変更"
     },
     "panel": {
       "label": "{name} の詳細",
@@ -31354,7 +31424,10 @@
         "search": "検索または開く…",
         "sections": "セクション",
         "recent": "最近",
-        "matches": "結果"
+        "matches": "結果",
+        "working": "{count, plural, other {# 件が作業中}}",
+        "open": "開いています",
+        "closed": "最近閉じたタブ"
       },
       "editSkills": "スキルを編集",
       "noSkills": "スキルはまだありません。",
@@ -31375,7 +31448,10 @@
         "access": "アクセス",
         "goal": "ゴール",
         "task": "タスク"
-      }
+      },
+      "askAbout": "これについて聞く",
+      "session": "セッション",
+      "sessionViews": "このセッションの表示内容"
     },
     "tabs": {
       "work": "タスク",
@@ -31524,7 +31600,23 @@
       "unpinTop": "上部への固定を解除",
       "pinRail": "左のレールに固定",
       "unpinRail": "左のレールから固定を解除",
-      "chatSettings": "チャット設定"
+      "chatSettings": "チャット設定",
+      "step": "{title} · {number}/{total}",
+      "draft": "下書き: {text}",
+      "needs": {
+        "answer": "回答: {title}",
+        "approve": "承認: {title}",
+        "review": "確認: {title}"
+      },
+      "markUnread": "未読にする",
+      "markUnreadFailed": "未読にできませんでした",
+      "quiet": "最近の動きなし",
+      "only": {
+        "needs_you": "対応待ちのエージェントのみ",
+        "unread": "未読のエージェントのみ",
+        "working": "作業中のエージェントのみ"
+      },
+      "clearFilter": "解除"
     },
     "home": {
       "templates": "テンプレートから始める",
@@ -31543,7 +31635,9 @@
       "archived": "アーカイブ済み",
       "textFromPhone": "スマホからメッセージ",
       "changeRequests": "{count, plural, other {# 件の変更リクエスト}}",
-      "workingOn": "{count, plural, other {# 件の作業中}}"
+      "workingOn": "{count, plural, other {# 件の作業中}}",
+      "more": "その他",
+      "openAgent": "{name} とのチャットを開く"
     },
     "apps": {
       "search": "アプリを検索",
@@ -31564,7 +31658,9 @@
       "openFile": "{name} を開く",
       "copyLink": "リンクをコピー",
       "copied": "コピーしました",
-      "download": "ダウンロード"
+      "download": "ダウンロード",
+      "openAll": "{count} 件すべて開く",
+      "updated": "更新済み"
     },
     "media": {
       "empty": "{name} はまだ何も共有していません",
@@ -31700,7 +31796,8 @@
       "open": "開く",
       "waiting": "あなたの回答を待っています",
       "cancelReminder": "Cancel reminder",
-      "cancelReminderOf": "Cancel the reminder “{title}”"
+      "cancelReminderOf": "Cancel the reminder “{title}”",
+      "step": "{title} · {number}/{total}"
     },
     "add": {
       "label": "タスクを追加",
@@ -32434,7 +32531,8 @@
       "emptyTeamDescription": "ワークスペースで共有されたエージェントがここに表示されます。",
       "activityLoadFailed": "エージェントのアクティビティを読み込めませんでした",
       "tasksNeedYou": "{count, plural, other {# 件のタスクが対応待ち}}",
-      "openTasks": "タスクを開く"
+      "openTasks": "タスクを開く",
+      "step": "{title} · {number}/{total}"
     },
     "create": {
       "nameTaken": "別のエージェントがこの名前を使っています。別の名前にしてください。",

@@ -211,6 +211,23 @@ describe('the working state', () => {
     expect(document.querySelector('[data-testid="working-step"]')?.textContent).toBe('Thinking');
   });
 
+  test('the plan and the line under it stand at the end of the messages and scroll with them, before and after the first answer', async () => {
+    const steps = [{ title: 'Read the books', status: 'completed' }, { title: 'Check the totals', status: 'in_progress' }];
+    const old = new Date(Date.now() - 60_000).toISOString();
+    const planned = { ...working, workers: [{ ...working.workers![0]!, steps }] } as BotChat;
+    activity = 'Reading files...';
+    const answer = message({ message_id: 'b', seq: 2, author: 'agent', session_id: 's', thread_root_id: 'a', text: 'On it.', created_at: old });
+    for (const messages of [[ask], [{ ...ask, created_at: old }, answer]]) {
+      stored = messages;
+      await draw({ chat: { ...planned } });
+      const plan = document.querySelectorAll('[data-testid="plan-card"]');
+      expect(plan).toHaveLength(1);
+      expect(plan[0]!.closest('[data-chat-scroller]')).not.toBeNull();
+      expect(plan[0]!.textContent).toContain('Check the totals');
+      expect(plan[0]!.parentElement?.querySelector('[data-testid="working-step"]')?.textContent).toBe('Reading files');
+    }
+  });
+
   test('a click on the line of a working session opens that session beside the chat, before and after its first answer', async () => {
     const { registerChatSidePanel, useChatSidePanelStore } = await import('../../internal/stores/chat-side-panel-store');
     const leave = registerChatSidePanel();
@@ -238,24 +255,27 @@ describe('the working state', () => {
     }
   });
 
-  test("a reply's menu opens the terminal and the browser of the session that wrote it, only with the flag on", async () => {
+  test("a reply's arrow opens the work behind it, and its menu holds only what a person does to a message; the old menu without the flag", async () => {
     const { registerChatSidePanel, useChatSidePanelStore } = await import('../../internal/stores/chat-side-panel-store');
     const leave = registerChatSidePanel();
+    const arrow = () => [...document.querySelectorAll('button[aria-label="View work"]')].at(-1) as unknown as HTMLElement | undefined;
     const menu = async () => {
-      await act(async () => (document.querySelector('[aria-label="More actions"]') as unknown as HTMLElement).click());
-      return [...document.querySelectorAll('[role="menuitem"]')] as unknown as HTMLElement[];
+      await act(async () => ([...document.querySelectorAll('[aria-label="More actions"]')].at(-1) as unknown as HTMLElement).click());
+      return [...document.querySelectorAll('[role="menuitem"]')].map((node) => node.textContent);
     };
     try {
       stored = [ask, message({ message_id: 'b', seq: 2, author: 'agent', session_id: 's', thread_root_id: 'a', source: 'cli', text: 'Done.' })];
       await draw();
-      for (const [label, view] of [['Terminal', 'terminal'], ['Browser', 'browser']] as const) {
-        const item = (await menu()).find((node) => node.textContent === label);
-        await act(async () => item!.click());
-        expect(useChatSidePanelStore.getState().target).toEqual({ kind: 'session', sessionId: 's', title: label, view });
-      }
+      await act(async () => arrow()!.click());
+      expect(useChatSidePanelStore.getState().target).toMatchObject({ kind: 'session', sessionId: 's' });
+      const rows = await menu();
+      expect(rows).toContain('Ask again');
+      expect(rows.filter((row) => ['Copy as Markdown', 'View work', 'Sources', 'Terminal', 'Browser'].includes(row ?? ''))).toEqual([]);
+      await act(async () => ([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'Not right') as unknown as HTMLElement).click());
       v2 = false;
       await draw({ chat: { ...CHAT } });
-      expect((await menu()).some((node) => ['Terminal', 'Browser'].includes(node.textContent ?? ''))).toBe(false);
+      expect(arrow()).toBeUndefined();
+      expect(await menu()).toContain('Copy as Markdown');
     } finally {
       leave();
     }

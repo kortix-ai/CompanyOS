@@ -397,9 +397,10 @@ describe('FileViewer — Save as PDF (markdown only)', () => {
     }
   });
 
-  test('an empty markdown file shows the button disabled — there is nothing to print', () => {
-    const md = renderShareable('empty.md', '  \n');
-    expect(buttonTag(md, 'data-save-as-pdf=""')).toContain(' disabled=""');
+  test('an empty markdown file shows the button off but reachable, so its hint can say why', () => {
+    const tag = buttonTag(renderShareable('empty.md', '  \n'), 'data-save-as-pdf=""');
+    expect(tag).toContain('aria-disabled="true"');
+    expect(tag).not.toContain(' disabled=""');
   });
 });
 

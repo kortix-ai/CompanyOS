@@ -261,7 +261,7 @@ let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
   await cleanup?.();
   cleanup = undefined;
-  useBotPanelTabs.setState({ agents: {} });
+  useBotPanelTabs.setState({ agents: {}, closed: {}, open: {}, sizes: {} });
   bot = BOT;
   tasks = [];
   artifacts = [];
@@ -375,6 +375,14 @@ describe('the right panel of tabs beside the chat', () => {
     await page.click('Close Artifact');
     expect(strip(page)).toEqual(['Artifacts', 'Apps', 'Tasks']);
     expect(page.panel()).not.toBeNull();
+  });
+
+  test('several files opened at once take a tab each, the last one in front', async () => {
+    const { openInChatSidePanel } = await import('../../internal/stores/chat-side-panel-store');
+    const page = await mount();
+    await act(async () => ['c.md', 'b.csv', 'a.md'].forEach((name) => void openInChatSidePanel({ kind: 'file', path: `/drives/agent/${name}` })));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(strip(page)).toEqual(['Artifacts', 'Apps', 'Tasks', 'c.md', 'b.csv', 'a.md']);
   });
 
   test('"+" opens a page, not a menu: sections as cards, and a search that also finds things by name', async () => {

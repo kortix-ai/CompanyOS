@@ -110,6 +110,8 @@ import { useQueuedPromptEdit } from '../composer/queued-prompt-edit';
 import { createQueueUndoAction } from '../composer/queued-message-restore';
 import { CompactionMarker, CompactionSummaryBody } from '../turn/compaction-card';
 import { chatPlanAnchorId } from '../turn/plan-anchor';
+import { SessionNewLine, SessionNewLineContext, useSessionNewLine } from './session-new-line';
+import { usePublishSessionPlan } from '../turn/session-plan';
 import { ThrottledMarkdown } from '../turn/throttled-markdown';
 import { TurnScrollContainerContext, TurnViewport } from '../turn/turn-viewport';
 import { PastedTextBody, PastedTextCopy, PastedTextMeta } from '../composer/pasted-text';
@@ -782,6 +784,7 @@ function renderTranscriptTurnEntry(
 
   return (
     <Fragment key={renderKey}>
+      <SessionNewLine turnId={turn.id} />
       {switchesBefore ? (
         <ModelSwitchMarkers switches={switchesBefore} models={ctx.localModelList} className={turnGap} />
       ) : null}
@@ -2913,6 +2916,7 @@ export function SessionChat({
    * inspections per frame for a long session.
    */
   const planInChat = usePlanInChat();
+  usePublishSessionPlan(sessionId, turns);
   const planAnchorId = useMemo(() => chatPlanAnchorId(turns, planInChat), [turns, planInChat]);
   const lastUserMessageId = useMemo(() => {
     if (!messages) return null;
@@ -5564,6 +5568,8 @@ export function SessionChat({
   useEffect(() => {
     linkTurnsRef.current = turns;
   }, [turns]);
+  const turnStarts = useMemo(() => turns.map((turn) => ({ id: turn.id, at: Date.parse(turn.user?.created_at ?? turn.assistant[0]?.created_at ?? '') || 0 })), [turns]);
+  const newLineTurn = useSessionNewLine(sessionId, turnStarts, !isDataLoading);
   const jumpedLinkRef = useRef<string | null>(null);
   useEffect(() => {
     if (!messageLink || !messageLinkKey || isDataLoading || turns.length === 0 || !allTurnsRendered) return;
@@ -6011,6 +6017,7 @@ export function SessionChat({
                               className={cn('mt-0', turns.length > 0 && 'mb-2.5')}
                             />
                           )}
+                        <SessionNewLineContext.Provider value={newLineTurn}>
                         <AgentsWorkingContext.Provider value={workingAgents}>
                         <AgentHandlesContext.Provider value={agentHandles}>
                         <ParkedAnswersContext.Provider value={parkedAnswers}>
@@ -6104,6 +6111,7 @@ export function SessionChat({
                         </ParkedAnswersContext.Provider>
                         </AgentHandlesContext.Provider>
                         </AgentsWorkingContext.Provider>
+                        </SessionNewLineContext.Provider>
                         {modelSwitches.atEnd.length > 0 && (
                           <ModelSwitchMarkers
                             switches={modelSwitches.atEnd}

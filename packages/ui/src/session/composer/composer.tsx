@@ -1,6 +1,6 @@
 'use client';
 
-import { errorToast } from '../../primitives/toast';
+import { errorToast, undoToast } from '../../primitives/toast';
 import { type UiSlashAction, useUiHostConfig, useUiViewerId } from '../../providers/ui-provider';
 import { attachmentMime } from '../../internal/lib/attachment-mime';
 import { useTranslations } from '../../i18n';
@@ -132,14 +132,18 @@ import type { ComposerEditorHandle } from './editor/composer-editor';
 import { useComposerFocus } from './hooks/use-composer-focus';
 import { useMenuRevalidation } from './hooks/use-file-search';
 import { useLatestRef } from './hooks/use-latest-ref';
+import { rememberFiles } from './recent-files';
 import { controlToOpenFor, hostSlashActions, localizedSlashActions, slashActionShown, type SlashAction } from './menus/slash-actions';
 import type { SlashFile } from './menus/slash-files';
 import { promptHistoryEntries, stepPromptHistory } from './prompt-history';
 import { subscribeSuggestionListbox } from './menus/suggestion-aria';
 import { QuoteList } from './quote-list';
 import { createSubmitLatch } from './submit-latch';
-import type { AttachedFile, TrackedMention } from './types';
+import type { AttachedFile, ComposerMenuRow, TrackedMention } from './types';
 import type { ComposerCall } from '../voice/composer-call';
+
+/** One "Keep as text" toast at a time: a second paste replaces the first. */
+const PASTE_TOAST = 'composer-paste-as-file';
 
 /** A draft captured out of the editor at Enter time — see `createSubmitLatch`. */
 interface StashedDraft {
@@ -476,6 +480,8 @@ export interface SessionChatInputProps {
    * Default false.
    */
   hideContextMeter?: boolean;
+  /** Rows this chat adds to the `+` menu. A stable list. */
+  menuRows?: readonly ComposerMenuRow[];
   /**
    * The agent picker shows the agent's tile alone, its name in the tooltip
    * and the menu. A narrow inline toolbar (a channel's thread panel) gives
@@ -734,6 +740,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   } = props;
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tModelGate = useTranslations('sessionUi.modelGate');
+  const tMenus = useTranslations('sessionUi.composerMenus');
   const tComposerAttachments = useTranslations('hardcodedUi.composerAttachments');
   /** For the submit latch, created once at the first submit: the toast speaks the current locale. */
   const driveFilePendingMessageRef = useLatestRef(tComposerAttachments('driveFilePending'));
@@ -1184,6 +1191,7 @@ function ComposerImpl(props: SessionChatInputProps) {
 
   const appendAttachedFiles = useCallback(
     (files: Iterable<File>) => {
+      rememberFiles(Array.from(files));
       // The host keeps files in its own store: they go there, not to the session.
       if (takeFiles) {
         takeFiles(Array.from(files));
@@ -1458,6 +1466,18 @@ function ComposerImpl(props: SessionChatInputProps) {
         const id = newPastedContentId();
         pasteUndoRef.current.push(id);
         setPasteList((current) => [...current, { id, text: trimPastedText(text) }]);
+        undoToast(tMenus('pastedAsFile'), {
+          id: PASTE_TOAST,
+          duration: 6000,
+          undoLabel: tMenus('keepAsText'),
+          onUndo: () => {
+            // Sent or removed meanwhile: there is nothing to turn back.
+            if (!pastesRef.current.some((paste) => paste.id === id)) return;
+            setPasteList((current) => current.filter((paste) => paste.id !== id));
+            editorRef.current?.insertAtCursor(trimPastedText(text));
+            editorRef.current?.focus();
+          },
+        });
         return;
       }
       const names = [
@@ -1481,7 +1501,7 @@ function ComposerImpl(props: SessionChatInputProps) {
       editorElement.removeEventListener('paste', onPasteCapture, true);
       editorElement.removeEventListener('keydown', onKeyDownCapture, true);
     };
-  }, [editorElement, disabled, lockForQuestion, hideUpload, pasteInlineMaxBytes, appendAttachedFiles, setPasteList]);
+  }, [editorElement, disabled, lockForQuestion, hideUpload, pasteInlineMaxBytes, appendAttachedFiles, setPasteList, tMenus]);
 
   /**
    * Whether the draft carries a `/` command chip — the other half of the
@@ -2604,6 +2624,8 @@ function ComposerImpl(props: SessionChatInputProps) {
     fileInputRef,
     handleFileSelect,
     handleAttachClick: hideUpload ? undefined : handleAttachClick,
+    onAttachFiles: hideUpload ? undefined : appendAttachedFiles,
+    menuRows: props.menuRows,
     primaryAgents,
     availableSelectedModel,
     agentMenuOpen,

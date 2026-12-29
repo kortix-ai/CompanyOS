@@ -2429,7 +2429,10 @@
       "uploadFiles": "Subir archivos",
       "attachOrMention": "Adjuntar o mencionar",
       "catGoals": "Objetivos",
-      "catReview": "Revisión"
+      "catReview": "Revisión",
+      "agentWorking": "Trabajando",
+      "pastedAsFile": "Texto largo pegado como archivo",
+      "keepAsText": "Dejar como texto"
     },
     "history": {
       "restoreTitle": "No se pudo restaurar parte del contenido anterior",
@@ -2528,6 +2531,14 @@
       "approveAsk": "¿Aprobar este cambio?",
       "hideCard": "Ocultar del chat",
       "waitingOnOthers": "A la espera de alguien que pueda fusionar en este espacio de trabajo."
+    },
+    "codeBlock": {
+      "wrap": "Ajustar líneas",
+      "unwrap": "No ajustar líneas",
+      "showAll": "Mostrar las {count} líneas",
+      "showLess": "Mostrar menos",
+      "copyTable": "Copiar tabla",
+      "tableCopied": "Copiado"
     }
   },
   "agents": {
@@ -2737,7 +2748,8 @@
     "expandQueue": "Expandir mensajes en espera",
     "chatInputReset": "Reset",
     "queuedDisconnected": "Esta sesión perdió la conexión con Kortix. Inicia una sesión nueva para continuar.",
-    "chatReachTitle": "A qué puede acceder este chat"
+    "chatReachTitle": "A qué puede acceder este chat",
+    "sendWhileBusy": "Enviar ahora. Sigue trabajando."
   },
   "billing": {
     "ledger": {
@@ -31263,7 +31275,63 @@
         "phone": "Llamada",
         "changeRequest": "Solicitud de cambio #{number}",
         "changeRequestPlain": "Solicitud de cambio"
-      }
+      },
+      "progress": {
+        "stillOnStep": "Sigue en este paso",
+        "place": "{number} de {total}",
+        "workedFor": "Trabajó {time}",
+        "doneIn": "Listo en {time}",
+        "steps": "{count, plural, one {# paso} other {# pasos}}",
+        "more": "{count, plural, other {# más}}"
+      },
+      "stepOn": {
+        "read": "Leyendo {name}",
+        "change": "Cambiando {name}",
+        "search": "Buscando {name}"
+      },
+      "backToPlace": "Volver a donde estabas",
+      "dayToday": "Hoy",
+      "dayYesterday": "Ayer",
+      "placeholderWorking": "Añade algo, sigue trabajando",
+      "placeholderAsk": "Responde o escribe otra cosa",
+      "stopFailed": "No se pudo detener el trabajo. Inténtalo de nuevo.",
+      "notRightStart": "Esto no está bien:",
+      "aboutFile": "Sobre {name}:",
+      "copyLink": "Copiar enlace",
+      "useAgain": "Usar de nuevo",
+      "askAgain": "Preguntar de nuevo",
+      "notRight": "No está bien",
+      "sources": "Fuentes",
+      "sourcesFailed": "No se cargaron las fuentes",
+      "sourcesNone": "No se leyeron páginas web ni archivos en esta sesión.",
+      "showMore": "Mostrar más",
+      "showLess": "Mostrar menos",
+      "find": {
+        "title": "Buscar en el chat",
+        "placeholder": "Buscar un mensaje",
+        "filesPlaceholder": "Buscar un archivo",
+        "messages": "Mensajes",
+        "files": "Archivos",
+        "close": "Cerrar",
+        "none": "Ningún mensaje coincide",
+        "noFiles": "No hay archivos en este chat",
+        "reading": "Leyendo mensajes anteriores"
+      },
+      "away": {
+        "done": "{count, plural, one {# tarea hecha} other {# tareas hechas}}",
+        "needsYou": "{count, plural, one {# te necesita} other {# te necesitan}}",
+        "line": "Mientras no estabas: {summary}"
+      },
+      "uploads": {
+        "sending": "{count, plural, one {Subiendo # archivo, luego se envía} other {Subiendo # archivos, luego se envía}}",
+        "cancel": "Cancelar"
+      },
+      "remindHow": "Escribe la hora en inglés, p. ej. /remind tomorrow 9am enviar la factura",
+      "remindUnread": "No se encontró una hora en ese recordatorio",
+      "remindNoChat": "Envía un primer mensaje y luego crea el recordatorio",
+      "remindThisChat": "este chat",
+      "stopped": "Detenido antes de responder",
+      "sessionsBehind": "{count, plural, one {# sesión} other {# sesiones}}"
     },
     "add": {
       "tabsLabel": "Fijado",
@@ -31275,7 +31343,9 @@
       "unpin": "Quitar",
       "unpinned": "{name}: ya no está fijado",
       "morePins": "{count} fijados más",
-      "full": "La cabecera admite {count} elementos. Quita uno primero."
+      "full": "La cabecera admite {count} elementos. Quita uno primero.",
+      "changed": "Cambió desde la última vez que lo abriste",
+      "rename": "Cambiar nombre"
     },
     "panel": {
       "label": "Detalles de {name}",
@@ -31354,7 +31424,10 @@
         "search": "Buscar o abrir…",
         "sections": "Secciones",
         "recent": "Recientes",
-        "matches": "Resultados"
+        "matches": "Resultados",
+        "working": "{count, plural, other {# en curso}}",
+        "open": "Abierto",
+        "closed": "Cerradas hace poco"
       },
       "editSkills": "Editar skills",
       "noSkills": "Aún no hay skills.",
@@ -31375,7 +31448,10 @@
         "access": "Acceso",
         "goal": "Objetivo",
         "task": "Tarea"
-      }
+      },
+      "askAbout": "Preguntar sobre esto",
+      "session": "Sesión",
+      "sessionViews": "Qué mostrar de esta sesión"
     },
     "tabs": {
       "work": "Tareas",
@@ -31524,7 +31600,23 @@
       "unpinTop": "Dejar de fijar arriba",
       "pinRail": "Fijar en la barra izquierda",
       "unpinRail": "Dejar de fijar en la barra izquierda",
-      "chatSettings": "Ajustes del chat"
+      "chatSettings": "Ajustes del chat",
+      "step": "{title} · {number} de {total}",
+      "draft": "Borrador: {text}",
+      "needs": {
+        "answer": "Responder: {title}",
+        "approve": "Aprobar: {title}",
+        "review": "Revisar: {title}"
+      },
+      "markUnread": "Marcar como no leído",
+      "markUnreadFailed": "No se pudo marcar como no leído",
+      "quiet": "Sin actividad",
+      "only": {
+        "needs_you": "Solo agentes que te necesitan",
+        "unread": "Solo agentes sin leer",
+        "working": "Solo agentes trabajando"
+      },
+      "clearFilter": "Quitar"
     },
     "home": {
       "templates": "Empezar con una plantilla",
@@ -31543,7 +31635,9 @@
       "archived": "Archivado",
       "textFromPhone": "Escribe desde tu teléfono",
       "changeRequests": "{count, plural, one {# solicitud de cambio} other {# solicitudes de cambio}}",
-      "workingOn": "Trabajando en {count, plural, one {# cosa} other {# cosas}}"
+      "workingOn": "Trabajando en {count, plural, one {# cosa} other {# cosas}}",
+      "more": "Más",
+      "openAgent": "Abrir el chat con {name}"
     },
     "apps": {
       "search": "Buscar apps",
@@ -31564,7 +31658,9 @@
       "openFile": "Abrir {name}",
       "copyLink": "Copiar enlace",
       "copied": "Copiado",
-      "download": "Descargar"
+      "download": "Descargar",
+      "openAll": "Abrir los {count}",
+      "updated": "Actualizado"
     },
     "media": {
       "empty": "{name} aún no ha compartido nada",
@@ -31700,7 +31796,8 @@
       "open": "Abrir",
       "waiting": "Esperando tu respuesta",
       "cancelReminder": "Cancel reminder",
-      "cancelReminderOf": "Cancel the reminder “{title}”"
+      "cancelReminderOf": "Cancel the reminder “{title}”",
+      "step": "{title} · {number} de {total}"
     },
     "add": {
       "label": "Añadir una tarea",
@@ -32434,7 +32531,8 @@
       "emptyTeamDescription": "Aquí aparecen los agentes compartidos con el workspace.",
       "activityLoadFailed": "No se cargó la actividad de los agentes",
       "tasksNeedYou": "{count, plural, one {# tarea te necesita} other {# tareas te necesitan}}",
-      "openTasks": "Abrir Tareas"
+      "openTasks": "Abrir Tareas",
+      "step": "{title} · {number} de {total}"
     },
     "create": {
       "nameTaken": "Otro agente ya tiene este nombre. Elige otro.",

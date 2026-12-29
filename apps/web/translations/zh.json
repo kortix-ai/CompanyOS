@@ -2429,7 +2429,10 @@
       "uploadFiles": "上传文件",
       "attachOrMention": "附加或提及",
       "catGoals": "目标",
-      "catReview": "审查"
+      "catReview": "审查",
+      "agentWorking": "工作中",
+      "pastedAsFile": "长文本已粘贴为文件",
+      "keepAsText": "保留为文本"
     },
     "history": {
       "restoreTitle": "部分较早的内容无法恢复",
@@ -2528,6 +2531,14 @@
       "approveAsk": "批准此更改？",
       "hideCard": "从聊天中隐藏",
       "waitingOnOthers": "正在等待可在此工作区合并的人。"
+    },
+    "codeBlock": {
+      "wrap": "自动换行",
+      "unwrap": "取消自动换行",
+      "showAll": "显示全部 {count} 行",
+      "showLess": "收起",
+      "copyTable": "复制表格",
+      "tableCopied": "已复制"
     }
   },
   "agents": {
@@ -2737,7 +2748,8 @@
     "expandQueue": "展开等待中的消息",
     "chatInputReset": "Reset",
     "queuedDisconnected": "此会话与 Kortix 的连接已断开。请开始新会话以继续。",
-    "chatReachTitle": "此聊天可以访问的内容"
+    "chatReachTitle": "此聊天可以访问的内容",
+    "sendWhileBusy": "立即发送，工作会继续。"
   },
   "billing": {
     "ledger": {
@@ -31263,7 +31275,63 @@
         "phone": "电话",
         "changeRequest": "变更请求 #{number}",
         "changeRequestPlain": "变更请求"
-      }
+      },
+      "progress": {
+        "stillOnStep": "仍在这一步",
+        "place": "第 {number} 步，共 {total} 步",
+        "workedFor": "用时 {time}",
+        "doneIn": "{time} 内完成",
+        "steps": "{count, plural, other {# 个步骤}}",
+        "more": "{count, plural, other {还有 # 项}}"
+      },
+      "stepOn": {
+        "read": "正在读取 {name}",
+        "change": "正在修改 {name}",
+        "search": "正在搜索 {name}"
+      },
+      "backToPlace": "回到刚才的位置",
+      "dayToday": "今天",
+      "dayYesterday": "昨天",
+      "placeholderWorking": "补充内容，工作会继续",
+      "placeholderAsk": "回答，或写点别的",
+      "stopFailed": "无法停止工作，请重试。",
+      "notRightStart": "这里不对：",
+      "aboutFile": "关于 {name}：",
+      "copyLink": "复制链接",
+      "useAgain": "再次使用",
+      "askAgain": "再问一次",
+      "notRight": "不对",
+      "sources": "来源",
+      "sourcesFailed": "来源未能加载",
+      "sourcesNone": "此会话没有读取网页或文件。",
+      "showMore": "显示更多",
+      "showLess": "收起",
+      "find": {
+        "title": "在聊天中查找",
+        "placeholder": "查找消息",
+        "filesPlaceholder": "查找文件",
+        "messages": "消息",
+        "files": "文件",
+        "close": "关闭",
+        "none": "没有匹配的消息",
+        "noFiles": "此聊天中没有文件",
+        "reading": "正在读取更早的消息"
+      },
+      "away": {
+        "done": "{count, plural, other {完成 # 个任务}}",
+        "needsYou": "{count, plural, other {# 项需要你处理}}",
+        "line": "你离开期间：{summary}"
+      },
+      "uploads": {
+        "sending": "{count, plural, other {正在上传 # 个文件，完成后发送}}",
+        "cancel": "取消"
+      },
+      "remindHow": "用英文输入时间，例如 /remind tomorrow 9am 发送发票",
+      "remindUnread": "该提醒中没有找到时间",
+      "remindNoChat": "请先发送一条消息，再设置提醒",
+      "remindThisChat": "此聊天",
+      "stopped": "在回答之前已停止",
+      "sessionsBehind": "{count, plural, other {# 个会话}}"
     },
     "add": {
       "tabsLabel": "已固定",
@@ -31275,7 +31343,9 @@
       "unpin": "取消固定",
       "unpinned": "已取消固定 {name}",
       "morePins": "另有 {count} 个已固定",
-      "full": "顶部最多固定 {count} 项，请先取消一项。"
+      "full": "顶部最多固定 {count} 项，请先取消一项。",
+      "changed": "自上次打开后有更改",
+      "rename": "重命名"
     },
     "panel": {
       "label": "{name} 的详情",
@@ -31354,7 +31424,10 @@
         "search": "搜索或打开…",
         "sections": "分区",
         "recent": "最近",
-        "matches": "结果"
+        "matches": "结果",
+        "working": "{count, plural, other {# 个进行中}}",
+        "open": "已打开",
+        "closed": "最近关闭"
       },
       "editSkills": "编辑技能",
       "noSkills": "还没有技能。",
@@ -31375,7 +31448,10 @@
         "access": "访问权限",
         "goal": "目标",
         "task": "任务"
-      }
+      },
+      "askAbout": "就此提问",
+      "session": "会话",
+      "sessionViews": "显示此会话的哪部分"
     },
     "tabs": {
       "work": "任务",
@@ -31524,7 +31600,23 @@
       "unpinTop": "取消置顶",
       "pinRail": "固定到左侧栏",
       "unpinRail": "从左侧栏取消固定",
-      "chatSettings": "聊天设置"
+      "chatSettings": "聊天设置",
+      "step": "{title} · {number}/{total}",
+      "draft": "草稿：{text}",
+      "needs": {
+        "answer": "回答：{title}",
+        "approve": "批准：{title}",
+        "review": "审核：{title}"
+      },
+      "markUnread": "标记为未读",
+      "markUnreadFailed": "无法标记为未读",
+      "quiet": "近期无活动",
+      "only": {
+        "needs_you": "仅显示需要你处理的智能体",
+        "unread": "仅显示未读的智能体",
+        "working": "仅显示正在工作的智能体"
+      },
+      "clearFilter": "清除"
     },
     "home": {
       "templates": "从模板开始",
@@ -31543,7 +31635,9 @@
       "archived": "已归档",
       "textFromPhone": "用手机发消息",
       "changeRequests": "{count, plural, other {# 个更改请求}}",
-      "workingOn": "正在处理 {count, plural, other {# 件事}}"
+      "workingOn": "正在处理 {count, plural, other {# 件事}}",
+      "more": "更多",
+      "openAgent": "打开与 {name} 的聊天"
     },
     "apps": {
       "search": "搜索应用",
@@ -31564,7 +31658,9 @@
       "openFile": "打开 {name}",
       "copyLink": "复制链接",
       "copied": "已复制",
-      "download": "下载"
+      "download": "下载",
+      "openAll": "打开全部 {count} 个",
+      "updated": "已更新"
     },
     "media": {
       "empty": "{name} 还没有分享任何内容",
@@ -31700,7 +31796,8 @@
       "open": "打开",
       "waiting": "等待你的回答",
       "cancelReminder": "Cancel reminder",
-      "cancelReminderOf": "Cancel the reminder “{title}”"
+      "cancelReminderOf": "Cancel the reminder “{title}”",
+      "step": "{title} · {number}/{total}"
     },
     "add": {
       "label": "添加任务",
@@ -32434,7 +32531,8 @@
       "emptyTeamDescription": "与工作区共享的智能体会显示在这里。",
       "activityLoadFailed": "未能加载智能体活动",
       "tasksNeedYou": "{count, plural, other {# 项任务需要你处理}}",
-      "openTasks": "打开任务"
+      "openTasks": "打开任务",
+      "step": "{title} · {number}/{total}"
     },
     "create": {
       "nameTaken": "已有其他智能体使用此名称。请换一个。",

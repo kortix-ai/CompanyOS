@@ -35,6 +35,8 @@ type ScrollToLatestButtonProps = {
   questionCount?: number;
   /** What a click does while nothing waits ("New messages"). Default: "Scroll to bottom". */
   idleLabel?: string;
+  /** The place it goes to is above: the caret points up. */
+  up?: boolean;
   onClick: () => void;
 };
 
@@ -55,6 +57,7 @@ export function ScrollToLatestButton({
   status,
   questionCount = 1,
   idleLabel,
+  up = false,
   onClick,
 }: ScrollToLatestButtonProps) {
   const t = useTranslations('threads');
@@ -136,7 +139,7 @@ export function ScrollToLatestButton({
       {/* Glyph slot: the three glyphs share one 16px box and cross-fade, so the pill's left edge never jumps. */}
       <span aria-hidden="true" className="relative grid size-4 shrink-0 place-items-center">
         <Glyph shown={visible && showCaret}>
-          <CaretDownIcon className="size-4" />
+          <CaretDownIcon className={cn('size-4', up && 'rotate-180')} />
         </Glyph>
         <Glyph shown={visible && !showCaret && status === 'working'} lazy className="text-ring">
           <CircleMatrix />

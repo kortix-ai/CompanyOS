@@ -18,7 +18,7 @@ import type { ComponentType, ReactNode, Dispatch, SetStateAction, MutableRefObje
 import { createPortal } from 'react-dom';
 import type { FileContent } from './file-source';
 import { ViewSwitch } from './view-switch';
-import { Download } from '../../internal/icons/download';
+import { DownloadIcon } from '../../icons/download';
 
 interface FileHeaderProps {
   showHeader: boolean;
@@ -233,7 +233,7 @@ export function FileHeader({
           disabled={!fileContent && !blobUrl && !rawBlob}
           aria-label={tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
         >
-          <Download />
+          <DownloadIcon />
           {tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
         </Button>
         </Hint>

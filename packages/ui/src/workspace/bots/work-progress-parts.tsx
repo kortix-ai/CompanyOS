@@ -1,7 +1,7 @@
 'use client';
 
 import type { BotRunStep } from '@kortix/sdk';
-import { CaretRightIcon, ClockIcon } from '@phosphor-icons/react';
+import { CaretRightIcon } from '@phosphor-icons/react';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -78,42 +78,21 @@ export const QUIET_LINE =
   'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground focus-visible:ring-ring duration-fast flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1 text-xs tabular-nums transition-colors outline-none focus-visible:ring-2';
 
 /**
- * The one quiet line under a reply: "Done in 2m 14s · 4 steps", which opens
- * the steps again, or "Worked for 2m 14s" for work with no plan, which opens
- * the work itself. Then `children`: the sessions the reply brings together.
+ * The one quiet line under a reply: "4 steps", which opens the plan again.
+ * Work with no plan has none: "View work" beside the reply opens it. Then
+ * `children`: the sessions the reply brings together.
  */
 export function ReplyFootLine({ work, onOpen, children }: { work?: FinishedWork; onOpen?: () => void; children?: ReactNode }) {
   const t = useTranslations('botPage.chat.progress');
   const row = 'flex max-w-full min-w-0 flex-wrap items-center gap-x-2 pl-3';
   if (!work) return children ? <div className={row}>{children}</div> : null;
-  const time = elapsedWords(work.ms);
-  if (work.steps.length === 0) {
-    const words = (
-      <>
-        <ClockIcon aria-hidden className="size-3.5 shrink-0" />
-        {t('workedFor', { time })}
-      </>
-    );
-    return (
-      <div className={row}>
-        {onOpen ? (
-          <button type="button" data-testid="finished-work" onClick={onOpen} className={QUIET_LINE}>
-            {words}
-          </button>
-        ) : (
-          <p data-testid="finished-work" className={cn(QUIET_LINE, 'pointer-events-none')}>{words}</p>
-        )}
-        {children}
-      </div>
-    );
-  }
   return (
     <Disclosure transition={{ duration: 0.15, ease: 'easeOut' }}>
       <div className={row}>
         <DisclosureTrigger>
           <button type="button" data-testid="finished-work" className={cn(QUIET_LINE, 'group/done')}>
             <CaretRightIcon aria-hidden className="duration-fast size-3.5 shrink-0 transition-transform ease-out group-aria-expanded/done:rotate-90 motion-reduce:transition-none" />
-            {`${t('doneIn', { time })} · ${t('steps', { count: work.steps.length })}`}
+            {t('steps', { count: work.steps.length })}
           </button>
         </DisclosureTrigger>
         {children}

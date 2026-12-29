@@ -284,6 +284,16 @@ describe('the working state', () => {
     }
   });
 
+  test('a finished reply never says how long it took; a plan leaves its steps to open', async () => {
+    const done = (steps: object[]) => ({ ...CHAT, workers: [{ ...working.workers![0]!, status: 'done', finished_at: new Date(Date.parse(ask.created_at) + 23_000).toISOString(), steps }] }) as unknown as BotChat;
+    stored = [ask, message({ message_id: 'b', seq: 2, author: 'agent', session_id: 's', thread_root_id: 'a', text: 'Done.' })];
+    await draw({ chat: done([]) });
+    expect(text()).toContain('Done.');
+    expect(document.querySelector('[data-testid="finished-work"]')).toBeNull();
+    await draw({ chat: done([{ title: 'Read the brief', status: 'completed' }]) });
+    expect(document.querySelector('[data-testid="finished-work"]')?.textContent).toBe('1 step');
+  });
+
   test('a message no worker runs on yet says it starts, never Thinking (KRTX-6061)', async () => {
     stored = [message({ message_id: 'a', text: 'Close the month', created_at: new Date().toISOString() })];
     await draw({ chat: { ...CHAT, waiting_thread_root_ids: ['a'] } });

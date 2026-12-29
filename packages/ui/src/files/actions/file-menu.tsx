@@ -9,12 +9,13 @@ import {
   MagnifyingGlassIcon,
   ShareNetworkIcon,
 } from '@phosphor-icons/react';
-import { useCallback, type ComponentType, type ReactNode } from 'react';
+import { useCallback, useContext, useState, type ComponentType, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { Copy } from '../../icons/copy';
 import { CopyMenuItem } from '../../internal/components/copy-menu-item';
-import { Download } from '../../internal/icons/download';
+import { DownloadIcon } from '../../icons/download';
+import { isDesktop } from '../../internal/lib/desktop-detect';
 import { copyDesktopFilePath, desktopCopiesFiles, desktopHasFiles, openDesktopWindow, revealDesktopFile } from '../../internal/lib/desktop';
 import { isApplePlatform } from '../../internal/lib/keys';
 import { track } from '../../lib/telemetry';
@@ -29,6 +30,7 @@ import {
   ContextMenuTrigger,
 } from '../../primitives/context-menu';
 import { errorToast } from '../../primitives/toast';
+import { contextBoxFor, ViewerOriginContext } from '../../session/composer/image-context';
 import { copyFile, copyTargetImage, downloadOf, downloadTarget, fileKey, imageType, openInDefaultApp, quickLook, shareFile, showInFolder, type FileTarget } from './file-operations';
 import { absoluteFilePath, relativeFilePath } from './file-paths';
 
@@ -126,12 +128,12 @@ export function FileMenuRows({
           run(() => downloadTarget(target));
         }}
       >
-        <Download />
+        <DownloadIcon />
         {t('download')}
       </Item>
       {shell && target.source.read ? (
         <Item onClick={() => run(() => downloadTarget(target, { saveAs: true }))}>
-          <Download />
+          <DownloadIcon />
           {t('downloadAs')}
         </Item>
       ) : null}
@@ -161,11 +163,17 @@ export interface ImageMenuTarget {
   /** Its own id on this computer, once saved. */
   localId?: string;
   reveal: () => Promise<void>;
+  /** Its bytes, for a message box that takes them. */
+  read: () => Promise<Blob>;
+  /** Its file is on the computer of another session than the open one. */
+  foreign?: boolean;
+  /** The element it shows in: the message box nearest to it is the one it attaches to. */
+  anchor: Element | null;
 }
 
 /**
- * The menu of every picture: take the picture, copy where it is, show it in
- * the file manager (desktop app only). Words only: no row has an icon.
+ * The menu of every picture: take the picture, and in the desktop app copy
+ * where it is or show it in the file manager. Words only: no row has an icon.
  */
 export function ImageMenuRows({ image }: { image: ImageMenuTarget }) {
   const t = useTranslations('fileActions');
@@ -173,6 +181,10 @@ export function ImageMenuRows({ image }: { image: ImageMenuTarget }) {
   const run = useFileAction();
   const { path, name, localId } = image;
   const relative = path ? relativeFilePath(path) : null;
+  // In the full view, the box is the one beside the message it was opened from.
+  const viewer = useContext(ViewerOriginContext);
+  const context = { name: name ?? 'image.png', path, foreign: image.foreign, read: image.read };
+  const box = contextBoxFor(viewer ? viewer.anchor() : image.anchor, context);
   const copyText = (label: string, copy: () => Promise<unknown>) => (
     <CopyMenuItem Item={ContextMenuItem} copy={copy} onError={(error) => run(() => Promise.reject(error))}>
       {label}
@@ -187,7 +199,21 @@ export function ImageMenuRows({ image }: { image: ImageMenuTarget }) {
       <ContextMenuItem onSelect={() => void image.save().catch(() => errorToast(tImage('imageSaveFailed')))}>
         {tImage('saveImage')}
       </ContextMenuItem>
-      {path || name ? (
+      {box ? (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            onSelect={() => {
+              viewer?.close();
+              box.add(context);
+            }}
+          >
+            {tImage('attachAsContext')}
+          </ContextMenuItem>
+        </>
+      ) : null}
+      {/* A path means something beside a file system: the desktop app only. */}
+      {isDesktop() && (path || name) ? (
         <>
           <ContextMenuSeparator />
           <ContextMenuSub>
@@ -211,9 +237,13 @@ export function ImageMenuRows({ image }: { image: ImageMenuTarget }) {
   );
 }
 
+/** The open session's own files, awake or parked (`files/runtime/file-source.tsx`). */
+const workspaceSourceId = 'sandbox-workspace';
+
 /** An image file as its menu acts on it. Null: not an image, or its bytes cannot be read here. */
-function imageOf(target: FileTarget): ImageMenuTarget | null {
-  if (!target.source.read || !imageType(target.name)) return null;
+function imageOf(target: FileTarget, anchor: Element | null): ImageMenuTarget | null {
+  const { read } = target.source;
+  if (!read || !imageType(target.name)) return null;
   const save = () => downloadTarget(target);
   return {
     copy: () => copyTargetImage(target),
@@ -222,12 +252,15 @@ function imageOf(target: FileTarget): ImageMenuTarget | null {
     name: target.name,
     localId: downloadOf(target)?.id,
     reveal: () => showInFolder(fileKey(target), save),
+    read: () => read(target.path),
+    foreign: !target.source.id.startsWith(workspaceSourceId),
+    anchor,
   };
 }
 
 /** The menu's rows, mounted when it opens: a picture has its own short set. */
-function CardRows({ target, onOpen }: { target: FileTarget; onOpen?: () => void }) {
-  const image = imageOf(target);
+function CardRows({ target, onOpen, anchor }: { target: FileTarget; onOpen?: () => void; anchor: Element | null }) {
+  const image = imageOf(target, anchor);
   return image ? <ImageMenuRows image={image} /> : <FileMenuRows target={target} onOpen={onOpen} />;
 }
 
@@ -236,11 +269,14 @@ function CardRows({ target, onOpen }: { target: FileTarget; onOpen?: () => void 
  * image gets the full file menu too (the file viewer's title).
  */
 export function FileContextMenu({ target, onOpen, everyRow, children }: { target: FileTarget; onOpen?: () => void; everyRow?: boolean; children: ReactNode }) {
+  const [anchor, setAnchor] = useState<Element | null>(null);
   return (
     <ContextMenu>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <ContextMenuTrigger asChild onContextMenu={(event) => setAnchor(event.currentTarget)}>
+        {children}
+      </ContextMenuTrigger>
       <ContextMenuContent>
-        {everyRow ? <FileMenuRows target={target} onOpen={onOpen} /> : <CardRows target={target} onOpen={onOpen} />}
+        {everyRow ? <FileMenuRows target={target} onOpen={onOpen} /> : <CardRows target={target} onOpen={onOpen} anchor={anchor} />}
       </ContextMenuContent>
     </ContextMenu>
   );

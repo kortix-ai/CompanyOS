@@ -14005,7 +14005,6 @@ const catalog = {
       "copy": "Copy",
       "copied": "Copied",
       "moreActions": "More actions",
-      "copyMarkdown": "Copy as Markdown",
       "jumpToLatest": "Jump to latest",
       "unread": "New",
       "replyFailed": "Reply failed.",

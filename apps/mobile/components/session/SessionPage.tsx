@@ -262,6 +262,7 @@ import { MarkdownActionsProvider } from '@/components/markdown/inline-code';
 import { SessionChangeRequestsProvider } from './SessionChangeRequestsProvider';
 import { ToolFilePreviewHost } from '@/components/session/tool/shared/navigation';
 import { SandboxPreviewSheet } from '@/components/session/SandboxPreviewSheet';
+import { SessionPanelSheet } from '@/components/session/SessionPanelSheet';
 import { ActivitySheetHost } from '@/components/session/turn/activity-sheet';
 import type { PermissionReply } from '@/components/session/tool/tool-part-renderer';
 import { ProjectHero } from '@/components/session/ProjectHero';
@@ -2912,6 +2913,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // The header's avatar stack opens who can open this session.
   const participantsSheetRef = useRef<SheetRef>(null);
   const openParticipantsSheet = useCallback(() => participantsSheetRef.current?.open(), []);
+  // The session's previews and files: web's right side panel (KRTX-6249).
+  const panelSheetRef = useRef<SheetRef>(null);
+  const openPanelSheet = useCallback(() => panelSheetRef.current?.open(), []);
   const participantsLink = useMemo(
     () => (projectId && projectSessionId ? { url: sessionWebUrl(projectId, projectSessionId), title } : null),
     [projectId, projectSessionId, title],
@@ -2973,7 +2977,10 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             the sub-agent count is its Subagents item (KRTX-5564): the chip
             keeps only the link up to the parent. */}
         {onOpenRightDrawer ? (
-          <ProjectHeaderActions onOpenMore={onOpenRightDrawer} changeRequests={changeRequestsButton}>
+          <ProjectHeaderActions
+            onOpenMore={onOpenRightDrawer}
+            onOpenPanel={projectId && projectSessionId ? openPanelSheet : undefined}
+            changeRequests={changeRequestsButton}>
             <SessionParticipantStack participants={participants} onPress={openParticipantsSheet} />
             <SubAgentHeaderChip relation={headerRelation} countInMenu onPress={handleSubAgentRelationPress} />
           </ProjectHeaderActions>
@@ -3234,6 +3241,16 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       />
 
       <ConnectorAuthSheet ref={connectorAuthSheetRef} request={connectorHandoffRequest} />
+
+      {/* The header's panel button: this session's previews and files (KRTX-6249). */}
+      {projectId && projectSessionId ? (
+        <SessionPanelSheet
+          ref={panelSheetRef}
+          sessionId={sessionId}
+          projectId={projectId}
+          projectSessionId={projectSessionId}
+        />
+      ) : null}
 
       {/* File taps: tool rows (ToolNavigation.openFile), attachment tiles, file mentions */}
       <ToolFilePreviewHost />

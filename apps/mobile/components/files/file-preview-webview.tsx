@@ -14,6 +14,7 @@ import type {
   ShouldStartLoadRequest,
   WebViewErrorEvent,
   WebViewHttpErrorEvent,
+  WebViewMessageEvent,
 } from 'react-native-webview/lib/WebViewTypes';
 import { Text } from '@/components/ui/text';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
@@ -101,6 +102,8 @@ export function PreviewWebView({
   loading,
   onError,
   onHttpError,
+  onMessage,
+  onRenderProcessGone,
 }: {
   source: { uri: string } | { html: string };
   onShouldStartLoadWithRequest: (request: ShouldStartLoadRequest) => boolean;
@@ -118,6 +121,10 @@ export function PreviewWebView({
   loading: React.ReactElement;
   onError?: (event: WebViewErrorEvent) => void;
   onHttpError?: (event: WebViewHttpErrorEvent) => void;
+  /** Without it the page gets no message bridge. */
+  onMessage?: (event: WebViewMessageEvent) => void;
+  /** Android: the page's process was killed (memory pressure) and the page is blank. */
+  onRenderProcessGone?: () => void;
 }) {
   return (
     <WebView
@@ -138,6 +145,8 @@ export function PreviewWebView({
       renderLoading={() => loading}
       onError={onError}
       onHttpError={onHttpError}
+      onMessage={onMessage}
+      onRenderProcessGone={onRenderProcessGone}
     />
   );
 }

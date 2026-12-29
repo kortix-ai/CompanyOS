@@ -1457,17 +1457,14 @@
       "shared": "Mit dir geteilt",
       "pinned": "Angeheftet"
     },
-    "type": {
-      "doc": "Dokument",
-      "html": "HTML",
-      "file": "Datei"
-    },
     "loadError": "Artefakte konnten nicht geladen werden.",
     "retry": "Erneut versuchen",
     "empty": "Noch keine Artefakte",
     "emptyFiltered": "Keine passenden Artefakte",
     "pin": "Anheften",
     "unpin": "Lösen",
+    "pinned": "Angeheftet",
+    "public": "Öffentlich",
     "rename": "Umbenennen",
     "save": "Speichern",
     "cancel": "Abbrechen",
@@ -1489,6 +1486,7 @@
     "saving": "Wird gespeichert…",
     "openError": "Dieses Artefakt kann nicht geöffnet werden",
     "more": "Artefakt-Aktionen",
+    "actionsFor": "Aktionen für {{name}}",
     "unavailable": "Artefakte sind in diesem Workspace nicht verfügbar",
     "moveToFolder": "In Ordner verschieben",
     "folderRoot": "Kein Ordner",
@@ -1513,6 +1511,7 @@
     "kind": {
       "all": "Alle",
       "doc": "Dokumente",
+      "pdf": "PDF",
       "slides": "Folien",
       "sheet": "Tabellen",
       "page": "Seiten",

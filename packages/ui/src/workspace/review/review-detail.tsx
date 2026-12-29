@@ -34,7 +34,7 @@ import {
   WarningCircleIcon as WarningCircle,
   XIcon as X,
 } from '@phosphor-icons/react';
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { splitPath } from '../../changes';
 import { canRevertChangeRequest, changeRequestOutcome } from '../../internal/lib/change-request-outcome';
 import { ChangeFiles, type ChangeFileFocus } from '../../files/project/components/change-files';
@@ -48,7 +48,6 @@ import {
   useChangeRequestDiff,
   useChangeRequestMergePreview,
 } from '../../files/project/hooks/use-change-requests';
-import { ShowContentRenderer } from '../../files/renderers/show-content-renderer';
 import { getShowFileCategory } from '../../files/renderers/show-type-utils';
 import { FileTypeIcon } from '../../icons/file-type-icon';
 import { AgentMark } from '../../internal/components/agent-mark';
@@ -90,7 +89,6 @@ import { outputKind, outputShape, SMALL_LINES } from './output-shape';
 import { ReviewActionPill, type PillPrimary } from './review-action-pill';
 import { timeAgo } from '../../internal/lib/relative-time';
 import { ReviewChoices } from './review-choices';
-import { ReviewComposer } from './review-composer';
 import { APPROVAL_ACTION_ICON, reviewStatusLabel, ROW_STATUS_GLYPH } from './review-meta';
 import { ReviewPageMenuRows, type ReviewPageMenuProps } from './review-page-menu';
 import { REVIEW_BAR, ReviewOutputsSkeleton } from './review-skeleton';
@@ -115,6 +113,9 @@ import {
 } from './types';
 import { mergeNote } from '../../files/project/undo-copy';
 import { parseOutcomeLine, type OutcomeFileLine } from '@kortix/shared/outcome-line';
+
+const ReviewComposer = lazy(() => import('./review-composer').then((m) => ({ default: m.ReviewComposer })));
+const ShowContentRenderer = lazy(() => import('../../files/renderers/show-content-renderer').then((m) => ({ default: m.ShowContentRenderer })));
 
 export interface ReviewActions {
   /** `reviewed`: a change's Merge, the revision captured when the person decided. */
@@ -965,7 +966,9 @@ export function OutputBody({ item, compact }: { item: Extract<ReviewItem, { kind
         // A video takes a 16:9 box: the inline card's fixed height bars a
         // landscape cut top and bottom, worst on a phone.
         <div className={cn('overflow-hidden rounded-lg border', (video || compact) && 'aspect-video')}>
-          <ShowContentRenderer type="file" path={media.path} fill={video || compact} />
+          <Suspense fallback={<Loading />}>
+            <ShowContentRenderer type="file" path={media.path} fill={video || compact} />
+          </Suspense>
         </div>
       ) : null}
       {d.preview ? (
@@ -2164,23 +2167,25 @@ export function ReviewDetail({
           replying={replying && replyAvailable}
           composer={
             replyAvailable ? (
-              <ReviewComposer
-                projectId={composerProjectId}
-                sessionId={change.sessionId ?? null}
-                draftScope={`review:${change.id}`}
-                canAskChanges={canAskChanges}
-                onSend={(mode, text) => sendReply(mode, text)}
-                onOpenSession={
-                  change.sessionId && actions.openSession
-                    ? () => actions.openSession?.(change.sessionId as string)
-                    : undefined
-                }
-                request={composerRequest}
-                sent={sent}
-                onTyping={() => setSent(false)}
-                onCollapse={() => setReplying(false)}
-                collapseLabel={tPage('collapseReply')}
-              />
+              <Suspense fallback={<Loading />}>
+                <ReviewComposer
+                  projectId={composerProjectId}
+                  sessionId={change.sessionId ?? null}
+                  draftScope={`review:${change.id}`}
+                  canAskChanges={canAskChanges}
+                  onSend={(mode, text) => sendReply(mode, text)}
+                  onOpenSession={
+                    change.sessionId && actions.openSession
+                      ? () => actions.openSession?.(change.sessionId as string)
+                      : undefined
+                  }
+                  request={composerRequest}
+                  sent={sent}
+                  onTyping={() => setSent(false)}
+                  onCollapse={() => setReplying(false)}
+                  collapseLabel={tPage('collapseReply')}
+                />
+              </Suspense>
             ) : null
           }
         />

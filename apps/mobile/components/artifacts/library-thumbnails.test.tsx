@@ -26,16 +26,21 @@ const noop = () => {};
 const view = (id: string, name: string) => ({
   artifact_id: id,
   title: name,
-  type: name.endsWith('.md') ? 'doc' : 'html',
+  type: name.endsWith('.md') ? 'doc' : name.endsWith('.pdf') ? 'file' : 'html',
   entry: name,
   updated_at: '2026-12-01T00:00:00Z',
   view_url: `https://api.example.test/v1/artifacts/s/token-${id}/`,
 });
-let artifacts: Array<ReturnType<typeof view>> = [];
+let artifacts: Array<ReturnType<typeof view> & Record<string, unknown>> = [];
+/** What the artifact read answers beside its rows. */
+let read = { isPending: false, isError: false };
+/** The ids the page opened in the viewer, and the ids it opened the actions sheet for. */
+let opened: string[] = [];
+let acted: string[] = [];
 let apps: Array<Record<string, unknown>> = [];
 let viewable: ((info: { viewableItems: Array<{ key: string }> }) => void) | undefined;
 let listRefresh: (() => Promise<unknown>) | undefined;
-let listEmptyLabel: string | null | undefined;
+let listState: { isLoading?: boolean; errorMessage?: string | null; emptyLabel?: string | null } = {};
 let folders: Array<{ folder_id: string; name: string }> = [];
 let focusedState = true;
 let drawerOpenState = false;
@@ -137,10 +142,9 @@ mock.module('@kortix/sdk/react', () => ({
   useArtifacts: (projectId: string | null, _filter?: unknown, options?: { poll?: boolean }) => {
     artifactsPollCalls.push({ projectId, options });
     return {
-      data: artifacts,
-      isPending: false,
-      isFetching: false,
-      isError: false,
+      data: read.isPending || read.isError ? undefined : artifacts,
+      ...read,
+      isFetching: read.isPending,
       refetch: async () => {},
     };
   },
@@ -150,7 +154,14 @@ mock.module('@kortix/sdk/react', () => ({
       : {},
   }),
 }));
-mock.module('@/components/artifacts/ArtifactActionsSheet', () => ({ ArtifactActionsSheet: Empty }));
+mock.module('@/components/artifacts/ArtifactActionsSheet', () => ({
+  ArtifactActionsSheet: React.forwardRef(function TestActionsSheet(_props: Props, ref) {
+    React.useImperativeHandle(ref, () => ({
+      present: (artifact: { artifact_id: string }) => acted.push(artifact.artifact_id),
+    }));
+    return null;
+  }),
+}));
 mock.module('@/components/artifacts/artifact-folders', () => ({
   ArtifactFolderGlyph: Empty,
   folderChildren: () => folders,
@@ -164,10 +175,9 @@ mock.module('@/components/kortix/page-list', () => ({
     keyExtractor,
     onViewableItemsChanged,
     onRefresh,
-    emptyLabel,
     header,
-  }: {
-    emptyLabel?: string | null;
+    ...state
+  }: typeof listState & {
     header?: React.ReactNode;
     data: readonly T[];
     renderItem: (item: T, index: number) => React.ReactNode;
@@ -177,7 +187,7 @@ mock.module('@/components/kortix/page-list', () => ({
   }) => {
     viewable = onViewableItemsChanged;
     listRefresh = onRefresh;
-    listEmptyLabel = emptyLabel;
+    listState = state;
     return (
       <>
         {header}
@@ -215,7 +225,7 @@ mock.module('@/components/kortix/settings-list', () => ({
     React.createElement('row', { ...rest, label, testID: 'row' }, leading),
 }));
 mock.module('@/components/kortix/toast-provider', () => ({ useToast: () => ({ error: noop }) }));
-mock.module('@/components/ui/button', () => ({ Button: Pass }));
+mock.module('@/components/ui/button', () => ({ Button: host('button') }));
 mock.module('@/components/ui/context-menu', () => ({
   ContextMenu: Pass,
   ContextMenuTrigger: Pass,
@@ -241,6 +251,7 @@ mock.module('@/lib/icons', () => ({
   ExportIcon: icon('share'),
   FilePdfIcon: icon('pdf'),
   FileTextIcon: icon('doc'),
+  GlobeIcon: icon('globe'),
   HashIcon: icon('canvas'),
   ListBulletsIcon: icon('list'),
   ListIcon: icon('list'),
@@ -290,7 +301,7 @@ mock.module('@/stores/artifact-chat-store', () => ({
   useArtifactChatStore: { getState: () => ({ attach: noop }) },
 }));
 mock.module('@/stores/artifact-viewer-store', () => ({
-  useArtifactViewerStore: { getState: () => ({ open: noop }) },
+  useArtifactViewerStore: { getState: () => ({ open: (target: { artifactId: string }) => opened.push(target.artifactId) }) },
 }));
 
 let ArtifactsPage: typeof import('./ArtifactsPage').ArtifactsPage;
@@ -301,6 +312,9 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   tone = 'light';
+  read = { isPending: false, isError: false };
+  opened = [];
+  acted = [];
   platform.OS = 'ios';
   folders = [];
   artifacts = [
@@ -570,10 +584,10 @@ test('a level with child folders and no loose items lists the folders, not an em
   apps = [];
   folders = [{ folder_id: 'folder-1', name: 'Reports' }];
   await mount();
-  expect(listEmptyLabel).toBeNull();
+  expect(listState.emptyLabel).toBeNull();
   folders = [];
   await act(async () => tree.update(<ArtifactsPage projectId="project-1" onNewChat={noop} />));
-  expect(listEmptyLabel).toBe('library.empty');
+  expect(listState.emptyLabel).toBe('library.empty');
 });
 
 test('an App card says when it cannot open, and opens in a browser', async () => {
@@ -628,4 +642,56 @@ test('Android BackHandler inside a folder does not attach while blurred or drawe
     drawerOpenState = false;
     focusedState = true;
   }
+});
+
+test('a card names its kind and age, and marks a pinned and a public artifact', async () => {
+  artifacts = [
+    view('doc-1', 'notes.md'),
+    { ...view('pdf-1', 'report.pdf'), pinned: true, visibility: 'public' },
+    // The server's kind wins over the entry.
+    { ...view('deck-1', 'deck.pptx'), kind: 'slides', visibility: 'project' },
+  ];
+  await mount();
+  const marks = (label: string) =>
+    row(label)
+      .findAll((node) => typeof node.type === 'string' && typeof node.props.glyph === 'string')
+      .map((node) => node.props.glyph);
+  expect(row('notes.md').props.accessibilityLabel).toBe('notes.md, library.kind.doc, 1h');
+  expect(row('report.pdf').props.accessibilityLabel).toBe(
+    'report.pdf, library.kind.pdf, 1h, artifacts.pinned, artifacts.public'
+  );
+  expect(marks('report.pdf')).toEqual(['pdf', 'pin', 'globe']);
+  expect(row('deck.pptx').props.accessibilityLabel).toBe('deck.pptx, library.kind.slides, 1h');
+  expect(marks('deck.pptx')).toEqual(['slides']);
+});
+
+test('a tap opens the artifact; its actions button and a long press open its actions, not the artifact', async () => {
+  artifacts = [view('pdf-1', 'report.pdf')];
+  await mount();
+  const isActions = (node: ReactTestInstance) =>
+    String(node.type) === 'button' && node.props.accessibilityLabel === 'artifacts.actionsFor';
+  // Beside the card, not inside it: a screen reader reads a button's children as one.
+  expect(row('report.pdf').findAll(isActions)).toHaveLength(0);
+  // One for the artifact, none for the App, which has no actions sheet.
+  expect(tree.root.findAll(isActions)).toHaveLength(1);
+
+  await act(async () => tree.root.find(isActions).props.onPress());
+  await act(async () => row('report.pdf').props.onLongPress());
+  expect([acted, opened]).toEqual([['pdf-1', 'pdf-1'], []]);
+  await act(async () => row('report.pdf').props.onPress());
+  expect([acted, opened]).toEqual([['pdf-1', 'pdf-1'], ['pdf-1']]);
+});
+
+test('the first load, a failed read and an empty library are three different states', async () => {
+  artifacts = [];
+  apps = [];
+  read = { isPending: true, isError: false };
+  await mount();
+  expect(listState).toMatchObject({ isLoading: true, errorMessage: null, emptyLabel: null });
+  read = { isPending: false, isError: true };
+  await act(async () => tree.update(<ArtifactsPage projectId="project-1" onNewChat={noop} />));
+  expect(listState).toMatchObject({ isLoading: false, errorMessage: 'library.loadError' });
+  read = { isPending: false, isError: false };
+  await act(async () => tree.update(<ArtifactsPage projectId="project-1" onNewChat={noop} />));
+  expect(listState).toMatchObject({ isLoading: false, errorMessage: null, emptyLabel: 'library.empty' });
 });

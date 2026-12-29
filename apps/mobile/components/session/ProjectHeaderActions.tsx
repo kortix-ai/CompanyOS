@@ -12,6 +12,10 @@
  *
  * Share has no header button (Jay, 2026-09-27): it is a row in that sheet.
  *
+ * `onOpenPanel` puts the panel button before the `···` (KRTX-6249): the
+ * session's previews and files (`SessionPanelSheet`), web's right side panel.
+ * With the change request button between them, all three are one group.
+ *
  * `-mr-2.5` mirrors `MenuButton`'s `-ml-2.5`: the last control's right edge
  * sits on the page's 16pt padding edge. When the `···` button is absent, the
  * pill itself must hold that edge — callers pass `edge={false}` on the pill
@@ -38,18 +42,21 @@ import { NATIVE_MENU_AVAILABLE, NativeMenuButton, type NativeMenuItem, type SFSy
 import { useSessionActionsContext, useSessionMenuSnapshot } from '@/components/session/use-session-actions';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
-import { DotsThreeIcon } from '@/lib/icons';
+import { haptics } from '@/lib/haptics';
+import { AppWindowIcon, DotsThreeIcon } from '@/lib/icons';
 
 interface ProjectHeaderActionsProps {
   /** Omit to hide the `···` button. */
   onOpenMore?: () => void;
+  /** Opens the session's previews and files. Omit to hide the panel button. */
+  onOpenPanel?: () => void;
   /** The thread's `SessionChangeRequestsButton`, in one group with the `···`. Absent: no change requests. */
   changeRequests?: React.ReactNode;
   /** Controls before the `···` (the thread's `SubAgentHeaderChip`). */
   children?: React.ReactNode;
 }
 
-export function ProjectHeaderActions({ onOpenMore, changeRequests, children }: ProjectHeaderActionsProps) {
+export function ProjectHeaderActions({ onOpenMore, onOpenPanel, changeRequests, children }: ProjectHeaderActionsProps) {
   const glassy = useLiquidGlassAvailable();
   const nativeItems = useNativeSessionMenu(!!onOpenMore);
   const buttonRadius = HEADER_BUTTON_PT / 2;
@@ -57,19 +64,35 @@ export function ProjectHeaderActions({ onOpenMore, changeRequests, children }: P
     Keyboard.dismiss();
     onOpenMore?.();
   };
-  if (changeRequests) {
+  const panelButton = onOpenPanel ? (
+    <Button
+      variant="ghost"
+      size={HEADER_BUTTON_SIZE}
+      className="rounded-full"
+      onPress={() => {
+        Keyboard.dismiss();
+        haptics.tap();
+        onOpenPanel();
+      }}
+      accessibilityLabel="Previews and files"
+      hitSlop={{ top: 10, bottom: 10 }}>
+      <Icon as={AppWindowIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
+    </Button>
+  ) : null;
+  if (panelButton || changeRequests) {
     return (
       <View className="shrink flex-row items-center gap-2" style={{ minHeight: HEADER_BUTTON_PT }}>
         {children}
         {/* The glass lies behind the buttons, not around them: iOS grows a
             menu out of the glass that encloses its button, which would take
-            the change request button with it. */}
+            the buttons beside it with it. */}
         <View className={glassy ? 'flex-row items-center' : 'flex-row items-center rounded-full bg-secondary'}>
           {glassy ? (
             <LiquidGlass radius={buttonRadius} interactive={false} style={StyleSheet.absoluteFill}>
               {null}
             </LiquidGlass>
           ) : null}
+          {panelButton}
           {changeRequests}
           {nativeItems ? (
             <NativeMenuButton

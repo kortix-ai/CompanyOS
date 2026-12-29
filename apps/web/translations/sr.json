@@ -1730,18 +1730,6 @@
     }
   },
   "sidebar": {
-    "customizeSidebar": "Prilagodi bočnu traku",
-    "customizeSidebarDescription": "Prevuci stavke između dve grupe.",
-    "resetSidebar": "Vrati podrazumevano",
-    "reorderItem": "Promeni redosled: {name}",
-    "reorderHint": "Prevuci za promenu redosleda. Ili pritisni strelice gore i dole; prelazak preko „Više“ sakriva stavku iz bočne trake.",
-    "reorderAnnouncement": "{name}: {group}, pozicija {position} od {total}",
-    "more": "Više",
-    "inSidebar": "Bočna traka",
-    "underMore": "Više",
-    "sidebarEmpty": "Prevuci stavku ovde da bi se prikazala u bočnoj traci.",
-    "moreEmpty": "Prevuci stavku ovde da bi je premestio u Više.",
-    "moreCaption": "Stavke u Više otvaraju se iz menija Više, ispod navigacije.",
     "goals": "Ciljevi",
     "evals": "Evals",
     "referAndEarn": "Препоручи и заради",
@@ -13173,7 +13161,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + дугачак текст",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "Пријавите се поново да бисте наставили.",
-      "texte3b9f31f9549": "конектори везе mcp openapi postman колекције конектор",
+      "texte3b9f31f9549": "конектори везе mcp openapi postman колекције конектор integrations gmail google calendar notion github",
       "text410083735735": "дозволи",
       "text41089bf34bc8": "Исти конектор видљив је једном агенту, а невидљив другом.",
       "text41112adcd22c": "Обезбеђивање",
@@ -13335,7 +13323,7 @@
       "text45989de49fb7": "Детаљи",
       "text459a23a5980f": "Удобно",
       "text459ff8f45278": "Аутоматски обезбеди групе",
-      "text45a12827a72e": "подршка помоћ faq контакт повраћај новца грешка пријава проблем питање",
+      "text45a12827a72e": "подршка помоћ faq контакт повраћај новца грешка пријава проблем питање feedback",
       "text45afe4152eb7": "Уклонити мапирање?",
       "text45b37f9e9c85": "PageShell",
       "text45b895cb8502": "Тачно поређење, уз разликовање великих и малих слова, са ставком у захтеву групе који шаље IdP.",
@@ -20918,7 +20906,6 @@
       "textffeb0c99532f": "Snimci se čuvaju {value0} dana",
       "text6f52b07880a0": "Napravi snimak sada",
       "text91dc861375bc": "Политика издања за мобилне уређаје прегледана",
-      "texta37dd5ef6ef2": "Prilagodi bočnu traku",
       "text8c712bd7c1ec": "bočna traka prilagodi redosled sakrij prikaži navigacija sidebar",
       "text2313fe21ea84": "Измени {name}",
       "text2b2c3ec032a6": "Радни простор је пренесен",
@@ -21759,7 +21746,7 @@
       "textba98740fde39": "Потрошња ChatGPT претплате",
       "text856bf8853b69": "Потрошња Claude претплате",
       "text116cd3982a9b": "Ciljevi",
-      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact",
+      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact tasks",
       "textb0571ad96905": "ciljevi cilj ishodi rezultati",
       "text20d55e8c3373": "Отказује се",
       "text3bd428ea044b": "Код за кредите је креиран",
@@ -21940,7 +21927,9 @@
       "textcee36c8326dc": "Креиран окидач сесије",
       "textbfe2a37f3dad": "Окидач сесије укључен или искључен",
       "textce08d1b39568": "Окидач сесије је одмах покренут",
-      "textf187e0cb213a": "Обрисан окидач сесије"
+      "textf187e0cb213a": "Обрисан окидач сесије",
+      "text98a23e6db343": "Нови агент",
+      "textab9963284132": "направи додај агента нови бот"
     },
     "publicShareConfirm": {
       "title": "Направити јавни линк?",
@@ -22768,7 +22757,10 @@
     "themesHeading": "Теме",
     "wallpapersHeading": "Позадине",
     "appearanceSettings": "Подешавања изгледа",
-    "searchWallpapers": "Претражи позадине..."
+    "searchWallpapers": "Претражи позадине...",
+    "autoReview": "Аутоматски преглед",
+    "agentSettings": "Подешавања агента",
+    "downloadApps": "Преузми апликације"
   },
   "personalWelcome": {
     "dismiss": "Затвори",
@@ -29088,6 +29080,13 @@
       "no": "Ne"
     }
   },
+  "imageMenu": {
+    "copyImage": "Копирај слику",
+    "saveImage": "Сачувај слику",
+    "imageCopied": "Слика је копирана",
+    "imageCopyFailed": "Копирање слике није успело",
+    "imageSaveFailed": "Чување слике није успело"
+  },
   "mediaViewer": {
     "title": "Pregled",
     "close": "Zatvori pregled",
@@ -31061,11 +31060,9 @@
       "modelLabel": "Модел",
       "modelDefault": "Подразумевано за радни простор",
       "accessLabel": "Приступ",
-      "addPeople": "Додај људе или групе",
       "searchPeople": "Претражи људе и групе",
       "loadingPeople": "Учитавање људи",
       "noPeople": "Нема пронађених људи ни група",
-      "owner": "Власник",
       "addPeopleFailed": "Агент је направљен, али ове особе нису могле да буду додате: {names}"
     },
     "chat": {

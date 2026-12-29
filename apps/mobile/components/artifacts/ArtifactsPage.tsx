@@ -12,7 +12,8 @@
  *   (persisted to AsyncStorage), with ref-backed viewport visibility tracking
  *   so scrolling never re-renders the page or sibling rows.
  * - iOS native `UIContextMenuInteraction` long-press menu (`NativeContextMenu`)
- *   and Android `ArtifactActionsSheet` fallback.
+ *   and Android `ArtifactActionsSheet` fallback. The card's `···` opens that
+ *   sheet on both.
  * - Card tap measures exact window bounds (`measureInWindow`) and passes the
  *   already-decoded preview snapshot into `useArtifactViewerStore` for a
  *   zero-flash 120fps card-to-fullscreen FLIP reveal.
@@ -127,6 +128,7 @@ import {
   ExportIcon,
   FilePdfIcon,
   FileTextIcon,
+  GlobeIcon,
   HashIcon,
   ListIcon,
   PresentationChartIcon,
@@ -1179,7 +1181,6 @@ function artifactKindLabel(
   t: (key: string, options?: { defaultValue?: string }) => string
 ): string {
   const kind = artifactKind(artifact);
-  if (kind === 'pdf') return 'PDF';
   return t(`library.kind.${kind}`, { defaultValue: kind });
 }
 
@@ -1495,6 +1496,7 @@ const LibraryArtifactCard = React.memo(function LibraryArtifactCard({
   longPressLabel: string;
 }) {
   const tone = useTone();
+  const { t } = useTranslation();
   const isDark = tone === 'dark';
   const palette = THEME[tone];
   const cardRef = React.useRef<MeasurableView>(null);
@@ -1531,6 +1533,14 @@ const LibraryArtifactCard = React.memo(function LibraryArtifactCard({
   );
 
   const relative = formatRelativeTime(timestamp);
+  const published = artifact.visibility === 'public';
+  const spoken = [
+    artifact.title,
+    kindLabel,
+    relative,
+    artifact.pinned && t('artifacts.pinned'),
+    published && t('artifacts.public'),
+  ];
   const cardContent = (
     <Animated.View style={animatedStyle}>
       <View
@@ -1551,7 +1561,7 @@ const LibraryArtifactCard = React.memo(function LibraryArtifactCard({
           onPressIn={onPressIn}
           onPressOut={onPressOut}
           accessibilityRole="button"
-          accessibilityLabel={`${artifact.title}, ${kindLabel}, ${relative}`}
+          accessibilityLabel={spoken.filter(Boolean).join(', ')}
           accessibilityActions={
             NativeContextMenu ? undefined : [{ name: 'longpress', label: longPressLabel }]
           }
@@ -1588,6 +1598,9 @@ const LibraryArtifactCard = React.memo(function LibraryArtifactCard({
                 style={styles.cardMeta}>
                 {kindLabel} · {relative}
               </Text>
+              {published ? (
+                <Icon as={GlobeIcon} size={12} className="text-muted-foreground" />
+              ) : null}
             </View>
           </View>
         </Pressable>
@@ -1607,6 +1620,16 @@ const LibraryArtifactCard = React.memo(function LibraryArtifactCard({
       ) : (
         cardContent
       )}
+      {/* Beside the card's button, not inside it, so a screen reader reaches both. */}
+      <Button
+        variant="ghost"
+        size="icon"
+        // 8pt inside the preview's corner; the page colour reads on any preview.
+        className="absolute right-5 top-5 rounded-full border border-border bg-background"
+        onPress={handleLongPress}
+        accessibilityLabel={t('artifacts.actionsFor', { name: artifact.title })}>
+        <Icon as={DotsThreeIcon} size={20} className="text-foreground" />
+      </Button>
     </View>
   );
 });

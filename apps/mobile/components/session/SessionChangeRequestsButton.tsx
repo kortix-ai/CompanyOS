@@ -70,7 +70,7 @@ export function SessionChangeRequestsButton({ items, onPress }: SessionChangeReq
         onPress();
       }}
       accessibilityLabel={t(`review.session.button.${state}`, { count })}
-      hitSlop={{ top: 10, bottom: 10, left: 10, right: 0 }}>
+      hitSlop={{ top: 10, bottom: 10, left: 0, right: 0 }}>
       {state === 'checking' ? (
         <KortixLoader customSize={HEADER_ICON_SIZE - 4} />
       ) : (

@@ -49,6 +49,11 @@
  * - `enableContentPanningGesture={false}` turns off
  *   `prefersScrollingExpandsWhenScrolledToEdge`; a drag on a scroll view does
  *   not resize the sheet, but iOS can still dismiss it from a scroll at its top.
+ * - `onAnimate` runs with `toIndex` -1 when the sheet starts to leave the
+ *   screen (`dismiss()`, a swipe down, a backdrop tap, a full-screen page over
+ *   it), and from -1 to its detent once it is back on screen: it opens, a swipe
+ *   is let go, the page over it closes. A move between detents reports only its
+ *   end (`onChange`). `onDismiss` alone says that the sheet is gone.
  * - gorhom's `stackBehavior` ("switch": hide the lower sheet) has no
  *   counterpart: native sheets stack.
  */
@@ -205,6 +210,7 @@ function NativeSheetPresented({
   maxDynamicContentSize,
   footerComponent,
   backgroundStyle,
+  onAnimate,
   onChange,
   onDismiss,
   nativeFullDetent = true,
@@ -247,12 +253,16 @@ function NativeSheetPresented({
   const appearedRef = React.useRef(false);
   const detents = !fit && expanded ? [1] : baseDetents;
 
+  const detentAtRef = React.useRef(detentAt);
+  const onAnimateRef = React.useRef(onAnimate);
   const onChangeRef = React.useRef(onChange);
   const onDismissRef = React.useRef(onDismiss);
   React.useLayoutEffect(() => {
+    detentAtRef.current = detentAt;
+    onAnimateRef.current = onAnimate;
     onChangeRef.current = onChange;
     onDismissRef.current = onDismiss;
-  }, [onChange, onDismiss]);
+  }, [detentAt, onAnimate, onChange, onDismiss]);
 
   // `native`: a swipe down, a backdrop tap, or a lower sheet torn down. The
   // native side has set its own `isOpen` to false, so the sheet always ends:
@@ -274,6 +284,7 @@ function NativeSheetPresented({
 
   const dismiss = React.useCallback(() => {
     if (phaseRef.current !== 'open') return;
+    onAnimateRef.current?.(detentAtRef.current, -1, 0, 0);
     if (!appearedRef.current) {
       phaseRef.current = 'closing';
       finish(false);
@@ -384,7 +395,14 @@ function NativeSheetPresented({
       onWillAppear={() => {
         appearedRef.current = true;
       }}
+      onWillDisappear={() => {
+        // A close from code was reported by `dismiss`.
+        if (phaseRef.current === 'open') onAnimateRef.current?.(detentAt, -1, 0, 0);
+      }}
       onDidAppear={() => {
+        // If a dismiss interrupted the open, the native side finishes opening before it closes.
+        if (phaseRef.current !== 'open') return;
+        onAnimateRef.current?.(-1, detentAt, 0, 0);
         setSettled(true);
         // A body that changed height while the sheet presented (a list that
         // loaded) sends no new layout once it rests: apply the latest one.

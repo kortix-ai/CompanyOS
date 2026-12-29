@@ -188,9 +188,19 @@ export function generatePdfJsHtml(base64Data: string, isDark: boolean): string {
 </head>
 <body>
   <div id="loading">Loading PDF...</div>
-  <div id="error">Failed to load PDF</div>
+  <div id="error"></div>
   <div id="container"></div>
   <script>
+    // To a host that listens (PdfPreview onStatus); without one there is no bridge.
+    function report(status) {
+      if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(status);
+    }
+    function fail(message) {
+      document.getElementById('loading').style.display = 'none';
+      document.getElementById('error').textContent = message;
+      document.getElementById('error').style.display = 'block';
+      report('error');
+    }
     async function renderPDF() {
       try {
         pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -226,11 +236,11 @@ export function generatePdfJsHtml(base64Data: string, isDark: boolean): string {
           pageLabel.className = 'page-num';
           pageLabel.textContent = 'Page ' + pageNum + ' of ' + pdf.numPages;
           container.appendChild(pageLabel);
+          if (pageNum === 1) report('ready');
         }
       } catch (err) {
         console.error('PDF render error:', err);
-        document.getElementById('loading').style.display = 'none';
-        document.getElementById('error').style.display = 'block';
+        fail('Failed to load PDF');
       }
     }
     
@@ -239,9 +249,7 @@ export function generatePdfJsHtml(base64Data: string, isDark: boolean): string {
     } else {
       window.onload = function() {
         if (typeof pdfjsLib !== 'undefined') return renderPDF();
-        document.getElementById('loading').style.display = 'none';
-        document.getElementById('error').textContent = 'Failed to load PDF library';
-        document.getElementById('error').style.display = 'block';
+        fail('Failed to load PDF library');
       };
     }
   </script>

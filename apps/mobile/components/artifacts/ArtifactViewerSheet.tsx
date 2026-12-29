@@ -25,11 +25,14 @@
  *   tracks 1:1 with rubber-band upward resistance and hands release velocity
  *   to the spring to fold cleanly back into `sourceRect` before calling
  *   `close()`. Tapping `<` / `×` runs the same fold-back animation.
+ *
+ * Android's WebView draws no file artifact: a PDF goes to `ArtifactPdfView`, any
+ * other file to Open in browser and Download. A PDF that cannot be read or drawn
+ * keeps Download beside Try again, unless its URL was refused.
  */
 
 import * as React from 'react';
 import {
-  BackHandler,
   Platform,
   Share,
   StyleSheet,
@@ -62,6 +65,7 @@ import {
   ArtifactActionsSheet,
   type ArtifactActionsSheetRef,
 } from '@/components/artifacts/ArtifactActionsSheet';
+import { ArtifactPdfView, type ArtifactPdfFailure } from '@/components/artifacts/ArtifactPdfView';
 import { ArtifactWebView } from '@/components/artifacts/ArtifactWebView';
 import { useConfirmDialog } from '@/components/kortix/confirm-dialog';
 import { MarkdownText } from '@/components/markdown/markdown-text';
@@ -79,6 +83,7 @@ import {
   type NativeMenuItem,
 } from '@/components/kortix/native-menu-button';
 import { useToast } from '@/components/kortix/toast-provider';
+import { useAndroidBack } from '@/components/kortix/use-android-back';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -298,14 +303,7 @@ export function ArtifactViewerSheet({
 
   // Android LIFO back handler: closes viewer before reaching the project stack
   // (ArtifactActionsSheet registers its own handler while open, which runs first).
-  React.useEffect(() => {
-    if (Platform.OS !== 'android' || !session) return undefined;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      animateClose();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [animateClose, session]);
+  useAndroidBack(!!session, animateClose);
 
   const activeTarget = session?.target ?? null;
   const query = useArtifact(activeTarget?.projectId, activeTarget?.artifactId);
@@ -819,6 +817,7 @@ function ArtifactBody({
   const palette = THEME[tone];
   const reducedMotion = useReduceMotion() ?? false;
   const [pageError, setPageError] = React.useState(false);
+  const [pdfFailure, setPdfFailure] = React.useState<ArtifactPdfFailure | null>(null);
   const [underlayHidden, setUnderlayHidden] = React.useState(false);
   const retriedRef = React.useRef(false);
   const { refetch } = query;
@@ -927,6 +926,37 @@ function ArtifactBody({
   }
   // iOS's WebView draws a .pptx, .xlsx, .docx or .pdf itself; Android's draws none of them.
   const download = query.data ? artifactDownloadUrl({ ...query.data, view_url: viewUrl }) : null;
+  if (Platform.OS === 'android' && download && query.data && artifactKind(query.data) === 'pdf') {
+    const fileUrl = resolveLocalUrl(download);
+    if (!pdfFailure) {
+      return (
+        <View className="flex-1" style={{ backgroundColor: background, paddingTop: topInset }}>
+          <ArtifactPdfView
+            key={fileUrl}
+            url={fileUrl}
+            background={background}
+            bottomInset={bottomInset}
+            onRefused={onHttpError}
+            onFailure={setPdfFailure}
+          />
+        </View>
+      );
+    }
+    if (pdfFailure === 'failed') {
+      return (
+        <ViewerStatus
+          title={t('artifacts.openError')}
+          retryLabel={t('artifacts.retry')}
+          onRetry={onRetry}
+          onDownload={() => {
+            haptics.tap();
+            void openLink(fileUrl).catch(() => setPageError(true));
+          }}
+          topInset={topInset}
+        />
+      );
+    }
+  }
   const androidUnsupportedPreview =
     Platform.OS === 'android' &&
     (download != null || (query.data != null && artifactKind(query.data) === 'pdf'));
@@ -1017,14 +1047,17 @@ function ViewerStatus({
   detail,
   retryLabel,
   onRetry,
+  onDownload,
   topInset,
 }: {
   title: string;
   detail?: string;
   retryLabel?: string;
   onRetry?: () => void;
+  onDownload?: () => void;
   topInset: number;
 }) {
+  const { t } = useTranslation();
   return (
     <View
       className="flex-1 items-center justify-center gap-3 px-8"
@@ -1040,6 +1073,11 @@ function ViewerStatus({
       {onRetry && retryLabel ? (
         <Button variant="secondary" size="lg" className="mt-1 rounded-full" onPress={onRetry}>
           <Text>{retryLabel}</Text>
+        </Button>
+      ) : null}
+      {onDownload ? (
+        <Button variant="secondary" size="lg" className="mt-1 rounded-full" onPress={onDownload}>
+          <Text>{t('artifacts.download')}</Text>
         </Button>
       ) : null}
     </View>

@@ -29108,7 +29108,8 @@
     "copy": "Kopieren",
     "filename": "Dateiname",
     "imageCopyFailed": "Das Bild konnte nicht kopiert werden",
-    "imageSaveFailed": "Das Bild konnte nicht gespeichert werden"
+    "imageSaveFailed": "Das Bild konnte nicht gespeichert werden",
+    "attachAsContext": "Als Kontext anhängen"
   },
   "mediaViewer": {
     "title": "Vorschau",
@@ -29119,7 +29120,11 @@
     "loading": "Wird geladen",
     "imageUnavailable": "Dieses Bild kann hier nicht angezeigt werden.",
     "videoUnavailable": "Dieses Video kann hier nicht abgespielt werden.",
-    "download": "Herunterladen"
+    "download": "Herunterladen",
+    "open": "{name} öffnen",
+    "downloadName": "{name} herunterladen",
+    "downloadAll": "Alle herunterladen",
+    "openInPanel": "Rechts öffnen"
   },
   "imageGen": {
     "generating": "Bild wird erstellt",
@@ -31121,7 +31126,6 @@
       "copy": "Kopieren",
       "copied": "Kopiert",
       "moreActions": "Weitere Aktionen",
-      "copyMarkdown": "Als Markdown kopieren",
       "jumpToLatest": "Zur neuesten",
       "unread": "Neu",
       "replyFailed": "Antwort fehlgeschlagen.",

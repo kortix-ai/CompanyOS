@@ -258,7 +258,7 @@ describe('the working state', () => {
     }
   });
 
-  test("a reply's arrow opens the work behind it, and its menu holds only what a person does to a message; the old menu without the flag", async () => {
+  test("a reply's arrow opens the work behind it, and its menu holds only what a person does to a message, with the flag on or off", async () => {
     const { registerChatSidePanel, useChatSidePanelStore } = await import('../../internal/stores/chat-side-panel-store');
     const leave = registerChatSidePanel();
     const arrow = () => [...document.querySelectorAll('button[aria-label="View work"]')].at(-1) as unknown as HTMLElement | undefined;
@@ -273,15 +273,26 @@ describe('the working state', () => {
       expect(useChatSidePanelStore.getState().target).toMatchObject({ kind: 'session', sessionId: 's' });
       const rows = await menu();
       expect(rows).toContain('Ask again');
+      // The exact date and time: the first line of the menu, and on the time above the reply.
+      expect(document.querySelector('[role="menu"]')?.textContent).toMatch(/^\w+day, .*20\d\d.*\d:\d\d/);
+      expect(document.querySelector('[data-time-line] time')?.getAttribute('title')).toMatch(/20\d\d/);
       expect(rows.filter((row) => ['Copy as Markdown', 'View work', 'Sources', 'Terminal', 'Browser'].includes(row ?? ''))).toEqual([]);
       await act(async () => ([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'Not right') as unknown as HTMLElement).click());
       v2 = false;
       await draw({ chat: { ...CHAT } });
       expect(arrow()).toBeUndefined();
-      expect(await menu()).toContain('Copy as Markdown');
+      expect(await menu()).toEqual(rows);
     } finally {
       leave();
     }
+  });
+
+  test('a finished reply says neither how long it took nor its steps: the plan stands in the session', async () => {
+    const done = (steps: object[]) => ({ ...CHAT, workers: [{ ...working.workers![0]!, status: 'done', finished_at: new Date(Date.parse(ask.created_at) + 23_000).toISOString(), steps }] }) as unknown as BotChat;
+    stored = [ask, message({ message_id: 'b', seq: 2, author: 'agent', session_id: 's', thread_root_id: 'a', text: 'Done.' })];
+    await draw({ chat: done([{ title: 'Read the brief', status: 'completed' }]) });
+    expect(text()).toContain('Done.');
+    expect(text()).not.toMatch(/Worked for|Done in|\bsteps?\b|Read the brief/);
   });
 
   test('a message no worker runs on yet says it starts, never Thinking (KRTX-6061)', async () => {

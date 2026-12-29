@@ -13,6 +13,8 @@ import {
   stageDesktopFile,
   type DesktopDownload,
 } from '../../internal/lib/desktop';
+import { uniqueZipNames } from '../../internal/files/runtime-files';
+import { downloadBlob } from '../../internal/lib/utils/download';
 import { copyImageBytes } from '../../session/media/image-actions';
 import type { FileSource } from '../viewer/file-source';
 import { printKind } from './file-paths';
@@ -97,6 +99,22 @@ export async function downloadTarget(target: FileTarget, options: { saveAs?: boo
   anchor.download = name;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Several files as one zip, so the browser asks nothing and saves one file. */
+export async function downloadTargetsAsZip(targets: readonly FileTarget[], name: string): Promise<void> {
+  const { default: JSZip } = await import('jszip');
+  const zip = new JSZip();
+  const names = uniqueZipNames(targets.map((target) => target.name));
+  await reading(() =>
+    Promise.all(
+      targets.map(async ({ source, path }, at) => {
+        if (!source.read) throw new Error('This file cannot be read here.');
+        zip.file(names[at]!, await source.read(path));
+      }),
+    ),
+  );
+  downloadBlob(await zip.generateAsync({ type: 'blob' }), `${name}.zip`);
 }
 
 /** The image types a browser can draw, by ending. A read may not say what it holds. */

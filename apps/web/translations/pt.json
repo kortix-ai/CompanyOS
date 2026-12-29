@@ -29108,7 +29108,8 @@
     "copy": "Copiar",
     "filename": "Nome do arquivo",
     "imageCopyFailed": "Não foi possível copiar a imagem",
-    "imageSaveFailed": "Não foi possível salvar a imagem"
+    "imageSaveFailed": "Não foi possível salvar a imagem",
+    "attachAsContext": "Anexar como contexto"
   },
   "mediaViewer": {
     "title": "Pré-visualização",
@@ -29119,7 +29120,11 @@
     "loading": "Carregando",
     "imageUnavailable": "Esta imagem não pode ser exibida aqui.",
     "videoUnavailable": "Este vídeo não pode ser reproduzido aqui.",
-    "download": "Baixar"
+    "download": "Baixar",
+    "open": "Abrir {name}",
+    "downloadName": "Baixar {name}",
+    "downloadAll": "Baixar tudo",
+    "openInPanel": "Abrir no painel direito"
   },
   "imageGen": {
     "generating": "Gerando imagem",
@@ -31121,7 +31126,6 @@
       "copy": "Copiar",
       "copied": "Copiado",
       "moreActions": "Mais ações",
-      "copyMarkdown": "Copiar como Markdown",
       "jumpToLatest": "Ir para o mais recente",
       "unread": "Novo",
       "replyFailed": "A resposta falhou.",

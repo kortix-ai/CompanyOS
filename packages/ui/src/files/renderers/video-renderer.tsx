@@ -18,7 +18,7 @@ import {
   SpeakerSlashIcon as VolumeX,
 } from '@phosphor-icons/react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download } from '../../internal/icons/download';
+import { DownloadIcon } from '../../icons/download';
 
 interface VideoRendererProps {
   url: string;
@@ -387,7 +387,7 @@ export function VideoRenderer({
                   className="w-auto gap-1.5 px-2.5 text-white hover:bg-white/20"
                   onClick={onDownload}
                 >
-                  <Download className="h-4 w-4" />
+                  <DownloadIcon className="h-4 w-4" />
                   {tHardcodedUi.raw('i18nComplete.textd6eafe823591')}
                 </Button>
               )}

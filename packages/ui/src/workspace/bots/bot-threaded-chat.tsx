@@ -89,7 +89,7 @@ import { UploadStatus, useSendUploads } from './send-uploads';
 import { useAwayDigest } from './away-digest';
 import { replySessions } from './reply-sessions';
 import { BotEarlierSessions } from './bot-earlier-sessions';
-import { AGENT_MOUNT, boxPathOf, ME_MOUNT, uploadFolderOf } from './bot-file-paths';
+import { AGENT_MOUNT, boxPathOf, ME_MOUNT, sentWhereItIs, uploadFolderOf } from './bot-file-paths';
 
 /** How often the chat (its workers) re-reads while something works or waits (ms). */
 const LIVE_CHAT_MS = 5_000;
@@ -1195,7 +1195,7 @@ function AgentMessageComposer({
       const folders = { personalFolder, agentFolder };
       // Refuse an unmounted Drive pick before anything uploads.
       if (local.some((file) => file.drivePath && !boxPathOf(file.drivePath, folders))) refuse();
-      const toUpload = local.filter((file) => !file.drivePath);
+      const toUpload = local.filter((file) => !file.drivePath && !sentWhereItIs(file.contextPath));
       if (toUpload.length > 0 && (!personalFolder || !driveId)) {
         errorToast(t('uploadFailed'));
         throw new Error('drive_unavailable');
@@ -1206,6 +1206,7 @@ function AgentMessageComposer({
       try {
         const named = local.map((file) => {
           if (file.drivePath) return { file, path: file.drivePath };
+          if (sentWhereItIs(file.contextPath)) return { file, path: file.contextPath };
           // Two files with one name in one send: number the later one.
           let name = file.file.name || 'file';
           for (let n = 2; taken.has(name); n += 1) name = `${n}-${file.file.name || 'file'}`;
@@ -1213,15 +1214,20 @@ function AgentMessageComposer({
           return { file, path: `${folder}/${name}` };
         });
         // Each file says how far it is over the message box; one that fails waits there for Retry.
-        await upload(named.filter(({ file }) => !file.drivePath).map(({ file, path }) => ({ name: file.file.name || 'file', send: (onProgress) => uploadDriveFile(driveId!, path, file.file, { onProgress }) })));
+        await upload(named.filter(({ file }) => toUpload.includes(file)).map(({ file, path }) => ({ name: file.file.name || 'file', send: (onProgress) => uploadDriveFile(driveId!, path, file.file, { onProgress }) })));
         drivePaths = named.map(({ path }) => path);
       } catch {
         errorToast(t('uploadFailed'));
         throw new Error('upload_failed');
       }
-      const paths = drivePaths.map((path) => boxPathOf(path, folders));
+      const paths = drivePaths.map((path) => (sentWhereItIs(path) ? path : boxPathOf(path, folders)));
       if (paths.some((path) => path === null)) refuse();
-      onSend(appendMentionRefs(text.trim(), mentions), paths.map((path) => ({ path: path! })));
+      // A picture attached from the chat is named by where it came from. The Agent reads the copy this send carries.
+      const placed = mentions?.map((mention) => {
+        const at = mention.kind === 'file' ? local.findIndex((file) => file.contextPath === mention.label) : -1;
+        return at < 0 ? mention : { ...mention, path: paths[at]! };
+      });
+      onSend(appendMentionRefs(text.trim(), placed), paths.map((path) => ({ path: path! })));
       attachments?.release();
     },
     [agentFolder, drivesOn, onSend, projectId, queryClient, remindSession, setReminder, locale, t, upload, viewerId],

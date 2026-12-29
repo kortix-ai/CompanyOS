@@ -30,7 +30,8 @@ import { MessageAttachments, normalizeAttachments } from '../../session/turn/use
 import { ReplySessionsButton } from './reply-sessions-line';
 import { bubbleCorners, messageTime, originsOnce, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type WorkStep } from './bot-conversation-items';
 import { dmKey, storedIdOf } from './bot-conversation-dm';
-import { shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
+import { FILE_CARDS_MAX, isPicture, shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
+import { ImageGallery } from '../../session/media/image-gallery';
 import { MessageOrigin, SourceLabel } from './message-origin';
 import { BotMessageActions } from './bot-message-actions';
 import { TaskStatusGlyph, useTaskStatusWord, useTaskWhen } from './tasks/task-status';
@@ -38,8 +39,8 @@ import { BotFileCard } from './bot-result-card';
 import { useWrittenText } from './use-written-text';
 import { FailureNoticeRow, NoticeRow } from './bot-thread-summary';
 import { useChatActions } from './chat-actions-context';
-import { isLongMessage, personMarkdown } from './person-text';
-import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../primitives/hover-card';
+import { isLongMessage, type NamedFile, namedFiles, personMarkdown, withNamedFiles } from './person-text';
+import { MentionChip } from '../../session/thread/mention-chip';
 import { useFilePreview } from '../../internal/stores/file-preview-store';
 import { LineHook, WorkClock } from './work-progress-parts';
 import { uiRoutes } from '../../lib/routes';
@@ -777,6 +778,7 @@ function PersonItem({
   onReply?: (item: ConversationItem) => void;
 }) {
   const { quote, text } = parseReply(item.text);
+  const named = useMemo(() => namedFiles(item.text), [item.text]);
   const files = usePersonFiles(item.blocks);
   const own = align === 'end';
   // The bubble's inner edge: `ml-0` on the right (own), `mr-0` on the left (someone else's).
@@ -810,10 +812,10 @@ function PersonItem({
           // The files sit above the text, on the bubble's side, as in the session transcript.
           <div className={cn('flex min-w-0 flex-col gap-1', BUBBLE_WIDTH, own ? 'items-end' : 'items-start')}>
             <MessageAttachments attachments={files} />
-            {bubble ? <PersonBubble align={align} edge={edge} shape={shape} quote={quote} text={text} width="max-w-full min-w-0" /> : null}
+            {bubble ? <PersonBubble align={align} edge={edge} shape={shape} quote={quote} text={text} named={named} width="max-w-full min-w-0" /> : null}
           </div>
         ) : (
-          <PersonBubble align={align} edge={edge} shape={shape} quote={quote} text={text} width={BUBBLE_WIDTH} />
+          <PersonBubble align={align} edge={edge} shape={shape} quote={quote} text={text} named={named} width={BUBBLE_WIDTH} />
         )}
         {own ? null : actions}
       </div>
@@ -829,11 +831,17 @@ const OWN_BUBBLE_CLASS = 'bg-[var(--agent-bubble,var(--muted))]';
  * long message folded behind "Show more". Outside a threaded chat it is the
  * plain text it always was.
  */
-function PersonText({ text }: { text: string }) {
+function PersonText({ text, named }: { text: string; named: readonly NamedFile[] }) {
   const t = useTranslations('botPage.chat');
   const chat = useChatActions();
   const [open, setOpen] = useState(false);
-  const markdown = useMemo(() => (chat ? personMarkdown(text) : null), [chat, text]);
+  const { openPreview } = useFilePreview();
+  const parts = useMemo(() => withNamedFiles(text, named), [text, named]);
+  // Markdown draws no chip, so there a file is its name as code.
+  const markdown = useMemo(
+    () => (chat ? personMarkdown(parts.map((part) => (typeof part === 'string' ? part : `\`${part.name.split('/').pop()}\``)).join(''), text) : null),
+    [chat, parts, text],
+  );
   const long = !!chat && isLongMessage(text);
   const words = markdown ? (
     // The bubble keeps typed line breaks (`pre-wrap`); markdown makes its own.
@@ -841,7 +849,9 @@ function PersonText({ text }: { text: string }) {
       <ThrottledMarkdown content={markdown} isStreaming={false} />
     </div>
   ) : (
-    text
+    parts.map((part, at) =>
+      typeof part === 'string' ? part : <MentionChip key={at} kind="file" label={part.name} onClick={() => openPreview(part.path)} />,
+    )
   );
   if (!long) return words;
   return (
@@ -866,6 +876,7 @@ function PersonBubble({
   shape,
   quote,
   text,
+  named,
   width,
 }: {
   align: 'start' | 'end';
@@ -873,6 +884,8 @@ function PersonBubble({
   shape: string;
   quote: string | null;
   text: string;
+  /** The files the text names with `@`. */
+  named: readonly NamedFile[];
   /** The bubble's width cap: the column's 80% on its own, the files column's width under files. */
   width: string;
 }) {
@@ -882,7 +895,7 @@ function PersonBubble({
       <Bubble align={align} className={cn(own, edge, shape, width)}>
         {text ? (
           <BubbleContent className={MESSAGE_TEXT_CLASS}>
-            <PersonText text={text} />
+            <PersonText text={text} named={named} />
           </BubbleContent>
         ) : null}
       </Bubble>
@@ -905,7 +918,7 @@ function PersonBubble({
       </blockquote>
       {text ? (
         <BubbleContent className={cn(MESSAGE_TEXT_CLASS, 'px-2 pt-0.5')}>
-          <PersonText text={text} />
+          <PersonText text={text} named={named} />
         </BubbleContent>
       ) : null}
     </Bubble>
@@ -916,8 +929,9 @@ function PersonBubble({
 const OPEN_ALL_FROM = 3;
 
 /**
- * What the Bot made, as small cards one under the other (`ChatOutcomeCard`). A
- * file (`BotFileCard`) opens in the panel on the right, a link in a new tab.
+ * What the Bot made: its pictures as one gallery, its files as preview cards
+ * side by side (one row each past `FILE_CARDS_MAX`), then its links. A picture opens in the full view, any other
+ * file (`BotFileCard`) in the panel on the right, a link in a new tab.
  */
 function ResultItems({
   items,
@@ -926,7 +940,7 @@ function ResultItems({
   messageId,
 }: {
   items: BotMediaItem[];
-  /** Each card's corners in its run (`runPartCorners`): the files, then the links. Absent: every card is round. */
+  /** Each part's corners in its run (`runPartCorners`): the gallery, the other files, then the links. Absent: every card is round. */
   shapes?: readonly string[];
   entering: boolean;
   /** The stored message that hands them over: a file it sent before reads "Updated". */
@@ -936,17 +950,37 @@ function ResultItems({
   const tFiles = useTranslations('botPage.files');
   const chat = useChatActions();
   const { openPreview } = useFilePreview();
-  const files = items.filter((item): item is Extract<BotMediaItem, { kind: 'file' }> => item.kind === 'file');
+  const all = items.filter((item): item is Extract<BotMediaItem, { kind: 'file' }> => item.kind === 'file');
+  const pictures = all.filter((file) => isPicture(file.path));
+  const files = all.filter((file) => !isPicture(file.path));
+  const first = pictures.length > 0 ? 1 : 0;
+  const rows = files.length > FILE_CARDS_MAX;
   const links = items.filter((item): item is Extract<BotMediaItem, { kind: 'link' }> => item.kind === 'link');
   return (
     <div className={cn('flex w-full min-w-0 flex-col gap-0.5', entering && ENTER)}>
-      {files.map((result, index) => (
-        <BotFileCard key={result.key} result={result} shape={shapes?.[index]} updated={chat?.sentBefore(result.path, messageId)} />
-      ))}
+      {pictures.length > 0 ? (
+        <ImageGallery
+          // Room above and below: the pictures are their own block, not a card of the stack.
+          className="max-w-[80%] py-1 max-sm:max-w-full"
+          images={pictures.map(({ key, path }) => ({ key, path, note: chat?.sentBefore(path, messageId) ? tFiles('updated') : undefined }))}
+        />
+      ) : null}
+      {rows ? (
+        files.map((result, index) => (
+          <BotFileCard key={result.key} row result={result} shape={shapes?.[first + index]} updated={chat?.sentBefore(result.path, messageId)} />
+        ))
+      ) : files.length > 0 ? (
+        <div className={cn('flex flex-wrap gap-1.5', files.length > 1 && 'py-1')}>
+          {files.map((result) => (
+            // One card joins the bubble over it; cards side by side are round.
+            <BotFileCard key={result.key} result={result} shape={files.length === 1 ? shapes?.[first] : undefined} updated={chat?.sentBefore(result.path, messageId)} />
+          ))}
+        </div>
+      ) : null}
       {links.map((result, index) => (
         <ChatOutcomeTile
           key={result.key}
-          shape={shapes?.[files.length + index]}
+          shape={shapes?.[first + (rows ? files.length : Math.min(files.length, 1)) + index]}
           open={{ href: result.url, label: t('openLink', { name: result.name }), title: result.url }}
           glyph={<span className="text-muted-foreground">{shownResultGlyph(result)}</span>}
           title={result.name}
@@ -1240,11 +1274,14 @@ function FullTime({ at }: { at: string }) {
   return <>{getFullDateTimeFormat(locale).format(new Date(messageTime(at)))}</>;
 }
 
-/** The centred time over a run that starts the chat, a new day, or follows a quiet gap: "Today 2:09 AM", "Nov 28 12:47 PM". */
+/** The centred time over a run that starts the chat, a new day, or follows a quiet gap: "Today 2:09 AM", "Nov 28 12:47 PM". Resting on it names the exact date. */
 export function TimeLine({ at }: { at: string }) {
+  const locale = useLocale();
   return (
     <p data-time-line={messageTime(at)} className="text-muted-foreground text-center text-xs tabular-nums">
-      <time dateTime={messageTime(at)}>{useDayTime(at).full}</time>
+      <time dateTime={messageTime(at)} title={getFullDateTimeFormat(locale).format(new Date(messageTime(at)))}>
+        {useDayTime(at).full}
+      </time>
     </p>
   );
 }

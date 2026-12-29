@@ -337,8 +337,8 @@ describe('runPartCorners', () => {
     const files = [{ path: '/a/deck.pdf', kind: 'file' }, { path: '/a/deck.pptx', kind: 'file' }, { path: '/a/deck.pdf', kind: 'file' }];
     expect(runPartCorners([post('one'), post('two', { files })], 'start')).toEqual([
       ['rounded-2xl rounded-bl-md'],
-      // Its bubble, then one card per file: the repeated path is one card.
-      ['rounded-2xl rounded-l-md', 'rounded-2xl rounded-l-md', 'rounded-2xl rounded-tl-md'],
+      // Its bubble, then its files: cards side by side are one part of the stack.
+      ['rounded-2xl rounded-l-md', 'rounded-2xl rounded-tl-md'],
     ]);
     expect(runPartCorners([post('one')], 'start')).toEqual([['rounded-2xl']]);
   });

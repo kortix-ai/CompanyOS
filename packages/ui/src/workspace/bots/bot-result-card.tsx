@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps,
 
 import { useTranslations } from '../../i18n';
 import { FileTypeIcon, fileTypeKind } from '../../icons/file-type-icon';
-import { Download } from '../../internal/icons/download';
+import { DownloadIcon } from '../../icons/download';
 import { FileContextMenu } from '../../files/actions/file-menu';
 import { downloadTarget, type FileTarget } from '../../files/actions/file-operations';
 import { useDriveLink } from '../../files/actions/use-drive-link';
@@ -36,12 +36,25 @@ const noAnnotations = () => [];
 const scaled = (scale: number) => ({ transform: `scale(${scale})`, width: `${100 / scale}%`, height: `${100 / scale}%` });
 
 /**
- * A file the Agent made. A file that says something as a small picture (a PDF,
- * an image, an HTML page) is a preview card; any other (Markdown, text, code,
- * a sheet, slides, an archive) is one row with its icon and name. Either opens
- * the file in the side panel on a click, and its one action is Download.
+ * A file the Agent made, as a preview card: its first lines (Markdown, a PDF,
+ * a sheet, code, an HTML page) framed over its icon and name, or its kind's
+ * glyph in the frame when it has nothing to read. A `row` is the icon and name
+ * alone, for a reply with many files. Either opens the file in the side panel
+ * on a click, and its one action is Download.
  */
-export function BotFileCard({ result, shape, updated }: { result: FileResult; shape?: string; /** The Agent sent this file before: the card says so. */ updated?: boolean }) {
+export function BotFileCard({
+  result,
+  row = false,
+  shape,
+  updated,
+}: {
+  result: FileResult;
+  /** One line, with the first page on hover. */
+  row?: boolean;
+  shape?: string;
+  /** The Agent sent this file before: the card says so. */
+  updated?: boolean;
+}) {
   const t = useTranslations('botPage.files');
   const { openPreview, owner: posted } = useFilePreview();
   // A `/workspace` file is on the computer of the session that posted it; a Drive file is the page's own read.
@@ -64,16 +77,16 @@ export function BotFileCard({ result, shape, updated }: { result: FileResult; sh
       shape={shape}
       open={open}
       glyph={<FileGlyph result={result} />}
-      title={result.name}
+      title={<FileName name={result.name} />}
       action={<DownloadAction target={target} label={t('download')} />}
     />
   );
   return (
     <FileContextMenu target={target} onOpen={open.onOpen}>
       <DraggableFile target={target}>
-        {preview !== 'tile' ? (
+        {!row ? (
           <FilePreviewCard key={source.id} source={source} result={result} preview={preview} shape={shape} open={open} note={note} target={target} />
-        ) : PEEK.test(result.path) ? (
+        ) : preview === 'page' ? (
           // Rest on the row to see the first page: no click, and the panel stays as it is.
           <HoverCard openDelay={500}>
             <HoverCardTrigger asChild>
@@ -102,15 +115,28 @@ function DraggableFile({ target, children, ...menu }: { target: FileTarget; chil
   );
 }
 
-/** Files whose first page says something at this size. An archive or a binary has none. */
-const PEEK = /\.(md|mdx|txt|csv|tsv|xlsx?|docx?|pptx?|json|ya?ml|[jt]sx?|py|sql|css|sh)$/i;
 const noStatus = () => {};
 
 /** The kind's coloured glyph; a kind with no colour of its own keeps its muted outline glyph. */
-function FileGlyph({ result }: { result: FileResult }) {
+function FileGlyph({ result, className = 'size-4' }: { result: FileResult; className?: string }) {
   const family = fileTypeKind(result.path);
-  if (family === 'code' || family === 'text') return <span className="text-muted-foreground">{shownResultGlyph(result)}</span>;
-  return <FileTypeIcon name={result.path} className="size-4" />;
+  // A file is never a link: one whose extension has no glyph of its own is a plain page.
+  if (family === 'code' || family === 'text') return <span className="text-muted-foreground">{shownResultGlyph({ ...result, type: 'file' }, className)}</span>;
+  return <FileTypeIcon name={result.path} className={className} />;
+}
+
+/** The letters a long name always keeps: its version and extension tell two files apart. */
+const NAME_END = 9;
+
+/** The file's name. A long one gives way before its ending. */
+function FileName({ name }: { name: string }) {
+  const cut = Math.max(0, name.length - NAME_END);
+  return (
+    <span className="flex min-w-0 whitespace-pre">
+      <span className="min-w-0 truncate">{name.slice(0, cut)}</span>
+      <span className="shrink-0">{name.slice(cut)}</span>
+    </span>
+  );
 }
 
 /** Download: the bytes take a moment to arrive, so the button spins and takes no second click meanwhile. */
@@ -129,7 +155,7 @@ function DownloadAction({ target, label }: { target: FileTarget; label: string }
   };
   return (
     <ChatOutcomeAction label={label} busy={pending} onClick={() => void run()}>
-      <Download />
+      <DownloadIcon />
     </ChatOutcomeAction>
   );
 }
@@ -152,7 +178,7 @@ function FilePreviewCard({
   /** Where the file's bytes come from. Fixed per mount (the card is keyed by it). */
   source: FileSource;
   result: FileResult;
-  preview: Exclude<ResultPreview, 'tile'>;
+  preview: ResultPreview;
   shape?: string;
   open: { label: string; onOpen: () => void };
 }) {
@@ -167,7 +193,7 @@ function FilePreviewCard({
   const ready = useCallback(() => setStatus('ready'), []);
   const fail = useCallback(() => setFailed(true), []);
   const onRendererStatus = useCallback((next: 'loading' | 'ready' | 'error') => setStatus(next === 'error' ? 'failed' : next), []);
-  const state: ChatOutcomePageState = failed || (fromText && unreadable) ? 'failed' : status;
+  const state: ChatOutcomePageState = preview === 'glyph' || failed || (fromText && unreadable) ? 'failed' : status;
 
   return (
     <ChatOutcomeCard
@@ -175,14 +201,14 @@ function FilePreviewCard({
       open={open}
       glyph={<FileGlyph result={result} />}
       note={note}
-      title={result.name}
+      title={<FileName name={result.name} />}
       titleText={result.name}
       action={<DownloadAction target={target} label={t('download')} />}
       state={state}
-      fallback={<FileTypeIcon name={result.path} className="size-8" />}
+      fallback={<FileGlyph result={result} className="size-8" />}
       pageRef={pageRef}
     >
-      {!near ? null : fromText ? (
+      {!near || preview === 'glyph' ? null : fromText ? (
         text === null ? null : preview === 'html' ? (
           <HtmlPage html={text} title={result.name} onLoad={ready} />
         ) : (

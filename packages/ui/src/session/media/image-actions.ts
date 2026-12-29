@@ -65,7 +65,7 @@ const withoutUnsafe = (label: string) =>
     .slice(0, 60)
     .trim();
 
-async function readImage(src: string): Promise<Blob> {
+export async function readImage(src: string): Promise<Blob> {
   const response = await fetch(src, isPreviewUrl(src) ? { credentials: 'include' } : undefined);
   if (!response.ok) throw new Error(`Image read failed: ${response.status}`);
   return response.blob();

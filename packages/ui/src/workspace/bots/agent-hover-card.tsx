@@ -9,10 +9,10 @@ import { ArtifactGalleryThumb } from '../../artifacts/artifact-session';
 import { useLocale } from '../../i18n';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { relativeTime } from '../../internal/lib/relative-time';
-import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../primitives/hover-card';
 import { InlineMeta } from '../../primitives/inline-meta';
 import { artifactKindOf, KIND_GLYPH } from '../../primitives/kind-glyphs';
 import { UiLink } from '../../providers/ui-provider';
+import { SidebarCard } from '../sidebar/session-brief-hover-card';
 import { plainPreview } from './bot-sidebar-list';
 import { agentArtifacts } from './bot-panel-artifacts';
 import { useBotRowPreview } from './bot-status';
@@ -23,12 +23,17 @@ const DONE_ROWS = 3;
 /** An Agent on hover of its row: its latest reply, what it finished, and the last thing it made. */
 export function AgentHoverCard({ projectId, bot, state, children }: { projectId: string; bot: Bot; /** Its state in words; null at rest. */ state: string | null; children: ReactElement }) {
   return (
-    <HoverCard openDelay={300} closeDelay={150}>
-      <HoverCardTrigger asChild>{children}</HoverCardTrigger>
-      <HoverCardContent side="right" align="start" sideOffset={12} className="w-80 overflow-hidden p-0" data-testid="agent-hover-card">
-        <AgentCardBody projectId={projectId} bot={bot} state={state} />
-      </HoverCardContent>
-    </HoverCard>
+    <SidebarCard
+      id={`agent:${bot.bot_id}`}
+      className="w-80"
+      content={
+        <div data-testid="agent-hover-card">
+          <AgentCardBody projectId={projectId} bot={bot} state={state} />
+        </div>
+      }
+    >
+      {children}
+    </SidebarCard>
   );
 }
 

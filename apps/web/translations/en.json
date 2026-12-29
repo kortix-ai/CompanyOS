@@ -32693,7 +32693,7 @@
     "restartToUpdate": "Restart to update",
     "openAtLogin": "Open at login",
     "openAtLoginDescription": "Kortix starts when you sign in to this computer.",
-    "offline": "You are offline. What you type here is kept.",
+    "offline": "You are offline. What you type is kept.",
     "find": {
       "placeholder": "Find on this page",
       "none": "No results",

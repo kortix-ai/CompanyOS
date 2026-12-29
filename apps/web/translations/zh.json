@@ -32693,7 +32693,7 @@
     "restartToUpdate": "重启以更新",
     "openAtLogin": "登录时打开",
     "openAtLoginDescription": "登录此电脑时启动 Kortix。",
-    "offline": "你已离线。你在这里输入的内容会保留。",
+    "offline": "你已离线。你输入的内容会保留。",
     "find": {
       "placeholder": "在此页面中查找",
       "none": "无结果",

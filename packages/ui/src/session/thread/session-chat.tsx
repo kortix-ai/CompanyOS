@@ -6299,7 +6299,8 @@ export function SessionChat({
               {/* The browser has no network: a send waits for it, and the work
                   timer is not live. One quiet line says so (finding 07). */}
               {!networkOnline && (
-                <div className={cn(COMPOSER_SHELL_CLASS, 'pb-1.5')}>
+                // `data-offline-line`: a host with a banner of its own hides this line (apps/web, globals.css).
+                <div data-offline-line="" className={cn(COMPOSER_SHELL_CLASS, 'pb-1.5')}>
                   <p role="status" aria-live="polite" className="text-muted-foreground text-xs">
                     {tQueue('offlineReconnecting')}
                   </p>

@@ -32693,7 +32693,7 @@
     "restartToUpdate": "Redémarrer pour mettre à jour",
     "openAtLogin": "Ouvrir à la connexion",
     "openAtLoginDescription": "Kortix démarre quand vous ouvrez votre session sur cet ordinateur.",
-    "offline": "Vous êtes hors ligne. Ce que vous écrivez ici est conservé.",
+    "offline": "Vous êtes hors ligne. Ce que vous écrivez est conservé.",
     "find": {
       "placeholder": "Rechercher dans cette page",
       "none": "Aucun résultat",

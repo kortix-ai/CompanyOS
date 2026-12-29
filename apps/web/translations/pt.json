@@ -32693,7 +32693,7 @@
     "restartToUpdate": "Reiniciar para atualizar",
     "openAtLogin": "Abrir ao iniciar sessão",
     "openAtLoginDescription": "O Kortix abre quando você entra neste computador.",
-    "offline": "Você está offline. O que você escrever aqui fica guardado.",
+    "offline": "Você está offline. O que você escrever fica guardado.",
     "find": {
       "placeholder": "Buscar nesta página",
       "none": "Nenhum resultado",

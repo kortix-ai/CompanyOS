@@ -32693,7 +32693,7 @@
     "restartToUpdate": "Reiniciar para actualizar",
     "openAtLogin": "Abrir al iniciar sesión",
     "openAtLoginDescription": "Kortix se abre cuando inicias sesión en este ordenador.",
-    "offline": "No tienes conexión. Lo que escribas aquí se guarda.",
+    "offline": "No tienes conexión. Lo que escribas se guarda.",
     "find": {
       "placeholder": "Buscar en esta página",
       "none": "Sin resultados",

@@ -193,8 +193,8 @@ function useMetadataDraft(
   accountId: string,
   providerId: string,
   config: ProviderConfig,
-  /** The import form ignores a cleared stash and opens on the provider's default. */
-  skipEmpty = false,
+  /** `skipEmpty`: the import form ignores a cleared stash and opens on the provider's default. */
+  { skipEmpty }: { skipEmpty: boolean },
 ) {
   // Default to the form this IdP actually hands out (Google: XML only).
   const [kind, setKind] = useState<MetadataStash['kind']>(config.preferredMetadata ?? 'url');
@@ -673,7 +673,9 @@ function MetadataInputStep({
   onDone: () => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const { kind, setKind, value, setValue, ready } = useMetadataDraft(accountId, providerId, config);
+  const { kind, setKind, value, setValue, ready } = useMetadataDraft(accountId, providerId, config, {
+    skipEmpty: false,
+  });
 
   const persist = (v: string) =>
     saveMetadataStash(accountId, providerId, { kind, value: v.trim() });
@@ -824,7 +826,7 @@ function ImportForm({
   // groups; the toggle stays for admins who want mapping-only.)
   const [autoProvision, setAutoProvision] = useState(true);
   // Prefilled from the metadata-input step's stash — paste once, arrive ready.
-  const metadata = useMetadataDraft(accountId, providerId, config, true);
+  const metadata = useMetadataDraft(accountId, providerId, config, { skipEmpty: true });
 
   const mutation = useMutation({
     mutationFn: () =>

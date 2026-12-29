@@ -30,6 +30,7 @@ const INVITE = {
 let members: AccountMember[] = [];
 let membersError: Error | null = null;
 let memberReads = 0;
+let accountLoads: Promise<void> | undefined;
 let refuseRemoval = new Set<string>();
 let removed: string[] = [];
 let toasts: string[] = [];
@@ -49,7 +50,7 @@ const say = (message: string) => void toasts.push(message);
 
 mock.module('@kortix/sdk', () => ({
   ...sdk,
-  getAccount: async () => ACCOUNT,
+  getAccount: async () => { await accountLoads; return ACCOUNT; },
   listAccountMembers: async () => {
     memberReads += 1;
     if (membersError) throw membersError;
@@ -118,6 +119,7 @@ beforeEach(() => {
   members = [member('self', 'owner'), member('ada', 'admin'), member('bob', 'member'), member('cleo', 'member')];
   membersError = null;
   memberReads = 0;
+  accountLoads = undefined;
   refuseRemoval = new Set();
   removed = [];
   toasts = [];
@@ -296,6 +298,18 @@ describe('invites and the member list', () => {
     refreshed = [];
     await press('Cancel invite', confirmDialog() ?? undefined);
     expect(refreshed).toEqual(['account-invites']);
+  });
+
+  test('the list is read beside the account, not after it, and once', async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    accountLoads = promise;
+    await open();
+    expect(rows()).toHaveLength(0);
+    expect(memberReads).toBe(1);
+    resolve();
+    await settle();
+    expect(row('ada')).toBeDefined();
+    expect(memberReads).toBe(1);
   });
 
   test('a failed read shows the error instead of a table, and Retry reads again', async () => {

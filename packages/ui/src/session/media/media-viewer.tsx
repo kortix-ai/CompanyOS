@@ -21,6 +21,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import { imagePathProps } from './image-path';
 import { Close } from '../../icons/close';
 import { useTranslations } from '../../i18n';
 import { VisuallyHidden } from '../../lib/base-ui-compat';
@@ -38,6 +39,8 @@ export interface MediaViewerItem {
   key: string;
   name: string;
   kind: 'image' | 'video';
+  /** The item's file on the agent's computer, when there is one. */
+  path?: string;
   /** Draws the item once its address is known. It mounts only near the open item, so far ones load nothing. */
   source: MediaSource | ((draw: (source: MediaSource) => ReactNode) => ReactNode);
   /** Offered when the browser cannot show the item. */
@@ -256,7 +259,7 @@ function Slide({ item, distance, onSelect }: { item: MediaViewerItem; distance: 
       )}
     >
       <div className={cn('relative flex', GLIDE, PULL[offset])}>
-        <div inert={!active} className="flex">
+        <div inert={!active} {...imagePathProps(item.path)} className="flex">
           {typeof item.source === 'function' ? item.source(draw) : draw(item.source)}
         </div>
         {neighbour && (

@@ -1,5 +1,6 @@
 'use client';
 
+import { imagePathProps } from '../../session/media/image-path';
 import { useTranslations } from '../../i18n';
 
 import { ErrorBoundary } from '../../primitives/error-boundary';
@@ -431,7 +432,7 @@ function SingleFileRenderer({
 
       {/* Content area — readOnly uses overflow-auto so the read-only editor
           (which renders at auto height) can scroll within the fixed-size parent. */}
-      <div className={cn('flex-1', readOnly ? 'overflow-auto' : 'overflow-hidden')}>
+      <div {...imagePathProps(filePath)} className={cn('flex-1', readOnly ? 'overflow-auto' : 'overflow-hidden')}>
         <ErrorBoundary
           fallback={() => (
             <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">

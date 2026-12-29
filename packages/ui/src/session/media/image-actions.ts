@@ -35,7 +35,7 @@ export function canReadImage(src: string): boolean {
 
 /** The file name a saved image gets: its own name when it has one, with the ending its bytes need. */
 export function imageFileName(label: string, src: string, type: string): string {
-  const name = [label, pathName(src)].map(lastSegment).find((part) => NAMED_IMAGE.test(part));
+  const name = namedImage(label, src);
   const extension = EXTENSION[type.split(';')[0]!.trim().toLowerCase()];
   if (!name) return `${withoutUnsafe(label) || 'image'}.${extension ?? 'png'}`;
   const dot = name.lastIndexOf('.');
@@ -72,8 +72,8 @@ async function readImage(src: string): Promise<Blob> {
 }
 
 /** The clipboard takes PNG only, so any other type is drawn once and written as PNG. */
-async function readImageAsPng(src: string): Promise<Blob> {
-  const blob = await readImage(src);
+async function asPng(read: Promise<Blob>): Promise<Blob> {
+  const blob = await read;
   if (blob.type === 'image/png') return blob;
   const url = URL.createObjectURL(blob);
   try {
@@ -94,12 +94,20 @@ async function readImageAsPng(src: string): Promise<Blob> {
 }
 
 /** Puts the picture itself on the clipboard. The write starts inside the click, which Safari requires. */
-export async function copyImage(src: string): Promise<void> {
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': readImageAsPng(src) })]);
+export const copyImage = (src: string): Promise<void> => copyImageBytes(readImage(src));
+
+/** The same for an image whose bytes are read another way. */
+export async function copyImageBytes(read: Promise<Blob>): Promise<void> {
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': asPng(read) })]);
 }
 
-/** Saves the image with its original bytes. */
-export async function saveImage(src: string, label: string): Promise<void> {
+/** The image's file name, when its label or its address names one. */
+export const namedImage = (label: string, src: string): string | null =>
+  [label, pathName(src)].map(lastSegment).find((part) => NAMED_IMAGE.test(part)) ?? null;
+
+/** Saves the image with its original bytes. `beforeSave` runs once they are here, right before the download starts. */
+export async function saveImage(src: string, label: string, beforeSave?: () => Promise<unknown>): Promise<void> {
   const blob = await readImage(src);
+  await beforeSave?.();
   downloadBlob(blob, imageFileName(label, src, blob.type));
 }

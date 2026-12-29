@@ -28,6 +28,7 @@ import { randomUUID } from '../../internal/lib/utils/random-uuid';
 import { UiLink as Link, useUiViewerId } from '../../providers/ui-provider';
 import { SessionPanelFallback } from '../../session/panel/panel-fallback';
 import { useSessionAudit } from '../../session/panel/session-audit-shared';
+import Hint from '../../primitives/hint';
 import { ScrollToLatestButton, type ScrollToLatestStatus } from '../../session/thread/scroll-to-latest-button';
 import { useAskingReviews } from '../../session/prompts/review-card-store';
 import { approvalNoticeRows } from '../../session/prompts/session-approval-review';
@@ -71,7 +72,9 @@ const END_SLACK_PX = 64;
 /** The paced read of the live thread, as the session transcript paces it. */
 const THREAD_THROTTLE_MS = 50;
 /** How long the "New" line stays once it is on screen with the tab visible (ms). */
-const UNREAD_CLEAR_MS = 4000;
+const UNREAD_CLEAR_MS = 3000;
+/** How long the line takes to fade (ms). */
+const UNREAD_FADE_MS = 200;
 /** The key of the bubble drawn for a prompt the server gave up delivering. */
 const FAILED_PROMPT_KEY = 'unsent:inbox';
 
@@ -513,7 +516,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   );
   return (
     <div data-composer-chat="" className="relative flex min-h-0 flex-1 flex-col">
-        <div ref={scrollRef} onScroll={onScrollAndSee} className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={scrollRef} data-chat-scroller="" data-reopen-scroll={`chat:${session.sessionId}`} onScroll={onScrollAndSee} className="min-h-0 flex-1 overflow-y-auto">
           {shown.length === 0 && !working && !history ? (
             <div className={cn(COLUMN, 'flex flex-col gap-4 pt-14', DOCK_CLEARANCE)}>
               <BotConversationEmpty bot={bot} empty ready={confirmed} onStart={canChat ? start : undefined} />
@@ -547,7 +550,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
               {!history && !session.hasOlder && !(dmMode && dm.hasOlder) ? <BotConversationEmpty bot={bot} /> : null}
               {rows.map((row, index) => (
                 <Fragment key={row.key}>
-                  {row.type === 'group' && row.items[0]?.key === unread.key ? <UnreadLine lineRef={unread.lineRef} /> : null}
+                  {row.type === 'group' && row.items[0]?.key === unread.key ? <UnreadLine marker={unread} /> : null}
                   <RowView
                     row={row}
                     {...groupProps}
@@ -677,6 +680,8 @@ export function ScrollButton({
   status,
   questionCount,
   onClick,
+  onBack,
+  backUp = false,
 }: {
   unseen: boolean;
   far: boolean;
@@ -684,18 +689,31 @@ export function ScrollButton({
   status: ScrollToLatestStatus;
   questionCount?: number;
   onClick: () => void;
+  /** After a jump to a quoted message: the same button goes back to where the reader was. */
+  onBack?: () => void;
+  /** That place is above. */
+  backUp?: boolean;
 }) {
   const t = useTranslations('botPage');
+  const label = onBack ? t('chat.backToPlace') : unseen ? t('chat.newMessages') : t('chat.jumpToLatest');
+  const shownStatus = onBack ? 'idle' : status;
+  // A pill names its own action; the round button says it on hover.
+  const named = shownStatus !== 'idle' && shownStatus !== 'working';
   return (
     // 12px above the composer card, whatever its height: the button hangs off the composer slot's top edge.
     <div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-3">
-      <ScrollToLatestButton
-        visible={unseen || far || (away && status !== 'idle')}
-        status={status}
-        questionCount={questionCount}
-        idleLabel={unseen ? t('chat.newMessages') : t('chat.jumpToLatest')}
-        onClick={onClick}
-      />
+      <Hint label={label} side="top" open={named ? false : undefined}>
+        <span className="flex max-w-full min-w-0">
+          <ScrollToLatestButton
+            visible={!!onBack || unseen || far || (away && status !== 'idle')}
+            status={shownStatus}
+            up={!!onBack && backUp}
+            questionCount={questionCount}
+            idleLabel={label}
+            onClick={onBack ?? onClick}
+          />
+        </span>
+      </Hint>
     </div>
   );
 }
@@ -703,9 +721,38 @@ export function ScrollButton({
 /** "Earlier": the next older page (the session log's, or the DM's), with the messages on screen kept in place. */
 export function EarlierButton({ loading, load, keepPlace }: { loading: boolean; load: () => Promise<void>; keepPlace: ConversationScroll['keepPlace'] }) {
   const t = useTranslations('botPage');
+  const ref = useRef<HTMLButtonElement>(null);
+  const run = useRef(() => {});
+  useEffect(() => {
+    run.current = () => {
+      if (!loading) void keepPlace(load);
+    };
+  });
+  // Scrolling up to it loads the page: the button is for the keyboard, and for a page that failed.
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    // Only after the reader scrolled: a short chat that shows its top must not load page after page.
+    let scrolled = false;
+    const root = node.closest('.overflow-y-auto');
+    const onScroll = () => {
+      scrolled = true;
+    };
+    root?.addEventListener('wheel', onScroll, { passive: true });
+    root?.addEventListener('touchmove', onScroll, { passive: true });
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting && scrolled) run.current();
+    }, { root, rootMargin: '160px 0px 0px' });
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      root?.removeEventListener('wheel', onScroll);
+      root?.removeEventListener('touchmove', onScroll);
+    };
+  }, []);
   return (
     <div className="flex justify-center">
-      <Button variant="ghost" className="text-muted-foreground" disabled={loading} aria-busy={loading || undefined} onClick={() => void keepPlace(load)}>
+      <Button ref={ref} variant="ghost" className="text-muted-foreground" disabled={loading} aria-busy={loading || undefined} onClick={() => run.current()}>
         {t('chat.earlier')}
       </Button>
     </div>
@@ -870,11 +917,26 @@ export function useConversationScroll(items: ConversationItem[], working: boolea
 /**
  * The first message of the Bot that arrived while the reader was away (the
  * tab hidden, or scrolled up from the end). The "New" line sits above it and
- * clears 4 s after it is on screen with the tab visible. Client only: a
+ * clears 3 s after it is on screen with the tab visible. Client only: a
  * reload forgets it.
  */
-export function useUnreadMarker(items: ConversationItem[], loaded: boolean, atEnd: { readonly current: boolean }) {
+export function useUnreadMarker(
+  items: ConversationItem[],
+  loaded: boolean,
+  atEnd: { readonly current: boolean },
+  /** The first answer since the reader was last here (`useAwayDigest`): the line opens there. */
+  since: string | null = null,
+  /** What happened since, in the line's place of "New". */
+  digest: string | null = null,
+) {
   const [key, setKey] = useState<string | null>(null);
+  const [opened, setOpened] = useState<string | null>(null);
+  if (since !== opened) {
+    setOpened(since);
+    if (since) setKey(since);
+  }
+  // The line fades before it goes.
+  const [leaving, setLeaving] = useState(false);
   const known = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!loaded) return;
@@ -899,10 +961,21 @@ export function useUnreadMarker(items: ConversationItem[], loaded: boolean, atEn
   useEffect(() => {
     if (!key || !line) return;
     let visible = false;
+    // Once it leaves it goes: it gives its room back, so it no longer counts as on screen.
+    let going = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const check = () => {
+      if (going) return;
       clearTimeout(timer);
-      if (visible && !document.hidden) timer = setTimeout(() => setKey(null), UNREAD_CLEAR_MS);
+      if (visible && !document.hidden)
+        timer = setTimeout(() => {
+          going = true;
+          setLeaving(true);
+          timer = setTimeout(() => {
+            setKey(null);
+            setLeaving(false);
+          }, UNREAD_FADE_MS);
+        }, UNREAD_CLEAR_MS);
     };
     const observer = new IntersectionObserver(([entry]) => {
       visible = !!entry?.isIntersecting;
@@ -912,11 +985,12 @@ export function useUnreadMarker(items: ConversationItem[], loaded: boolean, atEn
     document.addEventListener('visibilitychange', check);
     return () => {
       clearTimeout(timer);
+      setLeaving(false);
       observer.disconnect();
       document.removeEventListener('visibilitychange', check);
     };
   }, [key, line]);
-  return useMemo(() => ({ key, lineRef: setLine }), [key]);
+  return useMemo(() => ({ key, lineRef: setLine, leaving, digest: key === since ? digest : null }), [key, leaving, since, digest]);
 }
 
 /**

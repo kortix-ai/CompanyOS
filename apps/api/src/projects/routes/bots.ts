@@ -452,14 +452,16 @@ function registerBotWriteRoutes(): void {
       'x-kortix-action': 'project.read',
       'x-kortix-exposure': 'human',
       tags: ['bots'],
-      summary: "Mark the caller's chat with a Bot read",
-      description: "Sets the chat's read time to now: `unread` turns false until the Bot writes again. Flag `kortix_v2_ux`.",
+      summary: "Mark the caller's chat with a Bot read or unread",
+      description:
+        "Sets the chat's read time to now: `unread` turns false until the Bot writes again. With `{ \"unread\": true }` it clears the read time instead. Flag `kortix_v2_ux`.",
       ...auth,
-      request: { params: botParams },
-      responses: { 204: { description: 'Marked read' }, ...BOT_ERRORS },
+      request: { params: botParams, body: { content: { 'application/json': { schema: z.object({ unread: z.boolean().optional() }) } }, required: false } },
+      responses: { 204: { description: 'Marked' }, ...BOT_ERRORS },
     }),
     handler(async (c, scope) => {
-      await bots.markAgentBotRead(scope.project, scope.actor, param(c, 'botId'));
+      const body = (await c.req.json().catch(() => null)) as { unread?: unknown } | null;
+      await bots.markAgentBotRead(scope.project, scope.actor, param(c, 'botId'), body?.unread === true);
       return c.body(null, 204);
     }),
   );

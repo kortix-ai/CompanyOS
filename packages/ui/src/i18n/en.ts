@@ -1840,7 +1840,10 @@ const catalog = {
       "uploadFiles": "Upload files",
       "attachOrMention": "Attach or mention",
       "catGoals": "Goals",
-      "catReview": "Review"
+      "catReview": "Review",
+      "agentWorking": "Working",
+      "pastedAsFile": "Long text pasted as a file",
+      "keepAsText": "Keep as text"
     },
     "history": {
       "restoreTitle": "Some earlier content could not be restored",
@@ -1939,6 +1942,14 @@ const catalog = {
       "approveAsk": "Approve this change?",
       "hideCard": "Hide from chat",
       "waitingOnOthers": "Waiting for someone who can merge in this workspace."
+    },
+    "codeBlock": {
+      "wrap": "Wrap lines",
+      "unwrap": "Do not wrap lines",
+      "showAll": "Show all {count} lines",
+      "showLess": "Show less",
+      "copyTable": "Copy table",
+      "tableCopied": "Copied"
     }
   },
   "agents": {
@@ -2054,7 +2065,8 @@ const catalog = {
     "hintCompact": "Ask to compact the session when it gets long",
     "chatInputReset": "Reset",
     "queuedDisconnected": "This session lost its connection to Kortix. Start a new session to continue.",
-    "chatReachTitle": "What this chat can reach"
+    "chatReachTitle": "What this chat can reach",
+    "sendWhileBusy": "Send now. It keeps working."
   },
   "auth": {
     "haveReferralCode": "Have a referral code?",
@@ -2571,6 +2583,17 @@ const catalog = {
       "unmute": "Unmute notifications",
       "muted": "Notifications muted",
       "unmuted": "Notifications unmuted"
+    },
+    "system": {
+      "needsOk": "{agent} needs your OK",
+      "hasQuestion": "{agent} has a question",
+      "finished": "{agent} finished",
+      "stopped": "{agent} stopped with an error",
+      "allow": "Allow",
+      "deny": "Deny",
+      "reply": "Reply",
+      "notSent": "Your answer was not sent",
+      "notSentBody": "Open the chat to answer there."
     }
   },
   "workspaceOnboarding": {
@@ -2999,9 +3022,7 @@ const catalog = {
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "Open folder",
-      "line231JsxTextCopyPath": "Copy path",
-      "line402JsxTextCheckpointHistory": "Version history",
-      "line420JsxTextCopyPath": "Copy path"
+      "line402JsxTextCheckpointHistory": "Version history"
     },
     "featuresProjectFilesComponentsDriveListView": {
       "line396JsxTextThisFolderIsEmpty": "This folder is empty",
@@ -12146,7 +12167,8 @@ const catalog = {
   "imageMenu": {
     "copyImage": "Copy image",
     "saveImage": "Save image",
-    "imageCopied": "Image copied",
+    "copy": "Copy",
+    "filename": "Filename",
     "imageCopyFailed": "Couldn't copy the image",
     "imageSaveFailed": "Couldn't save the image"
   },
@@ -13978,7 +14000,6 @@ const catalog = {
       "copy": "Copy",
       "copied": "Copied",
       "moreActions": "More actions",
-      "copyMarkdown": "Copy as Markdown",
       "jumpToLatest": "Jump to latest",
       "unread": "New",
       "replyFailed": "Reply failed.",
@@ -14133,7 +14154,63 @@ const catalog = {
         "phone": "Phone call",
         "changeRequest": "Change request #{number}",
         "changeRequestPlain": "Change request"
-      }
+      },
+      "progress": {
+        "stillOnStep": "Still on this step",
+        "place": "{number} of {total}",
+        "workedFor": "Worked for {time}",
+        "doneIn": "Done in {time}",
+        "steps": "{count, plural, one {# step} other {# steps}}",
+        "more": "{count, plural, other {# more}}"
+      },
+      "stepOn": {
+        "read": "Reading {name}",
+        "change": "Changing {name}",
+        "search": "Searching for {name}"
+      },
+      "backToPlace": "Back to where you were",
+      "dayToday": "Today",
+      "dayYesterday": "Yesterday",
+      "placeholderWorking": "Add something, it keeps working",
+      "placeholderAsk": "Answer or write something else",
+      "stopFailed": "Could not stop the work. Try again.",
+      "notRightStart": "This is not right:",
+      "aboutFile": "About {name}:",
+      "copyLink": "Copy link",
+      "useAgain": "Use again",
+      "askAgain": "Ask again",
+      "notRight": "Not right",
+      "sources": "Sources",
+      "sourcesFailed": "Sources did not load",
+      "sourcesNone": "No web pages or files were read in this session.",
+      "showMore": "Show more",
+      "showLess": "Show less",
+      "find": {
+        "title": "Find in chat",
+        "placeholder": "Find a message",
+        "filesPlaceholder": "Find a file",
+        "messages": "Messages",
+        "files": "Files",
+        "close": "Close",
+        "none": "No message matches",
+        "noFiles": "No files in this chat",
+        "reading": "Reading older messages"
+      },
+      "away": {
+        "done": "{count, plural, one {# task done} other {# tasks done}}",
+        "needsYou": "{count, plural, one {# needs you} other {# need you}}",
+        "line": "While you were away: {summary}"
+      },
+      "uploads": {
+        "sending": "{count, plural, one {Uploading # file, then it sends} other {Uploading # files, then it sends}}",
+        "cancel": "Cancel"
+      },
+      "remindHow": "Type a time, like /remind tomorrow 9am send the invoice",
+      "remindUnread": "No time found in that reminder",
+      "remindNoChat": "Send a first message, then set a reminder",
+      "remindThisChat": "this chat",
+      "stopped": "Stopped before an answer",
+      "sessionsBehind": "{count, plural, one {# session} other {# sessions}}"
     },
     "add": {
       "tabsLabel": "Pinned",
@@ -14145,7 +14222,9 @@ const catalog = {
       "unpin": "Unpin",
       "unpinned": "{name} unpinned",
       "morePins": "{count} more pinned",
-      "full": "The header holds {count} pins. Unpin one first."
+      "full": "The header holds {count} pins. Unpin one first.",
+      "changed": "Changed since you last opened it",
+      "rename": "Rename"
     },
     "panel": {
       "label": "{name} details",
@@ -14224,7 +14303,10 @@ const catalog = {
         "search": "Search or open…",
         "sections": "Sections",
         "recent": "Recent",
-        "matches": "Results"
+        "matches": "Results",
+        "working": "{count, plural, other {# working}}",
+        "open": "Open",
+        "closed": "Recently closed"
       },
       "editSkills": "Edit skills",
       "noSkills": "No skills yet.",
@@ -14245,7 +14327,10 @@ const catalog = {
         "access": "Access",
         "goal": "Goal",
         "task": "Task"
-      }
+      },
+      "askAbout": "Ask about this",
+      "session": "Session",
+      "sessionViews": "What to show of this session"
     },
     "tabs": {
       "work": "Tasks",
@@ -14394,7 +14479,23 @@ const catalog = {
       "unpinTop": "Unpin from top",
       "pinRail": "Pin to left rail",
       "unpinRail": "Unpin from left rail",
-      "chatSettings": "Chat settings"
+      "chatSettings": "Chat settings",
+      "step": "{title} · {number} of {total}",
+      "draft": "Draft: {text}",
+      "needs": {
+        "answer": "Answer: {title}",
+        "approve": "Approve: {title}",
+        "review": "Review: {title}"
+      },
+      "markUnread": "Mark as unread",
+      "markUnreadFailed": "Could not mark as unread",
+      "quiet": "Quiet",
+      "only": {
+        "needs_you": "Only agents that need you",
+        "unread": "Only unread agents",
+        "working": "Only working agents"
+      },
+      "clearFilter": "Clear"
     },
     "home": {
       "templates": "Start from a template",
@@ -14413,7 +14514,9 @@ const catalog = {
       "archived": "Archived",
       "textFromPhone": "Text from your phone",
       "changeRequests": "{count, plural, one {# change request} other {# change requests}}",
-      "workingOn": "Working on {count, plural, one {# thing} other {# things}}"
+      "workingOn": "Working on {count, plural, one {# thing} other {# things}}",
+      "more": "More",
+      "openAgent": "Open the chat with {name}"
     },
     "apps": {
       "search": "Search apps",
@@ -14434,7 +14537,9 @@ const catalog = {
       "openFile": "Open {name}",
       "copyLink": "Copy link",
       "copied": "Copied",
-      "download": "Download"
+      "download": "Download",
+      "openAll": "Open all {count}",
+      "updated": "Updated"
     },
     "media": {
       "empty": "{name} has not shared anything yet",
@@ -14570,7 +14675,8 @@ const catalog = {
       "open": "Open",
       "waiting": "Waiting for your answer",
       "cancelReminder": "Cancel reminder",
-      "cancelReminderOf": "Cancel the reminder “{title}”"
+      "cancelReminderOf": "Cancel the reminder “{title}”",
+      "step": "{title} · {number} of {total}"
     },
     "add": {
       "label": "Add a task",
@@ -15173,7 +15279,8 @@ const catalog = {
       "emptyTeamDescription": "Agents shared with the workspace show here.",
       "activityLoadFailed": "Agent activity did not load",
       "tasksNeedYou": "{count, plural, one {# task needs you} other {# tasks need you}}",
-      "openTasks": "Open Tasks"
+      "openTasks": "Open Tasks",
+      "step": "{title} · {number} of {total}"
     },
     "page": {
       "files": {
@@ -15335,6 +15442,53 @@ const catalog = {
         "description": "A backup model gave this answer. You can pick which one Kortix uses.",
         "cta": "Choose backup model"
       }
+    }
+  },
+  "fileActions": {
+    "open": "Open",
+    "openInNewWindow": "Open in new window",
+    "openInDefaultApp": "Open in default app",
+    "quickLook": "Quick Look",
+    "copyLink": "Copy link",
+    "copyAbsolutePath": "Absolute path",
+    "copyRelativePath": "Relative path",
+    "copyFile": "Copy file",
+    "download": "Download",
+    "downloadAs": "Download as…",
+    "showInFinder": "Show in Finder",
+    "showInExplorer": "Show in Explorer",
+    "showInFolder": "Show in folder",
+    "share": "Share…",
+    "linkCopied": "Link copied",
+    "pathCopied": "Path copied",
+    "fileCopied": "File copied",
+    "failed": "That did not work",
+    "downloaded": "Downloaded {name}",
+    "downloadFailed": "{name} did not download",
+    "copied": "Copied",
+    "printInApp": "Print it from the app that opened",
+    "why": {
+      "nothingToDownload": "Nothing to download yet",
+      "nothingToFilter": "Nothing to filter yet",
+      "nothingToOpen": "Nothing to open yet",
+      "first": "This is the first one",
+      "last": "This is the last one",
+      "empty": "The file is empty",
+      "loading": "The file is still loading"
+    }
+  },
+  "desktopApp": {
+    "restartToUpdate": "Restart to update",
+    "openAtLogin": "Open at login",
+    "openAtLoginDescription": "Kortix starts when you sign in to this computer.",
+    "offline": "You are offline. What you type is kept.",
+    "find": {
+      "placeholder": "Find on this page",
+      "none": "No results",
+      "count": "{at} of {count}",
+      "previous": "Previous match",
+      "next": "Next match",
+      "close": "Close"
     }
   }
 };

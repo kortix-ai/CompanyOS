@@ -110,6 +110,8 @@ import { useQueuedPromptEdit } from '../composer/queued-prompt-edit';
 import { createQueueUndoAction } from '../composer/queued-message-restore';
 import { CompactionMarker, CompactionSummaryBody } from '../turn/compaction-card';
 import { chatPlanAnchorId } from '../turn/plan-anchor';
+import { SessionNewLine, SessionNewLineContext, useSessionNewLine } from './session-new-line';
+import { usePublishSessionPlan } from '../turn/session-plan';
 import { ThrottledMarkdown } from '../turn/throttled-markdown';
 import { TurnScrollContainerContext, TurnViewport } from '../turn/turn-viewport';
 import { PastedTextBody, PastedTextCopy, PastedTextMeta } from '../composer/pasted-text';
@@ -242,7 +244,8 @@ import { useChatSendStore } from '../../internal/stores/chat-send-store';
 import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
 import { useMessageJumpStore } from '../../internal/stores/message-jump-store';
 import { useOnboardingModeStore } from '../../internal/stores/onboarding-mode-store';
-import { useSessionBrowserStore } from '../../internal/stores/session-browser-store';
+import { SESSION_FILE_PARAM } from '../../files/actions/file-paths';
+import { openFileInSessionPanel, useSessionBrowserStore } from '../../internal/stores/session-browser-store';
 import {
   retryHeldSend,
   firstTurnPrompts,
@@ -781,6 +784,7 @@ function renderTranscriptTurnEntry(
 
   return (
     <Fragment key={renderKey}>
+      <SessionNewLine turnId={turn.id} />
       {switchesBefore ? (
         <ModelSwitchMarkers switches={switchesBefore} models={ctx.localModelList} className={turnGap} />
       ) : null}
@@ -2912,6 +2916,7 @@ export function SessionChat({
    * inspections per frame for a long session.
    */
   const planInChat = usePlanInChat();
+  usePublishSessionPlan(sessionId, turns);
   const planAnchorId = useMemo(() => chatPlanAnchorId(turns, planInChat), [turns, planInChat]);
   const lastUserMessageId = useMemo(() => {
     if (!messages) return null;
@@ -5514,6 +5519,18 @@ export function SessionChat({
     },
     [readOnly, pathname, searchParams, shallowNavigate],
   );
+  // A copied file link (`?file=<path>`): the file opens beside the chat once the panel is there, then the URL is the
+  // session's own again.
+  const linkedFile = readOnly ? null : (searchParams?.get(SESSION_FILE_PARAM) ?? null);
+  const panelSessionId = useSessionBrowserStore((s) => s.activeSessionId);
+  useEffect(() => {
+    if (!linkedFile || !panelSessionId) return;
+    openFileInSessionPanel(panelSessionId, linkedFile);
+    const params = new URLSearchParams(searchParams?.toString());
+    params.delete(SESSION_FILE_PARAM);
+    const qs = params.toString();
+    shallowNavigate(qs ? `${pathname}?${qs}` : pathname, { replace: true });
+  }, [linkedFile, panelSessionId, searchParams, pathname, shallowNavigate]);
   const handleAwaitingCrs = useCallback(
     (requests: ChangeRequest[]) =>
       setAwaitingCrs((prev) =>
@@ -5551,6 +5568,8 @@ export function SessionChat({
   useEffect(() => {
     linkTurnsRef.current = turns;
   }, [turns]);
+  const turnStarts = useMemo(() => turns.map((turn) => ({ id: turn.id, at: Date.parse(turn.user?.created_at ?? turn.assistant[0]?.created_at ?? '') || 0 })), [turns]);
+  const newLineTurn = useSessionNewLine(sessionId, turnStarts, !isDataLoading);
   const jumpedLinkRef = useRef<string | null>(null);
   useEffect(() => {
     if (!messageLink || !messageLinkKey || isDataLoading || turns.length === 0 || !allTurnsRendered) return;
@@ -5829,6 +5848,7 @@ export function SessionChat({
             <div ref={chatAreaRef} className="relative z-10 min-h-0 flex-1">
               <div
                 ref={scrollContainerCallbackRef}
+                data-reopen-scroll={`chat:${sessionId}`}
                 className={cn(
                   // overflow-anchor:none — this scroll area does ALL of its own
                   // anchoring (useAutoScroll's follow at the end, and the
@@ -5997,6 +6017,7 @@ export function SessionChat({
                               className={cn('mt-0', turns.length > 0 && 'mb-2.5')}
                             />
                           )}
+                        <SessionNewLineContext.Provider value={newLineTurn}>
                         <AgentsWorkingContext.Provider value={workingAgents}>
                         <AgentHandlesContext.Provider value={agentHandles}>
                         <ParkedAnswersContext.Provider value={parkedAnswers}>
@@ -6090,6 +6111,7 @@ export function SessionChat({
                         </ParkedAnswersContext.Provider>
                         </AgentHandlesContext.Provider>
                         </AgentsWorkingContext.Provider>
+                        </SessionNewLineContext.Provider>
                         {modelSwitches.atEnd.length > 0 && (
                           <ModelSwitchMarkers
                             switches={modelSwitches.atEnd}
@@ -6286,7 +6308,8 @@ export function SessionChat({
               {/* The browser has no network: a send waits for it, and the work
                   timer is not live. One quiet line says so (finding 07). */}
               {!networkOnline && (
-                <div className={cn(COMPOSER_SHELL_CLASS, 'pb-1.5')}>
+                // `data-offline-line`: a host with a banner of its own hides this line (apps/web, globals.css).
+                <div data-offline-line="" className={cn(COMPOSER_SHELL_CLASS, 'pb-1.5')}>
                   <p role="status" aria-live="polite" className="text-muted-foreground text-xs">
                     {tQueue('offlineReconnecting')}
                   </p>

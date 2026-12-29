@@ -19,6 +19,7 @@ import {
   listBotRuns,
   listBots,
   markBotRead,
+  markBotUnread,
   openBotChat,
   removeBotChannel,
   removeBotImessageHandle,
@@ -40,6 +41,7 @@ import {
   type BotUpdateInput,
 } from '../core/rest/projects-client';
 import { addWorkspaceMemoryNote } from '../core/rest/projects-client/memory';
+import { stopSessions } from './stop-sessions';
 import { prefetchSessionOpen } from './prefetch-session-open';
 import { contract } from './query-contracts';
 import { invalidateProject } from './invalidate-project';
@@ -340,6 +342,23 @@ export function useMarkBotRead(projectId: string) {
   });
 }
 
+/** Mark the caller's chat with a Bot unread, to come back to it later. The dot shows at once and goes when the server refuses. */
+export function useMarkBotUnread(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<void, unknown, string, Snapshot>({
+    mutationFn: (botId) => markBotUnread(projectId, botId),
+    onMutate: async (botId) => {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: qk.project.bot(projectId, botId) }),
+        queryClient.cancelQueries({ queryKey: qk.project.botLists(projectId) }),
+      ]);
+      return patchBot(queryClient, projectId, botId, (bot) => ({ ...bot, unread: true }));
+    },
+    onError: (_error, _botId, snapshot) => restore(queryClient, snapshot),
+    onSettled: (): void => refresh(queryClient, qk.project.botLists(projectId)),
+  });
+}
+
 /** Create a Bot; the caller owns it. Resolves the new Bot. */
 export function useCreateBot(projectId: string) {
   const queryClient = useQueryClient();
@@ -528,6 +547,26 @@ const nextEdit = (projectId: string, botId: string) => {
   return seq;
 };
 const isLatestEdit = (projectId: string, botId: string, seq: number) => editSeq.get(`${projectId}:${botId}`) === seq;
+
+/**
+ * Stop the turns that run for an Agent's chat: `mutate(sessionIds)`, the
+ * running workers of the chat (`BotChatWorker.session_id`). Each session's
+ * prompt inbox is held first, as Stop on a session does, so a message queued
+ * behind the turn does not start it again; then the turn is aborted. The chat,
+ * its runs and the Bot lists read again after.
+ */
+export function useStopBotWork(projectId: string, botId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionIds: readonly string[]) => stopSessions(projectId, sessionIds),
+    onError: callerShowsError,
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: qk.project.botChat(projectId, botId) });
+      void queryClient.invalidateQueries({ queryKey: qk.project.botRuns(projectId, botId) });
+      void queryClient.invalidateQueries({ queryKey: qk.project.botLists(projectId) });
+    },
+  });
+}
 
 /**
  * Archive a Bot by id.

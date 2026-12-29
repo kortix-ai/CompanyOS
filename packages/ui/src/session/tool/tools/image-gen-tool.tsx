@@ -216,6 +216,7 @@ function ImageGenFrame({
       openLabel={image.prompt ? t('openFullScreenPrompt', { prompt: image.prompt }) : t('openFullScreen')}
       src={src}
       alt={image.prompt || t('generating')}
+      path={filePath}
       pending={generating || (!src && !blobError)}
       label={
         generating ? (

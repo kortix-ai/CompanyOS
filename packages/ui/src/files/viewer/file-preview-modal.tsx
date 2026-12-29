@@ -1,5 +1,9 @@
 "use client";
 
+import { downloadTarget, type FileTarget } from '../actions/file-operations';
+import { sessionFileLink } from '../actions/file-paths';
+import { useOpenFile } from '../actions/open-file';
+import { desktopHasFiles } from '../../internal/lib/desktop';
 import { RequestAccess } from "../../access/grant-requests/request-access";
 import { Button } from "../../primitives/button";
 import { ButtonGroup } from "../../primitives/button-group";
@@ -197,6 +201,7 @@ export function FilePreviewModal({
   contentClassName,
 }: FilePreviewModalProps) {
   const tI18nHardcoded = useTranslations("hardcodedUi");
+  const tWhy = useTranslations('fileActions.why');
   const isOpen = panelMode === "viewer" && !!selectedFilePath;
   const [dirty, setDirtyState] = useState(false);
   const setDirty = useCallback(
@@ -251,6 +256,12 @@ export function FilePreviewModal({
     exportsPdf ? selectedFilePath : null,
   );
 
+
+  const target: FileTarget | null =
+    isOpen && selectedFilePath && !listed
+      ? { path: selectedFilePath, name: fileName, source, link: shareContext ? sessionFileLink(shareContext, selectedFilePath) : null }
+      : null;
+  useOpenFile(target, embedded ? () => setExpanded((on) => !on) : undefined);
 
   // The dialog surface — focus target for the trap and the focus-on-open below.
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -410,8 +421,9 @@ export function FilePreviewModal({
   const handleDownload = useCallback(async () => {
     if (!selectedFilePath) return;
     try {
-      await source.download(selectedFilePath, fileName);
-      successToast(
+      await downloadTarget({ path: selectedFilePath, name: fileName, source });
+      // The desktop app says it itself, with Open and Show in Finder.
+      if (!desktopHasFiles()) successToast(
         tI18nHardcoded("i18nComplete.text7eca5e05f915", { value0: fileName }),
       );
     } catch {
@@ -444,6 +456,7 @@ export function FilePreviewModal({
           path={selectedFilePath ?? undefined}
           fileName={fileName}
           nameRef={nameRef}
+          target={target ?? undefined}
         >
           {source.useRefresh && (
             <RefreshButton onRefresh={refresh} refreshing={refreshing} />
@@ -476,6 +489,7 @@ export function FilePreviewModal({
                 "autoFeaturesFileViewerFilePreviewModalJsxAttrTitlePreviousb7cda316",
               )}
               side="bottom"
+              disabledReason={!hasPrev ? tWhy('first') : null}
             >
               <Button
                 variant="secondary"
@@ -495,6 +509,7 @@ export function FilePreviewModal({
                 "autoFeaturesFileViewerFilePreviewModalJsxAttrTitleNext96666bd8",
               )}
               side="bottom"
+              disabledReason={!hasNext ? tWhy('last') : null}
             >
               <Button
                 variant="secondary"
@@ -658,6 +673,7 @@ export function FilePreviewModal({
         <div
           ref={setContentEl}
           data-file-preview-content=""
+          data-reopen-scroll={selectedFilePath ? `file:${selectedFilePath}` : undefined}
           className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", contentClassName)}
         >
           {body}

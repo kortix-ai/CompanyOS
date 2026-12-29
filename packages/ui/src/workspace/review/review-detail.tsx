@@ -68,7 +68,7 @@ import {
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
 import { Hint } from '../../primitives/hint';
-import { Kbd } from '../../primitives/kbd';
+import { Keys } from '../../primitives/key-hint';
 import Loading from '../../primitives/loading';
 import { CopyButton } from '../../markdown/copy-button';
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
@@ -1133,8 +1133,7 @@ function FeedbackComposer({
       />
       <div className="flex items-center justify-end gap-2">
         <span className="text-muted-foreground mr-auto text-xs">
-          <Kbd>⌘</Kbd>
-          <Kbd>↵</Kbd> {tI18nComplete.raw('text1044b2d7aa48')}
+          <Keys keys={['mod', 'enter']} /> {tI18nComplete.raw('text1044b2d7aa48')}
         </span>
         <Button variant="outline" onClick={onCancel}>
           {tI18nComplete.raw('text19766ed6ccb2')}
@@ -1202,9 +1201,12 @@ function ReviewOverflowMenu({
   actions,
   embedded = false,
   pageMenu,
+  size = 'icon-sm',
 }: {
   item: Extract<ReviewItem, { kind: 'change' | 'output' }>;
   actions: ReviewActions;
+  /** As tall as its neighbours: `icon` beside the pill's verbs, `icon-sm` beside the header's arrows. */
+  size?: 'icon' | 'icon-sm';
   /** The preview is open in the pane: no row opens it elsewhere. */
   embedded?: boolean;
   /** The Review page's own rows (select, merge, dismiss old): one ⋯ in the bar, not two. */
@@ -1231,12 +1233,12 @@ function ReviewOverflowMenu({
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size={size}
           aria-label={tOutcome('moreActions')}
           data-testid="change-overflow"
           className="text-muted-foreground hover:text-foreground"
         >
-          <DotsThree weight="bold" className="size-4" />
+          <DotsThree weight="bold" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -2156,7 +2158,7 @@ export function ReviewDetail({
             ) : null
           }
           extra={revert}
-          end={inSidebar ? <ReviewOverflowMenu item={change} actions={actions} embedded={!!artifactUrl} /> : null}
+          end={inSidebar ? <ReviewOverflowMenu size="icon" item={change} actions={actions} embedded={!!artifactUrl} /> : null}
           tray={
             change.status === 'needs_you' && choices.length > 0 ? (
               <ReviewChoices choices={choices} onChoose={choose} />
@@ -2202,7 +2204,7 @@ export function ReviewDetail({
               <ActionBar item={item} actions={actions} onBack={onResolved} composing={composing} setComposing={setComposing} />
             )
           }
-          end={inSidebar && item.kind === 'output' ? <ReviewOverflowMenu item={item} actions={actions} /> : null}
+          end={inSidebar && item.kind === 'output' ? <ReviewOverflowMenu size="icon" item={item} actions={actions} /> : null}
         />
       ) : null}
 

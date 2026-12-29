@@ -109,6 +109,8 @@ export interface ComposerEditorHandle {
    * before it when the caret sits right after a word, so the `@` menu opens.
    */
   typeTrigger?(trigger: string): void;
+  /** Put a command (`/remind `) before the draft, once, with the caret after it. The draft and its chips stay. */
+  insertAtStart?(text: string): void;
   clear(): void;
   focus(): void;
   isEmpty(): boolean;
@@ -786,6 +788,11 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
         getEditingState: () => editor?.state ?? null,
         setDocument: (doc, focus) => setEditorDocument(editor, doc, focus),
         insertAtCursor: (text) => insertTextAtCursor(editor, text),
+        insertAtStart: (text) => {
+          if (!editor || editor.isDestroyed) return;
+          if (!editor.getText().startsWith(text)) editor.commands.insertContentAt(1, { type: 'text', text });
+          editor.commands.focus(1 + text.length);
+        },
         typeTrigger: (trigger) => {
           if (!editor || editor.isDestroyed) return;
           editor.commands.focus();

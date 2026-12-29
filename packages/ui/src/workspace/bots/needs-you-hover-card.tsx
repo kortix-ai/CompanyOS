@@ -1,75 +1,47 @@
 'use client';
 
-import type { NeedsYouItem, SessionAsk } from '@kortix/sdk';
+import type { NeedsYouItem } from '@kortix/sdk';
 import { useAnswerSessionAsk, useSessionAsks } from '@kortix/sdk/react';
-import { useCallback, useRef, useState, type ReactElement } from 'react';
+import { useCallback, type ReactElement } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
 import { agentDisplayName } from '../../internal/components/agent-mark';
+import { quickOptions } from '../../internal/lib/quick-options';
 import { relativeTime } from '../../internal/lib/relative-time';
 import { openChangeRequestHere } from '../../internal/stores/change-request-store';
+import { useSessionHoverStore } from '../../internal/stores/session-hover-store';
 import { Button } from '../../primitives/button';
-import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../primitives/hover-card';
 import { InlineMeta } from '../../primitives/inline-meta';
 import { errorToast } from '../../primitives/toast';
 import { useUiRouter } from '../../providers/ui-provider';
 import { ChangeRequestAsk } from '../../session/prompts/session-change-request-prompt';
 import { OutputAsk } from '../../session/prompts/session-review-prompt';
+import { SidebarCard } from '../sidebar/session-brief-hover-card';
 import { finishedWork } from './bot-ask-plan';
-
-/** A question this short is answered from the card; a longer one needs its page. */
-const QUICK_OPTIONS = 4;
-
-/** The options of an ask that one press answers: one question, one choice, nothing to look at first. Pure. */
-export function quickOptions(ask: Pick<SessionAsk, 'question'> | undefined): string[] {
-  const questions = ask?.question?.questions ?? [];
-  const only = questions.length === 1 ? questions[0]! : null;
-  if (!only || only.multiple || only.files?.length || only.options.length > QUICK_OPTIONS) return [];
-  if (only.options.some((option) => option.preview)) return [];
-  return only.options.map((option) => option.label);
-}
 
 /**
  * What waits on the person, on hover of its row: what it is, and the way to settle it. A change
  * request carries Dismiss, Reply and Merge; an output its own verdict; a question its answers. Needs a
- * `ProjectFilesProvider` and an `UndoMergeHost` above the list: the card leaves with its row on a merge.
+ * `ProjectFilesProvider`, an `UndoMergeHost` and a `SessionBriefCardHost` around the list: the card leaves with its row on a merge.
  */
 export function NeedsYouHoverCard({ projectId, item, href, children }: { projectId: string; item: NeedsYouItem; href: string | null; children: ReactElement }) {
-  const [open, setOpen] = useState(false);
-  // A reply being written stays when the pointer leaves. Once it is sent or dropped, the card goes too,
-  // unless the pointer came back.
-  const writing = useRef(false);
-  const left = useRef(false);
-  const onWriting = useCallback((now: boolean) => {
-    const ended = writing.current && !now;
-    writing.current = now;
-    if (ended && left.current) setOpen(false);
-  }, []);
+  const id = `needs:${item.id}`;
+  const dismiss = useSessionHoverStore((state) => state.dismiss);
+  const hold = useSessionHoverStore((state) => state.hold);
+  // A reply being written keeps the card, wherever the pointer goes.
+  const onWriting = useCallback((writing: boolean) => hold(id, writing), [hold, id]);
   return (
-    <HoverCard
-      open={open}
-      openDelay={300}
-      closeDelay={150}
-      onOpenChange={(next) => {
-        left.current = !next;
-        if (next || !writing.current) setOpen(next);
-      }}
+    <SidebarCard
+      id={id}
+      className="w-80"
+      content={
+        <div data-testid="needs-you-hover-card">
+          <CardBody projectId={projectId} item={item} href={href} onWriting={onWriting} onDone={dismiss} />
+        </div>
+      }
     >
-      <HoverCardTrigger asChild>{children}</HoverCardTrigger>
-      <HoverCardContent
-        onPointerEnter={() => {
-          left.current = false;
-        }}
-        side="right"
-        align="start"
-        sideOffset={12}
-        className="w-80 overflow-hidden p-0"
-        data-testid="needs-you-hover-card"
-        onPointerDownOutside={() => setOpen(false)}
-      >
-        <CardBody projectId={projectId} item={item} href={href} onWriting={onWriting} onDone={() => setOpen(false)} />
-      </HoverCardContent>
-    </HoverCard>
+      {children}
+    </SidebarCard>
   );
 }
 

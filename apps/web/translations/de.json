@@ -684,6 +684,7 @@
       "quickEntryDescription": "Das Tastenkürzel, das die Eingabeleiste aus jeder App öffnet.",
       "quickEntryOff": "Aus",
       "quickEntryInUse": "Eine andere App verwendet dieses Tastenkürzel, daher öffnet es die Leiste nicht. Wähle ein anderes.",
+      "quickEntryWayland": "Dieser Linux-Desktop (Wayland) erlaubt Apps keine systemweiten Tastenkürzel. Öffne die Leiste über File, Open Quick Entry.",
       "shortcuts": {
         "newTab": "Neuer Tab",
         "closeActiveTab": "Aktive Registerkarte schließen",
@@ -2428,7 +2429,10 @@
       "uploadFiles": "Dateien hochladen",
       "attachOrMention": "Anhängen oder erwähnen",
       "catGoals": "Ziele",
-      "catReview": "Review"
+      "catReview": "Review",
+      "agentWorking": "Arbeitet",
+      "pastedAsFile": "Langer Text als Datei eingefügt",
+      "keepAsText": "Als Text behalten"
     },
     "history": {
       "restoreTitle": "Einige frühere Inhalte konnten nicht wiederhergestellt werden",
@@ -2527,6 +2531,14 @@
       "approveAsk": "Diese Änderung genehmigen?",
       "hideCard": "Im Chat ausblenden",
       "waitingOnOthers": "Wartet auf jemanden, der in diesem Workspace zusammenführen darf."
+    },
+    "codeBlock": {
+      "wrap": "Zeilen umbrechen",
+      "unwrap": "Zeilen nicht umbrechen",
+      "showAll": "Alle {count} Zeilen anzeigen",
+      "showLess": "Weniger anzeigen",
+      "copyTable": "Tabelle kopieren",
+      "tableCopied": "Kopiert"
     }
   },
   "agents": {
@@ -2736,7 +2748,8 @@
     "expandQueue": "Wartende Nachrichten ausklappen",
     "chatInputReset": "Reset",
     "queuedDisconnected": "Diese Sitzung hat die Verbindung zu Kortix verloren. Starte eine neue Sitzung, um weiterzumachen.",
-    "chatReachTitle": "Was dieser Chat erreichen kann"
+    "chatReachTitle": "Was dieser Chat erreichen kann",
+    "sendWhileBusy": "Jetzt senden. Die Arbeit läuft weiter."
   },
   "billing": {
     "ledger": {
@@ -3939,6 +3952,17 @@
       "unmute": "Stummschaltung aufheben",
       "muted": "Benachrichtigungen stummgeschaltet",
       "unmuted": "Stummschaltung aufgehoben"
+    },
+    "system": {
+      "needsOk": "{agent} braucht dein OK",
+      "hasQuestion": "{agent} hat eine Frage",
+      "finished": "{agent} ist fertig",
+      "stopped": "{agent} wurde mit einem Fehler beendet",
+      "allow": "Erlauben",
+      "deny": "Ablehnen",
+      "reply": "Antworten",
+      "notSent": "Deine Antwort wurde nicht gesendet",
+      "notSentBody": "Öffne den Chat und antworte dort."
     }
   },
   "modes": {
@@ -9417,10 +9441,8 @@
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "Ordner öffnen",
-      "line231JsxTextCopyPath": "Pfad kopieren",
       "line390JsxTextOpenInTab": "In Tab öffnen",
       "line402JsxTextCheckpointHistory": "Versionsverlauf",
-      "line420JsxTextCopyPath": "Pfad kopieren",
       "line604JsxTextThisFolderIsEmpty": "Dieser Ordner ist leer",
       "line606JsxTextNoFilesOrSubfoldersAtThisPathIn": "In der aktuellen Version gibt es an diesem Pfad keine Dateien oder Unterordner."
     },
@@ -29083,7 +29105,8 @@
   "imageMenu": {
     "copyImage": "Bild kopieren",
     "saveImage": "Bild speichern",
-    "imageCopied": "Bild kopiert",
+    "copy": "Kopieren",
+    "filename": "Dateiname",
     "imageCopyFailed": "Das Bild konnte nicht kopiert werden",
     "imageSaveFailed": "Das Bild konnte nicht gespeichert werden"
   },
@@ -31098,7 +31121,6 @@
       "copy": "Kopieren",
       "copied": "Kopiert",
       "moreActions": "Weitere Aktionen",
-      "copyMarkdown": "Als Markdown kopieren",
       "jumpToLatest": "Zur neuesten",
       "unread": "Neu",
       "replyFailed": "Antwort fehlgeschlagen.",
@@ -31253,7 +31275,63 @@
         "phone": "Anruf",
         "changeRequest": "Änderungsanfrage #{number}",
         "changeRequestPlain": "Änderungsanfrage"
-      }
+      },
+      "progress": {
+        "stillOnStep": "Noch bei diesem Schritt",
+        "place": "{number} von {total}",
+        "workedFor": "Hat {time} gearbeitet",
+        "doneIn": "Fertig in {time}",
+        "steps": "{count, plural, one {# Schritt} other {# Schritte}}",
+        "more": "{count, plural, other {# weitere}}"
+      },
+      "stepOn": {
+        "read": "Liest {name}",
+        "change": "Ändert {name}",
+        "search": "Sucht nach {name}"
+      },
+      "backToPlace": "Zurück zur vorherigen Stelle",
+      "dayToday": "Heute",
+      "dayYesterday": "Gestern",
+      "placeholderWorking": "Etwas ergänzen, die Arbeit läuft weiter",
+      "placeholderAsk": "Antworten oder etwas anderes schreiben",
+      "stopFailed": "Die Arbeit konnte nicht gestoppt werden. Versuche es erneut.",
+      "notRightStart": "Das stimmt nicht:",
+      "aboutFile": "Zu {name}:",
+      "copyLink": "Link kopieren",
+      "useAgain": "Erneut verwenden",
+      "askAgain": "Erneut fragen",
+      "notRight": "Stimmt nicht",
+      "sources": "Quellen",
+      "sourcesFailed": "Quellen wurden nicht geladen",
+      "sourcesNone": "In dieser Sitzung wurden keine Webseiten oder Dateien gelesen.",
+      "showMore": "Mehr anzeigen",
+      "showLess": "Weniger anzeigen",
+      "find": {
+        "title": "Im Chat suchen",
+        "placeholder": "Nachricht suchen",
+        "filesPlaceholder": "Datei suchen",
+        "messages": "Nachrichten",
+        "files": "Dateien",
+        "close": "Schließen",
+        "none": "Keine Nachricht passt",
+        "noFiles": "Keine Dateien in diesem Chat",
+        "reading": "Ältere Nachrichten werden gelesen"
+      },
+      "away": {
+        "done": "{count, plural, one {# Aufgabe erledigt} other {# Aufgaben erledigt}}",
+        "needsYou": "{count, plural, one {# braucht dich} other {# brauchen dich}}",
+        "line": "Während du weg warst: {summary}"
+      },
+      "uploads": {
+        "sending": "{count, plural, one {# Datei wird hochgeladen, dann gesendet} other {# Dateien werden hochgeladen, dann gesendet}}",
+        "cancel": "Abbrechen"
+      },
+      "remindHow": "Gib eine Zeit auf Englisch ein, z. B. /remind tomorrow 9am Rechnung senden",
+      "remindUnread": "In dieser Erinnerung fehlt eine Zeit",
+      "remindNoChat": "Sende zuerst eine Nachricht, dann setze eine Erinnerung",
+      "remindThisChat": "diesen Chat",
+      "stopped": "Vor einer Antwort gestoppt",
+      "sessionsBehind": "{count, plural, one {# Sitzung} other {# Sitzungen}}"
     },
     "add": {
       "tabsLabel": "Angeheftet",
@@ -31265,7 +31343,9 @@
       "unpin": "Lösen",
       "unpinned": "{name} gelöst",
       "morePins": "{count} weitere angeheftet",
-      "full": "Oben ist Platz für {count} Elemente. Löse zuerst eines."
+      "full": "Oben ist Platz für {count} Elemente. Löse zuerst eines.",
+      "changed": "Seit dem letzten Öffnen geändert",
+      "rename": "Umbenennen"
     },
     "panel": {
       "label": "Details zu {name}",
@@ -31344,7 +31424,10 @@
         "search": "Suchen oder öffnen…",
         "sections": "Bereiche",
         "recent": "Zuletzt",
-        "matches": "Ergebnisse"
+        "matches": "Ergebnisse",
+        "working": "{count, plural, other {# in Arbeit}}",
+        "open": "Offen",
+        "closed": "Zuletzt geschlossen"
       },
       "editSkills": "Skills bearbeiten",
       "noSkills": "Noch keine Skills.",
@@ -31365,7 +31448,10 @@
         "access": "Zugriff",
         "goal": "Ziel",
         "task": "Aufgabe"
-      }
+      },
+      "askAbout": "Dazu fragen",
+      "session": "Sitzung",
+      "sessionViews": "Was von dieser Sitzung gezeigt wird"
     },
     "tabs": {
       "work": "Aufgaben",
@@ -31514,7 +31600,23 @@
       "unpinTop": "Oben lösen",
       "pinRail": "An linke Leiste anheften",
       "unpinRail": "Von linker Leiste lösen",
-      "chatSettings": "Chat-Einstellungen"
+      "chatSettings": "Chat-Einstellungen",
+      "step": "{title} · {number} von {total}",
+      "draft": "Entwurf: {text}",
+      "needs": {
+        "answer": "Antworten: {title}",
+        "approve": "Freigeben: {title}",
+        "review": "Prüfen: {title}"
+      },
+      "markUnread": "Als ungelesen markieren",
+      "markUnreadFailed": "Konnte nicht als ungelesen markiert werden",
+      "quiet": "Ruhig",
+      "only": {
+        "needs_you": "Nur Agenten, die dich brauchen",
+        "unread": "Nur ungelesene Agenten",
+        "working": "Nur arbeitende Agenten"
+      },
+      "clearFilter": "Zurücksetzen"
     },
     "home": {
       "templates": "Mit einer Vorlage starten",
@@ -31533,7 +31635,9 @@
       "archived": "Archiviert",
       "textFromPhone": "Vom Handy schreiben",
       "changeRequests": "{count, plural, one {# Änderungsanfrage} other {# Änderungsanfragen}}",
-      "workingOn": "Arbeitet an {count, plural, one {# Sache} other {# Sachen}}"
+      "workingOn": "Arbeitet an {count, plural, one {# Sache} other {# Sachen}}",
+      "more": "Mehr",
+      "openAgent": "Chat mit {name} öffnen"
     },
     "apps": {
       "search": "Apps suchen",
@@ -31554,7 +31658,9 @@
       "openFile": "{name} öffnen",
       "copyLink": "Link kopieren",
       "copied": "Kopiert",
-      "download": "Herunterladen"
+      "download": "Herunterladen",
+      "openAll": "Alle {count} öffnen",
+      "updated": "Aktualisiert"
     },
     "media": {
       "empty": "{name} hat noch nichts geteilt",
@@ -31690,7 +31796,8 @@
       "open": "Öffnen",
       "waiting": "Wartet auf deine Antwort",
       "cancelReminder": "Cancel reminder",
-      "cancelReminderOf": "Cancel the reminder “{title}”"
+      "cancelReminderOf": "Cancel the reminder “{title}”",
+      "step": "{title} · {number} von {total}"
     },
     "add": {
       "label": "Aufgabe hinzufügen",
@@ -32424,7 +32531,8 @@
       "emptyTeamDescription": "Agenten, die mit dem Workspace geteilt sind, erscheinen hier.",
       "activityLoadFailed": "Die Agenten-Aktivität wurde nicht geladen",
       "tasksNeedYou": "{count, plural, one {# Aufgabe braucht dich} other {# Aufgaben brauchen dich}}",
-      "openTasks": "Aufgaben öffnen"
+      "openTasks": "Aufgaben öffnen",
+      "step": "{title} · {number} von {total}"
     },
     "create": {
       "nameTaken": "Ein anderer Agent hat diesen Namen schon. Wähle einen anderen.",
@@ -32667,6 +32775,53 @@
         "description": "Diese Antwort kam von einem Ersatzmodell. Du kannst festlegen, welches Kortix nutzt.",
         "cta": "Ersatzmodell wählen"
       }
+    }
+  },
+  "fileActions": {
+    "open": "Öffnen",
+    "openInNewWindow": "In neuem Fenster öffnen",
+    "openInDefaultApp": "In Standard-App öffnen",
+    "quickLook": "Übersicht",
+    "copyLink": "Link kopieren",
+    "copyAbsolutePath": "Absoluter Pfad",
+    "copyRelativePath": "Relativer Pfad",
+    "copyFile": "Datei kopieren",
+    "download": "Herunterladen",
+    "downloadAs": "Herunterladen unter…",
+    "showInFinder": "Im Finder anzeigen",
+    "showInExplorer": "Im Explorer anzeigen",
+    "showInFolder": "Im Ordner anzeigen",
+    "share": "Teilen…",
+    "linkCopied": "Link kopiert",
+    "pathCopied": "Pfad kopiert",
+    "fileCopied": "Datei kopiert",
+    "failed": "Das hat nicht geklappt",
+    "downloaded": "{name} heruntergeladen",
+    "downloadFailed": "{name} wurde nicht heruntergeladen",
+    "copied": "Kopiert",
+    "printInApp": "Drucke es in der App, die sich geöffnet hat",
+    "why": {
+      "nothingToDownload": "Noch nichts zum Herunterladen",
+      "nothingToFilter": "Noch nichts zum Filtern",
+      "nothingToOpen": "Noch nichts zum Öffnen",
+      "first": "Das ist der erste Eintrag",
+      "last": "Das ist der letzte Eintrag",
+      "empty": "Die Datei ist leer",
+      "loading": "Die Datei wird noch geladen"
+    }
+  },
+  "desktopApp": {
+    "restartToUpdate": "Zum Aktualisieren neu starten",
+    "openAtLogin": "Bei der Anmeldung öffnen",
+    "openAtLoginDescription": "Kortix startet, wenn du dich an diesem Computer anmeldest.",
+    "offline": "Du bist offline. Was du schreibst, bleibt erhalten.",
+    "find": {
+      "placeholder": "Auf dieser Seite suchen",
+      "none": "Keine Treffer",
+      "count": "{at} von {count}",
+      "previous": "Vorheriger Treffer",
+      "next": "Nächster Treffer",
+      "close": "Schließen"
     }
   }
 }

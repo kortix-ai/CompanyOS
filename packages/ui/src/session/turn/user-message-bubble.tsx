@@ -157,6 +157,7 @@ export function AttachmentImage({ file, onOpenMedia }: { file: NormalizedAttachm
       filename={file.filename}
       mime={file.mime}
       imageSrc={src}
+      imagePath={file.src}
       onOpen={src ? () => onOpenMedia(file.key, src) : undefined}
     />
   );
@@ -268,6 +269,7 @@ export function useAttachmentMedia(files: readonly NormalizedAttachment[]): { op
       {
         key: String(place),
         name: file.filename,
+        path: file.src,
         kind,
         // The pressed tile's own picture is loaded, so it opens with no wait.
         source:

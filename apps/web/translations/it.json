@@ -684,6 +684,7 @@
       "quickEntryDescription": "La scorciatoia che apre la barra dei prompt da qualsiasi app.",
       "quickEntryOff": "Disattivata",
       "quickEntryInUse": "Un'altra app usa questa scorciatoia, quindi non apre la barra. Scegline un'altra.",
+      "quickEntryWayland": "Questo desktop Linux (Wayland) non consente alle app scorciatoie globali. Apri la barra da File, Open Quick Entry.",
       "shortcuts": {
         "newTab": "Nuova scheda",
         "closeActiveTab": "Chiudi la scheda attiva",
@@ -2428,7 +2429,10 @@
       "uploadFiles": "Carica file",
       "attachOrMention": "Allega o menziona",
       "catGoals": "Obiettivi",
-      "catReview": "Revisione"
+      "catReview": "Revisione",
+      "agentWorking": "Al lavoro",
+      "pastedAsFile": "Testo lungo incollato come file",
+      "keepAsText": "Mantieni come testo"
     },
     "history": {
       "restoreTitle": "Non è stato possibile ripristinare parte del contenuto precedente",
@@ -2527,6 +2531,14 @@
       "approveAsk": "Approvare questa modifica?",
       "hideCard": "Nascondi dalla chat",
       "waitingOnOthers": "In attesa di qualcuno che possa unire in questo spazio di lavoro."
+    },
+    "codeBlock": {
+      "wrap": "A capo automatico",
+      "unwrap": "Non andare a capo",
+      "showAll": "Mostra tutte le {count} righe",
+      "showLess": "Mostra meno",
+      "copyTable": "Copia tabella",
+      "tableCopied": "Copiato"
     }
   },
   "agents": {
@@ -2736,7 +2748,8 @@
     "expandQueue": "Espandi i messaggi in attesa",
     "chatInputReset": "Reset",
     "queuedDisconnected": "Questa sessione ha perso la connessione a Kortix. Avvia una nuova sessione per continuare.",
-    "chatReachTitle": "A cosa può accedere questa chat"
+    "chatReachTitle": "A cosa può accedere questa chat",
+    "sendWhileBusy": "Invia ora. Continua a lavorare."
   },
   "billing": {
     "ledger": {
@@ -3939,6 +3952,17 @@
       "unmute": "Riattiva notifiche",
       "muted": "Notifiche silenziate",
       "unmuted": "Notifiche riattivate"
+    },
+    "system": {
+      "needsOk": "{agent} ha bisogno del tuo ok",
+      "hasQuestion": "{agent} ha una domanda",
+      "finished": "{agent} ha finito",
+      "stopped": "{agent} si è fermato con un errore",
+      "allow": "Consenti",
+      "deny": "Rifiuta",
+      "reply": "Rispondi",
+      "notSent": "La tua risposta non è stata inviata",
+      "notSentBody": "Apri la chat per rispondere lì."
     }
   },
   "modes": {
@@ -9417,10 +9441,8 @@
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "Apri cartella",
-      "line231JsxTextCopyPath": "Copia percorso",
       "line390JsxTextOpenInTab": "Apri in scheda",
       "line402JsxTextCheckpointHistory": "Cronologia delle versioni",
-      "line420JsxTextCopyPath": "Copia percorso",
       "line604JsxTextThisFolderIsEmpty": "Questa cartella è vuota",
       "line606JsxTextNoFilesOrSubfoldersAtThisPathIn": "Nessun file o sottocartella in questo percorso nella versione attuale."
     },
@@ -29083,7 +29105,8 @@
   "imageMenu": {
     "copyImage": "Copia immagine",
     "saveImage": "Salva immagine",
-    "imageCopied": "Immagine copiata",
+    "copy": "Copia",
+    "filename": "Nome del file",
     "imageCopyFailed": "Impossibile copiare l’immagine",
     "imageSaveFailed": "Impossibile salvare l’immagine"
   },
@@ -31098,7 +31121,6 @@
       "copy": "Copia",
       "copied": "Copiato",
       "moreActions": "Altre azioni",
-      "copyMarkdown": "Copia come Markdown",
       "jumpToLatest": "Vai al più recente",
       "unread": "Nuovo",
       "replyFailed": "Risposta non riuscita.",
@@ -31253,7 +31275,63 @@
         "phone": "Chiamata",
         "changeRequest": "Richiesta di modifica #{number}",
         "changeRequestPlain": "Richiesta di modifica"
-      }
+      },
+      "progress": {
+        "stillOnStep": "Ancora su questo passaggio",
+        "place": "{number} di {total}",
+        "workedFor": "Ha lavorato {time}",
+        "doneIn": "Fatto in {time}",
+        "steps": "{count, plural, one {# passaggio} other {# passaggi}}",
+        "more": "{count, plural, one {un altro} other {altri #}}"
+      },
+      "stepOn": {
+        "read": "Legge {name}",
+        "change": "Modifica {name}",
+        "search": "Cerca {name}"
+      },
+      "backToPlace": "Torna dov’eri",
+      "dayToday": "Oggi",
+      "dayYesterday": "Ieri",
+      "placeholderWorking": "Aggiungi qualcosa, continua a lavorare",
+      "placeholderAsk": "Rispondi o scrivi altro",
+      "stopFailed": "Impossibile fermare il lavoro. Riprova.",
+      "notRightStart": "Non va bene:",
+      "aboutFile": "Su {name}:",
+      "copyLink": "Copia link",
+      "useAgain": "Usa di nuovo",
+      "askAgain": "Chiedi di nuovo",
+      "notRight": "Non va bene",
+      "sources": "Fonti",
+      "sourcesFailed": "Fonti non caricate",
+      "sourcesNone": "Nessuna pagina web o file letto in questa sessione.",
+      "showMore": "Mostra altro",
+      "showLess": "Mostra meno",
+      "find": {
+        "title": "Cerca nella chat",
+        "placeholder": "Cerca un messaggio",
+        "filesPlaceholder": "Cerca un file",
+        "messages": "Messaggi",
+        "files": "File",
+        "close": "Chiudi",
+        "none": "Nessun messaggio corrisponde",
+        "noFiles": "Nessun file in questa chat",
+        "reading": "Lettura dei messaggi precedenti"
+      },
+      "away": {
+        "done": "{count, plural, one {# attività completata} other {# attività completate}}",
+        "needsYou": "{count, plural, one {# ti aspetta} other {# ti aspettano}}",
+        "line": "Mentre eri via: {summary}"
+      },
+      "uploads": {
+        "sending": "{count, plural, one {Carico # file, poi invio} other {Carico # file, poi invio}}",
+        "cancel": "Annulla"
+      },
+      "remindHow": "Scrivi l’ora in inglese, es. /remind tomorrow 9am invia la fattura",
+      "remindUnread": "Nessun orario trovato in questo promemoria",
+      "remindNoChat": "Invia un primo messaggio, poi imposta il promemoria",
+      "remindThisChat": "questa chat",
+      "stopped": "Fermato prima di una risposta",
+      "sessionsBehind": "{count, plural, one {# sessione} other {# sessioni}}"
     },
     "add": {
       "tabsLabel": "In evidenza",
@@ -31265,7 +31343,9 @@
       "unpin": "Rimuovi",
       "unpinned": "{name} non è più in evidenza",
       "morePins": "Altri {count} in evidenza",
-      "full": "La barra contiene al massimo {count} elementi. Rimuovine uno."
+      "full": "La barra contiene al massimo {count} elementi. Rimuovine uno.",
+      "changed": "Modificato dall’ultima apertura",
+      "rename": "Rinomina"
     },
     "panel": {
       "label": "Dettagli di {name}",
@@ -31344,7 +31424,10 @@
         "search": "Cerca o apri…",
         "sections": "Sezioni",
         "recent": "Recenti",
-        "matches": "Risultati"
+        "matches": "Risultati",
+        "working": "{count, plural, other {# in corso}}",
+        "open": "Aperto",
+        "closed": "Chiuse di recente"
       },
       "editSkills": "Modifica skill",
       "noSkills": "Ancora nessuna skill.",
@@ -31365,7 +31448,10 @@
         "access": "Accesso",
         "goal": "Obiettivo",
         "task": "Attività"
-      }
+      },
+      "askAbout": "Chiedi di questo",
+      "session": "Sessione",
+      "sessionViews": "Cosa mostrare di questa sessione"
     },
     "tabs": {
       "work": "Attività",
@@ -31514,7 +31600,23 @@
       "unpinTop": "Rimuovi dall’alto",
       "pinRail": "Fissa nella barra sinistra",
       "unpinRail": "Rimuovi dalla barra sinistra",
-      "chatSettings": "Impostazioni chat"
+      "chatSettings": "Impostazioni chat",
+      "step": "{title} · {number} di {total}",
+      "draft": "Bozza: {text}",
+      "needs": {
+        "answer": "Rispondi: {title}",
+        "approve": "Approva: {title}",
+        "review": "Rivedi: {title}"
+      },
+      "markUnread": "Segna come non letto",
+      "markUnreadFailed": "Impossibile segnare come non letto",
+      "quiet": "Inattivi",
+      "only": {
+        "needs_you": "Solo gli agenti che ti aspettano",
+        "unread": "Solo gli agenti non letti",
+        "working": "Solo gli agenti al lavoro"
+      },
+      "clearFilter": "Rimuovi"
     },
     "home": {
       "templates": "Parti da un modello",
@@ -31533,7 +31635,9 @@
       "archived": "Archiviato",
       "textFromPhone": "Scrivi dal telefono",
       "changeRequests": "{count, plural, one {# richiesta di modifica} other {# richieste di modifica}}",
-      "workingOn": "Al lavoro su {count, plural, one {# cosa} other {# cose}}"
+      "workingOn": "Al lavoro su {count, plural, one {# cosa} other {# cose}}",
+      "more": "Altro",
+      "openAgent": "Apri la chat con {name}"
     },
     "apps": {
       "search": "Cerca app",
@@ -31554,7 +31658,9 @@
       "openFile": "Apri {name}",
       "copyLink": "Copia link",
       "copied": "Copiato",
-      "download": "Scarica"
+      "download": "Scarica",
+      "openAll": "Apri tutti e {count}",
+      "updated": "Aggiornato"
     },
     "media": {
       "empty": "{name} non ha ancora condiviso nulla",
@@ -31690,7 +31796,8 @@
       "open": "Apri",
       "waiting": "In attesa della tua risposta",
       "cancelReminder": "Cancel reminder",
-      "cancelReminderOf": "Cancel the reminder “{title}”"
+      "cancelReminderOf": "Cancel the reminder “{title}”",
+      "step": "{title} · {number} di {total}"
     },
     "add": {
       "label": "Aggiungi un’attività",
@@ -32424,7 +32531,8 @@
       "emptyTeamDescription": "Qui compaiono gli agenti condivisi con il workspace.",
       "activityLoadFailed": "Impossibile caricare l'attività degli agenti",
       "tasksNeedYou": "{count, plural, one {# attività ha bisogno di te} other {# attività hanno bisogno di te}}",
-      "openTasks": "Apri Attività"
+      "openTasks": "Apri Attività",
+      "step": "{title} · {number} di {total}"
     },
     "create": {
       "nameTaken": "Un altro agente ha già questo nome. Scegline un altro.",
@@ -32667,6 +32775,53 @@
         "description": "Questa risposta viene da un modello di riserva. Puoi scegliere quale usa Kortix.",
         "cta": "Scegli modello di riserva"
       }
+    }
+  },
+  "fileActions": {
+    "open": "Apri",
+    "openInNewWindow": "Apri in una nuova finestra",
+    "openInDefaultApp": "Apri nell’app predefinita",
+    "quickLook": "Visualizzazione rapida",
+    "copyLink": "Copia link",
+    "copyAbsolutePath": "Percorso assoluto",
+    "copyRelativePath": "Percorso relativo",
+    "copyFile": "Copia file",
+    "download": "Scarica",
+    "downloadAs": "Scarica come…",
+    "showInFinder": "Mostra nel Finder",
+    "showInExplorer": "Mostra in Esplora file",
+    "showInFolder": "Mostra nella cartella",
+    "share": "Condividi…",
+    "linkCopied": "Link copiato",
+    "pathCopied": "Percorso copiato",
+    "fileCopied": "File copiato",
+    "failed": "Non ha funzionato",
+    "downloaded": "{name} scaricato",
+    "downloadFailed": "{name} non è stato scaricato",
+    "copied": "Copiato",
+    "printInApp": "Stampalo dall’app che si è aperta",
+    "why": {
+      "nothingToDownload": "Ancora niente da scaricare",
+      "nothingToFilter": "Ancora niente da filtrare",
+      "nothingToOpen": "Ancora niente da aprire",
+      "first": "Questo è il primo",
+      "last": "Questo è l’ultimo",
+      "empty": "Il file è vuoto",
+      "loading": "Il file è ancora in caricamento"
+    }
+  },
+  "desktopApp": {
+    "restartToUpdate": "Riavvia per aggiornare",
+    "openAtLogin": "Apri all’accesso",
+    "openAtLoginDescription": "Kortix si avvia quando accedi a questo computer.",
+    "offline": "Sei offline. Quello che scrivi resta salvato.",
+    "find": {
+      "placeholder": "Cerca in questa pagina",
+      "none": "Nessun risultato",
+      "count": "{at} di {count}",
+      "previous": "Risultato precedente",
+      "next": "Risultato successivo",
+      "close": "Chiudi"
     }
   }
 }

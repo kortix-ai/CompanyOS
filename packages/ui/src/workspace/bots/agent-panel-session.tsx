@@ -1,8 +1,8 @@
 'use client';
 
-import type { BotRunStep } from '@kortix/sdk';
-import { useSession } from '@kortix/sdk/react';
-import { useEffect } from 'react';
+import type { BotRun, BotRunStep } from '@kortix/sdk';
+import { useAllBotRuns, useSession } from '@kortix/sdk/react';
+import { createContext, useContext, useEffect } from 'react';
 
 import { markSessionOnScreen } from '../../internal/lib/web-notifications';
 import { cn } from '../../lib/utils';
@@ -10,6 +10,7 @@ import { useOptionalSessionPanel } from '../../session/panel/session-panel-provi
 import { SubagentBody, SubagentMessageBox, useSubagent } from '../../session/agents/subagent-dialog-content';
 import { useLinkedSession, linkedStatusOf } from '../../session/reference/linked-session';
 import { useSessionMadeRow } from '../../session/reference/session-made-pills';
+import type { SessionDisplayStatus } from '../../session/actions/session-label';
 import { TranscriptPlanContext } from '../../session/thread/plan-surface';
 import { TranscriptFloatContext } from '../../session/thread/transcript-float';
 import { SessionThread } from '../../session/thread/session-thread';
@@ -23,12 +24,29 @@ import { PlanCard } from './work-progress-parts';
 export function PanelSession({ projectId, sessionId }: { projectId: string; sessionId: string }) {
   // The app has one live runtime. A chat that mounts its own session holds it, so there the tab reads
   // this session from the API (`SessionPeek`) and steers it, and never takes the runtime from the chat.
+  const row = useLinkedSession(projectId, sessionId).data;
+  const run = useAllBotRuns(projectId).data?.find((item) => item.session_id === sessionId);
+  const status = panelStatus(row ? linkedStatusOf(row) : undefined, run?.status);
   const Body = useOptionalSessionPanel() ? SessionBesideChat : LiveSession;
   return (
-    <TranscriptPlanContext.Provider value={SessionPlan}>
-      <Body projectId={projectId} sessionId={sessionId} />
-    </TranscriptPlanContext.Provider>
+    <PanelStatusContext.Provider value={status}>
+      <TranscriptPlanContext.Provider value={SessionPlan}>
+        <Body projectId={projectId} sessionId={sessionId} />
+      </TranscriptPlanContext.Provider>
+    </PanelStatusContext.Provider>
   );
+}
+
+/** What the session of the tab does now, as its plan reads it. */
+const PanelStatusContext = createContext<BotRun['status']>('running');
+
+const RUN_STATUS_OF: Partial<Record<SessionDisplayStatus, BotRun['status']>> = { done: 'done', failed: 'failed', stopped: 'failed' };
+
+/** Whether the work goes on, from the session's row and its run. Either can be a read old, so it ended only when neither says that it runs. Pure. */
+export function panelStatus(session: SessionDisplayStatus | undefined, run: BotRun['status'] | undefined): BotRun['status'] {
+  const row = session ? (RUN_STATUS_OF[session] ?? 'running') : undefined;
+  if (row === 'running' || run === 'running') return 'running';
+  return row ?? run ?? 'running';
 }
 
 const STEP_OF: Record<string, BotRunStep['status']> = { completed: 'completed', in_progress: 'in_progress' };
@@ -36,7 +54,7 @@ const STEP_OF: Record<string, BotRunStep['status']> = { completed: 'completed', 
 /** The plan of the session, in its conversation: every task, a finished one checked and struck through. */
 function SessionPlan({ sessionId }: { sessionId: string }) {
   const plan = useSessionPlan(sessionId);
-  return <PlanCard steps={plan.filter((step) => step.status !== 'cancelled').map((step) => ({ title: step.content, status: STEP_OF[step.status] ?? 'pending' }))} />;
+  return <PlanCard status={useContext(PanelStatusContext)} steps={plan.filter((step) => step.status !== 'cancelled').map((step) => ({ title: step.content, status: STEP_OF[step.status] ?? 'pending' }))} />;
 }
 
 function LiveSession({ projectId, sessionId }: { projectId: string; sessionId: string }) {

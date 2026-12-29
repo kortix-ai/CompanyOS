@@ -1,6 +1,6 @@
 'use client';
 
-import type { BotRunStep } from '@kortix/sdk';
+import type { BotRun, BotRunStep } from '@kortix/sdk';
 import { useEffect, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -54,12 +54,15 @@ export function LineHook({ next = false }: { next?: boolean }) {
 /** A plan this long folds its finished steps; a shorter one shows them all. */
 const FOLD_OVER = 8;
 
-/** The plan of a session, in its conversation: every step, a finished one checked. It scrolls with the messages. */
-export function PlanCard({ steps }: { steps: readonly BotRunStep[] }) {
+/**
+ * The plan of a session, in its conversation: every step, a finished one checked. It scrolls with the messages.
+ * `status`: what the session does now, so a step left open spins only while it works.
+ */
+export function PlanCard({ steps, status }: { steps: readonly BotRunStep[]; status: BotRun['status'] }) {
   if (steps.length === 0) return null;
   return (
     <div data-testid="plan-card" className="bg-secondary w-full rounded-2xl px-4 py-3 text-left">
-      <BotTaskSteps steps={shownSteps({ status: 'running', steps })} fold={steps.length > FOLD_OVER} />
+      <BotTaskSteps steps={shownSteps({ status, steps })} fold={steps.length > FOLD_OVER} />
     </div>
   );
 }

@@ -538,7 +538,7 @@ function ThreadWorkingItem({
       {others.slice(0, OTHER_WORK_SHOWN).map((work, index) => (
         <BackgroundWorkLine key={work.runId} next={index > 0 || !!about} about={work.title} onOpen={onOpenWork ? () => onOpenWork(work.sessionId, work.title) : undefined} />
       ))}
-      {others.length > OTHER_WORK_SHOWN ? <p className="text-muted-foreground px-1 text-xs tabular-nums">{t('progress.more', { count: others.length - OTHER_WORK_SHOWN })}</p> : null}
+      {others.length > OTHER_WORK_SHOWN ? <p className="text-muted-foreground pl-7.5 text-xs tabular-nums">{t('progress.more', { count: others.length - OTHER_WORK_SHOWN })}</p> : null}
     </div>
   );
 }
@@ -635,7 +635,7 @@ function BackgroundWorkLine({
       <TaskStatusGlyph task={{ kind: 'task', status: 'working' }} className="size-3.5 [&_svg]:size-3.5" />
       {/* The mark says that it runs; a screen reader hears the sentence. */}
       <span className="sr-only">{t.rich(sentence, { title: about, b: (chunks) => chunks })}</span>
-      <span aria-hidden className="text-foreground min-w-0 truncate">
+      <span aria-hidden title={about} className="text-foreground min-w-0 truncate">
         {about}
       </span>
     </>

@@ -43,7 +43,7 @@ function ArtifactPill({ artifact, className }: { artifact: Artifact; className?:
       className={cn(PILL, className)}
     >
       <Glyph aria-hidden className="size-3.5 shrink-0" />
-      <span className="min-w-0 truncate">{artifact.title}</span>
+      <span title={artifact.title} className="max-w-48 min-w-0 truncate">{artifact.title}</span>
       {versions > 1 ? <span className="shrink-0 tabular-nums">{`· ${t('versions', { count: versions })}`}</span> : null}
     </button>
   );

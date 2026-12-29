@@ -28,10 +28,10 @@ import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
 import { ReplySessionsButton } from './reply-sessions-line';
-import { bubbleCorners, messageTime, originIsButton, originsOnce, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type WorkStep } from './bot-conversation-items';
+import { bubbleCorners, messageTime, originsOnce, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type WorkStep } from './bot-conversation-items';
 import { dmKey, storedIdOf } from './bot-conversation-dm';
 import { shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
-import { MessageOrigin } from './message-origin';
+import { MessageOrigin, SourceLabel } from './message-origin';
 import { BotMessageActions } from './bot-message-actions';
 import { TaskStatusGlyph, useTaskStatusWord, useTaskWhen } from './tasks/task-status';
 import { BotFileCard } from './bot-result-card';
@@ -427,6 +427,7 @@ function PostItem({
     // The actions stand at the bubble's bottom edge, beside its last line.
     <div data-item-key={target} className={cn('group/message flex w-full items-end gap-1', ITEM_SCROLL_MARGIN, entering && ENTER)}>
       <Bubble variant="secondary" align="start" className={cn('mr-0', shapes[0], BUBBLE_WIDTH, hasBlock && ['w-full', BLOCK_IN_BUBBLE])}>
+        {item.origin ? <MessageOrigin origin={item.origin} className="mb-1.5 -ml-1" /> : null}
         <div className={REPLY_CLASS}>
           <ThrottledMarkdown content={words} isStreaming={writing} revealKey={writing ? item.key : undefined} />
         </div>
@@ -442,11 +443,9 @@ function PostItem({
   return (
     <PostedBy sessionId={item.workSessionId}>
       <div data-item-key={message ? undefined : target} className={cn('flex w-full flex-col items-start gap-0.5', item.origin && 'not-first:mt-3', !message && ITEM_SCROLL_MARGIN)}>
-        {item.origin ? (
-          <div className={cn('flex', BUBBLE_WIDTH, entering && ENTER)}>
-            {/* The first part of the stack: tight where the bubble under it joins (`runPartCorners`). */}
-            <MessageOrigin origin={item.origin} corners={shapes[0] && originIsButton(item.origin) ? bubbleCorners(0, 2, 'start') : undefined} />
-          </div>
+        {item.origin && !message ? (
+          // Only files or artifacts: no bubble to stand in, so it stands over the first card.
+          <MessageOrigin origin={item.origin} className={cn('mb-1 w-full', entering && ENTER)} />
         ) : item.answers ? (
           <AnswersLine answers={item.answers} onShow={onShowMessage} align="start" />
         ) : null}
@@ -1068,10 +1067,9 @@ const SPOKEN_STATUSES: ReadonlySet<BotTask['status']> = new Set(['scheduled', 'n
 function ReminderRow({ item, entering }: { item: Extract<ConversationItem, { kind: 'reminder' }>; entering: boolean }) {
   const t = useTranslations('botPage.chat');
   return (
-    <p title={item.text || undefined} className={cn('text-muted-foreground flex items-center gap-2 px-1 py-1 text-xs', entering && ENTER)}>
-      <BellSimpleIcon aria-hidden className="size-3.5 shrink-0" />
-      {t(item.recurring ? 'reminderRecurring' : 'reminder')}
-    </p>
+    <div title={item.text || undefined} className={cn('flex py-1', entering && ENTER)}>
+      <SourceLabel source="reminder" name={item.recurring ? t('reminderRecurring') : null} />
+    </div>
   );
 }
 
@@ -1100,7 +1098,7 @@ function ReminderChip({ item, botId, entering }: { item: Extract<ConversationIte
   return (
     <div className={cn('flex', BUBBLE_WIDTH, entering && ENTER)}>
       <span className={STATIC_CHIP}>
-        <BellSimpleIcon aria-hidden className="text-muted-foreground" />
+        <BellSimpleIcon aria-hidden weight="fill" className="text-kortix-orange" />
         <span className={cn('min-w-0 truncate', text && 'sr-only')}>{t('reminder')}</span>
         {text ? (
           <span className="min-w-0 truncate" title={text}>

@@ -117,15 +117,23 @@ mock.module('@/lib/files/hooks', () => ({
     reads.push(path && `text:${path}`);
     return { data: undefined, isLoading: false, error: null, refetch: none };
   },
-  useSandboxFileBlob: (_url: string | undefined, path: string | undefined) => {
+  useSandboxFileDataUrl: (
+    _url: string | undefined,
+    path: string | undefined,
+    name: string,
+    tooLarge: (size: number | undefined) => boolean,
+  ) => {
     reads.push(path && `blob:${path}`);
-    if (path && blobBase64)
-      return { data: { size: fileSize }, isLoading: false, error: null, refetch: none };
-    return { data: undefined, isLoading: !!path, error: null, refetch: none };
+    if (!path || !blobBase64) return { data: undefined, isLoading: !!path, error: null, refetch: none };
+    // A file with no known type: an empty media type, as React Native's reader writes it.
+    const dataUrl = `data:${name.endsWith('.pdf') ? 'application/pdf' : ''};base64,${blobBase64}`;
+    return {
+      data: tooLarge(fileSize) ? { size: fileSize } : { size: fileSize, dataUrl },
+      isLoading: false,
+      error: null,
+      refetch: none,
+    };
   },
-  // A file with no known type: an empty media type, as React Native's reader writes it.
-  blobToDataURL: async (_blob: unknown, name: string) =>
-    `data:${name.endsWith('.pdf') ? 'application/pdf' : ''};base64,${blobBase64 ?? ''}`,
   downloadSandboxFileToCache: async () => 'file:///cache/download',
   downloadSandboxFileForPreview: async (_url: string, path: string) => {
     reads.push(`file:${path}`);

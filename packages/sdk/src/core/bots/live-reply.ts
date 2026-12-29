@@ -144,7 +144,7 @@ function activityTargetOf(blocks: readonly SessionLogBlock[]): string | null {
   const input = last.input as Record<string, unknown>;
   const name = last.name.toLowerCase().replace(/-/g, '_');
   const cut = (text: string | null) => (text ? text.slice(0, TARGET_MAX) : null);
-  if (['read', 'edit', 'write', 'morph_edit'].includes(name)) return cut(firstString(input, ['path', 'filePath', 'file_path', 'target_file'])?.replace(/\/+$/, '').split('/').pop() ?? null);
+  if (['read', 'edit', 'write', 'morph_edit'].includes(name)) return cut(firstString(input, ['path', 'filePath', 'file_path', 'target_file'])?.split('/').filter(Boolean).pop() ?? null);
   if (['websearch', 'web_search', 'image_search'].includes(name)) return cut(firstString(input, ['query', 'q']));
   if (['webfetch', 'web_fetch', 'scrape_webpage'].includes(name)) return cut(/^https?:\/\/(?:www\.)?([^/:?#@\s]+)(?=[/:?#]|$)/i.exec(firstString(input, ['url', 'urls']) ?? '')?.[1] ?? null);
   return null;

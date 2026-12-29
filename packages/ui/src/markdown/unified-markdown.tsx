@@ -1,6 +1,6 @@
 'use client';
 
-import { imagePathProps } from '../session/media/image-path';
+import { imagePathProps } from '../lib/image-path';
 import { CopyableTable } from './copyable-table';
 import { appLink } from './app-links';
 import { AppLinkHoverCard } from './app-link-hover-card';

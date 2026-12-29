@@ -21,7 +21,7 @@
 
 import { Fragment, type ReactNode } from 'react';
 
-import { imagePathProps } from '../media/image-path';
+import { imagePathProps } from '../../lib/image-path';
 import { Badge } from '../../primitives/badge';
 import { Close } from '../../icons/close';
 import { cn } from '../../lib/utils';

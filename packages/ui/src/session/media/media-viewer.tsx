@@ -38,7 +38,7 @@ import { errorToast } from '../../primitives/toast';
 import { useLatestRef } from '../composer/hooks/use-latest-ref';
 import { ViewerOriginContext } from '../composer/image-context';
 import { canReadImage, copyImage, saveImage } from './image-actions';
-import { IMAGE_PATH, imagePathProps } from './image-path';
+import { IMAGE_PATH, imagePathProps } from '../../lib/image-path';
 import { Close } from '../../icons/close';
 import { useTranslations } from '../../i18n';
 import { VisuallyHidden } from '../../lib/base-ui-compat';

@@ -21,7 +21,7 @@ import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
 import Loading from '../../primitives/loading';
 import { type GalleryBox, galleryBoxes, tileRatio } from './gallery-rows';
-import { imagePathProps } from './image-path';
+import { imagePathProps } from '../../lib/image-path';
 import { MediaViewer, type MediaSource, type MediaViewerItem } from './media-viewer';
 import { useFileImage } from './use-file-image';
 

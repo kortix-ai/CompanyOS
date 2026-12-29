@@ -17,7 +17,7 @@ import { CopyMenuItem } from '../../internal/components/copy-menu-item';
 import { DownloadIcon } from '../../icons/download';
 import { isDesktop } from '../../internal/lib/desktop-detect';
 import { copyDesktopFilePath, desktopCopiesFiles, desktopHasFiles, openDesktopWindow, revealDesktopFile } from '../../internal/lib/desktop';
-import { isApplePlatform } from '../../internal/lib/keys';
+import { isApplePlatform } from '../../lib/keys';
 import { track } from '../../lib/telemetry';
 import {
   ContextMenu,

@@ -1163,6 +1163,9 @@ function scanFile(file) {
           catalogRoot === 'STEPS') ||
         (file === path.join(uiSrcDir, 'session/tool/shared/patch-helpers.tsx') &&
           catalogRoot === 'PATCH_TYPE_STYLE') ||
+        // File extensions by print kind, read by code only.
+        (file === path.join(uiSrcDir, 'files/actions/file-paths.ts') &&
+          catalogRoot === 'PRINT_KINDS') ||
         (file === path.join(uiSrcDir, 'customize/shared/allow-ask-block-labels.ts') &&
           catalogRoot === 'POLICY_SEGMENTS') ||
         (file === path.join(srcDir, 'features/workspace/command-palette.tsx') &&

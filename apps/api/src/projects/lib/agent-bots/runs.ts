@@ -24,6 +24,7 @@ import { randomUUID } from 'node:crypto';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
+import { qualifiedColumn } from '../../../shared/sql-qualified-column';
 import { projectsView } from '../../../workspaces/rows';
 import { listActiveRemindersOfSessions, rearmSessionReminders } from '../session-reminders';
 import { captureBotTaskEvent } from './task-events';
@@ -549,7 +550,7 @@ export async function loadChildRunCounts(
   const rows = await db
     .select({ chatId: agentChatRuns.chatId, sessionId: agentChatRuns.sessionId, trigger: agentChatRuns.trigger, status: agentChatRuns.status, createdAt: agentChatRuns.createdAt, steps: agentChatRuns.steps,
       // A thread's worker is one session for many asks: its work began at the newest one, not at its first start.
-      askedAt: sql<string | null>`case when ${agentChatRuns.trigger} = 'thread' then (select max(m.created_at) from kortix.agent_chat_messages m where m.chat_id = ${agentChatRuns.chatId} and m.author = 'person' and coalesce(m.thread_root_id, m.message_id) = ${agentChatRuns.threadRootId}) end` })
+      askedAt: sql<string | null>`case when ${qualifiedColumn(agentChatRuns.trigger)} = 'thread' then (select max(m.created_at) from kortix.agent_chat_messages m where m.chat_id = ${qualifiedColumn(agentChatRuns.chatId)} and m.author = 'person' and coalesce(m.thread_root_id, m.message_id) = ${qualifiedColumn(agentChatRuns.threadRootId)}) end` })
     .from(agentChatRuns)
     .where(
       and(

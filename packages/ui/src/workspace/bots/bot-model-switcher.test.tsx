@@ -61,11 +61,14 @@ let answer: () => Response | Promise<Response>;
 let root: Root;
 /** The viewer may change the workspace's models. */
 let mayWriteModels = true;
+/** The permission answer was served. */
+let permissionServed = false;
 /** The workspace's default for My Kortix, as `GET /model-defaults` serves it. */
 let myKortixDefault: string | undefined;
 
 beforeEach(() => {
   mayWriteModels = true;
+  permissionServed = false;
   myKortixDefault = undefined;
   answer = refused;
   writes.length = 0;
@@ -78,6 +81,7 @@ beforeEach(() => {
     fetch: async (input, init) => {
       const path = new URL(String(input)).pathname;
       if (path.endsWith('/effective:batch')) {
+        permissionServed = true;
         const { probes } = JSON.parse(String(init?.body)) as { probes: Array<{ action: string }> };
         return Response.json({ results: probes.map(({ action }) => ({ action, resource_type: 'project', resource_id: 'p1', allowed: action !== 'project.model.write' || mayWriteModels, reason: 'role' })) });
       }
@@ -107,6 +111,10 @@ afterEach(async () => {
 afterAll(() => configureKortix({ backendUrl: '', getToken: async () => null }));
 
 const settle = () => act(async () => void (await Bun.sleep(5)));
+/** Wait for `ready`: an answer can take longer than one settle on a busy machine. */
+const until = async (ready: () => boolean) => {
+  for (let i = 0; i < 200 && !ready(); i++) await settle();
+};
 const draw = async (bot: Parameters<typeof BotModelSwitcher>[0]['bot']) => {
   await act(async () =>
     root.render(
@@ -146,9 +154,11 @@ test("My Kortix's model opens and saves as the workspace's default for it", asyn
     return Response.json({ ok: true });
   };
   await draw(MY_KORTIX);
+  await until(() => !trigger().disabled);
   expect(trigger().disabled).toBe(false);
   await open();
   await pick('Synthetic Two');
+  await until(() => !!document.querySelector('button')?.textContent?.includes('Synthetic Two'));
   expect(writes).toEqual(['PUT /v1/workspaces/p1/model-defaults {"scope":"agent","agentName":"mykortix","model":"synthetic/two"}']);
   expect(toasts).toEqual([]);
   // The control names the saved model once the defaults are read again.
@@ -158,6 +168,9 @@ test("My Kortix's model opens and saves as the workspace's default for it", asyn
 test('a person who may not change models sees the model of My Kortix and cannot open it', async () => {
   mayWriteModels = false;
   await draw(MY_KORTIX);
+  await until(() => permissionServed);
+  await settle();
+  expect(permissionServed).toBe(true);
   expect(trigger().disabled).toBe(true);
   await open();
   expect(document.body.textContent).not.toContain('Synthetic Two');
@@ -167,8 +180,10 @@ test('a person who may not change models sees the model of My Kortix and cannot 
 test('a refused model for My Kortix shows the reason once', async () => {
   answer = () => Response.json({ error: 'Model "synthetic/two" is not available for this account', code: 'model_not_servable' }, { status: 409 });
   await draw(MY_KORTIX);
+  await until(() => !trigger().disabled);
   await open();
   await pick('Synthetic Two');
+  await until(() => toasts.length > 0);
   expect(toasts).toEqual(['Model "synthetic/two" is not available for this account']);
 });
 

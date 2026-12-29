@@ -29,4 +29,25 @@ function rendererGoneDetail(details, heapUse) {
   return Number.isFinite(heapUse) ? `${exit}, JS heap ${Math.round(heapUse * 100)}% full` : exit;
 }
 
-module.exports = { rendererGoneDetail, rendererGoneNeedsRecovery };
+/**
+ * Keep a window's last heap reading, until its page changes or a report takes it:
+ * a page that dies before its first reading must not get the number of another.
+ *
+ * @param {import('electron').WebContents} webContents
+ * @returns {() => unknown} takes the reading
+ */
+function watchHeapUse(webContents) {
+  let heapUse = null;
+  const take = () => {
+    const last = heapUse;
+    heapUse = null;
+    return last;
+  };
+  webContents.ipc.on('kortix:heap-use', (_event, use) => {
+    heapUse = use;
+  });
+  webContents.on('did-navigate', take);
+  return take;
+}
+
+module.exports = { rendererGoneDetail, rendererGoneNeedsRecovery, watchHeapUse };

@@ -791,9 +791,8 @@ export interface PostPart {
 }
 
 /**
- * A post cut where its ```openui blocks stand, in order: a block is drawn on
- * the page, between the bubbles that hold the words. A post without one is one
- * part. Pure.
+ * A post cut where its ```openui blocks stand, in order, so a quote can leave
+ * the blocks out. A post without one is one part. Pure.
  */
 export function postParts(text: string): PostPart[] {
   if (!text.trim()) return [];
@@ -876,20 +875,19 @@ export function bubbleCorners(index: number, count: number, edge: 'start' | 'end
 const UNJOINED_KINDS: ReadonlySet<ConversationItem['kind']> = new Set(['task', 'reminder', 'approval', 'remind', 'notice', 'working']);
 
 /**
- * The parts an item stacks in a run, in order: a post's bubbles, each card
- * under it (artifacts, then files), and the blocks between them; what the
- * Agent showed: one card each, under one for the calls with nothing to open. `false`: a
- * block, drawn on the page, which no bubble joins.
+ * How many parts an item stacks in a run: a post's bubble and each card under
+ * it (artifacts, then files); what the Agent showed: one card each, under one
+ * for the calls with nothing to open.
  */
-function stackedParts(item: ConversationItem): boolean[] {
+function stackedParts(item: ConversationItem): number {
   if (item.kind === 'result') {
     const shown = shownResults(item.calls, item.at).length;
     const inline = shown === 0 || item.calls.some((call) => shownResults([call], item.at).length === 0);
-    return Array.from({ length: shown + (inline ? 1 : 0) }, () => true);
+    return shown + (inline ? 1 : 0);
   }
-  if (item.kind !== 'bot') return UNJOINED_KINDS.has(item.kind) ? [] : [true];
+  if (item.kind !== 'bot') return UNJOINED_KINDS.has(item.kind) ? 0 : 1;
   const cards = (item.artifacts?.length ?? 0) + new Set(item.files?.map((file) => file.path)).size;
-  return [...postParts(item.text).map((part) => part.kind === 'words'), ...Array.from({ length: cards }, () => true)];
+  return (item.text.trim() ? 1 : 0) + cards;
 }
 
 /** The origin opens something, so it is drawn as a button: a reminder and a channel are a plain line. Pure. */
@@ -902,20 +900,15 @@ export function originIsButton(origin: { kind: string; id: string | null }): boo
  * `edge`): the text bubbles and the cards under them join as one stack. An
  * item that names what it answers or came from (a line above its bubble) starts a new
  * stack, whose first part is the origin's button where it has one
- * (`originIsButton`). A new stack also starts at what follows a chip, a caption or a drawn block (which
- * has no corners: ''). One list per item. Pure.
+ * (`originIsButton`). A new stack also starts at what follows a chip or a caption. One list per item. Pure.
  */
 export function runPartCorners(items: readonly ConversationItem[], edge: 'start' | 'end'): string[][] {
   const stacks: number[] = [];
   let open = false;
   const places = items.map((item) => {
     const parts = stackedParts(item);
-    if (parts.length === 0 || ((item.kind === 'bot' || item.kind === 'person') && item.answers) || (item.kind === 'bot' && item.origin)) open = false;
-    const place = parts.map((joins, index) => {
-      if (!joins) {
-        open = false;
-        return null;
-      }
+    if (parts === 0 || ((item.kind === 'bot' || item.kind === 'person') && item.answers) || (item.kind === 'bot' && item.origin)) open = false;
+    const place = Array.from({ length: parts }, (_, index) => {
       // The origin's button is the stack's first part: the bubble under it joins it.
       if (!open) stacks.push(index === 0 && item.kind === 'bot' && item.origin && originIsButton(item.origin) ? 1 : 0);
       open = true;
@@ -926,7 +919,7 @@ export function runPartCorners(items: readonly ConversationItem[], edge: 'start'
     if (item.kind === 'person' && item.unsent !== undefined) open = false;
     return place;
   });
-  return places.map((place) => place.map((part) => (part ? bubbleCorners(part.at, stacks[part.stack]!, edge) : '')));
+  return places.map((place) => place.map((part) => bubbleCorners(part.at, stacks[part.stack]!, edge)));
 }
 
 /** `items` of one run with each origin named once: a post from the same origin as the one above it needs no second button. Pure. */

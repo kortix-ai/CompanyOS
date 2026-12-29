@@ -633,9 +633,9 @@ describe('postParts', () => {
 });
 
 describe('runPartCorners', () => {
-  test('a block stands on the page: the bubbles around it do not join across it', () => {
+  test('a post with a drawn block is one bubble, joined to the next like any other', () => {
     const post: ConversationItem = { ...bot('b1'), text: 'Pro fits best.\n\n```openui\nroot = Badge("New")\n```\n\nWant me to switch?' } as ConversationItem;
-    expect(runPartCorners([post, bot('b2')], 'start')).toEqual([['rounded-2xl', '', bubbleCorners(0, 2, 'start')], [bubbleCorners(1, 2, 'start')]]);
+    expect(runPartCorners([post, bot('b2')], 'start')).toEqual([[bubbleCorners(0, 2, 'start')], [bubbleCorners(1, 2, 'start')]]);
   });
 
   const bot = (key: string): ConversationItem => ({ kind: 'bot', key, text: key, at: '2026-01-01T00:00:00Z', streaming: false });

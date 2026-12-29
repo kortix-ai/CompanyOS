@@ -28,7 +28,7 @@ import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
 import { ReplySessionsButton } from './reply-sessions-line';
-import { bubbleCorners, messageTime, originIsButton, originsOnce, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type PostPart, type WorkStep } from './bot-conversation-items';
+import { bubbleCorners, messageTime, originIsButton, originsOnce, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type WorkStep } from './bot-conversation-items';
 import { dmKey, storedIdOf } from './bot-conversation-dm';
 import { shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
 import { MessageOrigin } from './message-origin';
@@ -76,6 +76,11 @@ const REPLY_CLASS = cn(
 const ENTER = 'motion-safe:animate-in motion-safe:fade-in-0 duration-(--duration-normal) ease-out';
 /** A bubble's width: four fifths of the column, so the hover actions always fit beside it. */
 const BUBBLE_WIDTH = 'max-w-[80%] min-w-0';
+/**
+ * A drawn block in a bubble: the bubble has the muted fill, so the block's own
+ * muted parts (a number, a picture's place, a bar) take the next step to be seen.
+ */
+const BLOCK_IN_BUBBLE = '[&_[data-genui-block]]:my-3 [&_[data-genui-block]:first-child]:mt-0 [&_[data-genui-block]:last-child]:mb-0 [&_[data-genui-block]]:[--muted:var(--border)]';
 /** Where a message stops when scrolled into view (an opened thread's root): clear of the header and the composer. */
 const ITEM_SCROLL_MARGIN = 'scroll-mt-28 scroll-mb-[calc(var(--composer-dock,5rem)+--spacing(16))]';
 /** A chip of the chat: an outline control as wide as its text, never wider than the bubble column. */
@@ -400,8 +405,9 @@ function PostItem({
   const writing = written !== null;
   // The stored message, for a link, a quote or a reply that points at it.
   const target = item.messageId ? dmKey(item.messageId) : item.key;
-  // A post that only hands over files has no bubble. Its ```openui blocks stand on the page, between the bubbles of its words.
-  const parts = postParts(written ?? item.text);
+  // One reply is one bubble, its ```openui blocks included. A post that only hands over files has none.
+  const words = written ?? item.text;
+  const hasBlock = postParts(words).some((part) => part.kind === 'block');
   const actions = writing ? null : (
     <BotMessageActions
       text={item.text}
@@ -417,43 +423,22 @@ function PostItem({
       onNotRight={chat?.notRight && storedIdOf(item) ? () => chat.notRight!(item) : undefined}
     />
   );
-  const draw = (part: PostPart, index: number) => {
-    const last = index === parts.length - 1;
-    const streaming = writing && last;
-    const markdown = (
-      <div className={REPLY_CLASS}>
-        <ThrottledMarkdown content={part.text} isStreaming={streaming} revealKey={streaming ? `${item.key}:${index}` : undefined} />
-      </div>
-    );
-    return (
-      // The actions stand at the bubble's bottom edge, beside its last line.
-      <div key={index} className="flex w-full items-end gap-1">
-        {part.kind === 'block' ? (
-          // The block brings its own margins and edges: none here, so it is never a box in a box.
-          <div className={cn('w-full py-1 [&_[data-genui-block]]:my-0', BUBBLE_WIDTH)}>{markdown}</div>
-        ) : (
-          <Bubble variant="secondary" align="start" className={cn('mr-0', shapes[index], BUBBLE_WIDTH)}>
-            {markdown}
-          </Bubble>
-        )}
-        {index === 0 ? actions : null}
-      </div>
-    );
-  };
-  const message =
-    parts.length > 0 ? (
-      <div
-        data-item-key={target}
-        className={cn('group/message flex w-full flex-col gap-0.5', ITEM_SCROLL_MARGIN, entering && ENTER)}
-      >
-        {parts.map(draw)}
-      </div>
-    ) : null;
+  const message = words.trim() ? (
+    // The actions stand at the bubble's bottom edge, beside its last line.
+    <div data-item-key={target} className={cn('group/message flex w-full items-end gap-1', ITEM_SCROLL_MARGIN, entering && ENTER)}>
+      <Bubble variant="secondary" align="start" className={cn('mr-0', shapes[0], BUBBLE_WIDTH, hasBlock && ['w-full', BLOCK_IN_BUBBLE])}>
+        <div className={REPLY_CLASS}>
+          <ThrottledMarkdown content={words} isStreaming={writing} revealKey={writing ? item.key : undefined} />
+        </div>
+      </Bubble>
+      {actions}
+    </div>
+  ) : null;
   const artifacts = item.artifacts ?? [];
   const files = item.files?.length ? postFiles(item.files, item.at) : [];
   // Under its text, once that is all there, what the post hands over: the artifacts (the outcome itself) first, then the files, one card each.
   // One shape for every post: a draft whose message brings cards keeps its bubble in place.
-  const cards = shapes.slice(parts.length);
+  const cards = shapes.slice(message ? 1 : 0);
   return (
     <PostedBy sessionId={item.workSessionId}>
       <div data-item-key={message ? undefined : target} className={cn('flex w-full flex-col items-start gap-0.5', item.origin && 'not-first:mt-3', !message && ITEM_SCROLL_MARGIN)}>

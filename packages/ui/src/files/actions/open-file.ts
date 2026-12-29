@@ -6,7 +6,7 @@ import { isDesktop, setDesktopOpenFile } from '../../internal/lib/desktop';
 import { track } from '../../lib/telemetry';
 import { infoToast, successToast } from '../../primitives/toast';
 import { useTranslations } from '../../i18n';
-import { useFileAction } from './file-menu';
+import { useFileAction } from './file-action';
 import { downloadTarget, printFile, type FileTarget } from './file-operations';
 import { absoluteFilePath, printKind } from './file-paths';
 

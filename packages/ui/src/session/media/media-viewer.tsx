@@ -23,7 +23,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import { useFileAction } from '../../files/actions/file-menu';
+import { useFileAction } from '../../files/actions/file-action';
 import { absoluteFilePath, relativeFilePath } from '../../files/actions/file-paths';
 import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { AnimatedCopyIcon } from '../../animated-copy-icon';

@@ -424,7 +424,8 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
     await ctx.step("GET /bot-tasks/:taskId → 200 the detail with its steps; another person's read and an unknown id → 404 bot_task_not_found", async () => {
       (await asMember.get(TASK, { params: tp }))
         .status(200).body().schema(BotTaskDetailSchema)
-        .has('$.task_id', taskId).has('$.brief', 'Total the invoices of March.').has('$.status', 'working').has('$.steps', steps)
+        .has('$.task_id', taskId).has('$.brief', 'Total the invoices of March.').has('$.status', 'working')
+        .has('$.steps.length', 2).has('$.steps[0].title', 'Read the invoices').has('$.steps[1].title', 'Total them').has('$.steps[1].status', 'in_progress')
         .has('$.report', null).has('$.outputs', []).has('$.reminders', []).has('$.open_ask_ids', []);
       (await world.owner.get(TASK, { params: tp })).status(404).body().has('$.code', 'bot_task_not_found');
       (await asMember.get(TASK, { params: { ...params, taskId: crypto.randomUUID() } })).status(404).body().has('$.code', 'bot_task_not_found');

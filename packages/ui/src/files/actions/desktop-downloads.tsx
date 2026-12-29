@@ -5,8 +5,8 @@ import { useEffect } from 'react';
 import { useTranslations } from '../../i18n';
 import { openDesktopFile, revealDesktopFile, type DesktopDownload } from '../../internal/lib/desktop';
 import { errorToast, successToast } from '../../primitives/toast';
-import { revealKey, useFileAction } from './file-menu';
-import { rememberDownload } from './file-operations';
+import { revealKey, useFileAction } from './file-action';
+import { rememberDownload } from './kept-downloads';
 
 /** The desktop app's download toasts: the file's name, Open, and Show in Finder. Mount once. */
 export function DesktopDownloads() {

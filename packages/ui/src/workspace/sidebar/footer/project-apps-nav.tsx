@@ -12,7 +12,8 @@ import { listApps, listArtifactFolders, listArtifacts } from '@kortix/sdk';
 import { contract, qk, useArtifactMutations, useFeatureFlag, useProjectApps } from '@kortix/sdk/react';
 import { CardsThreeIcon, GlobeSimpleIcon, PlusIcon } from '@phosphor-icons/react';
 import { cn } from '../../../lib/utils';
-import { UiLink as Link, useUiPathname, useUiRouter } from '../../../providers/ui-provider';
+import { HoverPrefetchLink } from '../../../internal/components/hover-prefetch-link';
+import { useUiPathname, useUiRouter } from '../../../providers/ui-provider';
 import { Button } from '../../../primitives/button';
 import {
   DropdownMenu,
@@ -147,7 +148,7 @@ export function SidebarArtifactsButton({ projectId, href, onNavigate }: {
   return (
     <Hint side="top" label={label}>
       <Button asChild variant="ghost" size="icon" className={cn('text-muted-foreground hover:text-foreground shrink-0', current && 'text-foreground')}>
-        <Link
+        <HoverPrefetchLink
           href={href}
           prefetch
           aria-label={label}
@@ -157,7 +158,7 @@ export function SidebarArtifactsButton({ projectId, href, onNavigate }: {
           onClick={onNavigate}
         >
           <CardsThreeIcon />
-        </Link>
+        </HoverPrefetchLink>
       </Button>
     </Hint>
   );

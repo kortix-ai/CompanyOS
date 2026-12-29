@@ -115,6 +115,18 @@ function planChangeItems(livePaid: Stripe.Subscription, onCreditsPrice: boolean,
     : [...livePaid.items.data.map((item) => ({ id: item.id, deleted: true })), { price: priceId, quantity }];
 }
 
+/** Release a retired downgrade schedule without changing the current price. */
+async function releaseSubscriptionSchedule(stripe: Stripe, subscription: Stripe.Subscription) {
+  const { schedule } = subscription;
+  if (!schedule) return;
+  const scheduleId = typeof schedule === 'string' ? schedule : schedule.id;
+  await stripe.subscriptionSchedules.release(scheduleId).catch(async (err: unknown) => {
+    // Another request may have released it first. Only proceed when detached.
+    const latest = await stripe.subscriptions.retrieve(subscription.id);
+    if (latest.schedule) throw err;
+  });
+}
+
 /**
  * THE plan change: put the account on the credits plan at `monthlyUsd` a month.
  *
@@ -188,6 +200,7 @@ export async function setPlan(params: {
     if (monthlyUsd === inEffectUsd && billedUsd === inEffectUsd) {
       return { status: 'unchanged' as const, change: 'none' as const, monthly_usd: monthlyUsd };
     }
+    await releaseSubscriptionSchedule(stripe, livePaid);
     // A cut, or "keep" (back to the amount in effect). No money moves now:
     // Stripe bills `quantity` from the next renewal.
     await stripe.subscriptions.update(livePaid.id, {
@@ -212,6 +225,8 @@ export async function setPlan(params: {
       ? { status: 'updated' as const, change: 'kept' as const, monthly_usd: monthlyUsd }
       : { status: 'updated' as const, change: 'scheduled' as const, monthly_usd: monthlyUsd, effective_at: effectiveAt };
   }
+
+  await releaseSubscriptionSchedule(stripe, livePaid);
 
   // A raise. A scheduled cut is undone first, without proration, so the
   // prorated charge runs from the amount this period was paid at.
@@ -294,6 +309,8 @@ async function convertTrial(params: {
       .map((line) => ({ price: line.price, quantity: line.quantity ?? 1 }));
     if (open.status === 'open' && monthlyUsdForSubscription({ items: { data: billed } }) === monthlyUsd) return pending(open);
   }
+
+  await releaseSubscriptionSchedule(stripe, livePaid);
 
   // Keyed on the invoice this attempt replaces: Stripe voids that invoice, and
   // after an expiry or another amount the key is new, so a replay never hands

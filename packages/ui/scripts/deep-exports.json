@@ -221,6 +221,7 @@
     "./internal/stores/connector-gate-store",
     "./internal/stores/current-account-store",
     "./internal/stores/diagnostics-store",
+    "./internal/stores/file-over-page-store",
     "./internal/stores/files-store",
     "./internal/stores/first-chat-store",
     "./internal/stores/kortix-computer-store",

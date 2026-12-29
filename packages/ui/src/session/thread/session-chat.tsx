@@ -181,6 +181,8 @@ import {
 import { SESSION_TRANSCRIPT_CLASS, SessionBodyRow } from './session-body';
 import { SessionTip } from './session-tip';
 import type { AttachedFile, TrackedMention } from '../composer/session-chat-input';
+import { useOpensInPanel } from '../../files/viewer/over-page';
+import { postedSession } from '../../internal/stores/file-over-page-store';
 import { SessionContextModal } from './session-context-modal';
 import { TurnErrorDisplay } from '../status/session-error-banner';
 import {
@@ -1175,6 +1177,8 @@ export function SessionChat({
   // runtime is connected + healthy). We need it here too so the render logic
   // can tell "still booting" apart from "genuinely gone".
   const runtimeReady = useRuntimeReady();
+  // In a right panel a link opens in that panel: this chat hands nothing over the page.
+  const inPanel = useOpensInPanel();
   // The model gate holds during boot too (KRTX-1667): a pre-ready send becomes a
   // durable inbox row nobody re-checks, so a Free plan's queued prompt died at the
   // gateway. The served catalog (`GET /model-picker`) answers before the boot
@@ -5742,6 +5746,7 @@ export function SessionChat({
           shouldShowWelcomeOverlay || transparent ? 'bg-transparent' : 'bg-background',
         )}
         data-testid="session-chat"
+        {...postedSession(inPanel ? undefined : projectSessionId)}
       >
         {/* Cmd+P drains the whole history before the print dialog opens. On a
             long session that is a visible pause, and a keystroke that appears

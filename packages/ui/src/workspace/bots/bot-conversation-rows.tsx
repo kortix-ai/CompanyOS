@@ -42,6 +42,7 @@ import { useChatActions } from './chat-actions-context';
 import { isLongMessage, type NamedFile, namedFiles, personMarkdown, withNamedFiles } from './person-text';
 import { MentionChip } from '../../session/thread/mention-chip';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../primitives/hover-card';
+import { postedSession } from '../../internal/stores/file-over-page-store';
 import { useFilePreview } from '../../internal/stores/file-preview-store';
 import { PlanCard, ReplyFootLine, WorkClock, WorkPlace } from './work-progress-parts';
 import { uiRoutes } from '../../lib/routes';
@@ -443,7 +444,7 @@ function PostItem({
   const cards = shapes.slice(message ? 1 : 0);
   return (
     <PostedBy sessionId={item.workSessionId}>
-      <div data-item-key={message ? undefined : target} className={cn('flex w-full flex-col items-start gap-0.5', item.origin && 'not-first:mt-3', !message && ITEM_SCROLL_MARGIN)}>
+      <div data-item-key={message ? undefined : target} {...postedSession(item.workSessionId)} className={cn('flex w-full flex-col items-start gap-0.5', item.origin && 'not-first:mt-3', !message && ITEM_SCROLL_MARGIN)}>
         {item.origin ? (
           <div className={cn('flex', BUBBLE_WIDTH, entering && ENTER)}>
             {/* The first part of the stack: tight where the bubble under it joins (`runPartCorners`). */}
@@ -964,7 +965,7 @@ function ResultItems({
   const t = useTranslations('botPage.media');
   const tFiles = useTranslations('botPage.files');
   const chat = useChatActions();
-  const { openPreview } = useFilePreview();
+  const { openInPanel } = useFilePreview();
   const all = items.filter((item): item is Extract<BotMediaItem, { kind: 'file' }> => item.kind === 'file');
   const pictures = all.filter((file) => isPicture(file.path));
   const files = all.filter((file) => !isPicture(file.path));
@@ -1003,7 +1004,7 @@ function ResultItems({
       ))}
       {files.length >= OPEN_ALL_FROM ? (
         // Newest tab last, so the first file is the one in front.
-        <Button variant="ghost" className="text-muted-foreground self-start" onClick={() => files.toReversed().forEach((file) => openPreview(file.path))}>
+        <Button variant="ghost" className="text-muted-foreground self-start" onClick={() => files.toReversed().forEach((file) => openInPanel(file.path))}>
           {tFiles('openAll', { count: files.length })}
         </Button>
       ) : null}

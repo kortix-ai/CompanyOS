@@ -51,7 +51,7 @@ const shapeKey = (tile: Tile) => `${tile.source.id}\n${tile.path}`;
  */
 export function ImageGallery({ images, className }: { images: readonly GalleryImage[]; className?: string }) {
   const t = useTranslations('mediaViewer');
-  const { openPreview, owner: posted } = useFilePreview();
+  const { openInPanel, owner: posted } = useFilePreview();
   // A `/workspace` file is on the computer of the session that posted it; a Drive file is the page's own read.
   const ownerSource = useSessionFileSource(posted ?? NO_OWNER, 'skip');
   const tiles = images.map((image): Tile => {
@@ -83,7 +83,7 @@ export function ImageGallery({ images, className }: { images: readonly GalleryIm
       path: tile.path,
       source: src ? { src } : (draw) => <FileImage key={tile.source.id} tile={tile}>{draw}</FileImage>,
       onDownload: () => downloadTarget(tile.target),
-      onOpenInPanel: () => openPreview(tile.path),
+      onOpenInPanel: () => openInPanel(tile.path),
     };
   });
 

@@ -376,6 +376,7 @@
     "./internal/stores/connector-gate-store": "./src/internal/stores/connector-gate-store.ts",
     "./internal/stores/current-account-store": "./src/internal/stores/current-account-store.ts",
     "./internal/stores/diagnostics-store": "./src/internal/stores/diagnostics-store.ts",
+    "./internal/stores/file-over-page-store": "./src/internal/stores/file-over-page-store.ts",
     "./internal/stores/files-store": "./src/internal/stores/files-store.ts",
     "./internal/stores/first-chat-store": "./src/internal/stores/first-chat-store.ts",
     "./internal/stores/kortix-computer-store": "./src/internal/stores/kortix-computer-store.ts",
@@ -2039,6 +2040,10 @@
       "./internal/stores/diagnostics-store": {
         "types": "./dist/internal/stores/diagnostics-store.d.ts",
         "import": "./dist/internal/stores/diagnostics-store.js"
+      },
+      "./internal/stores/file-over-page-store": {
+        "types": "./dist/internal/stores/file-over-page-store.d.ts",
+        "import": "./dist/internal/stores/file-over-page-store.js"
       },
       "./internal/stores/files-store": {
         "types": "./dist/internal/stores/files-store.d.ts",

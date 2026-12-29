@@ -14,6 +14,7 @@ import { ProjectScope } from '../../internal/project-scope';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { uiRoutes } from '../../lib/routes';
 import { closeChatSidePanel, useChatSidePanelStore, type ChatSidePanelTarget } from '../../internal/stores/chat-side-panel-store';
+import { openArtifactOverPage } from '../../internal/stores/file-over-page-store';
 import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
 import { cn } from '../../lib/utils';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
@@ -502,9 +503,14 @@ function BotLayout({
       const target = link && agentLinkTarget(link, projectId);
       if (!target) return;
       event.preventDefault();
-      closeFile();
-      openPanelTab(key, target);
-      setDetailsOpen(true);
+      const openTab = () => {
+        closeFile();
+        openPanelTab(key, target);
+        setDetailsOpen(true);
+      };
+      // An artifact an answer hands over opens over the page, beside the chat it came from.
+      if (target.item?.kind === 'artifact' && openArtifactOverPage(link, link.href, openTab)) return;
+      openTab();
     };
     // Capture: before the link's own handler, which navigates.
     document.addEventListener('click', onClick, true);

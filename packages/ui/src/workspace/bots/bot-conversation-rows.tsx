@@ -1334,7 +1334,7 @@ export function UnreadLine({ marker, inGroup = false }: { marker: UnreadMarker; 
       <div aria-hidden className="flex min-h-0 items-center overflow-hidden">
         <span className="bg-kortix-blue h-px flex-1" />
         {/* No fill: the page shows through and the line breaks for the words. */}
-        <span className="text-foreground max-w-[80%] truncate px-2.5 text-xs font-medium">{words}</span>
+        <span className="text-foreground max-w-[80%] truncate px-2.5 pb-0.5 text-xs font-medium">{words}</span>
         <span className="bg-kortix-blue h-px flex-1" />
       </div>
     </div>

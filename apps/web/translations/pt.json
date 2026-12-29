@@ -31275,6 +31275,10 @@
         "task": "Tarefa",
         "reminder": "Lembrete",
         "trigger": "Gatilho",
+        "schedule": "Agendamento",
+        "webhook": "Webhook",
+        "monitor": "Monitor",
+        "event": "Evento de app",
         "channel": "Canal",
         "email": "E-mail",
         "phone": "Chamada",
@@ -31284,7 +31288,6 @@
       "progress": {
         "stillOnStep": "Ainda nesta etapa",
         "place": "{number} de {total}",
-        "steps": "{count, plural, one {# etapa} other {# etapas}}",
         "more": "{count, plural, other {mais #}}"
       },
       "stepOn": {
@@ -31334,6 +31337,12 @@
       "remindNoChat": "Envie uma primeira mensagem e depois crie o lembrete",
       "remindThisChat": "este chat",
       "stopped": "Interrompido antes de uma resposta",
+      "session": {
+        "versions": "{count, plural, one {# versão} other {# versões}}",
+        "images": "{count, plural, one {# imagem} other {# imagens}}",
+        "files": "{count, plural, one {# arquivo} other {# arquivos}}",
+        "hide": "Ocultar {name}"
+      },
       "sessionsBehind": "{count, plural, one {# sessão} other {# sessões}}"
     },
     "add": {

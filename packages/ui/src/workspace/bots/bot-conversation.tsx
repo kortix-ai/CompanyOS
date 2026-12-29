@@ -568,12 +568,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
           )}
         </div>
       <div className="absolute inset-x-0 bottom-0">
-        {/* The fade: the page colour at the bottom, clear a little above the composer, so
-            messages dissolve as they scroll under it. Never takes a click. */}
-        <div
-          aria-hidden
-          className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t to-transparent"
-        />
+        {/* No colour behind the message box: messages scroll out under it. Only the strip below its middle is covered, so none shows under its edge. */}
+        <div aria-hidden className="bg-background pointer-events-none absolute inset-x-0 bottom-0 h-9" />
         <div ref={dockRef} className={cn(COLUMN, 'relative pb-4')}>
           <ScrollButton unseen={unseen} far={far} away={away} status={scrollStatus} questionCount={ask.question?.questions.length} onClick={jump} />
           {canChat ? (

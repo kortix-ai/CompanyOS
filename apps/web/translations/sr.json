@@ -31275,6 +31275,10 @@
         "task": "Zadatak",
         "reminder": "Podsetnik",
         "trigger": "Okidač",
+        "schedule": "Raspored",
+        "webhook": "Webhook",
+        "monitor": "Praćenje",
+        "event": "Događaj aplikacije",
         "channel": "Kanal",
         "email": "Imejl",
         "phone": "Poziv",
@@ -31284,7 +31288,6 @@
       "progress": {
         "stillOnStep": "Još uvek na ovom koraku",
         "place": "{number} od {total}",
-        "steps": "{count, plural, one {# korak} few {# koraka} other {# koraka}}",
         "more": "{count, plural, other {još #}}"
       },
       "stepOn": {
@@ -31334,6 +31337,12 @@
       "remindNoChat": "Prvo pošaljite poruku, pa postavite podsetnik",
       "remindThisChat": "ovaj razgovor",
       "stopped": "Zaustavljeno pre odgovora",
+      "session": {
+        "versions": "{count, plural, one {# verzija} few {# verzije} other {# verzija}}",
+        "images": "{count, plural, one {# slika} few {# slike} other {# slika}}",
+        "files": "{count, plural, one {# datoteka} few {# datoteke} other {# datoteka}}",
+        "hide": "Sakrij {name}"
+      },
       "sessionsBehind": "{count, plural, one {# sesija} few {# sesije} other {# sesija}}"
     },
     "add": {

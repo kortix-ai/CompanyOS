@@ -1,7 +1,8 @@
 'use client';
 
 import type { BotRun, BotRunStep } from '@kortix/sdk';
-import { CaretRightIcon, CircleDashedIcon, XCircleIcon } from '@phosphor-icons/react';
+import { CaretRightIcon, CircleIcon, XCircleIcon } from '@phosphor-icons/react';
+import { useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { SolidCheckIcon } from '../../internal/icons/solid-check-icon';
@@ -72,13 +73,23 @@ export function foldSteps(steps: readonly ShownStep[]): { earlier: ShownStep[]; 
 }
 
 const GLYPH: Record<ShownStepState, React.ReactNode> = {
-  // The check fades in where the spinner was: the hit registers.
-  done: <SolidCheckIcon className="text-muted-foreground motion-safe:animate-in motion-safe:fade-in-0 size-4 duration-(--duration-normal)" />,
+  done: <SolidCheckIcon className="text-muted-foreground size-4" />,
   // The step in progress works: the same spinner as "Planning the steps…", so the working mark never changes family.
   now: <Loading className="size-3.5" />,
-  todo: <CircleDashedIcon className="text-muted-foreground/70 size-4" />,
+  todo: <CircleIcon className="text-muted-foreground/70 size-4" />,
   stopped: <XCircleIcon weight="fill" className="text-destructive size-4" />,
 };
+
+/** The mark of a step. The check fades in where the spinner was; a step that is done when the list opens is still. */
+function StepMark({ state }: { state: ShownStepState }) {
+  const [first] = useState(state);
+  const hit = state === 'done' && first !== 'done';
+  return (
+    <span key={state} aria-hidden className={cn('flex', hit && 'motion-safe:animate-in motion-safe:fade-in-0 duration-(--duration-normal) ease-out')}>
+      {GLYPH[state]}
+    </span>
+  );
+}
 
 /** A step's words: full ink in progress, quiet before and after it. */
 const stepText = (state: ShownStepState) =>
@@ -91,7 +102,7 @@ const stepText = (state: ShownStepState) =>
 /**
  * A task's plan as a checklist: done steps checked and quiet, the step in
  * progress in full ink behind the working spinner, with what it waits on beneath it ("1 subagent
- * working"), steps to do behind a dashed circle. Each row keeps its place as
+ * working"), steps to do behind an empty circle. Each row keeps its place as
  * states change (keyed by position and title), so a step that finishes changes
  * its mark in place and nothing moves.
  */
@@ -132,7 +143,7 @@ export function BotTaskSteps({
   const row = (step: ShownStep, index: number) => (
     <li key={`${index}:${step.title}`} className={cn('flex gap-2.5', step.state === 'done' && DONE_ROW)}>
       <span role="img" aria-label={t(`step.${step.state}`)} className="flex h-6 w-4 shrink-0 items-center justify-center">
-        {GLYPH[step.state]}
+        <StepMark state={step.state} />
       </span>
       <div className="min-w-0 flex-1 py-0.5">
         {onOpenStep && step.state !== 'todo' ? (

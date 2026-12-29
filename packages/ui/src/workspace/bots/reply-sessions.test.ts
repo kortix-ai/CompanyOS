@@ -24,9 +24,19 @@ describe('replySessions', () => {
     expect(map.get('r')?.map((session) => session.sessionId)).toEqual([id(1), id(2)]);
   });
 
-  test('one session needs no list, and a later post of the same answer does not repeat it', () => {
+  test('one session the text links to needs no line, and a later post of the same answer does not repeat it', () => {
     const messages = [msg('a', 0, 'person'), msg('one', 5, 'agent', link(1)), msg('two', 6, 'agent', `${link(1)} ${link(2)}`), msg('three', 7, 'agent', `${link(1)} ${link(2)}`)];
     expect([...replySessions(messages, []).keys()]).toEqual(['two']);
+  });
+
+  test('one piece of finished work stands under the reply by name', () => {
+    const map = replySessions([msg('a', 10, 'person'), msg('r', 60, 'agent', 'Done.')], [child(1, 12, 40, 'Price page')]);
+    expect(map.get('r')).toEqual([{ sessionId: id(1), title: 'Price page' }]);
+  });
+
+  test('work that outlasts a post stands under the post that started it, once, and under the one that brings the result', () => {
+    const messages = [msg('a', 10, 'person'), msg('start', 20, 'agent', 'On it.'), msg('soon', 30, 'agent', 'Still going.'), msg('done', 60, 'agent', 'Done.'), msg('later', 70, 'agent', 'One more thing.')];
+    expect([...replySessions(messages, [child(1, 12, 50)]).keys()]).toEqual(['start', 'done']);
   });
 
   test('a link to another page, or to the post\'s own session, is no session behind it', () => {

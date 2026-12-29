@@ -1,31 +1,24 @@
 'use client';
 
-import { getWorkspaceSession, sessionWorkState } from '@kortix/sdk';
-import { findCachedWorkspaceSession, qk } from '@kortix/sdk/react';
+import { sessionWorkState } from '@kortix/sdk';
+import { useAllBotRuns } from '@kortix/sdk/react';
 import { ChatTeardropIcon } from '@phosphor-icons/react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useTranslations } from '../../i18n';
 import { UNTITLED_SESSION_LABEL, getSessionDisplayTitle } from '../../internal/lib/session-summary';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../primitives/dropdown-menu';
 import { useSessionIds } from '../../providers/session-ids';
+import { useLinkedSession } from '../../session/reference/linked-session';
 import type { OpenWork } from './bot-conversation-rows';
 import type { ReplySession } from './reply-sessions';
 import { TaskStatusGlyph } from './tasks/task-status';
-import { QUIET_LINE } from './work-progress-parts';
+import { LineHook, QUIET_LINE } from './work-progress-parts';
 
 /** One session of the list: its state, as on a task row, and its name. */
 function SessionRow({ projectId, session, onOpen }: { projectId: string; session: ReplySession; onOpen: OpenWork }) {
   const t = useTranslations('markdownSessionLinks');
-  const client = useQueryClient();
   // Mounts with the menu, so a reply nobody opens reads nothing.
-  const { data } = useQuery({
-    queryKey: qk.project.session(projectId, session.sessionId),
-    queryFn: () => getWorkspaceSession(projectId, session.sessionId, { showErrors: false }),
-    placeholderData: () => findCachedWorkspaceSession(client, projectId, (row) => row.session_id === session.sessionId && row.can_access !== false),
-    staleTime: 60_000,
-    retry: false,
-  });
+  const { data } = useLinkedSession(projectId, session.sessionId);
   const own = data ? getSessionDisplayTitle(data) : UNTITLED_SESSION_LABEL;
   const title = session.title ?? (own === UNTITLED_SESSION_LABEL ? t('untitled') : own);
   return (
@@ -44,25 +37,38 @@ function SessionRow({ projectId, session, onOpen }: { projectId: string; session
 }
 
 /**
- * "2 sessions" in the line under a reply that brings the work of several
- * together. It lists them by name; a name opens that session beside the chat.
+ * The work behind a reply: "2 sessions" in quiet words, tied to its bubble by a
+ * curve. One session opens beside the chat; several are listed first.
  */
 export function ReplySessionsButton({ sessions, onOpen }: { sessions: readonly ReplySession[]; onOpen: OpenWork }) {
   const t = useTranslations('botPage.chat');
   const { projectId } = useSessionIds();
+  const only = sessions.length === 1 ? sessions[0]! : null;
+  const runs = useAllBotRuns(projectId ?? '', { enabled: !!projectId && !!only && !only.title }).data;
   if (!projectId) return null;
+  const words = t('sessionsBehind', { count: sessions.length });
+  const onlyTitle = only ? (only.title ?? runs?.find((run) => run.session_id === only.sessionId)?.title.trim()) || t('viewWork') : '';
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button type="button" data-testid="reply-sessions" className={QUIET_LINE}>
-          {t('sessionsBehind', { count: sessions.length })}
+    <div className="flex max-w-full min-w-0 items-center gap-0.5 pl-3">
+      <LineHook />
+      {only ? (
+        <button type="button" data-testid="reply-sessions" title={onlyTitle} onClick={() => onOpen(only.sessionId, onlyTitle)} className={QUIET_LINE}>
+          {words}
         </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-w-80">
-        {sessions.map((session) => (
-          <SessionRow key={session.sessionId} projectId={projectId} session={session} onOpen={onOpen} />
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      ) : (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" data-testid="reply-sessions" className={QUIET_LINE}>
+              {words}
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-w-80">
+            {sessions.map((session) => (
+              <SessionRow key={session.sessionId} projectId={projectId} session={session} onOpen={onOpen} />
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </div>
   );
 }

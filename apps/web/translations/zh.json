@@ -31275,6 +31275,10 @@
         "task": "任务",
         "reminder": "提醒",
         "trigger": "触发器",
+        "schedule": "定时任务",
+        "webhook": "Webhook",
+        "monitor": "监控",
+        "event": "应用事件",
         "channel": "频道",
         "email": "电子邮件",
         "phone": "电话",
@@ -31284,7 +31288,6 @@
       "progress": {
         "stillOnStep": "仍在这一步",
         "place": "第 {number} 步，共 {total} 步",
-        "steps": "{count, plural, other {# 个步骤}}",
         "more": "{count, plural, other {还有 # 项}}"
       },
       "stepOn": {
@@ -31334,6 +31337,12 @@
       "remindNoChat": "请先发送一条消息，再设置提醒",
       "remindThisChat": "此聊天",
       "stopped": "在回答之前已停止",
+      "session": {
+        "versions": "{count, plural, other {# 个版本}}",
+        "images": "{count, plural, other {# 张图片}}",
+        "files": "{count, plural, other {# 个文件}}",
+        "hide": "隐藏 {name}"
+      },
       "sessionsBehind": "{count, plural, other {# 个会话}}"
     },
     "add": {

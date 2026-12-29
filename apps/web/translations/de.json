@@ -31275,6 +31275,10 @@
         "task": "Aufgabe",
         "reminder": "Erinnerung",
         "trigger": "Trigger",
+        "schedule": "Zeitplan",
+        "webhook": "Webhook",
+        "monitor": "Überwachung",
+        "event": "App-Ereignis",
         "channel": "Kanal",
         "email": "E-Mail",
         "phone": "Anruf",
@@ -31284,7 +31288,6 @@
       "progress": {
         "stillOnStep": "Noch bei diesem Schritt",
         "place": "{number} von {total}",
-        "steps": "{count, plural, one {# Schritt} other {# Schritte}}",
         "more": "{count, plural, other {# weitere}}"
       },
       "stepOn": {
@@ -31334,6 +31337,12 @@
       "remindNoChat": "Sende zuerst eine Nachricht, dann setze eine Erinnerung",
       "remindThisChat": "diesen Chat",
       "stopped": "Vor einer Antwort gestoppt",
+      "session": {
+        "versions": "{count, plural, one {# Version} other {# Versionen}}",
+        "images": "{count, plural, one {# Bild} other {# Bilder}}",
+        "files": "{count, plural, one {# Datei} other {# Dateien}}",
+        "hide": "{name} ausblenden"
+      },
       "sessionsBehind": "{count, plural, one {# Sitzung} other {# Sitzungen}}"
     },
     "add": {

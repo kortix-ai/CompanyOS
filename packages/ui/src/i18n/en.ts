@@ -14154,6 +14154,10 @@ const catalog = {
         "task": "Task",
         "reminder": "Reminder",
         "trigger": "Trigger",
+        "schedule": "Schedule",
+        "webhook": "Webhook",
+        "monitor": "Monitor",
+        "event": "App event",
         "channel": "Channel",
         "email": "Email",
         "phone": "Phone call",
@@ -14163,7 +14167,6 @@ const catalog = {
       "progress": {
         "stillOnStep": "Still on this step",
         "place": "{number} of {total}",
-        "steps": "{count, plural, one {# step} other {# steps}}",
         "more": "{count, plural, other {# more}}"
       },
       "stepOn": {
@@ -14213,6 +14216,12 @@ const catalog = {
       "remindNoChat": "Send a first message, then set a reminder",
       "remindThisChat": "this chat",
       "stopped": "Stopped before an answer",
+      "session": {
+        "versions": "{count, plural, one {# version} other {# versions}}",
+        "images": "{count, plural, one {# image} other {# images}}",
+        "files": "{count, plural, one {# file} other {# files}}",
+        "hide": "Hide {name}"
+      },
       "sessionsBehind": "{count, plural, one {# session} other {# sessions}}"
     },
     "add": {

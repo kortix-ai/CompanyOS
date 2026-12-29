@@ -72,6 +72,7 @@ import {
 } from '../../providers/ui-provider';
 import { Fragment, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react';
 import { TranscriptRowsContext, type TranscriptRows } from './transcript-rows';
+import { TranscriptFloatContext } from './transcript-float';
 import { AgentBusyRow, PendingPromptRows } from './thread-boot-rows';
 import { createPortal } from 'react-dom';
 import {
@@ -997,6 +998,7 @@ export function SessionChat({
   const tQuestionPrompt = useTranslations('questionPrompt');
   // A channel's thread panel: turns are message rows, full width, end-anchored.
   const rowsContext = useContext(TranscriptRowsContext);
+  const transcriptFloat = useContext(TranscriptFloatContext);
   const composerAutoFocus = useContext(ComposerAutoFocusContext);
   const transcriptRows = rowsContext !== null;
   const isMobile = useIsMobile();
@@ -6252,6 +6254,8 @@ export function SessionChat({
                         messages-only thread waits in the agent's answer row. */}
                     {showFallbackBusyRow && fallbackBusyRowTurnId === null && <AgentBusyRow working={!working.pendingDelivery} />}
                   </div>
+                  {/* The last words clear what floats over the end (`TranscriptFloatContext`). */}
+                  {transcriptFloat ? <div aria-hidden className="h-6" /> : null}
                   {/* The room under the last turn (`roomUnderSent`, written by
                       use-auto-scroll.ts): one page under a message sent from here,
                       else the bottom gap. A turn start or end never changes it.
@@ -6292,13 +6296,14 @@ export function SessionChat({
                 />
               )}
 
-              <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
+              <div className={cn('pointer-events-none absolute inset-x-0 z-20 flex flex-col items-center gap-2', transcriptFloat ? 'bottom-2' : 'bottom-4')}>
                 <ScrollToLatestChevron
                   chevron={chevron}
                   status={scrollToLatestStatus}
                   questionCount={scrollToLatestQuestionCount}
                   onClick={smoothScrollToAbsoluteBottom}
                 />
+                {transcriptFloat}
               </div>
             </div>
           )}

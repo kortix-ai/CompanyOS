@@ -67,8 +67,6 @@ export type ConversationItem =
       artifacts?: readonly string[];
       /** A threaded 1:1: the message it answers, when that one is not right above (`chatTimeline`). */
       answers?: AnswersMessage;
-      /** The last answer of a thread whose work ended: the plan it followed (`chatTimeline`). */
-      work?: FinishedWork;
       /** The sessions this post brings together, two or more (`replySessions`). */
       sessions?: readonly ReplySession[];
     }
@@ -129,12 +127,6 @@ export interface OtherWork {
   title: string;
   sessionId: string;
   since: string;
-  steps: readonly BotRunStep[];
-}
-
-/** The work of an answer, once it ended. */
-export interface FinishedWork {
-  /** Its plan, never empty. */
   steps: readonly BotRunStep[];
 }
 
@@ -890,17 +882,12 @@ function stackedParts(item: ConversationItem): number {
   return (item.text.trim() ? 1 : 0) + cards;
 }
 
-/** The origin opens something, so it is drawn as a button: a reminder and a channel are a plain line. Pure. */
-export function originIsButton(origin: { kind: string; id: string | null }): boolean {
-  return origin.kind === 'trigger' || ((origin.kind === 'task' || origin.kind === 'change_request') && !!origin.id);
-}
-
 /**
  * The corners of every part of one run (`bubbleCorners` on
  * `edge`): the text bubbles and the cards under them join as one stack. An
- * item that names what it answers or came from (a line above its bubble) starts a new
- * stack, whose first part is the origin's button where it has one
- * (`originIsButton`). A new stack also starts at what follows a chip or a caption. One list per item. Pure.
+ * item that names what it answers (a line above its bubble) or came from (the
+ * first line in its bubble) starts a new stack. A new stack also starts at
+ * what follows a chip or a caption. One list per item. Pure.
  */
 export function runPartCorners(items: readonly ConversationItem[], edge: 'start' | 'end'): string[][] {
   const stacks: number[] = [];
@@ -908,9 +895,8 @@ export function runPartCorners(items: readonly ConversationItem[], edge: 'start'
   const places = items.map((item) => {
     const parts = stackedParts(item);
     if (parts === 0 || ((item.kind === 'bot' || item.kind === 'person') && item.answers) || (item.kind === 'bot' && item.origin)) open = false;
-    const place = Array.from({ length: parts }, (_, index) => {
-      // The origin's button is the stack's first part: the bubble under it joins it.
-      if (!open) stacks.push(index === 0 && item.kind === 'bot' && item.origin && originIsButton(item.origin) ? 1 : 0);
+    const place = Array.from({ length: parts }, () => {
+      if (!open) stacks.push(0);
       open = true;
       const stack = stacks.length - 1;
       return { stack, at: stacks[stack]!++ };
@@ -922,7 +908,7 @@ export function runPartCorners(items: readonly ConversationItem[], edge: 'start'
   return places.map((place) => place.map((part) => bubbleCorners(part.at, stacks[part.stack]!, edge)));
 }
 
-/** `items` of one run with each origin named once: a post from the same origin as the one above it needs no second button. Pure. */
+/** `items` of one run with each origin named once: a post from the same origin as the one above it needs no second label. Pure. */
 export function originsOnce(items: readonly ConversationItem[]): ConversationItem[] {
   const originOf = (item: ConversationItem | undefined) => (item?.kind === 'bot' && item.origin ? `${item.origin.kind}:${item.origin.id ?? item.origin.label ?? ''}` : null);
   return items.map((item, index) => (item.kind === 'bot' && item.origin && originOf(item) === originOf(items[index - 1]) ? { ...item, origin: undefined } : item));

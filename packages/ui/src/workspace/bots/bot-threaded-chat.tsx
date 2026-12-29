@@ -1015,8 +1015,8 @@ function ThreadedConversation({
       {canChat ? <SelectionReply areaRef={mainRef} onReply={replyToWords} /> : null}
       {findTab ? <ChatFind dm={dm} tab={findTab} onTab={setFindTab} onClose={() => setFindTab(null)} onShow={jumpTo} /> : null}
       <div className="absolute inset-x-0 bottom-0">
-        {/* The page colour behind the whole dock, whatever stands in it, then a short fade: no message shows through it. */}
-        <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t from-[calc(100%-1.25rem)] to-transparent" />
+        {/* No colour behind the message box: messages scroll out under it. Only the strip below its middle is covered, so none shows under its edge. */}
+        <div aria-hidden className="bg-background pointer-events-none absolute inset-x-0 bottom-0 h-9" />
         <div ref={dockRef} className={cn(COLUMN, 'relative pb-4')}>
           <ScrollButton
             unseen={unseen}

@@ -18,7 +18,12 @@ describe.skipIf(!databaseUrl)('schema-signature.sql ignores runtime-managed stor
   beforeAll(async () => {
     client = new pg.Client({ connectionString: databaseUrl });
     await client.connect();
-    await client.query('SET search_path = public');
+    // The DB suite runner supplies a migrated database. Hide its schema only
+    // inside this transaction; rollback restores every migration-owned object.
+    await client.query(`BEGIN;
+      ALTER SCHEMA kortix RENAME TO schema_signature_original;
+      CREATE SCHEMA kortix;
+      SET LOCAL search_path = public;`);
     for (const t of tables) {
       await client.query(
         `CREATE TABLE kortix.${t} (id integer PRIMARY KEY, at timestamptz NOT NULL);
@@ -28,7 +33,7 @@ describe.skipIf(!databaseUrl)('schema-signature.sql ignores runtime-managed stor
   });
 
   afterAll(async () => {
-    await client.query(`DROP TABLE IF EXISTS ${tables.map((table) => `kortix.${table}`).join(', ')}`);
+    await client.query('ROLLBACK');
     await client.end();
   });
 

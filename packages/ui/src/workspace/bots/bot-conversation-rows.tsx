@@ -42,7 +42,6 @@ import { isLongMessage, personMarkdown } from './person-text';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../primitives/hover-card';
 import { useFilePreview } from '../../internal/stores/file-preview-store';
 import { PlanCard, ReplyFootLine, WorkClock, WorkPlace } from './work-progress-parts';
-import { StatusDot } from '../../primitives/status';
 import { uiRoutes } from '../../lib/routes';
 import { ArtifactChatCard } from '../../artifacts/artifact-session';
 
@@ -1299,26 +1298,23 @@ function useDayTime(at: string): { time: string; full: string } {
 }
 
 /**
- * The mark above messages that arrived while the reader was away: the blue dot
- * of an unread Agent row, and "New" or what happened, at the edge of the reply
- * it belongs to. Without `kortix_v2_ux`: a hairline across the chat.
+ * The divider above messages that arrived while the reader was away: an accent
+ * line across the chat with "New", or what happened, on it. Without
+ * `kortix_v2_ux`: a hairline with the word beside it.
  */
 export function UnreadLine({ marker, inGroup = false }: { marker: UnreadMarker; /** Between two messages of one run, which stand closer than two runs. */ inGroup?: boolean }) {
   const t = useTranslations('botPage');
   const { projectId } = useSessionIds();
   const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
   const words = marker.digest ?? t('chat.unread');
-  // The dot or the hairline carries the unread hue; the word stays meta ink (an accent paints a line or glyph, never text).
-  const text = (
-    <span aria-hidden className="text-muted-foreground min-w-0 text-xs text-pretty">
-      {words}
-    </span>
-  );
   if (!v2)
     return (
       <div ref={marker.lineRef} role="separator" aria-label={words} className={cn('flex items-center gap-2 transition-opacity duration-(--duration-normal) ease-out', marker.leaving && 'opacity-0')}>
         <span aria-hidden className="border-kortix-blue flex-1 border-t" />
-        {text}
+        {/* The hairline carries the unread hue; the word stays meta ink. */}
+        <span aria-hidden className="text-muted-foreground min-w-0 text-xs text-pretty">
+          {words}
+        </span>
       </div>
     );
   return (
@@ -1330,15 +1326,15 @@ export function UnreadLine({ marker, inGroup = false }: { marker: UnreadMarker; 
       data-testid="unread-line"
       className={cn(
         'grid grid-rows-[1fr] transition-[grid-template-rows,margin,opacity] duration-(--duration-normal) ease-out motion-reduce:transition-opacity',
-        !inGroup && '-mb-2',
+        inGroup && 'my-2',
         marker.leaving && 'grid-rows-[0fr] opacity-0',
-        marker.leaving && !inGroup && '-mb-4',
+        marker.leaving && (inGroup ? 'my-0' : '-mb-4'),
       )}
     >
-      <div className="flex min-h-0 items-start gap-2 overflow-hidden pl-4">
-        {/* Whole pixels: at the spacing scale's 5.5px the circle draws flat. */}
-        <StatusDot tone="info" className="mt-[5px] size-[6px]" />
-        {text}
+      <div aria-hidden className="flex min-h-0 items-center overflow-hidden">
+        <span className="bg-kortix-blue h-px flex-1" />
+        <span className="bg-kortix-blue max-w-[80%] truncate rounded-full px-2.5 pt-px pb-1 text-xs font-medium text-white">{words}</span>{/* audit:allow white on the accent, as the header's count badge */}
+        <span className="bg-kortix-blue h-px flex-1" />
       </div>
     </div>
   );

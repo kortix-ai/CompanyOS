@@ -2,7 +2,7 @@
 
 import type { BotMessage } from '@kortix/sdk';
 import type { BotMessagesView } from '@kortix/sdk/react';
-import { ArrowBendUpLeftIcon, ArrowDownIcon, FileIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
+import { ArrowBendUpLeftIcon, FileIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { Close } from '../../icons/close';
@@ -80,35 +80,6 @@ export function SelectionReply({ areaRef, onReply, label }: { areaRef: RefObject
       >
         <ArrowBendUpLeftIcon />
         {label ?? t('reply')}
-      </Button>
-    </div>
-  );
-}
-
-/** How long "Back to where you were" stays (ms). */
-const BACK_MS = 6_000;
-
-/**
- * After a jump to a quoted message: the way back to where the reader was. It
- * goes on its own, or once used. `place` is the list's scroll offset before the jump.
- */
-export function BackToPlace({ place, onBack, onGone }: { place: number | null; onBack: () => void; onGone: () => void }) {
-  const t = useTranslations('botPage.chat');
-  const gone = useRef(onGone);
-  useEffect(() => {
-    gone.current = onGone;
-  }, [onGone]);
-  useEffect(() => {
-    if (place === null) return;
-    const timer = setTimeout(() => gone.current(), BACK_MS);
-    return () => clearTimeout(timer);
-  }, [place]);
-  if (place === null) return null;
-  return (
-    <div className="pointer-events-none absolute inset-x-0 -top-10 z-10 flex justify-center">
-      <Button variant="outline" onClick={onBack} className="bg-background motion-safe:animate-in motion-safe:fade-in-0 pointer-events-auto duration-(--duration-fast)">
-        <ArrowDownIcon />
-        {t('backToPlace')}
       </Button>
     </div>
   );

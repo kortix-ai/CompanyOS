@@ -79,7 +79,7 @@ import { useAskingReviews } from '../../session/prompts/review-card-store';
 import type { ScrollToLatestStatus } from '../../session/thread/scroll-to-latest-button';
 import { ComposerDropZone } from '../../session/composer/composer-drop-zone';
 import { MessageRail } from '../../session/thread/chat-minimap';
-import { BackToPlace, ChatFind, railItems, ScrollDay, SelectionReply, useChatFind, useFileQuotes } from './chat-tools';
+import { ChatFind, railItems, ScrollDay, SelectionReply, useChatFind, useFileQuotes } from './chat-tools';
 import { agentChatScope } from './agent-row-line';
 import { plainWords } from './chat-search';
 import { ChatActionsContext, type ChatActions } from './chat-actions-context';
@@ -730,17 +730,31 @@ function ThreadedConversation({
     [reveal],
   );
 
-  // A jump to a quoted message leaves a way back to where the reader was.
-  const [place, setPlace] = useState<number | null>(null);
+  // A jump to a quoted message turns the scroll button into the way back to where the reader was, for a moment.
+  // From the end there is nothing to add: the scroll button goes there already.
+  const [place, setPlace] = useState<{ top: number; up: boolean } | null>(null);
+  useEffect(() => {
+    if (!place) return;
+    const timer = setTimeout(() => setPlace(null), BACK_MS);
+    return () => clearTimeout(timer);
+  }, [place]);
   const jumpTo = useCallback(
     (messageId: string) => {
-      const before = scroller.current?.scrollTop ?? null;
-      if (showMessage(messageId)) setPlace(before);
+      const top = scroller.current?.scrollTop ?? 0;
+      const fromEnd = atEnd.current;
+      if (!showMessage(messageId)) return;
+      // The list moves a frame later: compare then, for whether it moved and which way back is.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const now = scroller.current?.scrollTop ?? 0;
+          setPlace(fromEnd || Math.abs(now - top) < 2 ? null : { top, up: top < now });
+        }),
+      );
     },
-    [showMessage],
+    [showMessage, atEnd],
   );
   const goBack = useCallback(() => {
-    if (place !== null) scroller.current?.scrollTo({ top: place });
+    if (place) scroller.current?.scrollTo({ top: place.top });
     setPlace(null);
   }, [place]);
   const [findTab, setFindTab] = useChatFind();
@@ -783,12 +797,12 @@ function ThreadedConversation({
     [messages, agentName, viewerId],
   );
   const [prefill, setPrefill] = useState<{ id: number; text: string } | null>(null);
-  const useAgain = useCallback((text: string) => {
+  const writeAgain = useCallback((text: string) => {
     setPrefill((prev) => ({ id: (prev?.id ?? 0) + 1, text }));
     focusBotComposer();
   }, []);
   useFileQuotes(({ name, text }) => {
-    if (canChat) useAgain(`${t('chat.aboutFile', { name })}\n${text.split('\n').map((line) => `> ${line}`).join('\n')}\n\n`);
+    if (canChat) writeAgain(`${t('chat.aboutFile', { name })}\n${text.split('\n').map((line) => `> ${line}`).join('\n')}\n\n`);
   });
   // The same question once more, in its own thread: the first answer keeps its place above.
   const askAgain = useCallback(
@@ -830,9 +844,9 @@ function ThreadedConversation({
   const notRight = useCallback(
     (item: ConversationItem) => {
       startReply(item);
-      useAgain(`${t('chat.notRightStart')} `);
+      writeAgain(`${t('chat.notRightStart')} `);
     },
-    [startReply, useAgain, t],
+    [startReply, writeAgain, t],
   );
   const latest = useRef({ messageText, askAgain, notRight });
   useEffect(() => {
@@ -847,9 +861,9 @@ function ThreadedConversation({
       messageText: (id) => latest.current.messageText(id),
       sentBefore: (path, messageId) => resent.has(`${messageId}\n${path}`),
       linkOf,
-      ...(canSend ? { useAgain, askAgain: (item) => latest.current.askAgain(item), notRight: (item) => latest.current.notRight(item) } : {}),
+      ...(canSend ? { useAgain: writeAgain, askAgain: (item) => latest.current.askAgain(item), notRight: (item) => latest.current.notRight(item) } : {}),
     }),
-    [linkOf, useAgain, canSend, resent],
+    [linkOf, writeAgain, canSend, resent],
   );
   const resendIfAllowed = canChat && confirmed ? resend : undefined;
 
@@ -1003,8 +1017,16 @@ function ThreadedConversation({
         {/* The page colour behind the whole dock, whatever stands in it, then a short fade: no message shows through it. */}
         <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t from-[calc(100%-1.25rem)] to-transparent" />
         <div ref={dockRef} className={cn(COLUMN, 'relative pb-4')}>
-          <BackToPlace place={place} onBack={goBack} onGone={() => setPlace(null)} />
-          {place === null ? <ScrollButton unseen={unseen} far={far} away={away} status={scrollStatus} questionCount={questions} onClick={ask || access ? openAsk : jump} /> : null}
+          <ScrollButton
+            unseen={unseen}
+            far={far}
+            away={away}
+            status={scrollStatus}
+            questionCount={questions}
+            onClick={ask || access ? openAsk : jump}
+            onBack={place ? goBack : undefined}
+            backUp={place?.up}
+          />
           {canChat ? (
             <ReplyComposer replyTo={replyTo} onReplyChange={setReplyTo}>
               {source.composer({ scope: source.scope, placeholder, disabled: !confirmed, history: promptHistory, onSend, onStop, prefill })}
@@ -1019,6 +1041,9 @@ function ThreadedConversation({
     </ChatActionsContext.Provider>
   );
 }
+
+/** How long the way back to where the reader was stays (ms). */
+const BACK_MS = 6_000;
 
 /** What a link to one message starts with, in the chat's `?thread=`. */
 const MESSAGE_LINK = 'message:';

@@ -45,7 +45,7 @@ afterEach(async () => {
 
 test('a "New" mark that folds away is gone, also when folding takes it off the screen', async () => {
   onScreen(true);
-  await pass(4000);
+  await pass(3000);
   expect(mark()?.getAttribute('data-leaving')).toBe('true');
   // It gives its room back, so the browser reports it as no longer on the screen.
   onScreen(false);
@@ -55,7 +55,7 @@ test('a "New" mark that folds away is gone, also when folding takes it off the s
 
 test('the next mark stands again after one that left', async () => {
   onScreen(true);
-  await pass(4000);
+  await pass(3000);
   onScreen(false);
   await pass(1000);
   await show('b');

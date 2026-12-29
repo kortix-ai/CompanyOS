@@ -28,6 +28,7 @@ import { randomUUID } from '../../internal/lib/utils/random-uuid';
 import { UiLink as Link, useUiViewerId } from '../../providers/ui-provider';
 import { SessionPanelFallback } from '../../session/panel/panel-fallback';
 import { useSessionAudit } from '../../session/panel/session-audit-shared';
+import Hint from '../../primitives/hint';
 import { ScrollToLatestButton, type ScrollToLatestStatus } from '../../session/thread/scroll-to-latest-button';
 import { useAskingReviews } from '../../session/prompts/review-card-store';
 import { approvalNoticeRows } from '../../session/prompts/session-approval-review';
@@ -71,9 +72,7 @@ const END_SLACK_PX = 64;
 /** The paced read of the live thread, as the session transcript paces it. */
 const THREAD_THROTTLE_MS = 50;
 /** How long the "New" line stays once it is on screen with the tab visible (ms). */
-const UNREAD_CLEAR_MS = 4000;
-/** The same with a sentence to read on it (ms). */
-const DIGEST_CLEAR_MS = 10_000;
+const UNREAD_CLEAR_MS = 3000;
 /** How long the line takes to fade (ms). */
 const UNREAD_FADE_MS = 200;
 /** The key of the bubble drawn for a prompt the server gave up delivering. */
@@ -681,6 +680,8 @@ export function ScrollButton({
   status,
   questionCount,
   onClick,
+  onBack,
+  backUp = false,
 }: {
   unseen: boolean;
   far: boolean;
@@ -688,18 +689,31 @@ export function ScrollButton({
   status: ScrollToLatestStatus;
   questionCount?: number;
   onClick: () => void;
+  /** After a jump to a quoted message: the same button goes back to where the reader was. */
+  onBack?: () => void;
+  /** That place is above. */
+  backUp?: boolean;
 }) {
   const t = useTranslations('botPage');
+  const label = onBack ? t('chat.backToPlace') : unseen ? t('chat.newMessages') : t('chat.jumpToLatest');
+  const shownStatus = onBack ? 'idle' : status;
+  // A pill names its own action; the round button says it on hover.
+  const named = shownStatus !== 'idle' && shownStatus !== 'working';
   return (
     // 12px above the composer card, whatever its height: the button hangs off the composer slot's top edge.
     <div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-3">
-      <ScrollToLatestButton
-        visible={unseen || far || (away && status !== 'idle')}
-        status={status}
-        questionCount={questionCount}
-        idleLabel={unseen ? t('chat.newMessages') : t('chat.jumpToLatest')}
-        onClick={onClick}
-      />
+      <Hint label={label} side="top" open={named ? false : undefined}>
+        <span className="flex max-w-full min-w-0">
+          <ScrollToLatestButton
+            visible={!!onBack || unseen || far || (away && status !== 'idle')}
+            status={shownStatus}
+            up={!!onBack && backUp}
+            questionCount={questionCount}
+            idleLabel={label}
+            onClick={onBack ?? onClick}
+          />
+        </span>
+      </Hint>
     </div>
   );
 }
@@ -903,7 +917,7 @@ export function useConversationScroll(items: ConversationItem[], working: boolea
 /**
  * The first message of the Bot that arrived while the reader was away (the
  * tab hidden, or scrolled up from the end). The "New" line sits above it and
- * clears 4 s after it is on screen with the tab visible. Client only: a
+ * clears 3 s after it is on screen with the tab visible. Client only: a
  * reload forgets it.
  */
 export function useUnreadMarker(
@@ -961,7 +975,7 @@ export function useUnreadMarker(
             setKey(null);
             setLeaving(false);
           }, UNREAD_FADE_MS);
-        }, digest ? DIGEST_CLEAR_MS : UNREAD_CLEAR_MS);
+        }, UNREAD_CLEAR_MS);
     };
     const observer = new IntersectionObserver(([entry]) => {
       visible = !!entry?.isIntersecting;
@@ -975,7 +989,7 @@ export function useUnreadMarker(
       observer.disconnect();
       document.removeEventListener('visibilitychange', check);
     };
-  }, [key, line, digest]);
+  }, [key, line]);
   return useMemo(() => ({ key, lineRef: setLine, leaving, digest: key === since ? digest : null }), [key, leaving, since, digest]);
 }
 

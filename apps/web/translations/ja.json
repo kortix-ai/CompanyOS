@@ -31287,13 +31287,13 @@
       "stopFailed": "作業を停止できませんでした。もう一度お試しください。",
       "notRightStart": "ここが違います:",
       "aboutFile": "{name} について:",
-      "copyLink": "メッセージのリンクをコピー",
+      "copyLink": "リンクをコピー",
       "useAgain": "もう一度使う",
       "askAgain": "もう一度聞く",
       "notRight": "違います",
       "sources": "出典",
       "sourcesFailed": "出典を読み込めませんでした",
-      "sourcesNone": "この返信で読んだウェブページやファイルはありません。",
+      "sourcesNone": "このセッションで読んだウェブページやファイルはありません。",
       "showMore": "もっと見る",
       "showLess": "折りたたむ",
       "find": {
@@ -31439,7 +31439,9 @@
         "goal": "ゴール",
         "task": "タスク"
       },
-      "askAbout": "これについて聞く"
+      "askAbout": "これについて聞く",
+      "session": "セッション",
+      "sessionViews": "このセッションの表示内容"
     },
     "tabs": {
       "work": "タスク",

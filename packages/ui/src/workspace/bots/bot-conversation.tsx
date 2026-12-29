@@ -947,11 +947,15 @@ export function useUnreadMarker(
   useEffect(() => {
     if (!key || !line) return;
     let visible = false;
+    // Once it leaves it goes: it gives its room back, so it no longer counts as on screen.
+    let going = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const check = () => {
+      if (going) return;
       clearTimeout(timer);
       if (visible && !document.hidden)
         timer = setTimeout(() => {
+          going = true;
           setLeaving(true);
           timer = setTimeout(() => {
             setKey(null);
@@ -967,6 +971,7 @@ export function useUnreadMarker(
     document.addEventListener('visibilitychange', check);
     return () => {
       clearTimeout(timer);
+      setLeaving(false);
       observer.disconnect();
       document.removeEventListener('visibilitychange', check);
     };

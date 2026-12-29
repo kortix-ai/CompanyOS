@@ -2,7 +2,7 @@
 
 import type { BotRunStep } from '@kortix/sdk';
 import { CaretRightIcon, ClockIcon } from '@phosphor-icons/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
@@ -61,7 +61,7 @@ const FOLD_OVER = 8;
 
 /**
  * The plan of the work that runs now, in the chat over the line that says what
- * it does: every step, a finished one struck through. It is part of the
+ * it does: every step, a finished one checked. It is part of the
  * conversation: it scrolls with the messages and never covers one.
  */
 export function PlanCard({ steps, className, onOpen }: { steps: readonly BotRunStep[]; className?: string; /** Opens the session that works. */ onOpen?: () => void }) {
@@ -73,16 +73,19 @@ export function PlanCard({ steps, className, onOpen }: { steps: readonly BotRunS
   );
 }
 
-const QUIET_LINE =
-  'text-muted-foreground hover:text-foreground focus-visible:ring-ring duration-fast flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1 text-xs tabular-nums transition-colors outline-none focus-visible:ring-2';
+/** A quiet control of the line under a reply. */
+export const QUIET_LINE =
+  'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground focus-visible:ring-ring duration-fast flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1 text-xs tabular-nums transition-colors outline-none focus-visible:ring-2';
 
 /**
- * Under the last answer of finished work: "Done in 2m 14s · 4 steps", which
- * opens the steps again, or "Worked for 2m 14s" for work with no plan, which
- * opens the work itself.
+ * The one quiet line under a reply: "Done in 2m 14s · 4 steps", which opens
+ * the steps again, or "Worked for 2m 14s" for work with no plan, which opens
+ * the work itself. Then `children`: the sessions the reply brings together.
  */
-export function FinishedWorkLine({ work, onOpen }: { work: FinishedWork; onOpen?: () => void }) {
+export function ReplyFootLine({ work, onOpen, children }: { work?: FinishedWork; onOpen?: () => void; children?: ReactNode }) {
   const t = useTranslations('botPage.chat.progress');
+  const row = 'flex max-w-full min-w-0 flex-wrap items-center gap-x-2 pl-3';
+  if (!work) return children ? <div className={row}>{children}</div> : null;
   const time = elapsedWords(work.ms);
   if (work.steps.length === 0) {
     const words = (
@@ -91,23 +94,31 @@ export function FinishedWorkLine({ work, onOpen }: { work: FinishedWork; onOpen?
         {t('workedFor', { time })}
       </>
     );
-    return onOpen ? (
-      <button type="button" data-testid="finished-work" onClick={onOpen} className={QUIET_LINE}>
-        {words}
-      </button>
-    ) : (
-      <p data-testid="finished-work" className={cn(QUIET_LINE, 'pointer-events-none')}>{words}</p>
+    return (
+      <div className={row}>
+        {onOpen ? (
+          <button type="button" data-testid="finished-work" onClick={onOpen} className={QUIET_LINE}>
+            {words}
+          </button>
+        ) : (
+          <p data-testid="finished-work" className={cn(QUIET_LINE, 'pointer-events-none')}>{words}</p>
+        )}
+        {children}
+      </div>
     );
   }
   return (
     <Disclosure transition={{ duration: 0.15, ease: 'easeOut' }}>
-      <DisclosureTrigger>
-        <button type="button" data-testid="finished-work" className={cn(QUIET_LINE, 'group/done')}>
-          <CaretRightIcon aria-hidden className="duration-fast size-3.5 shrink-0 transition-transform ease-out group-aria-expanded/done:rotate-90 motion-reduce:transition-none" />
-          {`${t('doneIn', { time })} · ${t('steps', { count: work.steps.length })}`}
-        </button>
-      </DisclosureTrigger>
-      <DisclosureContent contentClassName="pt-1 pb-1 pl-1">
+      <div className={row}>
+        <DisclosureTrigger>
+          <button type="button" data-testid="finished-work" className={cn(QUIET_LINE, 'group/done')}>
+            <CaretRightIcon aria-hidden className="duration-fast size-3.5 shrink-0 transition-transform ease-out group-aria-expanded/done:rotate-90 motion-reduce:transition-none" />
+            {`${t('doneIn', { time })} · ${t('steps', { count: work.steps.length })}`}
+          </button>
+        </DisclosureTrigger>
+        {children}
+      </div>
+      <DisclosureContent contentClassName="pt-1 pb-1 pl-4">
         <BotTaskSteps steps={shownSteps({ status: 'done', steps: work.steps })} times onOpenStep={onOpen} />
       </DisclosureContent>
     </Disclosure>

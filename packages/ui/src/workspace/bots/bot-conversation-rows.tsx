@@ -3,7 +3,7 @@
 import type { Bot, BotRun, BotRunStep, BotTask, ToolCallBlock } from '@kortix/sdk';
 import { useBotTasks, useBotThreadLiveReply, useFeatureFlag, useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
 import { ArrowBendDownRightIcon, BellSimpleIcon, GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
-import { Fragment, memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
@@ -27,7 +27,7 @@ import { ApprovalNoticeRow } from '../../session/turn/approval-notice-row';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
-import { ReplySessionsLine } from './reply-sessions-line';
+import { ReplySessionsButton } from './reply-sessions-line';
 import { bubbleCorners, messageTime, originIsButton, originsOnce, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type PostPart, type WorkStep } from './bot-conversation-items';
 import { dmKey, storedIdOf } from './bot-conversation-dm';
 import { shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
@@ -41,7 +41,8 @@ import { useChatActions } from './chat-actions-context';
 import { isLongMessage, personMarkdown } from './person-text';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../primitives/hover-card';
 import { useFilePreview } from '../../internal/stores/file-preview-store';
-import { FinishedWorkLine, PlanCard, WorkClock, WorkPlace } from './work-progress-parts';
+import { PlanCard, ReplyFootLine, WorkClock, WorkPlace } from './work-progress-parts';
+import { StatusDot } from '../../primitives/status';
 import { uiRoutes } from '../../lib/routes';
 import { ArtifactChatCard } from '../../artifacts/artifact-session';
 
@@ -96,8 +97,8 @@ export interface UnreadMarker {
 /** No "New" line: history read later (`BotEarlierSessions`). */
 export const NO_UNREAD: UnreadMarker = { key: null, lineRef: () => {} };
 
-/** Opens a session beside the chat; `view`: its computer's terminal or browser instead of the session itself. */
-export type OpenWork = (sessionId: string, title: string, view?: 'terminal' | 'browser') => void;
+/** Opens a session beside the chat. */
+export type OpenWork = (sessionId: string, title: string) => void;
 
 export interface GroupProps {
   enter: ReadonlySet<string>;
@@ -193,7 +194,7 @@ function withUnread(item: ConversationItem, index: number, unread: UnreadMarker,
   if (index === 0 || item.key !== unread.key) return node;
   return (
     <Fragment key={item.key}>
-      <UnreadLine marker={unread} />
+      <UnreadLine marker={unread} inGroup />
       {node}
     </Fragment>
   );
@@ -391,7 +392,6 @@ function PostItem({
   onOpenWork?: OpenWork;
 }) {
   const t = useTranslations('botPage.chat');
-  const tPanel = useTranslations('botPage.panel');
   const { projectId } = useSessionIds();
   const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
   const chat = useChatActions();
@@ -412,12 +412,10 @@ function PostItem({
       time={<FullTime at={item.at} />}
       workHref={workSessionId && projectId ? uiRoutes().session(projectId, workSessionId) : undefined}
       onOpenWork={openWork && (() => openWork(t('viewWork')))}
-      onOpenTool={openWork && ((tool) => openWork(tPanel(tool), tool))}
       remindSessionId={workSessionId}
       link={chat?.linkOf(item) ?? undefined}
       onAskAgain={chat?.askAgain && storedIdOf(item) ? () => chat.askAgain!(item) : undefined}
       onNotRight={chat?.notRight && storedIdOf(item) ? () => chat.notRight!(item) : undefined}
-      sources={v2 && projectId && workSessionId ? { projectId, sessionId: workSessionId } : undefined}
     />
   );
   const draw = (part: PostPart, index: number) => {
@@ -468,11 +466,14 @@ function PostItem({
         ) : item.answers ? (
           <AnswersLine answers={item.answers} onShow={onShowMessage} align="start" />
         ) : null}
-        {v2 && !writing && item.sessions && onOpenWork ? <ReplySessionsLine sessions={item.sessions} onOpen={onOpenWork} /> : null}
         {message}
         {!writing && artifacts.length > 0 ? <MessageArtifacts urls={artifacts} shapes={cards} entering={entering} /> : null}
         {!writing && files.length > 0 ? <ResultItems items={files} shapes={cards.slice(artifacts.length)} entering={entering} messageId={storedIdOf(item) ?? undefined} /> : null}
-        {v2 && !writing && item.work ? <FinishedWorkLine work={item.work} onOpen={openWork && (() => openWork(t('viewWork')))} /> : null}
+        {v2 && !writing && (item.work || item.sessions) ? (
+          <ReplyFootLine work={item.work} onOpen={openWork && (() => openWork(t('viewWork')))}>
+            {item.sessions && onOpenWork ? <ReplySessionsButton sessions={item.sessions} onOpen={onOpenWork} /> : null}
+          </ReplyFootLine>
+        ) : null}
       </div>
     </PostedBy>
   );
@@ -638,11 +639,11 @@ export function WorkingLine({
 }
 
 /**
- * Work the Agent handed off and that still runs, at the end of the chat: one
- * quiet meta line, "↳ Started <title>" with the task's running mark. It is
- * no typing bubble: the Agent writes nothing here, the work runs in another
- * session. The line goes when the run settles (`finishAgentChatRun`).
- * `goesOn`: the thread's own worker, still at it after its answer: "Working on <ask>".
+ * Work that still runs in another session, at the end of the chat: its running
+ * mark, its name, how far it is and for how long. It is no typing bubble: the
+ * Agent writes nothing here. The line goes when the run settles (`finishAgentChatRun`).
+ * `goesOn`: the thread's own worker, still at it after its answer.
+ * Without `kortix_v2_ux`: "↳ Started <title>".
  */
 function BackgroundWorkLine({
   about,
@@ -658,29 +659,41 @@ function BackgroundWorkLine({
   onOpen?: () => void;
 }) {
   const t = useTranslations('botPage.chat');
-  const body = (
+  const { projectId } = useSessionIds();
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  const sentence = goesOn ? 'workingOn' : 'startedWork';
+  const body = v2 ? (
+    <>
+      <TaskStatusGlyph task={{ kind: 'task', status: 'working' }} className="mr-1 size-3.5 [&_svg]:size-3.5" />
+      {/* The mark says that it runs; a screen reader hears the sentence. */}
+      <span className="sr-only">{t.rich(sentence, { title: about, b: (chunks) => chunks })}</span>
+      <span aria-hidden className="text-foreground min-w-0 truncate" title={about}>
+        {about}
+      </span>
+      <WorkPlace steps={steps} />
+      <WorkClock since={since} />
+    </>
+  ) : (
     <>
       <ArrowBendDownRightIcon className="size-3.5 shrink-0" aria-hidden />
       {/* One sentence per locale: the word order is the translation's. */}
       <span className="min-w-0 truncate" title={about}>
-        {t.rich(goesOn ? 'workingOn' : 'startedWork', { title: about, b: (chunks) => <span className="text-foreground underline-offset-2 group-hover:underline">{chunks}</span> })}
+        {t.rich(sentence, { title: about, b: (chunks) => <span className="text-foreground underline-offset-2 group-hover:underline">{chunks}</span> })}
       </span>
-      <WorkPlace steps={steps} />
-      <WorkClock since={since} />
       {/* The arrow's size, so the mark sits in the meta line and does not lead it. */}
       <TaskStatusGlyph task={{ kind: 'task', status: 'working' }} className="size-3 [&_svg]:size-3" />
     </>
   );
-  const line = 'text-muted-foreground flex max-w-full min-w-0 items-center gap-1.5 px-1 text-xs';
+  const line = cn('text-muted-foreground flex max-w-full min-w-0 items-center text-xs', v2 ? 'min-h-6 gap-1' : 'gap-1.5 px-1');
   // A polite status region: the running mark is hidden from assistive tech, the words say it.
-  if (!onOpen) return <p role="status" className={line}>{body}</p>;
-  // The line opens the session in the right panel.
+  if (!onOpen) return <p role="status" className={cn(line, v2 && 'pl-4')}>{body}</p>;
+  // The line opens the session in the right panel. It stands under the words of the reply, as the line under it does.
   return (
-    <div role="status" className="flex max-w-full min-w-0">
+    <div role="status" className={cn('flex max-w-full min-w-0', v2 && 'pl-3')}>
       <button
         type="button"
         onClick={onOpen}
-        className={cn(line, 'group hover:text-foreground focus-visible:ring-ring -mx-1 rounded-md py-0.5 outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2')}
+        className={cn(line, 'group focus-visible:ring-ring rounded-md outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2', v2 ? 'hover:bg-hover px-1' : 'hover:text-foreground -mx-1 py-0.5')}
       >
         {body}
       </button>
@@ -1285,37 +1298,48 @@ function useDayTime(at: string): { time: string; full: string } {
   return { time, full };
 }
 
-/** A thin wave as wide as its slot. It repeats and never stretches, so its curves are the same at every width. */
-function Wave() {
-  const id = useId();
-  return (
-    <svg aria-hidden className="text-kortix-blue h-1.5 min-w-0 flex-1" width="100%" height="6">
-      <defs>
-        <pattern id={id} width="16" height="6" patternUnits="userSpaceOnUse">
-          <path d="M-4 3 Q0 0.5 4 3 T12 3 T20 3" fill="none" stroke="currentColor" />
-        </pattern>
-      </defs>
-      <rect width="100%" height="6" fill={`url(#${id})`} />
-    </svg>
-  );
-}
-
-/** The line above messages that arrived while the reader was away. Blue means unread, as on agent rows. */
-export function UnreadLine({ marker }: { marker: UnreadMarker }) {
+/**
+ * The mark above messages that arrived while the reader was away: the blue dot
+ * of an unread Agent row, and "New" or what happened, at the edge of the reply
+ * it belongs to. Without `kortix_v2_ux`: a hairline across the chat.
+ */
+export function UnreadLine({ marker, inGroup = false }: { marker: UnreadMarker; /** Between two messages of one run, which stand closer than two runs. */ inGroup?: boolean }) {
   const t = useTranslations('botPage');
+  const { projectId } = useSessionIds();
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  const words = marker.digest ?? t('chat.unread');
+  // The dot or the hairline carries the unread hue; the word stays meta ink (an accent paints a line or glyph, never text).
+  const text = (
+    <span aria-hidden className="text-muted-foreground min-w-0 text-xs text-pretty">
+      {words}
+    </span>
+  );
+  if (!v2)
+    return (
+      <div ref={marker.lineRef} role="separator" aria-label={words} className={cn('flex items-center gap-2 transition-opacity duration-(--duration-normal) ease-out', marker.leaving && 'opacity-0')}>
+        <span aria-hidden className="border-kortix-blue flex-1 border-t" />
+        {text}
+      </div>
+    );
   return (
+    // It gives its room back as it fades: gone at once, the messages around it would jump.
     <div
       ref={marker.lineRef}
       role="separator"
-      aria-label={marker.digest ?? t('chat.unread')}
-      className={cn('flex items-center gap-2 transition-opacity duration-(--duration-normal) ease-out', marker.leaving && 'opacity-0')}
+      aria-label={words}
+      data-testid="unread-line"
+      className={cn(
+        'grid grid-rows-[1fr] transition-[grid-template-rows,margin,opacity] duration-(--duration-normal) ease-out motion-reduce:transition-opacity',
+        !inGroup && '-mb-2',
+        marker.leaving && 'grid-rows-[0fr] opacity-0',
+        marker.leaving && !inGroup && '-mb-4',
+      )}
     >
-      {/* The wave carries the unread hue; the word stays meta ink (an accent paints a line or glyph, never text). */}
-      <Wave />
-      <span aria-hidden className="text-muted-foreground text-xs">
-        {marker.digest ?? t('chat.unread')}
-      </span>
-      <Wave />
+      <div className="flex min-h-0 items-start gap-2 overflow-hidden pl-4">
+        {/* Whole pixels: at the spacing scale's 5.5px the circle draws flat. */}
+        <StatusDot tone="info" className="mt-[5px] size-[6px]" />
+        {text}
+      </div>
     </div>
   );
 }

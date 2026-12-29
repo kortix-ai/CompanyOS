@@ -405,9 +405,9 @@ interface ThreadComposerProps {
   prefill?: { id: number; text: string } | null;
 }
 
-/** A session the Agent started, or a tool of its computer, in the chat's right panel. */
-const openWorkInPanel: OpenWork = (sessionId, title, view) => {
-  openInChatSidePanel({ kind: 'session', sessionId, title, view });
+/** A session the Agent started, in the chat's right panel. */
+const openWorkInPanel: OpenWork = (sessionId, title) => {
+  openInChatSidePanel({ kind: 'session', sessionId, title });
 };
 
 /**

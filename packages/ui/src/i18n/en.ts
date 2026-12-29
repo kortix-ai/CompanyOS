@@ -14167,13 +14167,13 @@ const catalog = {
       "stopFailed": "Could not stop the work. Try again.",
       "notRightStart": "This is not right:",
       "aboutFile": "About {name}:",
-      "copyLink": "Copy link to message",
+      "copyLink": "Copy link",
       "useAgain": "Use again",
       "askAgain": "Ask again",
       "notRight": "Not right",
       "sources": "Sources",
       "sourcesFailed": "Sources did not load",
-      "sourcesNone": "No web pages or files were read for this reply.",
+      "sourcesNone": "No web pages or files were read in this session.",
       "showMore": "Show more",
       "showLess": "Show less",
       "find": {
@@ -14319,7 +14319,9 @@ const catalog = {
         "goal": "Goal",
         "task": "Task"
       },
-      "askAbout": "Ask about this"
+      "askAbout": "Ask about this",
+      "session": "Session",
+      "sessionViews": "What to show of this session"
     },
     "tabs": {
       "work": "Tasks",

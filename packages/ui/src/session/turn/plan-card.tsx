@@ -534,7 +534,9 @@ export function PlanSteps({
             className={cn(
               'min-w-0 flex-1 text-pretty',
               ROW_TEXT,
-              (todo.status === 'completed' || todo.status === 'cancelled') && DONE_TEXT,
+              todo.status === 'completed' && DONE_TEXT,
+              // Dropped, not done: the line says that it will not happen.
+              todo.status === 'cancelled' && 'text-muted-foreground line-through',
               todo.status === 'in_progress' && 'text-foreground font-medium',
               todo.status === 'pending' && 'text-foreground/85',
             )}

@@ -5,7 +5,7 @@ import { parseSessionLink } from '../../markdown/session-link';
 /** A session a reply draws on: the line over the reply lists it. */
 export interface ReplySession {
   sessionId: string;
-  /** The name the Agent gave the work, or the words of its link. Null: the session's own title. */
+  /** The words of its link, so the list and the reply say one name; else the name the Agent gave the work. Null: the session's own title. */
   title: string | null;
 }
 
@@ -38,7 +38,7 @@ export function replySessions(messages: readonly BotMessage[], runs: readonly Bo
     const add = (id: string, words: string | null) => {
       const sessionId = id.toLowerCase();
       if (sessionId === message.session_id?.toLowerCase() || ask.listed.has(sessionId) || found.has(sessionId)) return;
-      found.set(sessionId, { sessionId, title: titles.get(sessionId) || words || null });
+      found.set(sessionId, { sessionId, title: words || titles.get(sessionId) || null });
     };
     for (const [, words, href, bare] of message.text.matchAll(MARKDOWN_LINK)) {
       const session = parseSessionLink(href ?? bare ?? '');

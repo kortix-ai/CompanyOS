@@ -31287,13 +31287,13 @@
       "stopFailed": "无法停止工作，请重试。",
       "notRightStart": "这里不对：",
       "aboutFile": "关于 {name}：",
-      "copyLink": "复制消息链接",
+      "copyLink": "复制链接",
       "useAgain": "再次使用",
       "askAgain": "再问一次",
       "notRight": "不对",
       "sources": "来源",
       "sourcesFailed": "来源未能加载",
-      "sourcesNone": "这条回复没有读取网页或文件。",
+      "sourcesNone": "此会话没有读取网页或文件。",
       "showMore": "显示更多",
       "showLess": "收起",
       "find": {
@@ -31439,7 +31439,9 @@
         "goal": "目标",
         "task": "任务"
       },
-      "askAbout": "就此提问"
+      "askAbout": "就此提问",
+      "session": "会话",
+      "sessionViews": "显示此会话的哪部分"
     },
     "tabs": {
       "work": "任务",

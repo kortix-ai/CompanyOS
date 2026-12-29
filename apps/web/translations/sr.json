@@ -31287,13 +31287,13 @@
       "stopFailed": "Rad nije zaustavljen. Pokušajte ponovo.",
       "notRightStart": "Ovo nije u redu:",
       "aboutFile": "O {name}:",
-      "copyLink": "Kopiraj link do poruke",
+      "copyLink": "Kopiraj link",
       "useAgain": "Koristi ponovo",
       "askAgain": "Pitaj ponovo",
       "notRight": "Nije u redu",
       "sources": "Izvori",
       "sourcesFailed": "Izvori nisu učitani",
-      "sourcesNone": "Za ovaj odgovor nije pročitana nijedna stranica ni datoteka.",
+      "sourcesNone": "U ovoj sesiji nije pročitana nijedna stranica ni datoteka.",
       "showMore": "Prikaži više",
       "showLess": "Prikaži manje",
       "find": {
@@ -31439,7 +31439,9 @@
         "goal": "Cilj",
         "task": "Zadatak"
       },
-      "askAbout": "Pitaj o ovome"
+      "askAbout": "Pitaj o ovome",
+      "session": "Sesija",
+      "sessionViews": "Šta prikazati iz ove sesije"
     },
     "tabs": {
       "work": "Задаци",

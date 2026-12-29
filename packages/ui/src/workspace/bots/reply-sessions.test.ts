@@ -14,9 +14,9 @@ const child = (n: number, start: number, end: number | null, title = `Work ${n}`
   ({ session_id: id(n), parent_session_id: 'own', trigger: 'child', title, created_at: at(start), finished_at: end === null ? null : at(end) }) as unknown as BotRun;
 
 describe('replySessions', () => {
-  test('lists the sessions a post links to, by the name of their work, else the words of the link', () => {
+  test('lists the sessions a post links to, by the words of the link, so both say one name', () => {
     const map = replySessions([msg('a', 0, 'person'), msg('r', 9, 'agent', `${link(1)} and ${link(2)} and again ${link(1)}`)], [child(1, 500, null, 'Price page')]);
-    expect(map.get('r')).toEqual([{ sessionId: id(1), title: 'Price page' }, { sessionId: id(2), title: 'Session 2' }]);
+    expect(map.get('r')).toEqual([{ sessionId: id(1), title: 'Session 1' }, { sessionId: id(2), title: 'Session 2' }]);
   });
 
   test('adds the work that ended between the ask and the post; not older work, nor work that still runs', () => {

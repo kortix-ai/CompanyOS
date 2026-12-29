@@ -31287,13 +31287,13 @@
       "stopFailed": "Impossibile fermare il lavoro. Riprova.",
       "notRightStart": "Non va bene:",
       "aboutFile": "Su {name}:",
-      "copyLink": "Copia link al messaggio",
+      "copyLink": "Copia link",
       "useAgain": "Usa di nuovo",
       "askAgain": "Chiedi di nuovo",
       "notRight": "Non va bene",
       "sources": "Fonti",
       "sourcesFailed": "Fonti non caricate",
-      "sourcesNone": "Nessuna pagina web o file letto per questa risposta.",
+      "sourcesNone": "Nessuna pagina web o file letto in questa sessione.",
       "showMore": "Mostra altro",
       "showLess": "Mostra meno",
       "find": {
@@ -31439,7 +31439,9 @@
         "goal": "Obiettivo",
         "task": "Attività"
       },
-      "askAbout": "Chiedi di questo"
+      "askAbout": "Chiedi di questo",
+      "session": "Sessione",
+      "sessionViews": "Cosa mostrare di questa sessione"
     },
     "tabs": {
       "work": "Attività",

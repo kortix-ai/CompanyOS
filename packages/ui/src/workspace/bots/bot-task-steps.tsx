@@ -80,7 +80,7 @@ const GLYPH: Record<ShownStepState, React.ReactNode> = {
   stopped: <XCircleIcon weight="fill" className="text-destructive size-4" />,
 };
 
-/** A step's words: full ink in progress, quiet before, and a thin line through them once done, until the pointer rests on the row. */
+/** A step's words: full ink in progress, quiet before and after it. */
 const stepText = (state: ShownStepState) =>
   cn(
     'block text-sm leading-5 text-pretty break-words',

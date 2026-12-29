@@ -31287,13 +31287,13 @@
       "stopFailed": "Não foi possível parar o trabalho. Tente de novo.",
       "notRightStart": "Isto não está certo:",
       "aboutFile": "Sobre {name}:",
-      "copyLink": "Copiar link da mensagem",
+      "copyLink": "Copiar link",
       "useAgain": "Usar de novo",
       "askAgain": "Perguntar de novo",
       "notRight": "Não está certo",
       "sources": "Fontes",
       "sourcesFailed": "As fontes não carregaram",
-      "sourcesNone": "Nenhuma página ou arquivo foi lido para esta resposta.",
+      "sourcesNone": "Nenhuma página ou arquivo foi lido nesta sessão.",
       "showMore": "Mostrar mais",
       "showLess": "Mostrar menos",
       "find": {
@@ -31439,7 +31439,9 @@
         "goal": "Meta",
         "task": "Tarefa"
       },
-      "askAbout": "Perguntar sobre isto"
+      "askAbout": "Perguntar sobre isto",
+      "session": "Sessão",
+      "sessionViews": "O que mostrar desta sessão"
     },
     "tabs": {
       "work": "Tarefas",

@@ -21,6 +21,7 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import Hint from '../../primitives/hint';
 import { Skeleton } from '../../primitives/skeleton';
+import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { UiLink, useUiComponents, useUiHostConfig } from '../../providers/ui-provider';
 import { FilePreview } from '../../session/panel/easy/file-preview';
 import { AppsPanel } from './agent-panel-apps';
@@ -37,7 +38,8 @@ import { BotBrowserPanel } from './bot-browser-panel';
 import { PanelEmpty } from './bot-panel-empty';
 import { BotPanelArtifacts } from './bot-panel-artifacts';
 import { BotPanelReview } from './bot-panel-review';
-import { closePanelTab, NEW_TAB, openPanelTab, orderPanelTabs, panelKey, tabSection, usePanelTabs, type PanelItem, type PanelSection, type PanelTab } from './bot-panel-tabs';
+import { closePanelTab, itemTab, NEW_TAB, SESSION_VIEWS, type SessionView, openPanelTab, orderPanelTabs, panelKey, tabSection, usePanelTabs, type PanelItem, type PanelSection, type PanelTab } from './bot-panel-tabs';
+import { SessionSources } from './session-sources';
 import { TaskRowsSkeleton } from './tasks/task-row';
 import { TasksPanel } from './tasks/tasks-panel';
 import { browserSession, useBotBrowser, type BotChatSessionRef } from './use-bot-browser';
@@ -267,7 +269,7 @@ export function BotTabPanel({
           {/* Words picked in an open file go to the chat as a quote. */}
           {shown.item?.kind === 'file' || shown.item?.kind === 'artifact' ? <SelectionReply areaRef={body} label={t('askAbout')} onReply={(name, text) => askAboutFile({ name, text })} /> : null}
           <Suspense key={shown.key} fallback={<SectionLoading />}>
-            {shown.item ? <ItemBody projectId={projectId} item={shown.item} onClose={() => closePanelTab(key, shown.key)} /> : <SectionBody section={tabSection(shown)} panel={panel} />}
+            {shown.item ? <ItemBody projectId={projectId} item={shown.item} onClose={() => closePanelTab(key, shown.key)} onChange={(item) => openPanelTab(key, itemTab(item))} /> : <SectionBody section={tabSection(shown)} panel={panel} />}
           </Suspense>
         </div>
       </aside>
@@ -439,13 +441,13 @@ function SectionBody({ section, panel }: { section: PanelSection | null; panel: 
 }
 
 /** One open thing, in its own viewer. The strip above has the way out and full screen, so the viewer draws neither. */
-function ItemBody({ projectId, item, onClose }: { projectId: string; item: PanelItem; onClose: () => void }) {
+function ItemBody({ projectId, item, onClose, onChange }: { projectId: string; item: PanelItem; onClose: () => void; onChange: (item: PanelItem) => void }) {
   const { GoalViewer } = useUiComponents();
   let body: ReactNode = null;
   if (item.kind === 'app') body = <BotAppFrame projectId={projectId} appId={item.id} />;
   else if (item.kind === 'artifact') body = <ArtifactPanelPreview url={item.url ?? `/workspaces/${projectId}/artifacts/${item.id}`} onClose={onClose} besideChat />;
   else if (item.kind === 'goal') body = GoalViewer ? <GoalViewer projectId={projectId} goalId={item.id} onClose={onClose} /> : <GoalLink projectId={projectId} item={item} />;
-  else if (item.kind === 'session') body = <PanelSession key={item.id} projectId={projectId} sessionId={item.id} />;
+  else if (item.kind === 'session') body = <SessionWork key={item.id} projectId={projectId} item={item} onClose={onClose} onChange={onChange} />;
   else if (item.kind === 'terminal') body = <SessionTerminal key={item.id} projectId={projectId} sessionId={item.id} />;
   else if (item.kind === 'browser') body = <SessionBrowser key={item.id} projectId={projectId} sessionId={item.id} onClose={onClose} />;
   else if (item.owner) body = <FilePreview path={item.path} name={item.title} owner={item.owner} onClose={onClose} />;
@@ -457,6 +459,34 @@ function ItemBody({ projectId, item, onClose }: { projectId: string; item: Panel
         {body}
       </div>
     </InPanelTabProvider>
+  );
+}
+
+/** A session in one tab: the session itself, its terminal, its browser and the pages it read. */
+function SessionWork({ projectId, item, onClose, onChange }: { projectId: string; item: PanelItem & { kind: 'session' }; onClose: () => void; onChange: (item: PanelItem) => void }) {
+  const t = useTranslations('botPage');
+  const view = item.view ?? 'session';
+  const labels: Record<SessionView, string> = { session: t('panel.session'), terminal: t('panel.terminal'), browser: t('panel.browser'), sources: t('chat.sources') };
+  const ids = { projectId, sessionId: item.id };
+  return (
+    <div className="flex min-h-0 flex-col">
+      <div className={PANEL_TOOLBAR}>
+        <Tabs value={view} onValueChange={(next) => onChange({ ...item, view: next as SessionView })}>
+          <TabsList type="secondary" size="sm" aria-label={t('panel.sessionViews')}>
+            {SESSION_VIEWS.map((key) => (
+              <TabsTrigger key={key} value={key}>
+                {labels[key]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      </div>
+      <Suspense key={view} fallback={<TaskRowsSkeleton />}>
+        <div className="flex min-h-0 flex-1 flex-col [&>*]:min-h-0 [&>*]:flex-1">
+          {view === 'terminal' ? <SessionTerminal {...ids} /> : view === 'browser' ? <SessionBrowser {...ids} onClose={onClose} /> : view === 'sources' ? <SessionSources {...ids} /> : <PanelSession {...ids} />}
+        </div>
+      </Suspense>
+    </div>
   );
 }
 

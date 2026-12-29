@@ -100,7 +100,9 @@ export function TodoWriteTool({ call, defaultOpen, forceOpen, locked }: ToolProp
                   className={cn(
                     'min-w-0 flex-1 text-xs leading-snug text-pretty',
                     i + 1 < total && 'pb-3',
-                    (todo.status === 'completed' || todo.status === 'cancelled') && DONE_TEXT,
+                    todo.status === 'completed' && DONE_TEXT,
+                    // Dropped, not done: the line says that it will not happen.
+                    todo.status === 'cancelled' && 'text-muted-foreground line-through',
                     todo.status === 'in_progress' && 'text-foreground font-medium',
                     todo.status === 'pending' && 'text-muted-foreground',
                   )}

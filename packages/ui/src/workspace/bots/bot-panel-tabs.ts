@@ -12,6 +12,10 @@ const START_SECTIONS: readonly PanelSection[] = ['artifacts', 'apps', 'tasks'];
 /** The key of the new-tab page: at most one is open. */
 export const NEW_TAB = 'new';
 
+/** The parts of a session in its one tab. */
+export const SESSION_VIEWS = ['session', 'terminal', 'browser', 'sources'] as const;
+export type SessionView = (typeof SESSION_VIEWS)[number];
+
 /** One open thing, in a tab of its own. `id` of an artifact, an App and a goal is its own id. */
 export type PanelItem =
   | { kind: 'artifact'; id: string; title: string; /** Its address, when it is not one of this workspace's (a public link). */ url?: string }
@@ -19,7 +23,7 @@ export type PanelItem =
   | { kind: 'goal'; id: string; title: string }
   | { kind: 'file'; path: string; title: string; /** The session whose computer holds it. Absent: a Drive file. */ owner?: FileOwner }
   /** A session, and the tools of its own computer: its shell, its preview browser. `id` is the session's. */
-  | { kind: 'session'; id: string; title: string }
+  | { kind: 'session'; id: string; title: string; /** What of the session its tab shows. Absent: the session itself. */ view?: SessionView }
   | { kind: 'terminal'; id: string; title: string }
   | { kind: 'browser'; id: string; title: string };
 

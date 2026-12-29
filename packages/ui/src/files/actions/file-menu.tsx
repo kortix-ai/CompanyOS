@@ -15,6 +15,7 @@ import { useTranslations } from '../../i18n';
 import { Copy } from '../../icons/copy';
 import { CopyMenuItem } from '../../internal/components/copy-menu-item';
 import { Download } from '../../internal/icons/download';
+import { isDesktop } from '../../internal/lib/desktop-detect';
 import { copyDesktopFilePath, desktopCopiesFiles, desktopHasFiles, openDesktopWindow, revealDesktopFile } from '../../internal/lib/desktop';
 import { isApplePlatform } from '../../internal/lib/keys';
 import { track } from '../../lib/telemetry';
@@ -171,8 +172,8 @@ export interface ImageMenuTarget {
 }
 
 /**
- * The menu of every picture: take the picture, copy where it is, show it in
- * the file manager (desktop app only). Words only: no row has an icon.
+ * The menu of every picture: take the picture, and in the desktop app copy
+ * where it is or show it in the file manager. Words only: no row has an icon.
  */
 export function ImageMenuRows({ image }: { image: ImageMenuTarget }) {
   const t = useTranslations('fileActions');
@@ -211,7 +212,8 @@ export function ImageMenuRows({ image }: { image: ImageMenuTarget }) {
           </ContextMenuItem>
         </>
       ) : null}
-      {path || name ? (
+      {/* A path means something beside a file system: the desktop app only. */}
+      {isDesktop() && (path || name) ? (
         <>
           <ContextMenuSeparator />
           <ContextMenuSub>

@@ -29,7 +29,7 @@ env:
   PRODUCT_NAME: ${{ inputs.channel == 'staging' && 'Kortix Staging' || 'Kortix Dev' }}
 
 concurrency:
-  group: desktop-${{ inputs.channel || 'dev' }}
+  group: desktop-krtx-6302-probe
   cancel-in-progress: true
 
 jobs:
@@ -283,6 +283,47 @@ jobs:
           path: ${{ runner.temp }}/window-chrome
           if-no-files-found: warn
 
+      - name: Probe update feed
+        shell: bash
+        run: cat apps/desktop-electron/dist/latest*.yml
+      - name: Probe copy a file (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          (cd apps/desktop-electron && npx --no-install electron ../../probe)
+          osascript -e 'clipboard info'
+          osascript -e 'POSIX path of (the clipboard as «class furl»)' | tee got.txt
+          diff <(python3 -c "import os,unicodedata;print(unicodedata.normalize('NFC',os.path.realpath(open('got.txt').read().rstrip('\n'))))") <(python3 -c "import os,unicodedata;print(unicodedata.normalize('NFC',os.path.realpath(open('probe/copied.txt').read())))") && echo "MAC PASTE IS THE FILE"
+      - name: Probe copy a file (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Push-Location apps/desktop-electron; cmd /c "npx --no-install electron ../../probe 2>&1"; Pop-Location
+          $got = Get-Clipboard -Format FileDropList
+          $want = Get-Content -Encoding UTF8 -Raw probe/copied.txt
+          "got  $($got.FullName)"; "want $want"
+          if (-not $got) { throw 'no file on the clipboard' }
+          if ((Get-Content -Raw -LiteralPath $got[0].FullName).Trim() -ne 'copied') { throw 'another file' }
+          "WINDOWS PASTE IS THE FILE"
+      - name: Probe start the packaged Mac app
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          KORTIX_DESKTOP_URL: ${{ env.DESKTOP_URL }}
+          KORTIX_DESKTOP_BASIC_PASSWORD: ${{ env.WEB_PROTECTION_PASSWORD }}
+        run: |
+          app="$(find apps/desktop-electron/dist -maxdepth 2 -name '*.app' | head -1)"
+          plutil -p "$app/Contents/Info.plist" | grep -i "LSMinimum\|CFBundleShortVersion"
+          lipo -archs "$app/Contents/MacOS/"*
+          codesign -dv "$app" 2>&1 | grep -i "authority\|TeamIdentifier\|Signature" || true
+          KORTIX_DESKTOP_USER_DATA="$RUNNER_TEMP/ud" "$app/Contents/MacOS/"* > app.log 2>&1 &
+          pid=$!; sleep 40; screencapture -x mac.png || true
+          kill -0 $pid && echo "MAC APP IS RUNNING"; tail -20 app.log; kill $pid
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: runner.os == 'macOS'
+        with:
+          name: screenshot-mac
+          path: mac.png
       - name: Upload installer artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -296,7 +337,7 @@ jobs:
     needs: build
     # Publish whatever installers built — a single OS's signing failure shouldn't
     # discard the others.
-    if: always() && needs.build.result != 'cancelled'
+    if: false # probe: never publish
     runs-on: ${{ vars.CI_RUNNER_M_2204 || 'ubuntu-22.04' }}
     permissions:
       contents: write

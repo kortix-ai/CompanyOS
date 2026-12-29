@@ -1068,7 +1068,7 @@ function writeBasicAuthStore(store) {
   }
 }
 
-// ponytail: the synchronous safeStorage calls leave in Electron 46. The async ones never settle on
+// ponytail: Electron 46 removes the synchronous safeStorage calls. The async ones never settle on
 // Linux without a session bus (45.8.2), which would hang the sign-in; move to them with a timeout.
 function canRememberBasicCredential() {
   try {

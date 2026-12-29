@@ -684,6 +684,7 @@
       "quickEntryDescription": "El atajo que abre la barra de instrucciones desde cualquier app.",
       "quickEntryOff": "Desactivado",
       "quickEntryInUse": "Otra app usa este atajo, así que no abre la barra. Elige otro.",
+      "quickEntryWayland": "Este escritorio Linux (Wayland) no permite atajos globales a las apps. Abre la barra desde File, Open Quick Entry.",
       "shortcuts": {
         "newTab": "Nueva pestaña",
         "closeActiveTab": "Cerrar pestaña activa",
@@ -3951,6 +3952,17 @@
       "unmute": "Reactivar notificaciones",
       "muted": "Notificaciones silenciadas",
       "unmuted": "Notificaciones reactivadas"
+    },
+    "system": {
+      "needsOk": "{agent} necesita tu aprobación",
+      "hasQuestion": "{agent} tiene una pregunta",
+      "finished": "{agent} ha terminado",
+      "stopped": "{agent} se detuvo con un error",
+      "allow": "Permitir",
+      "deny": "Denegar",
+      "reply": "Responder",
+      "notSent": "Tu respuesta no se envió",
+      "notSentBody": "Abre el chat para responder allí."
     }
   },
   "modes": {
@@ -9429,10 +9441,8 @@
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "Abrir carpeta",
-      "line231JsxTextCopyPath": "Copiar ruta",
       "line390JsxTextOpenInTab": "Abrir en pestaña",
       "line402JsxTextCheckpointHistory": "Historial de versiones",
-      "line420JsxTextCopyPath": "Copiar ruta",
       "line604JsxTextThisFolderIsEmpty": "Esta carpeta está vacía",
       "line606JsxTextNoFilesOrSubfoldersAtThisPathIn": "No hay archivos ni subcarpetas en esta ruta en la versión actual."
     },
@@ -29095,7 +29105,8 @@
   "imageMenu": {
     "copyImage": "Copiar imagen",
     "saveImage": "Guardar imagen",
-    "imageCopied": "Imagen copiada",
+    "copy": "Copiar",
+    "filename": "Nombre del archivo",
     "imageCopyFailed": "No se pudo copiar la imagen",
     "imageSaveFailed": "No se pudo guardar la imagen"
   },
@@ -32765,6 +32776,53 @@
         "description": "Esta respuesta la dio un modelo de respaldo. Puedes elegir cuál usa Kortix.",
         "cta": "Elegir modelo de respaldo"
       }
+    }
+  },
+  "fileActions": {
+    "open": "Abrir",
+    "openInNewWindow": "Abrir en una ventana nueva",
+    "openInDefaultApp": "Abrir en la app predeterminada",
+    "quickLook": "Vista rápida",
+    "copyLink": "Copiar enlace",
+    "copyAbsolutePath": "Ruta absoluta",
+    "copyRelativePath": "Ruta relativa",
+    "copyFile": "Copiar archivo",
+    "download": "Descargar",
+    "downloadAs": "Descargar como…",
+    "showInFinder": "Mostrar en el Finder",
+    "showInExplorer": "Mostrar en el Explorador",
+    "showInFolder": "Mostrar en la carpeta",
+    "share": "Compartir…",
+    "linkCopied": "Enlace copiado",
+    "pathCopied": "Ruta copiada",
+    "fileCopied": "Archivo copiado",
+    "failed": "No ha funcionado",
+    "downloaded": "{name} descargado",
+    "downloadFailed": "{name} no se ha descargado",
+    "copied": "Copiado",
+    "printInApp": "Imprímelo desde la app que se abrió",
+    "why": {
+      "nothingToDownload": "Aún no hay nada que descargar",
+      "nothingToFilter": "Aún no hay nada que filtrar",
+      "nothingToOpen": "Aún no hay nada que abrir",
+      "first": "Este es el primero",
+      "last": "Este es el último",
+      "empty": "El archivo está vacío",
+      "loading": "El archivo aún se está cargando"
+    }
+  },
+  "desktopApp": {
+    "restartToUpdate": "Reiniciar para actualizar",
+    "openAtLogin": "Abrir al iniciar sesión",
+    "openAtLoginDescription": "Kortix se abre cuando inicias sesión en este ordenador.",
+    "offline": "No tienes conexión. Lo que escribas se guarda.",
+    "find": {
+      "placeholder": "Buscar en esta página",
+      "none": "Sin resultados",
+      "count": "{at} de {count}",
+      "previous": "Resultado anterior",
+      "next": "Resultado siguiente",
+      "close": "Cerrar"
     }
   }
 }

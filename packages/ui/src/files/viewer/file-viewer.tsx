@@ -47,6 +47,7 @@ import {
   ViewerPathPill,
   fileShareInput,
 } from './viewer-actions';
+import type { FileTarget } from '../actions/file-operations';
 import { ViewSwitch } from './view-switch';
 import { SESSION_BAR_CLASS } from '../../internal/layout/panel-chrome';
 
@@ -90,6 +91,7 @@ export function FileViewer({
   className,
   bytesOnly = false,
   docMarkdown = false,
+  target,
 }: {
   content: string;
   fileName: string;
@@ -116,6 +118,8 @@ export function FileViewer({
   bytesOnly?: boolean;
   /** A Markdown file reads as a doc (`MarkdownDoc`), read-only here: the artifact editors' flag. */
   docMarkdown?: boolean;
+  /** The file as its menu acts on it (`FileContextMenu`). */
+  target?: FileTarget;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   // Previewable only WITH a path. The preview is the file served by the
@@ -155,6 +159,7 @@ export function FileViewer({
           }
           path={path}
           fileName={fileName}
+          target={target}
         >
           {refresh && (
             <RefreshButton onRefresh={refresh.onRefresh} refreshing={refresh.refreshing} />

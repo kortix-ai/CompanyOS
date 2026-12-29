@@ -48,6 +48,8 @@ import type { AttachmentSubmission } from '../../session/composer/attachment-sub
 import { SessionChatInput, type AttachedFile, type TrackedMention } from '../../session/composer/session-chat-input';
 import { appendMentionRefs } from '../../internal/lib/project-preamble';
 import { markdownToPlainText } from '../spaces/space-timeline';
+import { useSessionComposerPrefillStore, useSessionPrefill } from '../../session/composer/stores/session-composer-prefill-store';
+import { agentComposerKey } from './agent-composer-key';
 import { isRemind, readRemind } from './remind-command';
 import { useAgentMentions } from './use-agent-mentions';
 import { BOT_CARD_CLASS, focusBotComposer, ReplyComposer, type BotReplyTarget } from './bot-composer';
@@ -401,8 +403,6 @@ interface ThreadComposerProps {
   onSend: (text: string, files: { path: string }[]) => void;
   /** Set while a worker of the chat runs: Send turns into Stop in an empty box. */
   onStop?: () => void;
-  /** An old message to change and send again; a new `id` replaces the draft once. */
-  prefill?: { id: number; text: string } | null;
 }
 
 /** A session the Agent started, in the chat's right panel. */
@@ -570,6 +570,7 @@ export function BotThreadedChat({
           projectId={projectId}
           agentName={bot.bot_id}
           agentFolder={agentFolder}
+          prefillKey={agentComposerKey(projectId, bot.bot_id)}
           modelSwitcher={<BotModelSwitcher projectId={projectId} bot={bot} />}
           remindSession={newestSession(chat.workers)}
           {...props}
@@ -796,11 +797,10 @@ function ThreadedConversation({
     },
     [messages, agentName, viewerId],
   );
-  const [prefill, setPrefill] = useState<{ id: number; text: string } | null>(null);
   const writeAgain = useCallback((text: string) => {
-    setPrefill((prev) => ({ id: (prev?.id ?? 0) + 1, text }));
+    useSessionComposerPrefillStore.getState().setPrefill(agentComposerKey(projectId, source.botId), text, undefined, 'replace');
     focusBotComposer();
-  }, []);
+  }, [projectId, source.botId]);
   useFileQuotes(({ name, text }) => {
     if (canChat) writeAgain(`${t('chat.aboutFile', { name })}\n${text.split('\n').map((line) => `> ${line}`).join('\n')}\n\n`);
   });
@@ -970,6 +970,7 @@ function ThreadedConversation({
       <div
         ref={setScroller}
         data-chat-scroller=""
+        data-reopen-scroll={`chat:agent:${source.botId}`}
         onScroll={onScrollAndSee}
         // `relative`: the hidden labels in the messages stay inside. Placed against the page, they made it taller, and a jump to a message slid the header away.
         className="relative min-h-0 flex-1 overflow-y-auto"
@@ -1029,7 +1030,7 @@ function ThreadedConversation({
           />
           {canChat ? (
             <ReplyComposer replyTo={replyTo} onReplyChange={setReplyTo}>
-              {source.composer({ scope: source.scope, placeholder, disabled: !confirmed, history: promptHistory, onSend, onStop, prefill })}
+              {source.composer({ scope: source.scope, placeholder, disabled: !confirmed, history: promptHistory, onSend, onStop })}
             </ReplyComposer>
           ) : (
             <ClosedComposer />
@@ -1123,10 +1124,12 @@ function AgentMessageComposer({
   history,
   onSend,
   onStop,
-  prefill,
   modelSwitcher,
+  prefillKey,
   remindSession,
 }: ThreadComposerProps & {
+  /** Takes a draft from outside the box: Quick Entry, files dropped on the Agent's row, "Use again". */
+  prefillKey: string;
   /** The session `/remind` writes to: the newest one of this chat. Null: none started yet. */
   remindSession: string | null;
   projectId: string;
@@ -1139,6 +1142,8 @@ function AgentMessageComposer({
   const t = useTranslations('botPage.chat');
   const draftScope = useMemo(() => ({ kind: 'session' as const, sessionId: scope }), [scope]);
   const mentions = useAgentMentions(projectId, agentName);
+  const prefill = useSessionPrefill(prefillKey);
+  const clearPrefill = useCallback((id: number) => useSessionComposerPrefillStore.getState().clearPrefill(prefillKey, id), [prefillKey]);
   const drivesOn = useFeatureFlag(projectId, 'drives').enabled;
   const viewerId = useUiViewerId();
   const queryClient = useQueryClient();
@@ -1246,7 +1251,8 @@ function AgentMessageComposer({
       isBusy={!!onStop}
       canStop={!!onStop}
       onStop={onStop}
-      prefill={prefill}
+      prefill={prefill ? { ...prefill, mode: prefill.mode ?? 'merge' } : null}
+      onPrefillApplied={clearPrefill}
       menuRows={menuRows}
       onSend={handleSend}
     />

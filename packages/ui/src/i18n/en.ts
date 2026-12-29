@@ -2583,6 +2583,17 @@ const catalog = {
       "unmute": "Unmute notifications",
       "muted": "Notifications muted",
       "unmuted": "Notifications unmuted"
+    },
+    "system": {
+      "needsOk": "{agent} needs your OK",
+      "hasQuestion": "{agent} has a question",
+      "finished": "{agent} finished",
+      "stopped": "{agent} stopped with an error",
+      "allow": "Allow",
+      "deny": "Deny",
+      "reply": "Reply",
+      "notSent": "Your answer was not sent",
+      "notSentBody": "Open the chat to answer there."
     }
   },
   "workspaceOnboarding": {
@@ -3011,9 +3022,7 @@ const catalog = {
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "Open folder",
-      "line231JsxTextCopyPath": "Copy path",
-      "line402JsxTextCheckpointHistory": "Version history",
-      "line420JsxTextCopyPath": "Copy path"
+      "line402JsxTextCheckpointHistory": "Version history"
     },
     "featuresProjectFilesComponentsDriveListView": {
       "line396JsxTextThisFolderIsEmpty": "This folder is empty",
@@ -12158,7 +12167,8 @@ const catalog = {
   "imageMenu": {
     "copyImage": "Copy image",
     "saveImage": "Save image",
-    "imageCopied": "Image copied",
+    "copy": "Copy",
+    "filename": "Filename",
     "imageCopyFailed": "Couldn't copy the image",
     "imageSaveFailed": "Couldn't save the image"
   },
@@ -15433,6 +15443,53 @@ const catalog = {
         "description": "A backup model gave this answer. You can pick which one Kortix uses.",
         "cta": "Choose backup model"
       }
+    }
+  },
+  "fileActions": {
+    "open": "Open",
+    "openInNewWindow": "Open in new window",
+    "openInDefaultApp": "Open in default app",
+    "quickLook": "Quick Look",
+    "copyLink": "Copy link",
+    "copyAbsolutePath": "Absolute path",
+    "copyRelativePath": "Relative path",
+    "copyFile": "Copy file",
+    "download": "Download",
+    "downloadAs": "Download as…",
+    "showInFinder": "Show in Finder",
+    "showInExplorer": "Show in Explorer",
+    "showInFolder": "Show in folder",
+    "share": "Share…",
+    "linkCopied": "Link copied",
+    "pathCopied": "Path copied",
+    "fileCopied": "File copied",
+    "failed": "That did not work",
+    "downloaded": "Downloaded {name}",
+    "downloadFailed": "{name} did not download",
+    "copied": "Copied",
+    "printInApp": "Print it from the app that opened",
+    "why": {
+      "nothingToDownload": "Nothing to download yet",
+      "nothingToFilter": "Nothing to filter yet",
+      "nothingToOpen": "Nothing to open yet",
+      "first": "This is the first one",
+      "last": "This is the last one",
+      "empty": "The file is empty",
+      "loading": "The file is still loading"
+    }
+  },
+  "desktopApp": {
+    "restartToUpdate": "Restart to update",
+    "openAtLogin": "Open at login",
+    "openAtLoginDescription": "Kortix starts when you sign in to this computer.",
+    "offline": "You are offline. What you type is kept.",
+    "find": {
+      "placeholder": "Find on this page",
+      "none": "No results",
+      "count": "{at} of {count}",
+      "previous": "Previous match",
+      "next": "Next match",
+      "close": "Close"
     }
   }
 };

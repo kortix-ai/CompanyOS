@@ -684,6 +684,7 @@
       "quickEntryDescription": "Le raccourci qui ouvre la barre de saisie depuis n'importe quelle app.",
       "quickEntryOff": "Désactivé",
       "quickEntryInUse": "Une autre app utilise ce raccourci, il n'ouvre donc pas la barre. Choisissez-en un autre.",
+      "quickEntryWayland": "Ce bureau Linux (Wayland) n’autorise pas les raccourcis globaux des apps. Ouvrez la barre depuis File, Open Quick Entry.",
       "shortcuts": {
         "newTab": "Nouvel onglet",
         "closeActiveTab": "Fermer l'onglet actif",
@@ -3951,6 +3952,17 @@
       "unmute": "Réactiver les notifications",
       "muted": "Notifications en sourdine",
       "unmuted": "Notifications réactivées"
+    },
+    "system": {
+      "needsOk": "{agent} a besoin de votre accord",
+      "hasQuestion": "{agent} a une question",
+      "finished": "{agent} a terminé",
+      "stopped": "{agent} s’est arrêté sur une erreur",
+      "allow": "Autoriser",
+      "deny": "Refuser",
+      "reply": "Répondre",
+      "notSent": "Votre réponse n’a pas été envoyée",
+      "notSentBody": "Ouvrez la discussion pour y répondre."
     }
   },
   "modes": {
@@ -9429,10 +9441,8 @@
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "Ouvrir le dossier",
-      "line231JsxTextCopyPath": "Copier le chemin",
       "line390JsxTextOpenInTab": "Ouvrir dans un onglet",
       "line402JsxTextCheckpointHistory": "Historique des versions",
-      "line420JsxTextCopyPath": "Copier le chemin",
       "line604JsxTextThisFolderIsEmpty": "Ce dossier est vide",
       "line606JsxTextNoFilesOrSubfoldersAtThisPathIn": "Aucun fichier ni sous-dossier à ce chemin dans la version actuelle."
     },
@@ -29095,7 +29105,8 @@
   "imageMenu": {
     "copyImage": "Copier l’image",
     "saveImage": "Enregistrer l’image",
-    "imageCopied": "Image copiée",
+    "copy": "Copier",
+    "filename": "Nom du fichier",
     "imageCopyFailed": "Impossible de copier l’image",
     "imageSaveFailed": "Impossible d’enregistrer l’image"
   },
@@ -32765,6 +32776,53 @@
         "description": "Un modèle de secours a donné cette réponse. Vous pouvez choisir celui que Kortix utilise.",
         "cta": "Choisir un modèle de secours"
       }
+    }
+  },
+  "fileActions": {
+    "open": "Ouvrir",
+    "openInNewWindow": "Ouvrir dans une nouvelle fenêtre",
+    "openInDefaultApp": "Ouvrir dans l’app par défaut",
+    "quickLook": "Coup d’œil",
+    "copyLink": "Copier le lien",
+    "copyAbsolutePath": "Chemin absolu",
+    "copyRelativePath": "Chemin relatif",
+    "copyFile": "Copier le fichier",
+    "download": "Télécharger",
+    "downloadAs": "Télécharger sous…",
+    "showInFinder": "Afficher dans le Finder",
+    "showInExplorer": "Afficher dans l’Explorateur",
+    "showInFolder": "Afficher dans le dossier",
+    "share": "Partager…",
+    "linkCopied": "Lien copié",
+    "pathCopied": "Chemin copié",
+    "fileCopied": "Fichier copié",
+    "failed": "Cela n’a pas fonctionné",
+    "downloaded": "{name} téléchargé",
+    "downloadFailed": "{name} n’a pas été téléchargé",
+    "copied": "Copié",
+    "printInApp": "Imprimez-le depuis l’app qui s’est ouverte",
+    "why": {
+      "nothingToDownload": "Rien à télécharger pour l’instant",
+      "nothingToFilter": "Rien à filtrer pour l’instant",
+      "nothingToOpen": "Rien à ouvrir pour l’instant",
+      "first": "C’est le premier",
+      "last": "C’est le dernier",
+      "empty": "Le fichier est vide",
+      "loading": "Le fichier est en cours de chargement"
+    }
+  },
+  "desktopApp": {
+    "restartToUpdate": "Redémarrer pour mettre à jour",
+    "openAtLogin": "Ouvrir à la connexion",
+    "openAtLoginDescription": "Kortix démarre quand vous ouvrez votre session sur cet ordinateur.",
+    "offline": "Vous êtes hors ligne. Ce que vous écrivez est conservé.",
+    "find": {
+      "placeholder": "Rechercher dans cette page",
+      "none": "Aucun résultat",
+      "count": "{at} sur {count}",
+      "previous": "Résultat précédent",
+      "next": "Résultat suivant",
+      "close": "Fermer"
     }
   }
 }

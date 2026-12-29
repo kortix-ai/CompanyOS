@@ -684,6 +684,7 @@
       "quickEntryDescription": "Das Tastenkürzel, das die Eingabeleiste aus jeder App öffnet.",
       "quickEntryOff": "Aus",
       "quickEntryInUse": "Eine andere App verwendet dieses Tastenkürzel, daher öffnet es die Leiste nicht. Wähle ein anderes.",
+      "quickEntryWayland": "Dieser Linux-Desktop (Wayland) erlaubt Apps keine systemweiten Tastenkürzel. Öffne die Leiste über File, Open Quick Entry.",
       "shortcuts": {
         "newTab": "Neuer Tab",
         "closeActiveTab": "Aktive Registerkarte schließen",
@@ -3951,6 +3952,17 @@
       "unmute": "Stummschaltung aufheben",
       "muted": "Benachrichtigungen stummgeschaltet",
       "unmuted": "Stummschaltung aufgehoben"
+    },
+    "system": {
+      "needsOk": "{agent} braucht dein OK",
+      "hasQuestion": "{agent} hat eine Frage",
+      "finished": "{agent} ist fertig",
+      "stopped": "{agent} wurde mit einem Fehler beendet",
+      "allow": "Erlauben",
+      "deny": "Ablehnen",
+      "reply": "Antworten",
+      "notSent": "Deine Antwort wurde nicht gesendet",
+      "notSentBody": "Öffne den Chat und antworte dort."
     }
   },
   "modes": {
@@ -9429,10 +9441,8 @@
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "Ordner öffnen",
-      "line231JsxTextCopyPath": "Pfad kopieren",
       "line390JsxTextOpenInTab": "In Tab öffnen",
       "line402JsxTextCheckpointHistory": "Versionsverlauf",
-      "line420JsxTextCopyPath": "Pfad kopieren",
       "line604JsxTextThisFolderIsEmpty": "Dieser Ordner ist leer",
       "line606JsxTextNoFilesOrSubfoldersAtThisPathIn": "In der aktuellen Version gibt es an diesem Pfad keine Dateien oder Unterordner."
     },
@@ -29095,7 +29105,8 @@
   "imageMenu": {
     "copyImage": "Bild kopieren",
     "saveImage": "Bild speichern",
-    "imageCopied": "Bild kopiert",
+    "copy": "Kopieren",
+    "filename": "Dateiname",
     "imageCopyFailed": "Das Bild konnte nicht kopiert werden",
     "imageSaveFailed": "Das Bild konnte nicht gespeichert werden"
   },
@@ -32765,6 +32776,53 @@
         "description": "Diese Antwort kam von einem Ersatzmodell. Du kannst festlegen, welches Kortix nutzt.",
         "cta": "Ersatzmodell wählen"
       }
+    }
+  },
+  "fileActions": {
+    "open": "Öffnen",
+    "openInNewWindow": "In neuem Fenster öffnen",
+    "openInDefaultApp": "In Standard-App öffnen",
+    "quickLook": "Übersicht",
+    "copyLink": "Link kopieren",
+    "copyAbsolutePath": "Absoluter Pfad",
+    "copyRelativePath": "Relativer Pfad",
+    "copyFile": "Datei kopieren",
+    "download": "Herunterladen",
+    "downloadAs": "Herunterladen unter…",
+    "showInFinder": "Im Finder anzeigen",
+    "showInExplorer": "Im Explorer anzeigen",
+    "showInFolder": "Im Ordner anzeigen",
+    "share": "Teilen…",
+    "linkCopied": "Link kopiert",
+    "pathCopied": "Pfad kopiert",
+    "fileCopied": "Datei kopiert",
+    "failed": "Das hat nicht geklappt",
+    "downloaded": "{name} heruntergeladen",
+    "downloadFailed": "{name} wurde nicht heruntergeladen",
+    "copied": "Kopiert",
+    "printInApp": "Drucke es in der App, die sich geöffnet hat",
+    "why": {
+      "nothingToDownload": "Noch nichts zum Herunterladen",
+      "nothingToFilter": "Noch nichts zum Filtern",
+      "nothingToOpen": "Noch nichts zum Öffnen",
+      "first": "Das ist der erste Eintrag",
+      "last": "Das ist der letzte Eintrag",
+      "empty": "Die Datei ist leer",
+      "loading": "Die Datei wird noch geladen"
+    }
+  },
+  "desktopApp": {
+    "restartToUpdate": "Zum Aktualisieren neu starten",
+    "openAtLogin": "Bei der Anmeldung öffnen",
+    "openAtLoginDescription": "Kortix startet, wenn du dich an diesem Computer anmeldest.",
+    "offline": "Du bist offline. Was du schreibst, bleibt erhalten.",
+    "find": {
+      "placeholder": "Auf dieser Seite suchen",
+      "none": "Keine Treffer",
+      "count": "{at} von {count}",
+      "previous": "Vorheriger Treffer",
+      "next": "Nächster Treffer",
+      "close": "Schließen"
     }
   }
 }

@@ -122,3 +122,14 @@ describe('Quick Entry windows', () => {
     expect(scrim).toStrictEqual({ ...overlay, webPreferences: hardened });
   });
 });
+
+describe('isWayland', () => {
+  const { isWayland } = require('./quick-entry');
+  it('is true only for a Linux session that says Wayland', () => {
+    expect(isWayland('linux', { XDG_SESSION_TYPE: 'wayland' })).toBe(true);
+    expect(isWayland('linux', { WAYLAND_DISPLAY: 'wayland-0' })).toBe(true);
+    expect(isWayland('linux', { XDG_SESSION_TYPE: 'x11', WAYLAND_DISPLAY: 'wayland-0' })).toBe(false);
+    expect(isWayland('linux', {})).toBe(false);
+    expect(isWayland('darwin', { XDG_SESSION_TYPE: 'wayland' })).toBe(false);
+  });
+});

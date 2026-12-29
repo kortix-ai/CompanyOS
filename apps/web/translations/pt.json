@@ -684,6 +684,7 @@
       "quickEntryDescription": "O atalho que abre a barra de prompt a partir de qualquer app.",
       "quickEntryOff": "Desativado",
       "quickEntryInUse": "Outro app usa este atalho, então ele não abre a barra. Escolha outro.",
+      "quickEntryWayland": "Este desktop Linux (Wayland) não permite atalhos globais para apps. Abra a barra em File, Open Quick Entry.",
       "shortcuts": {
         "newTab": "Nova guia",
         "closeActiveTab": "Fechar guia ativa",
@@ -3951,6 +3952,17 @@
       "unmute": "Reativar notificações",
       "muted": "Notificações silenciadas",
       "unmuted": "Notificações reativadas"
+    },
+    "system": {
+      "needsOk": "{agent} precisa do seu ok",
+      "hasQuestion": "{agent} tem uma pergunta",
+      "finished": "{agent} terminou",
+      "stopped": "{agent} parou com um erro",
+      "allow": "Permitir",
+      "deny": "Negar",
+      "reply": "Responder",
+      "notSent": "Sua resposta não foi enviada",
+      "notSentBody": "Abra o chat para responder por lá."
     }
   },
   "modes": {
@@ -9429,10 +9441,8 @@
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "Abrir pasta",
-      "line231JsxTextCopyPath": "Copiar caminho",
       "line390JsxTextOpenInTab": "Abrir em aba",
       "line402JsxTextCheckpointHistory": "Histórico de versões",
-      "line420JsxTextCopyPath": "Copiar caminho",
       "line604JsxTextThisFolderIsEmpty": "Esta pasta está vazia",
       "line606JsxTextNoFilesOrSubfoldersAtThisPathIn": "Não há arquivos nem subpastas neste caminho na versão atual."
     },
@@ -29095,7 +29105,8 @@
   "imageMenu": {
     "copyImage": "Copiar imagem",
     "saveImage": "Salvar imagem",
-    "imageCopied": "Imagem copiada",
+    "copy": "Copiar",
+    "filename": "Nome do arquivo",
     "imageCopyFailed": "Não foi possível copiar a imagem",
     "imageSaveFailed": "Não foi possível salvar a imagem"
   },
@@ -32765,6 +32776,53 @@
         "description": "Um modelo reserva deu esta resposta. Você pode escolher qual o Kortix usa.",
         "cta": "Escolher modelo reserva"
       }
+    }
+  },
+  "fileActions": {
+    "open": "Abrir",
+    "openInNewWindow": "Abrir em nova janela",
+    "openInDefaultApp": "Abrir no app padrão",
+    "quickLook": "Visualização rápida",
+    "copyLink": "Copiar link",
+    "copyAbsolutePath": "Caminho absoluto",
+    "copyRelativePath": "Caminho relativo",
+    "copyFile": "Copiar arquivo",
+    "download": "Baixar",
+    "downloadAs": "Baixar como…",
+    "showInFinder": "Mostrar no Finder",
+    "showInExplorer": "Mostrar no Explorador",
+    "showInFolder": "Mostrar na pasta",
+    "share": "Compartilhar…",
+    "linkCopied": "Link copiado",
+    "pathCopied": "Caminho copiado",
+    "fileCopied": "Arquivo copiado",
+    "failed": "Não funcionou",
+    "downloaded": "{name} baixado",
+    "downloadFailed": "{name} não foi baixado",
+    "copied": "Copiado",
+    "printInApp": "Imprima pelo app que abriu",
+    "why": {
+      "nothingToDownload": "Ainda não há nada para baixar",
+      "nothingToFilter": "Ainda não há nada para filtrar",
+      "nothingToOpen": "Ainda não há nada para abrir",
+      "first": "Este é o primeiro",
+      "last": "Este é o último",
+      "empty": "O arquivo está vazio",
+      "loading": "O arquivo ainda está carregando"
+    }
+  },
+  "desktopApp": {
+    "restartToUpdate": "Reiniciar para atualizar",
+    "openAtLogin": "Abrir ao iniciar sessão",
+    "openAtLoginDescription": "O Kortix abre quando você entra neste computador.",
+    "offline": "Você está offline. O que você escrever fica guardado.",
+    "find": {
+      "placeholder": "Buscar nesta página",
+      "none": "Nenhum resultado",
+      "count": "{at} de {count}",
+      "previous": "Resultado anterior",
+      "next": "Próximo resultado",
+      "close": "Fechar"
     }
   }
 }

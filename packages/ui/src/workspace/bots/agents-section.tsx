@@ -64,6 +64,7 @@ import { BotRowMenu, plainPreview, useBotOpenIntent } from './bot-sidebar-list';
 import { FoldButton } from '../sidebar/fold-button';
 import { BOT_SIGNAL_TONE, useBotRowPreview } from './bot-status';
 import { AgentHoverCard } from './agent-hover-card';
+import { useAgentFileDrop } from './use-agent-file-drop';
 import { MyKortixHoverCard } from './my-kortix-hover-card';
 import { NameField } from './name-field';
 
@@ -142,6 +143,7 @@ function AgentRow({
   const sidebar = useOptionalSidebar();
   const intent = useBotOpenIntent(projectId, bot.bot_id);
   const raw = useBotRowPreview(bot);
+  const fileDrop = useAgentFileDrop(projectId, bot.bot_id);
   const draft = useAgentDraft(bot.bot_id, open);
   const markUnread = useMarkBotUnread(projectId);
   const href = uiRoutes().bots?.(projectId, bot.bot_id);
@@ -207,7 +209,7 @@ function AgentRow({
     </SidebarMenuButton>
   );
   return (
-    <SidebarMenuItem>
+    <SidebarMenuItem {...fileDrop.props} className={cn('rounded-lg', fileDrop.over && 'bg-sidebar-accent')}>
       {/* My Kortix says what it is until it has said something. */}
       {isMyKortixBot(bot) && !bot.last_message ? (
         <MyKortixHoverCard projectId={projectId} botId={bot.bot_id} side="right" align="start">

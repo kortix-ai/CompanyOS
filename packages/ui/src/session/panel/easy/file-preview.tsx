@@ -1,5 +1,6 @@
 'use client';
 
+import { imagePathProps } from '../../media/image-path';
 import { useTranslations } from '../../../i18n';
 /**
  * `FilePreview` — one file, fetched and shown.
@@ -40,7 +41,7 @@ import { useFileRefresh } from '../../../files/runtime/hooks/use-file-refresh';
 import { getFileIcon } from '../../../files/project/components/file-icon';
 import { useIsMobile } from '../../../internal/hooks';
 import { track } from '../../../lib/telemetry';
-import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
+import { useKortixComputerStore, useToggleExpanded } from '../../../internal/stores/kortix-computer-store';
 import { isSandboxNotReadyError } from '@kortix/sdk';
 import { saveFile } from '../../../internal/files/runtime-files';
 import {
@@ -63,6 +64,11 @@ import {
   ViewerPathPill,
   fileShareInput,
 } from '../../../files/viewer/viewer-actions';
+import type { FileTarget } from '../../../files/actions/file-operations';
+import { useDriveLink } from '../../../files/actions/use-drive-link';
+import { sessionFileLink } from '../../../files/actions/file-paths';
+import { useOpenFile } from '../../../files/actions/open-file';
+import { useSessionIds } from '../../../providers/session-ids';
 import { SESSION_BAR_CLASS } from '../../../internal/layout/panel-chrome';
 import { cn } from '../../../lib/utils';
 import { useFilesScope } from '../../../files/runtime/hooks/use-files-scope';
@@ -100,7 +106,7 @@ function PreviewShell({
   onPresent,
   copy,
   refresh,
-  download,
+  target,
   children,
 }: {
   /** The display name shown in the toolbar text — a human title when one
@@ -127,8 +133,8 @@ function PreviewShell({
   copy?: ViewerCopy;
   /** Re-reads the file on demand. See `RefreshButton`. */
   refresh: ViewerRefresh;
-  /** The file source's own download. Absent: the open session's. */
-  download?: FileSource['download'];
+  /** The file as its menu and Download act on it. */
+  target: FileTarget;
   children: React.ReactNode;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -142,6 +148,7 @@ function PreviewShell({
           icon={getFileIcon(fileName, { className: 'size-4', variant: 'monochrome' })}
           path={path}
           fileName={name}
+          target={target}
         >
           <RefreshButton onRefresh={refresh.onRefresh} refreshing={refresh.refreshing} />
           <ViewerActions
@@ -167,12 +174,12 @@ function PreviewShell({
               </Button>
             </Hint>
           )}
-          <ViewerDownloadAction download={{ path, fileName, run: download }} />
+          <ViewerDownloadAction download={{ path, fileName, run: target.source.download, read: target.source.read, sourceId: target.source.id }} />
           <PanelWidthButton isMobile={isMobile} />
           <CloseButton onClose={onClose} />
         </ButtonGroup>
       </div>
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto">{children}</div>
+      <div data-reopen-scroll={`file:${path}`} className="min-h-0 min-w-0 flex-1 overflow-auto">{children}</div>
     </div>
   );
 }
@@ -253,9 +260,21 @@ export function FilePreview({
   onPresent?: () => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const ids = useSessionIds();
   const ownerSource = useSessionFileSource(owner ?? NO_OWNER, 'wake');
   // Another session's file: its source reads every kind, through the shared renderer.
   const rich = !!owner || isRich(fileName);
+
+  const holder = owner ?? (ids.projectId && ids.sessionId ? { projectId: ids.projectId, sessionId: ids.sessionId } : null);
+  const driveLink = useDriveLink(path);
+  const target: FileTarget = {
+    path,
+    name: fileName,
+    source: owner ? ownerSource : workspaceFileSource,
+    link: holder ? sessionFileLink(holder, path) : driveLink,
+  };
+  // The desktop app's File menu acts on the file this shows.
+  useOpenFile(target, useToggleExpanded());
 
   // Opening at fit-to-page is PDF-only. It is the one renderer here whose zoom
   // is a real mode rather than a scaled stage, so it can meet the fitted column
@@ -357,13 +376,13 @@ export function FilePreview({
     return (
       <PreviewShell
         name={name}
+        target={target}
         shareContext={shareContext}
         fileName={fileName}
         path={path}
         onClose={onClose}
         onPresent={onPresent}
         refresh={refresh}
-        download={owner ? ownerSource.download : undefined}
       >
         <FileSourceProvider value={richSource}>
           {/* Inside the source provider, not around it: a renderer that
@@ -406,6 +425,7 @@ export function FilePreview({
     return (
       <PreviewShell
         name={name}
+        target={target}
         shareContext={shareContext}
         fileName={fileName}
         path={path}
@@ -424,6 +444,7 @@ export function FilePreview({
     return (
       <PreviewShell
         name={name}
+        target={target}
         shareContext={shareContext}
         fileName={fileName}
         path={path}
@@ -460,6 +481,7 @@ export function FilePreview({
     return (
       <PreviewShell
         name={name}
+        target={target}
         shareContext={shareContext}
         fileName={fileName}
         path={path}
@@ -481,6 +503,7 @@ export function FilePreview({
             <img
               src={`data:${data.mimeType};base64,${data.content}`}
               alt={name}
+              {...imagePathProps(path)}
               className="max-w-full rounded-lg"
               onLoad={(e) => {
                 // The same measurement the rich renderers publish through
@@ -514,6 +537,7 @@ export function FilePreview({
       reloadKey={`${fetchRevision}-${reloadKey}`}
       bytesOnly={volumeSource !== 'other'}
       docMarkdown
+      target={target}
     />
   );
 }

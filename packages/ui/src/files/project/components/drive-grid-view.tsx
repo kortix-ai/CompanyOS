@@ -25,6 +25,7 @@ import { cn } from '../../../lib/utils';
 import { ManifestIssueMark } from './manifest-issue-mark';
 import Loading from '../../../primitives/loading';
 import { Copy } from '../../../icons/copy';
+import { relativeFilePath } from '../../actions/file-paths';
 import {
   ArrowUpRightIcon as ArrowUpRight,
   ClipboardIcon as ClipboardCopy,
@@ -100,7 +101,6 @@ interface FolderDriveMenuProps {
   startRenaming: () => void;
   isDownloadingItem?: boolean;
   openFolderLabel: string;
-  copyPathLabel: string;
   onRequestAccess?: (node: FileNode) => void;
 }
 
@@ -138,7 +138,6 @@ function DriveMenuSharedItems({
   onRename,
   onDelete,
   startRenaming,
-  copyPathLabel,
 }: Pick<
   FolderDriveMenuProps,
   | 'Item'
@@ -149,9 +148,9 @@ function DriveMenuSharedItems({
   | 'onRename'
   | 'onDelete'
   | 'startRenaming'
-  | 'copyPathLabel'
 >) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tFile = useTranslations('fileActions');
   const hasEditActions = Boolean(onRename || onDelete);
 
   return (
@@ -170,8 +169,14 @@ function DriveMenuSharedItems({
       )}
       <Item onClick={() => navigator.clipboard.writeText(node.path)}>
         <Copy />
-        {copyPathLabel}
+        {tFile('copyAbsolutePath')}
       </Item>
+      {relativeFilePath(node.path) ? (
+        <Item onClick={() => navigator.clipboard.writeText(relativeFilePath(node.path) ?? node.path)}>
+          <Copy />
+          {tFile('copyRelativePath')}
+        </Item>
+      ) : null}
       {hasEditActions && (
         <>
           <Separator />
@@ -207,7 +212,6 @@ export function FolderDriveMenuItems({
   startRenaming,
   isDownloadingItem,
   openFolderLabel,
-  copyPathLabel,
   onRequestAccess,
 }: FolderDriveMenuProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -236,7 +240,6 @@ export function FolderDriveMenuItems({
         onRename={onRename}
         onDelete={onDelete}
         startRenaming={startRenaming}
-        copyPathLabel={copyPathLabel}
       />
     </>
   );
@@ -256,7 +259,6 @@ interface FileDriveMenuProps {
   onDelete?: (node: FileNode) => void;
   startRenaming: () => void;
   checkpointHistoryLabel: string;
-  copyPathLabel: string;
   onRequestAccess?: (node: FileNode) => void;
 }
 
@@ -274,7 +276,6 @@ export function FileDriveMenuItems({
   onDelete,
   startRenaming,
   checkpointHistoryLabel,
-  copyPathLabel,
   onRequestAccess,
 }: FileDriveMenuProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -313,7 +314,6 @@ export function FileDriveMenuItems({
         onRename={onRename}
         onDelete={onDelete}
         startRenaming={startRenaming}
-        copyPathLabel={copyPathLabel}
       />
     </>
   );
@@ -363,9 +363,6 @@ const FolderCard = memo(function FolderCard({
   const openFolderLabel = drive
     ? tDrives('open')
     : tHardcodedUi.raw('featuresProjectFilesComponentsDriveGridView.line209JsxTextOpenFolder');
-  const copyPathLabel = tHardcodedUi.raw(
-    'featuresProjectFilesComponentsDriveGridView.line231JsxTextCopyPath',
-  );
   const open = () => onClick(node);
   const Thumbnail = drive ? DriveThumbnail : DriveFolderThumbnail;
   const { selection, selected, selectMode, onClick: onItemClick } = useItemSelection(node, open);
@@ -381,7 +378,6 @@ const FolderCard = memo(function FolderCard({
     startRenaming,
     isDownloadingItem,
     openFolderLabel,
-    copyPathLabel,
     onRequestAccess,
   };
 
@@ -513,9 +509,6 @@ const FileCard = memo(function FileCard({
     node, onRename, selectRenameInput: selectFileRenameInput,
   });
 
-  const copyPathLabel = tHardcodedUi.raw(
-    'featuresProjectFilesComponentsDriveGridView.line420JsxTextCopyPath',
-  );
   const checkpointHistoryLabel = tHardcodedUi.raw(
     'featuresProjectFilesComponentsDriveGridView.line402JsxTextCheckpointHistory',
   );
@@ -533,7 +526,6 @@ const FileCard = memo(function FileCard({
     onDelete,
     startRenaming,
     checkpointHistoryLabel,
-    copyPathLabel,
     onRequestAccess,
   };
 

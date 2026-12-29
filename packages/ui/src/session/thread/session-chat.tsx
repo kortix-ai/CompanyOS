@@ -244,7 +244,8 @@ import { useChatSendStore } from '../../internal/stores/chat-send-store';
 import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
 import { useMessageJumpStore } from '../../internal/stores/message-jump-store';
 import { useOnboardingModeStore } from '../../internal/stores/onboarding-mode-store';
-import { useSessionBrowserStore } from '../../internal/stores/session-browser-store';
+import { SESSION_FILE_PARAM } from '../../files/actions/file-paths';
+import { openFileInSessionPanel, useSessionBrowserStore } from '../../internal/stores/session-browser-store';
 import {
   retryHeldSend,
   firstTurnPrompts,
@@ -5518,6 +5519,18 @@ export function SessionChat({
     },
     [readOnly, pathname, searchParams, shallowNavigate],
   );
+  // A copied file link (`?file=<path>`): the file opens beside the chat once the panel is there, then the URL is the
+  // session's own again.
+  const linkedFile = readOnly ? null : (searchParams?.get(SESSION_FILE_PARAM) ?? null);
+  const panelSessionId = useSessionBrowserStore((s) => s.activeSessionId);
+  useEffect(() => {
+    if (!linkedFile || !panelSessionId) return;
+    openFileInSessionPanel(panelSessionId, linkedFile);
+    const params = new URLSearchParams(searchParams?.toString());
+    params.delete(SESSION_FILE_PARAM);
+    const qs = params.toString();
+    shallowNavigate(qs ? `${pathname}?${qs}` : pathname, { replace: true });
+  }, [linkedFile, panelSessionId, searchParams, pathname, shallowNavigate]);
   const handleAwaitingCrs = useCallback(
     (requests: ChangeRequest[]) =>
       setAwaitingCrs((prev) =>
@@ -5835,6 +5848,7 @@ export function SessionChat({
             <div ref={chatAreaRef} className="relative z-10 min-h-0 flex-1">
               <div
                 ref={scrollContainerCallbackRef}
+                data-reopen-scroll={`chat:${sessionId}`}
                 className={cn(
                   // overflow-anchor:none — this scroll area does ALL of its own
                   // anchoring (useAutoScroll's follow at the end, and the
@@ -6294,7 +6308,8 @@ export function SessionChat({
               {/* The browser has no network: a send waits for it, and the work
                   timer is not live. One quiet line says so (finding 07). */}
               {!networkOnline && (
-                <div className={cn(COMPOSER_SHELL_CLASS, 'pb-1.5')}>
+                // `data-offline-line`: a host with a banner of its own hides this line (apps/web, globals.css).
+                <div data-offline-line="" className={cn(COMPOSER_SHELL_CLASS, 'pb-1.5')}>
                   <p role="status" aria-live="polite" className="text-muted-foreground text-xs">
                     {tQueue('offlineReconnecting')}
                   </p>

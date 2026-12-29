@@ -68,7 +68,7 @@ import {
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
 import { Hint } from '../../primitives/hint';
-import { Kbd } from '../../primitives/kbd';
+import { Keys } from '../../primitives/key-hint';
 import Loading from '../../primitives/loading';
 import { CopyButton } from '../../markdown/copy-button';
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
@@ -1133,8 +1133,7 @@ function FeedbackComposer({
       />
       <div className="flex items-center justify-end gap-2">
         <span className="text-muted-foreground mr-auto text-xs">
-          <Kbd>⌘</Kbd>
-          <Kbd>↵</Kbd> {tI18nComplete.raw('text1044b2d7aa48')}
+          <Keys keys={['mod', 'enter']} /> {tI18nComplete.raw('text1044b2d7aa48')}
         </span>
         <Button variant="outline" onClick={onCancel}>
           {tI18nComplete.raw('text19766ed6ccb2')}

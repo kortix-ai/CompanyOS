@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '../../../primitives/alert-dialog';
+import { desktopHasFiles } from '../../../internal/lib/desktop';
 import { Button } from '../../../primitives/button';
 import { ActionBar, ActionBarDock } from '../../../primitives/action-bar';
 import {
@@ -437,7 +438,8 @@ export function DriveExplorer({
     async (node: FileNode) => {
       try {
         await downloadFile(node.path, node.name);
-        successToast(tHardcodedUi('i18nComplete.text7eca5e05f915', { value0: node.name }));
+        // The desktop app says it itself, with Open and Show in Finder.
+        if (!desktopHasFiles()) successToast(tHardcodedUi('i18nComplete.text7eca5e05f915', { value0: node.name }));
       } catch {
         errorToast(tHardcodedUi('i18nComplete.textc85c359673e0', { value0: node.name }));
       }

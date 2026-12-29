@@ -684,6 +684,7 @@
       "quickEntryDescription": "在任意应用中打开提示栏的快捷键。",
       "quickEntryOff": "关闭",
       "quickEntryInUse": "另一个应用正在使用此快捷键，因此它无法打开提示栏。请选择其他快捷键。",
+      "quickEntryWayland": "此 Linux 桌面（Wayland）不允许应用使用全局快捷键。请从 File 菜单的 Open Quick Entry 打开输入栏。",
       "shortcuts": {
         "newTab": "新标签页",
         "closeActiveTab": "关闭活动选项卡",
@@ -3951,6 +3952,17 @@
       "unmute": "取消通知静音",
       "muted": "通知已静音",
       "unmuted": "已取消通知静音"
+    },
+    "system": {
+      "needsOk": "{agent} 需要你的批准",
+      "hasQuestion": "{agent} 有一个问题",
+      "finished": "{agent} 已完成",
+      "stopped": "{agent} 因错误停止",
+      "allow": "允许",
+      "deny": "拒绝",
+      "reply": "回复",
+      "notSent": "你的回答未发送",
+      "notSentBody": "打开聊天，在那里回答。"
     }
   },
   "modes": {
@@ -9429,10 +9441,8 @@
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "打开文件夹",
-      "line231JsxTextCopyPath": "复制路径",
       "line390JsxTextOpenInTab": "在标签页中打开",
       "line402JsxTextCheckpointHistory": "版本历史",
-      "line420JsxTextCopyPath": "复制路径",
       "line604JsxTextThisFolderIsEmpty": "此文件夹为空",
       "line606JsxTextNoFilesOrSubfoldersAtThisPathIn": "当前版本中此路径下没有文件或子文件夹。"
     },
@@ -29095,7 +29105,8 @@
   "imageMenu": {
     "copyImage": "复制图片",
     "saveImage": "保存图片",
-    "imageCopied": "图片已复制",
+    "copy": "复制",
+    "filename": "文件名",
     "imageCopyFailed": "无法复制图片",
     "imageSaveFailed": "无法保存图片"
   },
@@ -32765,6 +32776,53 @@
         "description": "这条回答来自备用模型。你可以选择 Kortix 使用哪一个。",
         "cta": "选择备用模型"
       }
+    }
+  },
+  "fileActions": {
+    "open": "打开",
+    "openInNewWindow": "在新窗口中打开",
+    "openInDefaultApp": "用默认应用打开",
+    "quickLook": "快速查看",
+    "copyLink": "复制链接",
+    "copyAbsolutePath": "绝对路径",
+    "copyRelativePath": "相对路径",
+    "copyFile": "复制文件",
+    "download": "下载",
+    "downloadAs": "下载为…",
+    "showInFinder": "在访达中显示",
+    "showInExplorer": "在资源管理器中显示",
+    "showInFolder": "在文件夹中显示",
+    "share": "分享…",
+    "linkCopied": "已复制链接",
+    "pathCopied": "已复制路径",
+    "fileCopied": "已复制文件",
+    "failed": "操作未成功",
+    "downloaded": "已下载 {name}",
+    "downloadFailed": "{name} 未能下载",
+    "copied": "已复制",
+    "printInApp": "请在打开的应用中打印",
+    "why": {
+      "nothingToDownload": "还没有可下载的内容",
+      "nothingToFilter": "还没有可筛选的内容",
+      "nothingToOpen": "还没有可打开的内容",
+      "first": "这是第一个",
+      "last": "这是最后一个",
+      "empty": "文件为空",
+      "loading": "文件仍在加载"
+    }
+  },
+  "desktopApp": {
+    "restartToUpdate": "重启以更新",
+    "openAtLogin": "登录时打开",
+    "openAtLoginDescription": "登录此电脑时启动 Kortix。",
+    "offline": "你已离线。你输入的内容会保留。",
+    "find": {
+      "placeholder": "在此页面中查找",
+      "none": "无结果",
+      "count": "第 {at} 个，共 {count} 个",
+      "previous": "上一个匹配项",
+      "next": "下一个匹配项",
+      "close": "关闭"
     }
   }
 }

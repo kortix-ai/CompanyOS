@@ -138,7 +138,8 @@ function toolTitle(block: SessionLogBlock, running: boolean): { title: string; n
   if (shell) return shell;
   // An unregistered tool's object is its raw identifier; name it in words.
   const object = label.verb === 'Used' && isCall(block) ? narrationToolName(block.name) : label.object;
-  return { title: object ? `${verb} ${object}` : verb };
+  // A batch search joins its queries with `|||`, a separator for the tool only.
+  return { title: object ? `${verb} ${object.split(/\s*\|{3}\s*/).filter(Boolean).join(', ')}` : verb };
 }
 
 /** A failed call's error in one line: the thrown error, else the error the call returned. */

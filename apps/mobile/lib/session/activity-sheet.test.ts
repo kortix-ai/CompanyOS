@@ -125,6 +125,11 @@ describe('activitySheetEntries', () => {
     expect(entries.every((e) => e.kind === 'tool')).toBe(true);
   });
 
+  test('a batch search reads as a list, not with the separator the tool takes', () => {
+    const entries = entriesFor([tool('web_search', 'completed', { query: 'tram fares ||| castle hours' })]);
+    expect(entries[0]?.title).toBe('Searched tram fares, castle hours');
+  });
+
   test('tool titles use the SDK step label with its object', () => {
     const entries = entriesFor([
       tool('web_search', 'completed', { query: 'queue messages while working' }),

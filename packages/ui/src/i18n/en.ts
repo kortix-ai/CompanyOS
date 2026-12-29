@@ -12170,7 +12170,8 @@ const catalog = {
     "copy": "Copy",
     "filename": "Filename",
     "imageCopyFailed": "Couldn't copy the image",
-    "imageSaveFailed": "Couldn't save the image"
+    "imageSaveFailed": "Couldn't save the image",
+    "attachAsContext": "Attach as context"
   },
   "mediaViewer": {
     "title": "Preview",
@@ -12181,7 +12182,11 @@ const catalog = {
     "loading": "Loading",
     "imageUnavailable": "This image can't be shown here.",
     "videoUnavailable": "This video can't be played here.",
-    "download": "Download"
+    "download": "Download",
+    "open": "Open {name}",
+    "downloadName": "Download {name}",
+    "downloadAll": "Download all",
+    "openInPanel": "Open in right panel"
   },
   "imageGen": {
     "generating": "Generating image",

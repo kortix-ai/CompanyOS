@@ -5,7 +5,7 @@ import { fileTagBlocks, isBotHandoff, parseApprovalNotice, parseBotSender, parse
 
 import { stripKortixSystemTags, withoutReviewMark } from '../../internal/lib/utils/kortix-system-tags';
 import { separateGenuiClosers, splitGenui } from '../../markdown/code/genui-fence';
-import { shownResults } from './bot-media';
+import { fileParts, shownResults } from './bot-media';
 import type { ReplySession } from './reply-sessions';
 import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '../../session/thread/reply-context';
 
@@ -876,17 +876,19 @@ const UNJOINED_KINDS: ReadonlySet<ConversationItem['kind']> = new Set(['task', '
 
 /**
  * How many parts an item stacks in a run: a post's bubble and each card under
- * it (artifacts, then files); what the Agent showed: one card each, under one
+ * it (artifacts, then files); what the Agent showed: one card each (the pictures one gallery), under one
  * for the calls with nothing to open.
  */
 function stackedParts(item: ConversationItem): number {
   if (item.kind === 'result') {
-    const shown = shownResults(item.calls, item.at).length;
+    const results = shownResults(item.calls, item.at);
+    const files = results.flatMap((result) => (result.kind === 'file' ? [result.path] : []));
+    const shown = fileParts(files) + results.length - files.length;
     const inline = shown === 0 || item.calls.some((call) => shownResults([call], item.at).length === 0);
     return shown + (inline ? 1 : 0);
   }
   if (item.kind !== 'bot') return UNJOINED_KINDS.has(item.kind) ? 0 : 1;
-  const cards = (item.artifacts?.length ?? 0) + new Set(item.files?.map((file) => file.path)).size;
+  const cards = (item.artifacts?.length ?? 0) + fileParts(item.files?.map((file) => file.path) ?? []);
   return (item.text.trim() ? 1 : 0) + cards;
 }
 

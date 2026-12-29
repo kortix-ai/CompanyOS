@@ -29108,7 +29108,8 @@
     "copy": "复制",
     "filename": "文件名",
     "imageCopyFailed": "无法复制图片",
-    "imageSaveFailed": "无法保存图片"
+    "imageSaveFailed": "无法保存图片",
+    "attachAsContext": "作为上下文附加"
   },
   "mediaViewer": {
     "title": "预览",
@@ -29119,7 +29120,11 @@
     "loading": "正在加载",
     "imageUnavailable": "无法在此显示此图片。",
     "videoUnavailable": "无法在此播放此视频。",
-    "download": "下载"
+    "download": "下载",
+    "open": "打开 {name}",
+    "downloadName": "下载 {name}",
+    "downloadAll": "全部下载",
+    "openInPanel": "在右侧面板中打开"
   },
   "imageGen": {
     "generating": "正在生成图像",

@@ -4,6 +4,8 @@ import { Window } from 'happy-dom';
 import React, { act } from 'react';
 import { createRoot, type Container, type Root } from 'react-dom/client';
 
+import type { ContextImage } from '../composer/image-context';
+
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
 
 const win = new Window({ width: 1440, height: 900, url: 'https://app.example.test/' });
@@ -22,6 +24,7 @@ for (const key of ['Event', 'CustomEvent', 'FocusEvent', 'KeyboardEvent', 'Mouse
 }
 
 const { ImageMenuArea } = await import('./image-menu');
+const { offerContextBox } = await import('../composer/image-context');
 
 let root: Root | null = null;
 afterEach(() => {
@@ -76,6 +79,33 @@ describe('right-click on an image', () => {
   test('on the button that holds the image', async () => {
     expect(await rightClick(<button id="target" type="button"><img src={SRC} alt="" /></button>)).toBe(true);
     expect(rows()).toEqual(['Copy image', 'Save image']);
+  });
+});
+
+describe('attach as context', () => {
+  test('hands the picture and its file to the message box of the chat', async () => {
+    const added: ContextImage[] = [];
+    const leave = offerContextBox({
+      element: () => win.document.querySelector('#box') as unknown as Element,
+      accepts: () => true,
+      add: (image) => added.push(image),
+    });
+    try {
+      await rightClick(
+        <>
+          <div data-image-path="/workspace/out/chart.png"><img id="target" src={SRC} alt="chart.png" /></div>
+          <form id="box" />
+        </>,
+      );
+      expect(rows()).toEqual(['Copy image', 'Save image', 'Attach as context', 'Copy']);
+      const row = [...win.document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === 'Attach as context')!;
+      await act(async () => {
+        row.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      });
+      expect(added.map(({ name, path }) => ({ name, path }))).toEqual([{ name: 'chart.png', path: '/workspace/out/chart.png' }]);
+    } finally {
+      leave();
+    }
   });
 });
 

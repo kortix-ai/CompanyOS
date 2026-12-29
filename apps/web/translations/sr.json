@@ -29108,7 +29108,8 @@
     "copy": "Копирај",
     "filename": "Назив датотеке",
     "imageCopyFailed": "Копирање слике није успело",
-    "imageSaveFailed": "Чување слике није успело"
+    "imageSaveFailed": "Чување слике није успело",
+    "attachAsContext": "Приложи као контекст"
   },
   "mediaViewer": {
     "title": "Pregled",
@@ -29119,7 +29120,11 @@
     "loading": "Učitavanje",
     "imageUnavailable": "Ova slika ne može da se prikaže ovde.",
     "videoUnavailable": "Ovaj video ne može da se pusti ovde.",
-    "download": "Preuzmi"
+    "download": "Preuzmi",
+    "open": "Otvori {name}",
+    "downloadName": "Preuzmi {name}",
+    "downloadAll": "Preuzmi sve",
+    "openInPanel": "Otvori u desnom panelu"
   },
   "imageGen": {
     "generating": "Generisanje slike",

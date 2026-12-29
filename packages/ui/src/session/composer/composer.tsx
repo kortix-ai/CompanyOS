@@ -64,6 +64,7 @@ import { useModelConnectionGate } from '../models/use-model-connection-gate';
 import { NO_AGENT_ACCESS_HINT, NO_AGENT_ACCESS_LABEL } from './composer-agent-access';
 import { resolveProgramAgent } from './agent-selector';
 import { useComposerDropZone } from './composer-drop-zone';
+import { type ContextImage, hasFileChip, offerContextBox, withoutFileChip } from './image-context';
 import type { DraftScope, StoredDraft, StoredPaste } from './draft/composer-draft';
 import { finishedDraftUploads, keepUnsentUploadFile, restoreDraftUploads, takeUnsentUploadFile } from './draft/draft-uploads';
 import { pastedFile, pastedFileId, storedPastedFiles } from './draft/pasted-files';
@@ -1333,6 +1334,9 @@ function ComposerImpl(props: SessionChatInputProps) {
       const uploadId = attachedFileUploadId(removed);
       // Aborts a running upload. The server DELETE is best-effort; this never rejects.
       if (uploadId) void removePromptAttachment(uploadId);
+      // Its name in the text would point at nothing.
+      const doc = removed.kind === 'local' && removed.contextPath ? editorRef.current?.getDocument() : undefined;
+      if (doc && removed.kind === 'local') setDocumentWithoutStealingFocus(editorRef.current, withoutFileChip(doc, removed.contextPath!));
     },
     [removePromptAttachment],
   );
@@ -1433,6 +1437,61 @@ function ComposerImpl(props: SessionChatInputProps) {
           }
         : null,
     [projectId, drivesOn, takeFiles, driveChipSync, pickDriveFile],
+  );
+
+  // ── "Attach as context" on a picture of the chat ──────────────────────
+  // In a session, a file it can open is named by a chip alone, as an `@` pick is. Any other picture is
+  // read here and attached too: an agent chat hands its session the files of a message, not a path.
+  const shellRef = useRef<HTMLDivElement>(null);
+  const opensHere = ({ path, foreign }: ContextImage) => !!path && !takeFiles && !!sessionId && (!foreign || path.startsWith('/drives/'));
+  const contextRef = useLatestRef({
+    accepts: (image: ContextImage) => !editorDisabled && !lockForQuestion && (opensHere(image) || !hideUpload),
+    add: async (image: ContextImage) => {
+      const { path } = image;
+      const chips = !!path && !takeFiles && !spaceMentions;
+      const pending = pendingDrivePathsRef.current;
+      const editor = editorRef.current;
+      if (chips && hasFileChip(editor?.getDocument(), path)) return editor?.focus();
+      if (chips) editor?.insertMention({ kind: 'file', label: path, value: path });
+      else editor?.focus();
+      const held = path ? attachedFilesRef.current.some((file) => file.kind === 'local' && file.contextPath === path) : false;
+      if (opensHere(image) || held || (path && pending.has(path))) return;
+      // Send waits for the bytes, as it does for a Drive file.
+      const key = path ?? image.name;
+      pending.add(key);
+      let file: File;
+      try {
+        const blob = await image.read();
+        const taken = attachedFilesRef.current.map((other) => (other.kind === 'local' ? other.file.name : other.filename));
+        file = new File([blob], driveUploadName(image.name, path ?? '', taken), {
+          type: attachmentMime(blob.type === 'application/octet-stream' ? '' : blob.type, image.name),
+        });
+      } catch {
+        errorToast(tComposerAttachments('couldNotAttach'));
+        const doc = editorRef.current?.getDocument();
+        if (doc && chips) setDocumentWithoutStealingFocus(editorRef.current, withoutFileChip(doc, path));
+        return;
+      } finally {
+        pending.delete(key);
+      }
+      // The chip went away while the picture was read: nothing to attach.
+      if (chips && !hasFileChip(editorRef.current?.getDocument(), path)) return;
+      const before = new Set(attachedFilesRef.current);
+      appendAttachedFiles([file]);
+      if (!path) return;
+      const next = attachedFilesRef.current.map((other) => (other.kind === 'local' && !before.has(other) ? { ...other, contextPath: path } : other));
+      attachedFilesRef.current = next;
+      setAttachedFiles(next);
+    },
+  });
+  useEffect(
+    () =>
+      offerContextBox({
+        element: () => shellRef.current,
+        accepts: (image) => contextRef.current.accepts(image),
+        add: (image) => void contextRef.current.add(image),
+      }),
+    [contextRef],
   );
 
   const retryAttachedFile = useCallback(
@@ -2653,6 +2712,7 @@ function ComposerImpl(props: SessionChatInputProps) {
 
   return (
     <div
+      ref={shellRef}
       className={cn(
         COMPOSER_SHELL_CLASS,
         // `'below'` docks the `/` menu as an overlay of later siblings

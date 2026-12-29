@@ -98,6 +98,16 @@ export function resultPreview(path: string): ResultPreview {
   }
 }
 
+/** A file the chat draws as a picture in the message's gallery (`ImageGallery`). Pure. */
+export const isPicture = (path: string): boolean => ['picture', 'svg'].includes(resultPreview(path));
+
+/** How many blocks files take in a message: the pictures are one gallery, every other file is its own card. Pure. */
+export function fileParts(paths: readonly string[]): number {
+  const once = [...new Set(paths)];
+  const cards = once.filter((path) => !isPicture(path)).length;
+  return cards + (cards < once.length ? 1 : 0);
+}
+
 /** What a page drawn from its text gets first in its head. */
 const INERT_HEAD = '<base href="about:blank"><style>img:not([src^="data:"]):not([src*="://"]){visibility:hidden}</style>';
 

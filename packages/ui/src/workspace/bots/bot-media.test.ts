@@ -1,7 +1,7 @@
 import { SESSION_LOG_MINOR, SESSION_LOG_SCHEMA, type BotInboxItem, type SessionLogBlock, type SessionLogMessage } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
-import { inertHtmlPage, resultPreview, shownResults } from './bot-media';
+import { fileParts, inertHtmlPage, resultPreview, shownResults } from './bot-media';
 
 function assistant(id: string, completedAt: string, blocks: SessionLogBlock[]): SessionLogMessage {
   return {
@@ -70,6 +70,12 @@ describe('how a file the Agent made shows in the chat', () => {
     const names = ['notes.md', 'log.txt', 'app.ts', 'data.json', 'brief.docx', 'budget.xlsx', 'leads.csv', 'deck.pptx', 'export.zip', 'demo.mp4', 'call.mp3', 'README'];
     expect(names.map((name) => resultPreview(at(name)))).toEqual(names.map(() => 'tile'));
   });
+});
+
+test('the pictures of a message are one block, every other file its own', () => {
+  expect(fileParts(['/w/a.png', '/w/b.svg', '/w/a.png', '/w/notes.md', '/w/plan.pdf'])).toBe(3);
+  expect(fileParts(['/w/notes.md'])).toBe(1);
+  expect(fileParts([])).toBe(0);
 });
 
 describe('an HTML page drawn from its text in the chat', () => {

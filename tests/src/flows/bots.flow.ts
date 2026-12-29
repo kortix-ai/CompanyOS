@@ -101,6 +101,7 @@ const RETIRED_ROUTES = [
   'DELETE /v1/projects/:projectId/bots/:botId/imessage/handles/:handle',
   'PATCH /v1/projects/:projectId/features',
 ];
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
 const BOTS = '/v1/workspaces/:projectId/bots';
 const BOT = `${BOTS}/:botId`;
 const ALL_RUNS = '/v1/workspaces/:projectId/bot-runs';
@@ -308,7 +309,10 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       (await chatSession.client.put(PLAN, { steps }, { params: tp })).status(403).body().has('$.code', 'bot_forbidden');
       (await task.client.put(PLAN, { steps: 'x' }, { params: tp })).status(400);
       (await task.client.put(PLAN, { steps }, { params: tp }))
-        .status(200).body().schema(BotRunSchema).has('$.session_id', task.sessionId).has('$.bot_id', 'ledger').has('$.steps', steps);
+        .status(200).body().schema(BotRunSchema).has('$.session_id', task.sessionId).has('$.bot_id', 'ledger')
+        .has('$.steps.length', 2)
+        .has('$.steps[0].title', 'Read the invoices').has('$.steps[0].status', 'completed').matches('$.steps[0].finished_at', ISO_TIME)
+        .has('$.steps[1].title', 'Total them').has('$.steps[1].status', 'in_progress').matches('$.steps[1].started_at', ISO_TIME);
     });
 
     await ctx.step("task plan: the chat session's own token on its own path → 404 bot_not_found (a chat is no task)", async () => {

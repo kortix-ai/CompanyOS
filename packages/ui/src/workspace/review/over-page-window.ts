@@ -1,9 +1,7 @@
 import { useRef } from 'react';
 
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
-import { modalDismissesOnOutsideInteraction, type ModalContent } from '../../primitives/modal';
-
-type ModalContentProps = Parameters<typeof ModalContent>[0];
+import { modalDismissesOnOutsideInteraction, type ModalContentProps } from '../../primitives/modal';
 
 /** The frame of a window over the page. */
 export const OVER_PAGE_FRAME = 'flex max-h-[90dvh] min-h-0 w-full flex-col gap-0 space-y-0 overflow-hidden p-0 outline-none';

@@ -414,7 +414,6 @@ function PostItem({
       reply
       remind
       onReply={onReply ? () => onReply(item) : undefined}
-      time={<FullTime at={item.at} />}
       workHref={workSessionId && projectId ? uiRoutes().session(projectId, workSessionId) : undefined}
       onOpenWork={openWork && (() => openWork(t('viewWork')))}
       remindSessionId={workSessionId}
@@ -1255,11 +1254,14 @@ function FullTime({ at }: { at: string }) {
   return <>{getFullDateTimeFormat(locale).format(new Date(messageTime(at)))}</>;
 }
 
-/** The centred time over a run that starts the chat, a new day, or follows a quiet gap: "Today 2:09 AM", "Nov 28 12:47 PM". */
+/** The centred time over a run that starts the chat, a new day, or follows a quiet gap: "Today 2:09 AM", "Nov 28 12:47 PM". Resting on it names the exact date. */
 export function TimeLine({ at }: { at: string }) {
+  const locale = useLocale();
   return (
     <p data-time-line={messageTime(at)} className="text-muted-foreground text-center text-xs tabular-nums">
-      <time dateTime={messageTime(at)}>{useDayTime(at).full}</time>
+      <time dateTime={messageTime(at)} title={getFullDateTimeFormat(locale).format(new Date(messageTime(at)))}>
+        {useDayTime(at).full}
+      </time>
     </p>
   );
 }

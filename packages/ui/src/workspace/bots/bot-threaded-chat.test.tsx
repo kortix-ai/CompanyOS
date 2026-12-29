@@ -255,7 +255,7 @@ describe('the working state', () => {
     }
   });
 
-  test("a reply's arrow opens the work behind it, and its menu holds only what a person does to a message; the old menu without the flag", async () => {
+  test("a reply's arrow opens the work behind it, and its menu holds only what a person does to a message, with the flag on or off", async () => {
     const { registerChatSidePanel, useChatSidePanelStore } = await import('../../internal/stores/chat-side-panel-store');
     const leave = registerChatSidePanel();
     const arrow = () => [...document.querySelectorAll('button[aria-label="View work"]')].at(-1) as unknown as HTMLElement | undefined;
@@ -270,12 +270,14 @@ describe('the working state', () => {
       expect(useChatSidePanelStore.getState().target).toMatchObject({ kind: 'session', sessionId: 's' });
       const rows = await menu();
       expect(rows).toContain('Ask again');
+      // The exact date is on the time above the reply, not in the menu.
+      expect(document.querySelector('[data-time-line] time')?.getAttribute('title')).toMatch(/20\d\d/);
       expect(rows.filter((row) => ['Copy as Markdown', 'View work', 'Sources', 'Terminal', 'Browser'].includes(row ?? ''))).toEqual([]);
       await act(async () => ([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'Not right') as unknown as HTMLElement).click());
       v2 = false;
       await draw({ chat: { ...CHAT } });
       expect(arrow()).toBeUndefined();
-      expect(await menu()).toContain('Copy as Markdown');
+      expect(await menu()).toEqual(rows);
     } finally {
       leave();
     }

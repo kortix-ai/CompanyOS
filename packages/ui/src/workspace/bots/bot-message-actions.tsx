@@ -1,7 +1,7 @@
 'use client';
 
 import { useCreateSessionReminder, useFeatureFlag } from '@kortix/sdk/react';
-import { ArrowBendUpLeftIcon, ArrowClockwiseIcon, ArrowUpRightIcon, BellSimpleIcon, DotsThreeIcon, LinkSimpleIcon, MarkdownLogoIcon, PencilSimpleIcon, ThumbsDownIcon } from '@phosphor-icons/react';
+import { ArrowBendUpLeftIcon, ArrowClockwiseIcon, ArrowUpRightIcon, BellSimpleIcon, DotsThreeIcon, LinkSimpleIcon, PencilSimpleIcon, ThumbsDownIcon } from '@phosphor-icons/react';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { AnimatedCopyIcon } from '../../animated-copy-icon';
@@ -84,21 +84,20 @@ export function BotMessageActions({
   onNotRight,
 }: {
   text: string;
-  /** A Bot reply (markdown): copy as plain text; its menu adds Copy as Markdown. */
+  /** A Bot reply (markdown): copies with its formatting. Its menu holds only what a person does to it: Ask again, Not right, Copy link, Remind me. */
   reply?: boolean;
   /** The menu adds "Remind me" (a reply only, and only while reminders are on): a reminder on the scope's chat session. */
   remind?: boolean;
   /** Start a reply to this message in the composer. */
   onReply?: () => void;
-  /** When the message was sent, shown as the first line of the More menu. */
+  /** When the message was sent, shown as the first line of a person's More menu. */
   time?: ReactNode;
   /** Which side of the bubble the actions sit on: `start` right of it (a reply, someone else's message), `end` left of it (your own). */
   side?: 'start' | 'end';
-  /** The page of the session that wrote this reply (the menu adds "View work"), or that works on your message (a button). Absent: no such session. */
+  /** The page of the session that wrote this reply, or that works on your message: a button. Absent: no such session. */
   workHref?: string;
   /**
-   * Opens that session beside the chat, from a button of its own. The menu then holds only what a person
-   * does to the message: Ask again, Not right, Copy link, Remind me. Absent: "View work" goes to its page.
+   * Opens that session beside the chat, from the same button. Absent: the button goes to its page.
    */
   onOpenWork?: () => void;
   /** The session "Remind me" sets its reminder on. Absent: the scope's session. */
@@ -115,7 +114,6 @@ export function BotMessageActions({
   onNotRight?: () => void;
 }) {
   const t = useTranslations('botPage');
-  const short = !!reply && !!onOpenWork;
   const remindOn = useRemindSession(remindSessionId);
   const canRemind = !!reply && !!remind && !!remindOn;
   // One copy state for the button and the menu: Copy as Markdown flips the same icon.
@@ -132,7 +130,7 @@ export function BotMessageActions({
         size="icon-xs"
         className={ACTION}
         aria-label={label}
-        onClick={() => void (short ? copy(readable, () => import('./reply-html').then(({ replyHtml }) => replyHtml(readable))) : copy(reply ? markdownToPlainText(readable) : text))}
+        onClick={() => void (reply ? copy(readable, () => import('./reply-html').then(({ replyHtml }) => replyHtml(readable))) : copy(text))}
       >
         <span className="relative inline-flex size-3.5 shrink-0 items-center justify-center">
           <AnimatedCopyIcon copied={copied}>{copied ? <SolidCheckIcon /> : <Copy className="size-3.5" />}</AnimatedCopyIcon>
@@ -157,18 +155,13 @@ export function BotMessageActions({
         </DropdownMenuTrigger>
       </Hint>
       <DropdownMenuContent align={reply ? 'start' : 'end'} className="min-w-48">
-        {time && !short ? (
+        {time && !reply ? (
           <>
             <DropdownMenuLabel className="text-muted-foreground font-normal tabular-nums">{time}</DropdownMenuLabel>
             <DropdownMenuSeparator />
           </>
         ) : null}
-        {short ? null : reply ? (
-          <DropdownMenuItem onSelect={() => void copy(readable)}>
-            <MarkdownLogoIcon />
-            {t('chat.copyMarkdown')}
-          </DropdownMenuItem>
-        ) : (
+        {reply ? null : (
           <DropdownMenuItem onSelect={() => void copy(text)}>
             <Copy />
             {t('chat.copy')}
@@ -192,7 +185,7 @@ export function BotMessageActions({
             {t('chat.notRight')}
           </DropdownMenuItem>
         ) : null}
-        {short && (onAskAgain || onNotRight) && (link || canRemind) ? <DropdownMenuSeparator /> : null}
+        {reply && (onAskAgain || onNotRight) && (link || canRemind) ? <DropdownMenuSeparator /> : null}
         {link ? (
           <DropdownMenuItem onSelect={() => void copyLink(link)}>
             <LinkSimpleIcon />
@@ -200,28 +193,20 @@ export function BotMessageActions({
           </DropdownMenuItem>
         ) : null}
         {canRemind ? <RemindMeSub {...remindOn} text={text} /> : null}
-        {reply && !short && workHref ? (
-          <DropdownMenuItem asChild>
-            <Link href={workHref}>
-              <ArrowUpRightIcon />
-              {t('chat.viewWork')}
-            </Link>
-          </DropdownMenuItem>
-        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
   // One order on both sides, so the eye finds the same control in the same place:
   // Copy, Reply, View work, More.
-  // A reply opens the work behind it beside the chat. Debugging only: your own message opens its session's page.
+  // A reply opens the work behind it beside the chat, or on its page where the chat has no panel. Debugging only: your own message opens its session's page.
   const workButton =
-    short ? (
+    reply && onOpenWork ? (
       <Hint key="work" label={t('chat.viewWork')} side="top">
         <Button variant="ghost" size="icon-xs" className={ACTION} aria-label={t('chat.viewWork')} onClick={onOpenWork}>
           <ArrowUpRightIcon />
         </Button>
       </Hint>
-    ) : !reply && workHref ? (
+    ) : workHref ? (
       <Hint key="work" label={t('chat.viewWork')} side="top">
         <Button asChild variant="ghost" size="icon-xs" className={ACTION}>
           <Link href={workHref} aria-label={t('chat.viewWork')}>
@@ -230,8 +215,8 @@ export function BotMessageActions({
         </Button>
       </Hint>
     ) : null;
-  // A short menu with nothing in it has no button.
-  const hasMenu = menu && (!short || !!(link || onAskAgain || onNotRight || canRemind));
+  // A reply's menu with nothing in it has no button.
+  const hasMenu = menu && (!reply || !!(link || onAskAgain || onNotRight || canRemind));
   const actions = hasMenu ? [copyButton, replyButton, workButton, moreMenu] : [copyButton, replyButton, workButton];
   return (
     <div

@@ -67,8 +67,6 @@ export type ConversationItem =
       artifacts?: readonly string[];
       /** A threaded 1:1: the message it answers, when that one is not right above (`chatTimeline`). */
       answers?: AnswersMessage;
-      /** The last answer of a thread whose work ended: how long it took and the plan it followed (`chatTimeline`). */
-      work?: FinishedWork;
       /** The sessions this post brings together, two or more (`replySessions`). */
       sessions?: readonly ReplySession[];
     }
@@ -129,14 +127,6 @@ export interface OtherWork {
   title: string;
   sessionId: string;
   since: string;
-  steps: readonly BotRunStep[];
-}
-
-/** The work of an answer, once it ended. */
-export interface FinishedWork {
-  /** How long it took (ms). */
-  ms: number;
-  /** Its plan; empty when it wrote none. */
   steps: readonly BotRunStep[];
 }
 

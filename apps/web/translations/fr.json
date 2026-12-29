@@ -31284,9 +31284,6 @@
       "progress": {
         "stillOnStep": "Toujours sur cette étape",
         "place": "{number} sur {total}",
-        "workedFor": "A travaillé {time}",
-        "doneIn": "Terminé en {time}",
-        "steps": "{count, plural, one {# étape} other {# étapes}}",
         "more": "{count, plural, other {# de plus}}"
       },
       "stepOn": {
@@ -31336,6 +31333,12 @@
       "remindNoChat": "Envoyez un premier message, puis créez un rappel",
       "remindThisChat": "ce chat",
       "stopped": "Arrêté avant une réponse",
+      "session": {
+        "versions": "{count, plural, one {# version} other {# versions}}",
+        "images": "{count, plural, one {# image} other {# images}}",
+        "files": "{count, plural, one {# fichier} other {# fichiers}}",
+        "hide": "Masquer {name}"
+      },
       "sessionsBehind": "{count, plural, one {# session} other {# sessions}}"
     },
     "add": {

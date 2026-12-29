@@ -1,7 +1,7 @@
 'use client';
 
 import type { BotRun, BotRunStep } from '@kortix/sdk';
-import { CaretRightIcon, CircleDashedIcon, XCircleIcon } from '@phosphor-icons/react';
+import { CaretRightIcon, CircleIcon, XCircleIcon } from '@phosphor-icons/react';
 
 import { useTranslations } from '../../i18n';
 import { SolidCheckIcon } from '../../internal/icons/solid-check-icon';
@@ -76,7 +76,7 @@ const GLYPH: Record<ShownStepState, React.ReactNode> = {
   done: <SolidCheckIcon className="text-muted-foreground motion-safe:animate-in motion-safe:fade-in-0 size-4 duration-(--duration-normal)" />,
   // The step in progress works: the same spinner as "Planning the steps…", so the working mark never changes family.
   now: <Loading className="size-3.5" />,
-  todo: <CircleDashedIcon className="text-muted-foreground/70 size-4" />,
+  todo: <CircleIcon className="text-muted-foreground/70 size-4" />,
   stopped: <XCircleIcon weight="fill" className="text-destructive size-4" />,
 };
 
@@ -91,7 +91,7 @@ const stepText = (state: ShownStepState) =>
 /**
  * A task's plan as a checklist: done steps checked and quiet, the step in
  * progress in full ink behind the working spinner, with what it waits on beneath it ("1 subagent
- * working"), steps to do behind a dashed circle. Each row keeps its place as
+ * working"), steps to do behind an empty circle. Each row keeps its place as
  * states change (keyed by position and title), so a step that finishes changes
  * its mark in place and nothing moves.
  */

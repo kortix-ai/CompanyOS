@@ -41,7 +41,7 @@ import { useChatActions } from './chat-actions-context';
 import { isLongMessage, personMarkdown } from './person-text';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../primitives/hover-card';
 import { useFilePreview } from '../../internal/stores/file-preview-store';
-import { PlanCard, ReplyFootLine, WorkClock, WorkPlace } from './work-progress-parts';
+import { LineHook, WorkClock } from './work-progress-parts';
 import { uiRoutes } from '../../lib/routes';
 import { ArtifactChatCard } from '../../artifacts/artifact-session';
 
@@ -252,41 +252,32 @@ export function BotGroup({
   );
 }
 
+/** Longer than this, the preview can be cut, and the pointer brings the rest (characters). */
+const PREVIEW_CHARS = 130;
+
 /**
- * The line over a message that does not follow what it answers (`chatTimeline`):
- * that message, on one line. A click scrolls to it.
+ * Over a message that does not follow what it answers (`chatTimeline`): that
+ * message, up to three quiet lines, tied to the reply under it. A click
+ * scrolls to it and rings it.
  */
 function AnswersLine({ answers, onShow, align }: { answers: AnswersMessage; onShow?: (messageId: string) => void; align: 'start' | 'end' }) {
   const t = useTranslations('botPage.chat');
-  const chat = useChatActions();
-  // The whole message, read when the pointer rests on the line: the reader keeps their place.
-  const [full, setFull] = useState<string | null>(null);
-  const line = (
-    <button
-      type="button"
-      disabled={!onShow}
-      onClick={() => onShow?.(answers.messageId)}
-      aria-label={t('answers', { text: answers.text })}
-      className={cn(
-        // A pill with the unread hue as its dashed ring; the words stay meta ink and turn to title ink on hover.
-        'border-kortix-blue text-muted-foreground focus-visible:ring-ring relative mt-1 flex h-8 items-center rounded-full border border-dashed px-3.5 text-xs outline-none focus-visible:ring-2',
-        'enabled:hover:text-foreground transition-colors duration-(--duration-fast)',
-        // One quoted line: narrower than a bubble, so it reads as a reference and not as a message.
-        'max-w-sm min-w-0',
-        align === 'end' && 'self-end',
-      )}
-    >
-      <span className="min-w-0 truncate">{answers.text}</span>
-    </button>
-  );
-  if (!chat) return line;
+  const end = align === 'end';
   return (
-    <HoverCard openDelay={300} onOpenChange={(open) => open && setFull(chat.messageText(answers.messageId))}>
-      <HoverCardTrigger asChild>{line}</HoverCardTrigger>
-      <HoverCardContent align={align} side="top" className="w-88">
-        <p className="max-h-60 overflow-y-auto text-sm break-words whitespace-pre-wrap">{full ?? answers.text}</p>
-      </HoverCardContent>
-    </HoverCard>
+    <div className={cn('mt-1 mb-1 flex w-full max-w-sm min-w-0', end ? 'flex-row-reverse self-end pr-3' : 'pl-3')}>
+      {/* From the foot of the card, over its round corner, down to the reply: it touches both. */}
+      <span aria-hidden className={cn('border-foreground/20 -mb-1.5 h-5.5 w-4 shrink-0 self-end border-t', end ? 'rounded-tr-lg border-r' : 'rounded-tl-lg border-l')} />
+      <button
+        type="button"
+        disabled={!onShow}
+        data-testid="answers-preview"
+        onClick={() => onShow?.(answers.messageId)}
+        aria-label={t('answers', { text: answers.text })}
+        className="text-muted-foreground enabled:hover:text-foreground enabled:hover:bg-hover focus-visible:ring-ring duration-fast min-w-0 rounded-xl border px-3 py-2 text-left text-xs leading-4.5 transition-colors outline-none focus-visible:ring-2"
+      >
+        <span className="line-clamp-3 break-words whitespace-pre-line">{answers.text}</span>
+      </button>
+    </div>
   );
 }
 
@@ -452,11 +443,7 @@ function PostItem({
         {message}
         {!writing && artifacts.length > 0 ? <MessageArtifacts urls={artifacts} shapes={cards} entering={entering} /> : null}
         {!writing && files.length > 0 ? <ResultItems items={files} shapes={cards.slice(artifacts.length)} entering={entering} messageId={storedIdOf(item) ?? undefined} /> : null}
-        {v2 && !writing && (item.work || item.sessions) ? (
-          <ReplyFootLine work={item.work} onOpen={openWork && (() => openWork(t('viewWork')))}>
-            {item.sessions && onOpenWork ? <ReplySessionsButton sessions={item.sessions} onOpen={onOpenWork} /> : null}
-          </ReplyFootLine>
-        ) : null}
+        {v2 && !writing && item.sessions && onOpenWork ? <ReplySessionsButton sessions={item.sessions} onOpen={onOpenWork} /> : null}
       </div>
     </PostedBy>
   );
@@ -491,8 +478,8 @@ const OTHER_WORK_SHOWN = 2;
  * them the step its worker's log names now (`useBotThreadLiveReply`), or that
  * its start takes longer than usual; with neither, the dots alone. The text the worker writes stays in its session: the
  * chat shows only what it posts. Other work it handed off stands under it, a
- * line each. Its plan stands over the line (`PlanCard`), so the line says what
- * happens now and never repeats the step. All of it scrolls with the chat.
+ * line each. Their plans stand in their own sessions, one click away. All of it
+ * scrolls with the chat.
  */
 function ThreadWorkingItem({
   item,
@@ -509,15 +496,14 @@ function ThreadWorkingItem({
   const { projectId } = useSessionIds();
   const about = item.about;
   const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
-  const plan = v2 && item.steps?.length ? item.steps : null;
-  // The orb's line: under a plan, which says what the work is, or for work with no answer yet. A line that names its work reads no log.
-  const showStep = v2 && (plan !== null || !about);
+  // The orb's line, for work with no answer yet. A line that names its work reads no log.
+  const showStep = v2 && !about;
   const live = useBotThreadLiveReply(projectId, item.sessionId, { enabled: showStep && item.sessionId !== null, threadRootId: item.rootId });
   // The orb's line opens its worker in the panel of tabs; before a worker runs there is nothing to open.
   const workSessionId = about ? item.workSessionId : v2 ? item.sessionId : null;
   const open = workSessionId && onOpenWork ? () => onOpenWork(workSessionId, about ?? t('viewWork')) : undefined;
-  const line = about && !plan ? (
-    <BackgroundWorkLine about={about} goesOn={item.answered} since={item.since} steps={item.steps} onOpen={open} />
+  const line = about ? (
+    <BackgroundWorkLine about={about} goesOn={item.answered} onOpen={open} />
   ) : (
     <WorkingLine
       name={agentName}
@@ -531,8 +517,7 @@ function ThreadWorkingItem({
   );
   const others = v2 ? (item.others ?? []) : [];
   return (
-    <div className={cn('flex max-w-full min-w-0 flex-col items-start gap-1', plan && 'w-full not-first:mt-3', entering && ENTER)}>
-      {plan ? <PlanCard steps={plan} className={cn('mb-2', BUBBLE_WIDTH)} onOpen={open} /> : null}
+    <div className={cn('flex max-w-full min-w-0 flex-col items-start gap-1', entering && ENTER)}>
       {/* Debugging only (`debugWorkLinks`): a person never opens the hidden session from the chat. */}
       {debugWorkLinks() && projectId && item.sessionId ? (
         <div className="group/working flex max-w-full min-w-0 items-center gap-1">
@@ -549,8 +534,8 @@ function ThreadWorkingItem({
       ) : (
         line
       )}
-      {others.slice(0, OTHER_WORK_SHOWN).map((work) => (
-        <BackgroundWorkLine key={work.runId} about={work.title} since={work.since} steps={work.steps} onOpen={onOpenWork ? () => onOpenWork(work.sessionId, work.title) : undefined} />
+      {others.slice(0, OTHER_WORK_SHOWN).map((work, index) => (
+        <BackgroundWorkLine key={work.runId} next={index > 0 || !!about} about={work.title} onOpen={onOpenWork ? () => onOpenWork(work.sessionId, work.title) : undefined} />
       ))}
       {others.length > OTHER_WORK_SHOWN ? <p className="text-muted-foreground px-1 text-xs tabular-nums">{t('progress.more', { count: others.length - OTHER_WORK_SHOWN })}</p> : null}
     </div>
@@ -623,22 +608,21 @@ export function WorkingLine({
 
 /**
  * Work that still runs in another session, at the end of the chat: its running
- * mark, its name, how far it is and for how long. It is no typing bubble: the
+ * mark and its name. It is no typing bubble: the
  * Agent writes nothing here. The line goes when the run settles (`finishAgentChatRun`).
  * `goesOn`: the thread's own worker, still at it after its answer.
  * Without `kortix_v2_ux`: "↳ Started <title>".
  */
 function BackgroundWorkLine({
+  next = false,
   about,
   goesOn = false,
-  since,
-  steps,
   onOpen,
 }: {
+  /** Another line of work stands right over it, and the curve joins them. */
+  next?: boolean;
   about: string;
   goesOn?: boolean;
-  since?: string;
-  steps?: readonly BotRunStep[];
   onOpen?: () => void;
 }) {
   const t = useTranslations('botPage.chat');
@@ -647,14 +631,12 @@ function BackgroundWorkLine({
   const sentence = goesOn ? 'workingOn' : 'startedWork';
   const body = v2 ? (
     <>
-      <TaskStatusGlyph task={{ kind: 'task', status: 'working' }} className="mr-1 size-3.5 [&_svg]:size-3.5" />
+      <TaskStatusGlyph task={{ kind: 'task', status: 'working' }} className="size-3.5 [&_svg]:size-3.5" />
       {/* The mark says that it runs; a screen reader hears the sentence. */}
       <span className="sr-only">{t.rich(sentence, { title: about, b: (chunks) => chunks })}</span>
-      <span aria-hidden className="text-foreground min-w-0 truncate" title={about}>
+      <span aria-hidden className="text-foreground min-w-0 truncate">
         {about}
       </span>
-      <WorkPlace steps={steps} />
-      <WorkClock since={since} />
     </>
   ) : (
     <>
@@ -667,19 +649,24 @@ function BackgroundWorkLine({
       <TaskStatusGlyph task={{ kind: 'task', status: 'working' }} className="size-3 [&_svg]:size-3" />
     </>
   );
-  const line = cn('text-muted-foreground flex max-w-full min-w-0 items-center text-xs', v2 ? 'min-h-6 gap-1' : 'gap-1.5 px-1');
+  const line = cn('text-muted-foreground flex max-w-full min-w-0 items-center text-xs', v2 ? 'min-h-6 gap-1.5' : 'gap-1.5 px-1');
   // A polite status region: the running mark is hidden from assistive tech, the words say it.
   if (!onOpen) return <p role="status" className={cn(line, v2 && 'pl-4')}>{body}</p>;
   // The line opens the session in the right panel. It stands under the words of the reply, as the line under it does.
+  const button = (
+    <button
+      type="button"
+      data-testid="background-work"
+      onClick={onOpen}
+      className={cn(line, 'group focus-visible:ring-ring rounded-md outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2', v2 ? 'hover:bg-hover hit-area-2 px-1' : 'hover:text-foreground -mx-1 py-0.5')}
+    >
+      {body}
+    </button>
+  );
   return (
-    <div role="status" className={cn('flex max-w-full min-w-0', v2 && 'pl-3')}>
-      <button
-        type="button"
-        onClick={onOpen}
-        className={cn(line, 'group focus-visible:ring-ring rounded-md outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2', v2 ? 'hover:bg-hover px-1' : 'hover:text-foreground -mx-1 py-0.5')}
-      >
-        {body}
-      </button>
+    <div role="status" className={cn('flex max-w-full min-w-0', v2 && 'items-center gap-0.5 pl-3')}>
+      {v2 ? <LineHook next={next} /> : null}
+      {button}
     </div>
   );
 }

@@ -31284,9 +31284,6 @@
       "progress": {
         "stillOnStep": "まだこのステップです",
         "place": "{number}/{total}",
-        "workedFor": "作業時間 {time}",
-        "doneIn": "{time} で完了",
-        "steps": "{count, plural, other {# ステップ}}",
         "more": "{count, plural, other {他 # 件}}"
       },
       "stepOn": {
@@ -31336,6 +31333,12 @@
       "remindNoChat": "最初のメッセージを送ってからリマインダーを設定してください",
       "remindThisChat": "このチャット",
       "stopped": "回答の前に停止しました",
+      "session": {
+        "versions": "{count, plural, other {# 個のバージョン}}",
+        "images": "{count, plural, other {# 枚の画像}}",
+        "files": "{count, plural, other {# 件のファイル}}",
+        "hide": "{name} を非表示"
+      },
       "sessionsBehind": "{count, plural, other {# 件のセッション}}"
     },
     "add": {

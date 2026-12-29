@@ -97,6 +97,7 @@ import {
 } from '../thread/message-parsing';
 
 import { useProjectSessionHref } from '../../internal/lib/navigation/session-href';
+import { TranscriptPlanContext } from '../thread/plan-surface';
 import { PlanCard, useHasPlan } from './plan-card';
 
 import {
@@ -1086,6 +1087,7 @@ export const UserMessage = memo(function UserMessage({
   // count change on a live component. Read first, combine second.
   const hasPlan = useHasPlan(sessionId);
   const showPlan = ownsPlan && hasPlan;
+  const Plan = useContext(TranscriptPlanContext) ?? PlanCard;
 
   // Resolve effective command info: use runtime-tracked info or fall back to template matching
   const effectiveCommandInfo = useMemo(
@@ -1566,7 +1568,7 @@ export const UserMessage = memo(function UserMessage({
       {actions}
 
       {/* The plan, last — closest to the assistant work it governs.
-          MOBILE ONLY: `session-chat` nulls the anchor on every desktop width
+          MOBILE, or a host with no Easy panel (`TranscriptPlanContext`): `session-chat` nulls the anchor on every desktop width
           (`usePlanInChat` -> `chatPlanAnchorId`), where the Easy panel's Plan
           card draws it instead. Under 768px there is no panel column, so this
           is the only surface session todos have — `session-chat` drops every
@@ -1576,7 +1578,7 @@ export const UserMessage = memo(function UserMessage({
           across the column, not something trailing off a sentence. */}
       {showPlan && (
         <div className="w-full">
-          <PlanCard sessionId={sessionId} />
+          <Plan sessionId={sessionId} />
         </div>
       )}
     </div>

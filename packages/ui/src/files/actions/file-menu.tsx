@@ -14,7 +14,7 @@ import { useCallback, useContext, useState, type ComponentType, type ReactNode }
 import { useTranslations } from '../../i18n';
 import { Copy } from '../../icons/copy';
 import { CopyMenuItem } from '../../internal/components/copy-menu-item';
-import { Download } from '../../internal/icons/download';
+import { DownloadIcon } from '../../icons/download';
 import { isDesktop } from '../../internal/lib/desktop-detect';
 import { copyDesktopFilePath, desktopCopiesFiles, desktopHasFiles, openDesktopWindow, revealDesktopFile } from '../../internal/lib/desktop';
 import { isApplePlatform } from '../../internal/lib/keys';
@@ -128,12 +128,12 @@ export function FileMenuRows({
           run(() => downloadTarget(target));
         }}
       >
-        <Download />
+        <DownloadIcon />
         {t('download')}
       </Item>
       {shell && target.source.read ? (
         <Item onClick={() => run(() => downloadTarget(target, { saveAs: true }))}>
-          <Download />
+          <DownloadIcon />
           {t('downloadAs')}
         </Item>
       ) : null}

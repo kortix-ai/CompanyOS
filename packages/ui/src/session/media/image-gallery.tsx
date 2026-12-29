@@ -13,7 +13,7 @@ import type { FileSource } from '../../files/viewer/file-source';
 import { useNearViewport } from '../../hooks/use-near-viewport';
 import { useTranslations } from '../../i18n';
 import { FileTypeIcon } from '../../icons/file-type-icon';
-import { Download } from '../../internal/icons/download';
+import { DownloadIcon } from '../../icons/download';
 import { postedFileOwner, useFilePreview } from '../../internal/stores/file-preview-store';
 import { track } from '../../lib/telemetry';
 import { cn } from '../../lib/utils';
@@ -214,7 +214,7 @@ function DownloadOne({ tile }: { tile: Tile }) {
   return (
     <Hint label={label} side="top">
       <Button variant="secondary" size="icon-xs" aria-label={label} aria-busy={busy} disabled={busy} onClick={start}>
-        {busy ? <Loading /> : <Download />}
+        {busy ? <Loading /> : <DownloadIcon />}
       </Button>
     </Hint>
   );
@@ -224,7 +224,7 @@ function DownloadAll({ tiles, label }: { tiles: readonly Tile[]; label: string }
   const { busy, start } = useDownload(() => downloadTargetsAsZip(tiles.map((tile) => tile.target), 'images'), tiles.length);
   return (
     <Button variant="ghost" className="text-muted-foreground" aria-busy={busy} disabled={busy} onClick={start}>
-      {busy ? <Loading /> : <Download />}
+      {busy ? <Loading /> : <DownloadIcon />}
       {label}
     </Button>
   );

@@ -42,7 +42,7 @@ import type { OutputItem } from '../shared/derive-panels';
 import { deliverableKindLabel, isScaffoldingOutput } from '../shared/output-priority';
 import { groupOutputsByKind, outputKey } from './easy-panel-logic';
 import { PANEL_ROW, PANEL_ROW_ICON, PanelCard } from './panel-card';
-import { Download } from '../../../internal/icons/download';
+import { DownloadIcon } from '../../../icons/download';
 
 const KIND_ICON = {
   file: FileText,
@@ -357,7 +357,7 @@ function DownloadAllAction({ outputs }: { outputs: OutputItem[] }) {
         {busy ? (
           <Loading className="text-muted-foreground size-3.5 motion-reduce:animate-none" />
         ) : (
-          <Download className="size-3.5" />
+          <DownloadIcon className="size-3.5" />
         )}
       </Button>
     </Hint>

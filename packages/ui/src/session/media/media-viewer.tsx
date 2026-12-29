@@ -29,7 +29,7 @@ import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { AnimatedCopyIcon } from '../../animated-copy-icon';
 import { Copy } from '../../icons/copy';
 import { CopyMenuItem } from '../../internal/components/copy-menu-item';
-import { Download } from '../../internal/icons/download';
+import { DownloadIcon } from '../../icons/download';
 import { SolidCheckIcon } from '../../internal/icons/solid-check-icon';
 import { isDesktop } from '../../internal/lib/desktop-detect';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../primitives/dropdown-menu';
@@ -359,7 +359,7 @@ function MediaViewerActions({ item, src }: { item: MediaViewerItem; src: string 
             }}
             className={CONTROL}
           >
-            {busy ? <Loading /> : <Download />}
+            {busy ? <Loading /> : <DownloadIcon />}
           </Button>
         </Hint>
       ) : null}

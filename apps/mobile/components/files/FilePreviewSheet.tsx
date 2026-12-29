@@ -24,17 +24,16 @@
  * (`lib/files/save-to-device`).
  */
 import * as React from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useColorScheme } from 'nativewind';
 
 import { isSessionAttachmentRef } from '@kortix/sdk';
-import * as Clipboard from 'expo-clipboard';
 import * as FileSystem from 'expo-file-system/legacy';
 import { SessionFileSourceProvider, useSessionFileSource } from '@/components/session/SessionFileScope';
 import { FilePreview } from '@/components/files/FilePreviewRenderers';
 import { FilePreviewBottomInsetContext } from '@/components/files/file-preview-webview';
-import { MediaPager, toSandboxFile } from '@/components/files/media-pager';
+import { MediaPager } from '@/components/files/media-pager';
 import { useFilePreviewData } from '@/components/files/use-file-preview-data';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { PinnedBar, usePinnedBarInset } from '@/components/kortix/pinned-bar';
@@ -44,12 +43,12 @@ import { showFileTypeIcon } from '@/components/session/tool/shared/tool-icons';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { downloadSandboxFileToCache } from '@/lib/files/hooks';
+import { fetchToCache, toSandboxFile } from '@/lib/files/fetch-to-cache';
 import { mediaIndex, mediaKind, type MediaItem } from '@/lib/files/media-items';
-import { saveFileToDevice } from '@/lib/files/save-to-device';
+import { canShare, saveToPhone, shareFile } from '@/lib/files/photos';
 import { previewFailure } from '@/lib/files/preview-failure';
 import { haptics } from '@/lib/haptics';
-import { CheckIcon, CopyIcon, DownloadSimpleIcon, InfoIcon, PlusIcon } from '@/lib/icons';
+import { DownloadSimpleIcon, ExportIcon, InfoIcon, PlusIcon, ShareNetworkIcon } from '@/lib/icons';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { previewsInline, sessionFileKindLabel, type SessionFileKind } from '@/lib/session/session-files';
@@ -132,14 +131,14 @@ export const FilePreviewSheet = React.forwardRef<SheetRef, FilePreviewSheetProps
         titleTrailing={
           page && file ? (
             <React.Fragment key={page.key}>
-              {page.kind === 'image' ? <CopyImageButton file={file} sandboxUrl={sandboxUrl} source={source} /> : null}
+              {canShare() ? <ShareButton file={file} sandboxUrl={sandboxUrl} source={source} /> : null}
               <DownloadButton file={file} sandboxUrl={sandboxUrl} source={source} />
             </React.Fragment>
           ) : copyText ? (
             <CopyContentButton text={copyText} />
           ) : undefined
         }
-        titleTrailingButtons={page?.kind === 'image' ? 2 : 1}
+        titleTrailingButtons={page && canShare() ? 2 : 1}
         {...(pushed ? { stackBehavior: 'push' as const } : null)}
         enableDynamicSizing={false}
         // Zoomed, a drag down looks around the picture.
@@ -198,30 +197,28 @@ function openedMedia(file: PreviewFile | null, gallery?: readonly MediaItem[] | 
   return { items: [{ key: file.uri ?? file.path, name: file.name, path: file.path, kind, ...(file.uri ? { uri: file.uri } : null) }], index: 0 };
 }
 
-/** Copies the picture itself, to paste in another app. */
-function CopyImageButton({ file, sandboxUrl, source }: {
+/** The mark each phone uses for its own share sheet. */
+const SHARE_ICON = Platform.OS === 'ios' ? ExportIcon : ShareNetworkIcon;
+
+/** Hands the open image or video to another app; the system sheet also copies it. */
+function ShareButton({ file, sandboxUrl, source }: {
   file: PreviewFile;
   sandboxUrl: string | undefined;
   source: ReturnType<typeof useSessionFileSource>;
 }) {
   const toast = useToast();
-  const [state, setState] = React.useState<'idle' | 'busy' | 'copied'>('idle');
-  const copy = async () => {
-    if (state === 'busy') return;
+  const [busy, setBusy] = React.useState(false);
+  const share = async () => {
+    if (busy) return;
     haptics.tap();
-    setState('busy');
-    let uri: string | undefined;
+    setBusy(true);
     try {
-      uri = await fetchToCache(file, sandboxUrl, source);
-      await Clipboard.setImageAsync(await FileSystem.readAsStringAsync(uri, { encoding: 'base64' }));
-      haptics.success();
-      setState('copied');
+      await shareFile(await fetchToCache(file, sandboxUrl, source), file.name);
     } catch {
       haptics.warning();
-      setState('idle');
-      toast.error('Unable to copy the image. Try again.');
+      toast.error('Unable to share the file. Try again.');
     } finally {
-      if (uri) void FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+      setBusy(false);
     }
   };
   return (
@@ -229,11 +226,11 @@ function CopyImageButton({ file, sandboxUrl, source }: {
       variant="ghost"
       size="icon"
       className="rounded-full"
-      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-      accessibilityLabel={state === 'copied' ? 'Copied' : 'Copy image'}
-      accessibilityState={{ busy: state === 'busy' }}
-      onPress={() => void copy()}>
-      {state === 'busy' ? <KortixLoader size="small" /> : <Icon as={state === 'copied' ? CheckIcon : CopyIcon} size={20} className="text-foreground" />}
+      hitSlop={{ top: 10, bottom: 10, left: 10, right: 0 }}
+      accessibilityLabel={busy ? 'Preparing to share' : 'Share'}
+      accessibilityState={{ busy }}
+      onPress={() => void share()}>
+      {busy ? <KortixLoader size="small" /> : <Icon as={SHARE_ICON} size={20} className="text-foreground" />}
     </Button>
   );
 }
@@ -269,11 +266,11 @@ function useFileDownload(file: PreviewFile, sandboxUrl: string | undefined, sour
     let uri: string | undefined;
     try {
       // The file as it is — same name, same extension, no PDF on mobile —
-      // streamed to the cache natively (any size or type), then saved in a
-      // folder on the device (`lib/files/save-to-device`), never opened in
-      // another app.
+      // streamed to the cache natively (any size or type), then saved: an
+      // image or a video in Photos, any other file in a folder on the device
+      // (`lib/files/photos`), never opened in another app.
       uri = await fetchToCache(file, sandboxUrl, source);
-      const result = await saveFileToDevice(uri, file.name);
+      const result = await saveToPhone(uri, file.name);
       if (result.status === 'saved') {
         haptics.success();
         toast.success(`Saved to ${result.folder}`);
@@ -287,15 +284,6 @@ function useFileDownload(file: PreviewFile, sandboxUrl: string | undefined, sour
     }
   };
   return { downloading, download };
-}
-
-/** The file's bytes in the cache, from the session's files or from its link. */
-async function fetchToCache(file: PreviewFile, sandboxUrl: string | undefined, source: ReturnType<typeof useSessionFileSource>): Promise<string> {
-  if (!file.uri) return downloadSandboxFileToCache(sandboxUrl, toSandboxFile(file).path, file.name, source);
-  const target = `${FileSystem.cacheDirectory}download-${Date.now()}-${file.name.replace(/[^A-Za-z0-9._-]/g, '_')}`;
-  const { uri, status } = await FileSystem.downloadAsync(file.uri, target);
-  if (status >= 400) throw new Error(`Download failed: ${status}`);
-  return uri;
 }
 
 export function FilePreviewBody({

@@ -12,6 +12,9 @@ type Listener = (payload: never) => void;
 export class FakeVideoPlayer {
   status = 'loading';
   playing = false;
+  currentTime = 0;
+  duration = 0;
+  timeUpdateEventInterval = 0;
   private listeners = new Map<string, Set<Listener>>();
   constructor(readonly source: unknown) {}
   addListener(event: string, listener: Listener) {

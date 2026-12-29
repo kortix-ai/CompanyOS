@@ -102,7 +102,7 @@ mock.module('@/lib/icons', () =>
       'MusicNotesIcon',
       'WarningCircleIcon',
       'InfoIcon',
-      'DownloadSimpleIcon',
+      'DownloadSimpleIcon', 'ExportIcon', 'ShareNetworkIcon',
       'PlusIcon',
       'CaretRightIcon',
       'CheckIcon',
@@ -171,8 +171,8 @@ mock.module('@/components/session/tool/shared/tool-icons', () => ({
 /** What the device save answers next (`lib/files/save-to-device`); saved when empty. */
 const saveAnswers: Array<() => Promise<unknown>> = [];
 const saves: Array<{ uri: string; name: string }> = [];
-mock.module('@/lib/files/save-to-device', () => ({
-  saveFileToDevice: async (uri: string, name: string) => {
+mock.module('@/lib/files/photos', () => ({ canShare: () => true, shareFile: async () => {},
+  saveToPhone: async (uri: string, name: string) => {
     saves.push({ uri, name });
     return (await saveAnswers.shift()?.()) ?? { status: 'saved', name, folder: 'Downloads' };
   },
@@ -539,4 +539,25 @@ test('a gallery: one page per file, the counter, and a swipe that opens the next
   await act(async () => (play.props.onPress as () => void)());
   expect(end.playing).toBe(true);
   expect(all('video').at(-1)!.props.nativeControls).toBe(true);
+});
+
+test('a video opened again goes on where it stopped, and never plays its start first', async () => {
+  const { MediaPreview } = await import('./file-preview-documents');
+  const show = (resumeKey: string) =>
+    act(async () => {
+      tree = create(<MediaPreview uri="file:///cache/clip.mp4" audio={false} fileName="clip.mp4" autoPlay resumeKey={resumeKey} />);
+    });
+  await show('clip');
+  expect(player().playing).toBe(true);
+  player().duration = 60;
+  await act(async () => player().emit('timeUpdate', { currentTime: 12 }));
+  await act(async () => tree?.unmount());
+  await show('clip');
+  expect(player().playing).toBe(false);
+  await act(async () => player().emit('statusChange', { status: 'readyToPlay' }));
+  expect([player().currentTime, player().playing]).toEqual([12, true]);
+  // Another video starts at its start.
+  await act(async () => tree?.unmount());
+  await show('other');
+  expect([player().currentTime, player().playing]).toEqual([0, true]);
 });

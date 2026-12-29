@@ -77,6 +77,7 @@ export function ToolListRow({
       </View>
       <Text
         variant="muted"
+        ellipsizeMode="middle"
         numberOfLines={1}
         onPress={onNameClick && !disabled ? onNameClick : undefined}
         style={[TURN_TYPE.sm, { flex: 1, minWidth: 0, fontFamily: monoFont, color: palette.foreground }]}

@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import Photos
 import UIKit
 
 /// Download on iOS: the system export panel
@@ -44,6 +45,23 @@ public final class KortixFileExportModule: Module {
         }
       }
     }.runOnQueue(.main)
+
+    /// Adds a picture or a video to Photos. The first call asks to add only,
+    /// never to read. `false` when the person said no: the caller opens the
+    /// export panel instead. Rejects a format Photos does not take.
+    AsyncFunction("savePhoto") { (uri: URL, name: String, mime: String, promise: Promise) in
+      PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+        guard status == .authorized || status == .limited else { return promise.resolve(false) }
+        PHPhotoLibrary.shared().performChanges({
+          let options = PHAssetResourceCreationOptions()
+          options.originalFilename = name
+          PHAssetCreationRequest.forAsset().addResource(with: mime.hasPrefix("video/") ? .video : .photo, fileURL: uri, options: options)
+        }) { saved, error in
+          if saved { return promise.resolve(true) }
+          promise.reject("ERR_PHOTOS_SAVE", error?.localizedDescription ?? "Photos did not take the file.")
+        }
+      }
+    }
   }
 }
 

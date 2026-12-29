@@ -14,6 +14,7 @@ import { State as GestureState } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
+import { nameEllipsis } from '@/lib/files/file-name';
 import { getSheetBg } from '@/lib/theme-colors';
 import { THEME } from '@/lib/utils/theme';
 import { Button } from '@/components/ui/button';
@@ -358,6 +359,7 @@ export function SheetTitleRow({
           className="flex-1 text-center font-roobert-semibold text-[17px] leading-[22px] text-foreground"
           style={{ letterSpacing: -0.25 }}
           maxFontSizeMultiplier={HEADER_TITLE_MAX_FONT_SCALE}
+          ellipsizeMode={nameEllipsis(title ?? '')}
           numberOfLines={1}>
           {title ?? ''}
         </Text>

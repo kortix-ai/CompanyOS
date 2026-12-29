@@ -72,7 +72,7 @@ mock.module('@/lib/utils/open-link', () => ({ openLink: async () => {} }));
 mock.module('@/lib/utils/html-embed', () => ({ HTML_SANITIZER_SCRIPT: '', decidePreviewNavigation: () => 'allow', escapeForInlineScript: (s: string) => s }));
 mock.module('@/lib/icons', () =>
   Object.fromEntries(
-    ['ArrowSquareOutIcon', 'FileIcon', 'FileTextIcon', 'FileXIcon', 'GlobeIcon', 'MusicNotesIcon', 'PlayIcon', 'WarningIcon', 'WarningCircleIcon', 'InfoIcon', 'DownloadSimpleIcon', 'PlusIcon', 'CaretRightIcon', 'CheckIcon', 'CopyIcon'].map((name) => [name, none]),
+    ['ArrowSquareOutIcon', 'FileIcon', 'FileTextIcon', 'FileXIcon', 'GlobeIcon', 'MusicNotesIcon', 'PlayIcon', 'WarningIcon', 'WarningCircleIcon', 'InfoIcon', 'DownloadSimpleIcon', 'ExportIcon', 'ShareNetworkIcon', 'PlusIcon', 'CaretRightIcon', 'CheckIcon', 'CopyIcon'].map((name) => [name, none]),
   ),
 );
 mock.module('@/contexts/SandboxContext', () => ({ useSandboxContext: () => ({ sandboxUrl: SANDBOX }) }));
@@ -90,7 +90,7 @@ mock.module('@/components/kortix/pinned-bar', () => ({ PinnedBar: host('bar'), u
 mock.module('@/components/kortix/sheet', () => ({ CopyContentButton: none, KortixBottomSheetModal: host('sheet') }));
 mock.module('@/components/kortix/toast-provider', () => ({ useToast: () => ({ success: none, error: none }) }));
 mock.module('@/components/session/tool/shared/tool-icons', () => ({ showFileTypeIcon: () => none }));
-mock.module('@/lib/files/save-to-device', () => ({ saveFileToDevice: async () => ({ status: 'saved', folder: 'Downloads' }) }));
+mock.module('@/lib/files/photos', () => ({ canShare: () => true, shareFile: async () => {}, saveToPhone: async () => ({ status: 'saved', folder: 'Downloads' }) }));
 mock.module('@/lib/haptics', () => ({ haptics: { tap: none, selection: none, success: none, warning: none } }));
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => ({ 'imageGen.details': 'Image details' })[key] ?? key }) }));
 /** Every path the show card's own sandbox-image load was enabled for. */

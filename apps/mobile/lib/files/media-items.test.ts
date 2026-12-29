@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { galleryRows, mediaItem, mediaKind, uniqueMedia } from './media-items';
+import { mediaItem, mediaKind, uniqueMedia } from './media-items';
 
 describe('mediaItem', () => {
   test('an image or a video by path; other files are not pages', () => {
@@ -23,8 +23,6 @@ test('the same file by two spellings is one page, in first order', () => {
   expect(items.map((item) => item.name)).toEqual(['b.png', 'a.mp4']);
 });
 
-test('rows hold two tiles, an odd one stands first, and six is the most', () => {
-  expect([1, 2, 3, 4, 5, 6, 8, 40].map(galleryRows)).toEqual([[1], [2], [1, 2], [2, 2], [1, 2, 2], [2, 2, 2], [2, 2, 2], [2, 2, 2]]);
-  expect(galleryRows(0)).toEqual([]);
+test('a video is known by its name', () => {
   expect(mediaKind('clip.mov')).toBe('video');
 });

@@ -58,6 +58,7 @@ import type { SandboxFile } from '@/api/types';
 import { PatchDiffView } from '@/components/diff/PatchDiffView';
 import { FilePreview } from '@/components/files/FilePreviewRenderers';
 import { FilePreviewBottomInsetContext } from '@/components/files/file-preview-webview';
+import { nameEllipsis } from '@/lib/files/file-name';
 import { getFilePreviewType } from '@/lib/files/preview-type';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { AppRefreshControl } from '@/components/kortix/refresh-control';
@@ -474,7 +475,7 @@ function FileTile({
       <View className="gap-0.5">
         {/* `small` is `leading-none`: a 14pt line clips g/p/y once
             `numberOfLines` clips to the line box. `leading-5` = text-sm's 20pt. */}
-        <Text variant="small" className="leading-5" numberOfLines={1}>
+        <Text variant="small" className="leading-5" ellipsizeMode={nameEllipsis(label)} numberOfLines={1}>
           {label}
         </Text>
         {second ? (

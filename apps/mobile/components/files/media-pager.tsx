@@ -4,15 +4,12 @@
  * lone one included, so every picture in the app zooms the same way.
  *
  * Only the open page and the ones beside it hold a picture; a video loads once
- * its page opens, and stops when it is left.
+ * its page opens, stops when it is left, and goes on from there later.
  */
 import * as React from 'react';
 import { FlatList, View, type LayoutChangeEvent } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
-import { isSessionAttachmentRef } from '@kortix/sdk';
-
-import type { SandboxFile } from '@/api/types';
 import { MediaPreview } from '@/components/files/file-preview-documents';
 import { FilePreviewBottomInsetContext } from '@/components/files/file-preview-inset-context';
 import { ZoomableImage } from '@/components/files/zoomable-image';
@@ -21,16 +18,11 @@ import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { useSessionFileSource } from '@/components/session/SessionFileScope';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
+import { toSandboxFile } from '@/lib/files/fetch-to-cache';
 import type { MediaItem } from '@/lib/files/media-items';
 import { previewFailure } from '@/lib/files/preview-failure';
 import { tileSource } from '@/lib/files/shared-image';
 import { madePoster } from '@/lib/files/video-poster';
-
-/** Sandbox paths are absolute; a relative one is workspace-relative. */
-export function toSandboxFile(file: { name: string; path: string }): SandboxFile {
-  const path = file.path.startsWith('/') || isSessionAttachmentRef(file.path) ? file.path : `/workspace/${file.path}`;
-  return { name: file.name, path, type: 'file' } as SandboxFile;
-}
 
 interface MediaPagerProps {
   items: readonly MediaItem[];
@@ -194,7 +186,19 @@ function MediaPage({ item, active, autoPlay, near, sandboxUrl, width, height, on
       />
     );
   } else if (picture && wanted) {
-    body = <MediaPreview key={picture.uri} uri={picture.uri} audio={false} fileName={item.name} active={active} autoPlay={autoPlay} poster={madePoster(`${source?.key ?? sandboxUrl ?? ''}|${item.key}`)} />;
+    const key = `${source?.key ?? sandboxUrl ?? ''}|${item.key}`;
+    body = (
+      <MediaPreview
+        key={picture.uri}
+        uri={picture.uri}
+        audio={false}
+        fileName={item.name}
+        active={active}
+        autoPlay={autoPlay}
+        poster={madePoster(key)}
+        resumeKey={key}
+      />
+    );
   }
 
   // The video player has its own loader.

@@ -69,13 +69,3 @@ export function uniqueMedia(items: readonly (MediaItem | null)[]): MediaItem[] {
 
 /** The most tiles a gallery draws; the last one then counts the rest ("+3"). */
 export const GALLERY_MAX_TILES = 6;
-
-/**
- * Tiles per row: two side by side, and an odd one out on its own first row.
- * The rows depend on the count alone, never on a loaded picture, so the chat
- * does not move while they load.
- */
-export function galleryRows(count: number): number[] {
-  const shown = Math.min(count, GALLERY_MAX_TILES);
-  return [...(shown % 2 ? [1] : []), ...Array<number>(Math.floor(shown / 2)).fill(2)];
-}

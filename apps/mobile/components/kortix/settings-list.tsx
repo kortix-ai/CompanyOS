@@ -32,6 +32,7 @@ import {
   type ScrollViewProps,
   type ViewStyle,
 } from 'react-native';
+import { nameEllipsis } from '@/lib/files/file-name';
 import { GUTTER_CLASS, type Gutter } from '@/lib/ui/gutter';
 import {
   ACCENT_TINT_OPTIONS,
@@ -615,6 +616,7 @@ export function SettingsRow({
                 labelClassName,
               )}
               style={!dense ? ROW_TEXT_STYLE : undefined}
+              ellipsizeMode={nameEllipsis(label)}
               numberOfLines={multiline ? undefined : 1}>
               {label}
             </Text>

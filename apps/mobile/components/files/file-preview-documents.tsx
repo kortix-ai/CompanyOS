@@ -15,6 +15,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { useVideoPlayer, VideoView, type VideoPlayerStatus, type VideoThumbnail } from 'expo-video';
 import { Icon } from '@/components/ui/icon';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
+import { playbackPosition, rememberPlayback } from '@/lib/files/playback-position';
 import { MusicNotesIcon, PlayIcon, WarningCircleIcon as AlertCircle } from '@/lib/icons';
 import { Text } from '@/components/ui/text';
 import { THEME } from '@/lib/utils/theme';
@@ -422,7 +423,7 @@ export function DocumentPreview({
  * format the device cannot decode makes the player report `error`: the preview
  * says so, and the sheet's Download stays.
  */
-export function MediaPreview({ uri, audio, fileName, active = true, autoPlay = false, poster }: {
+export function MediaPreview({ uri, audio, fileName, active = true, autoPlay = false, poster, resumeKey }: {
   uri: string;
   audio: boolean;
   fileName: string;
@@ -432,14 +433,22 @@ export function MediaPreview({ uri, audio, fileName, active = true, autoPlay = f
   autoPlay?: boolean;
   /** A still that holds the place until the video draws. */
   poster?: VideoThumbnail;
+  /** Names the file: opened again, it goes on where it stopped. */
+  resumeKey?: string;
 }) {
   const bottomInset = React.useContext(FilePreviewBottomInsetContext);
+  const [resumeAt] = useState(() => playbackPosition(resumeKey));
   const player = useVideoPlayer(uri, (created) => {
-    if (autoPlay) created.play();
+    if (resumeKey) created.timeUpdateEventInterval = 0.25;
+    // One that resumes waits until it can seek: it never shows its start first.
+    if (autoPlay && !resumeAt) created.play();
   });
+  const pending = useRef(resumeAt);
   useEffect(() => {
-    if (!active) player.pause();
-  }, [active, player]);
+    if (active) return;
+    player.pause();
+    if (!pending.current) rememberPlayback(resumeKey, player.currentTime, player.duration);
+  }, [active, player, resumeKey]);
   const [status, setStatus] = useState<VideoPlayerStatus>(player.status);
   // The loader stays until the first frame can play. Not after: Android reports
   // a finished video as `idle`, which is not loading.
@@ -452,12 +461,24 @@ export function MediaPreview({ uri, audio, fileName, active = true, autoPlay = f
   useEffect(() => {
     const onStatus = (next: VideoPlayerStatus) => {
       setStatus(next);
-      if (next === 'readyToPlay') setLoaded(true);
+      if (next !== 'readyToPlay') return;
+      setLoaded(true);
+      if (!pending.current) return;
+      player.currentTime = pending.current;
+      pending.current = 0;
+      if (autoPlay) player.play();
     };
     const subscriptions = [
       player.addListener('statusChange', (event) => onStatus(event.status)),
       player.addListener('playingChange', ({ isPlaying }) => {
         if (isPlaying) setStarted(true);
+      }),
+      // Kept as it plays: a closed page has no player left to ask.
+      player.addListener('timeUpdate', ({ currentTime }) => {
+        if (pending.current) return;
+        rememberPlayback(resumeKey, currentTime, player.duration);
+        // Moving again: the seek is on screen, not only asked for.
+        if (Math.abs(currentTime - resumeAt) > 0.1) setDrawn(true);
       }),
       player.addListener('videoTrackChange', ({ videoTrack }) => {
         if (videoTrack && videoTrack.size.width > 0 && videoTrack.size.height > 0) {
@@ -468,7 +489,7 @@ export function MediaPreview({ uri, audio, fileName, active = true, autoPlay = f
     // A change between the first render and this subscription is not lost.
     onStatus(player.status);
     return () => subscriptions.forEach((subscription) => subscription.remove());
-  }, [player]);
+  }, [player, resumeKey, resumeAt, autoPlay]);
 
   if (status === 'error') {
     return (
@@ -499,7 +520,8 @@ export function MediaPreview({ uri, audio, fileName, active = true, autoPlay = f
           fullscreenOptions={{ enable: true }}
           contentFit="contain"
           accessibilityLabel={audio ? `Audio player: ${fileName}` : `Video player: ${fileName}`}
-          onFirstFrameRender={() => setDrawn(true)}
+          // One that resumes draws its very first frame before it seeks: the still covers it.
+          onFirstFrameRender={() => setDrawn((now) => now || !resumeAt)}
           style={{ flex: 1 }}
         />
         {poster && !drawn ? (

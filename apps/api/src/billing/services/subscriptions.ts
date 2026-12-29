@@ -522,8 +522,7 @@ function assertApprovedSubscription(current: string | null | undefined, approved
  * Every write of `cancel_at_period_end`. A subscription can still carry a
  * Stripe subscription schedule from the retired "schedule downgrade" control;
  * Stripe refuses a cancelation change until that schedule is released. A
- * release keeps the current price and drops the scheduled change. It works
- * once per schedule, so its key makes a concurrent call a replay.
+ * release keeps the current price and drops the scheduled change.
  */
 async function updateCancelation(
   subscriptionId: string,
@@ -533,7 +532,11 @@ async function updateCancelation(
   const { schedule } = await stripe.subscriptions.retrieve(subscriptionId);
   if (schedule) {
     const scheduleId = typeof schedule === 'string' ? schedule : schedule.id;
-    await stripe.subscriptionSchedules.release(scheduleId, {}, { idempotencyKey: `release-schedule:${scheduleId}` });
+    await stripe.subscriptionSchedules.release(scheduleId).catch(async (err: unknown) => {
+      // Stripe refuses a second release: a concurrent call may have been first.
+      const latest = await stripe.subscriptions.retrieve(subscriptionId);
+      if (latest.schedule) throw err;
+    });
   }
   return stripe.subscriptions.update(subscriptionId, params);
 }

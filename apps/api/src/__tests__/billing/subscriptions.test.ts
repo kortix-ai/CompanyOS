@@ -186,7 +186,6 @@ describe('a subscription managed by a Stripe subscription schedule', () => {
   beforeEach(() => {
     schedule = 'sub_sched_test_123';
     cancelAtPeriodEnd = false;
-    const replayed = new Map<string, unknown>();
     const { subscriptions, subscriptionSchedules } = mockRegistry.stripeClient;
     const current = () => createMockStripeSubscription({ schedule, cancel_at_period_end: cancelAtPeriodEnd });
     subscriptions.retrieve = async () => current();
@@ -199,14 +198,10 @@ describe('a subscription managed by a Stripe subscription schedule', () => {
       cancelAtPeriodEnd = params.cancel_at_period_end;
       return current();
     };
-    subscriptionSchedules.release = async (id: string, _params: unknown, options?: { idempotencyKey?: string }) => {
-      const key = options?.idempotencyKey;
-      if (key && replayed.has(key)) return replayed.get(key);
+    subscriptionSchedules.release = async (id: string) => {
       if (id !== schedule) throw new Error('You cannot release a subscription schedule that is currently in the `released` status.');
       schedule = null;
-      const released = { id, status: 'released' };
-      if (key) replayed.set(key, released);
-      return released;
+      return { id, status: 'released' };
     };
   });
 
@@ -234,14 +229,20 @@ describe('a subscription managed by a Stripe subscription schedule', () => {
     expect(cancelAtPeriodEnd).toBe(true);
   });
 
-  test('a refused release fails the cancel and leaves the account as it was', async () => {
-    mockRegistry.stripeClient.subscriptionSchedules.release = async () => {
+  test('a failed release fails the cancel, leaves the account as it was, and the next cancel succeeds', async () => {
+    const { subscriptionSchedules } = mockRegistry.stripeClient;
+    const release = subscriptionSchedules.release;
+    subscriptionSchedules.release = async () => {
       throw new Error('Stripe is down');
     };
 
     await expect(cancelSubscription('acc_test_123')).rejects.toThrow('Stripe is down');
     expect(cancelAtPeriodEnd).toBe(false);
     expect(updateCreditAccountCalls).toEqual([]);
+
+    subscriptionSchedules.release = release;
+    await cancelSubscription('acc_test_123');
+    expect(cancelAtPeriodEnd).toBe(true);
   });
 
   test('a cancel the commitment refuses keeps the schedule', async () => {

@@ -1,7 +1,7 @@
 /**
- * Auth welcome screen: the Kortix symbol forming out of moving currents
- * (KortixCurrents) in the free space; the welcome line; the ways to sign in.
- * Android has no Skia, so it shows a still symbol on a soft blue gradient.
+ * Auth welcome screen: the web sign-in page's blue dither band (DitherBand)
+ * falling from the top, the Kortix symbol in the free space, the welcome line,
+ * the ways to sign in.
  *
  * The first way in is the one filled pill, the rest are outlined. Google and
  * Apple (iOS) sign in from here; email and SSO push the email form
@@ -18,11 +18,10 @@ import { View, Platform, ScrollView, useWindowDimensions } from 'react-native';
 import { useRouter, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useColorScheme } from 'nativewind';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused } from 'expo-router/react-navigation';
 
-import { KortixCurrents } from '@/components/animations/kortix-currents';
+import { DitherBand } from '@/components/animations/dither-band';
 import { DeploymentSheet } from '@/components/auth/DeploymentSheet';
 import { AppleIcon, GoogleIcon } from '@/components/icons/auth-icons';
 import { KortixLogo } from '@/components/kortix/KortixLogo';
@@ -37,12 +36,7 @@ import { appleEnabled, googleEnabled } from '@/lib/auth/auth-config';
 import { fetchSsoEnabled } from '@/lib/deployment/deployment';
 import { activeDeployment } from '@/lib/deployment/store';
 import { BuildingsIcon, EnvelopeIcon } from '@/lib/icons';
-import { THEME, withAlpha } from '@/lib/utils/theme';
-
-/** How far the currents run on below the free space, behind the welcome line. */
-const HERO_OVERLAP = 120;
-/** Height of the fade that ends the currents. */
-const HERO_FADE = 180;
+import { THEME } from '@/lib/utils/theme';
 
 export default function AuthScreen() {
   const router = useRouter();
@@ -77,15 +71,9 @@ export default function AuthScreen() {
   }, [isAuthenticated, mfaRequired, passwordRecoveryRequired, router]);
 
   // The auth stack keeps this screen mounted under the email screen; the
-  // currents stop while it is covered.
+  // dither stops while it is covered.
   const isFocused = useIsFocused();
-  // Height left above the welcome line, status bar included. The mark centres
-  // in what is visible of it, so it clears the text on every screen size.
-  const [freeHeight, setFreeHeight] = React.useState(0);
-  const heroHeight = freeHeight + HERO_OVERLAP;
-  const markCenter = (insets.top + freeHeight) / 2;
-
-  // Android's still symbol: a quarter of the width, less on a short screen.
+  // The symbol: a quarter of the width, less on a short screen.
   const symbolSize = Math.round(Math.min(width * 0.26, height * 0.13, 120));
 
   return (
@@ -102,39 +90,19 @@ export default function AuthScreen() {
         bounces={false}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled">
-        {freeHeight > 0 ? (
-          <View
-            style={{ position: 'absolute', top: 0, left: 0, right: 0, height: heroHeight }}
-            pointerEvents="none">
-            <KortixCurrents markCenterY={markCenter / heroHeight} tone={scheme} paused={!isFocused} />
-            {/* Fade to the background at zero alpha, not 'transparent' (black
-                at zero alpha), or the light fade passes through gray. */}
-            <LinearGradient
-              colors={[
-                withAlpha(colors.background, 0),
-                withAlpha(colors.background, 0.85),
-                colors.background,
-              ]}
-              locations={[0, 0.6, 1]}
-              style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: HERO_FADE }}
-            />
-          </View>
-        ) : null}
+        <DitherBand width={width} topInset={insets.top} color={colors.ring} paused={!isFocused} />
 
         <View
           className="flex-1 items-center justify-center"
-          style={{ paddingTop: insets.top, minHeight: insets.top + 200 }}
-          onLayout={(event) => setFreeHeight(Math.round(event.nativeEvent.layout.height))}>
-          {Platform.OS === 'android' ? (
-            // `color` names the background it sits on: dark → white mark.
-            <KortixLogo
-              size={symbolSize}
-              color={scheme}
-              accessible
-              accessibilityRole="image"
-              accessibilityLabel="Kortix"
-            />
-          ) : null}
+          style={{ paddingTop: insets.top, minHeight: insets.top + 200 }}>
+          {/* `color` names the background it sits on: dark → white mark. */}
+          <KortixLogo
+            size={symbolSize}
+            color={scheme}
+            accessible
+            accessibilityRole="image"
+            accessibilityLabel="Kortix"
+          />
         </View>
 
         <Text variant="h1" className="mb-12 font-roobert">

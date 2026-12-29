@@ -75,7 +75,7 @@ import {
   type ServicePreviewState,
 } from '../shared/infrastructure';
 import { ToolRegistry } from '../shared/registry';
-import { SettingsGroup } from '@/components/kortix/settings-list';
+import { DENSE_ROW, SettingsGroup } from '@/components/kortix/settings-list';
 import { showFileTypeIcon } from '../shared/tool-icons';
 import { ShowFileActions, ShowResultRow, useShowOpenInTab } from '../shared/show-helpers';
 import { TURN_SPACE, TURN_TYPE, useTurnPalette } from '../shared/styles';
@@ -96,6 +96,7 @@ function CarouselServicePreview({ url, label }: { url: string; label?: string })
 export function ShowTool({ call, sessionId }: ToolProps) {
   const palette = useTurnPalette();
   const { colorScheme } = useColorScheme();
+  const theme = colorScheme === 'dark' ? THEME.dark : THEME.light;
   const input = partInput(call);
   const running = useContext(ToolRunningContext);
   const detailBody = useContext(ToolDetailContext) === 'body';
@@ -277,7 +278,7 @@ export function ShowTool({ call, sessionId }: ToolProps) {
               onStatusChange={setContentStatus}
             />
             {description && !title ? (
-              <View style={{ paddingHorizontal: webSpace(5), paddingVertical: webSpace(3), borderTopWidth: 1, borderTopColor: palette.border10 }}>
+              <View style={{ paddingHorizontal: DENSE_ROW.pad, paddingVertical: webSpace(3), borderTopWidth: 1, borderTopColor: palette.border10 }}>
                 <Text variant="muted" style={[TURN_TYPE.xs, { color: palette.muted70 }]}>
                   {description}
                 </Text>
@@ -316,9 +317,10 @@ export function ShowTool({ call, sessionId }: ToolProps) {
         width: '100%',
         overflow: 'hidden',
         borderRadius: 10,
-        borderWidth: 0.5,
+        // In the chat it stands among `SettingsGroup` rows: the same fill, no border.
+        borderWidth: detailBody ? 0.5 : 0,
         borderColor: palette.border,
-        backgroundColor: colorScheme === 'dark' ? THEME.dark.secondary : THEME.light.secondary,
+        backgroundColor: detailBody ? theme.secondary : theme.card,
       }}
     >
       {/* The activity sheet's detail header names the payload: keep only its actions. */}
@@ -329,22 +331,24 @@ export function ShowTool({ call, sessionId }: ToolProps) {
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: TURN_SPACE.gap2,
-            // The label starts where the text under it does (`TEXT_PAD`).
-            paddingLeft: webSpace(5),
-            paddingRight: webSpace(2),
+            // Named like a `ShowResultRow`: the same glyph, label and edges.
+            paddingLeft: DENSE_ROW.pad,
+            paddingRight: inlineToolbar ? webSpace(2) : DENSE_ROW.pad,
             paddingVertical: webSpace(2),
           }}
         >
           {detailBody ? (
             <View />
           ) : (
-            <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: TURN_SPACE.gap2 }}>
-              {running && !type && !items ? (
-                <RunningLoader size={TURN_SPACE.icon} />
-              ) : (
-                <ToolIconSlot icon={headerIcon} size={TURN_SPACE.icon} color={palette.foreground} />
-              )}
-              <Text variant="muted" numberOfLines={1} accessibilityLabel={displayTitle} style={[TURN_TYPE.xs, { flexShrink: 1, color: palette.foreground }]}>
+            <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: DENSE_ROW.gap }}>
+              <View style={{ width: DENSE_ROW.slot, alignItems: 'center' }}>
+                {running && !type && !items ? (
+                  <RunningLoader size={DENSE_ROW.icon} />
+                ) : (
+                  <ToolIconSlot icon={headerIcon} size={DENSE_ROW.icon} color={palette.foreground} />
+                )}
+              </View>
+              <Text numberOfLines={1} accessibilityLabel={displayTitle} style={{ flexShrink: 1, color: palette.foreground }}>
                 {displayTitle}
               </Text>
             </View>

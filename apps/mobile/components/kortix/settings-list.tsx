@@ -216,9 +216,12 @@ const ROW_PAD_END = TILES ? 16 : 20;
 const LEADING_SLOT = 20;
 const LEADING_GAP = TILES ? 16 : 19;
 const ROW_MIN_HEIGHT = TILES ? 56 : 52;
-/** A `dense` row (the transcript) keeps the tighter 16pt insets and 12pt leading gap. */
-const DENSE_PAD = 16;
-const DENSE_LEADING_GAP = 12;
+/**
+ * A `dense` row (the transcript) keeps the tighter 16pt insets, a 12pt leading
+ * gap and an 18pt glyph beside its 16pt label. A card that stands among these
+ * rows (`ShowTool`) takes the same metrics, so every glyph and label lines up.
+ */
+export const DENSE_ROW = { pad: 16, slot: LEADING_SLOT, gap: 12, icon: 18 } as const;
 const HEADER_TITLE_STYLE = { fontSize: 17, lineHeight: 22 } as const;
 const GROUP_TITLE_STYLE = { fontSize: 13, lineHeight: 18 } as const;
 const ROW_TEXT_STYLE = { fontSize: 16, lineHeight: 22 } as const;
@@ -516,7 +519,7 @@ export function SettingsRow({
     (icon ? (
       <Icon
         as={icon}
-        size={ROW_ICON_SIZE}
+        size={dense ? DENSE_ROW.icon : ROW_ICON_SIZE}
         className={destructive ? 'text-destructive' : 'text-foreground'}
       />
     ) : null);
@@ -530,9 +533,9 @@ export function SettingsRow({
     const next = Math.round(e.nativeEvent.layout.x);
     setLabelX((prev) => (prev === next ? prev : next));
   }, []);
-  const padStart = dense ? DENSE_PAD : ROW_PAD_START;
-  const padEnd = dense ? DENSE_PAD : ROW_PAD_END;
-  const leadingGap = dense ? DENSE_LEADING_GAP : LEADING_GAP;
+  const padStart = dense ? DENSE_ROW.pad : ROW_PAD_START;
+  const padEnd = dense ? DENSE_ROW.pad : ROW_PAD_END;
+  const leadingGap = dense ? DENSE_ROW.gap : LEADING_GAP;
   const measuresLabel = leading != null;
   const needsLabelMeasure = separated && measuresLabel;
   const separatorLeft = leadingContent

@@ -45,6 +45,7 @@ import { MarkdownText } from '@/components/markdown/markdown-text';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { KortixBottomSheetModal } from '@/components/kortix/sheet';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
+import { DENSE_ROW } from '@/components/kortix/settings-list';
 import { useSandboxImage } from '@/components/session/turn/use-sandbox-image';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -79,8 +80,8 @@ import { openLink } from '@/lib/utils/open-link';
 export const SHOW_MEDIA_HEIGHT = 420;
 /** Web's HTML preview frame height without an aspect ratio. */
 const SHOW_HTML_HEIGHT = 540;
-/** Web `px-5` / `py-5`. */
-const TEXT_PAD = webSpace(5);
+/** The body's inset: the edge of the card's own title row. */
+const TEXT_PAD = DENSE_ROW.pad;
 /**
  * Extra space under the last line of a text, markdown, or code file (Jay,
  * 2026-09-27): the end of a file must not sit on the frame's bottom edge.
@@ -134,7 +135,7 @@ function ViewerFrame({ label, actions, children }: { label?: string; actions?: R
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: TURN_SPACE.gap2,
-          paddingHorizontal: TURN_SPACE.cardPad,
+          paddingHorizontal: TEXT_PAD,
           paddingVertical: webSpace(2),
           borderBottomWidth: 1,
           borderBottomColor: palette.border,
@@ -643,8 +644,8 @@ export function ShowContentRenderer({
             maxHeight={fill ? undefined : SHOW_MEDIA_HEIGHT}
             style={fill ? { flex: 1 } : undefined}
             contentContainerStyle={{
-              padding: TURN_SPACE.cardPad,
-              paddingBottom: TURN_SPACE.cardPad + TEXT_END_SPACE,
+              padding: TEXT_PAD,
+              paddingBottom: TEXT_PAD + TEXT_END_SPACE,
             }}
           >
             {resolveShowType(type, path) === 'mermaid' ? (

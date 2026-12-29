@@ -65,7 +65,7 @@ describe('previewDecision', () => {
     },
   );
 
-  test.each(['image', 'binary'])('Android keeps 15 MB for %s, which no WebView page carries', (t) => {
+  test.each(['image', 'binary'])('Android keeps 15 MB for %s, which the file sheet puts in no WebView page', (t) => {
     expect(decide('android', t, 15 * MB)).toBe('preview');
     expect(decide('android', t, 15 * MB + 1)).toBe('too-large');
   });

@@ -31284,8 +31284,6 @@
       "progress": {
         "stillOnStep": "Ainda nesta etapa",
         "place": "{number} de {total}",
-        "workedFor": "Trabalhou {time}",
-        "doneIn": "Concluído em {time}",
         "steps": "{count, plural, one {# etapa} other {# etapas}}",
         "more": "{count, plural, other {mais #}}"
       },

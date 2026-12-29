@@ -14163,8 +14163,6 @@ const catalog = {
       "progress": {
         "stillOnStep": "Still on this step",
         "place": "{number} of {total}",
-        "workedFor": "Worked for {time}",
-        "doneIn": "Done in {time}",
         "steps": "{count, plural, one {# step} other {# steps}}",
         "more": "{count, plural, other {# more}}"
       },

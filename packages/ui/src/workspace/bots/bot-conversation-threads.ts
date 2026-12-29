@@ -209,13 +209,9 @@ export function repliesByRoot(messages: readonly BotMessage[]): Map<string, BotM
   return out;
 }
 
-/** Work shorter than this says nothing about how long it took: the answer was there at once (ms). */
-export const WORK_TIME_MIN_MS = 10_000;
-
 /**
- * The last answer of each thread whose worker ended, by message id, with how
- * long it took: from the person's last ask to the end of the worker's turn.
- * An answer right away (`WORK_TIME_MIN_MS`) with no plan has none. Pure.
+ * The last answer of each thread whose worker ended, by message id, with the
+ * plan it followed. Work with no plan has none. Pure.
  */
 export function finishedWork(messages: readonly BotMessage[], workers: readonly BotChatWorker[] | undefined): Map<string, FinishedWork> {
   const out = new Map<string, FinishedWork>();
@@ -229,10 +225,8 @@ export function finishedWork(messages: readonly BotMessage[], workers: readonly 
     const asked = thread.findLast((message) => message.author === 'person');
     const last = thread.at(-1);
     if (!asked || last?.author !== 'agent') continue;
-    const ms = Date.parse(worker.finished_at) - Date.parse(asked.created_at);
     const steps = worker.steps ?? [];
-    if (!(ms > 0) || (steps.length === 0 && ms < WORK_TIME_MIN_MS)) continue;
-    out.set(last.message_id, { ms, steps });
+    if (steps.length > 0) out.set(last.message_id, { steps });
   }
   return out;
 }

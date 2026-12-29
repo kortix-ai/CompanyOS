@@ -31284,8 +31284,6 @@
       "progress": {
         "stillOnStep": "Još uvek na ovom koraku",
         "place": "{number} od {total}",
-        "workedFor": "Radio {time}",
-        "doneIn": "Gotovo za {time}",
         "steps": "{count, plural, one {# korak} few {# koraka} other {# koraka}}",
         "more": "{count, plural, other {još #}}"
       },

@@ -28,6 +28,8 @@ import {
   GitMergeIcon,
 } from '@phosphor-icons/react';
 import {
+  lazy,
+  Suspense,
   type ReactNode,
   useCallback,
   useDeferredValue,
@@ -113,7 +115,7 @@ import { BOT_SIGNAL_TONE } from '../bots/bot-status';
 import { FoldButton } from '../sidebar/fold-button';
 import { ReviewFilterMenu } from './review-filter-menu';
 import { useProjectContext } from '../../files/project/context';
-import { chatAbout, ReviewChat } from './review-chat';
+import { chatAbout } from './review-context';
 import { ActivitySide, ReviewSideButtons, useReviewSide } from './review-side';
 import { REVIEW_PEEK_SEARCH_ID, ReviewListPane, ReviewListToggle, ReviewSidebarTools } from './review-list-peek';
 import type { ReviewOrder } from './review-order';
@@ -165,6 +167,8 @@ import {
   type ReviewStatus,
   segmentForStatus,
 } from './types';
+
+const ReviewChat = lazy(() => import('./review-chat').then((m) => ({ default: m.ReviewChat })));
 
 const SEGMENTS: ReviewSegment[] = ['needs_you', 'waiting', 'done'];
 
@@ -2246,7 +2250,9 @@ export function ReviewCenter({
                   {side === 'activity' ? <ActivitySide key={beside.key} target={setActivityEl} /> : null}
                   {keepsChat ? (
                     <div hidden={side !== 'session'} className="h-full">
-                      <ReviewChat key={sideSession} projectId={projectId} sessionId={sideSession} agent={beside.agent} about={beside.about} onHide={() => setSideChoice(null)} />
+                      <Suspense fallback={<Loading />}>
+                        <ReviewChat key={sideSession} projectId={projectId} sessionId={sideSession} agent={beside.agent} about={beside.about} onHide={() => setSideChoice(null)} />
+                      </Suspense>
                     </div>
                   ) : null}
                 </ResizablePanel>

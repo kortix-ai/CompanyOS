@@ -30,7 +30,7 @@ import { MessageAttachments, normalizeAttachments } from '../../session/turn/use
 import { ReplySessionsButton } from './reply-sessions-line';
 import { bubbleCorners, messageTime, originIsButton, originsOnce, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type WorkStep } from './bot-conversation-items';
 import { dmKey, storedIdOf } from './bot-conversation-dm';
-import { isPicture, shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
+import { FILE_CARDS_MAX, isPicture, shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
 import { ImageGallery } from '../../session/media/image-gallery';
 import { MessageOrigin } from './message-origin';
 import { BotMessageActions } from './bot-message-actions';
@@ -944,8 +944,8 @@ function PersonBubble({
 const OPEN_ALL_FROM = 3;
 
 /**
- * What the Bot made: its pictures as one gallery, then small cards one under
- * the other (`ChatOutcomeCard`). A picture opens in the full view, any other
+ * What the Bot made: its pictures as one gallery, its files as preview cards
+ * side by side (one row each past `FILE_CARDS_MAX`), then its links. A picture opens in the full view, any other
  * file (`BotFileCard`) in the panel on the right, a link in a new tab.
  */
 function ResultItems({
@@ -969,6 +969,7 @@ function ResultItems({
   const pictures = all.filter((file) => isPicture(file.path));
   const files = all.filter((file) => !isPicture(file.path));
   const first = pictures.length > 0 ? 1 : 0;
+  const rows = files.length > FILE_CARDS_MAX;
   const links = items.filter((item): item is Extract<BotMediaItem, { kind: 'link' }> => item.kind === 'link');
   return (
     <div className={cn('flex w-full min-w-0 flex-col gap-0.5', entering && ENTER)}>
@@ -979,13 +980,22 @@ function ResultItems({
           images={pictures.map(({ key, path }) => ({ key, path, note: chat?.sentBefore(path, messageId) ? tFiles('updated') : undefined }))}
         />
       ) : null}
-      {files.map((result, index) => (
-        <BotFileCard key={result.key} result={result} shape={shapes?.[first + index]} updated={chat?.sentBefore(result.path, messageId)} />
-      ))}
+      {rows ? (
+        files.map((result, index) => (
+          <BotFileCard key={result.key} row result={result} shape={shapes?.[first + index]} updated={chat?.sentBefore(result.path, messageId)} />
+        ))
+      ) : files.length > 0 ? (
+        <div className={cn('flex flex-wrap gap-1.5', files.length > 1 && 'py-1')}>
+          {files.map((result) => (
+            // One card joins the bubble over it; cards side by side are round.
+            <BotFileCard key={result.key} result={result} shape={files.length === 1 ? shapes?.[first] : undefined} updated={chat?.sentBefore(result.path, messageId)} />
+          ))}
+        </div>
+      ) : null}
       {links.map((result, index) => (
         <ChatOutcomeTile
           key={result.key}
-          shape={shapes?.[first + files.length + index]}
+          shape={shapes?.[first + (rows ? files.length : Math.min(files.length, 1)) + index]}
           open={{ href: result.url, label: t('openLink', { name: result.name }), title: result.url }}
           glyph={<span className="text-muted-foreground">{shownResultGlyph(result)}</span>}
           title={result.name}

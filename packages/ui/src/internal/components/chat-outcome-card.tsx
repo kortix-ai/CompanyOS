@@ -13,8 +13,8 @@ import Loading from '../../primitives/loading';
 
 /**
  * What an Agent made, in the chat: a small card on the surface of the Agent's
- * own bubble, one width for every kind. A tile is one row (the kind glyph and
- * the name); a preview card is that row over a short picture of the thing. The
+ * own bubble. A tile is one row (the kind glyph and the name); a preview card
+ * is a short picture of the thing, framed, over that row. The
  * whole card opens the thing: a link (an artifact) or a button (a file) laid
  * over it, with the one action above that cover, so no control sits inside
  * another.
@@ -118,7 +118,7 @@ function Row({ glyph, title, note, action }: { glyph?: ReactNode; title: ReactNo
 export type ChatOutcomePageState = 'loading' | 'ready' | 'failed';
 
 /**
- * A preview card: the row, then the top of the thing's first page, inset.
+ * A preview card: the top of the thing's first page, inset, then the row.
  * A spinner holds the page while it loads; `fallback` (the kind glyph) shows
  * when it cannot. The page is a picture: no pointer, no focus, no reader.
  */
@@ -154,11 +154,10 @@ export function ChatOutcomeCard({
   return (
     <div className={cn(SURFACE, 'flex-col', shape, className)}>
       <Cover open={open} titleText={titleText} />
-      <Row glyph={glyph} title={title} note={note} action={action} />
       {/* No pointer here: a click on the page lands on the cover under it. */}
       <div
         ref={pageRef}
-        className={cn('bg-background ring-border pointer-events-none relative mx-1.5 mb-1.5 aspect-video overflow-hidden ring-1', insetCorner(shape))}
+        className={cn('bg-background ring-border pointer-events-none relative mx-1.5 mt-1.5 aspect-video overflow-hidden ring-1', insetCorner(shape))}
       >
         <div
           aria-hidden
@@ -177,6 +176,7 @@ export function ChatOutcomeCard({
         ) : null}
         {state === 'failed' ? <span className="absolute inset-0 grid place-items-center">{fallback}</span> : null}
       </div>
+      <Row glyph={glyph} title={title} note={note} action={action} />
     </div>
   );
 }
@@ -193,14 +193,15 @@ export function ChatOutcomeTile({
   shape?: string;
   open: ChatOutcomeOpen;
   glyph: ReactNode;
-  title: string;
+  /** A name drawn as a node needs its full text in `open.title`. */
+  title: ReactNode;
   /** One quiet word after the name ("Updated"). */
   note?: string;
   action?: ReactNode;
 }) {
   return (
     <div className={cn(SURFACE, shape)}>
-      <Cover open={open} titleText={title} />
+      <Cover open={open} titleText={typeof title === 'string' ? title : undefined} />
       <Row glyph={glyph} title={title} note={note} action={action} />
     </div>
   );

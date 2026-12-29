@@ -76,7 +76,7 @@ const { explainNetError, hostOf, normalizeInstanceUrl } = require('./instance-ru
 const { createInstanceStore } = require('./instance-store');
 const { isConfiguredAppUrl, isTrustedAppSender } = require('./native-sender');
 const { isAppPath, isPreviewHost, isStripeHostedPage } = require('./nav-rules');
-const { rendererGoneNeedsRecovery } = require('./renderer-recovery');
+const { rendererGoneDetail, rendererGoneNeedsRecovery } = require('./renderer-recovery');
 const { ignoreClosedOutput, setupCrashTelemetry } = require('./crash-telemetry');
 const { NAVIGATION_SHORTCUTS, historyTarget } = require('./navigation');
 const {
@@ -847,7 +847,8 @@ function createMainWindow(restored = restoredWindowState()) {
     // A page that cannot render must not be the page the next launch opens.
     lastPlace = null;
     schedulePersist();
-    reportCrash?.('renderer', `${details?.reason || 'unknown'} (exit ${details?.exitCode ?? 'unknown'})`);
+    reportCrash?.('renderer', rendererGoneDetail(details, pageHeapUse));
+    pageHeapUse = null;
     if (!mainWindow || mainWindow.isDestroyed()) return;
     void dialog
       .showMessageBox(mainWindow, {
@@ -934,6 +935,8 @@ function navigateWindow(direction) {
  * page reports again once its strip mounts.
  */
 let desktopTabsActive = false;
+/** The main window page's last heap reading (preload.js), for the crash report. */
+let pageHeapUse = null;
 /** Cached native MenuItem references from buildMenu() so refreshNavigationMenu avoids repeated lookups. */
 let navMenuRefs = null;
 /** Last applied navigation-menu state, used to skip no-op native menu writes. */
@@ -1612,6 +1615,10 @@ function registerIpc() {
     if (next === desktopTabsActive) return;
     desktopTabsActive = next;
     refreshNavigationMenu();
+  });
+
+  ipcMain.on('kortix:heap-use', (event, use) => {
+    if (mainWindow && event.sender === mainWindow.webContents) pageHeapUse = use;
   });
 
   // Window controls (Tauri `getCurrentWindow().*`).

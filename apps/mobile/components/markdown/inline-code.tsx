@@ -170,7 +170,8 @@ export function InlineCode({
   const chips = IOS_TEXT_VIEW ? null : inlineCodeChips(code, kind, fits);
   if (IOS_TEXT_VIEW || chips === null) {
     // A span of the paragraph, so it selects, copies and wraps with it. The
-    // line height and the press of a surrounding link come from the parent span.
+    // press of a surrounding link comes from the parent span. The line height
+    // is the paragraph's: a line that starts with code took none, and was 4 pt shorter.
     // Elsewhere only a span too long for chips (`INLINE_CODE_CHIP_MAX_CHARS`).
     return (
       <MarkedText
@@ -178,7 +179,7 @@ export function InlineCode({
         place={place}
         onPress={onPress}
         accessibilityRole={accessibilityRole}
-        style={{ ...family, fontSize, color: palette.strong, backgroundColor: palette.inlineCodeBg }}
+        style={{ ...family, fontSize, lineHeight: line.lineHeight, color: palette.strong, backgroundColor: palette.inlineCodeBg }}
       />
     );
   }

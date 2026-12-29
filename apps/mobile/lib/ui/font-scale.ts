@@ -19,6 +19,9 @@ export function maxFontScaleForBox(box: number, lineHeight: number): number {
   return Math.max(1, Math.floor((box / lineHeight) * 20) / 20);
 }
 
+/** A page, chat or sheet title: one line in a header row that keeps its height. */
+export const HEADER_TITLE_MAX_FONT_SCALE = 1.25;
+
 /** Label line heights by `Button` size (`text-sm` or the shared body role). */
 const BUTTON_LABEL_LINE_HEIGHT = { sm: 20, default: 20, lg: mobileType.body.lineHeight, xl: mobileType.body.lineHeight } as const;
 

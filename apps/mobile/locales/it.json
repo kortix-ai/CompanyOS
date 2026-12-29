@@ -1860,6 +1860,14 @@
       "title": "Questa sessione è troppo lunga per il modello",
       "message": "Avvia una nuova sessione o scegli un altro modello."
     },
+    "cutOff": {
+      "title": "La risposta è stata interrotta",
+      "message": "Era troppo lunga per una sola risposta. Chiedi il resto o una parte alla volta."
+    },
+    "blocked": {
+      "title": "Il modello non ha voluto rispondere",
+      "message": "Il suo filtro di sicurezza ha fermato la risposta. Riformula il messaggio o scegli un altro modello."
+    },
     "connection": {
       "title": "La connessione si è interrotta",
       "message": "Invia di nuovo il messaggio per continuare."

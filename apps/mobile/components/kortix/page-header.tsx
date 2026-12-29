@@ -53,6 +53,7 @@ import { HEADER_BUTTON_PT, HEADER_BUTTON_SIZE, HEADER_ICON_SIZE, MENU_ICON_SIZE 
 import { BackButton } from '@/components/kortix/back-button';
 import { MenuButton } from '@/components/kortix/menu-button';
 import { GlassButtons, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
+import { HEADER_TITLE_MAX_FONT_SCALE } from '@/lib/ui/font-scale';
 
 /** Minimum horizontal clearance between the centred title and side controls. */
 const TITLE_GAP = 8;
@@ -143,7 +144,12 @@ export function PageHeader({
 
   const titleNode =
     typeof title === 'string' ? (
-      <Text variant="h4" accessibilityRole="header" numberOfLines={1} className="text-center">
+      <Text
+        variant="h4"
+        accessibilityRole="header"
+        numberOfLines={1}
+        maxFontSizeMultiplier={HEADER_TITLE_MAX_FONT_SCALE}
+        className="text-center">
         {title}
       </Text>
     ) : (

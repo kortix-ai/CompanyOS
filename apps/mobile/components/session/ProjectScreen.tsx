@@ -358,7 +358,7 @@ export function ProjectScreen() {
     openedThreadRef, openedProjectSessionIdsRef, pendingThreadFocusRef, returnThreadRef,
     isHomeRef, ensuringRef, navigateToSession, goHome, refreshSessionLists,
     firstPromptRef, freshSessionIdRef, erroredSessionRef, setConnectError, setConnectingProjectSessionId, showUpgradeForError,
-    handleOpenProjectSession, handleOpenSessionById, handleRestartSession,
+    handleOpenProjectSession, handleOpenSessionById, handleRestartSession, handleRetryConnect,
     handleCancelConnect, initialDraft, consumeInitialDraft,
   } = useProjectSessionConnect(projectId, projectSessions, activeSessionId, activePageId, setComposerResetKey);
 
@@ -1157,6 +1157,7 @@ export function ProjectScreen() {
               error={connectError}
               imageStep={connectImage}
               onCancel={handleCancelConnect}
+              onRetry={handleRetryConnect}
               onRestart={handleRestartSession}
               restarting={restartingSession}
               thread={savedCopyThread}
@@ -1204,6 +1205,7 @@ export function ProjectScreen() {
     connectError,
     connectImage,
     handleCancelConnect,
+    handleRetryConnect,
     handleRestartSession,
     restartingSession,
     savedCopyThread,

@@ -312,3 +312,20 @@ test('local show keeps cached precedence, native failure fallback, navigation an
   expect(image()).not.toBe(previous);
   expect(image().props.contentFit).toBe('contain');
 });
+
+test('a page shown in the chat is a still picture that leaves swipes to the chat, and a tap opens it live', async () => {
+  await act(async () => {
+    tree = create(<ShowContentRenderer type="html" title="Landing" content="<h1>Hi</h1>" />);
+  });
+  const pages = () => tree!.root.findAll((node) => (node.type as unknown) === 'webview');
+  expect(pages()).toHaveLength(1);
+  expect(pages()[0].props.scrollEnabled).toBe(false);
+  expect(tree!.root.find((node) => (node.type as unknown) === 'view' && node.props.pointerEvents === 'none').findAll((node) => (node.type as unknown) === 'webview')).toHaveLength(1);
+
+  await act(async () => tree!.root.find((node) => (node.type as unknown) === 'pressable').props.onPress());
+  const sheet = tree!.root.find((node) => (node.type as unknown) === 'sheet');
+  const live = sheet.find((node) => (node.type as unknown) === 'webview');
+  expect(live.props.scrollEnabled).toBe(true);
+  await act(async () => sheet.props.onDismiss());
+  expect(pages()).toHaveLength(1);
+});

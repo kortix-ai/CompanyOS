@@ -17,6 +17,7 @@ import { View } from 'react-native';
 
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { Text } from '@/components/ui/text';
+import { HEADER_TITLE_MAX_FONT_SCALE } from '@/lib/ui/font-scale';
 
 interface SessionThreadTitleProps {
   title: string;
@@ -48,12 +49,12 @@ export function SessionThreadTitle({ title, onPress, leading }: SessionThreadTit
       {leading ? (
         <View className="flex-row items-center justify-center gap-2">
           <View pointerEvents="none">{leading}</View>
-          <Text className="shrink font-roobert-medium text-base text-foreground" numberOfLines={1}>
+          <Text className="shrink font-roobert-medium text-base text-foreground" numberOfLines={1} maxFontSizeMultiplier={HEADER_TITLE_MAX_FONT_SCALE}>
             {title}
           </Text>
         </View>
       ) : (
-        <Text className="text-center font-roobert-medium text-base text-foreground" numberOfLines={1}>
+        <Text className="text-center font-roobert-medium text-base text-foreground" numberOfLines={1} maxFontSizeMultiplier={HEADER_TITLE_MAX_FONT_SCALE}>
           {title}
         </Text>
       )}

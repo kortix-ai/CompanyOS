@@ -336,11 +336,17 @@ function ListMarker({ count, start, color, place, text }: {
     <RNText
       accessible={false}
       numberOfLines={1}
-      style={[MARKER_STYLE, count === null ? BULLET_STYLE : null, { color: fadeColor(color, alpha), width }]}>
+      style={[MARKER_STYLE, count === null ? BULLET_STYLE : null, { color: fadeColor(color, alpha), width, top: PROSE_DROP * fontScale }]}>
       {text}
     </RNText>
   );
 }
+/**
+ * iOS: the selectable text view sets a line's spare height above its letters;
+ * React Native's own text splits it. The marker moves down by that half, onto
+ * the item's baseline (measured: 2.25 pt at 17/26).
+ */
+const PROSE_DROP = IOS_TEXT_VIEW ? (TYPE.body.lineHeight - 1.264 * TYPE.body.fontSize) / 2 : 0;
 const MARKER_STYLE = {
   ...TYPE.body,
   fontFamily: FONT_FAMILY.semibold,
@@ -371,7 +377,7 @@ const TASK_COLUMN = {
   height: TYPE.body.lineHeight,
   justifyContent: 'center',
   // Roobert's letters sit below the middle of their line.
-  top: 2,
+  top: IOS_TEXT_VIEW ? 3 : 2,
 } as const;
 const TASK_CIRCLE_STYLE = {
   width: TASK_CIRCLE,

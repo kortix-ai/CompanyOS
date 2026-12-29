@@ -286,6 +286,32 @@ describe('standaloneCallIdsFor', () => {
       'burst',
     ]);
   });
+
+  test('keeps a platform card with a sign-in button in the transcript, and only that one', () => {
+    const card = (links: unknown[]) => ({
+      output: JSON.stringify({
+        ok: true, tool: 'kortix_connectors', action: 'connect',
+        card: { title: 'Connect Slack', status: 'needs_you', rows: [], changes: [], links },
+      }),
+    });
+    const ids = standaloneCallIdsFor([], 's1', blocksOf([
+      tool('kortix_connectors', card([{ label: 'Sign in to Slack', href: 'https://example.com/connect' }]), 'c_link'),
+      tool('kortix_connectors', card([{ label: 'Open', href: '/connectors' }]), 'c_in_app'),
+      tool('kortix_connectors', card([]), 'c_plain'),
+      tool('bash', { output: 'https://example.com' }, 'c_bash'),
+    ]));
+    expect([...ids]).toEqual(['c_link']);
+
+    // The settled turn folds its steps behind "Worked", never the button.
+    const blocks = blocksOf([
+      tool('read'),
+      tool('kortix_connectors', card([{ label: 'Sign in to Slack', href: 'https://example.com/connect' }]), 'c_link'),
+      text('Sign in with the button above.'),
+    ]);
+    const split = turnWorkSplit(turnSegments(blocks, ids), false);
+    expect(split?.work.map((s) => s.kind)).toEqual(['burst']);
+    expect(split?.hoisted.map((s) => (s.kind === 'standalone' ? s.block.call_id : s.kind))).toEqual(['c_link']);
+  });
 });
 
 describe('turnSegments (no show carousel on mobile)', () => {

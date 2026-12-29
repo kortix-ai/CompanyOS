@@ -1,4 +1,5 @@
 import { LabelFontScaleContext } from '@/lib/ui/label-font-scale';
+import { literalChildren } from '@/lib/ui/literal-text';
 import { cn } from '@/lib/utils/index';
 import { Slot } from '@rn-primitives/slot';
 import { cva, type VariantProps } from 'class-variance-authority';
@@ -169,6 +170,7 @@ function Text({
   asChild = false,
   variant = 'default',
   maxFontSizeMultiplier,
+  children,
   ...props
 }: React.ComponentProps<typeof RNText> &
   React.RefAttributes<typeof RNText> &
@@ -191,8 +193,9 @@ function Text({
       maxFontSizeMultiplier={resolvedMaxFontScale}
       role={variant ? ROLE[variant] : undefined}
       aria-level={variant ? ARIA_LEVEL[variant] : undefined}
-      {...props}
-    />
+      {...props}>
+      {Platform.OS === 'android' ? literalChildren(children) : children}
+    </Component>
   );
 }
 

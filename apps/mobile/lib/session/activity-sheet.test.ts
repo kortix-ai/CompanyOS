@@ -6,6 +6,8 @@ import { burstView } from './activity';
 import {
   activitySheetEntries,
   burstHasPendingPermission,
+  commandLabel,
+  detailCopyText,
   ownsBurst,
   runWorkSheetSteps,
   sheetCallIds,
@@ -352,4 +354,39 @@ describe('runWorkSheetSteps', () => {
     expect(runWorkSheetSteps(undefined, undefined)).toEqual([]);
     expect(runWorkSheetSteps([], [textOnly])).toEqual([]);
   });
+});
+
+describe('commandLabel', () => {
+  test('a piped script is named by its language, with its first comment as the note', () => {
+    const script = "python3 - <<'PY'\nimport json\nfrom pathlib import Path\n\n# Add up the weekly prices\nitems = {\n}\nPY";
+    expect(commandLabel(script)).toEqual({ object: 'a Python script', note: 'Add up the weekly prices' });
+    expect(commandLabel("cd /workspace && python3 - <<'PY'\nitems = {'a': 1}\nPY")).toEqual({ object: 'a Python script' });
+    expect(commandLabel('node -e "console.log(1)"')).toEqual({ object: 'a JavaScript script' });
+  });
+
+  test('any other command is its first line only', () => {
+    expect(commandLabel('bun test a.test.ts\necho done')).toEqual({ object: 'bun test a.test.ts' });
+    expect(commandLabel('python3 build.py --all')).toEqual({ object: 'python3 build.py --all' });
+    expect(commandLabel("cat > a.txt <<'EOF'\nhello\nEOF")).toEqual({ object: "cat > a.txt <<'EOF'" });
+  });
+
+  test('the agent\'s own description names the step; without one the command is put in words', () => {
+    const command = "python3 - <<'PY'\n# Add up\ntotal = 1\nPY";
+    const [described, plain] = entriesFor([
+      tool('bash', 'completed', { command, description: 'Verify grocery totals' }, { output: '1' }),
+      tool('bash', 'completed', { command }, { output: '1' }),
+    ]);
+    expect(described?.note).toBeUndefined();
+    expect(described).toMatchObject({ title: 'Verify grocery totals' });
+    expect(plain).toMatchObject({ title: 'Ran a Python script', note: 'Add up' });
+  });
+});
+
+test('Copy in a detail takes the file a read returned, or a command with its output', () => {
+  expect(detailCopyText(call('read', 'completed', { path: 'a.md' }, { output: '# A' }))).toBe('# A');
+  expect(detailCopyText(call('read', 'completed', { path: 'a.md' }, { output: '<path>a.md</path><content>\n1: x\n</content>' }))).toBe('x');
+  expect(detailCopyText(call('bash', 'completed', { command: 'ls' }, { output: 'a.md\n' }))).toBe('ls\n\na.md');
+  expect(detailCopyText(call('bash', 'error', { command: 'x' }))).toBe('x\n\nboom');
+  expect(detailCopyText(call('web_search', 'completed', { query: 'x' }, { output: '{"results":[]}' }))).toBe('');
+  expect(detailCopyText(call('todowrite', 'completed'))).toBe('');
 });

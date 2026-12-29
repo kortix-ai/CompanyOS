@@ -197,6 +197,15 @@ const WEB_OVERRIDES = `
 .mermaid-container .edgePath { stroke: unset !important; }
 .mermaid-container .marker { fill: unset !important; }`;
 
+/**
+ * A label's box is measured in the renderer page, then drawn scaled in the
+ * display page. On Android the scaled text comes out a few pixels wider, and
+ * the box cut its last letters off. The text now shows past its box, centred.
+ */
+const WHOLE_LABELS = `
+.mermaid-container foreignObject { overflow: visible; }
+.mermaid-container svg.flowchart foreignObject > div { display: flex !important; justify-content: center; width: 100%; }`;
+
 interface DisplayHtmlOptions {
   /** Fullscreen: the diagram fits the screen and pinch zoom is on. */
   zoomable?: boolean;
@@ -220,6 +229,6 @@ export function displayHtml(svg: string, { zoomable = false, maxHeight }: Displa
   return `<!doctype html>
 <html><head><meta name="viewport" content="${viewport}">
 <style>html,body{margin:0;padding:0;background:transparent;-webkit-user-select:none;user-select:none}
-${layout}${WEB_OVERRIDES}</style></head>
+${layout}${WEB_OVERRIDES}${WHOLE_LABELS}</style></head>
 <body><div class="mermaid-container">${svg}</div></body></html>`;
 }

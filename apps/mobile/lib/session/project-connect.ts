@@ -2,6 +2,7 @@ import type React from 'react';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useSandboxContext } from '@/contexts/SandboxContext';
 import { useTabStore } from '@/stores/tab-store';
+import { useWhenBackOnline } from '@/lib/network/use-when-back-online';
 import { haptics } from '@/lib/haptics';
 import { log } from '@/lib/logger';
 import { useQueryClient } from '@tanstack/react-query';
@@ -494,7 +495,11 @@ export function useProjectSessionConnect(projectId: string, projectSessions: Pro
   // thread it becomes: the session's own title once it has one, else the
   // just-sent prompt, else "New session".
   const connectingSessionRow = useProjectSession(projectId, connectingProjectSessionId).data ?? null;
-  const connectingRow = connectingProjectSessionId ? connectingSessionRow : activeProjectSession;
+  // The single read has no row after it fails (offline): the list the reader
+  // tapped still knows the session's name and what the reader may do.
+  const connectingRow = connectingProjectSessionId
+    ? (connectingSessionRow ?? projectSessions.find((row) => row.session_id === connectingProjectSessionId))
+    : activeProjectSession;
   const canManageLifecycle = connectingRow?.can_manage_lifecycle !== false;
 
   // Restart a session whose runtime failed to boot (web parity:
@@ -504,6 +509,24 @@ export function useProjectSessionConnect(projectId: string, projectSessions: Pro
   // (recoverProjectSession, KRTX-2419), then the same loop boots it.
   // Non-owners without `can_manage_lifecycle` never invoke the restart endpoint
   // (avoids 403).
+  const reopen = useCallback(
+    (sid: string) => {
+      erroredSessionRef.current = null;
+      attemptIdRef.current += 1;
+      ensuringRef.current = null;
+      setConnectError(null);
+      void ensureAndOpen(sid);
+    },
+    [ensureAndOpen]
+  );
+  // The phone was offline, the session was not: open it again as it is. A
+  // restart would stop work that still runs, and only a manager may do it.
+  const lostConnection = connectError?.issue === 'offline';
+  const retryConnect = useCallback(() => {
+    if (connectingProjectSessionId) reopen(connectingProjectSessionId);
+  }, [connectingProjectSessionId, reopen]);
+  useWhenBackOnline(lostConnection, retryConnect);
+  const handleRetryConnect = lostConnection ? retryConnect : undefined;
   const handleRestartSessionImpl = useCallback(async () => {
     const sid = connectingProjectSessionId;
     if (!sid || restartingSession || !canManageLifecycle) return;
@@ -512,11 +535,7 @@ export function useProjectSessionConnect(projectId: string, projectSessions: Pro
     setRestartingSession(true);
     try {
       await (lost ? recoverProjectSession : restartProjectSession)(projectId, sid);
-      erroredSessionRef.current = null;
-      attemptIdRef.current += 1;
-      ensuringRef.current = null;
-      setConnectError(null);
-      void ensureAndOpen(sid);
+      reopen(sid);
     } catch (err: any) {
       const detail = err?.message;
       if (detail) log.warn(`[connect] restart failed: ${detail}`);
@@ -524,7 +543,7 @@ export function useProjectSessionConnect(projectId: string, projectSessions: Pro
     } finally {
       setRestartingSession(false);
     }
-  }, [connectingProjectSessionId, restartingSession, canManageLifecycle, connectError, projectId, ensureAndOpen]);
+  }, [connectingProjectSessionId, restartingSession, canManageLifecycle, connectError, projectId, reopen]);
   const handleRestartSession = canManageLifecycle ? handleRestartSessionImpl : undefined;
   const connectingFirstPrompt = connectingProjectSessionId
     ? firstPromptRef.current[connectingProjectSessionId]
@@ -637,7 +656,7 @@ export function useProjectSessionConnect(projectId: string, projectSessions: Pro
     openedThreadRef, openedProjectSessionIdsRef, pendingThreadFocusRef, returnThreadRef,
     isHomeRef, ensuringRef, navigateToSession, goHome, refreshSessionLists,
     firstPromptRef, freshSessionIdRef, erroredSessionRef, setConnectError, setConnectingProjectSessionId, showUpgradeForError,
-    handleOpenProjectSession, handleOpenSessionById, handleRestartSession,
+    handleOpenProjectSession, handleOpenSessionById, handleRestartSession, handleRetryConnect,
     handleCancelConnect, initialDraft: pendingDraftRef.current, consumeInitialDraft,
   };
 }

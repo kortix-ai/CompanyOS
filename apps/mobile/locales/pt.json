@@ -1860,6 +1860,14 @@
       "title": "Esta sessão é longa demais para o modelo",
       "message": "Inicie uma nova sessão ou escolha outro modelo."
     },
+    "cutOff": {
+      "title": "A resposta foi cortada",
+      "message": "Ela ficou longa demais para uma só resposta. Peça o restante ou uma parte de cada vez."
+    },
+    "blocked": {
+      "title": "O modelo não quis responder",
+      "message": "O filtro de segurança dele interrompeu a resposta. Reformule sua mensagem ou escolha outro modelo."
+    },
     "connection": {
       "title": "A conexão caiu",
       "message": "Envie sua mensagem novamente para continuar."

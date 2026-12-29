@@ -20,6 +20,7 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { GatewayErrorDetails, RetryInfo } from '@kortix/sdk';
 
+import { FirstLine } from '@/components/kortix/first-line';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { TURN_SPACE } from '@/components/session/tool/shared/styles';
 import {
@@ -28,7 +29,7 @@ import {
   ItemContent,
   ItemDescription,
   ItemTitle,
-  itemMediaStyle,
+  ITEM_TITLE_TYPE,
 } from '@/components/session/turn/error-row';
 import { retrySecondsLeft, retryTitle } from '@/lib/session/busy-status';
 import { readsAsProse, turnProblem } from '@/lib/session/session-issue';
@@ -50,9 +51,9 @@ function SessionRetryDisplayImpl({ message, attempt, secondsLeft, details, style
   const prose = readsAsProse(message);
   return (
     <ErrorRow accessibilityRole="summary" style={style}>
-      <View style={itemMediaStyle(true)}>
+      <FirstLine lineHeight={ITEM_TITLE_TYPE.lineHeight}>
         <KortixLoader customSize={TURN_SPACE.icon} />
-      </View>
+      </FirstLine>
       <ItemContent gap={webSpace(1)}>
         <ItemTitle tabular>{retryTitle(secondsLeft)}</ItemTitle>
         <ItemDescription>{prose ? message : t(`turnProblem.${turnProblem(message)}.title`)}</ItemDescription>

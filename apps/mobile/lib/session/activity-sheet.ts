@@ -16,6 +16,7 @@
 import {
   narrationToolName,
   normalizeActivityToolName,
+  parseReadOutput,
   partOutcome,
   sessionLogOpenCall,
   stepLabel,
@@ -36,7 +37,8 @@ import {
   turnWorkSplit,
   withoutRelayCalls,
 } from './turn-body';
-import { firstMeaningfulLine, looksLikeError, parseJsonFailure, partError, partRawOutput } from './tool-part-accessors';
+import { firstMeaningfulLine, looksLikeError, parseJsonFailure, partError, partOutput, partRawOutput, partStatus } from './tool-part-accessors';
+import { readFileText } from './tools/files-search';
 
 export interface ActivitySheetEntry {
   /** `tool`: a call (or a bare "Used" block). `text`: interim text the agent wrote between calls. */
@@ -48,6 +50,8 @@ export interface ActivitySheetEntry {
   title: string;
   running: boolean;
   failed: boolean;
+  /** A script's first comment, one line: tells two "Ran a Python script" steps apart. */
+  note?: string;
   /** A failed call's error, one line: the muted second line under its title. */
   error?: string;
   /** The call has a body to show (`toolHasDetail`). */
@@ -88,12 +92,53 @@ function toolRunning(block: SessionLogBlock, burstRunning: boolean): boolean {
   return burstRunning && isCall(block) && (block.status === 'pending' || block.status === 'running');
 }
 
-function toolTitle(block: SessionLogBlock, running: boolean): string {
+const SCRIPT_LANGUAGES: ReadonlyArray<[RegExp, string]> = [
+  [/^python[\d.]*$/, 'a Python script'],
+  [/^(node|bun|deno|tsx)$/, 'a JavaScript script'],
+  [/^(ba|z)?sh$/, 'a shell script'],
+  [/^ruby$/, 'a Ruby script'],
+];
+
+/**
+ * A shell command in words. A whole script piped into an interpreter
+ * (`python3 - <<'PY' …`, `node -e "…"`) is named by its language, with its first
+ * comment as the note; any other command is its first line.
+ */
+export function commandLabel(command: string): { object: string; note?: string } {
+  const lines = command.trim().split('\n').map((line) => line.trim());
+  const first = lines[0] ?? '';
+  // `cd /workspace && python3 …`: the last link of the chain is what ran.
+  const run = first.split(/\s*&&\s*/).at(-1) ?? first;
+  const program = run.split(/\s+/)[0]?.split('/').at(-1) ?? '';
+  const heredoc = /<<-?\s*['"]?(\w+)['"]?/.exec(run);
+  const inline = /\s-(?:c|e)\s+['"](.*)$/.exec(run);
+  const language = SCRIPT_LANGUAGES.find(([pattern]) => pattern.test(program))?.[1];
+  if (!language || (!heredoc && !inline)) return { object: first };
+  const body = heredoc ? lines.slice(1).filter((line) => line !== heredoc[1]) : [inline?.[1] ?? '', ...lines.slice(1)];
+  // Only a comment says what the script is for; `items = {` does not.
+  const note = body.find((line) => /^(#(?!!)|\/\/)\s*\S/.test(line))?.replace(/^(#|\/\/)\s*/, '').trim();
+  return { object: language, note: note ? firstMeaningfulLine(note, 80) : undefined };
+}
+
+/** A shell call's title: the agent's own words for it, else the command in words. */
+function shellTitle(block: SessionLogBlock, verb: string): { title: string; note?: string } | undefined {
+  if (!isCall(block) || normalizeActivityToolName(block.name) !== 'bash') return undefined;
+  const input = block.input as { command?: unknown; description?: unknown } | null | undefined;
+  const description = firstMeaningfulLine(input?.description, 120);
+  if (description) return { title: description };
+  if (typeof input?.command !== 'string' || !input.command.trim()) return undefined;
+  const { object, note } = commandLabel(input.command);
+  return { title: `${verb} ${object}`, note };
+}
+
+function toolTitle(block: SessionLogBlock, running: boolean): { title: string; note?: string } {
   const label = stepLabel(block);
   const verb = running ? label.running : label.verb;
+  const shell = shellTitle(block, verb);
+  if (shell) return shell;
   // An unregistered tool's object is its raw identifier; name it in words.
   const object = label.verb === 'Used' && isCall(block) ? narrationToolName(block.name) : label.object;
-  return object ? `${verb} ${object}` : verb;
+  return { title: object ? `${verb} ${object}` : verb };
 }
 
 /** A failed call's error in one line: the thrown error, else the error the call returned. */
@@ -115,7 +160,7 @@ function toolEntry(given: SessionLogBlock, burstRunning: boolean): ActivitySheet
     kind: 'tool',
     key: block.id,
     block,
-    title: toolTitle(block, running),
+    ...toolTitle(block, running),
     running,
     failed,
     error: failed && isCall(block) ? toolErrorLine(block) : undefined,
@@ -132,6 +177,21 @@ export function activitySheetEntries(view: ActivitySheetSource): ActivitySheetEn
     if (step.kind === 'group') return step.blocks.map((call) => toolEntry(call, view.running));
     return [toolEntry(step.block, view.running)];
   });
+}
+
+/**
+ * What the detail's Copy button takes: the file a read returned, a command or
+ * script with its output, else the output or error. A web search has none: its
+ * detail is links, and its output is the raw response.
+ */
+export function detailCopyText(call: ToolCallBlock): string {
+  const output = partOutput(call);
+  const name = normalizeActivityToolName(call.name);
+  if (name === 'read') return readFileText(parseReadOutput(output), output, partStatus(call)) || output;
+  if (name === 'websearch' || name === 'web_search') return '';
+  const input = call.input as { command?: unknown; code?: unknown } | null | undefined;
+  const source = input?.command ?? input?.code;
+  return [typeof source === 'string' ? source.trim() : '', (output || partError(call) || '').trim()].filter(Boolean).join('\n\n');
 }
 
 // ─── "Worked for" ────────────────────────────────────────────────────────────

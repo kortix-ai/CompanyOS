@@ -434,6 +434,18 @@ describe('ImageGenTool', () => {
     expect(texts()).not.toContain('Image unavailable');
     expect(tree?.root.findAll((node) => node.type === 'image')).toHaveLength(1);
   });
+
+  test('an image from the web that does not load says so and can be asked for again', async () => {
+    await render(call({ status: 'completed', output: JSON.stringify({ url: 'https://example.com/fox.png' }) }), false);
+    const images = () => tree?.root.findAll((node) => node.type === 'image') ?? [];
+    expect(images()).toHaveLength(1);
+    await act(async () => (images()[0]!.props.onError as () => void)());
+    expect(texts()).toContain('Image unavailable');
+    expect(texts()).not.toContain('Loading image');
+    const retry = tree?.root.findAll((node) => node.type === 'button') ?? [];
+    await act(async () => (retry[0]!.props.onPress as () => void)());
+    expect(images()).toHaveLength(1);
+  });
 });
 
 describe('one grid per turn (R38)', () => {

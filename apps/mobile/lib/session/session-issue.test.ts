@@ -23,6 +23,10 @@ describe('why a reply failed', () => {
     ['prompt is too long: 210000 tokens > 200000 maximum', 'tooLong'],
     ['TypeError: fetch failed (ECONNRESET)', 'connection'],
     ['The model example-1 does not exist or is not available', 'model'],
+    ['Output length', 'cutOff'],
+    ['The answer reached the model output limit and was cut off. Ask for the rest, or narrow the request.', 'cutOff'],
+    ["The model provider's content filter stopped this reply (content_filter). It is not retried automatically.", 'blocked'],
+    ['Your ChatGPT sign-in expired. Reconnect ChatGPT to continue.', 'account'],
     ['undefined is not a function', 'other'],
   ] as const)('%s → %s', (text, problem) => {
     expect(turnProblem(text)).toBe(problem);

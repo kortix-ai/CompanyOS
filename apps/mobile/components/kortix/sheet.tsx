@@ -23,7 +23,7 @@ import * as Clipboard from 'expo-clipboard';
 import { haptics } from '@/lib/haptics';
 import { ArrowLeftIcon, CheckIcon, CopyIcon, XIcon } from '@/lib/icons';
 import { cn } from '@/lib/utils/utils';
-import { detentsKey, withFullDetent } from '@/lib/ui/sheet-detents';
+import { SHEET_RADIUS, detentsKey, withFullDetent } from '@/lib/ui/sheet-detents';
 import { sheetScrimColor } from '@/lib/ui/sheet-scrim';
 import { SurfaceContext } from '@/components/kortix/surface-context';
 import { PinnedBarShiftContext } from '@/components/kortix/pinned-bar';
@@ -38,6 +38,7 @@ import { NATIVE_SHEET_AVAILABLE, NativeSheet } from '@/components/kortix/native-
 import { useNativeSheet } from '@/components/kortix/native-sheet-context';
 import { SheetPageDismissContext, SheetView, useSheetDismiss } from '@/components/kortix/sheet-parts';
 import { opensOverSheet, trackSheet, untrackSheet, useSheetPage } from '@/components/kortix/sheet-page';
+import { HEADER_TITLE_MAX_FONT_SCALE } from '@/lib/ui/font-scale';
 
 /**
  * Shared bottom-sheet backdrop. Every gorhom sheet creator in the app
@@ -161,8 +162,8 @@ export function useSheetSurface(): string | null {
  * puts one icon button at the far right of that row.
  */
 const SHEET_DEFAULTS = {
-  /** Top corner radius. */
-  radius: 32,
+  /** Top corner radius, on Android and iOS alike (`native-sheet.tsx` passes it to the system sheet). */
+  radius: SHEET_RADIUS,
   /** Side padding of the title row: the project edge. */
   titlePaddingX: 16,
   /** Space between the grab handle and the title row, and under the title row.
@@ -347,6 +348,7 @@ export function SheetTitleRow({
           accessibilityRole="header"
           className="flex-1 text-center font-roobert-semibold text-[17px] leading-[22px] text-foreground"
           style={{ letterSpacing: -0.25 }}
+          maxFontSizeMultiplier={HEADER_TITLE_MAX_FONT_SCALE}
           numberOfLines={1}>
           {title ?? ''}
         </Text>

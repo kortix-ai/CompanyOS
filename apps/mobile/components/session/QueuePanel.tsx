@@ -81,7 +81,8 @@ const QueueMessageRow = memo(function QueueMessageRow({
         {caption && (
           <Text
             variant="muted"
-            numberOfLines={2}
+            // Why a message was not sent reads whole.
+            numberOfLines={row.state === 'failed' ? undefined : 2}
             className={row.state === 'failed' ? 'text-xs text-destructive' : 'text-xs'}>
             {caption}
           </Text>

@@ -42,11 +42,13 @@ export function requestIssue(status: number): SessionIssue {
 // ─── A reply that failed ─────────────────────────────────────────────────────
 
 /** Why the model did not answer, in the reader's terms (`turnProblem.*` in the locales). */
-export type TurnProblem = 'busy' | 'account' | 'tooLong' | 'connection' | 'model' | 'other';
+export type TurnProblem = 'busy' | 'account' | 'tooLong' | 'cutOff' | 'blocked' | 'connection' | 'model' | 'other';
 
 const PROBLEMS: readonly (readonly [TurnProblem, RegExp])[] = [
+  ['cutOff', /output.?(length|limit)/i],
+  ['blocked', /content.?filter/i],
   ['tooLong', /context.{0,12}(length|window|limit)|prompt is too long|maximum.{0,20}tokens|too many tokens/i],
-  ['account', /\b401\b|invalid.{0,8}(api.?key|token|x-api-key)|unauthori[sz]ed|authentication|api key|token.{0,12}expired/i],
+  ['account', /\b401\b|invalid.{0,8}(api.?key|token|x-api-key)|unauthori[sz]ed|authentication|api key|token.{0,12}expired|sign-?in.{0,12}expired|reconnect.{0,20}(account|chatgpt|claude)/i],
   ['model', /model.{0,40}(not found|not exist|not available|unavailable|unsupported|not supported)|unknown model|no such model/i],
   ['busy', /\b(429|529|503)\b|rate.?limit|overloaded|too many requests|over capacity|usage limit|quota/i],
   ['connection', /timed? ?out|timeout|econn|enotfound|socket|network|fetch failed|connection|\b(502|504)\b|stream (ended|closed)/i],
@@ -54,6 +56,11 @@ const PROBLEMS: readonly (readonly [TurnProblem, RegExp])[] = [
 
 export function turnProblem(text: string): TurnProblem {
   return PROBLEMS.find(([, pattern]) => pattern.test(text))?.[0] ?? 'other';
+}
+
+/** The problem's own words always stand: the cause's text is a provider's term ("content_filter"), or repeats the advice. */
+export function saysItself(problem: TurnProblem): boolean {
+  return problem === 'cutOff' || problem === 'blocked';
 }
 
 /** A sentence written for people, that can be shown as it is. */

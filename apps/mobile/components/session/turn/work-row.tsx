@@ -23,7 +23,7 @@ export function WorkRow({
   onPress: () => void;
 }) {
   const palette = useTurnPalette();
-  const text = label ?? workedForLabel(durationMs).replace(/^Worked\s+for\s+/, 'Worked ');
+  const text = (label ?? workedForLabel(durationMs)).replace(/^Worked\s+for\s+/, 'Worked ');
 
   return (
     <Pressable

@@ -52,6 +52,7 @@ mock.module('@/components/ui/icon', () => ({ Icon: none }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('@/components/ui/badge', () => ({ Badge: none }));
 mock.module('@/components/session/tool/shared/surface', () => ({
+  ToolDetailContext: React.createContext(null),
   ToolCopyButton: none,
   ToolScroll: host('tool-scroll'),
   useToolCardFrame: () => ({}),

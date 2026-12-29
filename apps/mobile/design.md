@@ -149,7 +149,10 @@ No subtitles, helper paragraphs, or meta lines anywhere on these screens.
 | Rule | Detail |
 |---|---|
 | Reduce animation | Settings → "Reduce animation" (`stores/motion-store.ts`), on both platforms. The app reduces motion when that switch or the system setting is on. Read it with `useReduceMotion()` (`lib/ui/reduce-motion.tsx`), never Reanimated's `useReducedMotion` or `AccessibilityInfo`. Reanimated's `ReduceMotion.System` follows it through `<ReduceMotionRoot/>`. Stack navigators take `useStackMotion()` |
-| Android text size | `TextScale.kt` scales the app's text by 0.94 on top of the user's own font size. Never shrink a font per screen for Android |
+| Android text size | `TextScale.kt` scales the app's text by 0.94 on top of the user's own font size. Never shrink a font per screen for Android. `TextScale.follow` applies a new phone text size while the app is open |
+| Large text | An icon, dot or spinner beside text that can wrap sits in `FirstLine` (`components/kortix/first-line.tsx`): it stays on the first line at every text size. A fixed-height row caps its label with a value from `lib/ui/font-scale.ts` (page titles 1.25, drawer rows 1.35); reading text is never capped |
+| Characters as written | Roobert joins `(5)`, `->` and `<<` into other signs. Every text goes through `Text` (`components/ui/text.tsx`) or `MarkdownText`, which stop that on Android (`lib/ui/literal-text.tsx`); iOS does it in the font (`KortixLiteralFont.m`). A bare React Native `Text` shows the joined signs |
+| Sheet corners | 20pt on both platforms (`SHEET_RADIUS`, `lib/ui/sheet-detents.ts`). Content inside a sheet has no card and no second rounded edge of its own |
 | Android dropdown | `AnchoredMenu` + `MenuRow` (`components/kortix/anchored-menu.tsx`): 48dp rows, the check on the right, a 1dp edge (`MENU_BORDER`, `components/kortix/menu-border.ts`, shared with the select and context menus), grows out of its trigger's corner in 180 ms and closes in 110 ms. Every select, filter and `+` menu uses it |
 | Android nested sheet | A sheet opened over a sheet is a full page that slides in from the right with a Back arrow (`components/kortix/sheet-page.tsx`, chosen in `present()`). iOS stacks native sheets. A call site does nothing |
 
@@ -518,6 +521,16 @@ transcript never expands them inline.
 | Timeline | One step per row, no tool icons, no boxes, no cards. A 40pt dot column at the 16pt edge with an 8pt filled dot centred on the first text line (centre 36pt from the edge); the text from 66pt, Roobert Medium, foreground (`TURN_TYPE.sheetStep`). 28pt between steps. A 1pt `border`-coloured hairline joins one dot to the next, 12pt clear of each dot, in the gap between them; none after the last step. A tool step is its SDK step label ("Searched …", "Read …", "Ran …"), two lines at most; interim text reads in full. Thinking never shows |
 | States | Done: `mutedForeground` dot. Running: `foreground` dot and the title shimmers (`TextShimmer`); with parallel calls only the last running step sweeps. Failed: `destructive` dot, and the error (`toolErrorLine`: the thrown error, else the returned one) as a muted 15/22 second line, two lines at most. Never a lone icon |
 | Tap | A tool step with a body (`toolHasDetail`) pushes its detail (`PUSH_IN`); Back returns (`POP_IN`). A step without a body and interim text do not respond |
+
+### Edge cases of the transcript
+
+| Case | Rule |
+|---|---|
+| Long conversation | The page opens with the newest 3 turns; older ones join 5 at a time as the reader nears the top (`lib/session/tail-window.ts`, `components/session/use-tail-turns.ts`). The turn on screen never moves when they join. A reader who left part way up comes back to that place (`lib/session/reading-place.ts`) |
+| A step with nothing to show | Its fields in plain words (`detail-fallback.tsx`, `lib/session/tools/detail-fields.ts`), never "No details" |
+| A call that needs the person | Sign-in and connect buttons stay in the chat. They never fold behind "Worked …" (`turnWorkSplit`, `standaloneCallIdsFor`) |
+| A reply that failed | `turnProblem` (`lib/session/session-issue.ts`) names the kind; the card says what to do next in the reader's language. The provider's own words show only when they read as a sentence |
+| No connection | "Can't connect right now". Try again opens the session as it is and never restarts its computer. The page also opens by itself when the backend answers (`lib/network/use-when-back-online.ts`) |
 
 ## 9. Colour and theme
 

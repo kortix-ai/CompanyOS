@@ -36,7 +36,8 @@ import { useAuthContext } from '@/contexts/AuthContext';
 import { haptics } from '@/lib/haptics';
 import { SessionFileScope, useOpenSessionFile } from './SessionFileScope';
 import React from 'react';
-import { FlatList, Platform, ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { FlatList, Platform, ScrollView, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { FirstLine } from '@/components/kortix/first-line';
 import { useTranslation } from 'react-i18next';
 import {
   sessionLogTurns,
@@ -78,7 +79,8 @@ import { hasMultipleMemberAuthors, messageAvatarPerson } from '@/lib/session/par
 import { recordTimeMs } from '@/lib/session/turn-meta';
 import { resolveTurnTimestampLocale, turnTimestampMap } from '@/lib/session/turn-timestamps';
 import { turnStoppedBy } from '@/lib/session/turn-stop';
-import { OLDER_HOLD_POSITION_MS } from '@/lib/session/older-history';
+import { openFromEnd, placeOffset } from '@/lib/session/reading-place';
+import { OPENS_AT_END, useTailTurns } from './use-tail-turns';
 import type { SessionConnectError } from '@/lib/session/session-issue';
 import { formatImageElapsed, type SessionImageStep } from '@/lib/session/connect-step';
 
@@ -110,6 +112,7 @@ export function SessionConnecting({
   error,
   imageStep = null,
   onCancel,
+  onRetry,
   onRestart,
   canManageLifecycle = true,
   restarting,
@@ -130,6 +133,8 @@ export function SessionConnecting({
   imageStep?: SessionImageStep | null;
   /** Leaves the failed start and returns to project home. */
   onCancel: () => void;
+  /** The connection was lost, not the session: open it again without a restart. */
+  onRetry?: () => void;
   onRestart?: () => void;
   /** Whether the current viewer may restart/recover the session (`can_manage_lifecycle !== false`). */
   canManageLifecycle?: boolean;
@@ -181,6 +186,7 @@ export function SessionConnecting({
           imageStep={visibleImageStep}
           error={error}
           onCancel={onCancel}
+          onRetry={onRetry}
           onRestart={onRestart}
           canManageLifecycle={canManageLifecycle}
           restarting={restarting}
@@ -253,6 +259,7 @@ export function SessionConnecting({
             <SessionIssueCard
               issue={error.issue}
               layout="page"
+              onRetry={onRetry}
               onRestart={onRestart}
               onBack={onCancel}
               busy={restarting}
@@ -331,12 +338,12 @@ export function ImageStatus({ step }: { step: SessionImageStep }) {
     <View className="px-4 pb-2" accessibilityLiveRegion="polite" testID="session-image-status">
       <View className={COMPOSER_CARD_CLASS}>
         <View className="flex-row items-start gap-2.5 px-2 py-1">
-          <View className="h-5 justify-center">
+          <FirstLine lineHeight={20}>
             <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: yellow }} />
-          </View>
+          </FirstLine>
           <View className="flex-1" accessible accessibilityLabel={`${t('sessionImage.title')}. ${line}`}>
             <View className="flex-row items-baseline justify-between gap-3">
-              <Text variant="small" className="flex-1 leading-5" numberOfLines={1}>
+              <Text variant="small" className="flex-1 leading-5">
                 {t('sessionImage.title')}
               </Text>
               <Text variant="muted" className="leading-5 tabular-nums" testID="session-image-elapsed">
@@ -366,6 +373,7 @@ function SavedThread({
   imageStep,
   error,
   onCancel,
+  onRetry,
   onRestart,
   canManageLifecycle = true,
   restarting,
@@ -381,6 +389,8 @@ function SavedThread({
   sessionId?: string;
   error?: SessionConnectError | null;
   onCancel: () => void;
+  /** The connection was lost, not the session: open it again without a restart. */
+  onRetry?: () => void;
   onRestart?: () => void;
   canManageLifecycle?: boolean;
   restarting?: boolean;
@@ -412,7 +422,12 @@ function SavedThread({
   const scrollRef = React.useRef<FlatList<SessionLogTurn>>(null);
   // Only auto-scroll on content size changes while the reader stays at the
   // bottom: dragging up to read earlier messages must never snap back down.
+  // A thread the reader left part way up opens there, as the live page does.
+  const placeRef = React.useRef<number | null>(null);
+  if (placeRef.current === null) placeRef.current = sessionId ? openFromEnd(sessionId, turns) : 0;
   const followRef = React.useRef(true);
+  // Holds the turn on screen in place while older ones join, as the live page does.
+  const [holdPosition, setHoldPosition] = React.useState(false);
   const draggingRef = React.useRef(false);
   const touchingRef = React.useRef(false);
   const openFilePreview = useOpenSessionFile();
@@ -423,6 +438,8 @@ function SavedThread({
   const handleScrollBeginDrag = React.useCallback(() => {
     draggingRef.current = true;
     followRef.current = false;
+    placeRef.current = 0;
+    setHoldPosition(true);
   }, []);
   const handleScrollSettle = React.useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (draggingRef.current) return;
@@ -430,6 +447,7 @@ function SavedThread({
     const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
     if (distanceFromBottom <= AT_END_PX) {
       followRef.current = true;
+      setHoldPosition(false);
     }
   }, []);
   const handleScrollEndDrag = React.useCallback(
@@ -451,14 +469,30 @@ function SavedThread({
     },
     [handleScrollSettle],
   );
+  const handleScroll = React.useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    sizeRef.current.offset = Math.max(0, event.nativeEvent.contentOffset.y || 0);
+    revealRef.current();
+  }, []);
+  const handleLayout = React.useCallback((event: LayoutChangeEvent) => {
+    sizeRef.current.viewport = event.nativeEvent.layout.height;
+    revealRef.current();
+  }, []);
   const handleTouchStart = React.useCallback(() => {
     touchingRef.current = true;
   }, []);
   const handleTouchEnd = React.useCallback(() => {
     touchingRef.current = false;
   }, []);
+  const revealRef = React.useRef<() => void>(noop);
+  const hiddenRef = React.useRef(0);
+  const sizeRef = React.useRef({ content: 0, viewport: 0, offset: 0 });
   const followToEnd = React.useCallback(() => {
     if (followRef.current && !touchingRef.current && !draggingRef.current) {
+      const { content, viewport } = sizeRef.current;
+      if (placeRef.current) {
+        if (viewport > 0) scrollRef.current?.scrollToOffset({ offset: placeOffset(placeRef.current, content, viewport), animated: false });
+        return;
+      }
       // Not the list's own `scrollToEnd`: that ends at the last row and leaves
       // out the padding, so the last lines opened behind the card below.
       scrollRef.current?.getScrollResponder()?.scrollToEnd({ animated: false });
@@ -467,7 +501,9 @@ function SavedThread({
   // Android clamps a scroll to the height it has laid out, which can trail this
   // event: a long thread then opened part way up. The next frame goes again.
   const followFrameRef = React.useRef<number | null>(null);
-  const handleContentSizeChange = React.useCallback(() => {
+  const handleContentSizeChange = React.useCallback((_width: number, height: number) => {
+    sizeRef.current.content = height;
+    revealRef.current();
     followToEnd();
     if (followFrameRef.current !== null) cancelAnimationFrame(followFrameRef.current);
     followFrameRef.current = requestAnimationFrame(() => {
@@ -508,7 +544,7 @@ function SavedThread({
   );
   const renderTurn = React.useCallback(
     ({ item: turn, index }: { item: SessionLogTurn; index: number }) => {
-      const gap = turnTopGap({ index, working: false, pending: false, previousPending: false });
+      const gap = turnTopGap({ index: index + hiddenRef.current, working: false, pending: false, previousPending: false });
       return (
         <View style={gap > 0 ? { marginTop: gap } : undefined}>
           <SessionTurn
@@ -534,30 +570,39 @@ function SavedThread({
     sessionId,
     { enabled: asksEnabled },
   );
-  const [holdPosition, setHoldPosition] = React.useState(false);
-  const holdTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  React.useEffect(
-    () => () => {
-      if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+  // The newest turns first, older ones as the reader nears the top (as the live page).
+  const { listTurns, hiddenCount, reveal, keyOf } = useTailTurns({
+    turns,
+    sessionId: sessionId ?? '',
+    geometry: () => {
+      const { content, viewport, offset } = sizeRef.current;
+      return { viewportHeight: content > 0 ? viewport : 0, above: followRef.current ? content - viewport - (placeRef.current ?? 0) : offset };
     },
-    [],
-  );
+    onReveal: () => setHoldPosition(!(placeRef.current && sizeRef.current.offset <= 0)),
+    onRevealed: () => {
+      if (followRef.current) setHoldPosition(false);
+    },
+  });
+  revealRef.current = reveal;
+  hiddenRef.current = hiddenCount;
   const handleLoadOlder = React.useCallback(() => {
     haptics.tap();
     followRef.current = false;
-    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    placeRef.current = 0;
     setHoldPosition(true);
-    void loadOlder().finally(() => {
-      holdTimerRef.current = setTimeout(() => setHoldPosition(false), OLDER_HOLD_POSITION_MS);
-    });
+    void loadOlder();
   }, [loadOlder]);
   const hasTurns = turns.length > 0;
+  // Always a view, as in the live page: the hold counts the list's children.
   const olderHeader = React.useMemo(
-    () =>
-      hasOlder || olderFailed ? (
-        <OlderMessagesButton hasOlder={hasOlder} olderFailed={olderFailed} isLoadingOlder={isLoadingOlder} turnCount={hasTurns ? 1 : 0} onPress={handleLoadOlder} />
-      ) : undefined,
-    [hasOlder, olderFailed, isLoadingOlder, hasTurns, handleLoadOlder],
+    () => (
+      <View collapsable={false}>
+        {hiddenCount === 0 && (hasOlder || olderFailed) ? (
+          <OlderMessagesButton hasOlder={hasOlder} olderFailed={olderFailed} isLoadingOlder={isLoadingOlder} turnCount={hasTurns ? 1 : 0} onPress={handleLoadOlder} />
+        ) : null}
+      </View>
+    ),
+    [hiddenCount, hasOlder, olderFailed, isLoadingOlder, hasTurns, handleLoadOlder],
   );
   // Laid out exactly as `SessionPage`'s list: no list-level side padding (each
   // turn pads itself, `px-4` in `SessionTurn`), web's `mt-12` between turns
@@ -568,8 +613,9 @@ function SavedThread({
       <View style={{ flex: 1 }} className="bg-background">
         <FlatList
           ref={scrollRef}
-          data={turns}
-          keyExtractor={savedTurnKey}
+          data={listTurns}
+          contentOffset={OPENS_AT_END}
+          keyExtractor={keyOf}
           renderItem={renderTurn}
           ListHeaderComponent={olderHeader}
           maintainVisibleContentPosition={holdPosition ? MAINTAIN_FIRST_VISIBLE : undefined}
@@ -577,10 +623,13 @@ function SavedThread({
           contentContainerStyle={listContentContainerStyle}
           windowSize={5}
           maxToRenderPerBatch={5}
-          initialNumToRender={8}
+          initialNumToRender={4}
           updateCellsBatchingPeriod={50}
           overScrollMode="never"
           scrollsChildToFocus={false}
+          scrollEventThrottle={16}
+          onScroll={handleScroll}
+          onLayout={handleLayout}
           onScrollBeginDrag={handleScrollBeginDrag}
           onScrollEndDrag={handleScrollEndDrag}
           onMomentumScrollEnd={handleScrollSettle}
@@ -609,6 +658,7 @@ function SavedThread({
               <SessionIssueCard
                 issue={error.issue}
                 layout="card"
+                onRetry={onRetry}
                 onRestart={onRestart}
                 onBack={onCancel}
                 busy={restarting}
@@ -637,9 +687,5 @@ function SavedThread({
       </View>
     </ConnectorHandoffContext.Provider>
   );
-}
-
-function savedTurnKey(turn: SessionLogTurn) {
-  return turn.id;
 }
 

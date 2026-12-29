@@ -10,7 +10,7 @@
  * - image → the image (`h-[420px]`, contain) under the `ViewerFrame` file-name
  *   row; tap opens it full screen;
  * - code / markdown (frontmatter card) / text → `px-5 py-5 max-h-96` scroll;
- * - HTML content → a sandboxed `WebView` (`540px` or the aspect ratio);
+ * - HTML content → a still page (`540px` or the aspect ratio); a tap opens it live, full screen;
  * - error → `Warning` · the message; anything else → content, path, or link.
  *
  * Differences from web:
@@ -31,9 +31,10 @@
  * (`@kortix/sdk` `wsFavicon`), as on web.
  */
 
-import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import type { BottomSheetModal } from '@gorhom/bottom-sheet';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { Image } from 'expo-image';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 import { useColorScheme } from 'nativewind';
@@ -42,6 +43,7 @@ import { safeHttpUrl } from '@kortix/shared';
 import { MermaidBlock } from '@/components/markdown/mermaid/MermaidBlock';
 import { MarkdownText } from '@/components/markdown/markdown-text';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
+import { KortixBottomSheetModal } from '@/components/kortix/sheet';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { useSandboxImage } from '@/components/session/turn/use-sandbox-image';
 import { Button } from '@/components/ui/button';
@@ -253,18 +255,69 @@ function HtmlPreview({ html, title, aspectRatio, fill }: { html: string; title: 
     if (action === 'open-external') openLink(request.url).catch(() => {});
     return action === 'allow';
   }, []);
-  const frame = fill ? { flex: 1 } : aspectRatio ? { width: '100%' as const, aspectRatio } : { height: SHOW_HTML_HEIGHT };
+  const [open, setOpen] = useState(false);
+  const page = (
+    <WebView
+      source={{ html }}
+      originWhitelist={['*']}
+      onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
+      javaScriptEnabled
+      scrollEnabled={fill}
+      nestedScrollEnabled={fill}
+      style={{ flex: 1, backgroundColor: 'transparent' }}
+    />
+  );
+  if (fill) {
+    return (
+      <View style={{ flex: 1, overflow: 'hidden', backgroundColor: THEME.light.background }} accessibilityLabel={title}>
+        {page}
+      </View>
+    );
+  }
+  // In the chat the page is a still picture: a live one took every swipe, and a
+  // page as tall as the screen held the reader there. A tap opens it live.
   return (
-    <View style={[{ overflow: 'hidden', backgroundColor: THEME.light.background }, frame]} accessibilityLabel={title}>
-      <WebView
-        source={{ html }}
-        originWhitelist={['*']}
-        onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
-        javaScriptEnabled
-        nestedScrollEnabled
-        style={{ flex: 1, backgroundColor: 'transparent' }}
-      />
-    </View>
+    <>
+      <Pressable
+        onPress={() => setOpen(true)}
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        accessibilityHint="Opens the page full screen"
+        style={[
+          { overflow: 'hidden', backgroundColor: THEME.light.background },
+          aspectRatio ? { width: '100%', aspectRatio } : { height: SHOW_HTML_HEIGHT },
+        ]}
+      >
+        <View pointerEvents="none" style={{ flex: 1 }}>
+          {page}
+        </View>
+      </Pressable>
+      {open ? <HtmlSheet html={html} title={title} onDismiss={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+/** Gorhom wants a stable array. */
+const FULL_SCREEN = ['100%'];
+
+/** The page live and full screen, over the chat. */
+function HtmlSheet({ html, title, onDismiss }: { html: string; title: string; onDismiss: () => void }) {
+  const sheetRef = useRef<BottomSheetModal>(null);
+  useEffect(() => {
+    sheetRef.current?.present();
+  }, []);
+  return (
+    <KortixBottomSheetModal
+      ref={sheetRef}
+      title={title}
+      snapPoints={FULL_SCREEN}
+      enableDynamicSizing={false}
+      enablePanDownToClose
+      enableContentPanningGesture={false}
+      onDismiss={onDismiss}
+    >
+      <HtmlPreview html={html} title={title} fill />
+    </KortixBottomSheetModal>
   );
 }
 

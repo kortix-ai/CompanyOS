@@ -59,7 +59,8 @@ export function AgentFailure({ sentence, raw, toolName }: { sentence: string; ra
         {sentence}
       </MarkdownText>
       {detail ? (
-        <Button variant="ghost" size="sm" className="self-start" accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)}>
+        // The label starts on the sentence's edge; the press area keeps its padding.
+        <Button variant="ghost" size="sm" className="-ml-3.5 self-start" accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)}>
           <Text>Details</Text>
         </Button>
       ) : null}

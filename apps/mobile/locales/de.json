@@ -1860,6 +1860,14 @@
       "title": "Diese Sitzung ist zu lang für das Modell",
       "message": "Starte eine neue Sitzung oder wähle ein anderes Modell."
     },
+    "cutOff": {
+      "title": "Die Antwort wurde abgeschnitten",
+      "message": "Sie war zu lang für eine einzige Antwort. Frage nach dem Rest oder nach einem Teil auf einmal."
+    },
+    "blocked": {
+      "title": "Das Modell hat die Antwort abgelehnt",
+      "message": "Sein Sicherheitsfilter hat die Antwort gestoppt. Formuliere deine Nachricht um oder wähle ein anderes Modell."
+    },
     "connection": {
       "title": "Die Verbindung wurde unterbrochen",
       "message": "Sende deine Nachricht erneut, um fortzufahren."

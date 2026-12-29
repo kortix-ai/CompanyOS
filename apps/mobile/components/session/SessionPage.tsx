@@ -183,6 +183,7 @@ import {
   waitForMomentumEnd,
   LIST_END_GAP,
 } from '@/lib/session/auto-scroll';
+import { openFromEnd, placeOffset, RESTORE_MS, saveReadingPlace } from '@/lib/session/reading-place';
 import { mintWireMessageId } from '@/lib/session/wire-message-id';
 import { TRANSCRIPT_LOAD_TIMEOUT_MS, transcriptPlaceholder } from '@/lib/session/transcript-placeholder';
 import { recordTimeMs } from '@/lib/session/turn-meta';
@@ -246,6 +247,7 @@ import { SandboxHealthPill } from './SandboxHealthPill';
 import { OlderMessagesButton } from '@/components/session/older-messages-button';
 import { SessionIssueCard } from './SessionIssueCard';
 import { TranscriptPlaceholder } from './TranscriptPlaceholder';
+import { OPENS_AT_END, useTailTurns } from './use-tail-turns';
 import { plainMessage, type SessionIssue } from '@/lib/session/session-issue';
 import { OLDER_HOLD_POSITION_MS, THREAD_KEEP_MESSAGES, THREAD_TRIM_MESSAGES } from '@/lib/session/older-history';
 import { useRouter } from 'expo-router';
@@ -372,6 +374,7 @@ function useShallowStableArray<T>(next: T[]): T[] {
 // of the list (VirtualizedList keeps its initial region), so that count stays
 // low; opening a thread jumps to the end instead of rendering every turn.
 const INITIAL_TURNS_TO_RENDER = 4;
+const noopRestore = () => {};
 /** One page of a session's change requests: the server's ceiling. */
 const SESSION_CHANGES_LIMIT = 200;
 
@@ -426,11 +429,6 @@ function connectorRefusalFromError(
     (typeof body.error === 'string' && body.error.trim()) ||
     'Connect the required integration to continue.';
   return { message, connector };
-}
-
-function readSavedScrollOffset(sessionId: string): number {
-  const saved = useTabStore.getState().tabStateById[sessionId] as { scrollOffset?: number } | undefined;
-  return typeof saved?.scrollOffset === 'number' ? saved.scrollOffset : 0;
 }
 
 function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpenDrawer, onOpenRightDrawer, onRenamePress, onAddPeople, sessionTitle, sessionTitleLeading, subAgentRelation: subAgentRelationValue, onOpenSubAgents, onOpenProjectSession, onCreateAgent, boundAgentName, projectSession }: SessionPageProps) {
@@ -529,15 +527,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const toast = useToast();
   const { t, i18n } = useTranslation();
   const flatListRef = useRef<FlatList>(null);
-  // Saved scroll offset: read once per session, not subscribed. Subscribing
-  // re-rendered the whole thread on every persisted offset write.
-  const savedScrollOffset = useMemo(() => readSavedScrollOffset(sessionId), [sessionId]);
-  const lastSavedOffsetRef = useRef(savedScrollOffset);
-  const currentOffsetRef = useRef(savedScrollOffset);
-  const restoredSessionIdRef = useRef<string | null>(null);
-
-
-
+  const currentOffsetRef = useRef(0);
 
   // The bound session's runtime (`SessionRuntimeProvider`): the SDK confirmed
   // it ready, points every runtime call at it and keeps its live stream open.
@@ -1957,8 +1947,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     [setScrollButton],
   );
 
-  // Native position hold (`MAINTAIN_FIRST_VISIBLE`): on from an older page's
-  // load until the thread follows its end again.
+  // Native position hold (`MAINTAIN_FIRST_VISIBLE`): on while the reader is
+  // away from the end.
   const [holdPosition, setHoldPosition] = useState(false);
 
   const setFollow = useCallback(
@@ -1967,8 +1957,10 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       if (next) {
         releasedByTouchRef.current = false;
         setScrollButton(false);
-        setHoldPosition(false);
       }
+      // On before the first older turns join: Android picks what it holds from the
+      // update before, so a hold that came with them held nothing.
+      setHoldPosition(!next);
     },
     [setScrollButton],
   );
@@ -2129,6 +2121,16 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   //   thread was effectively at its end.
   // Later growth is followed by `settle` itself.
   const prevTurnCount = useRef(turns.length);
+  /** The place a reopened thread goes back to, until its rows settled. */
+  const restoreRef = useRef<{ fromEnd: number; until: number } | null>(null);
+  const restoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (restoreTimerRef.current) clearTimeout(restoreTimerRef.current);
+    },
+    [],
+  );
+  const restorePlaceRef = useRef(noopRestore);
   const openedSessionIdRef = useRef<string | null>(null);
   useEffect(() => {
     const grew = turns.length > prevTurnCount.current;
@@ -2153,8 +2155,18 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       settledAtEndRef.current = false;
       setHoldPosition(false);
       cancelGlide();
-      if (savedScrollOffset > 0) {
+      const fromEnd = openFromEnd(sessionId, turnsRef.current);
+      restoreRef.current = fromEnd > 0 ? { fromEnd, until: Date.now() + RESTORE_MS } : null;
+      if (restoreTimerRef.current) clearTimeout(restoreTimerRef.current);
+      restoreTimerRef.current = null;
+      if (fromEnd > 0) {
         followRef.current = false;
+        restoreTimerRef.current = setTimeout(() => {
+          restoreTimerRef.current = null;
+          restoreRef.current = null;
+          setHoldPosition(!followRef.current);
+        }, RESTORE_MS);
+        restorePlaceRef.current();
         return;
       }
       stickToEnd();
@@ -2171,7 +2183,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     ) {
       stickToEnd();
     }
-  }, [turns.length, sessionId, savedScrollOffset, setFollow, scheduleSettle, cancelGlide, stickToEnd]);
+  }, [turns.length, sessionId, setFollow, scheduleSettle, cancelGlide, stickToEnd]);
 
   // Find in chat (`components/session/find-in-chat.tsx`).
   const finding = useFindInChat((state) => state.sessionId === sessionId);
@@ -2207,54 +2219,44 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     markOwnScroll(OWN_SCROLL_MS);
   }, [setFollow, cancelGlide, markOwnScroll]);
 
-  // Restore scroll position when reopening this tab/session. A restored
-  // position does not follow the end.
-  useEffect(() => {
-    if (restoredSessionIdRef.current === sessionId) return;
-    if (savedScrollOffset <= 0) {
-      restoredSessionIdRef.current = sessionId;
+  // A reopened thread stands where the reader left it (`lib/session/reading-place.ts`),
+  // and keeps that place while its rows settle to their height. A touch ends it.
+  restorePlaceRef.current = () => {
+    const place = restoreRef.current;
+    if (!place || contentHeightRef.current <= 0 || viewportHeightRef.current <= 0) return;
+    if (followRef.current || touchingRef.current || draggingRef.current || Date.now() > place.until) {
+      restoreRef.current = null;
       return;
     }
-    if (turns.length === 0) return;
-    const timer = setTimeout(() => {
-      followRef.current = false;
-      cancelGlide();
-      try {
-        markOwnScroll(OWN_SCROLL_MS);
-        flatListRef.current?.scrollToOffset({
-          offset: savedScrollOffset,
-          animated: false,
-        });
-      } finally {
-        restoredSessionIdRef.current = sessionId;
-      }
-    }, 60);
-    return () => clearTimeout(timer);
-  }, [sessionId, savedScrollOffset, turns.length, cancelGlide, markOwnScroll]);
+    const offset = placeOffset(place.fromEnd, contentHeightRef.current, viewportHeightRef.current);
+    markOwnScroll(OWN_SCROLL_MS);
+    flatListRef.current?.scrollToOffset({ offset, animated: false });
+  };
 
-  // Persist the scroll offset when a user scroll settles and when leaving the
-  // session. A thread left while following its end saves 0 (no position), so
-  // it reopens at its end, not at an old offset.
-  const persistScrollOffset = useCallback(
-    (targetSessionId: string, offset: number) => {
-      const following = followRef.current;
-      if (!following && isOwnScroll()) return;
-      const value = following ? 0 : offset;
-      if (value === lastSavedOffsetRef.current) return;
-      if (value !== 0 && Math.abs(value - lastSavedOffsetRef.current) < 24) return;
-      lastSavedOffsetRef.current = value;
-      useTabStore.getState().setTabState(targetSessionId, { scrollOffset: value });
+  // Save the reader's place when a scroll settles and when leaving the session. A
+  // thread left while following its end saves none, so it reopens at its end.
+  const lastTurnIdRef = useRef<string | undefined>(undefined);
+  const persistPlace = useCallback(
+    (targetSessionId: string) => {
+      const lastTurnId = lastTurnIdRef.current;
+      if (!lastTurnId) return;
+      if (followRef.current) return saveReadingPlace(targetSessionId, null);
+      if (isOwnScroll() || restoreRef.current) return;
+      saveReadingPlace(targetSessionId, { fromEnd: Math.round(settledEnd() - currentOffsetRef.current), lastTurnId });
     },
-    [isOwnScroll],
+    [isOwnScroll, settledEnd],
   );
-
   useEffect(() => {
-    lastSavedOffsetRef.current = savedScrollOffset;
-    currentOffsetRef.current = savedScrollOffset;
+    currentOffsetRef.current = 0;
     return () => {
-      persistScrollOffset(sessionId, currentOffsetRef.current);
+      persistPlace(sessionId);
+      restoreRef.current = null;
     };
-  }, [sessionId, savedScrollOffset, persistScrollOffset]);
+  }, [sessionId, persistPlace]);
+  // After the effect above: leaving a session saves its own last turn, not the next one's.
+  useEffect(() => {
+    lastTurnIdRef.current = lastTurnId;
+  }, [lastTurnId]);
 
   /** A user scroll came to rest: at the end, follow resumes. */
   const handleScrollRest = useCallback(
@@ -2281,9 +2283,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       });
       if (next !== followRef.current) setFollow(next);
       updateScrollButton(distance);
-      persistScrollOffset(sessionId, offset);
+      persistPlace(sessionId);
     },
-    [sessionId, persistScrollOffset, isOwnScroll, setFollow, updateScrollButton, checkExtent],
+    [sessionId, persistPlace, isOwnScroll, setFollow, updateScrollButton, checkExtent],
   );
 
   const handleScrollEndDrag = useCallback(
@@ -2362,12 +2364,39 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     }
   }, [scheduleSettle]);
 
+  // The newest turns first; older loaded ones join above near the top. Find in
+  // chat needs every turn's place, so it holds all of them.
+  const { listTurns, hiddenCount, reveal: revealOlderTurns, keyOf } = useTailTurns({
+    turns,
+    sessionId,
+    showAll: finding,
+    geometry: () => ({
+      // Nothing laid out yet: not near anything.
+      viewportHeight: contentHeightRef.current > 0 ? viewportHeightRef.current : 0,
+      // A list that follows its end, or goes back to a place, has not scrolled yet when its height changes.
+      above: followRef.current || restoreRef.current
+        ? settledEnd() - (restoreRef.current?.fromEnd ?? 0)
+        : currentOffsetRef.current,
+    }),
+    onReveal: () => {
+      // A saved place above the loaded turns keeps the list at its top until they
+      // join. Held as well, the list would wait for a scroll that never comes and
+      // draw the rows of another place.
+      setHoldPosition(!(restoreRef.current && currentOffsetRef.current <= 0));
+      markOwnScroll(OWN_SCROLL_MS);
+    },
+    onRevealed: () => {
+      if (followRef.current) setHoldPosition(false);
+    },
+  });
+
   const handleListScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
       const offset = Math.max(0, contentOffset.y || 0);
       const prevOffset = currentOffsetRef.current;
       currentOffsetRef.current = offset;
+      revealOlderTurns();
       const last = scrollGeometryRef.current;
       const geometryChanged =
         contentSize.height !== last.contentHeight || layoutMeasurement.height !== last.viewportHeight;
@@ -2419,12 +2448,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         }
       }
     },
-    [isOwnScroll, setFollow, updateScrollButton, endGlide, checkExtent],
+    [isOwnScroll, setFollow, updateScrollButton, endGlide, checkExtent, revealOlderTurns],
   );
 
   const handleContentSizeChange = useCallback(
     (_width: number, height: number) => {
       contentHeightRef.current = height;
+      restorePlaceRef.current();
+      revealOlderTurns();
       // A reader resting a little above the end sees no scroll event when
       // the thread grows under them: the chevron is judged here too.
       if (!followRef.current && viewportHeightRef.current > 0) {
@@ -2438,16 +2469,18 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       }
       scheduleSettle();
     },
-    [scheduleSettle, updateScrollButton],
+    [scheduleSettle, updateScrollButton, revealOlderTurns],
   );
 
   // The viewport shrinks when the keyboard opens.
   const handleListLayout = useCallback(
     (e: LayoutChangeEvent) => {
       viewportHeightRef.current = e.nativeEvent.layout.height;
+      restorePlaceRef.current();
+      revealOlderTurns();
       scheduleSettle();
     },
-    [scheduleSettle],
+    [scheduleSettle, revealOlderTurns],
   );
 
   // Question & permission reply/reject handlers
@@ -2772,12 +2805,11 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   const renderTurn = useCallback(
     ({ item, index }: { item: SessionLogTurn; index: number }) => (
-      <TurnRow store={turnLiveStore} item={item} index={index} render={renderTurnBody} />
+      <TurnRow store={turnLiveStore} item={item} index={index + hiddenCount} render={renderTurnBody} />
     ),
-    [turnLiveStore, renderTurnBody],
+    [turnLiveStore, renderTurnBody, hiddenCount],
   );
 
-  const keyExtractor = useCallback((item: SessionLogTurn) => item.id, []);
 
   const handleRemoveQueued = useCallback(async (promptId: string) => {
     if (!projectId || !projectSessionId) return;
@@ -2849,12 +2881,17 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       .finally(() => markOwnScroll(OLDER_HOLD_POSITION_MS));
   }, [leaveEnd, markOwnScroll, toast]);
   const hasTurns = turns.length > 0;
+  // Always a view: the native position hold counts the list's children, and a
+  // header that comes and goes moves the count.
   const olderHistoryHeader = useMemo(
-    () =>
-      hasOlder || olderFailed ? (
-        <OlderMessagesButton hasOlder={hasOlder} olderFailed={olderFailed} isLoadingOlder={isLoadingOlder} turnCount={hasTurns ? 1 : 0} onPress={handleLoadOlder} />
-      ) : null,
-    [hasOlder, olderFailed, isLoadingOlder, hasTurns, handleLoadOlder],
+    () => (
+      <View collapsable={false}>
+        {hiddenCount === 0 && (hasOlder || olderFailed) ? (
+          <OlderMessagesButton hasOlder={hasOlder} olderFailed={olderFailed} isLoadingOlder={isLoadingOlder} turnCount={hasTurns ? 1 : 0} onPress={handleLoadOlder} />
+        ) : null}
+      </View>
+    ),
+    [hiddenCount, hasOlder, olderFailed, isLoadingOlder, hasTurns, handleLoadOlder],
   );
 
   // The list's footer, memoized: an inline element is a new footer on every
@@ -3020,9 +3057,10 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           ref={flatListRef}
           style={LIST_DRAWS_UNDER_KEYBOARD}
           contentInset={extentContentInset}
-          data={turns}
+          data={listTurns}
+          contentOffset={OPENS_AT_END}
           renderItem={renderTurn}
-          keyExtractor={keyExtractor}
+          keyExtractor={keyOf}
           onViewableItemsChanged={onViewableItemsChanged}
           viewabilityConfig={VIEWABILITY_CONFIG}
           initialNumToRender={INITIAL_TURNS_TO_RENDER}
@@ -3036,7 +3074,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           windowSize={7}
           updateCellsBatchingPeriod={32}
           contentContainerStyle={listContentContainerStyle}
-          ListHeaderComponent={olderHistoryHeader ?? undefined}
+          ListHeaderComponent={olderHistoryHeader}
           maintainVisibleContentPosition={holdPosition ? MAINTAIN_FIRST_VISIBLE : undefined}
           showsVerticalScrollIndicator={false}
           overScrollMode="never"

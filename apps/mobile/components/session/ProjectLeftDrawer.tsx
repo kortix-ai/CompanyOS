@@ -267,6 +267,7 @@ const DrawerSectionHeaderCell = React.memo(function DrawerSectionHeaderCell({
         <Text
           className="font-roobert-medium text-muted-foreground"
           style={SECTION_HEADER_TEXT_STYLE}
+          maxFontSizeMultiplier={1.35}
           numberOfLines={1}>
           {title}
         </Text>

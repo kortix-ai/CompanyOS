@@ -142,6 +142,8 @@ export function MermaidRendererHost() {
         javaScriptEnabled
         scrollEnabled={false}
         cacheEnabled={false}
+        // Labels are measured at the size the display page draws them, not the system's larger text.
+        textZoom={100}
         // Never enable `incognito` on Android: react-native-webview calls
         // `CookieManager.removeAllCookies()`, wiping session cookies across
         // every other WebView in the app.

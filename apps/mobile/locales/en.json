@@ -1861,6 +1861,14 @@
       "title": "This session is too long for the model",
       "message": "Start a new session, or pick another model."
     },
+    "cutOff": {
+      "title": "The answer was cut off",
+      "message": "It got too long for one reply. Ask for the rest, or for one part at a time."
+    },
+    "blocked": {
+      "title": "The model declined to answer",
+      "message": "Its safety filter stopped the reply. Rephrase your message, or pick another model."
+    },
     "connection": {
       "title": "The connection dropped",
       "message": "Send your message again to continue."

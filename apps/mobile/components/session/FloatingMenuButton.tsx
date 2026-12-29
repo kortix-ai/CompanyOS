@@ -39,6 +39,7 @@ import { Text, TextClassContext } from '@/components/ui/text';
 import { loadMaskedView, type MaskedViewComponent } from '@/lib/ui/masked-view';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 import { useThemePalette } from '@/lib/utils/use-theme-palette';
+import { HEADER_TITLE_MAX_FONT_SCALE } from '@/lib/ui/font-scale';
 
 /**
  * The system blur and its mask, only on iOS where the binary has `ExpoBlur`
@@ -82,7 +83,6 @@ const TITLE_GAP = 12;
 /** Crisp floating session title capsule typography (16.5pt / 21pt Semibold, -0.25 tracking). */
 const TITLE_TEXT_CLASS = 'font-roobert-semibold text-[16.5px] leading-[21px] tracking-[-0.25px] text-foreground'; // audit:allow mobile floating header title capsule scale (16.5/21/-0.25)
 const TITLE_TEXT_STYLE = { fontSize: 16.5, lineHeight: 21, letterSpacing: -0.25 } as const;
-const TITLE_MAX_FONT_SCALE = 1.25;
 
 /**
  * Space below the safe-area edge that the header strip takes: 8pt offset +
@@ -162,7 +162,7 @@ export function FloatingMenuButton({ onPress, fade = false, title, replace, chil
       <Text
         accessibilityRole="header"
         numberOfLines={1}
-        maxFontSizeMultiplier={TITLE_MAX_FONT_SCALE}
+        maxFontSizeMultiplier={HEADER_TITLE_MAX_FONT_SCALE}
         className="font-roobert-semibold text-foreground"
         style={TITLE_TEXT_STYLE}>
         {title}

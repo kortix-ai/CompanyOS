@@ -37,6 +37,7 @@ import {
 } from '../shared/infrastructure';
 import { ToolRegistry } from '../shared/registry';
 import { TURN_SPACE, TURN_TYPE, monoFont, useTurnPalette } from '../shared/styles';
+import { ToolDetailContext } from '../shared/surface';
 import type { ToolProps } from '../shared/types';
 
 const TEXT = {
@@ -190,6 +191,9 @@ export function CodemodeTool({ call, defaultOpen, forceOpen, locked }: ToolProps
   const pad = useToolCardPad();
   const indent = useToolIndent();
   const inset = bashPaneInset(pad);
+  // On the sheet the script is one soft block; calls and result are plain text around it.
+  const detail = useContext(ToolDetailContext) !== null;
+  const codeInset = detail ? { padding: TURN_SPACE.cardPad } : inset;
 
   const input = partInput(call);
   const code = typeof input.code === 'string' ? input.code.trim() : '';
@@ -213,7 +217,7 @@ export function CodemodeTool({ call, defaultOpen, forceOpen, locked }: ToolProps
       <View style={indent ? { marginTop: TURN_SPACE.gap1_5, marginLeft: indent } : undefined}>
         <View style={[{ position: 'relative', overflow: 'hidden' }, frame]}>
           {calls.length > 0 ? (
-            <View style={[inset, { borderBottomWidth: 1, borderBottomColor: palette.border60 }]}>
+            <View style={[inset, detail ? null : { borderBottomWidth: 1, borderBottomColor: palette.border60 }]}>
               <CallList calls={calls} />
             </View>
           ) : null}
@@ -221,10 +225,10 @@ export function CodemodeTool({ call, defaultOpen, forceOpen, locked }: ToolProps
             <View style={{ position: 'relative' }}>
               <ToolScroll
                 maxHeight={BASH_PANE.commandMaxHeight}
-                style={{ backgroundColor: palette.muted40Bg }}
+                style={{ backgroundColor: detail ? palette.sheetBlockBg : palette.muted40Bg, borderRadius: detail ? TURN_SPACE.radiusMd : 0 }}
                 showsVerticalScrollIndicator
               >
-                <View style={inset}>
+                <View style={codeInset}>
                   <HighlightedCode code={code} language="javascript" typeStyle={TURN_TYPE.xsRelaxed} color={palette.foreground90} />
                 </View>
               </ToolScroll>
@@ -232,7 +236,7 @@ export function CodemodeTool({ call, defaultOpen, forceOpen, locked }: ToolProps
             </View>
           ) : null}
           {result || status === 'completed' ? (
-            <View style={{ position: 'relative', borderTopWidth: 1, borderTopColor: palette.border60 }}>
+            <View style={[{ position: 'relative' }, detail ? { marginTop: TURN_SPACE.gap2 } : { borderTopWidth: 1, borderTopColor: palette.border60 }]}>
               <ToolScroll maxHeight={BASH_PANE.outputMaxHeight} showsVerticalScrollIndicator>
                 <View style={inset}>
                   <MarkdownText

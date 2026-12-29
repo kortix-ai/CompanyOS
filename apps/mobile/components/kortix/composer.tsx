@@ -73,6 +73,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { INPUT_FONT_FAMILY } from '@/components/kortix/pill-input';
+import { LITERAL_FIELD_VARIANTS } from '@/lib/ui/literal-text';
 import { useAccentTint } from '@/lib/ui/accent-tint';
 import mobileType from '@/lib/ui/type-scale.json';
 import type { PastedContent } from '@kortix/shared';
@@ -109,8 +110,9 @@ function ControlButton({ className, ...props }: React.ComponentProps<typeof Butt
 
 // The frosted card (web `backdrop-blur-sm`): a blur of what scrolls under the
 // floating composer, under a page-colour tint that keeps the text legible.
-// iOS blurs natively (`UIVisualEffectView`). Android never loads `expo-blur`
-// and draws the tint only.
+// iOS blurs natively (`UIVisualEffectView`). Android never loads `expo-blur`:
+// without a blur, text under the card stayed readable through it, so the card
+// is solid there.
 const FROSTED_CARD_CLASS = 'overflow-hidden border border-border';
 const CARD_RADIUS = 28;
 const CARD_CORNER_STYLE = { borderRadius: CARD_RADIUS, borderCurve: 'continuous' as const } as const;
@@ -159,8 +161,8 @@ const FROSTED = Platform.select({
     light: { intensity: 15, tintAlpha: 0.9 },
   },
   default: {
-    dark: { intensity: 115, tintAlpha: 0.95 },
-    light: { intensity: 115, tintAlpha: 0.9 },
+    dark: { intensity: 0, tintAlpha: 1 },
+    light: { intensity: 0, tintAlpha: 1 },
   },
 });
 
@@ -723,7 +725,9 @@ export const Composer = React.memo(function Composer({
           placeholder={placeholder}
           placeholderTextColor={colors.mutedForeground}
           selectionColor={accent.selection}
-          maxFontSizeMultiplier={INPUT_MAX_FONT_SCALE}
+          // The scale itself, not only its cap: Android's field sizes its text once
+          // and keeps it until a prop changes, so a new system text size never showed.
+          maxFontSizeMultiplier={Math.min(Math.max(fontScale || 1, 1), INPUT_MAX_FONT_SCALE)}
           multiline
           // The words land when Done finishes; typing meanwhile would be overwritten.
           editable={!disabled && !dictation.active}
@@ -747,7 +751,7 @@ export const Composer = React.memo(function Composer({
           paddingTop: INPUT_PADDING_TOP,
           paddingBottom: compact ? 0 : INPUT_PADDING_BOTTOM,
           textAlignVertical: 'top',
-          ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
+          ...(Platform.OS === 'android' ? { includeFontPadding: false, fontVariant: LITERAL_FIELD_VARIANTS } : null),
           }}
         />
         </Animated.View>

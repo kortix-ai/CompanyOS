@@ -65,6 +65,8 @@ import type { ToolProps } from '../shared/types';
 
 const WAKE_RETRY_MS = 3000;
 const WAKE_RETRIES = 20;
+/** A session's stored file needs no waking sandbox: only a file still being saved is worth a wait. */
+const STORED_RETRIES = 5;
 const RETRY_KEY = { second: 'imageGen.retrySecond', minute: 'imageGen.retryMinute', hour: 'imageGen.retryHour' } as const;
 
 /** The one busy signal over the flat frame. */
@@ -223,23 +225,29 @@ function SandboxImageAttempt({ path, sha256, alt, openLabel, seed, cover, onRati
   );
 }
 
-/** A waking sandbox keeps loading: each failed load remounts the attempt, up to `WAKE_RETRIES` times. */
-function SandboxImage(props: SandboxImageProps) {
+/** An image that did not load, with a way to ask again. */
+function ImageUnavailable({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation();
   const palette = useTurnPalette();
+  return (
+    <Overlay>
+      <View style={{ alignItems: 'center', gap: TURN_SPACE.gap2 }}>
+        <Text style={[TURN_TYPE.xs, { color: palette.mutedForeground }]}>{t('imageGen.unavailable')}</Text>
+        <Button variant="secondary" size="sm" onPress={onRetry}>
+          <Text>{t('common.retry')}</Text>
+        </Button>
+      </View>
+    </Overlay>
+  );
+}
+
+/** A failed load remounts the attempt, up to `WAKE_RETRIES` times (`STORED_RETRIES` for a stored file). */
+function SandboxImage(props: SandboxImageProps) {
+  const retries = useSessionFileSource() ? STORED_RETRIES : WAKE_RETRIES;
   const [round, setRound] = useState(0);
   const next = useCallback(() => setRound((n) => n + 1), []);
-  if (round > WAKE_RETRIES) {
-    return (
-      <Overlay>
-        <View style={{ alignItems: 'center', gap: TURN_SPACE.gap2 }}>
-          <Text style={[TURN_TYPE.xs, { color: palette.mutedForeground }]}>{t('imageGen.unavailable')}</Text>
-          <Button variant="secondary" size="sm" onPress={() => setRound(0)}>
-            <Text>{t('common.retry')}</Text>
-          </Button>
-        </View>
-      </Overlay>
-    );
+  if (round > retries) {
+    return <ImageUnavailable onRetry={() => setRound(0)} />;
   }
   return <SandboxImageAttempt key={round} {...props} onFail={next} />;
 }
@@ -324,6 +332,7 @@ function ImageGenFrame({ image, seed, busy, model, fill }: {
   const shared = useSharedImage(useSandboxUrl(), fileSource ? null : filePath, fileSource ? undefined : image.sha256);
   const [natural, setNatural] = useState<number | null>(shared?.ratio ?? null);
   const [urlLoaded, setUrlLoaded] = useState(false);
+  const [urlFailed, setUrlFailed] = useState(false);
   const onRatio = useCallback((ratio: number | null) => setNatural(ratio), []);
   const maxHeight = useMaxImageHeight();
 
@@ -345,6 +354,8 @@ function ImageGenFrame({ image, seed, busy, model, fill }: {
   let content: ReactNode = null;
   if (image.phase === 'generating') {
     content = <Overlay>{busy}</Overlay>;
+  } else if (directUrl && urlFailed) {
+    content = <ImageUnavailable onRetry={() => setUrlFailed(false)} />;
   } else if (directUrl) {
     content = (
       <>
@@ -356,6 +367,7 @@ function ImageGenFrame({ image, seed, busy, model, fill }: {
             setUrlLoaded(true);
             onRatio(ratio);
           }}
+          onError={() => setUrlFailed(true)}
           openLabel={openLabel}
           onPress={() => openExternal(directUrl)}
         />

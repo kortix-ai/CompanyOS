@@ -33,7 +33,7 @@ import { webSpace } from '@/lib/session/user-message';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 import { useTone } from '@/lib/utils/tone';
 
-const ITEM_TITLE_TYPE = { ...TURN_TYPE.sm, fontFamily: FONT_MEDIUM } as const;
+export const ITEM_TITLE_TYPE = { ...TURN_TYPE.sm, fontFamily: FONT_MEDIUM } as const;
 
 type ErrorTone = 'error' | 'warning';
 

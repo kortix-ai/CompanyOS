@@ -29,6 +29,7 @@ const setAutoApproveAllMock = (sessionId: string, enabled: boolean) => {
 };
 
 mock.module('react-native', () => ({
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
   ActivityIndicator: host('activity-indicator'),
   Pressable: host('pressable'),
   ScrollView: host('scroll-view'),

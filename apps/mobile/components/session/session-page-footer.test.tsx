@@ -91,7 +91,7 @@ let lastEnded: { message_id: string; end_reason: string } | undefined;
 /** Loads the older page. Null: the thread holds every message. */
 let loadOlder: (() => Promise<void>) | null = null;
 /** Where the reader left each session. */
-let savedOffsets: Record<string, { scrollOffset: number }> = {};
+let savedPlaces: Record<string, { readingPlace: { fromEnd: number; lastTurnId: string } }> = {};
 let statusOverride: Record<string, unknown> | null = null;
 let thread: unknown = null;
 type ComposerProps = { onSend: (text: string, options: { agent?: string; model?: unknown; variant?: string }) => Promise<void>; onAgentChange: (name: string) => void; onCommand?: (command: { name: string }) => unknown; onStop?: () => unknown; onEnqueue?: (text: string, options: { model?: unknown }) => Promise<void> };
@@ -183,7 +183,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     useSessionParticipants: () => query(),
     useSessionMessageAuthors: () => query(),
   },
-  '@/stores/tab-store': { useTabStore: { getState: () => ({ tabStateById: savedOffsets, setTabState: noop, navigateToSession: noop }) } },
+  '@/stores/tab-store': { useTabStore: { getState: () => ({ tabStateById: savedPlaces, setTabState: noop, navigateToSession: noop }) } },
   '@/stores/message-queue-store': {
     useMessageQueueStore: { getState: () => ({ hydrate: async () => {}, getSessionMessages: () => [], remove: noop }) },
   },
@@ -274,6 +274,9 @@ await mockGraph(
     '@kortix/shared',
     'zustand',
     'lib/session/auto-scroll',
+    'lib/session/tail-window',
+    'lib/session/reading-place',
+    'components/session/use-tail-turns',
     'lib/session/stable-turns',
     'lib/session/turn-meta',
     'lib/session/turn-timestamps',
@@ -339,7 +342,7 @@ afterEach(async () => {
   stopPending = false;
   lastEnded = undefined;
   loadOlder = null;
-  savedOffsets = {};
+  savedPlaces = {};
 });
 
 /** `count` exchanges; every user/assistant pair renders as one turn. Busy: the last answer still streams. */
@@ -408,7 +411,8 @@ async function mount(turns: number, isBusy: boolean) {
     tree = create(<SessionPage sessionId="ses_test" onBack={noop} onOpenDrawer={noop} />);
   });
   const rendered = allOf('session-turn');
-  expect(rendered).toHaveLength(turns);
+  // A long thread opens with its newest turns only.
+  expect(rendered).toHaveLength(Math.min(turns, 3));
   // Busy: the newest turn is the working one and carries the status.
   expect(rendered.at(-1)!.props.sessionStatus).toEqual(isBusy ? { type: 'busy' } : undefined);
 }
@@ -481,6 +485,9 @@ test('a turn that arrives while the reader rests at the end is followed', async 
   expect(scrolls).toEqual([after.content - VIEWPORT]);
 });
 
+/** "Show earlier messages" in the list's header, or null. */
+const olderButton = () => list().props.ListHeaderComponent.props.children;
+
 test('older turns keep the reader in place until the thread follows its end again (KRTX-6207)', async () => {
   loadOlder = async () => {};
   const rows = rowsOf(6, false);
@@ -497,7 +504,7 @@ test('older turns keep the reader in place until the thread follows its end agai
   try {
     // The touch on the button releases follow; the button then loads the page.
     await act(async () => list().props.onTouchStart());
-    await act(async () => list().props.ListHeaderComponent.props.onPress());
+    await act(async () => olderButton().props.onPress());
     await rerenderWith(rows);
     // Most older turns mount only as the reader scrolls up into them, long after the page landed.
     await act(async () => { jest.advanceTimersByTime(60_000); });
@@ -517,11 +524,51 @@ test('older turns keep the reader in place until the thread follows its end agai
   expect(list().props.maintainVisibleContentPosition).toBeUndefined();
 });
 
+test('a long thread draws its newest turns first, and older ones join as the reader nears the top', async () => {
+  const ids = () => list().findAll((node) => node.type === ('session-turn' as never)).map((node) => node.props.turn.id);
+  loadOlder = async () => {};
+  await mount(12, false);
+  expect(ids()).toEqual(['msg_u9', 'msg_u10', 'msg_u11']);
+  // Not the start of the thread yet, so nothing earlier is offered.
+  expect(olderButton()).toBeNull();
+  // Tall turns: two screens stand above the end, so nothing joins.
+  const { content } = await layOut(VIEWPORT * 2);
+  expect(ids()).toHaveLength(3);
+  jest.useFakeTimers();
+  try {
+    await act(async () => {
+      list().props.onScrollBeginDrag(scrollEvent(content - VIEWPORT, content));
+      list().props.onScroll(scrollEvent(200, content));
+    });
+    expect(ids()).toHaveLength(8);
+    expect(list().props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+    await act(async () => { jest.advanceTimersByTime(2_500); });
+    expect(ids()).toHaveLength(12);
+    expect(olderButton()).not.toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('a reopened thread stands where the reader left it, and at its end after a newer turn', async () => {
+  savedPlaces = { ses_test: { readingPlace: { fromEnd: 900, lastTurnId: 'msg_u11' } } };
+  await mount(12, false);
+  scrolls.length = 0;
+  const { content } = await layOut(VIEWPORT * 2);
+  expect(scrolls.at(-1)).toBe(content - VIEWPORT - 900);
+  await act(async () => tree?.unmount());
+
+  await mount(13, false);
+  scrolls.length = 0;
+  const next = await layOut(VIEWPORT * 2);
+  expect(scrolls.at(-1)).toBe(next.content - VIEWPORT);
+});
+
 test('the hold of one thread does not carry over to the next', async () => {
   loadOlder = async () => {};
-  savedOffsets = { ses_next: { scrollOffset: 300 } };
+  savedPlaces = { ses_next: { readingPlace: { fromEnd: 300, lastTurnId: 'msg_u2' } } };
   await mount(3, false);
-  await act(async () => list().props.ListHeaderComponent.props.onPress());
+  await act(async () => olderButton().props.onPress());
   expect(list().props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
   await act(async () => tree?.update(<SessionPage sessionId="ses_next" onBack={noop} onOpenDrawer={noop} />));
   expect(list().props.maintainVisibleContentPosition).toBeUndefined();

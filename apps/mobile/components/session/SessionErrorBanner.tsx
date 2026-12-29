@@ -45,7 +45,7 @@ import {
 } from '@/components/session/turn/error-row';
 import { CreditCardIcon, LightningIcon, WarningCircleIcon } from '@/lib/icons';
 import { canShowExternalPurchase } from '@/lib/billing/store-policy';
-import { plainMessage, readsAsProse, turnProblem } from '@/lib/session/session-issue';
+import { plainMessage, readsAsProse, saysItself, turnProblem } from '@/lib/session/session-issue';
 import { webSpace } from '@/lib/session/user-message';
 import {
   parseBalance,
@@ -148,7 +148,7 @@ function TurnErrorDisplayImpl({ style, ...input }: TurnErrorDisplayProps) {
     case 'error': {
       // The reader gets plain words and the next step; the raw text waits under Details.
       const problem = turnProblem(card.text);
-      const prose = readsAsProse(card.text);
+      const prose = !saysItself(problem) && readsAsProse(card.text);
       const suggestion = turnErrorSuggestion(card.text, card.gateway);
       const message =
         suggestion && readsAsProse(suggestion) ? suggestion : t(`turnProblem.${problem}.message`);

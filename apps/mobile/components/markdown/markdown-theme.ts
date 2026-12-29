@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { MONO_FONT_FAMILY } from '@/lib/utils/mono-font';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 
@@ -23,7 +24,8 @@ export function markdownPalette(isDark: boolean) {
     border: t.border,
     /** Links read as text with a quiet underline (Jay, 2026-12-22). */
     link: t.foreground,
-    linkDecoration: withAlpha(t.foreground, 0.35),
+    // Android draws the line one hairline thick, where 0.35 cannot be seen.
+    linkDecoration: withAlpha(t.foreground, Platform.OS === 'android' ? 0.75 : 0.35),
     marker: t.foreground,
     /** `==text==`: a marker pen over the ink. */
     highlight: isDark ? withAlpha(accent.yellow, 0.45) : withAlpha(THEME.chart[0], 0.45),

@@ -38,10 +38,12 @@ import {
 import { webSpace } from '@/lib/session/user-message';
 import {
   BasicTool,
+  ToolCaret,
   ToolEmptyState,
   ToolMarkdown,
   partInput,
   partOutput,
+  useToolOpen,
   useToolRowVariant,
 } from '../shared/infrastructure';
 import { ToolRegistry } from '../shared/registry';
@@ -93,6 +95,12 @@ function QuestionAnswerBlock({ question, index, answers }: { question: ParsedQue
       <AnswerText answers={answers} options={question.options} />
     </View>
   );
+}
+
+/** The row opens to the answers: the caret says so, as on the "Worked" line. */
+function QuestionCaret() {
+  const palette = useTurnPalette();
+  return <ToolCaret open={useToolOpen()} color={palette.mutedForeground} size={TURN_SPACE.caret} />;
 }
 
 export function QuestionTool({ call, sessionId, defaultOpen, forceOpen, locked, hasActiveQuestion }: ToolProps) {
@@ -153,6 +161,7 @@ export function QuestionTool({ call, sessionId, defaultOpen, forceOpen, locked, 
               {trigger.badge}
             </Text>
           ) : null}
+          {chain ? null : <QuestionCaret />}
         </View>
       }
       defaultOpen={defaultOpen}

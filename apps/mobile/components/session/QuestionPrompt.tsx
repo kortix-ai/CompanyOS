@@ -22,6 +22,7 @@ import { NEEDS_INPUT_PRIMARY_BUTTON, NEEDS_INPUT_PRIMARY_LABEL } from './needs-i
 import { Icon } from '@/components/ui/icon';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { INPUT_FONT_FAMILY } from '@/components/kortix/pill-input';
+import { LITERAL_FIELD_VARIANTS } from '@/lib/ui/literal-text';
 import mobileType from '@/lib/ui/type-scale.json';
 import { haptics } from '@/lib/haptics';
 import { ArrowRightIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, XIcon } from '@/lib/icons';
@@ -280,7 +281,7 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
                 minHeight: mobileType.conversation.lineHeight + 24,
                 paddingTop: 12,
                 paddingBottom: 12,
-                ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
+                ...(Platform.OS === 'android' ? { includeFontPadding: false, fontVariant: LITERAL_FIELD_VARIANTS } : null),
               }}
             />
           </View>

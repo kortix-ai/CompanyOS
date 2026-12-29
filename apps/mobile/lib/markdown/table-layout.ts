@@ -175,6 +175,13 @@ function measureCell(text: string, mono: boolean): { line: number; word: number 
   return { line: line * em + extra, word: word * em + extra };
 }
 
+/** The width `text` needs on one line at `fontSize`, in points, from Roobert's own advances. */
+export function textLineWidth(text: string, fontSize: number): number {
+  let em = 0;
+  for (let i = 0; i < text.length; i++) em += glyphWidth(text.charCodeAt(i), false);
+  return (em * fontSize) / 100;
+}
+
 function hasInlineCode(node: TableAstNode | undefined): boolean {
   return (node?.children ?? []).some((child) => child.type === 'code_inline' || hasInlineCode(child));
 }

@@ -15,6 +15,7 @@ import {
   samePartsList,
   shimmerBandCenter,
   shimmerSpread,
+  failedCallName,
   toolDisplayName,
   toolDurationMs,
 } from './activity';
@@ -184,6 +185,14 @@ describe('tool row state', () => {
   test('error display name splits the MCP server off the tool', () => {
     expect(toolDisplayName('linear/create_issue')).toEqual({ display: 'Create Issue', server: 'linear' });
     expect(toolDisplayName('web-search')).toEqual({ display: 'Web Search', server: null });
+  });
+
+  test('names a failed agent call as its working row does', () => {
+    expect(failedCallName('agent_spawn', {})).toEqual({ display: 'Spawn agent', server: null });
+    expect(failedCallName('agent-spawn', {}).display).toBe('Spawn agent');
+    expect(failedCallName('task', { subagent_type: 'explore' }).display).toBe('Explore');
+    expect(failedCallName('task', {}).display).toBe('Agent');
+    expect(failedCallName('linear/create_issue', {})).toEqual({ display: 'Create Issue', server: 'linear' });
   });
 
   test('permission labels match web PERMISSION_LABELS', () => {

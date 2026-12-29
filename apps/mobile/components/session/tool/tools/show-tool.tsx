@@ -65,6 +65,7 @@ import {
   ToolIconSlot,
   ToolRunningContext,
   ToolDetailContext,
+  ToolDetailFallbackContext,
   ToolEmptyState,
   ImageGenDigestsContext,
   ImageGenPathsContext,
@@ -98,6 +99,7 @@ export function ShowTool({ call, sessionId }: ToolProps) {
   const input = partInput(call);
   const running = useContext(ToolRunningContext);
   const detailBody = useContext(ToolDetailContext) === 'body';
+  const detailFallback = useContext(ToolDetailFallbackContext);
   const activate = useContext(BoundActivateContext);
   const { enabled: navigationEnabled } = useToolNavigation();
 
@@ -220,7 +222,7 @@ export function ShowTool({ call, sessionId }: ToolProps) {
     }),
   });
 
-  if (bodyKind === 'hidden') return detailBody ? <ToolEmptyState message="No details" /> : null;
+  if (bodyKind === 'hidden') return detailBody ? detailFallback ?? <ToolEmptyState message="Nothing more to show" /> : null;
 
   let body: ReactNode;
   if (bodyKind === 'loading') {
@@ -327,14 +329,16 @@ export function ShowTool({ call, sessionId }: ToolProps) {
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: TURN_SPACE.gap2,
-            paddingHorizontal: webSpace(2),
-            paddingVertical: webSpace(1.5),
+            // The label starts where the text under it does (`TEXT_PAD`).
+            paddingLeft: webSpace(5),
+            paddingRight: webSpace(2),
+            paddingVertical: webSpace(2),
           }}
         >
           {detailBody ? (
             <View />
           ) : (
-            <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: TURN_SPACE.gap2, paddingHorizontal: webSpace(1) }}>
+            <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: TURN_SPACE.gap2 }}>
               {running && !type && !items ? (
                 <RunningLoader size={TURN_SPACE.icon} />
               ) : (

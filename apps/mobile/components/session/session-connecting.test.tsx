@@ -14,7 +14,7 @@ const List = React.forwardRef(function List(_: Record<string, unknown>, ref: Rea
   return null;
 });
 mock.module('@/contexts/AuthContext', () => ({ useAuthContext: () => ({ user: null }) }));
-mock.module('react-native', () => ({ Platform: { OS: 'ios' }, View: Pass, ScrollView: Pass, FlatList: List }));
+mock.module('react-native', () => ({ Platform: { OS: 'ios' }, View: Pass, ScrollView: Pass, FlatList: List, useWindowDimensions: () => ({ fontScale: 1 }) }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -76,6 +76,21 @@ test('a start failure says it in plain words, hides the raw cause, and Try again
   const primary = result?.root.findAll((node) => node.type === Pass && typeof node.props.onPress === 'function')[0];
   await act(async () => primary?.props.onPress());
   expect(restarts).toBe(1);
+});
+
+test('a lost connection opens the session again, without a restart, for every reader', async () => {
+  let restarts = 0;
+  let retries = 0;
+  const result = await render({
+    onCancel: cancel,
+    onRestart: () => restarts++,
+    onRetry: () => retries++,
+    canManageLifecycle: false,
+    error: { issue: 'offline' },
+  });
+  const primary = result?.root.findAll((node) => node.type === Pass && typeof node.props.onPress === 'function')[0];
+  await act(async () => primary?.props.onPress());
+  expect([retries, restarts]).toEqual([1, 0]);
 });
 
 test('a fresh prompt stays visible without a central boot loader', async () => {

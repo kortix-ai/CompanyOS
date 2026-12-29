@@ -27,25 +27,29 @@
  */
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
+import { useColorScheme } from 'nativewind';
+
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
-import { KortixBottomSheetModal, useContentSheetBottomInset } from '@/components/kortix/sheet';
+import { CopyContentButton, KortixBottomSheetModal, useContentSheetBottomInset } from '@/components/kortix/sheet';
 import { POP_IN, PUSH_IN, SheetBackButton } from '@/components/kortix/sheet-push';
 import { LoopMotionContext, TextShimmer } from '@/components/kortix/text-shimmer';
 import { CodeBlockFullHeightContext } from '@/components/markdown/code-block';
 import { MarkdownActionsProvider, type MarkdownActions } from '@/components/markdown/inline-code';
 import { MarkdownText } from '@/components/markdown/markdown-text';
+import { getSheetBg } from '@/lib/theme-colors';
 import { usePendingPermissions } from '@/lib/session/session-store';
-import { activitySheetEntries, burstHasPendingPermission, type ActivitySheetEntry } from '@/lib/session/activity-sheet';
+import { activitySheetEntries, burstHasPendingPermission, detailCopyText, type ActivitySheetEntry } from '@/lib/session/activity-sheet';
 import { useActivitySheetStore } from '@/lib/session/activity-sheet-store';
 import { useTabStore } from '@/stores/tab-store';
 import { SessionFileSourceProvider, useSessionFileSource } from '@/components/session/SessionFileScope';
 import { ToolPartRenderer } from '@/components/session/tool/tool-part-renderer';
 import '@/components/session/tool/tools/register';
 import { FONT_MEDIUM, TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
-import { ToolDetailContext } from '@/components/session/tool/shared/surface';
+import { ToolDetailFallback } from '@/components/session/tool/shared/detail-fallback';
+import { ToolDetailContext, ToolDetailFallbackContext } from '@/components/session/tool/shared/surface';
 import {
   ConnectorHandoffContext,
   type ConnectorHandoffApi,
@@ -73,8 +77,11 @@ const SHEET = {
   railGap: 12,
 } as const;
 
-/** The dot sits centred on the step's first line. */
-const DOT_TOP = (TURN_TYPE.sheetStep.lineHeight - SHEET.dot) / 2;
+/**
+ * The dot sits centred on the step's first line. iOS's selectable text view puts
+ * the letters 3pt below the middle of the line, so the dot follows them there.
+ */
+const DOT_TOP = (TURN_TYPE.sheetStep.lineHeight - SHEET.dot) / 2 + (Platform.OS === 'ios' ? 3 : 0);
 /** One weight for every line in the timeline. */
 const SHEET_TEXT_FONT = { fontFamily: FONT_MEDIUM } as const;
 
@@ -121,6 +128,11 @@ function EntryTitle({ entry, onPress }: { entry: ActivitySheetEntry; onPress?: (
   );
 }
 
+function entryLabel({ title, note, failed, error }: ActivitySheetEntry): string {
+  if (failed) return error ? `${title}, failed: ${error}` : `${title}, failed`;
+  return note ? `${title}, ${note}` : title;
+}
+
 function TimelineEntry({
   entry,
   last,
@@ -139,7 +151,8 @@ function TimelineEntry({
     <Pressable
       accessibilityRole={entry.openable ? 'button' : undefined}
       accessibilityHint={entry.openable ? 'Opens the details' : undefined}
-      accessibilityLabel={entry.failed ? `${entry.title}, failed${entry.error ? `: ${entry.error}` : ''}` : undefined}
+      // Always named: iOS reads the selectable text inside as its scroll view ("Vertical scroll bar").
+      accessibilityLabel={entryLabel(entry)}
       disabled={!entry.openable}
       onPress={handlePress}
       className="active:opacity-60"
@@ -162,6 +175,16 @@ function TimelineEntry({
         )}
         <View style={{ flex: 1, minWidth: 0 }}>
           <EntryTitle entry={entry} onPress={handlePress} />
+          {entry.note && !entry.failed ? (
+            <MarkdownText
+              numberOfLines={1}
+              onPress={handlePress}
+              suppressHighlighting
+              style={[SHEET_TEXT_FONT, TURN_TYPE.sheetStepNote, { color: palette.mutedForeground }]}
+            >
+              {entry.note}
+            </MarkdownText>
+          ) : null}
           {entry.failed && entry.error ? (
             <MarkdownText
               selectable
@@ -184,14 +207,16 @@ function TimelineEntry({
 function EntryDetail({ entry, context }: { entry: ActivitySheetEntry; context: ActivityContextValue }) {
   if (entry.block?.type !== 'tool_call') return null;
   return (
-    <ToolDetailContext.Provider value="body">
-      <ToolPartRenderer
-        call={entry.block}
-        sessionId={context.sessionId}
-        turnLive={context.turnLive}
-        onPermissionReply={context.onPermissionReply}
-      />
-    </ToolDetailContext.Provider>
+    <ToolDetailFallbackContext.Provider value={<ToolDetailFallback call={entry.block} />}>
+      <ToolDetailContext.Provider value="body">
+        <ToolPartRenderer
+          call={entry.block}
+          sessionId={context.sessionId}
+          turnLive={context.turnLive}
+          onPermissionReply={context.onPermissionReply}
+        />
+      </ToolDetailContext.Provider>
+    </ToolDetailFallbackContext.Provider>
   );
 }
 
@@ -281,6 +306,8 @@ function ActivitySheetImpl({
   }, [selectedKey, back]);
 
   const selected = selectedKey ? entries.find((entry) => entry.key === selectedKey) : undefined;
+  const copyText = selected?.block?.type === 'tool_call' ? detailCopyText(selected.block) : '';
+  const isDark = useColorScheme().colorScheme === 'dark';
   const lastRunning = entries.map((entry) => entry.running).lastIndexOf(true);
   const contentStyle = {
     paddingHorizontal: SHEET.padX,
@@ -296,6 +323,9 @@ function ActivitySheetImpl({
       enablePanDownToClose
       title={selected ? selected.title : title}
       titleLeading={selected ? <SheetBackButton onPress={back} /> : undefined}
+      titleTrailing={copyText ? <CopyContentButton text={copyText} label="Copy" /> : undefined}
+      // Text to read: the page behind must not show through it (the iOS sheet is glass without a colour).
+      backgroundStyle={{ backgroundColor: getSheetBg(isDark) }}
       onBackPress={handleBackPress}
       onDismiss={handleDismiss}
     >

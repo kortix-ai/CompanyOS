@@ -40,6 +40,7 @@ const Plain = (name: string) => (props: React.PropsWithChildren<{ style?: unknow
   React.createElement(name, { style: props.style, selectable: props.selectable }, props.children);
 mock.module('react-native', () => ({
   BackHandler: { addEventListener: () => ({ remove() {} }) },
+  Platform: { OS: 'android', select: (options: Record<string, unknown>) => options.android ?? options.default },
   Pressable: Box,
   View: Plain('rn-view'),
 }));
@@ -51,14 +52,20 @@ mock.module('@kortix/sdk', () => ({ isToolPart: () => true }));
 mock.module('@/components/ui/icon', () => ({ Icon: Box }));
 mock.module('@/components/ui/text', () => ({ Text: Plain('rn-text') }));
 mock.module('@/components/kortix/selectable-markdown', () => ({ SelectableMarkdownText: Box }));
-mock.module('@/components/kortix/sheet', () => ({ KortixBottomSheetModal: Modal, useContentSheetBottomInset: () => 0 }));
+mock.module('@/components/kortix/sheet', () => ({ CopyContentButton: Box, KortixBottomSheetModal: Modal, useContentSheetBottomInset: () => 0 }));
+mock.module('@/lib/theme-colors', () => ({ getSheetBg: () => 'white' }));
+mock.module('@/components/kortix/sheet-parts', () => ({ SheetScrollView: Box }));
 mock.module('@/components/kortix/sheet-push', () => ({ POP_IN: null, PUSH_IN: null, SheetBackButton: Box }));
 mock.module('@/components/kortix/text-shimmer', () => ({ TextShimmer: Shimmer, LoopMotionContext: LoopMotion }));
 mock.module('@/components/markdown/code-block', () => ({ CodeBlockFullHeightContext: React.createContext(false) }));
 mock.module('@/components/markdown/inline-code', () => ({ MarkdownActionsProvider: Box }));
 mock.module('@/components/markdown/markdown-text', () => ({ MarkdownText: Plain('rn-text') }));
 mock.module('@/lib/session/session-store', () => ({ usePendingPermissions: () => [] }));
-mock.module('@/lib/session/activity-sheet', () => ({ activitySheetEntries: () => entries, burstHasPendingPermission: () => false }));
+mock.module('@/lib/session/activity-sheet', () => ({
+  activitySheetEntries: () => entries,
+  burstHasPendingPermission: () => false,
+  detailCopyText: () => '',
+}));
 mock.module('@/lib/session/activity-sheet-store', () => ({
   useActivitySheetStore: Object.assign((select: (state: unknown) => unknown) => select({ sheet, close() {} }), {
     getState: () => ({ sheet }),
@@ -78,7 +85,11 @@ mock.module('@/components/session/tool/shared/styles', () => ({
   TURN_TYPE: { sheetStep: { fontSize: 17, lineHeight: 26 }, sheetStepNote: { fontSize: 15, lineHeight: 22 } },
   useTurnPalette: () => ({ foreground: 'fg', mutedForeground: 'muted', destructive: 'red', border: 'line' }),
 }));
-mock.module('@/components/session/tool/shared/surface', () => ({ ToolDetailContext: React.createContext(null) }));
+mock.module('@/components/session/tool/shared/surface', () => ({
+  ToolDetailContext: React.createContext(null),
+  ToolDetailFallbackContext: React.createContext(null),
+}));
+mock.module('@/components/session/tool/shared/detail-fallback', () => ({ ToolDetailFallback: Box }));
 mock.module('@/components/session/tool/shared/connector-handoff-context', () => ({ ConnectorHandoffContext: React.createContext(null) }));
 
 let ActivitySheetHost: typeof import('./activity-sheet').ActivitySheetHost;
@@ -160,4 +171,15 @@ test('a step in the sheet keeps the session file source, so its files open', asy
     );
   });
   expect(seenFileSource).toEqual({ key: 'session-files' });
+});
+
+test('a script step shows what it starts with under its title; a failed one shows its error instead', async () => {
+  entries = [
+    { kind: 'tool', key: 'a', title: 'Ran a Python script', note: 'Add up the prices', running: false, failed: false, openable: true },
+    { kind: 'tool', key: 'b', title: 'Ran a Python script', note: 'total = 1', running: false, failed: true, error: 'Exit code 1', openable: true },
+  ];
+  sheet = { context: { sessionId: 's-1' }, view: {}, callIds: [] };
+  const root = await render();
+  const words = root.root.findAll((node) => node.type === ('rn-text' as never)).map((node) => node.props.children);
+  expect(words).toEqual(['Ran a Python script', 'Add up the prices', 'Ran a Python script', 'Exit code 1']);
 });

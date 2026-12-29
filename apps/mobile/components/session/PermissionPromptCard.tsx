@@ -13,6 +13,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
+import { FirstLine } from '@/components/kortix/first-line';
 import {
   allowAllPermissionsForSession,
   resetSessionPermissions,
@@ -401,8 +402,10 @@ export function PermissionPromptCard({
 
   const card = (
     <View className="overflow-hidden rounded-xl border border-kortix-orange/25 bg-background">
-      <View className="flex-row items-center gap-2 px-3 py-2.5">
-        <Icon as={ShieldWarningIcon} size={15} className="text-kortix-orange" />
+      <View className="flex-row items-start gap-2 px-3 py-2.5">
+        <FirstLine lineHeight={20}>
+          <Icon as={ShieldWarningIcon} size={15} className="text-kortix-orange" />
+        </FirstLine>
         <View className="min-w-0 flex-1">
           <Text variant="small" className="font-roobert-medium leading-5 text-foreground">
             {headline}

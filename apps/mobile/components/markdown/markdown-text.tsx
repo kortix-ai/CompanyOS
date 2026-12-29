@@ -10,6 +10,7 @@ import { createContext, useContext } from 'react';
 // module safely. `Platform` is imported directly for Metro platform shaking.
 import * as RN from 'react-native';
 import { Platform, type StyleProp, type TextProps, type TextStyle } from 'react-native';
+import { literalChildren } from '@/lib/ui/literal-text';
 import { StreamingBlockContext } from '@/components/markdown/markdown-streaming-context';
 
 const ANDROID_MARKDOWN_TEXT_STYLE: TextStyle = { includeFontPadding: false };
@@ -105,11 +106,12 @@ export interface MarkdownTextProps extends TextProps {
  * Elsewhere it is React Native's `Text`, which reads `selectable` from the
  * outermost node only; a block still streaming is not selectable there.
  */
-export function MarkdownText({ iosFallbackTextInput = false, style, ...props }: MarkdownTextProps) {
+export function MarkdownText({ iosFallbackTextInput = false, style, children, ...rest }: MarkdownTextProps) {
   const isStreamingBlock = useContext(StreamingBlockContext);
   const inFallbackInput = useContext(IosFallbackInputContext);
   const inPlainText = useContext(PlainTextContext);
   const RNText = RN.Text;
+  const props = { ...rest, children: Platform.OS === 'android' ? literalChildren(children) : children };
   const resolvedStyle = Platform.OS === 'android' ? resolveAndroidMarkdownStyle(style) : style;
   if (inPlainText || (isStreamingBlock && !IOS_TEXT_VIEW)) {
     return <RNText {...props} style={resolvedStyle} selectable={false} />;
@@ -129,7 +131,6 @@ export function MarkdownText({ iosFallbackTextInput = false, style, ...props }: 
   ) {
     const RNTextInput = RN.TextInput;
     const {
-      children,
       selectionColor,
       allowFontScaling,
       maxFontSizeMultiplier,

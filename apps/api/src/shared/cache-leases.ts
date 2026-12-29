@@ -34,8 +34,11 @@ export function retainCachePath(path: string): () => void {
   };
 }
 
-export async function withCacheLease<T>(path: string | undefined, run: () => Promise<T>): Promise<T> {
-  if (!path) return run();
+export function withCacheLease<T>(path: string | undefined, run: () => Promise<T>): Promise<T> {
+  return path ? withPathLease(path, run) : run();
+}
+
+async function withPathLease<T>(path: string, run: () => Promise<T>): Promise<T> {
   // Wait for a deletion already in progress before starting another reader.
   while (deleting.has(path)) await deleting.get(path);
   const scope = scopes.getStore();

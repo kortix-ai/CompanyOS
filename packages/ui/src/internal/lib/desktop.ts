@@ -447,6 +447,8 @@ export const setDesktopQuickEntryTarget = (
 export interface DesktopQuickEntryShortcut {
   shortcut: string | null;
   inUse: boolean;
+  /** Linux on Wayland: no app can have a shortcut everywhere. The File menu opens the bar. Absent from an older shell. */
+  unsupported?: boolean;
   choices: { value: string; label: string }[];
 }
 
@@ -466,6 +468,12 @@ export const setDesktopQuickEntryShortcut = (shortcut: string | null) =>
 export function desktopHasFiles(): boolean {
   if (typeof window === 'undefined') return false;
   return (window as unknown as { kortixDesktop?: { files?: boolean } }).kortixDesktop?.files === true;
+}
+
+/** The shell can put a file itself on the clipboard here. An older one can on macOS only. */
+export function desktopCopiesFiles(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (window as unknown as { kortixDesktop?: { copyFile?: boolean } }).kortixDesktop?.copyFile === true;
 }
 
 /** The end of a download, in the `kortix-desktop-download` event's detail (JSON). */
@@ -492,7 +500,7 @@ export const openDesktopFile = (id: string) => desktopAction<{ opened: boolean }
 export const revealDesktopFile = (id: string) => desktopAction<null>('file_reveal', { id });
 /** Put the file's path on this computer on the clipboard. */
 export const copyDesktopFilePath = (id: string) => desktopAction<null>('file_copy_path', { id });
-/** macOS: the file itself on the clipboard. */
+/** The file itself on the clipboard. An older shell rejects off macOS. */
 export const copyDesktopFile = (id: string) => desktopAction<null>('file_copy', { id });
 /** macOS: Quick Look. */
 export const quickLookDesktopFile = (id: string) => desktopAction<null>('file_quick_look', { id });
@@ -509,6 +517,32 @@ export const openDesktopWindow = async (path: string) =>
   (await desktopCommand<boolean>('open_window', { path })) === true;
 /** Bring this window to the front, after a click on a notification. */
 export const focusDesktopWindow = () => desktopCommand<null>('focus_window');
+
+/** What the person did with a system notification of this page, in the `kortix-desktop-notification` event's detail (JSON). */
+export type DesktopNotificationAnswer = { id: string } & (
+  | { type: 'click' }
+  | { type: 'action'; index: number }
+  | { type: 'reply'; text: string }
+);
+
+/** The shell shows system notifications with buttons and a reply field (`apps/desktop-electron/src/native-notifications.js`). */
+export function desktopNotifies(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (window as unknown as { kortixDesktop?: { notifications?: boolean } }).kortixDesktop?.notifications === true;
+}
+
+/** Show one. One with the same `id` replaces it. False: the system refused it. */
+export const showDesktopNotification = async (input: {
+  id: string;
+  title: string;
+  body: string;
+  /** Button labels, where the system has buttons (macOS, Windows). */
+  actions?: string[];
+  /** The placeholder of a reply field; absent: no reply. */
+  reply?: string;
+  silent?: boolean;
+}) => (await desktopCommand<{ shown: boolean }>('notify', input))?.shown === true;
+export const closeDesktopNotification = (id: string) => desktopCommand<null>('notify_close', { id });
 
 /** Rows of the Dock menu, the jump list and the tray. `path` is an app path. */
 export interface DesktopActivity {

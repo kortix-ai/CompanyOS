@@ -18,6 +18,7 @@
  *   quickEntry: {
  *     accelerator: string | null,
  *     registered: boolean | null,
+ *     wayland?: boolean,
  *     choices: { accelerator: string, label: string }[],
  *   },
  *   on: {
@@ -130,7 +131,8 @@ function buildAppMenuTemplate({ platform, appName, shortcuts, frontendMenu, quic
           ...(quickEntry.accelerator ? { accelerator: quickEntry.accelerator, registerAccelerator: false } : {}),
           click: () => on.showQuickEntry(),
         },
-        {
+        // On Wayland no app can have a key everywhere, so there is none to choose.
+        ...(quickEntry.wayland ? [] : [{
           label: 'Quick Entry Shortcut',
           submenu: [
             ...quickEntry.choices.map(({ accelerator, label }) => ({
@@ -148,7 +150,7 @@ function buildAppMenuTemplate({ platform, appName, shortcuts, frontendMenu, quic
               click: () => on.chooseQuickEntryShortcut(null),
             },
           ],
-        },
+        }]),
         { type: 'separator' },
         // The file open in the window. Off until the page reports one
         // (`set_open_file`), so the keys stay the page's own without a file.

@@ -684,6 +684,7 @@
       "quickEntryDescription": "O atalho que abre a barra de prompt a partir de qualquer app.",
       "quickEntryOff": "Desativado",
       "quickEntryInUse": "Outro app usa este atalho, então ele não abre a barra. Escolha outro.",
+      "quickEntryWayland": "Este desktop Linux (Wayland) não permite atalhos globais para apps. Abra a barra em File, Open Quick Entry.",
       "shortcuts": {
         "newTab": "Nova guia",
         "closeActiveTab": "Fechar guia ativa",
@@ -3939,6 +3940,17 @@
       "unmute": "Reativar notificações",
       "muted": "Notificações silenciadas",
       "unmuted": "Notificações reativadas"
+    },
+    "system": {
+      "needsOk": "{agent} precisa do seu ok",
+      "hasQuestion": "{agent} tem uma pergunta",
+      "finished": "{agent} terminou",
+      "stopped": "{agent} parou com um erro",
+      "allow": "Permitir",
+      "deny": "Negar",
+      "reply": "Responder",
+      "notSent": "Sua resposta não foi enviada",
+      "notSentBody": "Abra o chat para responder por lá."
     }
   },
   "modes": {
@@ -32687,7 +32699,18 @@
     "fileCopied": "Arquivo copiado",
     "failed": "Não funcionou",
     "downloaded": "{name} baixado",
-    "downloadFailed": "{name} não foi baixado"
+    "downloadFailed": "{name} não foi baixado",
+    "copied": "Copiado",
+    "printInApp": "Imprima pelo app que abriu",
+    "why": {
+      "nothingToDownload": "Ainda não há nada para baixar",
+      "nothingToFilter": "Ainda não há nada para filtrar",
+      "nothingToOpen": "Ainda não há nada para abrir",
+      "first": "Este é o primeiro",
+      "last": "Este é o último",
+      "empty": "O arquivo está vazio",
+      "loading": "O arquivo ainda está carregando"
+    }
   },
   "desktopApp": {
     "restartToUpdate": "Reiniciar para atualizar",

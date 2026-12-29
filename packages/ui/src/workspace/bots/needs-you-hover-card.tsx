@@ -1,11 +1,12 @@
 'use client';
 
-import type { NeedsYouItem, SessionAsk } from '@kortix/sdk';
+import type { NeedsYouItem } from '@kortix/sdk';
 import { useAnswerSessionAsk, useSessionAsks } from '@kortix/sdk/react';
 import { useCallback, useRef, useState, type ReactElement } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
 import { agentDisplayName } from '../../internal/components/agent-mark';
+import { quickOptions } from '../../internal/lib/quick-options';
 import { relativeTime } from '../../internal/lib/relative-time';
 import { openChangeRequestHere } from '../../internal/stores/change-request-store';
 import { Button } from '../../primitives/button';
@@ -16,18 +17,6 @@ import { useUiRouter } from '../../providers/ui-provider';
 import { ChangeRequestAsk } from '../../session/prompts/session-change-request-prompt';
 import { OutputAsk } from '../../session/prompts/session-review-prompt';
 import { finishedWork } from './bot-ask-plan';
-
-/** A question this short is answered from the card; a longer one needs its page. */
-const QUICK_OPTIONS = 4;
-
-/** The options of an ask that one press answers: one question, one choice, nothing to look at first. Pure. */
-export function quickOptions(ask: Pick<SessionAsk, 'question'> | undefined): string[] {
-  const questions = ask?.question?.questions ?? [];
-  const only = questions.length === 1 ? questions[0]! : null;
-  if (!only || only.multiple || only.files?.length || only.options.length > QUICK_OPTIONS) return [];
-  if (only.options.some((option) => option.preview)) return [];
-  return only.options.map((option) => option.label);
-}
 
 /**
  * What waits on the person, on hover of its row: what it is, and the way to settle it. A change

@@ -684,6 +684,7 @@
       "quickEntryDescription": "Le raccourci qui ouvre la barre de saisie depuis n'importe quelle app.",
       "quickEntryOff": "Désactivé",
       "quickEntryInUse": "Une autre app utilise ce raccourci, il n'ouvre donc pas la barre. Choisissez-en un autre.",
+      "quickEntryWayland": "Ce bureau Linux (Wayland) n’autorise pas les raccourcis globaux des apps. Ouvrez la barre depuis File, Open Quick Entry.",
       "shortcuts": {
         "newTab": "Nouvel onglet",
         "closeActiveTab": "Fermer l'onglet actif",
@@ -3939,6 +3940,17 @@
       "unmute": "Réactiver les notifications",
       "muted": "Notifications en sourdine",
       "unmuted": "Notifications réactivées"
+    },
+    "system": {
+      "needsOk": "{agent} a besoin de votre accord",
+      "hasQuestion": "{agent} a une question",
+      "finished": "{agent} a terminé",
+      "stopped": "{agent} s’est arrêté sur une erreur",
+      "allow": "Autoriser",
+      "deny": "Refuser",
+      "reply": "Répondre",
+      "notSent": "Votre réponse n’a pas été envoyée",
+      "notSentBody": "Ouvrez la discussion pour y répondre."
     }
   },
   "modes": {
@@ -32687,7 +32699,18 @@
     "fileCopied": "Fichier copié",
     "failed": "Cela n’a pas fonctionné",
     "downloaded": "{name} téléchargé",
-    "downloadFailed": "{name} n’a pas été téléchargé"
+    "downloadFailed": "{name} n’a pas été téléchargé",
+    "copied": "Copié",
+    "printInApp": "Imprimez-le depuis l’app qui s’est ouverte",
+    "why": {
+      "nothingToDownload": "Rien à télécharger pour l’instant",
+      "nothingToFilter": "Rien à filtrer pour l’instant",
+      "nothingToOpen": "Rien à ouvrir pour l’instant",
+      "first": "C’est le premier",
+      "last": "C’est le dernier",
+      "empty": "Le fichier est vide",
+      "loading": "Le fichier est en cours de chargement"
+    }
   },
   "desktopApp": {
     "restartToUpdate": "Redémarrer pour mettre à jour",

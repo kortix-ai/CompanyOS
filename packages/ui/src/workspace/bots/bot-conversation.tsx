@@ -513,7 +513,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   );
   return (
     <div data-composer-chat="" className="relative flex min-h-0 flex-1 flex-col">
-        <div ref={scrollRef} onScroll={onScrollAndSee} className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={scrollRef} data-reopen-scroll={`chat:${session.sessionId}`} onScroll={onScrollAndSee} className="min-h-0 flex-1 overflow-y-auto">
           {shown.length === 0 && !working && !history ? (
             <div className={cn(COLUMN, 'flex flex-col gap-4 pt-14', DOCK_CLEARANCE)}>
               <BotConversationEmpty bot={bot} empty ready={confirmed} onStart={canChat ? start : undefined} />

@@ -10,7 +10,7 @@ import { Kbd, KbdGroup } from '@kortix/ui/kbd';
 import { useSessionNeedsYouCounts, useSessionsAwaitingAnswer } from '@kortix/ui/internal/hooks/use-review-session-summary';
 import { desktopHasFiles, openDesktopWindow } from '@kortix/ui/internal/lib/desktop';
 import { useSidebar } from '@kortix/ui/sidebar';
-import { successToast } from '@kortix/ui/toast';
+import { CopyMenuItem } from '@kortix/ui/internal/components/copy-menu-item';
 import { AppWindowIcon, CardsThreeIcon, LinkSimpleIcon, PlusIcon, PushPinIcon, PushPinSlashIcon, XIcon } from '@phosphor-icons/react';
 import { Reorder } from 'motion/react';
 import { usePathname } from 'next/navigation';
@@ -370,16 +370,13 @@ const TabItem = memo(function TabItem({
               {pinned ? <PushPinSlashIcon /> : <PushPinIcon />}
               {pinned ? t('unpin') : t('pin')}
             </ContextMenuItem>
-            <ContextMenuItem
-              onClick={() => {
-                void navigator.clipboard
-                  .writeText(new URL(tab.path, window.location.origin).href)
-                  .then(() => successToast(tFile('linkCopied'), { compact: true }));
-              }}
+            <CopyMenuItem
+              Item={ContextMenuItem}
+              icon={<LinkSimpleIcon />}
+              copy={() => navigator.clipboard.writeText(new URL(tab.path, window.location.origin).href)}
             >
-              <LinkSimpleIcon />
               {tFile('copyLink')}
-            </ContextMenuItem>
+            </CopyMenuItem>
             {desktopHasFiles() ? (
               <ContextMenuItem onClick={() => void openDesktopWindow(tab.path)}>
                 <AppWindowIcon />

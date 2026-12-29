@@ -23,5 +23,6 @@ test('a link names the session and the file', () => {
 });
 
 test('only a Markdown file or a picture prints from here', () => {
-  expect([printKind('a.md'), printKind('a.PNG'), printKind('a.pdf')]).toEqual(['markdown', 'image', null]);
+  expect(['a.md', 'a.PNG', 'a.pdf', 'a.html', 'a.csv', 'a.py', 'a.xlsx'].map(printKind)).toEqual(['markdown', 'image', 'pdf', 'html', 'table', 'text', 'app']);
+  expect(['a.mp4', 'a.zip', 'Makefile'].map(printKind)).toEqual([null, null, null]);
 });

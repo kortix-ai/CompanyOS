@@ -29,6 +29,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { cn } from '@kortix/ui';
+import { keepReopenScroll } from '@kortix/ui/internal/lib/reopen-scroll';
 import { DesktopDownloads } from '@kortix/ui/files/actions/desktop-downloads';
 
 import { DesktopFindBar } from './desktop-find-bar';
@@ -136,6 +137,8 @@ const noChange = () => () => {};
 /** The desktop app's find bar and its download toasts. Nothing in a browser. */
 function DesktopWindowTools() {
   const desktop = useSyncExternalStore(noChange, isDesktop, () => false);
+  // A chat or a file reopened after a restart stands at the line the person left.
+  useEffect(() => (desktop ? keepReopenScroll(window.localStorage) : undefined), [desktop]);
   return desktop ? (
     <>
       <DesktopFindBar />

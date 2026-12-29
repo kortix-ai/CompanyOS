@@ -684,6 +684,7 @@
       "quickEntryDescription": "La scorciatoia che apre la barra dei prompt da qualsiasi app.",
       "quickEntryOff": "Disattivata",
       "quickEntryInUse": "Un'altra app usa questa scorciatoia, quindi non apre la barra. Scegline un'altra.",
+      "quickEntryWayland": "Questo desktop Linux (Wayland) non consente alle app scorciatoie globali. Apri la barra da File, Open Quick Entry.",
       "shortcuts": {
         "newTab": "Nuova scheda",
         "closeActiveTab": "Chiudi la scheda attiva",
@@ -3939,6 +3940,17 @@
       "unmute": "Riattiva notifiche",
       "muted": "Notifiche silenziate",
       "unmuted": "Notifiche riattivate"
+    },
+    "system": {
+      "needsOk": "{agent} ha bisogno del tuo ok",
+      "hasQuestion": "{agent} ha una domanda",
+      "finished": "{agent} ha finito",
+      "stopped": "{agent} si è fermato con un errore",
+      "allow": "Consenti",
+      "deny": "Rifiuta",
+      "reply": "Rispondi",
+      "notSent": "La tua risposta non è stata inviata",
+      "notSentBody": "Apri la chat per rispondere lì."
     }
   },
   "modes": {
@@ -32687,7 +32699,18 @@
     "fileCopied": "File copiato",
     "failed": "Non ha funzionato",
     "downloaded": "{name} scaricato",
-    "downloadFailed": "{name} non è stato scaricato"
+    "downloadFailed": "{name} non è stato scaricato",
+    "copied": "Copiato",
+    "printInApp": "Stampalo dall’app che si è aperta",
+    "why": {
+      "nothingToDownload": "Ancora niente da scaricare",
+      "nothingToFilter": "Ancora niente da filtrare",
+      "nothingToOpen": "Ancora niente da aprire",
+      "first": "Questo è il primo",
+      "last": "Questo è l’ultimo",
+      "empty": "Il file è vuoto",
+      "loading": "Il file è ancora in caricamento"
+    }
   },
   "desktopApp": {
     "restartToUpdate": "Riavvia per aggiornare",

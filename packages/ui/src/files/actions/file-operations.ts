@@ -109,20 +109,18 @@ export async function dragOut(target: FileTarget, released: () => boolean): Prom
   if (!released()) await dragDesktopFile(id);
 }
 
-/** Print a Markdown file or a picture. False: this kind prints from its own app. */
-export async function printFile(target: FileTarget): Promise<boolean> {
+/**
+ * Print a file. `'opened'`: an office file, opened in its own app to print
+ * there. False: another print is open, or this kind does not print.
+ */
+export async function printFile(target: FileTarget): Promise<boolean | 'opened'> {
   const kind = printKind(target.name);
   if (!kind || !target.source.read) return false;
-  const blob = await target.source.read(target.path);
-  const { printHtmlDocument } = await import('../viewer/print-document');
-  if (kind === 'markdown') {
-    const { pdfDocumentTitle, renderMarkdownForPrint } = await import('../viewer/markdown-pdf');
-    return printHtmlDocument(await renderMarkdownForPrint(await blob.text()), pdfDocumentTitle(target.name));
+  if (kind === 'app') {
+    await openInDefaultApp(target);
+    return 'opened';
   }
-  const url = URL.createObjectURL(blob);
-  try {
-    return await printHtmlDocument(`<img src="${url}" alt="" style="max-width:100%">`, target.name);
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  }
+  const blob = await reading(() => target.source.read!(target.path));
+  const { printBlob } = await import('../viewer/print-file');
+  return printBlob(kind, blob, target.name);
 }

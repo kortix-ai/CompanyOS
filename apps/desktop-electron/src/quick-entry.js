@@ -143,7 +143,7 @@ function overlayWindowOptions(extra = {}) {
  *   getMainWindow: () => BrowserWindow | null,
  * }} deps `dir` is userData, which holds quick_entry.json.
  */
-function setupQuickEntry({ dir, openMainWindow, getMainWindow }) {
+function setupQuickEntry({ dir, openMainWindow, getMainWindow, wayland = false }) {
   const settingsPath = path.join(dir, 'quick_entry.json');
   /** @type {BrowserWindow | null} */
   let win = null;
@@ -466,7 +466,8 @@ function setupQuickEntry({ dir, openMainWindow, getMainWindow }) {
 
   function register() {
     registered = false;
-    if (!shortcut) return;
+    // Wayland gives no app a key outside its own windows; the File menu still opens the bar.
+    if (!shortcut || wayland) return;
     try {
       registered = globalShortcut.register(shortcut, toggle);
     } catch (e) {
@@ -514,8 +515,11 @@ function setupQuickEntry({ dir, openMainWindow, getMainWindow }) {
       target = normalizeTarget(value);
       sendState();
     },
-    /** `{ accelerator, registered }`. `accelerator` null: Quick Entry is off. `registered` null: not started. */
-    shortcut: () => ({ accelerator: shortcut, registered }),
+    /**
+     * `{ accelerator, registered, wayland }`. `accelerator` null: Quick Entry is off. `registered` null: not
+     * started. `wayland`: this desktop lets no app have a shortcut everywhere.
+     */
+    shortcut: () => ({ accelerator: wayland ? null : shortcut, registered, wayland }),
     /** Save and register a menu choice (null = off). Returns whether it registered. */
     setShortcut(next) {
       if (shortcut && registered) globalShortcut.unregister(shortcut);
@@ -526,7 +530,7 @@ function setupQuickEntry({ dir, openMainWindow, getMainWindow }) {
         /* best-effort: the choice still applies until quit */
       }
       register();
-      return registered || !shortcut;
+      return registered || !shortcut || wayland;
     },
     /** Mod+W on the bar: hide it as Esc does, the typed text kept. False for any other window. */
     dismissWindow(window) {
@@ -547,4 +551,9 @@ function setupQuickEntry({ dir, openMainWindow, getMainWindow }) {
   };
 }
 
-module.exports = { setupQuickEntry };
+/** A Wayland session, where `globalShortcut` reaches only Kortix's own windows. Pure. */
+function isWayland(platform, env) {
+  return platform === 'linux' && (env.XDG_SESSION_TYPE === 'wayland' || (!env.XDG_SESSION_TYPE && Boolean(env.WAYLAND_DISPLAY)));
+}
+
+module.exports = { isWayland, setupQuickEntry };

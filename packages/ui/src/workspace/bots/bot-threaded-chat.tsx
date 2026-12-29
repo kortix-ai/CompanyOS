@@ -789,6 +789,7 @@ function ThreadedConversation({
     <div ref={mainRef} data-composer-chat="" className={cn('@container/botchat relative flex min-h-0 flex-1 flex-col', loadReveal)}>
       <div
         ref={scrollRef}
+        data-reopen-scroll={`chat:agent:${source.botId}`}
         onScroll={onScrollAndSee}
         className="min-h-0 flex-1 overflow-y-auto"
       >

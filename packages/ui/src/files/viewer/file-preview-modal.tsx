@@ -201,6 +201,7 @@ export function FilePreviewModal({
   contentClassName,
 }: FilePreviewModalProps) {
   const tI18nHardcoded = useTranslations("hardcodedUi");
+  const tWhy = useTranslations('fileActions.why');
   const isOpen = panelMode === "viewer" && !!selectedFilePath;
   const [dirty, setDirtyState] = useState(false);
   const setDirty = useCallback(
@@ -488,6 +489,7 @@ export function FilePreviewModal({
                 "autoFeaturesFileViewerFilePreviewModalJsxAttrTitlePreviousb7cda316",
               )}
               side="bottom"
+              disabledReason={!hasPrev ? tWhy('first') : null}
             >
               <Button
                 variant="secondary"
@@ -507,6 +509,7 @@ export function FilePreviewModal({
                 "autoFeaturesFileViewerFilePreviewModalJsxAttrTitleNext96666bd8",
               )}
               side="bottom"
+              disabledReason={!hasNext ? tWhy('last') : null}
             >
               <Button
                 variant="secondary"
@@ -670,6 +673,7 @@ export function FilePreviewModal({
         <div
           ref={setContentEl}
           data-file-preview-content=""
+          data-reopen-scroll={selectedFilePath ? `file:${selectedFilePath}` : undefined}
           className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", contentClassName)}
         >
           {body}

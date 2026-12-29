@@ -684,6 +684,7 @@
       "quickEntryDescription": "どのアプリからでもプロンプトバーを開くショートカット。",
       "quickEntryOff": "オフ",
       "quickEntryInUse": "このショートカットは別のアプリが使用しているため、バーは開きません。別のものを選んでください。",
+      "quickEntryWayland": "この Linux デスクトップ（Wayland）では、アプリが全体で使えるショートカットを持てません。File の Open Quick Entry からバーを開いてください。",
       "shortcuts": {
         "newTab": "新しいタブ",
         "closeActiveTab": "アクティブなタブを閉じる",
@@ -3939,6 +3940,17 @@
       "unmute": "通知のミュートを解除",
       "muted": "通知をミュートしました",
       "unmuted": "通知のミュートを解除しました"
+    },
+    "system": {
+      "needsOk": "{agent} が承認を求めています",
+      "hasQuestion": "{agent} から質問があります",
+      "finished": "{agent} が完了しました",
+      "stopped": "{agent} がエラーで停止しました",
+      "allow": "許可",
+      "deny": "拒否",
+      "reply": "返信",
+      "notSent": "回答を送信できませんでした",
+      "notSentBody": "チャットを開いて回答してください。"
     }
   },
   "modes": {
@@ -32687,7 +32699,18 @@
     "fileCopied": "ファイルをコピーしました",
     "failed": "うまくいきませんでした",
     "downloaded": "{name}をダウンロードしました",
-    "downloadFailed": "{name}をダウンロードできませんでした"
+    "downloadFailed": "{name}をダウンロードできませんでした",
+    "copied": "コピーしました",
+    "printInApp": "開いたアプリから印刷してください",
+    "why": {
+      "nothingToDownload": "ダウンロードできるものはまだありません",
+      "nothingToFilter": "絞り込むものはまだありません",
+      "nothingToOpen": "開けるものはまだありません",
+      "first": "これが最初です",
+      "last": "これが最後です",
+      "empty": "ファイルは空です",
+      "loading": "ファイルを読み込み中です"
+    }
   },
   "desktopApp": {
     "restartToUpdate": "再起動してアップデート",

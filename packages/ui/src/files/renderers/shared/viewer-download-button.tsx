@@ -38,9 +38,10 @@ export function ViewerDownloadButton({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const label = tI18nComplete.raw('textd6eafe823591');
+  const tWhy = useTranslations('fileActions.why');
 
   return (
-    <Hint label={label} side="bottom">
+    <Hint label={label} side="bottom" disabledReason={disabled && !pending ? tWhy('nothingToDownload') : null}>
       <Button
         type="button"
         variant={variant}

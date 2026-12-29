@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { quickOptions } from './needs-you-hover-card';
+import { quickOptions } from '../../internal/lib/quick-options';
 
 const ask = (question: Record<string, unknown>, more: Record<string, unknown>[] = []) =>
   ({ question: { questions: [{ header: 'Plan', question: 'Which plan?', options: [{ label: 'Team' }, { label: 'Free' }], ...question }, ...more] } }) as never;

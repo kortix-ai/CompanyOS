@@ -78,11 +78,12 @@ function progressValue(active) {
  *   fs: typeof import('node:fs'),
  *   fileIcon: (filePath: string) => Promise<Electron.NativeImage>,
  *   popupShare?: (filePath: string, window: Electron.BrowserWindow) => void,
+ *   copyFile: (filePath: string) => Promise<void>,
  *   getWindow: () => Electron.BrowserWindow | null,
  *   now?: () => number,
  * }} deps
  */
-function createNativeFiles({ platform, app, shell, clipboard, fs, fileIcon, popupShare, getWindow, now = Date.now }) {
+function createNativeFiles({ platform, app, shell, clipboard, fs, fileIcon, popupShare, copyFile, getWindow, now = Date.now }) {
   const mac = platform === 'darwin';
   /** @type {Map<string, { path: string, name: string }>} */
   const files = new Map();
@@ -219,11 +220,9 @@ function createNativeFiles({ platform, app, shell, clipboard, fs, fileIcon, popu
       clipboard.writeText(resolve(id).path);
       return null;
     },
-    /** The file itself on the clipboard: paste it into Finder or an email. macOS only. */
-    file_copy: ({ id } = {}) => {
-      if (!mac) throw new Error('Copying a file is available on macOS only.');
-      const { href } = require('node:url').pathToFileURL(resolve(id).path);
-      clipboard.writeBuffer('public.file-url', Buffer.from(href, 'utf8'));
+    /** The file itself on the clipboard: paste it into the file manager or an email (clipboard-file.js). */
+    file_copy: async ({ id } = {}) => {
+      await copyFile(resolve(id).path);
       return null;
     },
     file_quick_look: ({ id } = {}) => {

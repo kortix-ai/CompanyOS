@@ -537,6 +537,7 @@
       "quickEntryDescription": "Пречица која отвара траку за упит из било које апликације.",
       "quickEntryOff": "Искључено",
       "quickEntryInUse": "Друга апликација користи ову пречицу, па она не отвара траку. Изаберите другу.",
+      "quickEntryWayland": "Ovo Linux okruženje (Wayland) ne dozvoljava aplikacijama globalne prečice. Otvorite traku iz menija File, Open Quick Entry.",
       "shortcuts": {
         "newTab": "Нова картица",
         "closeActiveTab": "Затвори активну картицу",
@@ -3939,6 +3940,17 @@
       "unmute": "Поново укључи обавештења",
       "muted": "Обавештења су утишана",
       "unmuted": "Обавештења су поново укључена"
+    },
+    "system": {
+      "needsOk": "{agent} traži vašu saglasnost",
+      "hasQuestion": "{agent} ima pitanje",
+      "finished": "{agent} je završio",
+      "stopped": "{agent} se zaustavio zbog greške",
+      "allow": "Dozvoli",
+      "deny": "Odbij",
+      "reply": "Odgovori",
+      "notSent": "Vaš odgovor nije poslat",
+      "notSentBody": "Otvorite ćaskanje i odgovorite tamo."
     }
   },
   "modes": {
@@ -32687,7 +32699,18 @@
     "fileCopied": "Fajl je kopiran",
     "failed": "To nije uspelo",
     "downloaded": "{name} je preuzet",
-    "downloadFailed": "{name} nije preuzet"
+    "downloadFailed": "{name} nije preuzet",
+    "copied": "Kopirano",
+    "printInApp": "Odštampajte iz aplikacije koja se otvorila",
+    "why": {
+      "nothingToDownload": "Još nema ničega za preuzimanje",
+      "nothingToFilter": "Još nema ničega za filtriranje",
+      "nothingToOpen": "Još nema ničega za otvaranje",
+      "first": "Ovo je prvi",
+      "last": "Ovo je poslednji",
+      "empty": "Datoteka je prazna",
+      "loading": "Datoteka se još učitava"
+    }
   },
   "desktopApp": {
     "restartToUpdate": "Ponovo pokreni radi ažuriranja",

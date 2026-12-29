@@ -23,6 +23,7 @@ import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import { useIsMobile } from '../../hooks/use-mobile';
 import { useSessionIds } from '../../providers/session-ids';
 import { errorToast, successToast } from '../../primitives/toast';
+import { CopyMenuItem } from '../../internal/components/copy-menu-item';
 import { copyToClipboard } from '../../internal/lib/utils/clipboard';
 import { CompactModal } from './compact-modal';
 import { SessionChangesIndicator } from './session-changes-indicator';
@@ -386,10 +387,10 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
 
   // The desktop shell has no address bar, so the menu is the only way to
   // share a session: the ID for support and the CLI, the link for people.
-  const copyValue = async (label: string, value: string) => {
-    if (await copyToClipboard(value)) successToast(tPalette('copied', { label }));
-    else errorToast(tPalette('copyFailed'));
+  const copyValue = async (value: string) => {
+    if (!(await copyToClipboard(value))) throw new Error('copy');
   };
+  const copyFailed = () => errorToast(tPalette('copyFailed'));
 
   // The embed snippet left the Session access dialog (KRTX-4639): a developer
   // affordance does not belong in a permissions dialog. Its one entry point is
@@ -469,20 +470,12 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
 
       {isProjectSession && (
         <>
-          <DropdownMenuItem
-            className="cursor-pointer"
-            onClick={() => copyValue(tPalette('copySessionId'), projectSessionId!)}
-          >
-            <Copy />
+          <CopyMenuItem Item={DropdownMenuItem} icon={<Copy />} copy={() => copyValue(projectSessionId!)} onError={copyFailed}>
             {tPalette('copyAction', { label: tPalette('copySessionId') })}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            className="cursor-pointer"
-            onClick={() => copyValue(tPalette('copySessionLink'), window.location.href)}
-          >
-            <LinkSimpleIcon />
+          </CopyMenuItem>
+          <CopyMenuItem Item={DropdownMenuItem} icon={<LinkSimpleIcon />} copy={() => copyValue(window.location.href)} onError={copyFailed}>
             {tPalette('copyAction', { label: tPalette('copySessionLink') })}
-          </DropdownMenuItem>
+          </CopyMenuItem>
           {canEmbed && projectId && projectSessionId && (
             <SessionEmbedMenuItem projectId={projectId} sessionId={projectSessionId} />
           )}

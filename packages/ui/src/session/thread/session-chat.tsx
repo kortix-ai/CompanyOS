@@ -5842,6 +5842,7 @@ export function SessionChat({
             <div ref={chatAreaRef} className="relative z-10 min-h-0 flex-1">
               <div
                 ref={scrollContainerCallbackRef}
+                data-reopen-scroll={`chat:${sessionId}`}
                 className={cn(
                   // overflow-anchor:none — this scroll area does ALL of its own
                   // anchoring (useAutoScroll's follow at the end, and the

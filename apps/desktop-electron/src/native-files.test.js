@@ -32,11 +32,11 @@ function harness(platform = 'darwin') {
     },
     clipboard: {
       writeText: (text) => calls.push(['text', text]),
-      writeBuffer: (format, buffer) => calls.push(['buffer', format, buffer.toString()]),
     },
     fs,
     fileIcon: async () => 'icon',
     popupShare: (file) => calls.push(['share', file]),
+    copyFile: async (file) => void calls.push(['copy', file]),
     getWindow: () => win,
   });
   return { native, calls, sent, downloads };
@@ -144,9 +144,7 @@ describe('copies for the system', () => {
     native.invoke('file_share', { id });
     let dragged;
     await native.invoke('file_drag', { id }, { startDrag: (value) => (dragged = value) });
-    const [, format, url] = calls.find(([kind]) => kind === 'buffer');
-    expect(format).toBe('public.file-url');
-    expect(url).toMatch(/^file:\/\/.*q3\.pdf$/);
+    expect(calls.find(([kind]) => kind === 'copy')[1]).toMatch(/q3\.pdf$/);
     expect(fs.readFileSync(dragged.file)).toEqual(Buffer.from([1, 2]));
     native.dispose();
     expect(fs.existsSync(dragged.file)).toBe(false);

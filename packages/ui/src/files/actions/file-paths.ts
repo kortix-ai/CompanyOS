@@ -25,9 +25,22 @@ export function sessionFileLink(owner: { projectId: string; sessionId: string },
   return `${href}${href.includes('?') ? '&' : '?'}${query}`;
 }
 
-/** What Print can lay out as a page. A PDF, a deck or a sheet prints from its own app. Pure. */
-export function printKind(name: string): 'markdown' | 'image' | null {
-  const extension = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
-  if (extension === 'md' || extension === 'markdown') return 'markdown';
-  return ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'].includes(extension) ? 'image' : null;
+export type PrintKind = 'markdown' | 'image' | 'pdf' | 'html' | 'table' | 'text' | 'app';
+
+const PRINT_KINDS: Record<PrintKind, string> = {
+  markdown: 'md markdown',
+  image: 'png jpg jpeg gif webp svg avif bmp',
+  pdf: 'pdf',
+  html: 'html htm',
+  table: 'csv tsv',
+  text: 'txt log json jsonl yaml yml toml xml ini conf css scss js mjs cjs jsx ts mts cts tsx py rb go rs java kt swift c h cc cpp hpp cs php sh bash zsh ps1 sql r lua vue svelte tex diff patch',
+  // An office file has its layout in its own app: Print opens it there.
+  app: 'doc docx odt rtf pages xls xlsx xlsm ods numbers ppt pptx odp key',
+};
+
+const KIND_OF = new Map(Object.entries(PRINT_KINDS).flatMap(([kind, list]) => list.split(' ').map((extension) => [extension, kind as PrintKind])));
+
+/** How Print puts a file on paper. Null: nothing to print (a video, an archive, an unknown type). Pure. */
+export function printKind(name: string): PrintKind | null {
+  return KIND_OF.get(name.slice(name.lastIndexOf('.') + 1).toLowerCase()) ?? null;
 }

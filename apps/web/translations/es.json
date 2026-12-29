@@ -684,6 +684,7 @@
       "quickEntryDescription": "El atajo que abre la barra de instrucciones desde cualquier app.",
       "quickEntryOff": "Desactivado",
       "quickEntryInUse": "Otra app usa este atajo, así que no abre la barra. Elige otro.",
+      "quickEntryWayland": "Este escritorio Linux (Wayland) no permite atajos globales a las apps. Abre la barra desde File, Open Quick Entry.",
       "shortcuts": {
         "newTab": "Nueva pestaña",
         "closeActiveTab": "Cerrar pestaña activa",
@@ -3939,6 +3940,17 @@
       "unmute": "Reactivar notificaciones",
       "muted": "Notificaciones silenciadas",
       "unmuted": "Notificaciones reactivadas"
+    },
+    "system": {
+      "needsOk": "{agent} necesita tu aprobación",
+      "hasQuestion": "{agent} tiene una pregunta",
+      "finished": "{agent} ha terminado",
+      "stopped": "{agent} se detuvo con un error",
+      "allow": "Permitir",
+      "deny": "Denegar",
+      "reply": "Responder",
+      "notSent": "Tu respuesta no se envió",
+      "notSentBody": "Abre el chat para responder allí."
     }
   },
   "modes": {
@@ -32687,7 +32699,18 @@
     "fileCopied": "Archivo copiado",
     "failed": "No ha funcionado",
     "downloaded": "{name} descargado",
-    "downloadFailed": "{name} no se ha descargado"
+    "downloadFailed": "{name} no se ha descargado",
+    "copied": "Copiado",
+    "printInApp": "Imprímelo desde la app que se abrió",
+    "why": {
+      "nothingToDownload": "Aún no hay nada que descargar",
+      "nothingToFilter": "Aún no hay nada que filtrar",
+      "nothingToOpen": "Aún no hay nada que abrir",
+      "first": "Este es el primero",
+      "last": "Este es el último",
+      "empty": "El archivo está vacío",
+      "loading": "El archivo aún se está cargando"
+    }
   },
   "desktopApp": {
     "restartToUpdate": "Reiniciar para actualizar",

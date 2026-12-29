@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 
 import { isDesktop, setDesktopOpenFile } from '../../internal/lib/desktop';
 import { track } from '../../lib/telemetry';
-import { successToast } from '../../primitives/toast';
+import { infoToast, successToast } from '../../primitives/toast';
 import { useTranslations } from '../../i18n';
 import { useFileAction } from './file-menu';
 import { downloadTarget, printFile, type FileTarget } from './file-operations';
@@ -52,7 +52,9 @@ export function useOpenFile(target: FileTarget | null, onFullScreen?: () => void
         case 'file-copy-path':
           return copy(absoluteFilePath(file.path), t('pathCopied'));
         case 'file-print':
-          return run(() => printFile(file));
+          return run(async () => {
+            if ((await printFile(file)) === 'opened') infoToast(t('printInApp'), { compact: true });
+          });
         case 'file-full-screen':
           return fullScreen?.();
       }

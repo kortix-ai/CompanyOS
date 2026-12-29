@@ -178,7 +178,7 @@ function PreviewShell({
           <CloseButton onClose={onClose} />
         </ButtonGroup>
       </div>
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto">{children}</div>
+      <div data-reopen-scroll={`file:${path}`} className="min-h-0 min-w-0 flex-1 overflow-auto">{children}</div>
     </div>
   );
 }

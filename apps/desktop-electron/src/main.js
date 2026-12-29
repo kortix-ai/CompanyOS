@@ -16,7 +16,7 @@
 // `window.__TAURI__` bridge shape (see preload.js) so the web app's desktop
 // bridge (apps/web/src/lib/desktop.ts) runs UNCHANGED.
 
-const { app, BrowserWindow, Menu, ShareMenu, dialog, shell, ipcMain, nativeImage, nativeTheme, safeStorage, clipboard, globalShortcut, session } = require('electron');
+const { app, BrowserWindow, Menu, Notification, ShareMenu, dialog, shell, ipcMain, nativeImage, nativeTheme, safeStorage, clipboard, globalShortcut, powerMonitor, session } = require('electron');
 const path = require('node:path');
 
 // Name comes from the bundle (productName): "Kortix" for prod, "Kortix Dev" for
@@ -65,9 +65,12 @@ const { DEFAULT_ZOOM_FACTOR, MIN_HEIGHT, MIN_WIDTH, normalizeZoomFactor, restore
 const { buildFrontendMenu } = require('./frontend-menu');
 const { FILE_MENU_IDS, buildAppMenuTemplate, fileMenuState } = require('./app-menu');
 const { createNativeFiles } = require('./native-files');
+const { createNativeNotifications } = require('./native-notifications');
+const { copyFileToClipboard } = require('./clipboard-file');
+const { installSendTo, sendToFiles, sendToShortcut } = require('./send-to');
 const { placeAfter, startUrl } = require('./last-place');
 const { EMPTY, appPath, dockMenuTemplate, jumpListTasks, normalizeActivity, workMenuItems } = require('./shell-activity');
-const { resolveChannel } = require('./update-channel');
+const { appUserModelId, resolveChannel } = require('./update-channel');
 const { openInstanceChooser, focusInstanceChooser } = require('./instance-chooser');
 const { explainNetError, hostOf, normalizeInstanceUrl } = require('./instance-rules');
 const { createInstanceStore } = require('./instance-store');
@@ -85,7 +88,7 @@ const {
 } = require('./window-chrome');
 const { setupComputer } = require('./computer-tray');
 const { setAttentionBadge } = require('./attention-badge');
-const { setupQuickEntry } = require('./quick-entry');
+const { isWayland, setupQuickEntry } = require('./quick-entry');
 const { installMediaPermissionPolicy } = require('./media-permission');
 const { attachContextMenu } = require('./context-menu');
 const { SHORTCUTS, shortcutLabel } = require('./quick-entry-rules');
@@ -122,6 +125,7 @@ const DEFAULT_URL = process.env.KORTIX_DESKTOP_DEFAULT_URL || bakedDefaultUrl() 
 // menu is the developer preset switcher or the single production
 // "Change Kortix Instance…" entry (frontend-menu.js).
 const CHANNEL = resolveChannel(require('../package.json'));
+if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId(appUserModelId(CHANNEL));
 
 const URL_SCHEME = 'kortix';
 // Matches DESKTOP_UA_TOKEN in packages/ui/src/internal/lib/desktop.ts and the
@@ -358,7 +362,21 @@ const nativeFiles = createNativeFiles({
       .getFileIcon(filePath, { size: 'normal' })
       .catch(() => nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'tray', 'tray.png'))),
   popupShare: (filePath, window) => new ShareMenu({ filePaths: [filePath] }).popup({ window }),
+  copyFile: (filePath) =>
+    copyFileToClipboard(filePath, {
+      platform: process.platform,
+      clipboard,
+      env: process.env,
+      run: require('node:util').promisify(require('node:child_process').execFile),
+    }),
   getWindow: frontWindow,
+});
+
+/** System notifications with a reason, answered from the notification (src/native-notifications.js). */
+const nativeNotifications = createNativeNotifications({
+  platform: process.platform,
+  Notification,
+  isLocked: () => powerMonitor.getSystemIdleState(1) === 'locked',
 });
 
 /** What the Dock menu, the jump list and the tray list (src/shell-activity.js). */
@@ -1376,8 +1394,9 @@ function watchPanelToggleInFrames(win) {
 
 /** Settings ▸ Preferences: the Quick Entry shortcut, its choices, and whether another app holds it. */
 function quickEntryShortcutState() {
-  const { accelerator, registered } = quickEntry?.shortcut() ?? { accelerator: null, registered: null };
+  const { accelerator, registered, wayland } = quickEntry?.shortcut() ?? { accelerator: null, registered: null, wayland: false };
   return {
+    unsupported: wayland,
     shortcut: accelerator,
     inUse: Boolean(accelerator) && registered === false,
     choices: SHORTCUTS.map((value) => ({ value, label: shortcutLabel(value, process.platform) })),
@@ -1461,6 +1480,13 @@ function registerIpc() {
         app.focus({ steal: true });
         return null;
       }
+      case 'notify':
+        // `{ shown }`. False: the system refused it, and the page shows its own.
+        return { shown: await nativeNotifications.show(args, event.sender) };
+      case 'notify_close':
+        // Answered in the page: nothing waits any more.
+        nativeNotifications.close(args.id);
+        return null;
       case 'set_shell_activity':
         shellActivity = normalizeActivity(args.activity);
         renderShellActivity();
@@ -1625,9 +1651,17 @@ function applyUserAgent() {
   app.userAgentFallback = `${ua} ${UA_TOKEN}`;
 }
 
-/** Files dropped on the Dock icon, waiting for the app window. */
+/** Files dropped on the Dock icon, or sent from Explorer, waiting for the app window. */
 let droppedFiles = [];
 let droppedFilesTimer;
+
+function takeFiles(paths) {
+  if (!paths.length) return;
+  droppedFiles.push(...paths);
+  // macOS sends one event per file: take them together.
+  clearTimeout(droppedFilesTimer);
+  droppedFilesTimer = setTimeout(takeDroppedFiles, 150);
+}
 
 function takeDroppedFiles() {
   // Dropped on a closed app: the window comes first.
@@ -1685,6 +1719,7 @@ function openMainWindow() {
 
   app.on('second-instance', (_event, argv) => {
     const deepLink = argv.find((a) => a.startsWith(`${URL_SCHEME}://`));
+    takeFiles(sendToFiles(argv));
     // Running in the tray with no window (a paired computer): open one again.
     // Not during first-launch setup, where the chooser is the only window.
     const reopened = needsMainWindow(mainWindow) && app.isReady() && !instanceStore.needsSetup();
@@ -1740,7 +1775,15 @@ function openMainWindow() {
       dir: app.getPath('userData'),
       openMainWindow,
       getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+      wayland: isWayland(process.platform, process.env),
     });
+    // The machine's own folder, so an isolated or unpackaged run leaves it alone.
+    if (app.isPackaged && !process.env.KORTIX_DESKTOP_USER_DATA) {
+      installSendTo(
+        sendToShortcut({ platform: process.platform, appData: app.getPath('appData'), appName: app.getName(), execPath: process.execPath }),
+        shell,
+      );
+    }
     registerIpc();
     nativeTheme.themeSource = readTheme();
     nativeTheme.on('updated', syncWindowTheme);
@@ -1771,6 +1814,8 @@ function openMainWindow() {
     const firstArgvDeepLink = process.argv.find((a) => a.startsWith(`${URL_SCHEME}://`));
     if (firstArgvDeepLink && !deepLinks.hasPending()) deepLinks.receive(firstArgvDeepLink);
 
+    takeFiles(sendToFiles(process.argv));
+
     app.on('activate', openMainWindow);
 
     // Fallback in case the main window takes longer than 2 s to show: start
@@ -1787,10 +1832,7 @@ function openMainWindow() {
   // macOS: files dropped on the Dock icon, or opened with Kortix from Finder.
   app.on('open-file', (event, filePath) => {
     event.preventDefault();
-    droppedFiles.push(filePath);
-    // macOS sends one event per file: take them together.
-    clearTimeout(droppedFilesTimer);
-    droppedFilesTimer = setTimeout(takeDroppedFiles, 150);
+    takeFiles([filePath]);
   });
 
   app.on('before-quit', flushDirtyStateSync);

@@ -684,6 +684,7 @@
       "quickEntryDescription": "Das Tastenkürzel, das die Eingabeleiste aus jeder App öffnet.",
       "quickEntryOff": "Aus",
       "quickEntryInUse": "Eine andere App verwendet dieses Tastenkürzel, daher öffnet es die Leiste nicht. Wähle ein anderes.",
+      "quickEntryWayland": "Dieser Linux-Desktop (Wayland) erlaubt Apps keine systemweiten Tastenkürzel. Öffne die Leiste über File, Open Quick Entry.",
       "shortcuts": {
         "newTab": "Neuer Tab",
         "closeActiveTab": "Aktive Registerkarte schließen",
@@ -3939,6 +3940,17 @@
       "unmute": "Stummschaltung aufheben",
       "muted": "Benachrichtigungen stummgeschaltet",
       "unmuted": "Stummschaltung aufgehoben"
+    },
+    "system": {
+      "needsOk": "{agent} braucht dein OK",
+      "hasQuestion": "{agent} hat eine Frage",
+      "finished": "{agent} ist fertig",
+      "stopped": "{agent} wurde mit einem Fehler beendet",
+      "allow": "Erlauben",
+      "deny": "Ablehnen",
+      "reply": "Antworten",
+      "notSent": "Deine Antwort wurde nicht gesendet",
+      "notSentBody": "Öffne den Chat und antworte dort."
     }
   },
   "modes": {
@@ -32687,7 +32699,18 @@
     "fileCopied": "Datei kopiert",
     "failed": "Das hat nicht geklappt",
     "downloaded": "{name} heruntergeladen",
-    "downloadFailed": "{name} wurde nicht heruntergeladen"
+    "downloadFailed": "{name} wurde nicht heruntergeladen",
+    "copied": "Kopiert",
+    "printInApp": "Drucke es in der App, die sich geöffnet hat",
+    "why": {
+      "nothingToDownload": "Noch nichts zum Herunterladen",
+      "nothingToFilter": "Noch nichts zum Filtern",
+      "nothingToOpen": "Noch nichts zum Öffnen",
+      "first": "Das ist der erste Eintrag",
+      "last": "Das ist der letzte Eintrag",
+      "empty": "Die Datei ist leer",
+      "loading": "Die Datei wird noch geladen"
+    }
   },
   "desktopApp": {
     "restartToUpdate": "Zum Aktualisieren neu starten",

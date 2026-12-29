@@ -93,7 +93,7 @@ export interface PreferencesCopy {
 
 /** The desktop app's Quick Entry shortcut: the same choices as File ▸ Quick Entry Shortcut. */
 interface QuickEntryShortcutSetting {
-  copy: { title: string; description: string; off: string; inUse: string };
+  copy: { title: string; description: string; off: string; inUse: string; wayland: string };
   state: DesktopQuickEntryShortcut;
   onChange: (shortcut: string | null) => void;
 }
@@ -192,14 +192,16 @@ export function PreferencesTabView({
     <SettingsRow
       label={quickEntry.copy.title}
       description={
-        quickEntry.state.inUse ? (
+        quickEntry.state.unsupported ? (
+          quickEntry.copy.wayland
+        ) : quickEntry.state.inUse ? (
           <span className="text-destructive">{quickEntry.copy.inUse}</span>
         ) : (
           quickEntry.copy.description
         )
       }
     >
-      <Select
+      {quickEntry.state.unsupported ? null : <Select
         value={quickEntry.state.shortcut ?? QUICK_ENTRY_OFF}
         onValueChange={(value) => quickEntry.onChange(value === QUICK_ENTRY_OFF ? null : value)}
       >
@@ -221,7 +223,7 @@ export function PreferencesTabView({
           ))}
           <SelectItem value={QUICK_ENTRY_OFF}>{quickEntry.copy.off}</SelectItem>
         </SelectContent>
-      </Select>
+      </Select>}
     </SettingsRow>
   ) : null;
   const modifierRow = (
@@ -427,6 +429,7 @@ export function PreferencesTab({ embedded = false }: { embedded?: boolean } = {}
               description: t('quickEntryDescription'),
               off: t('quickEntryOff'),
               inUse: t('quickEntryInUse'),
+              wayland: t('quickEntryWayland'),
             },
             state: quickEntryState,
             onChange: (shortcut) =>

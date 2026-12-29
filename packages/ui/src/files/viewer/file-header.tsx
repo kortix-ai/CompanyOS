@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from '../../i18n';
 import { Badge } from '../../primitives/badge';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
@@ -90,6 +91,7 @@ export function FileHeader({
   tI18nHardcoded,
   tHardcodedUi,
 }: FileHeaderProps) {
+  const tWhy = useTranslations('fileActions.why');
   const status = (
     <>
       {/* Edit state indicator */}
@@ -220,6 +222,11 @@ export function FileHeader({
         {/* Additional header actions from parent */}
         {headerActions}
 
+        <Hint
+          side="bottom"
+          label={tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
+          disabledReason={!fileContent && !blobUrl && !rawBlob ? tWhy('nothingToDownload') : null}
+        >
         <Button
           variant="outline"
           onClick={handleDownload}
@@ -229,6 +236,7 @@ export function FileHeader({
           <Download />
           {tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
         </Button>
+        </Hint>
       </div>
     </div>
   );

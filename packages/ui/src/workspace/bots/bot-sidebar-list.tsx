@@ -34,7 +34,7 @@ import {
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useOptionalSidebar } from '../../primitives/sidebar';
-import { successToast } from '../../primitives/toast';
+import { CopyMenuItem } from '../../internal/components/copy-menu-item';
 import type { AgentEditorRow } from '../../customize/agents/agent-tabs';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { createSessionOpenIntent } from '../sidebar/session-open-intent';
@@ -358,7 +358,7 @@ export function BotRowMenu({
 
   const copyLink = () => {
     const url = typeof window === 'undefined' ? href : new URL(href, window.location.origin).toString();
-    void navigator.clipboard?.writeText(url).then(() => successToast(t('linkCopied')));
+    return navigator.clipboard.writeText(url);
   };
 
   return (
@@ -387,10 +387,9 @@ export function BotRowMenu({
               {tFile('openInNewWindow')}
             </DropdownMenuItem>
           ) : null}
-          <DropdownMenuItem onSelect={copyLink}>
-            <LinkIcon />
+          <CopyMenuItem Item={DropdownMenuItem} icon={<LinkIcon />} copy={copyLink}>
             {t('copyLink')}
-          </DropdownMenuItem>
+          </CopyMenuItem>
           <DropdownMenuItem onSelect={() => pins.toggle('top', bot.bot_id)}>
             {pinnedTop ? <PushPinSlashIcon /> : <PushPinIcon />}
             {pinnedTop ? t('unpinTop') : t('pinTop')}

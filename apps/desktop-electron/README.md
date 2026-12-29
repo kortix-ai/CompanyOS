@@ -248,7 +248,8 @@ Enter starts a new session with that prompt. The same bar opens from
 - **macOS.** The bar is a non-activating panel: it takes keys over a
   full-screen app and on every Space, and the app you typed over stays active
   until you press Enter. A Kortix hidden with Command+H stays hidden after Esc.
-- **Linux.** Electron has no global shortcuts under Wayland. Use the menu item.
+- **Linux.** Electron has no global shortcuts under Wayland. Settings says so in
+  place of the shortcut choice, and the menu item opens the bar.
 
 Files: `src/quick-entry.js` (window, shortcut, IPC), `src/quick-entry-rules.js`
 (choices, placement, expiry; tested), `src/quick-entry-preload.js`,
@@ -283,22 +284,43 @@ in-app toast fades after 8 s; the badge stays until you look.
 ## Files, windows and what the system shows
 
 The page asks for these through `kortix:invoke`; `src/native-files.js`,
+`src/clipboard-file.js`, `src/native-notifications.js`, `src/send-to.js`,
 `src/shell-activity.js` and `src/last-place.js` do the work.
 
 | What | Where |
 |---|---|
-| Open in default app, Show in Finder / File Explorer / folder, Copy as file (macOS), Quick Look (macOS), Share (macOS), Save As, Copy path | a file's right-click menu, its ⋯ and the File menu |
+| Open in default app, Show in Finder / File Explorer / folder, Copy file, Quick Look (macOS), Share (macOS), Save As, Copy path | a file's right-click menu, its ⋯ and the File menu |
 | Drag a file out to the desktop, a folder or an email | file cards in a chat |
 | Download progress on the Dock or taskbar icon; a finished download offers Open and Show | every download |
 | Dock menu (macOS), jump list (Windows), tray: new session, the last 3 agents, what works and what needs you | the page sends the list (`set_shell_activity`) |
 | Open in new window, Keep on top, the last place on start | tabs, agent rows, files, the Window menu |
 | Open at login | Settings, Preferences (`login_item`); macOS and Windows |
+| Print: Markdown, images, PDF, web pages, tables, text and code; an Office file opens in its own app | the File menu; grey with no printable file open |
+| The line a chat or a file stood at, after a restart or an update | `data-reopen-scroll` in the page (`packages/ui/src/internal/lib/reopen-scroll.ts`) |
+| "Send to ▸ Kortix" (Windows): the files start a new message in Quick Entry | Explorer; the installed app adds the entry on start, the uninstaller removes it |
 | Find on this page: ⌘F / Ctrl+F | the page's find bar; docs, sheets and transcripts keep their own |
 
 Paths from the page are data: a file is opened, shown or dragged only when this
 run of the app saved it. Files staged for another app live in the app's temp
 folder. Files dropped on the Dock icon fill Quick Entry and are never sent on
 their own.
+
+### System notifications
+
+The page says what happened and what the person can answer
+(`packages/ui/src/internal/lib/desktop-notifications.ts`); the system shows it.
+
+- **Words.** The agent's name and its need ("Worker has a question"), then the
+  question or the action it asks for.
+- **Answers.** macOS and Windows show buttons and a reply field. An approval gets
+  Allow and Deny only when its whole text fits; standing access always opens the
+  chat. A locked screen never answers. Linux: a click opens the chat.
+- **Do Not Disturb.** macOS and Windows give an app no reliable way to read it, so
+  the app does not try. The system holds the banner and its sound back, and the app
+  adds no sound and, in the background, no toast. The badge still counts. While the
+  Kortix window is in front, its own toast still shows.
+- **Refused.** Notifications off for Kortix, or an unsigned build: the in-app toast
+  and sound stand in.
 
 ## Right-click menu
 

@@ -684,6 +684,7 @@
       "quickEntryDescription": "在任意应用中打开提示栏的快捷键。",
       "quickEntryOff": "关闭",
       "quickEntryInUse": "另一个应用正在使用此快捷键，因此它无法打开提示栏。请选择其他快捷键。",
+      "quickEntryWayland": "此 Linux 桌面（Wayland）不允许应用使用全局快捷键。请从 File 菜单的 Open Quick Entry 打开输入栏。",
       "shortcuts": {
         "newTab": "新标签页",
         "closeActiveTab": "关闭活动选项卡",
@@ -3939,6 +3940,17 @@
       "unmute": "取消通知静音",
       "muted": "通知已静音",
       "unmuted": "已取消通知静音"
+    },
+    "system": {
+      "needsOk": "{agent} 需要你的批准",
+      "hasQuestion": "{agent} 有一个问题",
+      "finished": "{agent} 已完成",
+      "stopped": "{agent} 因错误停止",
+      "allow": "允许",
+      "deny": "拒绝",
+      "reply": "回复",
+      "notSent": "你的回答未发送",
+      "notSentBody": "打开聊天，在那里回答。"
     }
   },
   "modes": {
@@ -32687,7 +32699,18 @@
     "fileCopied": "已复制文件",
     "failed": "操作未成功",
     "downloaded": "已下载 {name}",
-    "downloadFailed": "{name} 未能下载"
+    "downloadFailed": "{name} 未能下载",
+    "copied": "已复制",
+    "printInApp": "请在打开的应用中打印",
+    "why": {
+      "nothingToDownload": "还没有可下载的内容",
+      "nothingToFilter": "还没有可筛选的内容",
+      "nothingToOpen": "还没有可打开的内容",
+      "first": "这是第一个",
+      "last": "这是最后一个",
+      "empty": "文件为空",
+      "loading": "文件仍在加载"
+    }
   },
   "desktopApp": {
     "restartToUpdate": "重启以更新",

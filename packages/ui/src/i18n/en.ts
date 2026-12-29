@@ -2571,6 +2571,17 @@ const catalog = {
       "unmute": "Unmute notifications",
       "muted": "Notifications muted",
       "unmuted": "Notifications unmuted"
+    },
+    "system": {
+      "needsOk": "{agent} needs your OK",
+      "hasQuestion": "{agent} has a question",
+      "finished": "{agent} finished",
+      "stopped": "{agent} stopped with an error",
+      "allow": "Allow",
+      "deny": "Deny",
+      "reply": "Reply",
+      "notSent": "Your answer was not sent",
+      "notSentBody": "Open the chat to answer there."
     }
   },
   "workspaceOnboarding": {
@@ -15355,7 +15366,18 @@ const catalog = {
     "fileCopied": "File copied",
     "failed": "That did not work",
     "downloaded": "Downloaded {name}",
-    "downloadFailed": "{name} did not download"
+    "downloadFailed": "{name} did not download",
+    "copied": "Copied",
+    "printInApp": "Print it from the app that opened",
+    "why": {
+      "nothingToDownload": "Nothing to download yet",
+      "nothingToFilter": "Nothing to filter yet",
+      "nothingToOpen": "Nothing to open yet",
+      "first": "This is the first one",
+      "last": "This is the last one",
+      "empty": "The file is empty",
+      "loading": "The file is still loading"
+    }
   },
   "desktopApp": {
     "restartToUpdate": "Restart to update",

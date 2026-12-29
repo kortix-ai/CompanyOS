@@ -33,6 +33,7 @@
  */
 import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
+import { markTiming } from '../../lib/server-timing';
 import { createRoute, z } from '@hono/zod-openapi';
 import { MAX_SESSION_ATTACHMENT_BYTES } from '@kortix/shared';
 import {
@@ -252,12 +253,17 @@ export function registerSessionLogRoutes(): void {
       }
       blobUploads.add(scope.sessionId);
       try {
+        markTiming('blob-body-start');
         const bytes = await readBlobBody(c.req.raw, config.SESSION_LOG_BLOB_READ_MS);
+        markTiming('blob-body-read');
         if (bytes === 'large') return c.json({ error: TOO_LARGE }, 413);
         if (bytes === 'late') return c.json({ error: 'The body was not received in time' }, 408);
         if (createHash('sha256').update(bytes).digest('hex') !== sha256) return c.json({ error: 'The body sha256 does not match the path' }, 400);
         if (!(await sessionExists(scope))) return c.json({ error: 'Session not found' }, 404);
-        return c.json({ ref: await storeSessionLogBlob(scope, sha256, mime, bytes) }, 200);
+        markTiming('blob-store-start');
+        const ref = await storeSessionLogBlob(scope, sha256, mime, bytes);
+        markTiming('blob-stored');
+        return c.json({ ref }, 200);
       } finally {
         blobUploads.delete(scope.sessionId);
       }

@@ -662,7 +662,7 @@ describe('cost explorer request count', () => {
     expect(counts).toEqual({ 'cost-summary': 1, 'cost-by-project': 1 });
   });
 
-  test('the sessions level fetches each of its two queries exactly once', async () => {
+  test('the sessions level fetches each of its three queries exactly once', async () => {
     const counts = await countRequests('project=p1', [
       {
         name: 'cost-summary',
@@ -670,6 +670,22 @@ describe('cost explorer request count', () => {
           buildCostSummaryQuery(
             { accountId: 'acct', projectId: 'p1', from: range.from, to: range.to },
             costSources,
+          ),
+      },
+      {
+        name: 'owner-catalog',
+        build: (range) =>
+          buildSessionCostsListQuery(
+            {
+              accountId: 'acct',
+              projectId: 'p1',
+              limit: 100,
+              offset: 0,
+              from: range.from,
+              to: range.to,
+              sort: 'total_desc',
+            },
+            sessionSources,
           ),
       },
       {
@@ -690,7 +706,7 @@ describe('cost explorer request count', () => {
       },
     ]);
 
-    expect(counts).toEqual({ 'cost-summary': 1, 'session-list': 1 });
+    expect(counts).toEqual({ 'cost-summary': 1, 'owner-catalog': 1, 'session-list': 1 });
   });
 
   // L3. `useCostSummary` here is scoped to a single session but still carries

@@ -34,6 +34,11 @@ import { CostExportButton, type SessionCostExportFilters } from './cost-export-b
 import { COST_TABLE_CLASS, CostLevelShell } from './cost-level-shell';
 import { CostSortHeader } from './cost-sort-header';
 
+export interface SessionOwnerOption {
+  id: string;
+  label: string;
+}
+
 export interface SessionsLevelFilters {
   ownerId: string | null;
   sort: SessionCostSort;
@@ -107,6 +112,37 @@ export function applySessionSort(
 }
 
 /**
+ * The owner-catalog fetch's page size — deliberately the API's actual
+ * ceiling (`MAX_COST_LIMIT` in `apps/api/src/shared/cost-window.ts`, which
+ * `parseCostPagination` enforces on every `/usage/session-costs` request),
+ * not the visible table's `SESSION_COST_PAGE_SIZE` (25). This query exists
+ * only to enumerate owners for the dropdown, so it should see as much of the
+ * window as the API allows in one request — the same route already serves
+ * up to `CSV_ROW_CAP` rows for CSV export, so a wider single-purpose fetch
+ * here is established practice, not a new load concern. Kept as a literal
+ * (not imported) because `apps/api` is a separate deployable the web app
+ * does not import from; the SDK does not re-export server-side constants.
+ */
+const SESSION_OWNER_CATALOG_LIMIT = 100;
+
+/**
+ * Owners dedupe by id, name wins over email — "what did Marko spend?" needs
+ * a name, not an address — and a session with no owner contributes nothing.
+ * Sorted alphabetically so the list is scannable rather than activity-order.
+ */
+export function collectOwnerOptions(sessions: readonly SessionCostSummary[]): SessionOwnerOption[] {
+  const labelById = new Map<string, string>();
+  for (const session of sessions) {
+    if (!session.owner_id) continue;
+    if (labelById.has(session.owner_id)) continue;
+    labelById.set(session.owner_id, session.owner_name || session.owner_email || 'Unknown owner');
+  }
+  return Array.from(labelById, ([id, label]) => ({ id, label })).sort((a, b) =>
+    a.label.localeCompare(b.label),
+  );
+}
+
+/**
  * Query input for the table itself — every active filter (owner, sort, page)
  * forwarded to `useSessionCosts` untouched. Extracted as its own pure
  * function so the pass-through can be asserted directly, rather than through
@@ -125,6 +161,37 @@ export function buildSessionsLevelListInput(
     to: range.to,
     sort: filters.sort,
     ownerId: filters.ownerId ?? undefined,
+  };
+}
+
+/**
+ * Query input for the Owner filter's own option list. Deliberately omits the
+ * owner filter and pins page one, sorted by spend: this is the one fetch in
+ * the level that must never narrow by owner, or picking an owner would
+ * immediately collapse the dropdown to that single entry. There is no
+ * dedicated "list owners" endpoint (this level's interfaces are
+ * `useSessionCosts` / `useCostSummary` only), so this reuses the same
+ * session list, at `SESSION_OWNER_CATALOG_LIMIT` — the API's own maximum
+ * page size, not the visible table's smaller page.
+ *
+ * Known limitation: the catalog still reflects only the top
+ * `SESSION_OWNER_CATALOG_LIMIT` sessions by spend for the window — an owner
+ * whose individual sessions never crack that page (regardless of large
+ * cumulative spend spread across many cheap sessions) will not appear until
+ * one of their sessions does. The Owner control surfaces this directly (see
+ * the `Hint` in `SessionsLevel`) rather than filtering silently.
+ */
+export function buildSessionsLevelOwnerCatalogInput(
+  projectId: string,
+  range: CostRange,
+): SessionsLevelListInput {
+  return {
+    projectId,
+    limit: SESSION_OWNER_CATALOG_LIMIT,
+    offset: 0,
+    from: range.from,
+    to: range.to,
+    sort: 'total_desc',
   };
 }
 

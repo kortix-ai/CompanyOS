@@ -101,7 +101,7 @@ describe('downloads', () => {
     expect(sent).toEqual([{ id: expect.any(String), key: 'reports/q3.pdf', name: 'q3.pdf', state: 'completed', canOpen: true }]);
     await native.invoke('file_open', { id: sent[0].id });
     native.invoke('file_reveal', { id: sent[0].id });
-    native.invoke('file_copy_path', { id: sent[0].id });
+    await native.invoke('file_copy_path', { id: sent[0].id });
     expect(calls).toContainEqual(['open', saved]);
     expect(calls).toContainEqual(['reveal', saved]);
     expect(calls).toContainEqual(['text', saved]);

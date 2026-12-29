@@ -18,12 +18,12 @@ function fakeShell(platform) {
 }
 
 describe('attention badge', () => {
-  it('shows the unseen count on the macOS Dock and the Linux launcher', () => {
-    for (const platform of ['darwin', 'linux']) {
+  it('shows the unseen count on the macOS Dock, and nothing on Linux', () => {
+    for (const [platform, shown] of [['darwin', [['badge', 3], ['badge', 0]]], ['linux', []]]) {
       const { calls, shell } = fakeShell(platform);
       setAttentionBadge(shell, 3);
       setAttentionBadge(shell, 0);
-      expect(calls).toEqual([['badge', 3], ['badge', 0]]);
+      expect(calls).toEqual(shown);
     }
   });
 

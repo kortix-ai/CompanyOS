@@ -33,17 +33,17 @@ function dotImage(nativeImage) {
 }
 
 /**
- * macOS and Linux show the number (`app.setBadgeCount`: the Dock tile, the
- * Unity launcher). Windows has no count API, so it gets an overlay dot with the
- * count in its accessible description. 0 removes the badge.
+ * macOS shows the number on the Dock tile. Windows has no count API, so it gets
+ * an overlay dot with the count in its accessible description. Linux has no
+ * badge: Electron 44 removed it. 0 removes the badge.
  */
 function setAttentionBadge({ app, window, nativeImage, platform }, count) {
   if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid badge count.');
-  if (platform !== 'win32') {
+  if (platform === 'darwin') {
     app.setBadgeCount(count);
     return;
   }
-  if (!window || window.isDestroyed()) return;
+  if (platform !== 'win32' || !window || window.isDestroyed()) return;
   if (count === 0) {
     window.setOverlayIcon(null, '');
     return;

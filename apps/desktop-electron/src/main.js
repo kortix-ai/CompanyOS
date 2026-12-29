@@ -16,7 +16,7 @@
 // `window.__TAURI__` bridge shape (see preload.js) so the web app's desktop
 // bridge (apps/web/src/lib/desktop.ts) runs UNCHANGED.
 
-const { app, BrowserWindow, Menu, Notification, ShareMenu, dialog, shell, ipcMain, nativeImage, nativeTheme, safeStorage, clipboard, globalShortcut, powerMonitor, session } = require('electron');
+const { app, BrowserWindow, Menu, Notification, ShareMenu, dialog, shell, ipcMain, nativeImage, nativeTheme, safeStorage, clipboard, ClipboardItem, globalShortcut, powerMonitor, session } = require('electron');
 const path = require('node:path');
 
 // Name comes from the bundle (productName): "Kortix" for prod, "Kortix Dev" for
@@ -362,13 +362,7 @@ const nativeFiles = createNativeFiles({
       .getFileIcon(filePath, { size: 'normal' })
       .catch(() => nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'tray', 'tray.png'))),
   popupShare: (filePath, window) => new ShareMenu({ filePaths: [filePath] }).popup({ window }),
-  copyFile: (filePath) =>
-    copyFileToClipboard(filePath, {
-      platform: process.platform,
-      clipboard,
-      env: process.env,
-      run: require('node:util').promisify(require('node:child_process').execFile),
-    }),
+  copyFile: (filePath) => copyFileToClipboard(filePath, { platform: process.platform, clipboard, ClipboardItem }),
   getWindow: frontWindow,
 });
 
@@ -1074,6 +1068,8 @@ function writeBasicAuthStore(store) {
   }
 }
 
+// ponytail: the synchronous safeStorage calls leave in Electron 46. The async ones never settle on
+// Linux without a session bus (45.8.2), which would hang the sign-in; move to them with a timeout.
 function canRememberBasicCredential() {
   try {
     return safeStorage.isEncryptionAvailable();

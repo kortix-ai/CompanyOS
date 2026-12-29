@@ -7,6 +7,7 @@ import {
   DRAWER_MIN_PEEK,
   PEEK_CARD_VEIL,
   SIDEBAR_DIM,
+  androidDrawerWidth,
   drawerSwipeEdgeWidth,
   peekCardFrame,
   projectDrawerWidth,
@@ -32,6 +33,23 @@ describe('projectDrawerWidth', () => {
   test('no window yet: 0, never NaN', () => {
     expect(projectDrawerWidth(0)).toBe(0);
     expect(projectDrawerWidth(Number.NaN)).toBe(0);
+  });
+});
+
+describe('androidDrawerWidth', () => {
+  test('a phone: the whole window, so the drawer covers the page', () => {
+    expect(androidDrawerWidth(360)).toBe(360);
+    expect(androidDrawerWidth(411.4)).toBe(411.4);
+  });
+
+  test('a tablet, an unfolded phone, landscape: the 360dp sidebar', () => {
+    expect(androidDrawerWidth(600)).toBe(DRAWER_MAX_WIDTH);
+    expect(androidDrawerWidth(1280)).toBe(DRAWER_MAX_WIDTH);
+  });
+
+  test('no window yet: 0, never NaN', () => {
+    expect(androidDrawerWidth(0)).toBe(0);
+    expect(androidDrawerWidth(Number.NaN)).toBe(0);
   });
 });
 

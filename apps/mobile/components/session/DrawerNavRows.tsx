@@ -1,7 +1,9 @@
 import React from 'react';
 import { Pressable, View } from 'react-native';
-import { CaretUpDownIcon, type AppIcon } from '@/lib/icons';
+import { CaretUpDownIcon, XIcon, type AppIcon } from '@/lib/icons';
 import { Avatar } from '@/components/kortix/avatar';
+import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
+import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { useLanguage } from '@/contexts';
@@ -82,6 +84,7 @@ export function SwitcherRow({
   projectIcon,
   projectGlyph,
   onPress,
+  onClose,
 }: {
   /** The open workspace's name. */
   projectName: string;
@@ -89,6 +92,8 @@ export function SwitcherRow({
   projectIcon?: string | null;
   projectGlyph?: { name: string; color: string } | null;
   onPress: () => void;
+  /** Android: the drawer covers the page, so its close button ends this row. */
+  onClose?: () => void;
 }) {
   const { t } = useLanguage();
   const label = projectName
@@ -99,16 +104,16 @@ export function SwitcherRow({
     // (Workspaces ux.md §3: one concept, so no account avatar and no
     // "in <account>" line). No fill at rest (in light mode `bg-card` equals
     // the drawer surface, so a fill never showed); `bg-secondary` pressed.
-    // One button edge to edge; inner views ignore touches so every part
+    // One button edge to edge (up to the close button); inner views ignore touches so every part
     // presses it.
-    <View className="px-1 pb-1">
+    <View className={cn('px-1 pb-1', onClose && 'flex-row items-center pr-2')}>
       <Pressable
         onPress={onPress}
         hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel={label}
         style={SWITCHER_ROW_RADIUS_STYLE}
-        className="flex-row items-center gap-3 rounded-full px-3 py-2 active:bg-sidebar-accent">
+        className={cn('flex-row items-center gap-3 rounded-full px-3 py-2 active:bg-sidebar-accent', onClose && 'min-w-0 flex-1')}>
         <View pointerEvents="none">
           <Avatar
             chalk
@@ -133,6 +138,17 @@ export function SwitcherRow({
           <Icon as={CaretUpDownIcon} size={15} className="shrink-0 text-muted-foreground" />
         </View>
       </Pressable>
+      {onClose ? (
+        <Button
+          variant="ghost"
+          size={HEADER_BUTTON_SIZE}
+          className="rounded-full"
+          onPress={onClose}
+          accessibilityLabel={t('sidebar.closeMenu', 'Close menu')}
+          hitSlop={{ top: 8, bottom: 8, right: 8 }}>
+          <Icon as={XIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
+        </Button>
+      ) : null}
     </View>
   );
 }

@@ -579,6 +579,7 @@
     }
   },
   "sidebar": {
+    "closeMenu": "Fechar menu",
     "files": "Arquivos",
     "review": "Revisão",
     "reviewPending": "Revisão, {{count}} pendentes",

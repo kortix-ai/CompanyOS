@@ -988,6 +988,7 @@ describe('sidebar and accent locale parity', () => {
     'sessions',
     'shared',
     'automated',
+    'closeMenu',
     'newSession',
     'search',
     'account',

@@ -190,7 +190,7 @@ export function QueuePanel({
         accessibilityState={{ expanded }}
         accessibilityLabel={expanded ? label : `${label}. ${preview}`}
         accessibilityHint={expanded ? 'Hides the queued messages' : 'Shows the queued messages'}
-        className="w-full justify-start rounded-2xl">
+        className="w-full justify-start rounded-2xl px-2">
         <Icon
           as={failed.length ? WarningCircleIcon : ClockIcon}
           size={16}
@@ -220,7 +220,7 @@ export function QueuePanel({
           keyboardShouldPersistTaps="handled"
         />
       )}
-      <Separator className="mx-2 mt-1" />
+      <Separator className="mx-2 mt-1 w-auto" />
     </View>
   );
 }

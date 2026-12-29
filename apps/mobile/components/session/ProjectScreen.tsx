@@ -28,13 +28,13 @@ import { useStackMotion } from '@/lib/ui/reduce-motion';
 import { useMotionStore } from '@/stores/motion-store';
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { useProjectSessionConnect } from '@/lib/session/project-connect';
-import { markComposerFocus } from '@/lib/onboarding/composer-handoff';
+import { cancelComposerFocus, markComposerFocus } from '@/lib/onboarding/composer-handoff';
 import { useToast } from '@/components/kortix/toast-provider';
 import { useLeaveMissingProject } from '@/lib/projects/confirm-project';
 import { useProjectHomeSend } from '@/components/session/use-project-home-send';
 import { useProjectStack } from '@/components/session/use-project-stack';
 import { useLastViewedThread } from '@/components/session/use-last-viewed-thread';
-import { Keyboard, View, useWindowDimensions } from 'react-native';
+import { Keyboard, Platform, View, useWindowDimensions } from 'react-native';
 import { Stack, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
@@ -108,7 +108,7 @@ import {
 import { SubAgentListSheet } from '@/components/session/SubAgentListSheet';
 import type { SheetRef } from '@/components/kortix/sheet';
 import { Drawer } from 'react-native-drawer-layout';
-import { DrawerPeekCard, DrawerSidebarDim, useDrawerBackdropColor } from '@/components/session/DrawerPeekCard';
+import { DrawerPeekCard, DrawerSidebarDim, useDrawerColors } from '@/components/session/DrawerPeekCard';
 import { haptics, useOpenHaptic } from '@/lib/haptics';
 import {
   useProject,
@@ -122,6 +122,7 @@ import {
   DRAWER_OPEN_ACTIVATION,
   DRAWER_OPEN_FAIL_LEFT,
   drawerSwipeEdgeWidth,
+  androidDrawerWidth,
   projectDrawerWidth,
 } from '@/lib/ui/drawer-layout';
 import { useReviewNeedsYou } from '@/lib/review/use-review';
@@ -245,6 +246,8 @@ type StackScreenListeners = Extract<
   (...args: never[]) => unknown
 >;
 
+/** Android's drawer slides over the page; on iOS the page slides off the sidebar. */
+const ANDROID_DRAWER = Platform.OS === 'android';
 /** The Settings sheet's options (`account`): a native page sheet, swipe down to close. */
 const SETTINGS_SHEET_OPTIONS = { presentation: 'modal', gestureEnabled: true } as const;
 /** Sub-page route options: iOS full-screen swipe-back enabled. */
@@ -577,6 +580,9 @@ export function ProjectScreen() {
   // committed swipe. Not in `openDrawer`: the Drawer calls `onOpen` again
   // after the `open` prop changes and on a rerender, with no state change.
   useOpenHaptic(drawerOpen);
+  useEffect(() => {
+    if (drawerOpen) cancelComposerFocus();
+  }, [drawerOpen]);
   // Stable handlers, so a memoized SessionPage skips parent re-renders.
   // The drawer swap a tap recorded (below) and the view the store shows.
   const drawerSwapRef = useRef<string | null>(null);
@@ -593,20 +599,20 @@ export function ProjectScreen() {
   // and the swipe area follow the window (rotation, iPad split view) and the
   // route on top.
   const { width: windowWidth } = useWindowDimensions();
-  const drawerWidth = projectDrawerWidth(windowWidth);
-  const drawerBackdrop = useDrawerBackdropColor();
+  const drawerWidth = ANDROID_DRAWER ? androidDrawerWidth(windowWidth) : projectDrawerWidth(windowWidth);
+  const { backdrop: drawerBackdrop, surface: drawerSurface } = useDrawerColors();
   const [topRouteName, setTopRouteName] = useState<string>(PROJECT_HOME_ROUTE);
   const drawerStyle = useMemo(
     () => ({
       width: drawerWidth,
-      backgroundColor: 'transparent',
+      backgroundColor: drawerSurface,
       shadowColor: 'transparent',
       shadowOpacity: 0,
       shadowRadius: 0,
       shadowOffset: { width: 0, height: 0 },
       elevation: 0,
     }),
-    [drawerWidth]
+    [drawerWidth, drawerSurface]
   );
   // Closed, the pan starts only on a rightward move: a leftward swipe on the
   // page (a code block scrolled forward, a row's swipe action) never opens
@@ -1461,7 +1467,9 @@ export function ProjectScreen() {
         // (DrawerPeekCard), and the sidebar darkens while the card covers it
         // (DrawerSidebarDim). "slide" moved both together, one flat sheet. The
         // overlay is transparent: a tap on the peek strip closes.
-        drawerType="back"
+        // Android (Jay, 2026-12-29): a translucent overlay as wide as the phone
+        // slides over the page, which stays still ("front").
+        drawerType={ANDROID_DRAWER ? 'front' : 'back'}
         drawerStyle={drawerStyle}
         style={{ backgroundColor: drawerBackdrop }}
         overlayStyle={{ backgroundColor: 'transparent' }}

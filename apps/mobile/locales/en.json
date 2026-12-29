@@ -628,6 +628,7 @@
     }
   },
   "sidebar": {
+    "closeMenu": "Close menu",
     "files": "Files",
     "review": "Review",
     "reviewPending": "Review, {{count}} pending",

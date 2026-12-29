@@ -88,7 +88,7 @@ import { openPastedText } from '@/stores/pasted-text-store';
 import { useComposerModels, useProjectDetail } from '@/lib/projects/hooks';
 import type { AttachedFile } from '@/lib/session/attachments';
 import { uploadErrorMessage } from '@/lib/session/composer-uploads';
-import { subscribeComposerFocus, takeComposerFocus } from '@/lib/onboarding/composer-handoff';
+import { subscribeComposerFocus, subscribeComposerFocusCancel, takeComposerFocus } from '@/lib/onboarding/composer-handoff';
 import { draftKey } from '@/lib/session/composer-draft';
 import { useComposerDraft } from '@/lib/session/use-composer-draft';
 import { appendSharedText } from '@/lib/share-intent';
@@ -233,9 +233,14 @@ export function ProjectHome({
     };
     const frame = requestAnimationFrame(focusUnlessFocused);
     const retries = COMPOSER_FOCUS_RETRY_MS.map((ms) => setTimeout(focusUnlessFocused, ms));
-    return () => {
+    const cancel = () => {
       cancelAnimationFrame(frame);
       retries.forEach(clearTimeout);
+    };
+    const unsubscribe = subscribeComposerFocusCancel(cancel);
+    return () => {
+      unsubscribe();
+      cancel();
     };
   }, [focusRequest, isScreenFocused]);
   // Ask AI: the artifact this chat starts with, read again so the send names

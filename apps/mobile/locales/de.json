@@ -579,6 +579,7 @@
     }
   },
   "sidebar": {
+    "closeMenu": "Menü schließen",
     "files": "Dateien",
     "review": "Prüfung",
     "reviewPending": "Prüfung, {{count}} ausstehend",

@@ -585,6 +585,7 @@
     }
   },
   "sidebar": {
+    "closeMenu": "Fermer le menu",
     "files": "Fichiers",
     "review": "Révision",
     "reviewPending": "Révision, {{count}} en attente",

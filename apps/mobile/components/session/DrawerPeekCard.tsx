@@ -1,11 +1,12 @@
 /**
  * DrawerPeekCard — the project page as a card while the project drawer opens.
- * It wraps the `Drawer`'s children in `ProjectScreen`.
+ * It wraps the `Drawer`'s children in `ProjectScreen`. iOS only: on Android the
+ * drawer is an overlay (`androidDrawerWidth`) and the page stays as it is.
  *
  * `react-native-drawer-layout` (`drawerType="back"`) keeps the sidebar still
  * and moves the page over it by the drawer width. This card adds, from the
  * drawer's progress on the UI thread (`peekCardFrame`, `lib/ui/drawer-layout.ts`):
- * - corner radius 55pt (iOS) / 28pt (Android), the display corners, as soon
+ * - corner radius 55pt, the display corners, as soon
  *   as the card leaves rest (0 at rest). A step, not a ramp: a radius that
  *   changes every frame re-rasterizes the clip of a full-screen view on every
  *   frame of the drawer's travel.
@@ -19,56 +20,28 @@
  * The card keeps its full size: a scaled card left a gap beside the sidebar.
  */
 import * as React from 'react';
-import { Platform, StyleSheet, View, type ViewProps } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { useDrawerProgress } from 'react-native-drawer-layout';
-import Animated, { useAnimatedProps, useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { useColorScheme } from 'nativewind';
 
-import { PEEK_CARD_RADIUS, SIDEBAR_DIM, peekCardFrame, sidebarDim } from '@/lib/ui/drawer-layout';
-import { THEME } from '@/lib/utils/theme';
+import { ANDROID_DRAWER_PAGE_BLUR, ANDROID_DRAWER_SURFACE_ALPHA, PEEK_CARD_RADIUS, SIDEBAR_DIM, peekCardFrame, sidebarDim } from '@/lib/ui/drawer-layout';
+import { THEME, withAlpha } from '@/lib/utils/theme';
 
-const RADIUS = Platform.OS === 'ios' ? PEEK_CARD_RADIUS.ios : PEEK_CARD_RADIUS.android;
+const RADIUS = PEEK_CARD_RADIUS;
 
 /**
- * Android drawer wrapper: avoids toggling full-screen `boxShadow` and rounded
- * `overflow: 'hidden'` clipping on the live `Stack` (which causes a frame-1
- * GPU/RenderNode hitch on open/close). Caches the card into a hardware texture
- * only while sliding (`renderToHardwareTextureAndroid`) and drops it when
- * settled so normal scrolling pays zero offscreen passes.
+ * Android: the page does not move, the translucent drawer slides over it. The
+ * page blurs as the drawer comes in, so its text and icons never read through
+ * the drawer's rows, and is sharp again as it leaves. Closed, it has no filter
+ * at all. Android 11 and older draw no blur.
  */
-function AndroidDrawerPeekCard({ children }: { children: React.ReactNode }) {
+function AndroidDrawerPage({ children }: { children: React.ReactNode }) {
   const progress = useDrawerProgress();
-  const { colorScheme } = useColorScheme();
-  const isDark = colorScheme === 'dark';
-  const surface = isDark ? THEME.dark.background : THEME.light.background;
-  const veilColor = isDark ? THEME.dark.card : THEME.light.background;
-  const edge = isDark ? THEME.dark.border : THEME.light.border;
-  const edgeWidth = isDark ? 1 : StyleSheet.hairlineWidth;
-
-  const sliding = useDerivedValue(() => progress.value > 0.001 && progress.value < 0.999);
-  const cardProps = useAnimatedProps<ViewProps>(() => ({
-    renderToHardwareTextureAndroid: sliding.value,
-  }));
-  const veilStyle = useAnimatedStyle(() => ({
-    opacity: peekCardFrame(progress.value, 0).veil,
-  }));
-  const edgeStyle = useAnimatedStyle(() => ({
-    opacity: Math.min(1, progress.value * 4),
-  }));
-
-  return (
-    <Animated.View animatedProps={cardProps} style={[styles.androidCard, { backgroundColor: surface }]}>
-      {children}
-      <Animated.View
-        pointerEvents="none"
-        style={[StyleSheet.absoluteFill, { backgroundColor: veilColor }, veilStyle]}
-      />
-      <Animated.View
-        pointerEvents="none"
-        style={[styles.androidEdge, { width: edgeWidth, backgroundColor: edge }, edgeStyle]}
-      />
-    </Animated.View>
-  );
+  // Whole dp: the last pixels of the spring do not redraw the page.
+  const blur = useDerivedValue(() => Math.round(Math.min(Math.max(progress.value, 0), 1) * ANDROID_DRAWER_PAGE_BLUR));
+  const blurStyle = useAnimatedStyle(() => ({ filter: blur.value > 0 ? [{ blur: blur.value }] : [] }));
+  return <Animated.View style={[styles.card, blurStyle]}>{children}</Animated.View>;
 }
 
 function IosDrawerPeekCard({ children }: { children: React.ReactNode }) {
@@ -117,7 +90,7 @@ function IosDrawerPeekCard({ children }: { children: React.ReactNode }) {
 }
 
 export function DrawerPeekCard({ children }: { children: React.ReactNode }) {
-  if (Platform.OS === 'android') return <AndroidDrawerPeekCard>{children}</AndroidDrawerPeekCard>;
+  if (Platform.OS === 'android') return <AndroidDrawerPage>{children}</AndroidDrawerPage>;
   return <IosDrawerPeekCard>{children}</IosDrawerPeekCard>;
 }
 
@@ -126,8 +99,6 @@ const styles = StyleSheet.create({
   card: { flex: 1 },
   clip: { flex: 1, overflow: 'hidden', borderCurve: 'continuous' },
   iosEdge: { borderCurve: 'continuous' },
-  androidCard: { flex: 1 },
-  androidEdge: { position: 'absolute', top: 0, bottom: 0, left: 0 },
   sidebar: { flex: 1 },
   dim: { backgroundColor: THEME.dark.primaryForeground },
 });
@@ -139,24 +110,6 @@ const styles = StyleSheet.create({
  * BEHIND the page. It takes no touches, and it is transparent whenever the
  * drawer is open, so the sidebar is never dimmed while someone uses it.
  */
-function AndroidDrawerSidebarDim({ children }: { children: React.ReactNode }) {
-  const progress = useDrawerProgress();
-  const { colorScheme } = useColorScheme();
-  const max = colorScheme === 'dark' ? SIDEBAR_DIM.dark : SIDEBAR_DIM.light;
-  // No dependency array: on native, Reanimated tracks the closure (`max`) itself.
-  const dimStyle = useAnimatedStyle(() => ({ opacity: sidebarDim(progress.value, max) }));
-  // Hide the closed drawer from Android GPU overdraw behind the full-screen page.
-  const visible = useDerivedValue(() => (progress.value > 0.001 ? 1 : 0));
-  const visibilityStyle = useAnimatedStyle(() => ({ opacity: visible.value }));
-
-  return (
-    <Animated.View style={[styles.sidebar, visibilityStyle]}>
-      {children}
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.dim, dimStyle]} />
-    </Animated.View>
-  );
-}
-
 function IosDrawerSidebarDim({ children }: { children: React.ReactNode }) {
   const progress = useDrawerProgress();
   const { colorScheme } = useColorScheme();
@@ -173,12 +126,21 @@ function IosDrawerSidebarDim({ children }: { children: React.ReactNode }) {
 }
 
 export function DrawerSidebarDim({ children }: { children: React.ReactNode }) {
-  if (Platform.OS === 'android') return <AndroidDrawerSidebarDim>{children}</AndroidDrawerSidebarDim>;
+  if (Platform.OS === 'android') return <View style={styles.sidebar}>{children}</View>;
   return <IosDrawerSidebarDim>{children}</IosDrawerSidebarDim>;
 }
 
-/** The surface behind the card: the sidebar's own, so the card's corners show it. */
-export function useDrawerBackdropColor(): string {
+/**
+ * The drawer's colours. `backdrop`, behind the card: the sidebar's own, so the
+ * card's corners show it. `surface`, the drawer's fill: none on iOS, where the
+ * backdrop shows; on Android the translucent overlay.
+ */
+export function useDrawerColors(): { backdrop: string; surface: string } {
   const { colorScheme } = useColorScheme();
-  return colorScheme === 'dark' ? THEME.dark.chromeBackground : THEME.light.chromeBackground;
+  const tone = colorScheme === 'dark' ? 'dark' : 'light';
+  const chrome = THEME[tone].chromeBackground;
+  return {
+    backdrop: chrome,
+    surface: Platform.OS === 'android' ? withAlpha(chrome, ANDROID_DRAWER_SURFACE_ALPHA[tone]) : 'transparent',
+  };
 }

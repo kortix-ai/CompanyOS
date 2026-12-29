@@ -11,6 +11,9 @@
  * covers the sidebar, the sidebar darkens (`sidebarDim`): two layers, not one
  * sheet moving sideways.
  *
+ * That is iOS. Android has no peek card: its drawer is a translucent overlay as
+ * wide as the phone that slides over the page (`androidDrawerWidth`).
+ *
  * Pure data: unit-tested under `bun test` (`drawer-layout.test.ts`).
  */
 
@@ -38,12 +41,34 @@ export function projectDrawerWidth(windowWidth: number): number {
   return Math.max(0, Math.min(width, windowWidth - DRAWER_MIN_PEEK));
 }
 
+/** From this window width on, Android keeps the 360dp sidebar: a tablet, an unfolded phone, landscape. */
+export const ANDROID_DRAWER_FULL_WIDTH_BELOW = 600;
+/**
+ * The Android drawer's surface: the sidebar colour at this alpha, over the page
+ * blurred by `ANDROID_DRAWER_PAGE_BLUR`. The page's colours show softly through
+ * it, and every row stays readable.
+ */
+export const ANDROID_DRAWER_SURFACE_ALPHA = { light: 0.78, dark: 0.74 } as const;
+/** The blur of the page under the open Android drawer (dp). */
+export const ANDROID_DRAWER_PAGE_BLUR = 24;
+
+/**
+ * The Android drawer (Jay, 2026-12-29): an overlay that slides over the page
+ * from the left, not a sidebar behind it. On a phone it is as wide as the
+ * window, so no strip of the page is left to tap: a close button, Back and a
+ * leftward swipe close it.
+ */
+export function androidDrawerWidth(windowWidth: number): number {
+  if (!(windowWidth > 0)) return 0;
+  return windowWidth < ANDROID_DRAWER_FULL_WIDTH_BELOW ? windowWidth : DRAWER_MAX_WIDTH;
+}
+
 /**
  * The peek card's corner radius once the drawer is open: close to the
  * display corners of a current iPhone (44–55pt), so the card reads as the
- * screen itself moved aside. Android displays vary; 28 stays inside them.
+ * screen itself moved aside. iOS only.
  */
-export const PEEK_CARD_RADIUS = { ios: 55, android: 28 } as const;
+export const PEEK_CARD_RADIUS = 55;
 /**
  * The veil over the open card: the page's own colour at this alpha, so the
  * page's content fades toward the surface (Claude iOS; Jay, 2026-11-11). Not

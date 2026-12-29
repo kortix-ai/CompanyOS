@@ -11,6 +11,7 @@ import { colorScheme as nativewindColorScheme, useColorScheme } from 'nativewind
 import { SESSION_FIXTURE } from '@kortix/shared/session-fixture';
 import type { SessionPrompt } from '@kortix/sdk';
 
+import { ConnectStates } from '@/components/debug/ConnectStates';
 import { Composer } from '@/components/kortix/composer';
 import { PermissionPromptCard } from '@/components/session/PermissionPromptCard';
 import { SessionAccessPrompt } from '@/components/session/SessionAccessPrompt';
@@ -267,6 +268,10 @@ export function SessionStatesScreen() {
               onReject={noop}
             />
           </State>
+        </Group>
+
+        <Group title="Connect an app">
+          <ConnectStates state={State} />
         </Group>
 
         <Group title="A reply that failed">

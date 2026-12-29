@@ -1238,7 +1238,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // drawer, which stays open under it: closing the sheet returns to the
   // sidebar. A second tap finds the sheet on top and does nothing
   // (`drawerRouteMove` → `none`). On Android the sheet renders inside the
-  // page card, which the open drawer pushes aside, so the drawer closes first.
+  // page card, which the open drawer covers, so the drawer closes first.
   const goToAccount = useCallback(() => {
     if (Platform.OS === 'android') {
       navigateOnce(() => onNavigateRoute(PROJECT_ACCOUNT_ROUTE));
@@ -1308,6 +1308,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
         projectIcon={project?.icon}
         projectGlyph={project?.icon_glyph}
         onPress={openSwitcher}
+        onClose={Platform.OS === 'android' ? onClose : undefined}
       />
 
       <View className="flex-1">

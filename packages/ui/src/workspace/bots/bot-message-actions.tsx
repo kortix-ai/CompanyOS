@@ -90,7 +90,7 @@ export function BotMessageActions({
   remind?: boolean;
   /** Start a reply to this message in the composer. */
   onReply?: () => void;
-  /** When the message was sent, shown as the first line of a person's More menu. */
+  /** When the message was sent, shown as the first line of the More menu. */
   time?: ReactNode;
   /** Which side of the bubble the actions sit on: `start` right of it (a reply, someone else's message), `end` left of it (your own). */
   side?: 'start' | 'end';
@@ -155,7 +155,7 @@ export function BotMessageActions({
         </DropdownMenuTrigger>
       </Hint>
       <DropdownMenuContent align={reply ? 'start' : 'end'} className="min-w-48">
-        {time && !reply ? (
+        {time ? (
           <>
             <DropdownMenuLabel className="text-muted-foreground font-normal tabular-nums">{time}</DropdownMenuLabel>
             <DropdownMenuSeparator />

@@ -414,6 +414,7 @@ function PostItem({
       reply
       remind
       onReply={onReply ? () => onReply(item) : undefined}
+      time={<FullTime at={item.at} />}
       workHref={workSessionId && projectId ? uiRoutes().session(projectId, workSessionId) : undefined}
       onOpenWork={openWork && (() => openWork(t('viewWork')))}
       remindSessionId={workSessionId}

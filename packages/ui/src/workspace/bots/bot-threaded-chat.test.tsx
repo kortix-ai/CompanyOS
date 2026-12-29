@@ -270,7 +270,8 @@ describe('the working state', () => {
       expect(useChatSidePanelStore.getState().target).toMatchObject({ kind: 'session', sessionId: 's' });
       const rows = await menu();
       expect(rows).toContain('Ask again');
-      // The exact date is on the time above the reply, not in the menu.
+      // The exact date and time: the first line of the menu, and on the time above the reply.
+      expect(document.querySelector('[role="menu"]')?.textContent).toMatch(/^\w+day, .*20\d\d.*\d:\d\d/);
       expect(document.querySelector('[data-time-line] time')?.getAttribute('title')).toMatch(/20\d\d/);
       expect(rows.filter((row) => ['Copy as Markdown', 'View work', 'Sources', 'Terminal', 'Browser'].includes(row ?? ''))).toEqual([]);
       await act(async () => ([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'Not right') as unknown as HTMLElement).click());

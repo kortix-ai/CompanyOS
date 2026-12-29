@@ -294,6 +294,14 @@ describe('activityTarget', () => {
     expect(idle).not.toHaveProperty('activityTarget');
   });
 
+  test('a path ends at its last named part, and a long run of slashes costs nothing', () => {
+    expect(target(call('read', 'read', { path: '/workspace/notes///' }))).toBe('notes');
+    expect(target(call('read', 'read', { path: '///' }))).toBeUndefined();
+    const started = performance.now();
+    expect(target(call('read', 'read', { path: `${'/'.repeat(300_000)}a.md` }))).toBe('a.md');
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   test('a long search is cut to one line', () => {
     expect(target(call('web_search', 'web_search', { query: 'x'.repeat(200) }))?.length).toBe(60);
   });

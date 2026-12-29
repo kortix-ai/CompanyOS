@@ -40,7 +40,7 @@ let resolveCalls = 0;
 let resolveError: Error | null = null;
 let writtenGrant: AgentGrant | null | undefined;
 let ancestorAnswer = false;
-let ancestorFailure = false;
+let ancestorFailure: false | number = false;
 let ancestorCalls: string[][] = [];
 let selectCount = 0;
 let storedForTest: AgentGrant | null = storedGrant;
@@ -99,7 +99,7 @@ mock.module('../git/mirror', () => ({
   existingProjectMirrorPath: () => '/tmp/mirror.git',
   runGitCapture: async (args: string[]) => {
     ancestorCalls.push(args);
-    return { stdout: '', stderr: ancestorFailure ? 'No space left on device' : '', exitCode: ancestorFailure ? 128 : ancestorAnswer ? 0 : 1 };
+    return { stdout: '', stderr: ancestorFailure ? 'No space left on device' : '', exitCode: ancestorFailure !== false ? ancestorFailure : ancestorAnswer ? 0 : 1 };
   },
   // projects/config-volume/project-folder-import.ts imports these; never called here.
   ensureCommitTrees: async () => {},
@@ -277,7 +277,16 @@ test('pure policy: same blob → keep; stale read → keep; new commit → write
 
 test('persistent disk failure while verifying ancestry keeps the stored grant', async () => {
   loadedAgents = loadedOf(denyAll({}), BLOB_OLD, COMMIT_OLD);
-  ancestorFailure = true;
+  ancestorFailure = 128;
+  const grant = await reconcileStoredSessionAgentGrant({ projectId: 'p1', sessionId: 's1' });
+  expect(grant).toEqual(storedGrant);
+  expect(writtenGrant).toBeUndefined();
+  expect(ancestorCalls).toHaveLength(1);
+});
+
+test('git execution failure while verifying ancestry keeps the stored grant', async () => {
+  loadedAgents = loadedOf(denyAll({}), BLOB_OLD, COMMIT_OLD);
+  ancestorFailure = -1;
   const grant = await reconcileStoredSessionAgentGrant({ projectId: 'p1', sessionId: 's1' });
   expect(grant).toEqual(storedGrant);
   expect(writtenGrant).toBeUndefined();

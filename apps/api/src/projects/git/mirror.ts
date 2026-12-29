@@ -848,8 +848,8 @@ export async function runGit(
 
 /**
  * Like runGit, but never throws on non-zero exit codes — returns stdout, stderr
- * and exitCode. Use this for commands where a non-zero exit is part of the
- * expected control flow (e.g. `git merge-tree --write-tree` returns 1 when
+ * and exitCode (-1 when the process could not complete). Use this for commands
+ * where a non-zero exit is part of the expected control flow (e.g. `git merge-tree --write-tree` returns 1 when
  * conflicts are detected).
  */
 export async function runGitCapture(
@@ -880,7 +880,7 @@ export async function runGitCapture(
         return {
           stdout: err.stdout?.toString() || '',
           stderr,
-          exitCode: typeof err.code === 'number' ? err.code : 1,
+          exitCode: typeof err.code === 'number' ? err.code : -1,
         };
       }
     }

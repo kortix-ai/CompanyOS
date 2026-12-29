@@ -450,7 +450,7 @@ describe('ai-sdk request conversion', () => {
   });
 
   it('gives several blank keys distinct names and never overwrites a real key', () => {
-    expect(replayedInput({ '': 1, ' ': 2, _: 3 })).toEqual({ __: 1, ___: 2, _: 3 });
+    expect(replayedInput({ '': 1, ' ': 2, _: 3, _3: 4 })).toEqual({ _2: 1, _4: 2, _: 3, _3: 4 });
   });
 
   it('leaves tool inputs without a blank key unchanged', () => {

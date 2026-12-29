@@ -126,13 +126,16 @@ function renameBlankKeys(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(renameBlankKeys);
   if (!value || typeof value !== 'object') return value;
   const taken = new Set(Object.keys(value));
+  // Counts up across the object, so many blank keys stay linear.
+  let suffix = 1;
   return Object.fromEntries(
     Object.entries(value).map(([key, child]) => {
       let name = key;
       if (BLANK_KEY.test(key)) {
-        name = '_';
-        while (taken.has(name)) name += '_';
-        taken.add(name);
+        do {
+          name = suffix === 1 ? '_' : `_${suffix}`;
+          suffix += 1;
+        } while (taken.has(name));
       }
       return [name, renameBlankKeys(child)];
     }),

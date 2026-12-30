@@ -81,6 +81,7 @@ import { resolveTurnTimestampLocale, turnTimestampMap } from '@/lib/session/turn
 import { turnStoppedBy } from '@/lib/session/turn-stop';
 import { openFromEnd, placeOffset } from '@/lib/session/reading-place';
 import { OPENS_AT_END, useTailTurns } from './use-tail-turns';
+import { uncoverNextPage } from '@/lib/session/next-page';
 import type { SessionConnectError } from '@/lib/session/session-issue';
 import { formatImageElapsed, type SessionImageStep } from '@/lib/session/connect-step';
 
@@ -168,6 +169,10 @@ export function SessionConnecting({
   const now = useNow();
   const visibleImageStep = shouldShowImageStatus(imageStep, now) ? imageStep : null;
   // The floating composer area's height: the content above rests over it.
+  // This session is on screen: the drawer's cover can come down.
+  React.useEffect(() => {
+    uncoverNextPage();
+  }, [projectSessionId]);
   const [bottomHeight, setBottomHeight] = React.useState(0);
   const files = firstFiles ?? [];
   // The home send carries pastes inline: tiles here, the typed words in the bubble.
@@ -360,6 +365,9 @@ export function ImageStatus({ step }: { step: SessionImageStep }) {
   );
 }
 
+/** The waking composer's height the last time a thread opened. */
+let lastBottomHeight = 0;
+
 /**
  * The thread as its saved copy shows it: the turns, read-only, opened at the
  * newest message like the live thread; then the status card and the composer.
@@ -400,7 +408,7 @@ function SavedThread({
   const parkedAsks = useSessionNeedsYou(projectId ?? '', projectSessionId ?? '', {
     enabled: asksEnabled,
   }).asks;
-  const answerParkedAsk = useAnswerSessionAsk(projectId ?? '');
+  const { mutateAsync: answerParkedAsk } = useAnswerSessionAsk(projectId ?? '');
   const parkedAskIdByRequest = React.useMemo(() => parkedAskIdMap(parkedAsks), [parkedAsks]);
   const parkedPermissions = React.useMemo(
     () => mergePendingPermissions([], parkedAsks, sessionId ?? projectSessionId ?? ''),
@@ -411,7 +419,7 @@ function SavedThread({
     async (requestId: string, reply: PermissionReply) => {
       const askId = parkedAskIdByRequest.get(requestId);
       if (!askId) throw new Error('Permission request is no longer pending.');
-      await answerParkedAsk.mutateAsync({ askId, answer: { reply } });
+      await answerParkedAsk({ askId, answer: { reply } });
     },
     [parkedAskIdByRequest, answerParkedAsk],
   );
@@ -434,7 +442,12 @@ function SavedThread({
   const markdownActions = React.useMemo(() => ({ onOpenFile: openFilePreview }), [openFilePreview]);
   const viewerId = participants?.participants.find((person) => person.is_viewer)?.user_id;
   // The floating composer area's height: the newest turn rests above it.
-  const [bottomHeight, setBottomHeight] = React.useState(0);
+  // It starts at the last one's, so the first paint already ends above it.
+  const [bottomHeight, setBottomHeight] = React.useState(lastBottomHeight);
+  const handleBottomHeight = React.useCallback((height: number) => {
+    lastBottomHeight = height;
+    setBottomHeight(height);
+  }, []);
   const handleScrollBeginDrag = React.useCallback(() => {
     draggingRef.current = true;
     followRef.current = false;
@@ -639,7 +652,7 @@ function SavedThread({
           onContentSizeChange={handleContentSizeChange}
         />
 
-        <FloatingComposerArea onHeight={setBottomHeight}>
+        <FloatingComposerArea onHeight={handleBottomHeight}>
           <PermissionPromptCard
             containerClassName="px-4 pb-2"
             permissions={parkedPermissions}

@@ -15,6 +15,13 @@ const NO_KEYS: ReadonlyMap<string, string> = new Map();
 /** Between two groups of older turns joining the list. */
 const REVEAL_STEP_MS = 150;
 
+/**
+ * Android picks the row it holds in place from the screen update BEFORE the one that
+ * adds rows. Turned on in the same update, the hold kept nothing: the thread showed
+ * another place for a few frames, then jumped back.
+ */
+const HOLD_LEAD_MS = Platform.OS === 'android' ? 32 : 0;
+
 /** The most a group waits for the one before it to show in the geometry. */
 const REVEAL_WAIT_MS = 900;
 
@@ -84,9 +91,14 @@ export function useTailTurns<T extends { id: string }>({
   const reveal = React.useCallback(() => {
     if (latest.current.hiddenCount === 0 || timer.current || !needsOlderTurns(latest.current.geometry())) return;
     latest.current.onReveal();
-    const { above } = latest.current.geometry();
-    const giveUpAt = Date.now() + REVEAL_WAIT_MS;
-    setHeld((now) => now && { ...now, firstId: revealFirstId(latest.current.turns, now.firstId) });
+    let above = 0;
+    let giveUpAt = 0;
+    const join = () => {
+      above = latest.current.geometry().above;
+      giveUpAt = Date.now() + REVEAL_WAIT_MS;
+      setHeld((now) => now && { ...now, firstId: revealFirstId(latest.current.turns, now.firstId) });
+      timer.current = setTimeout(next, REVEAL_STEP_MS);
+    };
     // One group at a time. Until the list reports the new height above the reader,
     // it draws the wrong rows for the place they are at, and one more group on top
     // of that left the screen blank.
@@ -99,7 +111,8 @@ export function useTailTurns<T extends { id: string }>({
       latest.current.onRevealed();
       reveal();
     };
-    timer.current = setTimeout(next, REVEAL_STEP_MS);
+    if (HOLD_LEAD_MS > 0) timer.current = setTimeout(join, HOLD_LEAD_MS);
+    else join();
   }, []);
   return { listTurns, hiddenCount, reveal, keyOf };
 }

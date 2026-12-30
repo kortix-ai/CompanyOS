@@ -617,7 +617,7 @@ export function FilesNavPage({
   const listQuery = searching ? searchQuery : dirQuery;
   const listEnabled = Boolean(projectId && ref_ && (!searching || query.trim()));
   const listLoading =
-    (listEnabled && listQuery.isPending) || (!ref_ && Boolean(projectId) && branchesQuery.isPending);
+    (listEnabled && listQuery.isPending) || (!ref_ && Boolean(projectId) && (branchesQuery.isPending || Boolean(defaultBranch)));
   // A folder over one page (500 entries) loads the rest on "Load more items".
   const moreEntries = !searching && dirQuery.hasNextPage;
   // A failed "Load more" keeps the rows on screen; the footer reports it.

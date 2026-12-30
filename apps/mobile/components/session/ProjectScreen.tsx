@@ -85,6 +85,9 @@ import {
   pendingOpenedThread,
   threadSandboxReady,
 } from '@/lib/session/session-sandbox';
+import { NextPageCover } from '@/components/session/NextPageCover';
+import { PageBody } from '@/components/kortix/page-body';
+import { PageFrame } from '@/components/kortix/page-frame';
 import { ProjectHome } from '@/components/session/ProjectHome';
 import {
   sessionDisplayTitle,
@@ -137,6 +140,7 @@ import { botChatOpenMove, botIdForSession } from '@/lib/bots/bot-rows';
 import { NOTIFICATION_INBOX_LIMIT } from '@/lib/notifications/inbox';
 import { carryOverLegacyKinds } from '@/lib/notifications/registration';
 import { useSavedCopy } from '@/hooks/useSavedCopy';
+import { preloadWhenIdle } from '@/lib/ui/idle-preload';
 import type { ProjectSession } from '@/lib/projects/projects-client';
 
 /**
@@ -195,6 +199,27 @@ const Pages = {
   },
 };
 
+/**
+ * The pages a tap opens, most used first. Each is required on its first render,
+ * so without this the first tap on each one also evaluated its module.
+ * ProjectScreen evaluates them in idle time once the project has settled
+ * (`preloadWhenIdle`); the tap then only renders. Static `require` strings:
+ * Metro resolves them at build time.
+ */
+const PAGE_MODULES: ReadonlyArray<() => unknown> = [
+  () => Pages.SessionPage,
+  () => require('@/components/pages/FilesNavPage').FilesNavPage,
+  () => require('@/components/artifacts/ArtifactsPage').ArtifactsPage,
+  () => Pages.ReviewPage,
+  () => require('@/components/settings/SettingsSheet').SettingsSheetLayout,
+  () => require('@/components/settings/AccountPage').AccountPage,
+  () => require('@/components/session/ProjectSessionsPage').ProjectSessionsPage,
+  () => require('@/components/notifications/InboxPage').InboxPage,
+  () => Pages.SettingsNavPage,
+];
+/** Wait this long after the project mounts: its own first render and reads come first. */
+const PAGE_PRELOAD_DELAY_MS = 1_500;
+
 // ─── Module-local helpers (copied verbatim from ProjectScreenLegacy) ─────────
 
 
@@ -250,6 +275,10 @@ type StackScreenListeners = Extract<
 const ANDROID_DRAWER = Platform.OS === 'android';
 /** The Settings sheet's options (`account`): a native page sheet, swipe down to close. */
 const SETTINGS_SHEET_OPTIONS = { presentation: 'modal', gestureEnabled: true } as const;
+/** Android: the closing drawer uncovers the sheet, as it does every drawer page. No slide of its own. */
+const settingsSheetOptions = ANDROID_DRAWER
+  ? (screen: Parameters<typeof coveringRouteOptions>[0]) => ({ ...SETTINGS_SHEET_OPTIONS, ...coveringRouteOptions(screen) })
+  : SETTINGS_SHEET_OPTIONS;
 /** Sub-page route options: iOS full-screen swipe-back enabled. */
 const SUB_PAGE_ROUTE_OPTIONS = { gestureEnabled: true, fullScreenGestureEnabled: true } as const;
 
@@ -316,6 +345,10 @@ export function ProjectScreen() {
   const openSwitcher = useCallback(() => setSwitcherOpen(true), []);
   const closeSwitcher = useCallback(() => setSwitcherOpen(false), []);
   const { data: project, error: projectError } = useProject(projectId);
+  const projectName = project?.name;
+
+  // The pages load in idle time, not inside the first tap on each.
+  useEffect(() => preloadWhenIdle(PAGE_MODULES, PAGE_PRELOAD_DELAY_MS), []);
   // A link to a deleted workspace, or the user was removed from this one.
   const toast = useToast();
   const { t: tWorkspace } = useTranslation();
@@ -902,9 +935,10 @@ export function ProjectScreen() {
   // The left drawer. It mounts through renderDrawerContent, so it stays mounted while visually closed.
   // The drawer's gear button is gone (COR-123/COR-160 Task 4): the project
   // Settings page is reached from Settings (drawer avatar) → project row.
-  const activeNavKey = useMemo<'files' | 'library' | 'review' | null>(() => {
+  const activeNavKey = useMemo<'files' | 'library' | 'review' | 'sessions' | null>(() => {
     if (topRouteName === PROJECT_FILES_ROUTE) return 'files';
     if (topRouteName === PROJECT_ARTIFACTS_ROUTE) return 'library';
+    if (topRouteName === PROJECT_SESSIONS_ROUTE) return 'sessions';
     if (topRouteName === PROJECT_VIEW_ROUTE) {
       if (activePageId === 'page:review') return 'review';
     }
@@ -1109,16 +1143,22 @@ export function ProjectScreen() {
              project home. Entry points: Review (drawer), Browser (a preview
              card or tool link). */
           activePageId === 'page:review' && PAGE_TABS[activePageId] ? (
-            <Pages.ReviewPage
-              page={PAGE_TABS[activePageId]}
-              projectId={projectId}
-              {...pageChrome}
-              onOpenSession={handleOpenSessionById}
-            />
+            <PageBody key={activePageId} frame={<PageFrame large title={PAGE_TABS[activePageId].label} onOpenDrawer={openDrawer} />}>
+              {() => (
+                <Pages.ReviewPage
+                  page={PAGE_TABS['page:review']}
+                  projectId={projectId}
+                  {...pageChrome}
+                  onOpenSession={handleOpenSessionById}
+                />
+              )}
+            </PageBody>
           ) : activePageId === 'page:browser' && PAGE_TABS[activePageId] ? (
             <Pages.BrowserPage page={PAGE_TABS[activePageId]} onBack={handlePageBack} {...pageChrome} />
           ) : activePageId === 'page:goals' && PAGE_TABS[activePageId] ? (
-            <Pages.GoalsPage projectId={projectId} onOpenMenu={openDrawer} />
+            <PageBody key={activePageId} frame={<PageFrame large title="Goals" onOpenDrawer={openDrawer} />}>
+              {() => <Pages.GoalsPage projectId={projectId} onOpenMenu={openDrawer} />}
+            </PageBody>
           ) : agentPageBotId ? (
             <Pages.AgentChatPage
               key={agentPageBotId}
@@ -1249,26 +1289,36 @@ export function ProjectScreen() {
     (pageId: SubPageId, onBack: () => void, onOpenPage: (pageId: SubPageId) => void = openSubPage) => {
       const page = PAGE_TABS[pageId];
       if (!page) return null;
-      switch (pageId) {
-        case 'page:settings':
-          return (
-            <Pages.SettingsNavPage page={page} projectId={projectId} onBack={onBack} onOpenPage={onOpenPage} />
-          );
-        case 'page:goals':
-          return <Pages.GoalsPage projectId={projectId} onOpenMenu={openDrawer} onBack={onBack} />;
-        case 'page:schedules':
-          return <Pages.SchedulesPage page={page} projectId={projectId} onBack={onBack} />;
-        case 'page:secrets-nav':
-          return <Pages.SecretsNavPage page={page} projectId={projectId} onBack={onBack} />;
-        case 'page:members':
-          return <Pages.MembersNavPage page={page} projectId={projectId} onBack={onBack} />;
-        case 'page:files-nav':
-          return <Pages.FilesNavPage page={page} projectId={projectId} onBack={onBack} />;
-        case 'page:versions':
-          return <Pages.VersionsPage page={page} projectId={projectId} onBack={onBack} />;
-      }
+      const content = () => {
+        switch (pageId) {
+          case 'page:settings':
+            return (
+              <Pages.SettingsNavPage page={page} projectId={projectId} onBack={onBack} onOpenPage={onOpenPage} />
+            );
+          case 'page:goals':
+            return <Pages.GoalsPage projectId={projectId} onOpenMenu={openDrawer} onBack={onBack} />;
+          case 'page:schedules':
+            return <Pages.SchedulesPage page={page} projectId={projectId} onBack={onBack} />;
+          case 'page:secrets-nav':
+            return <Pages.SecretsNavPage page={page} projectId={projectId} onBack={onBack} />;
+          case 'page:members':
+            return <Pages.MembersNavPage page={page} projectId={projectId} onBack={onBack} />;
+          case 'page:files-nav':
+            return <Pages.FilesNavPage page={page} projectId={projectId} onBack={onBack} />;
+          case 'page:versions':
+            return <Pages.VersionsPage page={page} projectId={projectId} onBack={onBack} />;
+        }
+      };
+      // Goals and Files have the large title; the others the centred one.
+      const large = pageId === 'page:goals' || pageId === 'page:files-nav';
+      const title = pageId === 'page:settings' ? (projectName ?? page.label) : page.label;
+      return (
+        <PageBody key={pageId} frame={<PageFrame large={large} title={title} onBack={onBack} />}>
+          {content}
+        </PageBody>
+      );
     },
-    [projectId, openSubPage, openDrawer]
+    [projectId, projectName, openSubPage, openDrawer]
   );
 
   // The session ··· sheet's Files row (KRTX-1636): the project's Files as a
@@ -1439,7 +1489,7 @@ export function ProjectScreen() {
         {/* Settings: a page sheet over whatever is on top (iOS pageSheet:
          * curved top, the page behind scales down; Android slides it up).
          * It has its own stack inside, so its pages push in the sheet. */}
-        <Stack.Screen name={PROJECT_ACCOUNT_ROUTE} options={SETTINGS_SHEET_OPTIONS} />
+        <Stack.Screen name={PROJECT_ACCOUNT_ROUTE} options={settingsSheetOptions} />
         <Stack.Screen name={PROJECT_INBOX_ROUTE} options={coveringRouteOptions} />
         <Stack.Screen name={PROJECT_NEEDS_YOU_ROUTE} options={coveringRouteOptions} />
         <Stack.Screen name={PROJECT_PAGE_ROUTE} options={SUB_PAGE_ROUTE_OPTIONS} />
@@ -1456,6 +1506,7 @@ export function ProjectScreen() {
         <ProjectHomeContentProvider value={homeContent}>
           <ProjectViewContentProvider value={viewContent}>
             {projectStack}
+            {ANDROID_DRAWER ? <NextPageCover /> : null}
           </ProjectViewContentProvider>
         </ProjectHomeContentProvider>
       </ProjectRouteProvider>

@@ -76,6 +76,9 @@ import { isSlackSession } from '@kortix/shared/session/session-starter';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View, type FlatList, type LayoutChangeEvent, type ListViewToken } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { coverWithNextPage, uncoverIfAlreadyOpen, type NextPage } from '@/lib/session/next-page';
+import { sessionDisplayTitle } from '@/lib/session/session-list';
+import { PAGE_TABS } from '@/stores/tab-store';
 import { useIsFocused } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
@@ -369,7 +372,7 @@ export interface ProjectLeftDrawerProps {
   /** The Bot whose chat is on screen (`kortix_bot`): its row is highlighted. */
   activeBotId?: string | null;
   /** Top-level drawer destination currently on screen (`files`, `library`, `review`). */
-  activeNavKey?: 'files' | 'library' | 'review' | null;
+  activeNavKey?: 'files' | 'library' | 'review' | 'sessions' | null;
   /** A Bot row (`kortix_bot`): open the viewer's chat with that Bot. */
   onOpenBot?: (bot: Bot) => void;
   /** A Bot's ask in another session (`kortix_bot`): open the session that answers it, by its id. */
@@ -802,7 +805,8 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
    * (its module graph and first render) into that commit, so the drawer
    * stayed open, frozen, until the page had rendered: up to seconds on a
    * cold page. One frame later the close already runs on the UI thread,
-   * and the page renders while the drawer slides away.
+   * and the page renders while the drawer slides away. On Android the page
+   * shows `next`, the tapped page's header, until then (`NextPageCover`).
    */
   const mountedRef = useRef(true);
   const closeThenRafRef = useRef<number | null>(null);
@@ -824,7 +828,9 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   );
 
   const closeThen = useCallback(
-    (navigate: () => void) => {
+    (navigate: () => void, next?: NextPage) => {
+      const covers = Platform.OS === 'android' && next != null;
+      if (covers) coverWithNextPage(next);
       onClose();
       if (typeof cancelAnimationFrame === 'function' && closeThenRafRef.current !== null) {
         cancelAnimationFrame(closeThenRafRef.current);
@@ -832,6 +838,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       closeThenRafRef.current = requestAnimationFrame(() => {
         closeThenRafRef.current = null;
         if (mountedRef.current) navigate();
+        if (covers) uncoverIfAlreadyOpen();
       });
     },
     [onClose]
@@ -844,11 +851,11 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
    * for a session row: its open path taps itself (ProjectScreen).
    */
   const navigateOnce = useCallback(
-    (navigate: () => void, haptic = true) => {
+    (navigate: () => void, { haptic = true, next }: { haptic?: boolean; next?: NextPage } = {}) => {
       if (navigatingRef.current) return;
       navigatingRef.current = true;
       if (haptic) haptics.tap();
-      closeThen(navigate);
+      closeThen(navigate, next);
     },
     [closeThen]
   );
@@ -860,38 +867,61 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // Bumping `searchFocusNonce` also focuses the field when already on Sessions.
   const goToSearch = useCallback(
     () =>
-      navigateOnce(() => {
-        useSessionFilterStore.getState().requestSearchFocus();
-        onNavigateRoute(PROJECT_SESSIONS_ROUTE, { autoFocusSearch: '1' });
-      }),
-    [navigateOnce, onNavigateRoute]
+      navigateOnce(
+        () => {
+          useSessionFilterStore.getState().requestSearchFocus();
+          onNavigateRoute(PROJECT_SESSIONS_ROUTE, { autoFocusSearch: '1' });
+        },
+        { next: activeNavKey === 'sessions' ? undefined : { kind: 'page', title: 'Sessions' } }
+      ),
+    [navigateOnce, onNavigateRoute, activeNavKey]
   );
 
   const goToFiles = useCallback(
-    () => navigateOnce(() => onNavigateRoute(PROJECT_FILES_ROUTE)),
-    [navigateOnce, onNavigateRoute]
+    () =>
+      navigateOnce(() => onNavigateRoute(PROJECT_FILES_ROUTE), {
+        next: activeNavKey === 'files' ? undefined : { kind: 'page', title: PAGE_TABS['page:files-nav'].label },
+      }),
+    [navigateOnce, onNavigateRoute, activeNavKey]
   );
 
   const goToArtifacts = useCallback(
-    () => navigateOnce(() => onNavigateRoute(PROJECT_ARTIFACTS_ROUTE)),
-    [navigateOnce, onNavigateRoute]
+    () =>
+      navigateOnce(() => onNavigateRoute(PROJECT_ARTIFACTS_ROUTE), {
+        next: activeNavKey === 'library' ? undefined : { kind: 'page', title: t('library.title') },
+      }),
+    [navigateOnce, onNavigateRoute, activeNavKey, t]
   );
 
   // Review is a tab-store page, not a drawer route: `navigateToPage` alone is
   // enough regardless of which project route is focused (ProjectScreen's old
   // gear button used the same call).
   const goToReview = useCallback(
-    () => navigateOnce(() => onOpenPage('page:review')),
-    [navigateOnce, onOpenPage]
+    () =>
+      navigateOnce(() => onOpenPage('page:review'), {
+        next: activeNavKey === 'review' ? undefined : { kind: 'page', title: PAGE_TABS['page:review'].label },
+      }),
+    [navigateOnce, onOpenPage, activeNavKey]
   );
 
+  // A ref: with the id as a dependency, every row re-rendered on each session change.
+  const openSessionIdRef = useRef(activeProjectSessionId);
+  openSessionIdRef.current = activeProjectSessionId;
   const handleOpenProjectSession = useCallback(
-    (session: ProjectSession) => navigateOnce(() => onOpenProjectSession(session), false),
+    (session: ProjectSession) =>
+      navigateOnce(() => onOpenProjectSession(session), {
+        haptic: false,
+        // The open session's own row only closes the drawer.
+        next:
+          session.session_id === openSessionIdRef.current
+            ? undefined
+            : { kind: 'thread', title: sessionDisplayTitle(session) },
+      }),
     [navigateOnce, onOpenProjectSession]
   );
 
   const handleOpenSubsession = useCallback(
-    (parent: ProjectSession, childId: string) => navigateOnce(() => onOpenSubsession(parent, childId), false),
+    (parent: ProjectSession, childId: string) => navigateOnce(() => onOpenSubsession(parent, childId), { haptic: false }),
     [navigateOnce, onOpenSubsession]
   );
 
@@ -1242,12 +1272,14 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // page card, which the open drawer covers, so the drawer closes first.
   const goToAccount = useCallback(() => {
     if (Platform.OS === 'android') {
-      navigateOnce(() => onNavigateRoute(PROJECT_ACCOUNT_ROUTE));
+      navigateOnce(() => onNavigateRoute(PROJECT_ACCOUNT_ROUTE), {
+        next: { kind: 'sheet', title: t('account.title', 'Settings') },
+      });
       return;
     }
     haptics.tap();
     onNavigateRoute(PROJECT_ACCOUNT_ROUTE);
-  }, [navigateOnce, onNavigateRoute]);
+  }, [navigateOnce, onNavigateRoute, t]);
 
   const showPageLoader = mineLoadingMore && open;
   const listFooter = useMemo(

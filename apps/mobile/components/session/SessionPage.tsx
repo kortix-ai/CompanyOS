@@ -249,6 +249,7 @@ import { OlderMessagesButton } from '@/components/session/older-messages-button'
 import { SessionIssueCard } from './SessionIssueCard';
 import { TranscriptPlaceholder } from './TranscriptPlaceholder';
 import { OPENS_AT_END, useTailTurns } from './use-tail-turns';
+import { uncoverNextPage } from '@/lib/session/next-page';
 import { plainMessage, type SessionIssue } from '@/lib/session/session-issue';
 import { OLDER_HOLD_POSITION_MS, THREAD_KEEP_MESSAGES, THREAD_TRIM_MESSAGES } from '@/lib/session/older-history';
 import { useRouter } from 'expo-router';
@@ -375,6 +376,8 @@ function useShallowStableArray<T>(next: T[]): T[] {
 // of the list (VirtualizedList keeps its initial region), so that count stays
 // low; opening a thread jumps to the end instead of rendering every turn.
 const INITIAL_TURNS_TO_RENDER = 4;
+/** The composer's height the last time a thread was open. */
+let lastComposerHeight = 0;
 const noopRestore = () => {};
 /** One page of a session's change requests: the server's ceiling. */
 const SESSION_CHANGES_LIMIT = 200;
@@ -455,7 +458,12 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // never per frame). Keeps list end-padding accurate without Yoga layout
   // thrashing during keyboard open/close/drag.
   const [settledKeyboardHeight, setSettledKeyboardHeight] = useState(0);
-  const [composerHeight, setComposerHeight] = useState(0);
+  // The last thread's composer height: the first paint already ends above it.
+  const [composerHeight, setComposerHeight] = useState(lastComposerHeight);
+  // This thread is on screen: the drawer's cover can come down.
+  useEffect(() => {
+    uncoverNextPage();
+  }, [sessionId]);
   const settledKeyboardRef = useRef(0);
   const settleRef = useRef<() => void>(() => {});
   const settleFrameRef = useRef<number | null>(null);
@@ -750,7 +758,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const asksEnabled = Boolean(projectId && projectSessionId);
   const parkedAsks = useSessionNeedsYou(projectId ?? '', projectSessionId ?? '', { enabled: asksEnabled }).asks;
   const refetchAsks = useSessionAsks(projectId ?? '', { enabled: asksEnabled }).refetch;
-  const answerParkedAsk = useAnswerSessionAsk(projectId ?? '');
+  // The function alone: the mutation object is new on every render, and a handler that
+  // depended on it re-rendered every turn of the thread each time.
+  const { mutateAsync: answerParkedAsk } = useAnswerSessionAsk(projectId ?? '');
   // The question a clarification was just sent about: shown while it moves
   // from the live list to the parked asks, so its card (and the picks in it)
   // does not drop out in between.
@@ -2005,6 +2015,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         composerRestTimerRef.current = null;
         followIfCoveredRef.current(composerRestHeightRef.current, height);
         composerRestHeightRef.current = height;
+        lastComposerHeight = height;
         setComposerHeight((prev) => (prev === height ? prev : height));
         scheduleSettle();
       };
@@ -2504,7 +2515,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       if (!liveQuestions.some((q) => q.id === requestId)) {
         const askId = await parkedAskIdFor(requestId, 'question');
         if (askId) {
-          await answerParkedAsk.mutateAsync({ askId, answer: { answers } });
+          await answerParkedAsk({ askId, answer: { answers } });
           setHeldQuestion((held) => (held?.id === requestId ? null : held));
           return;
         }
@@ -2527,7 +2538,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       if (!isLive) {
         const askId = await parkedAskIdFor(requestId, 'permission');
         if (askId) {
-          await answerParkedAsk.mutateAsync({ askId, answer: { reply } });
+          await answerParkedAsk({ askId, answer: { reply } });
           return;
         }
       }
@@ -2553,7 +2564,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       if (!liveQuestions.some((q) => q.id === requestId)) {
         const askId = await parkedAskIdFor(requestId);
         if (askId) {
-          await answerParkedAsk.mutateAsync({ askId, answer: { dismiss: true } });
+          await answerParkedAsk({ askId, answer: { dismiss: true } });
           setHeldQuestion((held) => (held?.id === requestId ? null : held));
           return;
         }

@@ -155,6 +155,7 @@ No subtitles, helper paragraphs, or meta lines anywhere on these screens.
 | Characters as written | Roobert joins `(5)`, `->` and `<<` into other signs. Every text goes through `Text` (`components/ui/text.tsx`) or `MarkdownText`, which stop that on Android (`lib/ui/literal-text.tsx`); iOS does it in the font (`KortixLiteralFont.m`). A bare React Native `Text` shows the joined signs |
 | Sheet corners | 20pt on both platforms (`SHEET_RADIUS`, `lib/ui/sheet-detents.ts`). Content inside a sheet has no card and no second rounded edge of its own |
 | Android dropdown | `AnchoredMenu` + `MenuRow` (`components/kortix/anchored-menu.tsx`): 48dp rows, the check on the right, a 1dp edge (`MENU_BORDER`, `components/kortix/menu-border.ts`, shared with the select and context menus), grows out of its trigger's corner in 180 ms and closes in 110 ms. Every select, filter and `+` menu uses it |
+| Android page opening | A tap in the drawer shows the next page's header as the drawer moves, never the old page (`NextPageCover`); the content mounts right after (`PageBody`). No spinner and no extra motion, so it is the same with Reduce animation on. A row passes `next` to `navigateOnce`; the row of the page already open passes none |
 | Android nested sheet | A sheet opened over a sheet is a full page that slides in from the right with a Back arrow (`components/kortix/sheet-page.tsx`, chosen in `present()`). iOS stacks native sheets. A call site does nothing |
 
 ## 2. Spacing

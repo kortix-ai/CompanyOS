@@ -26,6 +26,7 @@ import { ArrowLeftIcon, CheckIcon, CopyIcon, XIcon } from '@/lib/icons';
 import { cn } from '@/lib/utils/utils';
 import { SHEET_RADIUS, detentsKey, withFullDetent } from '@/lib/ui/sheet-detents';
 import { sheetScrimColor } from '@/lib/ui/sheet-scrim';
+import { PageBody } from '@/components/kortix/page-body';
 import { SurfaceContext } from '@/components/kortix/surface-context';
 import { PinnedBarShiftContext } from '@/components/kortix/pinned-bar';
 import { SheetSettledContext } from '@/components/kortix/sheet-settled';
@@ -770,7 +771,15 @@ const GorhomSheetModal = React.forwardRef<
           <SurfaceContext.Provider value="sheet">
             <SheetSettledContext.Provider value={settled}>
               <SheetPageDismissContext.Provider value={asPage ? dismissSheet : null}>
-                {fixedDetents || asPage ? <SheetFill>{children}</SheetFill> : children}
+                {fixedDetents || asPage ? (
+                  <SheetFill>
+                    {/* Its height is known without its body, so the sheet starts to
+                        rise at the tap and the body joins two frames later. */}
+                    <PageBody frame={null}>{children}</PageBody>
+                  </SheetFill>
+                ) : (
+                  children
+                )}
               </SheetPageDismissContext.Provider>
             </SheetSettledContext.Provider>
           </SurfaceContext.Provider>

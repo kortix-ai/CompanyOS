@@ -142,6 +142,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   },
   '@/lib/ui/accent-tint': { useAccentTint: () => accentTint },
   '@/lib/ui/font-scale': { BUTTON_LABEL_MAX_FONT_SCALE: { sm: 1, lg: 1 }, maxFontScaleForBox: () => 1 },
+  '@/stores/tab-store': { PAGE_TABS: { 'page:files-nav': { label: 'Files' }, 'page:review': { label: 'Review' } } },
   '@/lib/haptics': { haptics: { tap() {}, selection() { selectionHaptics++; } } },
   '@/modules/kortix-context-menu': { NativeContextMenu: host('NativeContextMenu') },
   '@/components/session/use-session-actions': {
@@ -169,6 +170,7 @@ const real = new Set([
   '@/lib/session/session-pages',
   '@/lib/session/project-stack',
   '@/lib/session/nav-access',
+  '@/lib/session/next-page',
   '@/stores/session-tree-store',
   '@/stores/session-filter-store',
   '@kortix/shared/session/session-starter',
@@ -697,6 +699,24 @@ describe('ProjectLeftDrawer closes before it navigates', () => {
     expect(calls).toEqual(['close']);
     flushFrame();
     expect(calls).toEqual(['close', 'session:s-1']);
+  });
+
+  test('the tapped page covers the old one as the drawer closes; the open session has nothing to cover', async () => {
+    const { Platform } = await import('react-native');
+    const os = Platform.OS;
+    (Platform as { OS: string }).OS = 'android';
+    const { useNextPage } = await import('@/lib/session/next-page');
+    await mount();
+    await press('Files');
+    expect(useNextPage.getState().page).toEqual({ kind: 'page', title: 'Files' });
+    useNextPage.setState({ page: null });
+    await act(async () => tree.unmount());
+    await act(async () => {
+      tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true, activeProjectSessionId: 's-1' }));
+    });
+    await act(async () => sessionRow('s-1').props.onPress());
+    expect(useNextPage.getState().page).toBeNull();
+    (Platform as { OS: string }).OS = os;
   });
 
   test('mixed taps before the drawer has closed open only the first: a row, a pill, another row', async () => {

@@ -1,5 +1,5 @@
 diff --git a/node_modules/react-native-drawer-layout/lib/module/views/Drawer.native.js b/node_modules/react-native-drawer-layout/lib/module/views/Drawer.native.js
-index 263fb16..098c91b 100644
+index 263fb16..7b73dbc 100644
 --- a/node_modules/react-native-drawer-layout/lib/module/views/Drawer.native.js
 +++ b/node_modules/react-native-drawer-layout/lib/module/views/Drawer.native.js
 @@ -1,13 +1,13 @@
@@ -187,7 +187,7 @@ index 263fb16..098c91b 100644
              }), /*#__PURE__*/_jsx(Animated.View, {
                animatedProps: drawerContentAnimatedProps,
 -              removeClippedSubviews: Platform.OS !== 'ios',
-+              pointerEvents: isOpen ? 'auto' : 'none',
++              pointerEvents: isOpen || drawerType === 'front' ? 'auto' : 'none',
 +              removeClippedSubviews: false,
                style: [styles.drawer, {
                  width: drawerWidth,
@@ -279,7 +279,7 @@ index 069c88b..dc3c660 100644
     * Function to modify the pan gesture handler via RNGH properties API.
     */
 diff --git a/node_modules/react-native-drawer-layout/src/views/Drawer.native.tsx b/node_modules/react-native-drawer-layout/src/views/Drawer.native.tsx
-index e91f2a8..08656ea 100644
+index e91f2a8..cd38540 100644
 --- a/node_modules/react-native-drawer-layout/src/views/Drawer.native.tsx
 +++ b/node_modules/react-native-drawer-layout/src/views/Drawer.native.tsx
 @@ -6,9 +6,11 @@ import {
@@ -543,17 +543,20 @@ index e91f2a8..08656ea 100644
        <DrawerProgressContext.Provider value={progress}>
          <DrawerGestureContext.Provider value={pan}>
            <GestureDetector gesture={pan}>
-@@ -514,7 +574,8 @@ export function Drawer({
+@@ -514,7 +574,11 @@ export function Drawer({
                </Animated.View>
                <Animated.View
                  animatedProps={drawerContentAnimatedProps}
 -                removeClippedSubviews={Platform.OS !== 'ios'}
-+                pointerEvents={isOpen ? 'auto' : 'none'}
++                // Kortix: a closed 'front' drawer is off screen. Waiting for the
++                // render that sets `open` sent a tap on a drawer already on
++                // screen to the overlay, which closed it.
++                pointerEvents={isOpen || drawerType === 'front' ? 'auto' : 'none'}
 +                removeClippedSubviews={false}
                  style={[
                    styles.drawer,
                    {
-@@ -532,7 +593,7 @@ export function Drawer({
+@@ -532,7 +596,7 @@ export function Drawer({
            </GestureDetector>
          </DrawerGestureContext.Provider>
        </DrawerProgressContext.Provider>

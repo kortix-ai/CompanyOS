@@ -23,7 +23,7 @@
  * under it then shows that session.
  */
 import * as React from 'react';
-import { Platform } from 'react-native';
+import { Platform, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { StackActions, useNavigation } from 'expo-router/react-navigation';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
@@ -31,6 +31,7 @@ import { useColorScheme } from 'nativewind';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PageBody } from '@/components/kortix/page-body';
 import { NativeSheetScreenInsets } from '@/components/kortix/native-sheet';
 import { SettingsHeader } from '@/components/kortix/settings-list';
 import { PROJECT_HOME_ROUTE, useProjectRoute } from '@/components/session/ProjectRoutes';
@@ -85,6 +86,11 @@ export function SettingsSheetLayout() {
   );
 
   const value = React.useMemo(() => ({ projectId, close }), [projectId, close]);
+  const frame = (
+    <View className="flex-1 bg-background">
+      <SettingsHeader title={t('account.title', 'Settings')} onClose={close} />
+    </View>
+  );
   const backgroundColor = colorScheme === 'dark' ? THEME.dark.background : THEME.light.background;
 
   return (
@@ -97,6 +103,7 @@ export function SettingsSheetLayout() {
             trigger, a secret, a connector) inside the modal, above the page.
             The gesture root makes their pans work in the modal's own view. */}
         <GestureHandlerRootView style={{ flex: 1 }}>
+          <PageBody frame={frame}>
           <BottomSheetModalProvider>
             <Stack
               screenOptions={{
@@ -141,6 +148,7 @@ export function SettingsSheetLayout() {
               />
             </Stack>
           </BottomSheetModalProvider>
+          </PageBody>
         </GestureHandlerRootView>
       </SafeAreaInsetsContext.Provider>
       </NativeSheetScreenInsets.Provider>

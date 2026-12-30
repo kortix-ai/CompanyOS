@@ -9,7 +9,7 @@ import {
   MagnifyingGlassIcon,
   ShareNetworkIcon,
 } from '@phosphor-icons/react';
-import { useCallback, useContext, useState, type ComponentType, type ReactNode } from 'react';
+import { useContext, useState, type ComponentType, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { Copy } from '../../icons/copy';
@@ -17,7 +17,7 @@ import { CopyMenuItem } from '../../internal/components/copy-menu-item';
 import { DownloadIcon } from '../../icons/download';
 import { isDesktop } from '../../internal/lib/desktop-detect';
 import { copyDesktopFilePath, desktopCopiesFiles, desktopHasFiles, openDesktopWindow, revealDesktopFile } from '../../internal/lib/desktop';
-import { isApplePlatform } from '../../internal/lib/keys';
+import { isApplePlatform } from '../../lib/keys';
 import { track } from '../../lib/telemetry';
 import {
   ContextMenu,
@@ -31,28 +31,9 @@ import {
 } from '../../primitives/context-menu';
 import { errorToast } from '../../primitives/toast';
 import { contextBoxFor, ViewerOriginContext } from '../../session/composer/image-context';
+import { revealKey, useFileAction } from './file-action';
 import { copyFile, copyTargetImage, downloadOf, downloadTarget, fileKey, imageType, openInDefaultApp, quickLook, shareFile, showInFolder, type FileTarget } from './file-operations';
 import { absoluteFilePath, relativeFilePath } from './file-paths';
-
-/** The word this system uses for its file manager. */
-export function revealKey(): 'showInFinder' | 'showInExplorer' | 'showInFolder' {
-  if (isApplePlatform()) return 'showInFinder';
-  return typeof navigator !== 'undefined' && /Win/.test(navigator.platform) ? 'showInExplorer' : 'showInFolder';
-}
-
-/** Run a file action; its failure is one toast that says why. */
-export function useFileAction() {
-  const t = useTranslations('fileActions');
-  return useCallback(
-    (work: () => Promise<unknown>) => {
-      void work().catch((error: unknown) => {
-        const reason = error instanceof Error ? error.message : '';
-        errorToast(t('failed'), reason ? { description: reason } : undefined);
-      });
-    },
-    [t],
-  );
-}
 
 type MenuItem = ComponentType<{ onClick?: () => void; onSelect?: (event: Event) => void; children?: ReactNode }>;
 

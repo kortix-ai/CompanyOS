@@ -555,6 +555,11 @@ channels (the mutable `desktop-<channel>-latest` prereleases) opt out so they
 never cross-update to a prod installer. macOS additionally requires the build to be **signed +
 notarized** — CI signs when the cert secrets are present.
 
+The app needs **macOS 13** or later (`mac.minimumSystemVersion`), the oldest system
+Electron 45 starts on. `latest-mac.yml` carries the same floor
+(`scripts/mac-minimum-version.js`), so a Mac on an older system is offered no update
+and keeps the version it has. Raise both when an Electron major drops another macOS.
+
 > End-to-end note: a true download→install→relaunch can only be exercised
 > against two signed, published releases. To test the *check* locally, build a
 > packaged app (`pnpm build:mac`) — it will reach GitHub and either find a newer

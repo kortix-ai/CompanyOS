@@ -39,7 +39,7 @@ function reachable(children: React.ReactNode): React.ReactNode {
     disabled: false,
     'aria-disabled': true,
     onClick: blockPress,
-    className: cn(children.props.className, 'cursor-default opacity-50 active:scale-100'),
+    className: cn(children.props.className, 'cursor-default opacity-50 active:scale-100'), // cursor-default: a disabled control keeps the default cursor.
   });
 }
 

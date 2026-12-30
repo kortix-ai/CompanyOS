@@ -15,7 +15,7 @@ import {
   type SessionAsksResponse,
 } from '@kortix/sdk';
 import { findCachedProjectSession, qk } from '@kortix/sdk/react';
-import { agentDisplayName } from '@kortix/shared/my-kortix-agent';
+import { agentDisplayName } from '@kortix/shared';
 
 import {
   closeDesktopNotification,

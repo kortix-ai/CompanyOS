@@ -2,7 +2,8 @@
 
 import { useCallback, useState, type ReactNode } from 'react';
 
-import { FileContextMenu, useFileAction } from '../../files/actions/file-menu';
+import { useFileAction } from '../../files/actions/file-action';
+import { FileContextMenu } from '../../files/actions/file-menu';
 import { downloadTarget, downloadTargetsAsZip, type FileTarget } from '../../files/actions/file-operations';
 import { sessionFileLink } from '../../files/actions/file-paths';
 import { useDragOut } from '../../files/actions/use-drag-out';
@@ -21,7 +22,7 @@ import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
 import Loading from '../../primitives/loading';
 import { type GalleryBox, galleryBoxes, tileRatio } from './gallery-rows';
-import { imagePathProps } from './image-path';
+import { imagePathProps } from '../../lib/image-path';
 import { MediaViewer, type MediaSource, type MediaViewerItem } from './media-viewer';
 import { useFileImage } from './use-file-image';
 

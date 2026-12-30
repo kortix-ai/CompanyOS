@@ -1,3 +1,4 @@
+import { withCacheLeaseScope } from './shared/cache-leases';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { HTTPException } from 'hono/http-exception';
@@ -186,7 +187,7 @@ app.use('*', async (c, next) => {
 // (auth, route handlers, console.error calls) automatically gets context fields
 // (requestId, userId, accountId, sandboxId) attached to every log.
 app.use('*', async (c, next) => {
-  const withRequestFields = async () => {
+  const withRequestFields = () => withCacheLeaseScope(async () => {
     // Auto-extract common resource IDs from URL patterns for logs/traces.
     const path = c.req.path;
     const projectSessionMatch = path.match(/\/projects\/([^/]+)\/sessions\/([^/]+)/);
@@ -210,7 +211,7 @@ app.use('*', async (c, next) => {
       c.header('X-Request-Id', ctx.requestId);
       c.header('traceparent', ctx.traceparent);
     }
-  };
+  });
   // The server edge (shared/audit-edge.ts) already opened this request's
   // context and its audit scope. Reuse it: a second runWithContext would give
   // the handler a fresh store, and every principal it bound would miss the

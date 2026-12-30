@@ -42,6 +42,13 @@ contextBridge.exposeInMainWorld('__TAURI__', {
   window: { getCurrentWindow: () => currentWindow },
 });
 
+// How full this page's JavaScript heap is, for the crash report: a renderer that is gone can
+// no longer say (renderer-recovery.js → rendererGoneDetail).
+setInterval(() => {
+  const { usedHeapSize, heapSizeLimit } = process.getHeapStatistics();
+  ipcRenderer.send('kortix:heap-use', usedHeapSize / heapSizeLimit);
+}, 5_000);
+
 // Mouse side buttons. A browser steps history on them; Electron does nothing.
 // DOM `button` 3 and 4 are the back and forward buttons on macOS, Windows and
 // Linux alike, so one listener covers every platform (Windows' `app-command`

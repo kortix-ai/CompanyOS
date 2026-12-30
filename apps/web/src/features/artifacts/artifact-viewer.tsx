@@ -95,12 +95,18 @@ import {
 } from '@kortix/ui/artifacts';
 import { VISIBILITY_ICON, artifactHref, libraryHref, relativeTime } from './artifact-meta';
 import dynamic from 'next/dynamic';
-import { AskAgentSheet, type AskRequest } from './ask-agent-sheet';
+import type { AskRequest } from './ask-agent-sheet';
 import type { DocSaveStatus } from './doc-editor';
 import type { SheetAskRequest } from './sheet/sheet-editor';
 
 const SHEET_ENTRY = /\.(xlsx|csv|tsv)$/i;
 
+const AskAgentSheet = dynamic(() => import('./ask-agent-sheet').then((mod) => mod.AskAgentSheet), {
+  ssr: false,
+});
+const ShareArtifactDialog = dynamic(() => import('./share-artifact-dialog').then((mod) => mod.ShareArtifactDialog), {
+  ssr: false,
+});
 const DocEditor = dynamic(() => import('./doc-editor').then((mod) => mod.DocEditor), {
   ssr: false,
 });
@@ -118,7 +124,6 @@ import { hasActiveContent } from './deck/deck-sanitize';
 import { isKortixDeck } from './deck/deck-template';
 import { retrySave, saveBlock, settleSaves } from './doc-autosave';
 import { DOWNLOAD_FORMAT_ICON } from './download-format';
-import { ShareArtifactDialog } from './share-artifact-dialog';
 import { rootRem, useElementWidth } from './use-element-width';
 import { DownloadIcon } from '@kortix/ui/icons';
 
@@ -317,7 +322,9 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
   }, [exporting, exportUrl, docStatus, exportToast, t, printPdf]);
   const [sharing, setSharing] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [asking, setAsking] = useState(false);
+  // Never opened: skip the chat bundle. Once closed, keep following outstanding turns.
+  const [chatOpen, setAsking] = useState<boolean | null>(null);
+  const asking = chatOpen === true;
   const [renaming, setRenaming] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
   // Set by the ⋯ menu's Rename: the menu returns focus to ⋯ when it closes, which would leave
@@ -1299,7 +1306,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
             )}
           </div>
         </SplitSheetMain>
-        {artifact ? (
+        {artifact && chatOpen !== null ? (
           <AskAgentSheet
             projectId={projectId}
             artifact={artifact}

@@ -30,9 +30,14 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { cn } from '@kortix/ui';
 import { keepReopenScroll } from '@kortix/ui/internal/lib/reopen-scroll';
-import { DesktopDownloads } from '@kortix/ui/files/actions/desktop-downloads';
+import dynamic from 'next/dynamic';
 
-import { DesktopFindBar } from './desktop-find-bar';
+// The root layout mounts this on every page: a browser never downloads what only the desktop app shows.
+const DesktopDownloads = dynamic(
+  () => import('@kortix/ui/files/actions/desktop-downloads').then((m) => m.DesktopDownloads),
+  { ssr: false },
+);
+const DesktopFindBar = dynamic(() => import('./desktop-find-bar').then((m) => m.DesktopFindBar), { ssr: false });
 
 /**
  * Invisible top-of-window drag region. The web app's own UI extends to the

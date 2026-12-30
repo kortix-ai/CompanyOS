@@ -4,7 +4,7 @@ import { useMemo, type DragEvent } from 'react';
 
 import { desktopHasFiles } from '../../internal/lib/desktop';
 import { dragOut, type FileTarget } from './file-operations';
-import { useFileAction } from './file-menu';
+import { useFileAction } from './file-action';
 
 /**
  * Drag a file out of the desktop app, onto the desktop, a folder or an email.

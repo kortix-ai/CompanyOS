@@ -7,7 +7,7 @@ import { downloadByKey, showInFolder } from '../../files/actions/file-operations
 import { desktopHasFiles, expectDesktopDownload } from '../../internal/lib/desktop';
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '../../primitives/context-menu';
 import { canReadImage, copyImage, namedImage, readImage, saveImage } from './image-actions';
-import { imagePathOf } from './image-path';
+import { imagePathOf } from '../../lib/image-path';
 
 /** Smaller than this it is an icon or an avatar, not a picture to keep. */
 const MIN_SIDE = 40;

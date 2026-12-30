@@ -1,6 +1,6 @@
 'use client';
 
-import { imagePathProps } from '../../media/image-path';
+import { imagePathProps } from '../../../lib/image-path';
 import { useTranslations } from '../../../i18n';
 /**
  * `FilePreview` — one file, fetched and shown.

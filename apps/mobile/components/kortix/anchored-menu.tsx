@@ -127,7 +127,9 @@ export function AnchoredMenu({
       close();
       return;
     }
-    anchorRef.current?.measureInWindow((x, y, width, height) => {
+    // The place on the app's own page, where the menu is drawn: `measureInWindow`
+    // leaves out the status bar on Android.
+    anchorRef.current?.measure((_x, _y, width, height, x, y) => {
       const screen = RN.Dimensions.get('window').height;
       const below = screen - (y + height);
       setClosing(false);
@@ -224,8 +226,12 @@ function MenuLayer({
   }, [closing, onRequestClose]);
 
   const { up } = anchor;
+  // From the top, for both directions: on some phones the open keyboard makes
+  // this layer shorter, so its bottom is not the screen's.
   const edgeY = up
-    ? screenHeight - (cover ? anchor.y + anchor.height + outset : anchor.y - TRIGGER_GAP)
+    ? cover
+      ? anchor.y + anchor.height + outset
+      : anchor.y - TRIGGER_GAP
     : cover
       ? anchor.y - outset
       : anchor.y + anchor.height + TRIGGER_GAP;
@@ -233,7 +239,7 @@ function MenuLayer({
     SCREEN_EDGE,
     (align === 'start' ? anchor.x : screenWidth - (anchor.x + anchor.width)) - outset,
   );
-  const maxHeight = screenHeight - edgeY - (up ? insets.top : insets.bottom) - SCREEN_EDGE;
+  const maxHeight = (up ? edgeY - insets.top : screenHeight - edgeY - insets.bottom) - SCREEN_EDGE;
 
   const cardMotion = useAnimatedStyle(() => ({
     opacity: progress.value,
@@ -249,40 +255,42 @@ function MenuLayer({
         accessibilityRole="button"
         accessibilityLabel="Close menu"
       />
-      <Reanimated.View
-        accessibilityRole="menu"
-        accessibilityLabel={accessibilityLabel}
-        className={`${MENU_BORDER} bg-popover dark:bg-secondary`}
-        style={[
-          styles.card,
-          up ? { bottom: edgeY } : { top: edgeY },
-          align === 'start' ? { left: edgeX } : { right: edgeX },
-          { transformOrigin: `${align === 'start' ? 'left' : 'right'} ${up ? 'bottom' : 'top'}` },
-          matchTrigger && { width: anchor.width, maxWidth: undefined },
-          cardMotion,
-        ]}>
-        <MenuContext.Provider value={context}>
-          {list ? (
-            <FlatList
-              {...list}
-              getItemLayout={(_, index) => ({ length: ROW_HEIGHT, offset: CARD_PADDING + ROW_HEIGHT * index, index })}
-              style={{ maxHeight: Math.min(maxHeight, LIST_MAX_HEIGHT) }}
-              contentContainerStyle={styles.content}
-              keyboardShouldPersistTaps="always"
-              showsVerticalScrollIndicator={false}
-            />
-          ) : (
-        <ScrollView
-          style={{ maxHeight }}
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="always"
-          showsVerticalScrollIndicator={false}
-          bounces={false}>
-          {children}
-        </ScrollView>
-          )}
-        </MenuContext.Provider>
-      </Reanimated.View>
+      <View style={[styles.frame, up ? { height: edgeY } : { bottom: 0 }]} pointerEvents="box-none">
+        <Reanimated.View
+          accessibilityRole="menu"
+          accessibilityLabel={accessibilityLabel}
+          className={`${MENU_BORDER} bg-popover dark:bg-secondary`}
+          style={[
+            styles.card,
+            up ? { bottom: 0 } : { top: edgeY },
+            align === 'start' ? { left: edgeX } : { right: edgeX },
+            { transformOrigin: `${align === 'start' ? 'left' : 'right'} ${up ? 'bottom' : 'top'}` },
+            matchTrigger && { width: anchor.width, maxWidth: undefined },
+            cardMotion,
+          ]}>
+          <MenuContext.Provider value={context}>
+            {list ? (
+              <FlatList
+                {...list}
+                getItemLayout={(_, index) => ({ length: ROW_HEIGHT, offset: CARD_PADDING + ROW_HEIGHT * index, index })}
+                style={{ maxHeight: Math.min(maxHeight, LIST_MAX_HEIGHT) }}
+                contentContainerStyle={styles.content}
+                keyboardShouldPersistTaps="always"
+                showsVerticalScrollIndicator={false}
+              />
+            ) : (
+              <ScrollView
+                style={{ maxHeight }}
+                contentContainerStyle={styles.content}
+                keyboardShouldPersistTaps="always"
+                showsVerticalScrollIndicator={false}
+                bounces={false}>
+                {children}
+              </ScrollView>
+            )}
+          </MenuContext.Provider>
+        </Reanimated.View>
+      </View>
     </View>
   );
 }
@@ -361,6 +369,8 @@ export function MenuSeparator() {
 }
 
 const styles = StyleSheet.create({
+  /** Ends at the edge a menu that opens upward grows from. */
+  frame: { position: 'absolute', top: 0, left: 0, right: 0 },
   card: {
     position: 'absolute',
     minWidth: MIN_WIDTH,

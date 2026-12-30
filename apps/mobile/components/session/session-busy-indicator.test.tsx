@@ -19,10 +19,11 @@ mock.module('@/components/session/tool/shared/styles', () => ({
 }));
 
 let SessionBusyIndicator: typeof import('./session-busy-indicator').SessionBusyIndicator;
+let SessionStartingRow: typeof import('./session-busy-indicator').SessionStartingRow;
 let useTurnBusyStatus: typeof import('./session-busy-indicator').useTurnBusyStatus;
 beforeAll(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  ({ SessionBusyIndicator, useTurnBusyStatus } = await import('./session-busy-indicator'));
+  ({ SessionBusyIndicator, SessionStartingRow, useTurnBusyStatus } = await import('./session-busy-indicator'));
 });
 
 let tree: ReactTestRenderer | undefined;
@@ -46,6 +47,13 @@ describe('SessionBusyIndicator', () => {
     const types = tree!.root.findAll(() => true).map((node: { type: unknown }) => String(node.type));
     expect(types).not.toContain('dot-matrix');
     expect(tree!.root.findByType('text-shimmer' as never).props.children).toBe('Reading files');
+  });
+
+  test('the starting row shimmers, so the wait before the first status looks live', () => {
+    act(() => {
+      tree = create(React.createElement(SessionStartingRow, { label: 'Starting…' }));
+    });
+    expect(tree!.root.findByType('text-shimmer' as never).props.children).toBe('Starting…');
   });
 
   test('a waiting retry is still text', () => {

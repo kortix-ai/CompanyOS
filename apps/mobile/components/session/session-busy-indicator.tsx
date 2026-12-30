@@ -42,7 +42,7 @@ const STATUS_TYPE = { ...TURN_TYPE.sm, fontFamily: FONT_MEDIUM };
 export function SessionStartingRow({ label }: { label: string }) {
   return (
     <View accessibilityLiveRegion="polite" style={{ paddingVertical: webSpace(0.5) }}>
-      <Text variant="muted" style={TURN_TYPE.sm}>{label}</Text>
+      <TextShimmer variant="muted" numberOfLines={1} style={STATUS_TYPE}>{label}</TextShimmer>
     </View>
   );
 }

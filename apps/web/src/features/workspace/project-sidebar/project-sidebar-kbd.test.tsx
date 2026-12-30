@@ -639,7 +639,7 @@ test('kortix_v2_ux on: while the Agents list fails, the open workspace reads it 
     // The workspace shell: the marks' own reader of the list around the sidebar.
     await mountSidebar(1280, undefined, {
       menu: switcher,
-      wrap: (sidebar) => React.createElement(AgentFacesProvider, { projectId: 'synthetic-project', children: sidebar }),
+      wrap: (sidebar) => <AgentFacesProvider projectId="synthetic-project">{sidebar}</AgentFacesProvider>,
     });
     await pass(10_000);
     expect(reads).toBe(1);

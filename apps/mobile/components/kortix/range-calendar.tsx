@@ -78,6 +78,8 @@ export function RangeCalendar({ value, onChange, max }: { value: DayRange; onCha
                 }}
                 className="h-11 flex-1 items-center justify-center active:opacity-70">
                 <View
+                  // Kept as its own view: Android drops the round corners of a fill that arrives later.
+                  collapsable={false}
                   className={cn(
                     'size-10 items-center justify-center rounded-full',
                     place === 'end' && 'bg-primary',

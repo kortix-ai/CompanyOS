@@ -129,10 +129,11 @@ test('changing an immutable frame key publishes and focuses the new claim before
   const overKey = 'artifact:over-page:current';
   await act(async () =>
     root.render(
-      createElement(OverPageProvider, {
-        value: { from: { projectId: 'p', sessionId: 's' }, toPanel: () => {}, working: false },
-        children: createElement(ArtifactFrame, { ...props, frameKey: overKey, src: 'https://content.example.test/over' }),
-      }),
+      createElement(
+        OverPageProvider,
+        { value: { from: { projectId: 'p', sessionId: 's' }, toPanel: () => {}, working: false } } as Parameters<typeof OverPageProvider>[0],
+        createElement(ArtifactFrame, { ...props, frameKey: overKey, src: 'https://content.example.test/over' }),
+      ),
     ),
   );
   expect((page.document.activeElement as unknown as Element | null) === frameOf(overKey)).toBe(false);

@@ -79,7 +79,7 @@ export function NavPill({
 
 // ─── Switcher row ────────────────────────────────────────────────────────────
 
-export function SwitcherRow({
+export const SwitcherRow = React.memo(function SwitcherRow({
   projectName,
   projectIcon,
   projectGlyph,
@@ -151,4 +151,4 @@ export function SwitcherRow({
       ) : null}
     </View>
   );
-}
+});

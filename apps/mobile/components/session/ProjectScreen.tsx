@@ -589,12 +589,35 @@ export function ProjectScreen() {
   const viewKeyRef = useRef<string | null>(null);
   // A drawer swap recorded by an earlier tap never outlives the next open.
   // Dismiss the keyboard so hamburger opens match swipe-open behavior cleanly.
+  // The slide starts here, on the UI thread, not from the layout effect of the
+  // render that `setDrawerOpen` causes: on a slow phone that render held the
+  // drawer still for hundreds of milliseconds after the tap.
+  const drawerToggleRef = useRef<((open: boolean) => void) | null>(null);
+  const drawerTargetRef = useRef(false);
   const openDrawer = useCallback(() => {
+    if (!drawerTargetRef.current) drawerToggleRef.current?.(true);
+    drawerTargetRef.current = true;
     Keyboard.dismiss();
     drawerSwapRef.current = null;
     setDrawerOpen(true);
   }, []);
-  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+  const closeDrawer = useCallback(() => {
+    if (drawerTargetRef.current) drawerToggleRef.current?.(false);
+    drawerTargetRef.current = false;
+    setDrawerOpen(false);
+  }, []);
+  // What the drawer reports (a swipe, the overlay, a toggle above): it already
+  // moves, so these never start a slide.
+  const handleDrawerOpened = useCallback(() => {
+    drawerTargetRef.current = true;
+    Keyboard.dismiss();
+    drawerSwapRef.current = null;
+    setDrawerOpen(true);
+  }, []);
+  const handleDrawerClosed = useCallback(() => {
+    drawerTargetRef.current = false;
+    setDrawerOpen(false);
+  }, []);
   // The peek-card drawer's geometry (lib/ui/drawer-layout): the sidebar width
   // and the swipe area follow the window (rotation, iPad split view) and the
   // route on top.
@@ -634,7 +657,7 @@ export function ProjectScreen() {
   );
 
   const { topRouteRef, topNavigationRef, edgeGesture, setEdgeGesture, replaceProject, returnHome, navigateProjectRoute, openSubPage } = useProjectStack(
-    projectId, goHome, returnToThread, drawerOpen, setDrawerOpen,
+    projectId, goHome, returnToThread, drawerOpen, closeDrawer,
   );
   // A drawer move swaps its screen in place: no push slide under the closing
   // drawer (`DRAWER_SWAP_PARAM`). A drawer route carries the param itself. A
@@ -1461,8 +1484,9 @@ export function ProjectScreen() {
       <ProjectDrawerOpenProvider value={drawerOpen}>
       <Drawer
         open={drawerOpen}
-        onOpen={openDrawer}
-        onClose={closeDrawer}
+        toggleRef={drawerToggleRef}
+        onOpen={handleDrawerOpened}
+        onClose={handleDrawerClosed}
         // Peek-card sidebar (Jay, 2026-11-11, 2026-11-15): the sidebar, 82% of
         // the window (max 360pt), lies still on the chrome surface BEHIND the
         // page ("back"); the page slides over it by that width as a curved card
@@ -1511,6 +1535,7 @@ export function ProjectScreen() {
         actions={sessionActions}
         onOpenFiles={openFilesOverThread}
         onOpenSubAgents={openSubAgentsFromMenu}
+        warmSession={canOpenSessionActions && !threadBot && isFocused ? activeProjectSession : null}
       />
       <SubAgentListSheet ref={subAgentListSheetRef} subAgents={activeSubAgents} onSelect={handleOpenProjectSession} />
 

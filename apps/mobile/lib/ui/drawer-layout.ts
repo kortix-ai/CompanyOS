@@ -11,8 +11,10 @@
  * covers the sidebar, the sidebar darkens (`sidebarDim`): two layers, not one
  * sheet moving sideways.
  *
- * That is iOS. Android has no peek card: its drawer is a translucent overlay as
- * wide as the phone that slides over the page (`androidDrawerWidth`).
+ * That is iOS. Android has no peek card: its drawer is an overlay as wide as
+ * the phone that slides over the page (`androidDrawerWidth`). Its surface is
+ * solid: see-through needs a full-screen blur on every frame of the slide to
+ * keep the rows readable, and a mid-range phone drops frames on it.
  *
  * Pure data: unit-tested under `bun test` (`drawer-layout.test.ts`).
  */
@@ -43,15 +45,6 @@ export function projectDrawerWidth(windowWidth: number): number {
 
 /** From this window width on, Android keeps the 360dp sidebar: a tablet, an unfolded phone, landscape. */
 export const ANDROID_DRAWER_FULL_WIDTH_BELOW = 600;
-/**
- * The Android drawer's surface: the sidebar colour at this alpha, over the page
- * blurred by `ANDROID_DRAWER_PAGE_BLUR`. The page's colours show softly through
- * it, and every row stays readable.
- */
-export const ANDROID_DRAWER_SURFACE_ALPHA = { light: 0.78, dark: 0.74 } as const;
-/** The blur of the page under the open Android drawer (dp). */
-export const ANDROID_DRAWER_PAGE_BLUR = 24;
-
 /**
  * The Android drawer (Jay, 2026-12-29): an overlay that slides over the page
  * from the left, not a sidebar behind it. On a phone it is as wide as the

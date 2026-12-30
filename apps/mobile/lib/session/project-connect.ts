@@ -48,6 +48,12 @@ import type { SessionConnectError } from '@/lib/session/session-issue';
 import { useFocusEffect } from 'expo-router/react-navigation';
 import { leaveSandboxOnFocus, showsSessionContent as showsSessionContentFor } from '@/lib/session/session-sandbox';
 
+/**
+ * No draft waits for the composer. One object: a new one per render made
+ * project home render again with every render of the project screen.
+ */
+const NO_DRAFT: { text: string; files: AttachedFile[] } = { text: '', files: [] };
+
 export function useProjectSessionConnect(projectId: string, projectSessions: ProjectSession[], activeSessionId: string | null, activePageId: string | null, setHomeKey: React.Dispatch<React.SetStateAction<number>>) {
   const { switchSandbox, clearSandbox } = useSandboxContext();
   const navigateToSession = useTabStore((s) => s.navigateToSession);
@@ -91,9 +97,9 @@ export function useProjectSessionConnect(projectId: string, projectSessions: Pro
   // failed start ("Back to project", `ProjectHome`'s `initialDraft`).
   // Cleared once the session connects.
   const firstPromptRef = useRef<Record<string, { text: string; files: AttachedFile[] }>>({});
-  const pendingDraftRef = useRef<{ text: string; files: AttachedFile[] }>({ text: '', files: [] });
+  const pendingDraftRef = useRef<{ text: string; files: AttachedFile[] }>(NO_DRAFT);
   const consumeInitialDraft = useCallback((draft: { text: string; files: AttachedFile[] }) => {
-    if (pendingDraftRef.current === draft) pendingDraftRef.current = { text: '', files: [] };
+    if (pendingDraftRef.current === draft) pendingDraftRef.current = NO_DRAFT;
   }, []);
   const showUpgradeForError = useCallback(
     (error: unknown) => {

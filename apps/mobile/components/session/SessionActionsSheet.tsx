@@ -67,7 +67,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import Animated from 'react-native-reanimated';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
   ArchiveIcon,
@@ -171,7 +171,15 @@ export interface SessionActionsSheetProps {
   onOpenFiles?: () => void;
   /** The Subagents row, after the sheet has closed: open the sub-agent list. */
   onOpenSubAgents?: () => void;
+  /**
+   * Android: the open thread's session, whose sheet is built ahead of the tap
+   * (`KortixBottomSheetModal`'s `warm`). `null` while no thread is open.
+   */
+  warmSession?: ProjectSession | null;
 }
+
+/** The thread settles first: its first paint never competes with a hidden sheet. */
+const WARM_DELAY_MS = 1200;
 
 type InitialViewArg = SessionActionsInitialView | { page: SessionActionsInitialView } | undefined;
 
@@ -179,6 +187,8 @@ interface OpenSheetRequest {
   id: number;
   session: ProjectSession;
   initial: InitialViewArg;
+  /** Built ahead of the tap and not opened yet. */
+  warm?: boolean;
 }
 
 function resolveInitialViews(initial: InitialViewArg): { view: SheetView; root: SheetView } {
@@ -197,12 +207,14 @@ function SessionActionsSheetOpen({
   projectId,
   actions,
   request,
+  presentRef,
   dismissRef,
   onClosed,
 }: {
   projectId: string;
   actions: SessionActions;
   request: OpenSheetRequest;
+  presentRef: React.MutableRefObject<(() => void) | null>;
   dismissRef: React.MutableRefObject<(() => void) | null>;
   onClosed: (
     session: ProjectSession,
@@ -210,7 +222,7 @@ function SessionActionsSheetOpen({
     compactTarget: { sessionId: string } | null
   ) => void;
 }) {
-  const { session: menuSession, initial, id: requestId } = request;
+  const { session: menuSession, initial, id: requestId, warm = false } = request;
   const sheetBottomInset = useContentSheetBottomInset();
   const queryClient = useQueryClient();
   const { t } = useTranslation();
@@ -277,11 +289,13 @@ function SessionActionsSheetOpen({
   const canCompact = live.canCompact;
 
   React.useEffect(() => {
+    presentRef.current = () => actionSheetRef.current?.present();
     dismissRef.current = () => actionSheetRef.current?.dismiss();
     return () => {
+      presentRef.current = null;
       dismissRef.current = null;
     };
-  }, [dismissRef]);
+  }, [presentRef, dismissRef]);
 
   const mountedRequestIdRef = React.useRef(requestId);
   const pendingFullSnapRef = React.useRef(false);
@@ -295,6 +309,7 @@ function SessionActionsSheetOpen({
       setChangeFile(null);
       compactTargetRef.current = null;
     }
+    if (warm) return;
     actionSheetRef.current?.present();
     // Mirrors `pushView`'s own snap: Rename opens at full height so the
     // field sits clear of the keyboard. Defer past `present()`'s mount frame
@@ -438,6 +453,7 @@ function SessionActionsSheetOpen({
       // Back would reveal the options the user never asked for.
       titleLeading={sheetView !== rootView ? <SheetBackButton onPress={popView} /> : undefined}
       onBackPress={handleBackPress}
+      warm={warm}
       enableDynamicSizing
       enablePanDownToClose
       onChange={handleSheetChange}
@@ -615,9 +631,12 @@ function SessionActionsSheetOpen({
 }
 
 export const SessionActionsSheet = React.forwardRef<SessionActionsSheetRef, SessionActionsSheetProps>(
-  function SessionActionsSheet({ projectId, actions, onOpenFiles, onOpenSubAgents }, ref) {
+  function SessionActionsSheet({ projectId, actions, onOpenFiles, onOpenSubAgents, warmSession = null }, ref) {
     const [openRequest, setOpenRequest] = React.useState<OpenSheetRequest | null>(null);
+    const innerPresentRef = React.useRef<(() => void) | null>(null);
     const innerDismissRef = React.useRef<(() => void) | null>(null);
+    // The session of a sheet built ahead and not opened yet.
+    const warmIdRef = React.useRef<string | null>(null);
     const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
     const [confirmDelete, setConfirmDelete] = React.useState<ProjectSession | null>(null);
@@ -628,8 +647,34 @@ export const SessionActionsSheet = React.forwardRef<SessionActionsSheetRef, Sess
 
     const present = React.useCallback<SessionActionsSheetRef['present']>((session, initial) => {
       haptics.medium();
-      setOpenRequest((prev) => ({ id: (prev?.id ?? 0) + 1, session, initial }));
+      const ready = warmIdRef.current === session.session_id && !initial && innerPresentRef.current;
+      warmIdRef.current = null;
+      // Built already: the slide starts now, with no render of the rows.
+      if (ready) ready();
+      else setOpenRequest((prev) => ({ id: (prev?.id ?? 0) + 1, session, initial }));
     }, []);
+
+    // Build the open thread's sheet once the thread rests, again after each
+    // close, and keep its row fresh. An opened sheet is never touched.
+    const hasRequest = openRequest !== null;
+    React.useEffect(() => {
+      if (Platform.OS !== 'android') return;
+      if (warmIdRef.current !== null) {
+        if (warmIdRef.current === warmSession?.session_id) {
+          setOpenRequest((prev) => (prev?.warm && prev.session !== warmSession ? { ...prev, session: warmSession } : prev));
+          return;
+        }
+        warmIdRef.current = null;
+        setOpenRequest(null);
+        return;
+      }
+      if (!warmSession || hasRequest) return;
+      const timer = setTimeout(() => {
+        warmIdRef.current = warmSession.session_id;
+        setOpenRequest((prev) => prev ?? { id: 1, session: warmSession, initial: undefined, warm: true });
+      }, WARM_DELAY_MS);
+      return () => clearTimeout(timer);
+    }, [warmSession, hasRequest]);
     const dismiss = React.useCallback<SessionActionsSheetRef['dismiss']>(() => {
       innerDismissRef.current?.();
     }, []);
@@ -643,6 +688,7 @@ export const SessionActionsSheet = React.forwardRef<SessionActionsSheetRef, Sess
         next: Exclude<AfterClose, null> | null,
         compactTarget: { sessionId: string } | null
       ) => {
+        warmIdRef.current = null;
         setOpenRequest(null);
         if (!next) return;
         if (next === 'delete') {
@@ -708,6 +754,7 @@ export const SessionActionsSheet = React.forwardRef<SessionActionsSheetRef, Sess
             projectId={projectId}
             actions={actions}
             request={openRequest}
+            presentRef={innerPresentRef}
             dismissRef={innerDismissRef}
             onClosed={handleClosed}
           />

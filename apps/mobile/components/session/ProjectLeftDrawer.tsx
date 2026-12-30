@@ -1296,71 +1296,58 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     ? t('sidebar.accountPlan', { defaultValue: 'Account, {{plan}} plan', plan: planName })
     : t('sidebar.account', 'Account');
 
-  return (
-    // One icon column: nav icons, bot marks and session status marks each sit
-    // in a 24pt slot (`w-6`) whose left edge is 20pt from the drawer edge
-    // (a 4pt `px-1` column, then the row's `px-4`). `insets.left`: a landscape
-    // notch. No fill of its own: the Drawer's root paints the same chrome
-    // surface (`useDrawerBackdropColor`), so the page card's soft shadow falls
-    // across the sidebar's edge instead of being cut off by it.
-    <View className="flex-1" style={{ paddingTop: insets.top, paddingLeft: insets.left }}>
-      <SwitcherRow
-        projectName={project?.name ?? ''}
-        projectIcon={project?.icon}
-        projectGlyph={project?.icon_glyph}
-        onPress={openSwitcher}
-        onClose={Platform.OS === 'android' ? onClose : undefined}
+  // Stable elements: an open or a close, and each query that settles after it,
+  // re-renders this component, and none of them changes the list or the bar.
+  const list = useMemo(
+    () => (
+      <Animated.FlatList
+        ref={listRef}
+        style={DRAWER_LIST_STYLE}
+        data={items}
+        keyExtractor={drawerItemKey}
+        renderItem={renderItem}
+        showsVerticalScrollIndicator={false}
+        onScroll={onListScroll}
+        scrollEventThrottle={16}
+        windowSize={5}
+        maxToRenderPerBatch={8}
+        initialNumToRender={10}
+        updateCellsBatchingPeriod={50}
+        overScrollMode="never"
+        contentContainerStyle={listContentContainerStyle}
+        ListHeaderComponent={listHeader}
+        // Load the next page about one screen before the end of the list.
+        onEndReached={handleEndReached}
+        onEndReachedThreshold={0.6}
+        refreshControl={refreshControl}
+        ListFooterComponent={listFooter}
+        onViewableItemsChanged={onViewableItemsChanged}
+        onScrollToIndexFailed={onScrollToIndexFailed}
+        onScrollBeginDrag={stopReveal}
+        onLayout={onListLayout}
+        // Rows that arrive above the visible ones (a new run, a sub-agent
+        // list loading) keep the rows under the finger in place. Near the
+        // top, the list stays at the top.
+        maintainVisibleContentPosition={MAINTAIN_VISIBLE_DRAWER}
       />
-
-      <View className="flex-1">
-        <DrawerOpenContext.Provider value={open}>
-          <DrawerMoreContext.Provider value={moreContextValue}>
-          {/* Expanded sub-session trees survive virtualisation; the drawer stays
-              mounted, so they stay expanded while the project is open. */}
-          <SubsessionTreeMemory>
-            <Animated.FlatList
-              ref={listRef}
-              style={DRAWER_LIST_STYLE}
-              data={items}
-              keyExtractor={drawerItemKey}
-              renderItem={renderItem}
-              showsVerticalScrollIndicator={false}
-              onScroll={onListScroll}
-              scrollEventThrottle={16}
-              windowSize={5}
-              maxToRenderPerBatch={8}
-              initialNumToRender={10}
-              updateCellsBatchingPeriod={50}
-              overScrollMode="never"
-              contentContainerStyle={listContentContainerStyle}
-              ListHeaderComponent={listHeader}
-              // Load the next page about one screen before the end of the list.
-              onEndReached={handleEndReached}
-              onEndReachedThreshold={0.6}
-              refreshControl={refreshControl}
-              ListFooterComponent={listFooter}
-              onViewableItemsChanged={onViewableItemsChanged}
-              onScrollToIndexFailed={onScrollToIndexFailed}
-              onScrollBeginDrag={stopReveal}
-              onLayout={onListLayout}
-              // Rows that arrive above the visible ones (a new run, a sub-agent
-              // list loading) keep the rows under the finger in place. Near the
-              // top, the list stays at the top.
-              maintainVisibleContentPosition={MAINTAIN_VISIBLE_DRAWER}
-            />
-          </SubsessionTreeMemory>
-          </DrawerMoreContext.Provider>
-        </DrawerOpenContext.Provider>
-        {/* Top fade: rows fade out under the switcher row instead of a hard edge. */}
-        <Animated.View
-          pointerEvents="none"
-          style={[{ position: 'absolute', top: 0, left: 0, right: 0, height: LIST_TOP_FADE_HEIGHT }, topFadeStyle]}>
-          <LinearGradient colors={topFadeColors} style={StyleSheet.absoluteFill} />
-        </Animated.View>
-      </View>
-
-      {/* 2-part floating bottom bar: Avatar · + New session pill,
-          sharing one `GlassGroup` (`GlassContainer`) over the drawer surface's fade. */}
+    ),
+    [
+      items,
+      renderItem,
+      onListScroll,
+      listContentContainerStyle,
+      listHeader,
+      handleEndReached,
+      refreshControl,
+      listFooter,
+      onViewableItemsChanged,
+      onScrollToIndexFailed,
+      stopReveal,
+      onListLayout,
+    ]
+  );
+  const bottomBar = useMemo(
+    () => (
       <PinnedBar
         controlHeight={BAR_CONTROL_HEIGHT}
         background={chrome}
@@ -1412,6 +1399,63 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
           </GlassButtons>
         </GlassGroup>
       </PinnedBar>
+    ),
+    [
+      chrome,
+      isDark,
+      goToAccount,
+      accountLabel,
+      profile.avatarUrl,
+      profile.displayName,
+      profile.email,
+      planName,
+      glassy,
+      newSessionTint,
+      newSessionStyle,
+      handleNewSession,
+      newSessionLabel,
+      newSessionFg,
+      newSessionTextStyle,
+    ]
+  );
+
+  return (
+    // One icon column: nav icons, bot marks and session status marks each sit
+    // in a 24pt slot (`w-6`) whose left edge is 20pt from the drawer edge
+    // (a 4pt `px-1` column, then the row's `px-4`). `insets.left`: a landscape
+    // notch. No fill of its own: the Drawer's root paints the same chrome
+    // surface (`useDrawerBackdropColor`), so the page card's soft shadow falls
+    // across the sidebar's edge instead of being cut off by it.
+    <View className="flex-1" style={{ paddingTop: insets.top, paddingLeft: insets.left }}>
+      <SwitcherRow
+        projectName={project?.name ?? ''}
+        projectIcon={project?.icon}
+        projectGlyph={project?.icon_glyph}
+        onPress={openSwitcher}
+        onClose={Platform.OS === 'android' ? onClose : undefined}
+      />
+
+      <View className="flex-1">
+        <DrawerOpenContext.Provider value={open}>
+          <DrawerMoreContext.Provider value={moreContextValue}>
+          {/* Expanded sub-session trees survive virtualisation; the drawer stays
+              mounted, so they stay expanded while the project is open. */}
+          <SubsessionTreeMemory>
+            {list}
+          </SubsessionTreeMemory>
+          </DrawerMoreContext.Provider>
+        </DrawerOpenContext.Provider>
+        {/* Top fade: rows fade out under the switcher row instead of a hard edge. */}
+        <Animated.View
+          pointerEvents="none"
+          style={[{ position: 'absolute', top: 0, left: 0, right: 0, height: LIST_TOP_FADE_HEIGHT }, topFadeStyle]}>
+          <LinearGradient colors={topFadeColors} style={StyleSheet.absoluteFill} />
+        </Animated.View>
+      </View>
+
+      {/* 2-part floating bottom bar: Avatar · + New session pill,
+          sharing one `GlassGroup` (`GlassContainer`) over the drawer surface's fade. */}
+      {bottomBar}
     </View>
   );
 });

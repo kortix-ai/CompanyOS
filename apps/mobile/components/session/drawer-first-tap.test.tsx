@@ -152,7 +152,7 @@ function Project({ onCommit }: { onCommit: (names: string[]) => void }) {
     const tabs = useTabStore.getState();
     if (tabs.activeSessionId || tabs.activePageId) tabs.navigateToSession(null);
   }, []);
-  const stack = stackHook.useProjectStack('p-1', goHome, () => false, drawerOpen, setDrawerOpen);
+  const stack = stackHook.useProjectStack('p-1', goHome, () => false, drawerOpen, () => setDrawerOpen(false));
   const { topRouteRef, topNavigationRef, returnHome, navigateProjectRoute, openSubPage } = stack;
   controls = { returnHome, openSubPage, navigateProjectRoute };
   const isHome = !activeSessionId && !activePageId;

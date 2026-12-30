@@ -447,6 +447,13 @@ interface KortixBottomSheetModalProps extends BottomSheetModalProps {
    * instead of dismissing the sheet.
    */
   onBackPress?: () => boolean;
+  /**
+   * Android only. The sheet builds and measures its body now, closed below the
+   * screen, so `present()` only slides it up. Without it the body is built
+   * after the tap, and a slow phone shows nothing for half a second. For the
+   * few sheets a screen opens again and again: a warm body stays mounted.
+   */
+  warm?: boolean;
 }
 
 /**
@@ -474,6 +481,7 @@ const NativeKortixSheet = React.forwardRef<BottomSheetModal, KortixBottomSheetMo
       titleTrailingButtons = 1,
       titleCenter,
       onBackPress: _onBackPress,
+      warm: _warm,
       ...props
     },
     ref
@@ -541,6 +549,7 @@ const GorhomSheetModal = React.forwardRef<
     keyboardBlurBehavior,
     onChange,
     onDismiss,
+    warm = false,
     ...props
   } = rest;
   // gorhom sizes the content box to the HIGHEST detent, which is now always
@@ -562,6 +571,20 @@ const GorhomSheetModal = React.forwardRef<
   // on the way down: that would re-render a long list during the close.
   const [settled, setSettled] = React.useState(false);
   const [presented, setPresented] = React.useState(false);
+  // `warm`: mounted at gorhom's index -1 (closed) and not opened yet. Opening
+  // is the `index` prop moving to the first detent. Never while another sheet
+  // is up: the last one mounted sits on top.
+  const [waiting, setWaiting] = React.useState(false);
+  const waitingRef = React.useRef(false);
+  React.useEffect(() => {
+    if (Platform.OS !== 'android' || !warm || presented || waitingRef.current) return;
+    if (opensOverSheet(innerRef)) return;
+    waitingRef.current = true;
+    setWaiting(true);
+  }, [warm, presented]);
+  React.useEffect(() => {
+    if (waiting) innerRef.current?.present();
+  }, [waiting]);
 
   // Android: opened from another sheet, it is a page over it (`sheet-page.tsx`).
   const { colorScheme } = useColorScheme();
@@ -633,6 +656,11 @@ const GorhomSheetModal = React.forwardRef<
         setAsPage(over);
         trackSheet(innerRef);
         setPresented(true);
+        if (waitingRef.current) {
+          waitingRef.current = false;
+          setWaiting(false);
+          return;
+        }
         innerRef.current?.present(...args);
       },
       dismiss: (config?: Parameters<BottomSheetModal['dismiss']>[0]) =>
@@ -646,6 +674,7 @@ const GorhomSheetModal = React.forwardRef<
   );
   const handleChange = React.useCallback<NonNullable<BottomSheetModalProps['onChange']>>(
     (index, position, type) => {
+      if (waitingRef.current) return;
       if (index >= 0) {
         setPresented(true);
         // A page rests when it has slid in, not when gorhom has placed it.
@@ -661,6 +690,8 @@ const GorhomSheetModal = React.forwardRef<
     setAsPage(false);
     setPresented(false);
     setSettled(false);
+    waitingRef.current = false;
+    setWaiting(false);
     onDismiss?.();
   }, [onDismiss]);
   const indicatorStyle = React.useMemo(() => sheetHandleIndicatorStyle(isDark), [isDark]);
@@ -708,6 +739,7 @@ const GorhomSheetModal = React.forwardRef<
             enableOverDrag: false,
           }
         : null)}
+      index={waiting ? -1 : asPage ? 0 : (props.index ?? 0)}
       keyboardBlurBehavior={keyboardBlurBehavior ?? 'restore'}
       onChange={handleChange}
       onDismiss={handleDismiss}

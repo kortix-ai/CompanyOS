@@ -1,5 +1,5 @@
 diff --git a/node_modules/react-native-drawer-layout/lib/module/views/Drawer.native.js b/node_modules/react-native-drawer-layout/lib/module/views/Drawer.native.js
-index 263fb16..94c2f67 100644
+index 263fb16..098c91b 100644
 --- a/node_modules/react-native-drawer-layout/lib/module/views/Drawer.native.js
 +++ b/node_modules/react-native-drawer-layout/lib/module/views/Drawer.native.js
 @@ -1,13 +1,13 @@
@@ -19,16 +19,17 @@ index 263fb16..94c2f67 100644
  import { InteractionManager } from './InteractionManager';
  import { Overlay } from './Overlay';
  import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
-@@ -45,6 +45,8 @@ export function Drawer({
+@@ -45,6 +45,9 @@ export function Drawer({
    swipeEdgeWidth = SWIPE_EDGE_WIDTH,
    swipeMinDistance = SWIPE_MIN_DISTANCE,
    swipeMinVelocity = SWIPE_MIN_VELOCITY,
 +  closeSpringConfig,
 +  openSpringConfig,
++  toggleRef,
    renderDrawerContent,
    children,
    style
-@@ -103,19 +105,23 @@ export function Drawer({
+@@ -103,19 +106,23 @@ export function Drawer({
      onGestureCancel?.();
      endInteraction();
    });
@@ -55,7 +56,7 @@ index 263fb16..94c2f67 100644
    const gestureState = useSharedValue(GestureState.UNDETERMINED);
    const onAnimationStart = useLatestCallback(open => {
      onTransitionStart?.(!open);
-@@ -124,33 +130,47 @@ export function Drawer({
+@@ -124,33 +131,49 @@ export function Drawer({
      if (!finished) {
        return;
      }
@@ -104,13 +105,15 @@ index 263fb16..94c2f67 100644
      }
 -  }, [getDrawerTranslationX, onAnimationEnd, onAnimationStart, onClose, onOpen, touchStartX, touchX, translationX]);
 +  }, [closeSpringConfig, openSpringConfig, getDrawerTranslationX, isOpenShared, onAnimationEnd, onAnimationStart, onClose, onOpen, targetOpen, touchStartX, touchX, translationX]);
++  // Kortix: starts the slide at once, before the render that sets `open`.
++  React.useImperativeHandle(toggleRef, () => open => toggleDrawer(open), [toggleDrawer]);
    const hasDrawerWidth = drawerWidth > 0;
    const previousHasDrawerWidthRef = React.useRef(hasDrawerWidth);
 +  const previousDrawerWidthRef = React.useRef(drawerWidth);
    const isHidden = useSharedValue(!isOpen && !hasDrawerWidth);
    React.useLayoutEffect(() => {
      if (hasDrawerWidth !== previousHasDrawerWidthRef.current && isHidden.value) {
-@@ -161,10 +181,19 @@ export function Drawer({
+@@ -161,10 +184,19 @@ export function Drawer({
        // Unhide the drawer only after we set the correct translationX
        // Otherwise the drawer might briefly flash in the wrong position
        isHidden.value = false;
@@ -132,7 +135,7 @@ index 263fb16..94c2f67 100644
    const startX = useSharedValue(0);
    const pan = React.useMemo(() => {
      let panGesture = Gesture?.Pan().onBegin(event => {
-@@ -194,7 +223,7 @@ export function Drawer({
+@@ -194,7 +226,7 @@ export function Drawer({
        // If swiped to right, open the drawer, otherwise close it
        (event.velocityX === 0 ? event.translationX : event.velocityX) > 0 :
        // If swiped to left, open the drawer, otherwise close it
@@ -141,7 +144,7 @@ index 263fb16..94c2f67 100644
        toggleDrawer(nextOpen, event.velocityX);
        runOnJS(onGestureFinish)();
      }).activeOffsetX([-SWIPE_MIN_OFFSET, SWIPE_MIN_OFFSET]).failOffsetY([-SWIPE_MIN_OFFSET, SWIPE_MIN_OFFSET]).hitSlop(hitSlop).enabled(drawerType !== 'permanent' && swipeEnabled);
-@@ -202,7 +231,7 @@ export function Drawer({
+@@ -202,7 +234,7 @@ export function Drawer({
        panGesture = configureGestureHandler(panGesture);
      }
      return panGesture;
@@ -150,7 +153,7 @@ index 263fb16..94c2f67 100644
    const translateX = useDerivedValue(() => {
      // Comment stolen from react-native-gesture-handler/DrawerLayout
      //
-@@ -233,6 +262,9 @@ export function Drawer({
+@@ -233,6 +265,9 @@ export function Drawer({
      const translateX = drawerPosition === 'left' ? minmax(translationX.value + touchDistance, -drawerWidth, 0) : minmax(translationX.value - touchDistance, 0, drawerWidth);
      return translateX;
    });
@@ -160,7 +163,7 @@ index 263fb16..94c2f67 100644
    const drawerAnimatedStyle = useAnimatedStyle(() => {
      const distanceFromEdge = Math.max(layout.width - drawerWidth, 0);
      return {
-@@ -267,9 +299,6 @@ export function Drawer({
+@@ -267,9 +302,6 @@ export function Drawer({
        }]
      };
    }, [drawerPosition, drawerType, drawerWidth, translateX]);
@@ -170,7 +173,7 @@ index 263fb16..94c2f67 100644
    const contentAnimatedProps = useAnimatedProps(() => {
      const hidden = drawerType !== 'permanent' && progress.value >= 1 - PROGRESS_EPSILON;
      if (Platform.OS === 'android') {
-@@ -294,7 +324,7 @@ export function Drawer({
+@@ -294,7 +326,7 @@ export function Drawer({
        accessibilityElementsHidden: hidden
      };
    }, [drawerType, progress]);
@@ -179,20 +182,21 @@ index 263fb16..94c2f67 100644
      style: [styles.container, style],
      children: /*#__PURE__*/_jsx(DrawerProgressContext.Provider, {
        value: progress,
-@@ -321,6 +351,7 @@ export function Drawer({
+@@ -321,7 +353,8 @@ export function Drawer({
                }) : null]
              }), /*#__PURE__*/_jsx(Animated.View, {
                animatedProps: drawerContentAnimatedProps,
-+              pointerEvents: isOpen ? 'auto' : 'none',
 -              removeClippedSubviews: Platform.OS !== 'ios',
++              pointerEvents: isOpen ? 'auto' : 'none',
 +              removeClippedSubviews: false,
                style: [styles.drawer, {
                  width: drawerWidth,
+                 position: drawerType === 'permanent' ? 'relative' : 'absolute'
 diff --git a/node_modules/react-native-drawer-layout/lib/typescript/src/types.d.ts b/node_modules/react-native-drawer-layout/lib/typescript/src/types.d.ts
-index 7d5764a..f0f91af 100644
+index 7d5764a..4717618 100644
 --- a/node_modules/react-native-drawer-layout/lib/typescript/src/types.d.ts
 +++ b/node_modules/react-native-drawer-layout/lib/typescript/src/types.d.ts
-@@ -123,6 +123,29 @@ export type DrawerProps = {
+@@ -123,6 +123,34 @@ export type DrawerProps = {
       * This is not supported on Web.
       */
      swipeMinVelocity?: number;
@@ -210,6 +214,11 @@ index 7d5764a..f0f91af 100644
 +            easing: readonly [number, number, number, number];
 +        };
 +    };
++    /**
++     * Starts the open or close slide at once, ahead of the render that changes
++     * `open`. The caller still sets `open`. Kortix patch, native only.
++     */
++    toggleRef?: React.Ref<(open: boolean) => void>;
 +    openSpringConfig?: {
 +        stiffness: number;
 +        damping: number;
@@ -223,10 +232,10 @@ index 7d5764a..f0f91af 100644
       * Function to modify the pan gesture handler via RNGH properties API.
       */
 diff --git a/node_modules/react-native-drawer-layout/src/types.tsx b/node_modules/react-native-drawer-layout/src/types.tsx
-index 069c88b..aaddc77 100644
+index 069c88b..dc3c660 100644
 --- a/node_modules/react-native-drawer-layout/src/types.tsx
 +++ b/node_modules/react-native-drawer-layout/src/types.tsx
-@@ -142,6 +142,37 @@ export type DrawerProps = {
+@@ -142,6 +142,42 @@ export type DrawerProps = {
     */
    swipeMinVelocity?: number;
  
@@ -254,6 +263,11 @@ index 069c88b..aaddc77 100644
 +   * Kortix patch (patches/react-native-drawer-layout+4.2.10.patch).
 +   * This is not supported on Web.
 +   */
++  /**
++   * Starts the open or close slide at once, ahead of the render that changes
++   * `open`. The caller still sets `open`. Kortix patch, native only.
++   */
++  toggleRef?: React.Ref<(open: boolean) => void>;
 +  openSpringConfig?: {
 +    stiffness: number;
 +    damping: number;
@@ -265,7 +279,7 @@ index 069c88b..aaddc77 100644
     * Function to modify the pan gesture handler via RNGH properties API.
     */
 diff --git a/node_modules/react-native-drawer-layout/src/views/Drawer.native.tsx b/node_modules/react-native-drawer-layout/src/views/Drawer.native.tsx
-index e91f2a8..d4e6fe6 100644
+index e91f2a8..08656ea 100644
 --- a/node_modules/react-native-drawer-layout/src/views/Drawer.native.tsx
 +++ b/node_modules/react-native-drawer-layout/src/views/Drawer.native.tsx
 @@ -6,9 +6,11 @@ import {
@@ -296,16 +310,17 @@ index e91f2a8..d4e6fe6 100644
    GestureState,
  } from './GestureHandler';
  import { InteractionManager } from './InteractionManager';
-@@ -71,6 +73,8 @@ export function Drawer({
+@@ -71,6 +73,9 @@ export function Drawer({
    swipeEdgeWidth = SWIPE_EDGE_WIDTH,
    swipeMinDistance = SWIPE_MIN_DISTANCE,
    swipeMinVelocity = SWIPE_MIN_VELOCITY,
 +  closeSpringConfig,
 +  openSpringConfig,
++  toggleRef,
    renderDrawerContent,
    children,
    style,
-@@ -148,19 +152,24 @@ export function Drawer({
+@@ -148,19 +153,24 @@ export function Drawer({
      endInteraction();
    });
  
@@ -333,7 +348,7 @@ index e91f2a8..d4e6fe6 100644
    const gestureState = useSharedValue<GestureState>(GestureState.UNDETERMINED);
  
    const onAnimationStart = useLatestCallback((open: boolean) => {
-@@ -173,6 +182,7 @@ export function Drawer({
+@@ -173,6 +183,7 @@ export function Drawer({
          return;
        }
  
@@ -341,7 +356,7 @@ index e91f2a8..d4e6fe6 100644
        onTransitionEnd?.(!open);
      }
    );
-@@ -181,6 +191,8 @@ export function Drawer({
+@@ -181,6 +192,8 @@ export function Drawer({
      (open: boolean, velocity?: number) => {
        'worklet';
  
@@ -350,7 +365,7 @@ index e91f2a8..d4e6fe6 100644
        const translateX = getDrawerTranslationX(open);
  
        if (velocity === undefined) {
-@@ -189,18 +201,34 @@ export function Drawer({
+@@ -189,18 +202,34 @@ export function Drawer({
  
        touchStartX.value = 0;
        touchX.value = 0;
@@ -397,7 +412,7 @@ index e91f2a8..d4e6fe6 100644
  
        if (open) {
          runOnJS(onOpen)();
-@@ -209,11 +237,15 @@ export function Drawer({
+@@ -209,20 +238,32 @@ export function Drawer({
        }
      },
      [
@@ -413,7 +428,16 @@ index e91f2a8..d4e6fe6 100644
        touchStartX,
        touchX,
        translationX,
-@@ -223,6 +255,7 @@ export function Drawer({
+     ]
+   );
+ 
++  // Kortix: starts the slide at once, before the render that sets `open`.
++  React.useImperativeHandle(
++    toggleRef,
++    () => (open: boolean) => toggleDrawer(open),
++    [toggleDrawer]
++  );
++
    const hasDrawerWidth = drawerWidth > 0;
  
    const previousHasDrawerWidthRef = React.useRef(hasDrawerWidth);
@@ -421,7 +445,7 @@ index e91f2a8..d4e6fe6 100644
    const isHidden = useSharedValue(!isOpen && !hasDrawerWidth);
  
    React.useLayoutEffect(() => {
-@@ -237,12 +270,31 @@ export function Drawer({
+@@ -237,12 +278,31 @@ export function Drawer({
        // Unhide the drawer only after we set the correct translationX
        // Otherwise the drawer might briefly flash in the wrong position
        isHidden.value = false;
@@ -455,7 +479,7 @@ index e91f2a8..d4e6fe6 100644
  
    const startX = useSharedValue(0);
  
-@@ -287,7 +339,7 @@ export function Drawer({
+@@ -287,7 +347,7 @@ export function Drawer({
                : // If swiped to left, open the drawer, otherwise close it
                  (event.velocityX === 0 ? event.translationX : event.velocityX) <
                  0
@@ -464,7 +488,7 @@ index e91f2a8..d4e6fe6 100644
  
          toggleDrawer(nextOpen, event.velocityX);
          runOnJS(onGestureFinish)();
-@@ -308,10 +360,10 @@ export function Drawer({
+@@ -308,10 +368,10 @@ export function Drawer({
      drawerType,
      gestureState,
      hitSlop,
@@ -476,7 +500,7 @@ index e91f2a8..d4e6fe6 100644
      startX,
      swipeEnabled,
      swipeMinDistance,
-@@ -367,6 +419,16 @@ export function Drawer({
+@@ -367,6 +427,16 @@ export function Drawer({
      return translateX;
    });
  
@@ -493,7 +517,7 @@ index e91f2a8..d4e6fe6 100644
    const drawerAnimatedStyle = useAnimatedStyle(() => {
      const distanceFromEdge = Math.max(layout.width - drawerWidth, 0);
  
-@@ -437,16 +499,6 @@ export function Drawer({
+@@ -437,16 +507,6 @@ export function Drawer({
      };
    }, [drawerPosition, drawerType, drawerWidth, translateX]);
  
@@ -510,7 +534,7 @@ index e91f2a8..d4e6fe6 100644
    const contentAnimatedProps = useAnimatedProps<ViewProps>(() => {
      const hidden =
        drawerType !== 'permanent' && progress.value >= 1 - PROGRESS_EPSILON;
-@@ -476,7 +530,7 @@ export function Drawer({
+@@ -476,7 +536,7 @@ export function Drawer({
    }, [drawerType, progress]);
  
    return (
@@ -519,16 +543,17 @@ index e91f2a8..d4e6fe6 100644
        <DrawerProgressContext.Provider value={progress}>
          <DrawerGestureContext.Provider value={pan}>
            <GestureDetector gesture={pan}>
-@@ -514,6 +568,7 @@ export function Drawer({
+@@ -514,7 +574,8 @@ export function Drawer({
                </Animated.View>
                <Animated.View
                  animatedProps={drawerContentAnimatedProps}
-+                pointerEvents={isOpen ? 'auto' : 'none'}
 -                removeClippedSubviews={Platform.OS !== 'ios'}
++                pointerEvents={isOpen ? 'auto' : 'none'}
 +                removeClippedSubviews={false}
                  style={[
                    styles.drawer,
-@@ -532,7 +587,7 @@ export function Drawer({
+                   {
+@@ -532,7 +593,7 @@ export function Drawer({
            </GestureDetector>
          </DrawerGestureContext.Provider>
        </DrawerProgressContext.Provider>

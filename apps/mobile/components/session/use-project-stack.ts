@@ -41,7 +41,7 @@ export function useProjectStack(
   goHome: () => void,
   returnToThread: () => boolean,
   drawerOpen: boolean,
-  setDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>,
+  closeDrawer: () => void,
 ) {
   // The top (focused) route of the project stack and its navigation object,
   // captured from the stack's focus events (screenListeners below). This
@@ -168,7 +168,7 @@ export function useProjectStack(
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
         switch (androidBackMove(topRouteRef.current, drawerOpenRef.current)) {
           case 'close-drawer':
-            setDrawerOpen(false);
+            closeDrawer();
             return true;
           case 'pop':
             // A sub-page: back to the screen it was opened from.
@@ -188,7 +188,7 @@ export function useProjectStack(
         }
       });
       return () => subscription.remove();
-    }, [navigation, returnHome, returnToThread]),
+    }, [navigation, returnHome, returnToThread, closeDrawer]),
   );
   return {
     topRouteRef,

@@ -25,24 +25,10 @@ import { useDrawerProgress } from 'react-native-drawer-layout';
 import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { useColorScheme } from 'nativewind';
 
-import { ANDROID_DRAWER_PAGE_BLUR, ANDROID_DRAWER_SURFACE_ALPHA, PEEK_CARD_RADIUS, SIDEBAR_DIM, peekCardFrame, sidebarDim } from '@/lib/ui/drawer-layout';
-import { THEME, withAlpha } from '@/lib/utils/theme';
+import { PEEK_CARD_RADIUS, SIDEBAR_DIM, peekCardFrame, sidebarDim } from '@/lib/ui/drawer-layout';
+import { THEME } from '@/lib/utils/theme';
 
 const RADIUS = PEEK_CARD_RADIUS;
-
-/**
- * Android: the page does not move, the translucent drawer slides over it. The
- * page blurs as the drawer comes in, so its text and icons never read through
- * the drawer's rows, and is sharp again as it leaves. Closed, it has no filter
- * at all. Android 11 and older draw no blur.
- */
-function AndroidDrawerPage({ children }: { children: React.ReactNode }) {
-  const progress = useDrawerProgress();
-  // Whole dp: the last pixels of the spring do not redraw the page.
-  const blur = useDerivedValue(() => Math.round(Math.min(Math.max(progress.value, 0), 1) * ANDROID_DRAWER_PAGE_BLUR));
-  const blurStyle = useAnimatedStyle(() => ({ filter: blur.value > 0 ? [{ blur: blur.value }] : [] }));
-  return <Animated.View style={[styles.card, blurStyle]}>{children}</Animated.View>;
-}
 
 function IosDrawerPeekCard({ children }: { children: React.ReactNode }) {
   const progress = useDrawerProgress();
@@ -90,7 +76,7 @@ function IosDrawerPeekCard({ children }: { children: React.ReactNode }) {
 }
 
 export function DrawerPeekCard({ children }: { children: React.ReactNode }) {
-  if (Platform.OS === 'android') return <AndroidDrawerPage>{children}</AndroidDrawerPage>;
+  if (Platform.OS === 'android') return <View style={styles.card}>{children}</View>;
   return <IosDrawerPeekCard>{children}</IosDrawerPeekCard>;
 }
 
@@ -133,7 +119,7 @@ export function DrawerSidebarDim({ children }: { children: React.ReactNode }) {
 /**
  * The drawer's colours. `backdrop`, behind the card: the sidebar's own, so the
  * card's corners show it. `surface`, the drawer's fill: none on iOS, where the
- * backdrop shows; on Android the translucent overlay.
+ * backdrop shows; on Android the solid overlay.
  */
 export function useDrawerColors(): { backdrop: string; surface: string } {
   const { colorScheme } = useColorScheme();
@@ -141,6 +127,6 @@ export function useDrawerColors(): { backdrop: string; surface: string } {
   const chrome = THEME[tone].chromeBackground;
   return {
     backdrop: chrome,
-    surface: Platform.OS === 'android' ? withAlpha(chrome, ANDROID_DRAWER_SURFACE_ALPHA[tone]) : 'transparent',
+    surface: Platform.OS === 'android' ? chrome : 'transparent',
   };
 }

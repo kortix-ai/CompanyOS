@@ -343,6 +343,14 @@ fixed-detent sheet renders its first rows while the sheet opens and the rest
 once it rests: `useSheetRowLimit(total)` (`components/kortix/sheet-settled.ts`;
 the picker rows, the switcher's projects).
 
+**Warm sheets (Android).** gorhom builds and measures a sheet's body after
+`present()`, so on a slow phone nothing moves for about half a second.
+`warm` on `KortixBottomSheetModal` builds the body ahead, closed below the
+screen, and `present()` only slides it up. The open thread's `···` sheet uses it
+(`SessionActionsSheet`'s `warmSession`, 1.2 s after the thread opens and again
+after each close). Use it only for a sheet a screen opens again and again: the
+body stays mounted. iOS ignores it.
+
 **Liquid Glass** (KRTX-2928): `FloatingTabCapsule glass` draws the capsule as
 iOS 26 Liquid Glass (`LiquidGlassCapsule`, SwiftUI `glassEffect` through
 `@expo/ui`). Three bars pass it: the account/project switcher

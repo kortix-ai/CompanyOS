@@ -175,7 +175,7 @@ const DESKTOP: SurfaceContent = {
         title: 'See when work is done',
         description: 'A count on the Dock or the taskbar.',
         body: [
-          'The badge counts the sessions with a finished turn you have not read. Windows shows a dot on the taskbar icon. Linux shows no badge.',
+          'The badge counts the sessions with a finished turn you have not read. Windows shows a dot on the taskbar icon.',
           'With a connected computer, the app stays in the menu bar or the tray when you close the last window.',
         ],
       },

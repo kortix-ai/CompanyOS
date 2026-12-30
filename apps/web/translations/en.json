@@ -31806,6 +31806,20 @@
         "files": "Files",
         "keys": "Keys"
       }
+    },
+    "made": {
+      "search": "Search artifacts and files",
+      "previous": "Previous artifact",
+      "next": "Next artifact",
+      "showToolbar": "Show toolbar",
+      "hideToolbar": "Hide toolbar",
+      "fullScreen": "Full screen",
+      "exitFullScreen": "Exit full screen",
+      "chat": "Chat",
+      "images": "Images",
+      "noMatch": "Nothing matches.",
+      "artifacts": "{count, plural, one {# artifact} other {# artifacts}}",
+      "files": "{count, plural, one {# file} other {# files}}"
     }
   },
   "botTasks": {

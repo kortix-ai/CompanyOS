@@ -38,6 +38,7 @@ import { downloadFile, readFileAsBlob } from '../../internal/files/runtime-files
 import { FileContextMenu } from '../actions/file-menu';
 import { downloadTarget, type FileTarget } from '../actions/file-operations';
 import { Copy } from '../../icons/copy';
+import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { SolidCheckIcon } from '../../internal/icons/solid-check-icon';
 import { usePublicShareLink } from '../../internal/share/use-public-share-link';
 import {
@@ -144,16 +145,20 @@ export function ViewerPathPill({
   className?: string;
 }) {
   const crumbs = pathCrumbs(path);
+  // The window over the page names the file in its own bar.
+  const named = !!useOverPage();
   const name = (
       <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
         {crumbs.length > 0 && (
           <span className="text-muted-foreground min-w-0 shrink-[3] truncate">
-            {crumbs.join(' / ')} /
+            {crumbs.join(' / ')}{named ? null : ' /'}
           </span>
         )}
-        <span ref={nameRef} className="text-foreground min-w-0 truncate font-medium">
-          {fileName}
-        </span>
+        {named ? null : (
+          <span ref={nameRef} className="text-foreground min-w-0 truncate font-medium">
+            {fileName}
+          </span>
+        )}
       </span>
   );
   const pill = (
@@ -573,7 +578,7 @@ export function RefreshButton({
  *
  * Absent on mobile, where the drawer never reads `isExpanded` and the control
  * would be dead weight. Self-gating so every toolbar can mount it the same way.
- * In the window over the page (`FileOverPage`) the bigger place is the right panel.
+ * In the window over the page (`FileOverPage`), whose bar holds full screen, it moves the file to the page's right panel.
  */
 export function PanelWidthButton({
   isMobile,
@@ -590,7 +595,6 @@ export function PanelWidthButton({
 
   if ((isMobile && !overPage) || inTab) return null;
 
-  const minimize = isExpanded && !overPage;
   const label = overPage ? tMedia('openInPanel') : isExpanded ? 'Exit full screen' : 'Full screen';
 
   return (
@@ -602,7 +606,7 @@ export function PanelWidthButton({
         aria-label={label}
         className="shrink-0 active:scale-[0.96]"
       >
-        {minimize ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+        {overPage ? <SidebarGlyph mirrored className="size-3.5" /> : isExpanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
       </Button>
     </Hint>
   );

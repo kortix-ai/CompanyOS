@@ -31806,6 +31806,20 @@
         "files": "Fajlovi",
         "keys": "Ključevi"
       }
+    },
+    "made": {
+      "search": "Pretraži artefakte i datoteke",
+      "previous": "Prethodni artefakt",
+      "next": "Sledeći artefakt",
+      "showToolbar": "Prikaži traku s alatkama",
+      "hideToolbar": "Sakrij traku s alatkama",
+      "fullScreen": "Ceo ekran",
+      "exitFullScreen": "Izađi iz celog ekrana",
+      "chat": "Ćaskanje",
+      "images": "Slike",
+      "noMatch": "Nema rezultata.",
+      "artifacts": "{count, plural, one {# artefakt} few {# artefakta} other {# artefakata}}",
+      "files": "{count, plural, one {# datoteka} few {# datoteke} other {# datoteka}}"
     }
   },
   "botTasks": {

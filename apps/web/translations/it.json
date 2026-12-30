@@ -31806,6 +31806,20 @@
         "files": "File",
         "keys": "Chiavi"
       }
+    },
+    "made": {
+      "search": "Cerca artefatti e file",
+      "previous": "Artefatto precedente",
+      "next": "Artefatto successivo",
+      "showToolbar": "Mostra barra degli strumenti",
+      "hideToolbar": "Nascondi barra degli strumenti",
+      "fullScreen": "Schermo intero",
+      "exitFullScreen": "Esci da schermo intero",
+      "chat": "Chat",
+      "images": "Immagini",
+      "noMatch": "Nessun risultato.",
+      "artifacts": "{count, plural, one {# artefatto} other {# artefatti}}",
+      "files": "{count, plural, one {# file} other {# file}}"
     }
   },
   "botTasks": {

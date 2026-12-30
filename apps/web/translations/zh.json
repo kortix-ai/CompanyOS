@@ -31806,6 +31806,20 @@
         "files": "文件",
         "keys": "密钥"
       }
+    },
+    "made": {
+      "search": "搜索工件和文件",
+      "previous": "上一个工件",
+      "next": "下一个工件",
+      "showToolbar": "显示工具栏",
+      "hideToolbar": "隐藏工具栏",
+      "fullScreen": "全屏",
+      "exitFullScreen": "退出全屏",
+      "chat": "聊天",
+      "images": "图片",
+      "noMatch": "没有匹配项。",
+      "artifacts": "{count, plural, other {# 个工件}}",
+      "files": "{count, plural, other {# 个文件}}"
     }
   },
   "botTasks": {

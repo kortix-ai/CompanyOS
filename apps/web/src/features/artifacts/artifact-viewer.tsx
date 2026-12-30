@@ -226,7 +226,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
   const embedded = !!onClose;
   // In a tabbed panel, the tab strip closes the artifact and fills the window.
   const inTabStrip = useInPanelTab();
-  // Over the page, beside its chat: the chat closes it, and full screen moves it to the right panel.
+  // Over the page, beside its chat: the chat closes it, whose window names it and has full screen.
   const overPage = useOverPage();
   const inTab = inTabStrip || !!overPage;
   // The session panel's full screen: the chat column folds away and the artifact fills the window.
@@ -736,7 +736,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
               else if (frame.current) void requestFrameFullscreen(frame.current);
             }}
           >
-            <CornersOutIcon /> {t('fullScreen')}
+            <CornersOutIcon /> {overPage ? t('deck.present') : t('fullScreen')}
           </DropdownMenuItem>
         )}
         {!isPage && !isFile && viewUrl && frameKey ? (
@@ -830,7 +830,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
             )}
             <BreadcrumbItem className={cn('min-w-0 gap-2', isPage ? 'shrink' : 'flex-1')}>
               {/* Every artifact leads with its kind (doc, sheet, slides, page, pdf), as in the library. */}
-              {KindGlyph ? <KindGlyph /> : null}
+              {KindGlyph && !overPage ? <KindGlyph /> : null}
               {artifact ? (
                 renaming ? (
                   <input
@@ -849,7 +849,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
                       if (e.key === 'Enter') finishRename(e.currentTarget.value, true);
                     }}
                   />
-                ) : (
+                ) : overPage ? null : (
+                  // The window over the page names it in its own bar.
                   <h1 className="text-foreground min-w-0 truncate font-medium">
                     {artifact.can_manage || (isDoc && canEdit) ? (
                       <Hint label={isDoc && canEdit ? t('docPage.editTitle') : t('rename')} side="bottom">
@@ -888,6 +889,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
           Embedded in the session panel: the panel's own plain header row. */}
       <header
         ref={header}
+        // The window over the page can hide this row, but never a save that failed.
+        data-viewer-bar={notSaved ? 'keep' : ''}
         className={
           embedded
             ? // The session bar beside it: one height, so the two bottom rules meet as one line.

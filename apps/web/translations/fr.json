@@ -31806,6 +31806,20 @@
         "files": "Fichiers",
         "keys": "Clés"
       }
+    },
+    "made": {
+      "search": "Rechercher des artefacts et des fichiers",
+      "previous": "Artefact précédent",
+      "next": "Artefact suivant",
+      "showToolbar": "Afficher la barre d’outils",
+      "hideToolbar": "Masquer la barre d’outils",
+      "fullScreen": "Plein écran",
+      "exitFullScreen": "Quitter le plein écran",
+      "chat": "Chat",
+      "images": "Images",
+      "noMatch": "Aucun résultat.",
+      "artifacts": "{count, plural, one {# artefact} other {# artefacts}}",
+      "files": "{count, plural, one {# fichier} other {# fichiers}}"
     }
   },
   "botTasks": {

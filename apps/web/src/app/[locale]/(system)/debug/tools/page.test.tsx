@@ -37,8 +37,8 @@ mock.module('@kortix/ui/session-panel', () => ({
     </>
   ),
   EasyPanel: () => null,
-  AdvancedPanel: ({ sessionId, messages }: { sessionId: string; messages?: { id: string }[] }) => (
-    <Probe mode="advanced" sessionId={sessionId} messages={messages?.map((m) => m.id)} />
+  AdvancedPanel: ({ sessionId }: { sessionId: string }) => (
+    <Probe mode="advanced" sessionId={sessionId} />
   ),
   SessionFiles: () => null,
   SessionChanges: () => null,
@@ -84,8 +84,7 @@ const FILE_FRAME = 'border-border bg-popover h-[560px] w-[520px] overflow-hidden
 
 describe('/debug/tools previews', () => {
   test('eight panel scenarios keep their order, caption, session identity and busy state', () => {
-    const panels = frames('h-[640px]');
-    expect(panels.map(({ messages: _, ...panel }) => panel)).toEqual(
+    expect(frames('h-[640px]')).toEqual(
       [
         { caption: 'Easy', mode: 'easy', sessionId: 'debug-easy', busy: 'default' },
         // The same session as the Easy frame: the two modes compare one fixture.

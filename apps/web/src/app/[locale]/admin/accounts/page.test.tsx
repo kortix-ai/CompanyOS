@@ -271,6 +271,7 @@ describe('admin credit adjustments', () => {
     await click(button('Grant credits'));
     await click(button('Debit'));
     expect(writes).toEqual([]);
+    expect(toasts).toEqual([]);
     expect(dialogOpen()).toBe(false);
   });
 });

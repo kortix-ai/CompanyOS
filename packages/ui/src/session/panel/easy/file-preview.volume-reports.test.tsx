@@ -167,3 +167,39 @@ test('an Agent chat with no session: a Drive file that does not open is not blam
     configureKortix(previous);
   }
 });
+
+test('a result card says why its file did not open: a missing file and a refused Drive folder read apart', async () => {
+  const previous = platformConfig();
+  const volume = '/v1/workspaces/proj_card/sessions/ses_card/workspace-volume';
+  configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => 'synthetic', fetch: async (input, init) => {
+    const url = new URL(new Request(input, init).url);
+    if (url.pathname === '/v1/p/config') return Response.json({});
+    if (url.pathname === volume) return Response.json({ name: 'kws-ses_card', region: null, mount: '/workspace', box: 'stopped', writable: true });
+    if (url.pathname === `${volume}/files/content`) return Response.json({ message: 'File or folder not found', code: 'path_not_found' }, { status: 404 });
+    if (url.pathname === '/v1/workspaces/proj_card/sessions/ses_card/drives') return Response.json({ drives: [], personal: true });
+    throw new Error(`Unexpected request: ${url}`);
+  } });
+  const host = document.createElement('main');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const card = (name: string) => host.querySelector(`[data-card=${name}]`)?.textContent;
+  try {
+    await act(async () => root.render(
+      <QueryClientProvider client={new QueryClient()}><IntlTestProvider><TestUiHost><SessionIdsProvider projectId="proj_card" sessionId="ses_card">
+        <SessionDriveFilesScope projectId="proj_card" sessionId="ses_card" />
+        <div data-card="missing"><ShowContentRenderer type="file" path="/workspace/notes.txt" /></div>
+        <div data-card="refused"><ShowContentRenderer type="file" path="/drives/other/notes.txt" /></div>
+      </SessionIdsProvider></TestUiHost></IntlTestProvider></QueryClientProvider>,
+    ));
+    const settled = () => card('missing')?.includes('may have') && card('refused')?.includes('Drive folder');
+    for (const deadline = Date.now() + 4_000; !settled() && Date.now() < deadline;) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+    }
+    expect(card('missing')).toContain('It may have been moved or deleted, or you don’t have access to it.');
+    expect(card('refused')).toContain('This session does not have that Drive folder.');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    configureKortix(previous);
+  }
+});

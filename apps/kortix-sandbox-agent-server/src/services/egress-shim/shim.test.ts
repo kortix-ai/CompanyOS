@@ -60,7 +60,7 @@ async function shimFor(
   overrides: Partial<Parameters<typeof createEgressShim>[0]> = {},
 ): Promise<{ port: number }> {
   const server = await createEgressShim({
-    ca: CA,
+    ca: () => CA,
     rules: [{ hosts: ['api.example.com'], identifier: 'DEMO_TOKEN' }],
     apiUrl,
     projectId: 'proj-1',
@@ -1036,7 +1036,7 @@ describe('the streaming relay transport', () => {
     })
     const server = await Promise.race([
       createEgressShim({
-        ca: CA,
+        ca: () => CA,
         rules: [{ hosts: ['api.example.com'], identifier: 'DEMO_TOKEN' }],
         apiUrl,
         projectId: 'proj-1',

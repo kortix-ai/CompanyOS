@@ -165,6 +165,12 @@ export const SNAPSHOT_DELAY_MS = 300;
 /** Target number of pixels sampled when checking whether a captured thumbnail is flat/blank. */
 const BLANK_SAMPLE_BUDGET = 3500;
 
+/** The pixels of an Android raw capture: base64 after a `width:height|` header. */
+export function rawCapturePixels(raw: string): Uint8Array {
+  const bytes = atob(raw.slice(raw.indexOf('|') + 1));
+  return Uint8Array.from(bytes, (char) => char.charCodeAt(0));
+}
+
 /**
  * Is a captured thumbnail blank? `pixels` is the capture's raw pixels, 4
  * channels each. A page that reported content is never one flat colour, so a

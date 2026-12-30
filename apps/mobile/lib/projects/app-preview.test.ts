@@ -8,6 +8,7 @@ import {
   appPreviewState,
   createPreviewSlots,
   isBlankSnapshot,
+  rawCapturePixels,
 } from './app-preview';
 
 const running = {
@@ -160,6 +161,14 @@ describe('PREVIEW_CONTENT_JS', () => {
   test('a page still loading is checked on load', () => {
     expect(check({ text: 'Drawn by a script' }, 'loading')).toEqual(['content']);
   });
+});
+
+test('rawCapturePixels reads the pixels after the size header', () => {
+  const blank = `2:1|${btoa(String.fromCharCode(255, 255, 255, 255, 255, 255, 255, 255))}`;
+  const page = `2:1|${btoa(String.fromCharCode(255, 255, 255, 255, 0, 0, 0, 255))}`;
+  expect([...rawCapturePixels(page)]).toEqual([255, 255, 255, 255, 0, 0, 0, 255]);
+  expect(isBlankSnapshot(rawCapturePixels(blank))).toBe(true);
+  expect(isBlankSnapshot(rawCapturePixels(page))).toBe(false);
 });
 
 describe('isBlankSnapshot', () => {

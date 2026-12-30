@@ -48,12 +48,15 @@ const artifactsPollCalls: Array<{ projectId: string | null; options?: { poll?: b
 const backHandlers: Array<() => boolean> = [];
 
 const platform = { OS: 'ios' };
+/** Android: the binary holds react-native-view-shot's native module. */
+let captureModule = false;
 mock.module('react-native', () => ({
   View: host('view'),
   ScrollView: host('scrollview'),
   Pressable: host('pressable'),
   Share: { share: async () => ({ action: 'sharedAction' }) },
   Platform: platform,
+  TurboModuleRegistry: { get: (name: string) => (name === 'RNViewShot' && captureModule ? {} : null) },
   BackHandler: {
     addEventListener: (_event: string, fn: () => boolean) => {
       backHandlers.push(fn);
@@ -117,6 +120,15 @@ mock.module('@shopify/react-native-skia', () => ({
     },
     dispose: noop,
   }),
+}));
+const androidCaptures: string[] = [];
+mock.module('react-native-view-shot', () => ({
+  captureRef: async (_view: unknown, options: { format: string }) => {
+    androidCaptures.push(options.format);
+    return options.format === 'raw'
+      ? `2:1|${btoa(String.fromCharCode(...capturedPixels))}`
+      : 'file:///cache/shot.webp';
+  },
 }));
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 mock.module('expo-router', () => ({ useIsFocused: () => focusedState }));
@@ -575,6 +587,40 @@ test('a blank capture keeps the live frame', async () => {
     expect(mounted('blank.md').props.style.opacity).toBe(1);
     expect(snapshot('blank.md')).toBeUndefined();
   } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('Android: a drawn page is captured once; a blank page or a binary without the module keeps the live frame', async () => {
+  jest.useFakeTimers();
+  platform.OS = 'android';
+  const drawn = new Uint8Array([255, 255, 255, 255, 0, 0, 0, 255]);
+  try {
+    for (const [id, module, pixels, formats] of [
+      ['droid-1', true, drawn, ['raw', 'webp']],
+      ['droid-2', true, new Uint8Array(8).fill(255), ['raw']],
+      ['droid-3', false, drawn, []],
+    ] as const) {
+      captureModule = module;
+      capturedPixels = pixels;
+      androidCaptures.length = 0;
+      artifacts = [view(id, `${id}.md`)];
+      await mount();
+      await onScreen(id);
+      await post(`${id}.md`, 'content');
+      await capture();
+      expect(androidCaptures).toEqual([...formats]);
+      const captured = formats.length === 2;
+      expect(!!frame(`${id}.md`)).toBe(!captured);
+      expect(snapshot(`${id}.md`)?.props.source).toEqual(
+        captured ? { source: { uri: 'file:///cache/shot.webp' } } : undefined
+      );
+      await act(async () => tree.unmount());
+    }
+  } finally {
+    platform.OS = 'ios';
+    captureModule = false;
+    capturedPixels = drawn;
     jest.useRealTimers();
   }
 });

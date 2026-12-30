@@ -14,7 +14,8 @@
  * gives its slot to the next row and stays while its row is on screen.
  *
  * Snapshot: once a page has drawn, the tile captures it once
- * (`makeImageFromView`, Skia) and draws that picture in place of the frame,
+ * (`makeImageFromView`, Skia; `captureRef`, react-native-view-shot, on Android,
+ * whose build leaves Skia out) and draws that picture in place of the frame,
  * which then unmounts. A row that comes back, or a list that regains focus,
  * shows the picture at once and loads nothing. The pictures live in memory
  * for the app session (sign-out clears them), one per preview key and theme (an edit, a new
@@ -38,7 +39,7 @@
  */
 
 import * as React from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, TurboModuleRegistry, View } from 'react-native';
 import { Image, type ImageRef } from 'expo-image';
 import { WebView } from 'react-native-webview';
 import type { App, Artifact } from '@kortix/sdk';
@@ -60,6 +61,7 @@ import {
   appPreviewState,
   isBlankSnapshot,
   previewKey,
+  rawCapturePixels,
   type PreviewSlots,
 } from '@/lib/projects/app-preview';
 import { librarySnapshot, rememberLibrarySnapshot } from '@/lib/projects/library-snapshots';
@@ -140,11 +142,26 @@ function useSnapshot(previewKeyStr: string, variant: LibraryThumbnailVariant) {
 
 type FrameView = React.ComponentRef<typeof View>;
 
+/** Enough pixels to tell a page from an empty one. */
+const BLANK_CHECK = { width: 64, height: 36 } as const;
+
+/** Android's capture. A binary without the native module (Expo Go, an older build) keeps the live frame. */
+async function captureAndroidSnapshot(view: React.RefObject<FrameView | null>): Promise<ImageRef | null> {
+  if (!TurboModuleRegistry.get('RNViewShot')) return null;
+  // Required here, not at the top: a binary without the module never evaluates the package.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { captureRef } = require('react-native-view-shot') as typeof import('react-native-view-shot');
+  const raw = await captureRef(view, { ...BLANK_CHECK, format: 'raw', result: 'base64' });
+  if (isBlankSnapshot(rawCapturePixels(raw))) return null;
+  // WebP keeps a page with no background of its own transparent; JPEG would fill it black.
+  const uri = await captureRef(view, { format: 'webp', quality: SNAPSHOT_JPEG_QUALITY / 100, result: 'tmpfile' });
+  return Image.loadAsync({ uri });
+}
+
 /** The page inside `view`, decoded; null when the capture fails or is blank. */
 async function captureSnapshot(view: React.RefObject<FrameView | null>): Promise<ImageRef | null> {
-  // Skia is iOS-only (excluded from Android autolinking); Android keeps the live preview/emblem.
-  if (Platform.OS !== 'ios') return null;
   try {
+    if (Platform.OS !== 'ios') return await captureAndroidSnapshot(view);
     // Loaded on first capture: the Library screen does not pull Skia in at startup.
     const { ImageFormat, makeImageFromView } = await import('@shopify/react-native-skia');
     // Skia reads the ref's native tag (`findNodeHandle`); its type predates React Native's element refs.
@@ -540,9 +557,9 @@ function PreviewFrame({
     return () => clearTimeout(timer);
   }, []);
 
-  // Once the page shows on iOS, capture it once; the tile then draws the picture and drops this frame.
+  // Once the page shows, capture it once; the tile then draws the picture and drops this frame.
   React.useEffect(() => {
-    if (!shown || Platform.OS !== 'ios') return;
+    if (!shown) return;
     let alive = true;
     const timer = setTimeout(() => {
       void captureSnapshot(frameRef).then((picture) => {

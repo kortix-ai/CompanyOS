@@ -512,7 +512,7 @@ export function FilesNavPage({
   const bottomSearchInset = useBottomSearchInset();
   const contentInset = bottomSearch ? bottomSearchInset : pinnedBarInset;
 
-  const [ref_, setRef] = useState('');
+  const [chosenRef, setRef] = useState('');
   const [path, setPath] = useState('');
   useEffect(() => {
     scrollY.value = 0;
@@ -539,9 +539,9 @@ export function FilesNavPage({
 
   const branchesQuery = useProjectBranches(projectId);
   const defaultBranch = branchesQuery.data?.default_branch ?? '';
-  useEffect(() => {
-    if (!ref_ && defaultBranch) setRef(defaultBranch);
-  }, [defaultBranch, ref_]);
+  // Read, not copied into state by an effect: a re-open finds both answers cached,
+  // and draws the files in its first frame instead of a loading frame first.
+  const ref_ = chosenRef || defaultBranch;
 
   const dirQuery = useProjectDirectory(projectId, ref_, path);
   const children = useMemo(

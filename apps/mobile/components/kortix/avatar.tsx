@@ -134,7 +134,7 @@ export function Avatar({ size = 48, fallbackText, chalk = false, emoji, glyph, s
               fontWeight: '600',
             }}
           >
-            {(fallbackText.trim().charAt(0) || '?').toUpperCase()}
+            {([...fallbackText.trim()][0] ?? '?').toUpperCase()}
           </Text>
         ) : null}
       </AvatarFallback>

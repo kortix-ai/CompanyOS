@@ -203,3 +203,48 @@ describe('isBlankSnapshot', () => {
     expect(isBlankSnapshot(large)).toBe(false);
   });
 });
+
+describe('PREVIEW_CONTENT_JS: the whole page is in view first', () => {
+  /** A page whose zoom follows the viewport rule from the `obeys`th rule on. */
+  function run(obeys: number, metas: { content: string }[] = []) {
+    const posted: string[] = [];
+    const rules: string[] = [];
+    const view = { width: 200, scale: 1 };
+    const element = (entry: { content: string }) => ({
+      setAttribute: (_: string, value: string) => {
+        entry.content = value;
+        rules.push(value);
+        if (rules.length < obeys) return;
+        view.scale = Number(/initial-scale=([\d.]+)/.exec(value)?.[1]);
+        view.width = 200 / view.scale;
+      },
+    });
+    const document = {
+      readyState: 'complete',
+      body: { innerText: 'text', querySelector: () => null },
+      head: { appendChild: () => metas.push({ content: '' }) },
+      querySelectorAll: () => metas.map(element),
+      createElement: () => element({ content: '' }),
+    };
+    const window = { visualViewport: view, ReactNativeWebView: { postMessage: (m: string) => posted.push(m) } };
+    new Function('document', 'window', 'setTimeout', PREVIEW_CONTENT_JS)(document, window, (fn: () => void) => fn());
+    return { posted, rules, view };
+  }
+
+  test('a page at full size is zoomed out before it is reported', () => {
+    const { posted, rules, view } = run(1, [{ content: 'width=device-width, initial-scale=1' }]);
+    expect(rules).toHaveLength(1);
+    expect(view.width).toBeGreaterThan(PREVIEW_VIEWPORT_WIDTH * 0.95);
+    expect(posted).toEqual(['content']);
+  });
+
+  test('a page with no viewport tag gets one', () => {
+    expect(run(1).view.width).toBeGreaterThan(PREVIEW_VIEWPORT_WIDTH * 0.95);
+  });
+
+  test('a page that never zooms is still reported, once', () => {
+    const { posted, rules } = run(Infinity, [{ content: '' }]);
+    expect(rules).toHaveLength(5);
+    expect(posted).toEqual(['content']);
+  });
+});

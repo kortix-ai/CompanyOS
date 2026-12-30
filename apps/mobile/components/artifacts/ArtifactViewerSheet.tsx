@@ -141,7 +141,7 @@ export function ArtifactViewerSheet({
   const { user } = useAuthContext();
   const userId = user?.id ?? null;
   const target = useArtifactViewerStore((s) =>
-    s.userId === userId && s.target?.projectId === projectId ? s.target : null
+    s.userId === userId && (s.target?.projectId === projectId || s.target?.anyProject) ? s.target : null
   );
   const storeSourceRect = useArtifactViewerStore((s) => s.sourceRect);
   const storeSourceRadius = useArtifactViewerStore((s) => s.sourceRadius);
@@ -309,8 +309,8 @@ export function ArtifactViewerSheet({
   const query = useArtifact(activeTarget?.projectId, activeTarget?.artifactId);
   const artifact =
     query.data && query.data.artifact_id === activeTarget?.artifactId ? query.data : undefined;
-  const mutations = useArtifactMutations(projectId);
-  const folders = useArtifactFolders(session && NATIVE_MENU_AVAILABLE ? projectId : null);
+  const mutations = useArtifactMutations(activeTarget?.projectId ?? projectId);
+  const folders = useArtifactFolders(session && NATIVE_MENU_AVAILABLE ? session.target.projectId : null);
   const hasFolders = (folders.data?.length ?? 0) > 0;
 
   const [reloadKey, setReloadKey] = React.useState(0);
@@ -327,6 +327,8 @@ export function ArtifactViewerSheet({
     }
   }, [query]);
 
+  // A new chat starts in the mounted project: not for another workspace's artifact.
+  const canAsk = activeTarget?.projectId === projectId;
   const openActions = React.useCallback(
     (initialView?: 'options' | 'rename' | 'move') => {
       if (!artifact) return;
@@ -423,15 +425,19 @@ export function ArtifactViewerSheet({
         systemImage: downloadUrl ? 'arrow.down.circle' : 'safari',
         onPress: handleOpenInBrowser,
       },
-      {
-        type: 'action',
-        title: t('artifacts.askAgent'),
-        systemImage: 'sparkles',
-        onPress: () => {
-          haptics.tap();
-          askAi(artifact);
-        },
-      },
+      ...(canAsk
+        ? [
+            {
+              type: 'action' as const,
+              title: t('artifacts.askAgent'),
+              systemImage: 'sparkles' as const,
+              onPress: () => {
+                haptics.tap();
+                askAi(artifact);
+              },
+            },
+          ]
+        : []),
       {
         type: 'action',
         title: t('artifacts.reload'),
@@ -484,6 +490,7 @@ export function ArtifactViewerSheet({
   }, [
     artifact,
     askAi,
+    canAsk,
     downloadUrl,
     handleOpenInBrowser,
     handleStopSharing,
@@ -787,7 +794,7 @@ export function ArtifactViewerSheet({
         projectId={session.target.projectId}
         onReload={reload}
         onRemoved={onRemoved}
-        onAskAi={askAi}
+        onAskAi={canAsk ? askAi : undefined}
         pushed
       />
       {dialog}

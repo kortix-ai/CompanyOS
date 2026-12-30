@@ -342,3 +342,15 @@ test('rotating orientation invalidates pre-rotation sourceRect for fold-back (F3
   await act(async () => tree?.update(screen()));
   expect(closeIcon()).toBe('XIcon');
 });
+
+test('an artifact of another workspace shows only when it was opened for any project', async () => {
+  store.setState({ userId: 'user-a' });
+  store.getState().setProjectId('project-a');
+  await act(async () => {
+    tree = create(screen());
+  });
+  await act(async () => store.getState().open({ projectId: 'project-b', artifactId: 'artifact-a' }));
+  expect(tree?.root.findAllByProps({ 'data-artifact-page': true })).toHaveLength(0);
+  await act(async () => store.getState().open({ projectId: 'project-b', artifactId: 'artifact-a', anyProject: true }));
+  expect(tree?.root.findAllByProps({ 'data-artifact-page': true })).toHaveLength(1);
+});

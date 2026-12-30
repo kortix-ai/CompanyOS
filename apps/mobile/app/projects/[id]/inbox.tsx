@@ -12,7 +12,7 @@ import { useProjectRoute } from '@/components/session/ProjectRoutes';
 export default function ProjectInboxScreen() {
   const { openDrawer } = useProjectRoute();
   return (
-    <PageBody frame={<PageFrame title="Notifications" onOpenDrawer={openDrawer} />}>
+    <PageBody frame={<PageFrame title="Inbox" onOpenDrawer={openDrawer} />}>
       <InboxPage />
     </PageBody>
   );

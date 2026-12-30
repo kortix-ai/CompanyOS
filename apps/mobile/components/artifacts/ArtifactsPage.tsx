@@ -61,6 +61,7 @@ import {
   type ArtifactActionsSheetRef,
 } from '@/components/artifacts/ArtifactActionsSheet';
 import { ArtifactFolderGlyph, folderChildren } from '@/components/artifacts/artifact-folders';
+import { KIND_ICONS, artifactIcon } from '@/components/artifacts/kind-icons';
 import {
   AppThumbnail,
   ArtifactThumbnail,
@@ -118,23 +119,16 @@ import {
   AppWindowIcon,
   ArrowSquareOutIcon,
   ArrowUpRightIcon,
-  BooksIcon,
-  BrowserIcon,
   CaretDownIcon,
   CaretRightIcon,
   CaretUpDownIcon,
   CopyIcon,
   DotsThreeIcon,
   ShareNetworkIcon,
-  FilePdfIcon,
-  FileTextIcon,
   GlobeIcon,
-  HashIcon,
   ListIcon,
-  PresentationChartIcon,
   PushPinIcon,
   SquaresFourIcon,
-  TableIcon,
   XIcon,
 } from '@/lib/icons';
 import { log } from '@/lib/logger';
@@ -169,8 +163,6 @@ const LIST_SEPARATOR_INSET = 16 + 56 + 12;
 
 type LibraryViewMode = 'grid' | 'list';
 type LibrarySort = 'updated' | 'name' | 'created';
-type IconType = typeof FileTextIcon;
-
 const MENU_SCOPES: readonly ArtifactListScope[] = ['all', 'pinned', 'mine', 'shared'];
 const LIBRARY_SORTS: readonly LibrarySort[] = ['updated', 'name', 'created'];
 
@@ -193,17 +185,6 @@ const SCOPE_SYMBOLS = {
   shared: 'person.2',
 } as const satisfies Record<ArtifactListScope, SFSymbol>;
 
-/** The glyph of each Library kind, in the filter controls and placeholders. */
-const KIND_ICONS: Record<LibraryKind, IconType> = {
-  all: BooksIcon,
-  doc: FileTextIcon,
-  slides: PresentationChartIcon,
-  sheet: TableIcon,
-  page: BrowserIcon,
-  canvas: HashIcon,
-  app: AppWindowIcon,
-};
-
 /** The SF Symbol of each Library kind, in the iOS dropdowns and menus. */
 const KIND_SYMBOLS = {
   all: 'books.vertical',
@@ -214,12 +195,6 @@ const KIND_SYMBOLS = {
   canvas: 'square.on.square',
   app: 'macwindow',
 } as const satisfies Record<LibraryKind, SFSymbol>;
-
-/** The glyph of one artifact item: its own kind, a PDF its own glyph. */
-function artifactIcon(artifact: Artifact): IconType {
-  const kind = artifactKind(artifact);
-  return kind === 'pdf' ? FilePdfIcon : KIND_ICONS[kind];
-}
 
 /** One item of the Library: an artifact or an App. */
 type LibraryItem = { type: 'artifact'; artifact: Artifact } | { type: 'app'; app: App };

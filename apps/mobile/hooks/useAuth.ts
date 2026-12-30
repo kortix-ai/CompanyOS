@@ -86,6 +86,8 @@ function resetUserStores() {
     require('@/stores/tool-preview-store') as typeof import('@/stores/tool-preview-store');
   const { useFailedSendStore } =
     require('@/lib/session/failed-sends') as typeof import('@/lib/session/failed-sends');
+  const { useInboxViewStore } =
+    require('@/stores/inbox-view-store') as typeof import('@/stores/inbox-view-store');
   const { useSessionFilterStore } =
     require('@/stores/session-filter-store') as typeof import('@/stores/session-filter-store');
   const { useSessionTreeStore } =
@@ -120,6 +122,7 @@ function resetUserStores() {
   void Image.clearMemoryCache().catch(() => {});
   clearLibrarySnapshots();
   // A session search is the user's text too.
+  useInboxViewStore.getState().reset();
   useSessionFilterStore.getState().reset();
   useSessionTreeStore.getState().reset();
   // Tab screenshots of older app versions (the feature is gone): delete the

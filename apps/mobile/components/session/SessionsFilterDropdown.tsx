@@ -133,7 +133,7 @@ function NativeIosFilterMenu({
         title: sessionStatusLabel(status),
         systemImage: STATUS_SF_SYMBOL[status],
         toggle: true,
-        keepMenuOpen: true,
+        keepOpen: true,
         checked: statuses.has(status),
         onPress: () => onToggleStatus(status),
       })),

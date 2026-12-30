@@ -3917,15 +3917,9 @@
     },
     "inbox": {
       "title": "Пријемно сандуче",
-      "description": "Новости о сесијама, окидачима и артефактима који вас се тичу, из свих радних простора.",
       "unreadLabel": "Пријемно сандуче: непрочитаних {count}",
       "unreadCount": "непрочитаних {count}",
       "markAllRead": "Означи све као прочитано",
-      "tabAll": "Sve",
-      "tabNeedsYou": "Čeka tebe",
-      "tabDone": "Gotovo",
-      "emptyNeedsYou": "Trenutno ništa ne čeka tebe",
-      "emptyNeedsYouDescription": "Питања, захтеви за дозволу и грешке појављују се на овој картици.",
       "empty": "Обавештења ће се појавити овде",
       "emptyDescription": "Kortix вас обавештава кад се сесија заврши, кад јој треба ваш одговор или кад не успе.",
       "loadError": "Учитавање обавештења није успело",
@@ -3936,7 +3930,50 @@
       "turnOn": "Укључи",
       "dismiss": "Одбаци",
       "settings": "Подешавања обавештења",
-      "emailOptIn": "Имејл је искључен за већину врста док га не укључите."
+      "outcomes": "{count, plural, one {# artefakt} few {# artefakta} other {# artefakata}}",
+      "showAll": "Prikaži sve ({count})",
+      "showLess": "Prikaži manje",
+      "showOlder": "Prikaži starije",
+      "noMatch": "Nema rezultata",
+      "noMatchDescription": "Nijedno ažuriranje ne odgovara ovim filterima.",
+      "clearFilters": "Obriši filtere",
+      "filter": {
+        "title": "Filtriraj i sortiraj",
+        "active": "{count, plural, one {# aktivan filter} few {# aktivna filtera} other {# aktivnih filtera}}",
+        "status": "Status",
+        "types": "Tip",
+        "state": "Pročitanost",
+        "projects": "Radni prostor",
+        "sort": "Sortiraj po",
+        "group": "Grupiši po",
+        "statusOption": {
+          "needs_you": "Čeka te",
+          "updates": "Ažuriranja"
+        },
+        "typesOption": {
+          "question": "Pitanje",
+          "permission": "Zahtev za dozvolu",
+          "review": "Čeka pregled",
+          "finished": "Završeno",
+          "failed": "Neuspešno",
+          "shared": "Podeljeno sa tobom",
+          "recovered": "Ponovo radi"
+        },
+        "stateOption": {
+          "unread": "Nepročitano",
+          "read": "Pročitano"
+        },
+        "sortOption": {
+          "newest": "Najnovije prvo",
+          "oldest": "Najstarije prvo",
+          "unread": "Nepročitano prvo"
+        },
+        "groupOption": {
+          "status": "Status",
+          "workspace": "Radni prostor",
+          "none": "Bez grupisanja"
+        }
+      }
     },
     "arrival": {
       "inProject": "{kind} у радном простору {project}",
@@ -22746,6 +22783,7 @@
     "filterMenu": {
       "since": "Од",
       "today": "Данас",
+      "yesterday": "Juče",
       "week": "Прошла недеља",
       "month": "Прошли месец",
       "older": "Старије",
@@ -28010,7 +28048,7 @@
     "reviewVersion": "Верзија {number}",
     "reviewFolderName": "{agent}, {date}",
     "reviewNoSession": "Без сесије",
-    "reviewEmpty": "Овде се приказују резултати које агент пошаље на преглед.",
+    "reviewEmpty": "Овде се приказује оно што твоји агенти направе.",
     "reviewLoadFailed": "Није могуће учитати резултате за преглед.",
     "keepInArtifacts": "Задржи у Артефактима",
     "keptInArtifacts": "Задржано у Артефактима",
@@ -31746,7 +31784,9 @@
       },
       "open": "Отвори задатак {title}, {status}",
       "planning": "Планирање корака…",
-      "earlierSteps": "{count, plural, one {# ранији корак} few {# ранија корака} other {# ранијих корака}}"
+      "earlierSteps": "{count, plural, one {# ранији корак} few {# ранија корака} other {# ранијих корака}}",
+      "showMore": "Prikaži još {count}",
+      "showLess": "Prikaži manje"
     },
     "sections": {
       "label": "Odeljci za {name}"
@@ -31766,6 +31806,20 @@
         "files": "Fajlovi",
         "keys": "Ključevi"
       }
+    },
+    "made": {
+      "search": "Pretraži artefakte i datoteke",
+      "previous": "Prethodni artefakt",
+      "next": "Sledeći artefakt",
+      "showToolbar": "Prikaži traku s alatkama",
+      "hideToolbar": "Sakrij traku s alatkama",
+      "fullScreen": "Ceo ekran",
+      "exitFullScreen": "Izađi iz celog ekrana",
+      "chat": "Ćaskanje",
+      "images": "Slike",
+      "noMatch": "Nema rezultata.",
+      "artifacts": "{count, plural, one {# artefakt} few {# artefakta} other {# artefakata}}",
+      "files": "{count, plural, one {# datoteka} few {# datoteke} other {# datoteka}}"
     }
   },
   "botTasks": {
@@ -32835,5 +32889,18 @@
       "next": "Sledeći rezultat",
       "close": "Zatvori"
     }
+  },
+  "downloadPage": {
+    "title": "Преузмите Kortix.",
+    "titleFor": "Kortix за {platform}.",
+    "desktopLine": "Са вашим датотекама и терминалом.",
+    "phoneLine": "Започните сесију било где, наставите касније.",
+    "downloadFor": "Преузми за {platform}",
+    "openAppStore": "Отвори App Store",
+    "openGooglePlay": "Отвори Google Play",
+    "everywhereElse": "За све остало",
+    "terminalSupport": "Kortix за ваш терминал. macOS и Linux, WSL на Windows-у.",
+    "shotAlt": "Kortix апликација за рачунар на macOS-у: сесија која је прегледала продајни ток, са направљеном страницом отвореном поред ћаскања.",
+    "chromeExtension": "Chrome додатак"
   }
 }

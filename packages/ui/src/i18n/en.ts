@@ -2548,15 +2548,9 @@ const catalog = {
     },
     "inbox": {
       "title": "Inbox",
-      "description": "Updates about the sessions, triggers, and artifacts that concern you, from every workspace.",
       "unreadLabel": "Inbox: {count} unread",
       "unreadCount": "{count} unread",
       "markAllRead": "Mark all as read",
-      "tabAll": "All",
-      "tabNeedsYou": "Needs you",
-      "tabDone": "Done",
-      "emptyNeedsYou": "Nothing needs you right now",
-      "emptyNeedsYouDescription": "Questions, permission requests and failures show up in this tab.",
       "empty": "Notifications will show up here",
       "emptyDescription": "Kortix notifies you when a session finishes, needs your answer or fails.",
       "loadError": "Could not load notifications",
@@ -2567,7 +2561,50 @@ const catalog = {
       "turnOn": "Turn on",
       "dismiss": "Dismiss",
       "settings": "Notification settings",
-      "emailOptIn": "Email is off for most kinds until you turn it on."
+      "outcomes": "{count, plural, one {# artifact} other {# artifacts}}",
+      "showAll": "Show all {count}",
+      "showLess": "Show less",
+      "showOlder": "Show older",
+      "noMatch": "Nothing matches",
+      "noMatchDescription": "No update matches these filters.",
+      "clearFilters": "Clear filters",
+      "filter": {
+        "title": "Filter and sort",
+        "active": "{count, plural, one {# filter on} other {# filters on}}",
+        "status": "Status",
+        "types": "Type",
+        "state": "Read state",
+        "projects": "Workspace",
+        "sort": "Sort by",
+        "group": "Group by",
+        "statusOption": {
+          "needs_you": "Needs you",
+          "updates": "Updates"
+        },
+        "typesOption": {
+          "question": "Question",
+          "permission": "Permission request",
+          "review": "Waiting for review",
+          "finished": "Finished",
+          "failed": "Failed",
+          "shared": "Shared with you",
+          "recovered": "Working again"
+        },
+        "stateOption": {
+          "unread": "Unread",
+          "read": "Read"
+        },
+        "sortOption": {
+          "newest": "Newest first",
+          "oldest": "Oldest first",
+          "unread": "Unread first"
+        },
+        "groupOption": {
+          "status": "Status",
+          "workspace": "Workspace",
+          "none": "No grouping"
+        }
+      }
     },
     "arrival": {
       "inProject": "{kind} in {project}",
@@ -7456,6 +7493,7 @@ const catalog = {
     "filterMenu": {
       "since": "Since",
       "today": "Today",
+      "yesterday": "Yesterday",
       "week": "Last week",
       "month": "Last month",
       "older": "Older",
@@ -11149,7 +11187,7 @@ const catalog = {
     "reviewVersion": "Version {number}",
     "reviewFolderName": "{agent}, {date}",
     "reviewNoSession": "No session",
-    "reviewEmpty": "Outputs an agent submits for review show here.",
+    "reviewEmpty": "What your agents make shows here.",
     "reviewLoadFailed": "Could not load the outputs for review.",
     "keepInArtifacts": "Keep in Artifacts",
     "keptInArtifacts": "Kept in Artifacts",
@@ -14625,7 +14663,9 @@ const catalog = {
       },
       "open": "Open task {title}, {status}",
       "planning": "Planning the steps…",
-      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
+      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}",
+      "showMore": "Show {count} more",
+      "showLess": "Show less"
     },
     "sections": {
       "label": "{name} sections"
@@ -14645,6 +14685,20 @@ const catalog = {
         "files": "Files",
         "keys": "Keys"
       }
+    },
+    "made": {
+      "search": "Search artifacts and files",
+      "previous": "Previous artifact",
+      "next": "Next artifact",
+      "showToolbar": "Show toolbar",
+      "hideToolbar": "Hide toolbar",
+      "fullScreen": "Full screen",
+      "exitFullScreen": "Exit full screen",
+      "chat": "Chat",
+      "images": "Images",
+      "noMatch": "Nothing matches.",
+      "artifacts": "{count, plural, one {# artifact} other {# artifacts}}",
+      "files": "{count, plural, one {# file} other {# files}}"
     }
   },
   "botTasks": {

@@ -30,12 +30,15 @@ import { qk } from './query-keys';
 export function useArtifacts(
   projectId: string | null | undefined,
   filter: ListArtifactsOptions = {},
-  options?: { poll?: boolean },
+  /**
+   * `live: false` reads the list once, does not poll, and fails quietly: a page that shows many small lists.
+   * `poll: false` pauses the interval only: a page that is covered.
+   */
+  options: { live?: boolean; poll?: boolean } = {},
 ) {
-  const poll = options?.poll ?? true;
   return useQuery({
     queryKey: qk.project.artifactList(projectId ?? '', JSON.stringify(filter)),
-    queryFn: () => listArtifacts(projectId as string, filter),
+    queryFn: () => listArtifacts(projectId as string, filter, options.live === false ? { showErrors: false } : undefined),
     enabled: !!projectId,
     // A new filter keeps the cards (and their loaded previews) until the next list arrives.
     placeholderData: (prev, previousQuery) => {
@@ -47,7 +50,7 @@ export function useArtifacts(
       return previousFolder === filter.folder_id || (rootScope(previousFolder) && rootScope(filter.folder_id)) ? prev : undefined;
     },
     ...contract('inventory'),
-    refetchInterval: poll ? 10_000 : (false as const),
+    refetchInterval: options.live === false || options.poll === false ? false : 10_000,
     refetchIntervalInBackground: false,
   });
 }

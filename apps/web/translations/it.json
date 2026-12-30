@@ -3917,15 +3917,9 @@
     },
     "inbox": {
       "title": "Posta in arrivo",
-      "description": "Aggiornamenti su sessioni, trigger e artefatti che ti riguardano, da tutti i workspace.",
       "unreadLabel": "Posta in arrivo: {count} non lette",
       "unreadCount": "{count} non lette",
       "markAllRead": "Segna tutto come letto",
-      "tabAll": "Tutte",
-      "tabNeedsYou": "Per te",
-      "tabDone": "Fatto",
-      "emptyNeedsYou": "Al momento nulla ti aspetta",
-      "emptyNeedsYouDescription": "Domande, richieste di autorizzazione ed errori appaiono in questa scheda.",
       "empty": "Le notifiche appariranno qui",
       "emptyDescription": "Kortix ti avvisa quando una sessione finisce, ha bisogno della tua risposta o non riesce.",
       "loadError": "Impossibile caricare le notifiche",
@@ -3936,7 +3930,50 @@
       "turnOn": "Attiva",
       "dismiss": "Scarta",
       "settings": "Impostazioni delle notifiche",
-      "emailOptIn": "L'email è disattivata per la maggior parte dei tipi finché non la attivi."
+      "outcomes": "{count, plural, one {# artefatto} other {# artefatti}}",
+      "showAll": "Mostra tutti ({count})",
+      "showLess": "Mostra meno",
+      "showOlder": "Mostra precedenti",
+      "noMatch": "Nessun risultato",
+      "noMatchDescription": "Nessun aggiornamento corrisponde a questi filtri.",
+      "clearFilters": "Cancella filtri",
+      "filter": {
+        "title": "Filtra e ordina",
+        "active": "{count, plural, one {# filtro attivo} other {# filtri attivi}}",
+        "status": "Stato",
+        "types": "Tipo",
+        "state": "Lettura",
+        "projects": "Workspace",
+        "sort": "Ordina per",
+        "group": "Raggruppa per",
+        "statusOption": {
+          "needs_you": "Richiede te",
+          "updates": "Aggiornamenti"
+        },
+        "typesOption": {
+          "question": "Domanda",
+          "permission": "Richiesta di permesso",
+          "review": "In attesa di revisione",
+          "finished": "Completato",
+          "failed": "Non riuscito",
+          "shared": "Condiviso con te",
+          "recovered": "Funziona di nuovo"
+        },
+        "stateOption": {
+          "unread": "Non letto",
+          "read": "Letto"
+        },
+        "sortOption": {
+          "newest": "Prima i più recenti",
+          "oldest": "Prima i meno recenti",
+          "unread": "Prima i non letti"
+        },
+        "groupOption": {
+          "status": "Stato",
+          "workspace": "Workspace",
+          "none": "Nessun raggruppamento"
+        }
+      }
     },
     "arrival": {
       "inProject": "{kind} in {project}",
@@ -22746,6 +22783,7 @@
     "filterMenu": {
       "since": "Da",
       "today": "Oggi",
+      "yesterday": "Ieri",
       "week": "Ultima settimana",
       "month": "Ultimo mese",
       "older": "Meno recenti",
@@ -28010,7 +28048,7 @@
     "reviewVersion": "Versione {number}",
     "reviewFolderName": "{agent}, {date}",
     "reviewNoSession": "Senza sessione",
-    "reviewEmpty": "Qui compaiono i risultati che un agente invia in revisione.",
+    "reviewEmpty": "Qui compare ciò che creano i tuoi agenti.",
     "reviewLoadFailed": "Impossibile caricare i risultati da revisionare.",
     "keepInArtifacts": "Conserva in Artefatti",
     "keptInArtifacts": "Conservato in Artefatti",
@@ -31746,7 +31784,9 @@
       },
       "open": "Apri l’attività {title}, {status}",
       "planning": "Pianifico i passaggi…",
-      "earlierSteps": "{count, plural, one {# passaggio precedente} other {# passaggi precedenti}}"
+      "earlierSteps": "{count, plural, one {# passaggio precedente} other {# passaggi precedenti}}",
+      "showMore": "Mostra altri {count}",
+      "showLess": "Mostra meno"
     },
     "sections": {
       "label": "Sezioni di {name}"
@@ -31766,6 +31806,20 @@
         "files": "File",
         "keys": "Chiavi"
       }
+    },
+    "made": {
+      "search": "Cerca artefatti e file",
+      "previous": "Artefatto precedente",
+      "next": "Artefatto successivo",
+      "showToolbar": "Mostra barra degli strumenti",
+      "hideToolbar": "Nascondi barra degli strumenti",
+      "fullScreen": "Schermo intero",
+      "exitFullScreen": "Esci da schermo intero",
+      "chat": "Chat",
+      "images": "Immagini",
+      "noMatch": "Nessun risultato.",
+      "artifacts": "{count, plural, one {# artefatto} other {# artefatti}}",
+      "files": "{count, plural, one {# file} other {# file}}"
     }
   },
   "botTasks": {
@@ -32835,5 +32889,18 @@
       "next": "Risultato successivo",
       "close": "Chiudi"
     }
+  },
+  "downloadPage": {
+    "title": "Scarica Kortix.",
+    "titleFor": "Kortix per {platform}.",
+    "desktopLine": "Con i tuoi file e il tuo terminale.",
+    "phoneLine": "Avvia una sessione ovunque e riprendila più tardi.",
+    "downloadFor": "Scarica per {platform}",
+    "openAppStore": "Apri l’App Store",
+    "openGooglePlay": "Apri Google Play",
+    "everywhereElse": "Su tutti gli altri dispositivi",
+    "terminalSupport": "Kortix per il tuo terminale. macOS e Linux, WSL su Windows.",
+    "shotAlt": "L’app desktop di Kortix su macOS: una sessione che ha analizzato una pipeline di vendita, con la pagina creata aperta accanto alla chat.",
+    "chromeExtension": "Estensione per Chrome"
   }
 }

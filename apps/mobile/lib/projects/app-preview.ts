@@ -110,12 +110,13 @@ export function allowPreviewNavigation(loaded: boolean, isTopFrame: boolean | un
 /**
  * Runs in the preview before the page's own scripts. It makes the page lay
  * out at `PREVIEW_VIEWPORT_WIDTH` (the WebView then scales it to the card:
- * WKWebView by the viewport rule, Android by `scalesPageToFit`), and it turns
+ * WKWebView by the viewport rule, Android by `scalesPageToFit`; without
+ * `minimum-scale` a small card stops at 0.25 and crops the page), and it turns
  * every permission prompt and popup into a quiet refusal: camera,
  * microphone, location, notifications, `window.open`.
  */
 export const PREVIEW_INJECTED_JS = `(function () {
-  var content = 'width=${PREVIEW_VIEWPORT_WIDTH}';
+  var content = 'width=${PREVIEW_VIEWPORT_WIDTH}, minimum-scale=0.1';
   function fit() {
     var metas = document.querySelectorAll('meta[name="viewport"]');
     if (!metas.length) {
@@ -146,15 +147,38 @@ true;`;
  * holds text or a picture, and `empty` otherwise: an empty doc keeps the kind
  * glyph instead of showing a blank tile. Only these two exact messages count;
  * a page that posts its own message can at most change its own thumbnail.
+ *
+ * First it makes sure the whole width is in view. Android can lay the page out
+ * before the viewport rule above arrives, and then keeps its first zoom: the
+ * page shows cropped or at full size. The rule with an explicit
+ * `initial-scale` makes it zoom again, at most `FIT_TRIES` times.
  */
+const FIT_TRIES = 5;
 export const PREVIEW_CONTENT_JS = `(function () {
+  var tries = 0;
+  function fit() {
+    var view = window.visualViewport;
+    if (!view || view.width >= ${PREVIEW_VIEWPORT_WIDTH * 0.95} || tries++ >= ${FIT_TRIES}) return check();
+    var scale = view.width * view.scale / ${PREVIEW_VIEWPORT_WIDTH};
+    var metas = document.querySelectorAll('meta[name="viewport"]');
+    if (!metas.length) {
+      var meta = document.createElement('meta');
+      meta.name = 'viewport';
+      (document.head || document.documentElement).appendChild(meta);
+      metas = [meta];
+    }
+    for (var i = 0; i < metas.length; i++) {
+      metas[i].setAttribute('content', 'width=${PREVIEW_VIEWPORT_WIDTH}, minimum-scale=0.1, initial-scale=' + (scale + tries / 10000));
+    }
+    setTimeout(fit, 150);
+  }
   function check() {
     var body = document.body;
     var drawn = !!body && ((body.innerText || '').trim().length > 0 ||
       !!body.querySelector('img, svg, canvas, video, picture, iframe, object, embed'));
     window.ReactNativeWebView.postMessage(drawn ? 'content' : 'empty');
   }
-  function later() { setTimeout(check, 300); }
+  function later() { setTimeout(fit, 300); }
   if (document.readyState === 'complete') later(); else window.addEventListener('load', later);
 })();
 true;`;

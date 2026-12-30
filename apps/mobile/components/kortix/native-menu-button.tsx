@@ -61,10 +61,10 @@ export interface NativeMenuAction {
   checked?: boolean;
   /** Renders a SwiftUI `Toggle` inside the menu so checked rows keep both their leading checkmark and their trailing `systemImage`. */
   toggle?: boolean;
-  /** Keeps the menu open after tapping this item (iOS 16.4+ `menuActionDismissBehavior(.disabled)`). */
-  keepMenuOpen?: boolean;
   disabled?: boolean;
   destructive?: boolean;
+  /** The menu stays open after a tap: one choice of several (iOS 16.4+). */
+  keepOpen?: boolean;
   onPress: () => void;
 }
 
@@ -148,7 +148,7 @@ export function NativeMenuButton({
   const action = (item: NativeMenuAction, key: string) => {
     const itemModifiers = [
       ...(item.disabled ? [disabled(true)] : []),
-      ...(item.keepMenuOpen && typeof menuActionDismissBehavior === 'function'
+      ...(item.keepOpen && typeof menuActionDismissBehavior === 'function'
         ? [menuActionDismissBehavior('disabled')]
         : []),
     ];

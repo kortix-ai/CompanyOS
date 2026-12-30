@@ -3917,15 +3917,9 @@
     },
     "inbox": {
       "title": "收件箱",
-      "description": "来自所有工作区、与你相关的会话、触发器和工件的动态。",
       "unreadLabel": "收件箱：{count} 条未读",
       "unreadCount": "{count} 条未读",
       "markAllRead": "全部标记为已读",
-      "tabAll": "全部",
-      "tabNeedsYou": "待处理",
-      "tabDone": "已完成",
-      "emptyNeedsYou": "目前没有需要你处理的事项",
-      "emptyNeedsYouDescription": "问题、权限请求和失败会显示在此标签页中。",
       "empty": "通知将显示在这里",
       "emptyDescription": "当会话完成、需要你回答或失败时，Kortix 会通知你。",
       "loadError": "无法加载通知",
@@ -3936,7 +3930,50 @@
       "turnOn": "开启",
       "dismiss": "关闭",
       "settings": "通知设置",
-      "emailOptIn": "大多数类型的邮件在你开启之前都处于关闭状态。"
+      "outcomes": "{count, plural, other {# 个产物}}",
+      "showAll": "显示全部 {count} 个",
+      "showLess": "收起",
+      "showOlder": "显示更早的内容",
+      "noMatch": "没有匹配项",
+      "noMatchDescription": "没有更新符合这些筛选条件。",
+      "clearFilters": "清除筛选",
+      "filter": {
+        "title": "筛选和排序",
+        "active": "{count, plural, other {已启用 # 个筛选}}",
+        "status": "状态",
+        "types": "类型",
+        "state": "阅读状态",
+        "projects": "工作区",
+        "sort": "排序方式",
+        "group": "分组方式",
+        "statusOption": {
+          "needs_you": "需要你处理",
+          "updates": "更新"
+        },
+        "typesOption": {
+          "question": "问题",
+          "permission": "权限请求",
+          "review": "等待审核",
+          "finished": "已完成",
+          "failed": "失败",
+          "shared": "与你共享",
+          "recovered": "已恢复"
+        },
+        "stateOption": {
+          "unread": "未读",
+          "read": "已读"
+        },
+        "sortOption": {
+          "newest": "最新在前",
+          "oldest": "最早在前",
+          "unread": "未读在前"
+        },
+        "groupOption": {
+          "status": "状态",
+          "workspace": "工作区",
+          "none": "不分组"
+        }
+      }
     },
     "arrival": {
       "inProject": "{project} 中的{kind}",
@@ -22746,6 +22783,7 @@
     "filterMenu": {
       "since": "时间",
       "today": "今天",
+      "yesterday": "昨天",
       "week": "最近一周",
       "month": "最近一个月",
       "older": "更早",
@@ -28010,7 +28048,7 @@
     "reviewVersion": "版本 {number}",
     "reviewFolderName": "{agent}，{date}",
     "reviewNoSession": "无会话",
-    "reviewEmpty": "智能体提交审核的成果会显示在这里。",
+    "reviewEmpty": "智能体创建的内容会显示在这里。",
     "reviewLoadFailed": "无法加载待审核的成果。",
     "keepInArtifacts": "保留到工件",
     "keptInArtifacts": "已保留到工件",
@@ -31746,7 +31784,9 @@
       },
       "open": "打开任务 {title}，{status}",
       "planning": "正在规划步骤…",
-      "earlierSteps": "{count, plural, other {# 个之前的步骤}}"
+      "earlierSteps": "{count, plural, other {# 个之前的步骤}}",
+      "showMore": "再显示 {count} 项",
+      "showLess": "收起"
     },
     "sections": {
       "label": "{name} 的分区"
@@ -31766,6 +31806,20 @@
         "files": "文件",
         "keys": "密钥"
       }
+    },
+    "made": {
+      "search": "搜索工件和文件",
+      "previous": "上一个工件",
+      "next": "下一个工件",
+      "showToolbar": "显示工具栏",
+      "hideToolbar": "隐藏工具栏",
+      "fullScreen": "全屏",
+      "exitFullScreen": "退出全屏",
+      "chat": "聊天",
+      "images": "图片",
+      "noMatch": "没有匹配项。",
+      "artifacts": "{count, plural, other {# 个工件}}",
+      "files": "{count, plural, other {# 个文件}}"
     }
   },
   "botTasks": {
@@ -32835,5 +32889,18 @@
       "next": "下一个匹配项",
       "close": "关闭"
     }
+  },
+  "downloadPage": {
+    "title": "下载 Kortix。",
+    "titleFor": "{platform} 版 Kortix。",
+    "desktopLine": "使用你的文件和终端。",
+    "phoneLine": "随处开始会话，稍后继续。",
+    "downloadFor": "下载 {platform} 版",
+    "openAppStore": "打开 App Store",
+    "openGooglePlay": "打开 Google Play",
+    "everywhereElse": "其他平台",
+    "terminalSupport": "终端版 Kortix。支持 macOS 和 Linux，Windows 需使用 WSL。",
+    "shotAlt": "macOS 上的 Kortix 桌面应用：一个会话分析了销售管道，生成的页面显示在聊天旁边。",
+    "chromeExtension": "Chrome 扩展程序"
   }
 }

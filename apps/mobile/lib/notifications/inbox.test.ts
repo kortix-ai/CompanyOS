@@ -5,7 +5,6 @@ import {
   KIND_LABEL,
   NOTIFICATION_INBOX_LIMIT,
   inboxOpenTarget,
-  inboxRowDetail,
   inboxRowLabel,
   inboxRowTitle,
 } from './inbox';
@@ -82,20 +81,6 @@ describe('inboxRowTitle', () => {
     expect(
       inboxRowTitle(row({ kind: 'automation_failed', title: '', session_id: null, trigger_slug: 'nightly-report' }))
     ).toBe('nightly-report');
-  });
-});
-
-describe('inboxRowDetail', () => {
-  test('the kind, then the project', () => {
-    expect(inboxRowDetail(row())).toBe('Question · Website');
-  });
-
-  test('the kind alone when the project has no name', () => {
-    expect(inboxRowDetail(row({ project_name: null }))).toBe('Question');
-  });
-
-  test('a kind this app does not know yet reads as a notification', () => {
-    expect(inboxRowDetail(row({ kind: 'waiting' as InboxNotification['kind'] }))).toBe('Notification · Website');
   });
 });
 

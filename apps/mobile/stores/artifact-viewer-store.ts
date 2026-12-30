@@ -36,6 +36,11 @@ export interface ArtifactViewerTarget {
   artifactId: string;
   /** Shown in the title row until the artifact loads. */
   title?: string;
+  /**
+   * Shown although it belongs to another project than the mounted one (the
+   * Inbox lists every workspace). A saved one is not restored: `bind` drops it.
+   */
+  anyProject?: boolean;
 }
 
 export interface ArtifactSourceRect {
@@ -156,9 +161,12 @@ export function computeFlipFrame(
 }
 
 function cleanTarget(target: ArtifactViewerTarget): ArtifactViewerTarget {
-  return target.title === undefined
-    ? { projectId: target.projectId, artifactId: target.artifactId }
-    : { projectId: target.projectId, artifactId: target.artifactId, title: target.title };
+  return {
+    projectId: target.projectId,
+    artifactId: target.artifactId,
+    ...(target.title === undefined ? {} : { title: target.title }),
+    ...(target.anyProject ? { anyProject: true } : {}),
+  };
 }
 
 interface OpenArtifactViewer {

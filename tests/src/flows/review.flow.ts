@@ -888,6 +888,7 @@ flow(
     requires: ['database'],
     timeoutMs: 180_000,
     routes: [
+      'GET /v1/workspaces/:projectId',
       'PATCH /v1/workspaces/:projectId/features',
       'POST /v1/workspaces/:projectId/cli-token',
       'GET /v1/workspaces/:projectId/artifacts',
@@ -915,6 +916,15 @@ flow(
     const ownerId = ctx.P.OWNER.userId!;
     const params = { projectId: project.id };
 
+    await ctx.step('a new workspace has review_outcome on; OWNER turns it off and on again', async () => {
+      const read = async (on: boolean) => (await owner.get('/v1/workspaces/:projectId', { params })).status(200).body().has('$.experimental.review_outcome', on);
+      await read(true);
+      for (const enabled of [false, true]) {
+        (await owner.patch('/v1/workspaces/:projectId/features', { feature: 'review_outcome', enabled }, { params })).status(200);
+        await read(enabled);
+      }
+    });
+
     const probe = await owner.post(ARTIFACTS, { files: { 'index.md': { content: '# probe' } } }, { params });
     if (probe.statusCode === 403 || probe.statusCode === 503) {
       await ctx.step('no volume storage on this target: the publish is refused → 403 feature_disabled or 503 drive_storage_unavailable', async () => {
@@ -923,7 +933,6 @@ flow(
       return;
     }
     probe.status(201);
-    (await owner.patch('/v1/workspaces/:projectId/features', { feature: 'review_outcome', enabled: true }, { params })).status(200);
 
     const sessionId = await createDatabaseSession(ctx.env, { projectId: project.id, accountId: team.id, userId: ownerId, visibility: 'private', metadata: { name: 'Launch page' } });
     ctx.track('session', sessionId, { projectId: project.id });

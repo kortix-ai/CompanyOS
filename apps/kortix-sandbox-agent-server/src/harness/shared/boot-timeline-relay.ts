@@ -1,3 +1,4 @@
+import { previousDaemonStop } from './daemon-stop'
 import { logger } from '@/lib/log/logger'
 import type { BootMark, BootTimelineRelayBody } from '@kortix/api-contract/runtime-relay'
 import { sandboxRelayContext } from '@/lib/kortix-api/relay-context'
@@ -57,7 +58,7 @@ async function doRelay(timeline: BootMark[]): Promise<void> {
   if (timeline.length === 0) return
   const { sessionId, token, apiRoot } = ctx
   const url = `${apiRoot}/platform/boot-timeline`
-  const body: BootTimelineRelayBody = { session_id: sessionId, timeline }
+  const body: BootTimelineRelayBody = { session_id: sessionId, timeline, daemon_stop: previousDaemonStop() }
   try {
     const res = await fetch(url, {
       method: 'POST',

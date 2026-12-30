@@ -65,6 +65,10 @@ describe('relayBootTimelineToApi', () => {
     expect(body.session_id).toBe('sess-1')
     expect(body.timeline).toEqual(TIMELINE)
     expect(body.project_id).toBeUndefined()
+    expect(body.daemon_stop).toEqual({
+      previous_state: 'unknown', wait_status: null, exit_code: null, signal: null,
+      oom_killed: null, run_age_s: null, restart_count: null,
+    })
   })
 
   test('is a silent no-op without a control plane (self-host / local dev)', async () => {

@@ -40,7 +40,6 @@ import { HtmlDocumentFrame, HtmlPreview } from './html-preview';
 import { useSessionIds } from '../../providers/session-ids';
 import { JsonTreeView } from './json-tree-view';
 import { FileHeader } from './file-header';
-import { useDriveLink } from '../actions/use-drive-link';
 import { MediaLoadFailed } from './media-load-failed';
 import { type LastSaves, useFileContentState } from './use-file-content-state';
 import { type FileCaption, useFileCaption } from '../../internal/stores/file-preview-store';
@@ -300,7 +299,7 @@ function SingleFileRenderer({
     blobLoading, blobError, sharedImagePath, retrySharedImage, heicImageUrl, heicConverting, displayContent,
     handleDownload, handleSave, handleDiscard, handleEditorChange, imageDataUrl,
     needsBlob, isContentReady, contentError, showLoadingState, isSandboxWaking,
-    isNotFound, onMediaError, mediaError, retryMedia,
+    isNotFound, onMediaError, mediaError, retryMedia, mediaDriveLink,
   } = useFileContentState({
     filePath,
     onSaved,
@@ -324,7 +323,6 @@ function SingleFileRenderer({
   const bytesOnly = !!source.bytesOnly;
   const { projectId, sessionId } = useSessionIds();
   const volumeOwner = source.volumeOwner === 'open' ? (projectId && sessionId ? { projectId, sessionId } : undefined) : source.volumeOwner;
-  const driveLink = useDriveLink(filePath, volumeOwner);
   const htmlAssets = volumeOwner ? { owner: volumeOwner, path: toSandboxAbsolutePath(filePath) } : undefined;
   // The table has no lines: a jump to a line (a content-search match) opens
   // CSV and TSV in the code editor.
@@ -494,7 +492,7 @@ function SingleFileRenderer({
                 <ImageUnavailable onRetry={retrySharedImage} />
               </div>
             ) : mediaError ? (
-              <MediaLoadFailed target={{ path: filePath, name: fileName, source, driveLink }} error={mediaError} onRetry={retryMedia} />
+              <MediaLoadFailed target={{ path: filePath, name: fileName, source, driveLink: mediaDriveLink }} error={mediaError} onRetry={retryMedia} />
             ) : errorFallback ? (
               errorFallback(contentError, filePath)
             ) : isNotFound ? (

@@ -13,6 +13,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 import { setSessionDriveFilesScope } from '../../../internal/files/session-drive-files';
+import { useFilePreviewStore } from '../../../internal/stores/file-preview-store';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { TooltipProvider } from '../../../primitives/tooltip';
 import { SessionIdsProvider } from '../../../providers/session-ids';
@@ -20,6 +21,7 @@ import { UiProvider } from '../../../providers/ui-provider';
 import { FilePreview } from '../../../session/panel/easy/file-preview';
 import { ShowFileActions } from '../../../session/tool/shared/show-helpers';
 import { IntlTestProvider } from '../../../test-utils/intl';
+import { FilePreviewDialog } from '../../file-preview-dialog';
 import { ShowContentRenderer } from '../../renderers/show-content-renderer';
 import { DRIVE_PROBE_TIMEOUT_MS } from './use-media-stream';
 
@@ -155,6 +157,8 @@ for (const [surface, node] of [['chat card', card], ['side panel', panel]] as co
     await until(() => !!button('Try again'));
     expect(container.textContent).toContain('You do not have access to this folder');
     expect(button('Download')).toBeDefined();
+    const drive = [...container.querySelectorAll('a')].find((a) => a.textContent === 'Open in Drive');
+    expect(drive?.getAttribute('href')).toBe(LINK);
     expect(player()).toBeNull();
     expect(sandboxReads()).toEqual([]);
     expect(wholeReads()).toEqual([]);
@@ -236,6 +240,13 @@ test('Open in Drive on the card and in the panel goes to the exact folder with t
   await mount(panel);
   await until(() => !!link() && !!player());
   expect(link()).toBe(LINK);
+  // A page with no side panel opens the file in the dialog.
+  useFilePreviewStore.setState({ isOpen: true, filePath: PATH, owner: undefined });
+  await mount(<FilePreviewDialog />);
+  const dialogLink = () => document.querySelector('a[aria-label="Open in Drive"]')?.getAttribute('href');
+  await until(() => !!dialogLink());
+  expect(dialogLink()).toBe(LINK);
+  useFilePreviewStore.setState({ isOpen: false, filePath: null });
   await mount(<ShowFileActions path="/workspace/clip.mp4" />);
   await until(() => !link());
   expect(link()).toBeUndefined();

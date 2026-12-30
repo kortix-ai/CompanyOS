@@ -24,6 +24,7 @@ import type { FileOwner } from '../../../internal/stores/file-preview-store';
 import type { MediaStreamResult } from '../../viewer/file-source';
 import { useFilesScope } from './use-files-scope';
 import { useServerHealth } from './use-server-health';
+import { driveFileHref } from '../../drives/drive-path-param';
 import { useUiHostConfig } from '../../../providers/ui-provider';
 import { useTranslations } from '../../../i18n';
 
@@ -173,10 +174,12 @@ function useMountedDriveStream(filePath: string | null, owner?: FileOwner): Medi
   const t = useTranslations('hardcodedUi');
   const { driveMediaPath } = useUiHostConfig();
   const impersonation = useImpersonation();
-  const { data: file, error, isFetching, refetch } = useSessionDriveFile(filePath, owner);
+  const { data: file, error, isFetching, refetch, projectId } = useSessionDriveFile(filePath, owner);
   const stream = useDriveMediaStream(file ?? null, binaryBlobKeys.file(scope, filePath ?? ''), true);
   const retry = useCallback(() => void refetch(), [refetch]);
-  if (file !== undefined || !(isFetching || error) || !driveMediaPath || impersonation) return stream;
+  if (file !== undefined || !(isFetching || error) || !driveMediaPath || impersonation) {
+    return { ...stream, driveLink: file && projectId ? driveFileHref(projectId, file.path) : null };
+  }
   return { active: true, url: null, error: isFetching ? null : driveErrorText(error, t), retry, onError: stream.onError };
 }
 

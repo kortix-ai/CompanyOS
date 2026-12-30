@@ -194,6 +194,8 @@ export interface MediaStreamResult {
   /** Why an active stream cannot play. The viewer shows it with `retry`: nothing reads the file as a Blob. */
   error?: string | null;
   retry?: () => void;
+  /** The file in the Drive page, for a file of a session's Drive mount. */
+  driveLink?: string | null;
 }
 
 export interface SharedImageResult {

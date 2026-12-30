@@ -513,6 +513,6 @@ export function useFileContentState({
     handleDownload, handleSave, handleDiscard, handleEditorChange, imageDataUrl,
     needsBlob, isContentReady, contentError, showLoadingState, isSandboxWaking,
     isNotFound, onMediaError: mediaStream.active ? mediaStream.onError : undefined,
-    mediaError, retryMedia: mediaStream.retry,
+    mediaError, retryMedia: mediaStream.retry, mediaDriveLink: mediaStream.driveLink,
   };
 }

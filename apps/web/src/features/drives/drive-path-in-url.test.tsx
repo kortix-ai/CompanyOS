@@ -13,7 +13,10 @@ const nextNavigation = await import('next/navigation');
 mock.module('next/navigation', () => ({ ...nextNavigation, useSearchParams: () => new URLSearchParams(win.location.search) }));
 const { createFilesStore, FilesStoreProvider } = await import('@kortix/ui/internal/stores/files-store');
 const { createRoot } = await import('react-dom/client');
-const { DrivePathInUrl } = await import('./files-view');
+const notices: string[] = [];
+const toast = await import('@kortix/ui/toast');
+mock.module('@kortix/ui/toast', () => ({ ...toast, infoToast: (message: string) => notices.push(message) }));
+const { DrivePathInUrl, useStepUp } = await import('./files-view');
 
 let root: Root | null = null;
 beforeEach(() => { jest.useFakeTimers(); });
@@ -36,4 +39,19 @@ test.each([
   expect(`/${store.getState().selectedFilePath?.replace(/^\//, '')}`).toBe(file);
   await act(async () => { jest.advanceTimersByTime(350); }); // the debounce that writes the folder to the URL
   expect(win.location.search).toBe(`?path=${file.slice(1).replace('/ana.md', '')}&file=ana.md`);
+});
+
+test('a link to a folder that does not open lands on the nearest one that does, and says so once', async () => {
+  const listed = new Set(['/', '/Project']);
+  let path = '/Project/studio/cuts';
+  function View() {
+    useStepUp(!listed.has(path), listed.has(path), path, (next) => { path = next === '/' ? next : `/${next}`; });
+    return null;
+  }
+  root = createRoot(document.createElement('div') as unknown as Element);
+  for (let i = 0; i < 4; i++) await act(async () => root?.render(<View />));
+  expect(path).toBe('/Project');
+  expect(notices).toHaveLength(1);
+  expect(notices[0]).toContain('cuts');
+  expect(notices[0]).toContain('you don’t have access');
 });

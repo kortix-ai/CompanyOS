@@ -204,6 +204,7 @@ export function SessionPanelProvider({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tDesktop = useTranslations('sessionDesktop');
   const tReminders = useTranslations('reminders');
+  const tDrives = useTranslations('drives');
   const queryClient = useQueryClient();
   const { steps, calls, outputs, context, sources, apps, files, isRunning, outcome } = usePanelDerivations({
     sessionId, projectId, projectSessionId, isSessionBusy,
@@ -676,11 +677,11 @@ export function SessionPanelProvider({
   const openFiles = useCallback(
     (changes = false) => {
       openDetail({
-        // The Changes diff and All files are two landings of one surface, so
+        // The Changes diff and Session files are two landings of one surface, so
         // the key differs — re-opening on the other tab must re-animate rather
         // than be treated as the same detail already showing.
         key: changes ? 'files:changes' : 'files',
-        title: changes ? 'Changes' : 'Files',
+        title: changes ? 'Changes' : tDrives('sessionFiles'),
         padded: false,
         body: (
           <SessionBootGate
@@ -705,7 +706,7 @@ export function SessionPanelProvider({
         ),
       });
     },
-    [openDetail, sessionId, projectId, projectSessionId],
+    [openDetail, sessionId, projectId, projectSessionId, tDrives],
   );
 
   /**

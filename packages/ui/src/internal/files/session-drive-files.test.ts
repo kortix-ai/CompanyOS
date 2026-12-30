@@ -12,7 +12,26 @@ const driveReads: Array<{ driveId: string; path: string }> = [];
 const sandboxReads: string[] = [];
 const GIF = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0xff, 0xfe]);
 
+const mounts = [
+  { driveId: DRIVE, mountPath: '/drives/me', subdir: '/Users/ana' },
+  { driveId: 'company', mountPath: '/drives/company', subdir: '/' },
+];
+let lookupError: Error | null = null;
+
 const realSdk = await import('@kortix/sdk');
+const realReact = await import('@kortix/sdk/react');
+// Read before the mock: the namespace follows it.
+const { sessionDrivesQueryOptions } = realReact;
+mock.module('@kortix/sdk/react', () => ({
+  ...realReact,
+  sessionDrivesQueryOptions: (...args: Parameters<typeof sessionDrivesQueryOptions>) => ({
+    ...sessionDrivesQueryOptions(...args),
+    queryFn: async () => {
+      if (lookupError) throw lookupError;
+      return { drives: mounts, personal: true };
+    },
+  }),
+}));
 mock.module('@kortix/sdk', () => ({
   ...realSdk,
   getWorkspaceVolume: async () => { throw new realSdk.ApiError('no volume', { status: 404, code: 'no_workspace_volume' }); },
@@ -34,15 +53,11 @@ const { qk } = await import('@kortix/sdk/react');
 const { blobToFileContent, resolveSessionDriveFile, sessionDriveFileFor, setSessionDriveFilesScope } = await import('./session-drive-files');
 const { readFile, readFileAsBlob } = await import('./runtime-files');
 
-const mounts = [
-  { driveId: DRIVE, mountPath: '/drives/me', subdir: '/Users/ana' },
-  { driveId: 'company', mountPath: '/drives/company', subdir: '/' },
-];
-
 let undo: (() => void) | null = null;
 afterEach(() => {
   undo?.();
   undo = null;
+  lookupError = null;
   driveReads.length = 0;
   sandboxReads.length = 0;
 });
@@ -78,9 +93,32 @@ describe('session drive files', () => {
     ]);
 
     await readFileAsBlob('/workspace/report.md');
-    await readFile('/drives/unmounted/a.txt');
-    expect(sandboxReads).toEqual(['/workspace/report.md', '/drives/unmounted/a.txt']);
+    // A repository's own `drives/` folder is a workspace path, not a mount.
+    await readFile('drives/unmounted/a.txt');
+    expect(sandboxReads).toEqual(['/workspace/report.md', 'drives/unmounted/a.txt']);
     expect(driveReads).toHaveLength(2);
+  });
+
+  test('a mount path this session does not mount is refused, never read from the box', async () => {
+    openSession();
+    for (const read of [readFile, readFileAsBlob]) {
+      await expect(read('/drives/unmounted/a.txt')).rejects.toMatchObject({ status: 403, code: 'drive_not_mounted' });
+    }
+    expect(sandboxReads).toEqual([]);
+    expect(driveReads).toEqual([]);
+  });
+
+  test('a mounts lookup that fails is reported, never read from the box, and the next read recovers', async () => {
+    const queryClient = new QueryClient();
+    undo = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 's1', queryClient });
+    lookupError = new realSdk.ApiError('Drive is unavailable', { status: 503 });
+    for (const path of ['/drives/me/a.gif', 'drives/me/a.gif']) {
+      await expect(readFileAsBlob(path)).rejects.toMatchObject({ status: 503 });
+    }
+    expect(sandboxReads).toEqual([]);
+    lookupError = null;
+    await readFileAsBlob('/drives/me/a.gif');
+    expect(driveReads).toEqual([{ driveId: DRIVE, path: '/Users/ana/a.gif' }]);
   });
 
   test('mounts the page knows read with no session, and before its session', async () => {

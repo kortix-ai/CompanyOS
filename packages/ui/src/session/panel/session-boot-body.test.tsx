@@ -196,7 +196,7 @@ describe('tool cards while the session boots', () => {
     expect(closed).toBe(1);
   });
 
-  test('Files on All files: tabs, New and View options drawn disabled', async () => {
+  test('Files on Session files: tabs, New and View options drawn disabled', async () => {
     const { host } = await render(
       panelValue({ booting: true }),
       <m.SessionFilesBooting mode="files">
@@ -204,7 +204,7 @@ describe('tool cards while the session boots', () => {
       </m.SessionFilesBooting>,
     );
     const tabs = Array.from(host.querySelectorAll('[role="tab"]'));
-    expect(tabs.map((t) => t.textContent)).toEqual(['All files', 'Changes']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Session files', 'Changes']);
     expect(tabs.every((t) => (t as HTMLButtonElement).disabled)).toBe(true);
     expect(tabs[0].getAttribute('aria-selected')).toBe('true');
     expect(button(host, 'New')?.disabled).toBe(true);
@@ -236,7 +236,7 @@ describe('tool cards while the session boots', () => {
     );
     const { host, rerender } = await render(panelValue({ booting: true }), body);
     const tabs = Array.from(host.querySelectorAll('[role="tab"]'));
-    expect(tabs.map((t) => t.textContent)).toEqual(['All files', 'Changes']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Session files', 'Changes']);
     expect(tabs.every((t) => (t as HTMLButtonElement).disabled)).toBe(true);
     expect(tabs[1].getAttribute('aria-selected')).toBe('true');
     expect(button(host, 'New')).toBeUndefined();

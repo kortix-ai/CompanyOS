@@ -85,6 +85,8 @@ export interface FilePreviewModalProps extends FilePreviewState {
    *  Omit for a fixed set of files with no history to browse (a change's
    *  outputs): the History control does not render. */
   HistoryContent?: ComponentType<{ filePath: string; onClose: () => void }>;
+  /** The name a folder above the file shows in place of its stored one. */
+  pathLabel?: (path: string) => string | undefined;
   /** Renders the file-type icon (kept as a prop so this module stays decoupled). */
   renderFileIcon: (fileName: string) => ReactNode;
   /** Optional chip shown next to the filename (e.g. git status). */
@@ -184,6 +186,7 @@ export function FilePreviewModal({
   onNext: nextPreview,
   onPrev: prevPreview,
   source,
+  pathLabel,
   HistoryContent,
   renderFileIcon,
   statusSlot,
@@ -454,6 +457,7 @@ export function FilePreviewModal({
             )
           }
           path={selectedFilePath ?? undefined}
+          pathLabel={pathLabel}
           fileName={fileName}
           nameRef={nameRef}
           target={target ?? undefined}

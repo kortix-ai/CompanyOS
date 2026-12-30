@@ -19,7 +19,7 @@
 
 import type { FileContent } from './types';
 import { attachmentMime } from '../lib/attachment-mime';
-import { readDriveFile, stripTrailingSlashes, type SessionDrive } from '@kortix/sdk';
+import { ApiError, readDriveFile, stripTrailingSlashes, type SessionDrive } from '@kortix/sdk';
 import { sessionDrivesQueryOptions } from '@kortix/sdk/react';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useSyncExternalStore } from 'react';
@@ -168,8 +168,10 @@ export function SessionDriveFilesScope({ projectId, sessionId, knownMounts }: Pi
 
 /**
  * The drive file behind `filePath` in `current` (the scope the read took at its start; omitted: the open one),
- * or null when the path is not under one of its mounts (or no session is open). Only a path under
- * `/drives` costs a lookup, and that one is the cached mounts query.
+ * or null when no session is open or the path is not a mount's. Only a path under `/drives` costs a lookup, and
+ * that one is the cached mounts query. The box never serves `/drives`, so a lookup that fails throws, and an
+ * absolute `/drives/…` path under none of the session's mounts is refused (403 `drive_not_mounted`): neither is a
+ * file for the box. A relative `drives/…` under no mount can be the workspace's own folder: null.
  */
 export async function sessionDriveFileFor(filePath: string, current: DriveFilesScope | null = scope): Promise<SessionDriveFile | null> {
   if (!current || !sessionDriveMountPath(filePath)) return null;
@@ -179,12 +181,12 @@ export async function sessionDriveFileFor(filePath: string, current: DriveFilesS
   }
   if (!current.sessionId) return null;
   const { queryKey, queryFn, staleTime } = sessionDrivesQueryOptions(current.projectId, current.sessionId, true);
-  try {
-    const mounts = await current.queryClient.fetchQuery({ queryKey, queryFn, staleTime });
-    return resolveSessionDriveFile(filePath, mounts.drives);
-  } catch {
-    return null;
+  const mounts = await current.queryClient.fetchQuery({ queryKey, queryFn, staleTime });
+  const file = resolveSessionDriveFile(filePath, mounts.drives);
+  if (!file && filePath.trim().startsWith('/')) {
+    throw new ApiError('This session doesn’t have that Drive folder. Open it in Drive, or share it with the session’s agent.', { status: 403, code: 'drive_not_mounted' });
   }
+  return file;
 }
 
 /**

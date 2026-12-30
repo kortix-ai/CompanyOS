@@ -148,6 +148,7 @@ export const MCP_APPS: readonly McpApp[] = [
   { slug: 'vercel', name: 'Vercel', description: 'Projects, deployments and logs.', domain: 'vercel.com', categories: ['developer-tools', 'hosting'], url: 'https://mcp.vercel.com', icon: true, auth: DCR },
   { slug: 'deepwiki', name: 'DeepWiki', description: 'Ask about any public GitHub repository.', domain: 'deepwiki.com', categories: ['developer-tools'], url: 'https://mcp.deepwiki.com/mcp', icon: false, auth: NONE },
   { slug: 'context7', name: 'Context7', description: 'Up-to-date docs for libraries and frameworks.', domain: 'context7.com', categories: ['developer-tools'], url: 'https://mcp.context7.com/mcp', icon: false, auth: NONE },
+  { slug: 'atomicmail', name: 'Atomic Mail', description: 'Search email in an agent inbox, read messages and reply in the same thread.', domain: 'atomicmail.ai', categories: ['email'], url: 'https://mcp.atomicmail.ai/mcp', icon: true, auth: DCR },
   // Kortix's agent-identity servers (./kortix-agent): served in-process, no sign-in;
   // Kortix mints each account's credential. The URLs never reach the network.
   {

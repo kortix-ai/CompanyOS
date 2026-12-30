@@ -184,7 +184,9 @@ Linux boot ID means `box_restarted`; an unfinished wait means `supervisor_interr
 Boot IDs and raw records never leave the guest. Missing or malformed evidence is `unknown`.
 Shell wait statuses above 127 cannot distinguish an explicit exit from a signal. Their exit code,
 signal and OOM attribution stay null; 137 and cgroup-wide OOM counters do not prove a daemon OOM.
-There is no event-loop delay sample: this once-at-ready transport cannot measure sustained lag.
+`boot_loop_lag_ms` is the new daemon's recent peak event-loop slip at readiness, read from
+its existing sampler. It adds no timer or request and cannot measure the previous process.
+Runtime request logs already carry `sandbox_loop_lag_ms` when the daemon answers a turn verb.
 
 New images include the supervisor recording. Updating only the daemon on an existing box cannot
 replace its running supervisor, so it reports unknown until the entrypoint is installed and

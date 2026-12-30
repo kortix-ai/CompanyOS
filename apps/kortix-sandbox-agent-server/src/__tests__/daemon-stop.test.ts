@@ -7,12 +7,19 @@ const otherBoot = '22222222-2222-2222-2222-222222222222'
 const project = (record: string, current = boot) => projectDaemonStop(record, current, '1')
 
 describe('previous daemon stop projection', () => {
-  test.each([0, 3, 75, 137, 143])('reports wait status %i without inventing a signal or OOM', (status) => {
+  test.each([0, 3, 75, 137, 143, 200])('reports wait status %i without inventing a signal or OOM', (status) => {
     expect(project(`${boot}|exited|${status}|42|0`)).toEqual({
       previous_state: 'exited', wait_status: status,
       exit_code: status < 128 ? status : null, signal: null,
       oom_killed: null, run_age_s: 42, restart_count: 1,
     })
+  })
+  test('a killed daemon is not attributed to OOM just because a box counter changed', () => {
+    // The projected input is a shell wait, not a per-process kernel event.
+    expect(project(`${boot}|exited|137|42|0`)).toMatchObject({
+      previous_state: 'exited', wait_status: 137, signal: null, oom_killed: null,
+    })
+    expect(project('').previous_state).toBe('unknown')
   })
   test('a different boot is a box restart, not an old exit', () => {
     expect(project(`${otherBoot}|exited|3|42|0`)).toMatchObject({ previous_state: 'box_restarted', wait_status: null, run_age_s: null })

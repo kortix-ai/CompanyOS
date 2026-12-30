@@ -326,6 +326,7 @@ export const BootTimelineRelayBodySchema = z.object({
   session_id: z.string(),
   timeline: z.array(BootMarkSchema),
   daemon_stop: DaemonStopSchema.optional(),
+  boot_loop_lag_ms: z.number().int().min(0).max(2_147_483_647).optional(),
 });
 export type BootTimelineRelayBody = z.infer<typeof BootTimelineRelayBodySchema>;
 

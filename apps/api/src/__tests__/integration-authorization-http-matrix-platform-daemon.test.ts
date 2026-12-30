@@ -23,12 +23,13 @@ registerAuthorizationMatrix('platform-daemon', {
           session_id: cell.sessionId ?? crypto.randomUUID(),
           timeline: [{ label: 'initial-prompt-delivered', atMs: 1 }],
           daemon_stop: { ...daemonStop, path: '/private', content: 'private' },
+          boot_loop_lag_ms: 73,
         },
       });
       expect(response.status).toBe(cell.sessionCaller ? 200 : 403);
       expect(await response.json()).toEqual(cell.sessionCaller ? { ok: true } : { error: 'boot-timeline requires a sandbox token' });
       const stops = info.mock.calls.filter(([message]) => message === '[daemon-stop] previous daemon observation');
-      expect(stops).toEqual(cell.sessionCaller ? [['[daemon-stop] previous daemon observation', daemonStop]] : []);
+      expect(stops).toEqual(cell.sessionCaller ? [['[daemon-stop] previous daemon observation', { ...daemonStop, boot_loop_lag_ms: 73 }]] : []);
     } finally {
       info.mockRestore();
     }

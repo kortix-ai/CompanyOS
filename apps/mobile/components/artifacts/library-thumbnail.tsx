@@ -69,6 +69,19 @@ import { resolveLocalUrl } from '@/lib/utils/resolve-local-url';
 /** The well's width / height: web's card (`aspect-[16/9]`). */
 const WELL_ASPECT = 16 / 9;
 
+/**
+ * Where the preview sits: a Library card's well, or (the Inbox) the page alone,
+ * edge to edge, as a small picture in a row or a tile under it.
+ */
+export type ThumbnailBox = 'card' | 'row' | 'tile';
+
+const PLAIN_FRAME = 'absolute inset-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-background';
+const BOX_FRAME: Record<ThumbnailBox, string> = {
+  card: 'absolute inset-x-[11%] bottom-0 top-[9%] items-center justify-center overflow-hidden rounded-t-lg border border-b-0 border-border bg-background',
+  row: PLAIN_FRAME,
+  tile: PLAIN_FRAME,
+};
+
 /** One preview per saved state: an edit loads again (an App: per release, `previewKey`). */
 const artifactPreviewKey = (artifact: Artifact) => `${artifact.artifact_id}:${artifact.updated_at}`;
 
@@ -121,12 +134,14 @@ export function ArtifactThumbnail({
   failed,
   slots,
   onFail,
-}: PreviewProps & { artifact: Artifact; icon: AppIcon }) {
+  box = 'card',
+}: PreviewProps & { artifact: Artifact; icon: AppIcon; box?: ThumbnailBox }) {
   const url = artifactPreviewUrl(artifact);
-  const key = artifactPreviewKey(artifact);
+  // A picture is as wide as its box: each size keeps its own.
+  const key = box === 'card' ? artifactPreviewKey(artifact) : `${artifactPreviewKey(artifact)}:${box}`;
   const [snapshot, onSnapshot] = useSnapshot(key);
   return (
-    <Tile icon={icon} snapshot={url ? snapshot : undefined}>
+    <Tile icon={icon} snapshot={url ? snapshot : undefined} box={box}>
       {!snapshot && live && url && !failed.has(key) ? (
         <ArtifactPreview
           key={key}
@@ -179,11 +194,13 @@ function Tile({
   icon,
   iconUri,
   snapshot,
+  box = 'card',
   children,
 }: {
   icon: AppIcon;
   iconUri?: string | null;
   snapshot?: ImageRef;
+  box?: ThumbnailBox;
   children: React.ReactNode;
 }) {
   // The URL that failed, not a flag: a new signed URL is tried again.
@@ -191,12 +208,12 @@ function Tile({
   return (
     <View
       testID="library-thumbnail"
-      className="overflow-hidden rounded-2xl bg-secondary"
+      className={box === 'card' ? 'overflow-hidden rounded-2xl bg-secondary' : undefined}
       style={{ aspectRatio: WELL_ASPECT }}
       accessible={false}
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden>
-      <View className="absolute inset-x-[11%] bottom-0 top-[9%] items-center justify-center overflow-hidden rounded-t-lg border border-b-0 border-border bg-background">
+      <View className={BOX_FRAME[box]}>
         {iconUri && failedUri !== iconUri ? (
           <Image
             testID="library-app-icon"
@@ -206,7 +223,7 @@ function Tile({
             onError={() => setFailedUri(iconUri)}
           />
         ) : (
-          <Icon as={icon} size={32} className="text-muted-foreground" />
+          <Icon as={icon} size={box === 'row' ? 20 : 32} className="text-muted-foreground" />
         )}
         {snapshot ? (
           <Image testID="library-snapshot" source={snapshot} style={StyleSheet.absoluteFill} />

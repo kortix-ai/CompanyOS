@@ -58,6 +58,8 @@ export interface NativeMenuAction {
   checked?: boolean;
   disabled?: boolean;
   destructive?: boolean;
+  /** The menu stays open after a tap: one choice of several (iOS 16.4+). */
+  keepOpen?: boolean;
   onPress: () => void;
 }
 
@@ -90,13 +92,13 @@ export function NativeMenuButton({
   const { colorScheme } = useColorScheme();
   if (!swiftUI) return null;
   const { Host, Menu, Button, Image, Section, Label, Text } = swiftUI.ui;
-  const { frame, contentShape, shapes, disabled, accessibilityLabel: a11yLabel, foregroundStyle } = swiftUI.modifiers;
+  const { frame, contentShape, shapes, disabled, accessibilityLabel: a11yLabel, foregroundStyle, menuActionDismissBehavior } = swiftUI.modifiers;
   const ink = colorScheme === 'dark' ? 'white' : 'black';
 
   const action = (item: NativeMenuAction, key: string) => {
     const icon = item.checked ? 'checkmark' : item.systemImage;
     const role = item.destructive ? 'destructive' : 'default';
-    const modifiers = item.disabled ? [disabled(true)] : undefined;
+    const modifiers = item.disabled ? [disabled(true)] : item.keepOpen ? [menuActionDismissBehavior('disabled')] : undefined;
     if (!item.subtitle) {
       return <Button key={key} label={item.title} systemImage={icon} role={role} onPress={item.onPress} modifiers={modifiers} />;
     }

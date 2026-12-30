@@ -42,6 +42,8 @@ import { CertificateIcon as CertificateGlyph } from 'phosphor-react-native/src/i
 import { ChatCircleIcon as ChatCircleGlyph } from 'phosphor-react-native/src/icons/ChatCircle';
 import { ChatIcon as ChatGlyph } from 'phosphor-react-native/src/icons/Chat';
 import { ChatsTeardropIcon as ChatsTeardropGlyph } from 'phosphor-react-native/src/icons/ChatsTeardrop';
+import { ChatCircleSlashIcon as ChatCircleSlashGlyph } from 'phosphor-react-native/src/icons/ChatCircleSlash';
+import { ChecksIcon as ChecksGlyph } from 'phosphor-react-native/src/icons/Checks';
 import { CheckCircleIcon as CheckCircleGlyph } from 'phosphor-react-native/src/icons/CheckCircle';
 import { CheckIcon as CheckGlyph } from 'phosphor-react-native/src/icons/Check';
 import { CheckSquareIcon as CheckSquareGlyph } from 'phosphor-react-native/src/icons/CheckSquare';
@@ -229,6 +231,8 @@ export const CertificateIcon = withAppWeight(CertificateGlyph, 'CertificateIcon'
 export const ChatCircleIcon = withAppWeight(ChatCircleGlyph, 'ChatCircleIcon');
 export const ChatIcon = withAppWeight(ChatGlyph, 'ChatIcon');
 export const ChatsTeardropIcon = withAppWeight(ChatsTeardropGlyph, 'ChatsTeardropIcon');
+export const ChatCircleSlashIcon = withAppWeight(ChatCircleSlashGlyph, 'ChatCircleSlashIcon');
+export const ChecksIcon = withAppWeight(ChecksGlyph, 'ChecksIcon');
 export const CheckCircleIcon = withAppWeight(CheckCircleGlyph, 'CheckCircleIcon');
 export const CheckIcon = withAppWeight(CheckGlyph, 'CheckIcon');
 export const CheckSquareIcon = withAppWeight(CheckSquareGlyph, 'CheckSquareIcon');

@@ -3917,15 +3917,9 @@
     },
     "inbox": {
       "title": "受信トレイ",
-      "description": "あなたに関係するセッション、トリガー、アーティファクトの最新情報を、すべてのワークスペースから表示します。",
       "unreadLabel": "受信トレイ：未読 {count} 件",
       "unreadCount": "未読 {count} 件",
       "markAllRead": "すべて既読にする",
-      "tabAll": "すべて",
-      "tabNeedsYou": "要対応",
-      "tabDone": "完了",
-      "emptyNeedsYou": "今は対応が必要なものはありません",
-      "emptyNeedsYouDescription": "質問、権限リクエスト、失敗はこのタブに表示されます。",
       "empty": "通知はここに表示されます",
       "emptyDescription": "セッションが完了したとき、回答が必要なとき、失敗したときに Kortix が通知します。",
       "loadError": "通知を読み込めませんでした",
@@ -3936,7 +3930,50 @@
       "turnOn": "オンにする",
       "dismiss": "閉じる",
       "settings": "通知設定",
-      "emailOptIn": "ほとんどの種類では、オンにするまでメールは届きません。"
+      "outcomes": "{count, plural, other {アーティファクト #件}}",
+      "showAll": "{count}件すべて表示",
+      "showLess": "閉じる",
+      "showOlder": "以前の項目を表示",
+      "noMatch": "一致する項目はありません",
+      "noMatchDescription": "このフィルターに一致する更新はありません。",
+      "clearFilters": "フィルターをクリア",
+      "filter": {
+        "title": "絞り込みと並べ替え",
+        "active": "{count, plural, other {フィルター #件}}",
+        "status": "ステータス",
+        "types": "種類",
+        "state": "既読状態",
+        "projects": "ワークスペース",
+        "sort": "並べ替え",
+        "group": "グループ化",
+        "statusOption": {
+          "needs_you": "対応が必要",
+          "updates": "更新"
+        },
+        "typesOption": {
+          "question": "質問",
+          "permission": "権限リクエスト",
+          "review": "レビュー待ち",
+          "finished": "完了",
+          "failed": "失敗",
+          "shared": "あなたに共有",
+          "recovered": "復旧"
+        },
+        "stateOption": {
+          "unread": "未読",
+          "read": "既読"
+        },
+        "sortOption": {
+          "newest": "新しい順",
+          "oldest": "古い順",
+          "unread": "未読を先に"
+        },
+        "groupOption": {
+          "status": "ステータス",
+          "workspace": "ワークスペース",
+          "none": "グループ化しない"
+        }
+      }
     },
     "arrival": {
       "inProject": "{project} の{kind}",
@@ -22746,6 +22783,7 @@
     "filterMenu": {
       "since": "期間",
       "today": "今日",
+      "yesterday": "昨日",
       "week": "過去1週間",
       "month": "過去1か月",
       "older": "それ以前",

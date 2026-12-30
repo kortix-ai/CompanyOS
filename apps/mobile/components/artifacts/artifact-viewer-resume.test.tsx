@@ -183,3 +183,15 @@ test('a forbidden Reload result hides the previously loaded content', async () =
   expect(tree?.root.findAllByProps({ 'data-artifact-page': true })).toHaveLength(0);
   expect(JSON.stringify(tree?.toJSON())).toContain('artifacts.notFoundTitle');
 });
+
+test('an artifact of another workspace shows only when it was opened for any project', async () => {
+  store.setState({ userId: 'user-a' });
+  store.getState().setProjectId('project-a');
+  await act(async () => {
+    tree = create(screen());
+  });
+  await act(async () => store.getState().open({ projectId: 'project-b', artifactId: 'artifact-a' }));
+  expect(tree?.root.findAllByProps({ 'data-artifact-page': true })).toHaveLength(0);
+  await act(async () => store.getState().open({ projectId: 'project-b', artifactId: 'artifact-a', anyProject: true }));
+  expect(tree?.root.findAllByProps({ 'data-artifact-page': true })).toHaveLength(1);
+});

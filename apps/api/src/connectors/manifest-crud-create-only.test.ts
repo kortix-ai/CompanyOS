@@ -4,6 +4,7 @@ import {
   projectSessionConnectorBindings,
 } from '@kortix/db';
 import * as realConnectorSync from './sync';
+import { createConnectorRouter } from './router';
 
 let storedConnectors: Record<string, unknown>[] = [];
 let storedAgents: Record<string, unknown> = {};
@@ -218,6 +219,44 @@ describe('deleteConnectorFromManifest connection cleanup', () => {
     expect(gitHostingChecks).toBe(1);
     expect(deletedTables).toEqual([]);
   });
+});
+
+describe('upsertConnectorInManifest invalid slugs', () => {
+  for (const slug of [undefined, null, 42, true, {}, [], '', '   ']) {
+    test(`rejects ${JSON.stringify(slug)} before manifest access`, async () => {
+      const result = await Reflect.apply(upsertConnectorInManifest, undefined, [
+        'project-1', 'account-1', { provider: 'composio', app: 'gmail', slug },
+      ]);
+      expect(result).toEqual({ ok: false, error: 'slug must be a non-empty string', status: 400 });
+      expect(manifestReads).toBe(0);
+      expect(commitCalls).toBe(0);
+      expect(syncCalls).toBe(0);
+    });
+  }
+});
+
+test('HTTP create returns 400 for an absent slug through the real manifest adapter', async () => {
+  const app = createConnectorRouter({
+    featureFlagEnabled: async () => false,
+    resolvePrincipal: async () => null,
+    resolveProjectPrincipal: async () => null,
+    makeGatewayDeps: () => { throw new Error('unused gateway'); },
+    listCatalog: async () => [],
+    resolveAdmin: async () => ({ accountId: 'account-1', userId: 'user-1' }),
+    listConnectors: async () => [],
+    syncConnectors: async () => ({ synced: 0, errors: [] }),
+    createConnector: (projectId, accountId, draft) =>
+      Reflect.apply(upsertConnectorInManifest, undefined, [projectId, accountId, draft]),
+  });
+  const response = await app.request('/projects/project-1/connectors', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ provider: 'composio', app: 'gmail' }),
+  });
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ error: 'slug must be a non-empty string' });
+  expect(manifestReads).toBe(0);
+  expect(syncCalls).toBe(0);
 });
 
 describe('upsertConnectorInManifest create-only requests', () => {

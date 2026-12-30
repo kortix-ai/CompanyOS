@@ -201,7 +201,6 @@ import {
   TimerIcon,
   ArrowUpRightIcon,
   DiscordLogoIcon,
-  DownloadSimpleIcon,
   PulseIcon,
   SparkleIcon,
   type Icon,
@@ -218,7 +217,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { Copy, SidebarGlyph as PanelLeftClose, SidebarGlyph as PanelLeftIcon, AgentIcon as Bot } from '@kortix/ui/icons';
+import { Copy, SidebarGlyph as PanelLeftClose, SidebarGlyph as PanelLeftIcon, AgentIcon as Bot, DownloadIcon } from '@kortix/ui/icons';
 
 /**
  * The palette's pages. Every page except `root` is a **sub-command palette**:
@@ -1720,7 +1719,7 @@ export function CommandPalette({
       ...helpLinks
         .filter((link) => link.href === '/docs')
         .map((link) => ({ id: 'docs', label: link.label, href: link.href, icon: link.Icon, keywords: 'docs documentation guide help' })),
-      { id: 'download', label: tPalette('downloadApps'), href: DESKTOP_DOWNLOAD_URL, icon: DownloadSimpleIcon, keywords: 'download install desktop mobile app mac windows linux ios iphone android' },
+      { id: 'download', label: tPalette('downloadApps'), href: DESKTOP_DOWNLOAD_URL, icon: DownloadIcon, keywords: 'download install desktop mobile app mac windows linux ios iphone android' },
       ...(cloud
         ? [
             { id: 'changelog', label: tHelp('whatsNew'), href: CHANGELOG_PATH, icon: SparkleIcon, keywords: 'changelog new releases updates' },
@@ -2390,23 +2389,6 @@ export function CommandPalette({
 
   const showNoResults = hasQuery && queryLongEnough && !hasAnyResults;
 
-  const handleNavigate = useCallback(
-    (path: string, label?: string) => {
-      const type = path.startsWith('/settings') ? ('settings' as const) : ('page' as const);
-      openTabAndNavigate(
-        {
-          id: `page:${path}`,
-          title: label || path.split('/').pop() || '',
-          type,
-          href: path,
-        },
-        router,
-      );
-      close();
-    },
-    [router, close],
-  );
-
   const handleSelectFile = useCallback(
     (_filePath: string, _lineNumber?: number) => {
       if (!projectId) return close();
@@ -2959,50 +2941,56 @@ export function CommandPalette({
     [goToPage, queryNamesChoice, query],
   );
 
-  // The theme and wallpaper rows a root query names, rendered first when
-  // `namedChoicesFirst`, after Navigation and Settings otherwise.
-  const namedChoicesBlock = (
-    <>
-      {rootNamedChoices.themes.length > 0 && (
-        <CommandGroup heading={tPalette('themesHeading')} forceMount>
-          {rootNamedChoices.themes.map((item) => (
+  // One row per theme or wallpaper, the same on the root page and in the
+  // sub-command palette that lists them all.
+  const themeRows = (rows: MenuItemDef[]) =>
+    rows.length > 0 && (
+      <CommandGroup heading={tPalette('themesHeading')} forceMount>
+        {rows.map((item) => (
+          <CommandItem
+            key={item.id}
+            value={buildPaletteSearchText(item)}
+            onSelect={() => handleRegistryItem(item)}
+          >
+            {item.themeValue && (
+              <ThemeSwatch value={item.themeValue} choice={themeChoice} />
+            )}
+            <span className="flex-1 truncate">{item.label}</span>
+            {activeInterfaceTheme === item.themeValue && (
+              <Check className="text-foreground size-3.5 shrink-0" />
+            )}
+          </CommandItem>
+        ))}
+      </CommandGroup>
+    );
+  const wallpaperRows = (rows: MenuItemDef[]) =>
+    rows.length > 0 && (
+      <CommandGroup heading={tPalette('wallpapersHeading')} forceMount>
+        {rows.map((item) => {
+          const WallpaperIcon = item.icon;
+          return (
             <CommandItem
               key={item.id}
               value={buildPaletteSearchText(item)}
               onSelect={() => handleRegistryItem(item)}
             >
-              {item.themeValue && (
-                <ThemeSwatch value={item.themeValue} choice={themeChoice} />
-              )}
+              <WallpaperIcon className="size-4" />
               <span className="flex-1 truncate">{item.label}</span>
-              {activeInterfaceTheme === item.themeValue && (
+              {activeWallpaperId === item.wallpaperValue && (
                 <Check className="text-foreground size-3.5 shrink-0" />
               )}
             </CommandItem>
-          ))}
-        </CommandGroup>
-      )}
+          );
+        })}
+      </CommandGroup>
+    );
 
-      {rootNamedChoices.wallpapers.length > 0 && (
-        <CommandGroup heading={tPalette('wallpapersHeading')} forceMount>
-          {rootNamedChoices.wallpapers.map((item) => {
-            const WallpaperIcon = item.icon;
-            return (
-              <CommandItem
-                key={item.id}
-                value={buildPaletteSearchText(item)}
-                onSelect={() => handleRegistryItem(item)}
-              >
-                <WallpaperIcon className="size-4" />
-                <span className="flex-1 truncate">{item.label}</span>
-                {activeWallpaperId === item.wallpaperValue && (
-                  <Check className="text-foreground size-3.5 shrink-0" />
-                )}
-              </CommandItem>
-            );
-          })}
-        </CommandGroup>
-      )}
+  // The theme and wallpaper rows a root query names, rendered first when
+  // `namedChoicesFirst`, after Navigation and Settings otherwise.
+  const namedChoicesBlock = (
+    <>
+      {themeRows(rootNamedChoices.themes)}
+      {wallpaperRows(rootNamedChoices.wallpapers)}
     </>
   );
 
@@ -3700,25 +3688,7 @@ export function CommandPalette({
                     </CommandItem>
                   </CommandGroup>
                 )}
-                {filteredAppearance.themes.length > 0 && (
-                  <CommandGroup heading={tPalette('themesHeading')} forceMount>
-                    {filteredAppearance.themes.map((item) => (
-                      <CommandItem
-                        key={item.id}
-                        value={buildPaletteSearchText(item)}
-                        onSelect={() => handleRegistryItem(item)}
-                      >
-                        {item.themeValue && (
-                          <ThemeSwatch value={item.themeValue} choice={themeChoice} />
-                        )}
-                        <span className="flex-1 truncate">{item.label}</span>
-                        {activeInterfaceTheme === item.themeValue && (
-                          <Check className="text-foreground size-3.5 shrink-0" />
-                        )}
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                )}
+                {themeRows(filteredAppearance.themes)}
                 {appearanceResultCount === 0 && (
                   <PaletteEmpty>
                     {tHardcodedUi.raw('componentsCommandPalette.line1462JsxTextNoResultsFor')}
@@ -3744,26 +3714,7 @@ export function CommandPalette({
 
             {/* The wallpaper sub-command palette. */}
             {page === 'wallpapers' &&
-              (filteredAppearance.wallpapers.length > 0 ? (
-                <CommandGroup heading={tPalette('wallpapersHeading')} forceMount>
-                  {filteredAppearance.wallpapers.map((item) => {
-                    const WallpaperIcon = item.icon;
-                    return (
-                      <CommandItem
-                        key={item.id}
-                        value={buildPaletteSearchText(item)}
-                        onSelect={() => handleRegistryItem(item)}
-                      >
-                        <WallpaperIcon className="size-4" />
-                        <span className="flex-1 truncate">{item.label}</span>
-                        {activeWallpaperId === item.wallpaperValue && (
-                          <Check className="text-foreground size-3.5 shrink-0" />
-                        )}
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
-              ) : (
+              (wallpaperRows(filteredAppearance.wallpapers) || (
                 <PaletteEmpty>
                   {tHardcodedUi.raw('componentsCommandPalette.line1462JsxTextNoResultsFor')}
                   {query.trim()}

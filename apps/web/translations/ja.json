@@ -3917,15 +3917,9 @@
     },
     "inbox": {
       "title": "受信トレイ",
-      "description": "あなたに関係するセッション、トリガー、アーティファクトの最新情報を、すべてのワークスペースから表示します。",
       "unreadLabel": "受信トレイ：未読 {count} 件",
       "unreadCount": "未読 {count} 件",
       "markAllRead": "すべて既読にする",
-      "tabAll": "すべて",
-      "tabNeedsYou": "要対応",
-      "tabDone": "完了",
-      "emptyNeedsYou": "今は対応が必要なものはありません",
-      "emptyNeedsYouDescription": "質問、権限リクエスト、失敗はこのタブに表示されます。",
       "empty": "通知はここに表示されます",
       "emptyDescription": "セッションが完了したとき、回答が必要なとき、失敗したときに Kortix が通知します。",
       "loadError": "通知を読み込めませんでした",
@@ -3936,7 +3930,50 @@
       "turnOn": "オンにする",
       "dismiss": "閉じる",
       "settings": "通知設定",
-      "emailOptIn": "ほとんどの種類では、オンにするまでメールは届きません。"
+      "outcomes": "{count, plural, other {アーティファクト #件}}",
+      "showAll": "{count}件すべて表示",
+      "showLess": "閉じる",
+      "showOlder": "以前の項目を表示",
+      "noMatch": "一致する項目はありません",
+      "noMatchDescription": "このフィルターに一致する更新はありません。",
+      "clearFilters": "フィルターをクリア",
+      "filter": {
+        "title": "絞り込みと並べ替え",
+        "active": "{count, plural, other {フィルター #件}}",
+        "status": "ステータス",
+        "types": "種類",
+        "state": "既読状態",
+        "projects": "ワークスペース",
+        "sort": "並べ替え",
+        "group": "グループ化",
+        "statusOption": {
+          "needs_you": "対応が必要",
+          "updates": "更新"
+        },
+        "typesOption": {
+          "question": "質問",
+          "permission": "権限リクエスト",
+          "review": "レビュー待ち",
+          "finished": "完了",
+          "failed": "失敗",
+          "shared": "あなたに共有",
+          "recovered": "復旧"
+        },
+        "stateOption": {
+          "unread": "未読",
+          "read": "既読"
+        },
+        "sortOption": {
+          "newest": "新しい順",
+          "oldest": "古い順",
+          "unread": "未読を先に"
+        },
+        "groupOption": {
+          "status": "ステータス",
+          "workspace": "ワークスペース",
+          "none": "グループ化しない"
+        }
+      }
     },
     "arrival": {
       "inProject": "{project} の{kind}",
@@ -22746,6 +22783,7 @@
     "filterMenu": {
       "since": "期間",
       "today": "今日",
+      "yesterday": "昨日",
       "week": "過去1週間",
       "month": "過去1か月",
       "older": "それ以前",
@@ -28010,7 +28048,7 @@
     "reviewVersion": "バージョン{number}",
     "reviewFolderName": "{agent}、{date}",
     "reviewNoSession": "セッションなし",
-    "reviewEmpty": "エージェントがレビューに提出した成果物がここに表示されます。",
+    "reviewEmpty": "エージェントが作成したものがここに表示されます。",
     "reviewLoadFailed": "レビュー用の成果物を読み込めませんでした。",
     "keepInArtifacts": "アーティファクトに残す",
     "keptInArtifacts": "アーティファクトに残しました",
@@ -29108,7 +29146,8 @@
     "copy": "コピー",
     "filename": "ファイル名",
     "imageCopyFailed": "画像をコピーできませんでした",
-    "imageSaveFailed": "画像を保存できませんでした"
+    "imageSaveFailed": "画像を保存できませんでした",
+    "attachAsContext": "コンテキストとして添付"
   },
   "mediaViewer": {
     "title": "プレビュー",
@@ -29119,7 +29158,11 @@
     "loading": "読み込み中",
     "imageUnavailable": "この画像はここでは表示できません。",
     "videoUnavailable": "この動画はここでは再生できません。",
-    "download": "ダウンロード"
+    "download": "ダウンロード",
+    "open": "{name} を開く",
+    "downloadName": "{name} をダウンロード",
+    "downloadAll": "すべてダウンロード",
+    "openInPanel": "右パネルで開く"
   },
   "imageGen": {
     "generating": "画像を生成中",
@@ -31121,7 +31164,6 @@
       "copy": "コピー",
       "copied": "コピーしました",
       "moreActions": "その他の操作",
-      "copyMarkdown": "Markdown としてコピー",
       "jumpToLatest": "最新へ移動",
       "unread": "新着",
       "replyFailed": "返信に失敗しました。",
@@ -31271,6 +31313,10 @@
         "task": "タスク",
         "reminder": "リマインダー",
         "trigger": "トリガー",
+        "schedule": "スケジュール",
+        "webhook": "Webhook",
+        "monitor": "モニター",
+        "event": "アプリイベント",
         "channel": "チャンネル",
         "email": "メール",
         "phone": "電話",
@@ -31280,9 +31326,6 @@
       "progress": {
         "stillOnStep": "まだこのステップです",
         "place": "{number}/{total}",
-        "workedFor": "作業時間 {time}",
-        "doneIn": "{time} で完了",
-        "steps": "{count, plural, other {# ステップ}}",
         "more": "{count, plural, other {他 # 件}}"
       },
       "stepOn": {
@@ -31332,6 +31375,12 @@
       "remindNoChat": "最初のメッセージを送ってからリマインダーを設定してください",
       "remindThisChat": "このチャット",
       "stopped": "回答の前に停止しました",
+      "session": {
+        "versions": "{count, plural, other {# 個のバージョン}}",
+        "images": "{count, plural, other {# 枚の画像}}",
+        "files": "{count, plural, other {# 件のファイル}}",
+        "hide": "{name} を非表示"
+      },
       "sessionsBehind": "{count, plural, other {# 件のセッション}}"
     },
     "add": {
@@ -31735,7 +31784,9 @@
       },
       "open": "タスク「{title}」を開く、{status}",
       "planning": "手順を計画しています…",
-      "earlierSteps": "{count, plural, other {以前のステップ#件}}"
+      "earlierSteps": "{count, plural, other {以前のステップ#件}}",
+      "showMore": "さらに{count}件を表示",
+      "showLess": "表示を減らす"
     },
     "sections": {
       "label": "{name} のセクション"
@@ -31755,6 +31806,20 @@
         "files": "ファイル",
         "keys": "キー"
       }
+    },
+    "made": {
+      "search": "アーティファクトとファイルを検索",
+      "previous": "前のアーティファクト",
+      "next": "次のアーティファクト",
+      "showToolbar": "ツールバーを表示",
+      "hideToolbar": "ツールバーを非表示",
+      "fullScreen": "全画面表示",
+      "exitFullScreen": "全画面表示を終了",
+      "chat": "チャット",
+      "images": "画像",
+      "noMatch": "一致する項目はありません。",
+      "artifacts": "{count, plural, other {#件のアーティファクト}}",
+      "files": "{count, plural, other {#件のファイル}}"
     }
   },
   "botTasks": {
@@ -32824,5 +32889,18 @@
       "next": "次の一致",
       "close": "閉じる"
     }
+  },
+  "downloadPage": {
+    "title": "Kortix をダウンロード。",
+    "titleFor": "{platform} 版 Kortix。",
+    "desktopLine": "あなたのファイルとターミナルとともに。",
+    "phoneLine": "どこでもセッションを始めて、あとで再開。",
+    "downloadFor": "{platform} 版をダウンロード",
+    "openAppStore": "App Store を開く",
+    "openGooglePlay": "Google Play を開く",
+    "everywhereElse": "その他のデバイス",
+    "terminalSupport": "ターミナル版 Kortix。macOS と Linux、Windows では WSL に対応。",
+    "shotAlt": "macOS の Kortix デスクトップアプリ。営業パイプラインを確認したセッションと、作成されたページがチャットの横に開いています。",
+    "chromeExtension": "Chrome 拡張機能"
   }
 }

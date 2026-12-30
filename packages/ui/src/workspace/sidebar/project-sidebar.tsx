@@ -80,6 +80,7 @@ const ConnectMcpModal = lazy(() =>
 const SpaceFormModal = lazy(() =>
   import('../session-spaces/space-form-modal').then((m) => ({ default: m.SpaceFormModal })),
 );
+import { SidebarAppsButton, SidebarArtifactsButton, useAppsRowVisible, useArtifactsRowVisible } from './footer/project-apps-nav';
 import { SidebarReviewButton } from './footer/project-review-nav';
 import { DesktopUpdateRow } from './footer/desktop-update-row';
 import { SidebarBalanceWarning } from './footer/project-balance-warning';
@@ -390,6 +391,17 @@ function StandardProjectSidebar({
     </Hint>
   ) : null;
 
+  // The sidebar of Agents has no Apps row, so Apps is an icon in the bottom bar, for the people the row is for.
+  const appsHref = useAppsRowVisible(projectId) ? uiRoutes().apps(projectId) : null;
+  const apps =
+    agentsOnly && appsHref ? <SidebarAppsButton projectId={projectId} href={appsHref} onNavigate={handleDrilledNavigate} /> : null;
+
+  // The sidebar of Agents has no Artifacts row either: its icon stands in the bottom bar where search was.
+  // Search is ⌘K and a row of the workspace menu. A workspace without artifacts keeps the search icon.
+  const artifactsHref = useArtifactsRowVisible(projectId) ? uiRoutes().artifacts(projectId) : null;
+  const searchOrArtifacts =
+    agentsOnly && artifactsHref ? <SidebarArtifactsButton projectId={projectId} href={artifactsHref} onNavigate={handleDrilledNavigate} /> : search;
+
   // The sidebar of Agents has no Review row, so Review is an icon in the bottom bar.
   // On the Review page the review list stands where the Agents do. The Agents button brings them back over it,
   // with the open review left as it is; Review, or a second click, shows the list again.
@@ -424,6 +436,14 @@ function StandardProjectSidebar({
 
   // What needs a fix: one icon before the gear.
   const alerts = <WorkspaceAlerts projectId={projectId} />;
+
+  // The workspace switcher in the footer keeps its avatar and caret (`basis-16`): in a sidebar
+  // dragged too narrow for both, the icons wrap to a second row instead of covering it.
+  const footerMenu = menu ? (
+    <div className="min-w-0 grow basis-16">
+      <div className="w-fit max-w-full">{menu}</div>
+    </div>
+  ) : null;
 
   const newSession = useNewProjectSession(projectId);
   const creatingSession = useIsCreatingProjectSession(projectId);
@@ -717,24 +737,26 @@ function StandardProjectSidebar({
       </SidebarContent>
 
       {desktopToolbar && !isMobile && (menu || help) ? (
-        <SidebarFooter className="flex-row items-center gap-1 pt-0">
-          {menu ? <div className="min-w-0">{menu}</div> : null}
+        <SidebarFooter className="flex-row flex-wrap items-center gap-1 pt-0">
+          {footerMenu}
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
             {review}
-            {search}
+            {apps}
+            {searchOrArtifacts}
             {help}
             {alerts}
             {gear}
           </div>
         </SidebarFooter>
       ) : menuInFooter ? (
-        // The agent switcher, Spaces or the Agents: the workspace switcher is here, then Review, search, Help and the gear.
-        <SidebarFooter className="flex-row items-center gap-1 pt-0">
-          <div className="min-w-0">{menu}</div>
+        // The agent switcher, Spaces or the Agents: the workspace switcher is here, then Review, Apps, Artifacts, Help and the gear.
+        <SidebarFooter className="flex-row flex-wrap items-center gap-1 pt-0">
+          {footerMenu}
           {help || gear ? (
             <div className="ml-auto flex shrink-0 items-center gap-0.5">
               {review}
-              {agentsHeader ? search : null}
+              {apps}
+              {agentsHeader ? searchOrArtifacts : null}
               {help}
               {alerts}
               {gear}

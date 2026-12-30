@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import { keyCaps } from '../internal/lib/keys';
+import { keyCaps } from '../lib/keys';
 import { Kbd, KbdGroup } from './kbd';
 
 /** A shortcut as key caps, in this system's own words: `<Keys keys={['mod', 'I']} />` is ⌘ I or Ctrl I. */

@@ -655,13 +655,13 @@ describe('runPartCorners', () => {
     ]);
   });
 
-  test('a file the Agent shows joins the words above it, card by card', () => {
+  test('a file the Agent shows joins the words above it, two side by side as one part', () => {
     const shown = (id: string, path: string) => ({ type: 'tool_call', id, call_id: id, name: 'show', kind: 'show', status: 'complete', input: { type: 'file', path, title: path }, result: { content: [], is_error: false } });
     const files = (...paths: string[]): ConversationItem => ({ kind: 'result', key: 'f', at: '2026-01-01T00:00:00Z', calls: paths.map((path, i) => shown(`s${i}`, path)) }) as never;
     expect(runPartCorners([bot('b1'), files('/workspace/brief.md')], 'start')).toEqual([['rounded-2xl rounded-bl-md'], ['rounded-2xl rounded-tl-md']]);
     expect(runPartCorners([bot('b1'), files('/workspace/a.md', '/workspace/b.md')], 'start')).toEqual([
       ['rounded-2xl rounded-bl-md'],
-      ['rounded-2xl rounded-l-md', 'rounded-2xl rounded-tl-md'],
+      ['rounded-2xl rounded-tl-md'],
     ]);
   });
 

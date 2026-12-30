@@ -72,6 +72,7 @@ import {
 } from '../../providers/ui-provider';
 import { Fragment, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react';
 import { TranscriptRowsContext, type TranscriptRows } from './transcript-rows';
+import { TranscriptFloatContext, TranscriptFloatRow } from './transcript-float';
 import { AgentBusyRow, PendingPromptRows } from './thread-boot-rows';
 import { createPortal } from 'react-dom';
 import {
@@ -181,6 +182,8 @@ import {
 import { SESSION_TRANSCRIPT_CLASS, SessionBodyRow } from './session-body';
 import { SessionTip } from './session-tip';
 import type { AttachedFile, TrackedMention } from '../composer/session-chat-input';
+import { useOpensInPanel } from '../../files/viewer/over-page';
+import { postedSession } from '../../internal/stores/file-over-page-store';
 import { SessionContextModal } from './session-context-modal';
 import { TurnErrorDisplay } from '../status/session-error-banner';
 import {
@@ -995,6 +998,7 @@ export function SessionChat({
   const tQuestionPrompt = useTranslations('questionPrompt');
   // A channel's thread panel: turns are message rows, full width, end-anchored.
   const rowsContext = useContext(TranscriptRowsContext);
+  const transcriptFloat = useContext(TranscriptFloatContext);
   const composerAutoFocus = useContext(ComposerAutoFocusContext);
   const transcriptRows = rowsContext !== null;
   const isMobile = useIsMobile();
@@ -1175,6 +1179,8 @@ export function SessionChat({
   // runtime is connected + healthy). We need it here too so the render logic
   // can tell "still booting" apart from "genuinely gone".
   const runtimeReady = useRuntimeReady();
+  // In a right panel a link opens in that panel: this chat hands nothing over the page.
+  const inPanel = useOpensInPanel();
   // The model gate holds during boot too (KRTX-1667): a pre-ready send becomes a
   // durable inbox row nobody re-checks, so a Free plan's queued prompt died at the
   // gateway. The served catalog (`GET /model-picker`) answers before the boot
@@ -5742,6 +5748,7 @@ export function SessionChat({
           shouldShowWelcomeOverlay || transparent ? 'bg-transparent' : 'bg-background',
         )}
         data-testid="session-chat"
+        {...postedSession(inPanel ? undefined : projectSessionId)}
       >
         {/* Cmd+P drains the whole history before the print dialog opens. On a
             long session that is a visible pause, and a keystroke that appears
@@ -6247,6 +6254,8 @@ export function SessionChat({
                         messages-only thread waits in the agent's answer row. */}
                     {showFallbackBusyRow && fallbackBusyRowTurnId === null && <AgentBusyRow working={!working.pendingDelivery} />}
                   </div>
+                  {/* The last words clear what floats over the end (`TranscriptFloatContext`). */}
+                  {transcriptFloat ? <div aria-hidden className="h-6" /> : null}
                   {/* The room under the last turn (`roomUnderSent`, written by
                       use-auto-scroll.ts): one page under a message sent from here,
                       else the bottom gap. A turn start or end never changes it.
@@ -6287,12 +6296,17 @@ export function SessionChat({
                 />
               )}
 
-              <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
-                <ScrollToLatestChevron
-                  chevron={chevron}
-                  status={scrollToLatestStatus}
-                  questionCount={scrollToLatestQuestionCount}
-                  onClick={smoothScrollToAbsoluteBottom}
+              <div className={cn('pointer-events-none absolute inset-x-0 z-20 flex flex-col items-center gap-2', transcriptFloat ? 'bottom-2' : 'bottom-4')}>
+                <TranscriptFloatRow
+                  float={transcriptFloat}
+                  button={
+                    <ScrollToLatestChevron
+                      chevron={chevron}
+                      status={scrollToLatestStatus}
+                      questionCount={scrollToLatestQuestionCount}
+                      onClick={smoothScrollToAbsoluteBottom}
+                    />
+                  }
                 />
               </div>
             </div>

@@ -6,8 +6,8 @@ import { ImageMenuRows } from '../../files/actions/file-menu';
 import { downloadByKey, showInFolder } from '../../files/actions/file-operations';
 import { desktopHasFiles, expectDesktopDownload } from '../../internal/lib/desktop';
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '../../primitives/context-menu';
-import { canReadImage, copyImage, namedImage, saveImage } from './image-actions';
-import { imagePathOf } from './image-path';
+import { canReadImage, copyImage, namedImage, readImage, saveImage } from './image-actions';
+import { imagePathOf } from '../../lib/image-path';
 
 /** Smaller than this it is an icon or an avatar, not a picture to keep. */
 const MIN_SIDE = 40;
@@ -37,6 +37,7 @@ interface Opened {
   path: string | null;
   x: number;
   y: number;
+  image: Element;
 }
 
 /**
@@ -54,7 +55,7 @@ export function ImageMenuArea({ children }: { children: ReactNode }) {
     const src = image?.currentSrc || image?.src;
     if (!image || !src || !canReadImage(src)) return;
     event.preventDefault();
-    setOpened({ src, label: image.alt, path: imagePathOf(image), x: event.clientX, y: event.clientY });
+    setOpened({ src, label: image.alt, path: imagePathOf(image), x: event.clientX, y: event.clientY, image });
   };
 
   return (
@@ -75,7 +76,7 @@ function ImageMenu({ opened }: { opened: Opened }) {
     );
   }, [opened]);
 
-  const { src, label, path } = opened;
+  const { src, label, path, image } = opened;
   const key = `image\n${path ?? src}`;
   const save = () => saveImage(src, label, desktopHasFiles() ? () => expectDesktopDownload({ key }) : undefined);
   return (
@@ -90,6 +91,8 @@ function ImageMenu({ opened }: { opened: Opened }) {
             name: path?.split('/').pop() || namedImage(label, src),
             localId: downloadByKey(key)?.id,
             reveal: () => showInFolder(key, save),
+            read: () => readImage(src),
+            anchor: image,
           }}
         />
       </ContextMenuContent>

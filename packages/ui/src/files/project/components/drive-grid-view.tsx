@@ -46,7 +46,7 @@ import { DriveFolderThumbnail, DriveThumbnail } from './drive-folder-thumbnail';
 import { useItemSelection } from './drive-selection';
 import { SelectionCheck, SelectMenuItem } from './drive-selection-ui';
 import { FileThumbnail } from './file-thumbnail';
-import { Download } from '../../../internal/icons/download';
+import { DownloadIcon } from '../../../icons/download';
 import { ownClicks } from './own-clicks';
 
 interface DriveGridItemProps {
@@ -225,7 +225,7 @@ export function FolderDriveMenuItems({
       <DriveMenuRequestItem Item={Item} node={node} onRequestAccess={onRequestAccess} />
       {onDownload && (
         <Item onClick={() => onDownload(node)} disabled={isDownloadingItem}>
-          <Download />
+          <DownloadIcon />
           {isDownloadingItem ? 'Zipping...' : tI18nComplete.raw('textdda839b13617')}
         </Item>
       )}
@@ -293,7 +293,7 @@ export function FileDriveMenuItems({
       )}
       {onDownload && (
         <Item onClick={() => onDownload(node)}>
-          <Download />
+          <DownloadIcon />
           {tI18nComplete.raw('textd6eafe823591')}
         </Item>
       )}

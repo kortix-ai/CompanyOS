@@ -3917,15 +3917,9 @@
     },
     "inbox": {
       "title": "Posteingang",
-      "description": "Neuigkeiten zu den Sitzungen, Triggern und Artefakten, die dich betreffen, aus allen Workspaces.",
       "unreadLabel": "Posteingang: {count} ungelesen",
       "unreadCount": "{count} ungelesen",
       "markAllRead": "Alle als gelesen markieren",
-      "tabAll": "Alle",
-      "tabNeedsYou": "Für dich",
-      "tabDone": "Erledigt",
-      "emptyNeedsYou": "Gerade wartet nichts auf dich",
-      "emptyNeedsYouDescription": "Fragen, Berechtigungsanfragen und Fehler erscheinen in diesem Tab.",
       "empty": "Benachrichtigungen erscheinen hier",
       "emptyDescription": "Kortix benachrichtigt dich, wenn eine Sitzung fertig ist, deine Antwort braucht oder fehlschlägt.",
       "loadError": "Benachrichtigungen konnten nicht geladen werden",
@@ -3936,7 +3930,50 @@
       "turnOn": "Einschalten",
       "dismiss": "Schließen",
       "settings": "Benachrichtigungseinstellungen",
-      "emailOptIn": "E-Mail ist für die meisten Arten aus, bis du sie einschaltest."
+      "outcomes": "{count, plural, one {# Artefakt} other {# Artefakte}}",
+      "showAll": "Alle {count} anzeigen",
+      "showLess": "Weniger",
+      "showOlder": "Ältere anzeigen",
+      "noMatch": "Keine Treffer",
+      "noMatchDescription": "Keine Aktualisierung passt zu diesen Filtern.",
+      "clearFilters": "Filter löschen",
+      "filter": {
+        "title": "Filtern und sortieren",
+        "active": "{count, plural, one {# Filter aktiv} other {# Filter aktiv}}",
+        "status": "Status",
+        "types": "Typ",
+        "state": "Lesestatus",
+        "projects": "Workspace",
+        "sort": "Sortieren nach",
+        "group": "Gruppieren nach",
+        "statusOption": {
+          "needs_you": "Braucht dich",
+          "updates": "Aktualisierungen"
+        },
+        "typesOption": {
+          "question": "Frage",
+          "permission": "Berechtigungsanfrage",
+          "review": "Wartet auf Review",
+          "finished": "Fertig",
+          "failed": "Fehlgeschlagen",
+          "shared": "Mit dir geteilt",
+          "recovered": "Funktioniert wieder"
+        },
+        "stateOption": {
+          "unread": "Ungelesen",
+          "read": "Gelesen"
+        },
+        "sortOption": {
+          "newest": "Neueste zuerst",
+          "oldest": "Älteste zuerst",
+          "unread": "Ungelesene zuerst"
+        },
+        "groupOption": {
+          "status": "Status",
+          "workspace": "Workspace",
+          "none": "Keine Gruppierung"
+        }
+      }
     },
     "arrival": {
       "inProject": "{kind} in {project}",
@@ -22746,6 +22783,7 @@
     "filterMenu": {
       "since": "Seit",
       "today": "Heute",
+      "yesterday": "Gestern",
       "week": "Letzte Woche",
       "month": "Letzter Monat",
       "older": "Älter",
@@ -28010,7 +28048,7 @@
     "reviewVersion": "Version {number}",
     "reviewFolderName": "{agent}, {date}",
     "reviewNoSession": "Ohne Sitzung",
-    "reviewEmpty": "Ergebnisse, die ein Agent zur Prüfung einreicht, erscheinen hier.",
+    "reviewEmpty": "Hier erscheint, was deine Agenten erstellen.",
     "reviewLoadFailed": "Die Ergebnisse zur Prüfung konnten nicht geladen werden.",
     "keepInArtifacts": "In Artefakten behalten",
     "keptInArtifacts": "In Artefakten behalten",
@@ -29108,7 +29146,8 @@
     "copy": "Kopieren",
     "filename": "Dateiname",
     "imageCopyFailed": "Das Bild konnte nicht kopiert werden",
-    "imageSaveFailed": "Das Bild konnte nicht gespeichert werden"
+    "imageSaveFailed": "Das Bild konnte nicht gespeichert werden",
+    "attachAsContext": "Als Kontext anhängen"
   },
   "mediaViewer": {
     "title": "Vorschau",
@@ -29119,7 +29158,11 @@
     "loading": "Wird geladen",
     "imageUnavailable": "Dieses Bild kann hier nicht angezeigt werden.",
     "videoUnavailable": "Dieses Video kann hier nicht abgespielt werden.",
-    "download": "Herunterladen"
+    "download": "Herunterladen",
+    "open": "{name} öffnen",
+    "downloadName": "{name} herunterladen",
+    "downloadAll": "Alle herunterladen",
+    "openInPanel": "Rechts öffnen"
   },
   "imageGen": {
     "generating": "Bild wird erstellt",
@@ -31121,7 +31164,6 @@
       "copy": "Kopieren",
       "copied": "Kopiert",
       "moreActions": "Weitere Aktionen",
-      "copyMarkdown": "Als Markdown kopieren",
       "jumpToLatest": "Zur neuesten",
       "unread": "Neu",
       "replyFailed": "Antwort fehlgeschlagen.",
@@ -31271,6 +31313,10 @@
         "task": "Aufgabe",
         "reminder": "Erinnerung",
         "trigger": "Trigger",
+        "schedule": "Zeitplan",
+        "webhook": "Webhook",
+        "monitor": "Überwachung",
+        "event": "App-Ereignis",
         "channel": "Kanal",
         "email": "E-Mail",
         "phone": "Anruf",
@@ -31280,9 +31326,6 @@
       "progress": {
         "stillOnStep": "Noch bei diesem Schritt",
         "place": "{number} von {total}",
-        "workedFor": "Hat {time} gearbeitet",
-        "doneIn": "Fertig in {time}",
-        "steps": "{count, plural, one {# Schritt} other {# Schritte}}",
         "more": "{count, plural, other {# weitere}}"
       },
       "stepOn": {
@@ -31332,6 +31375,12 @@
       "remindNoChat": "Sende zuerst eine Nachricht, dann setze eine Erinnerung",
       "remindThisChat": "diesen Chat",
       "stopped": "Vor einer Antwort gestoppt",
+      "session": {
+        "versions": "{count, plural, one {# Version} other {# Versionen}}",
+        "images": "{count, plural, one {# Bild} other {# Bilder}}",
+        "files": "{count, plural, one {# Datei} other {# Dateien}}",
+        "hide": "{name} ausblenden"
+      },
       "sessionsBehind": "{count, plural, one {# Sitzung} other {# Sitzungen}}"
     },
     "add": {
@@ -31735,7 +31784,9 @@
       },
       "open": "Aufgabe {title} öffnen, {status}",
       "planning": "Schritte werden geplant…",
-      "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}"
+      "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}",
+      "showMore": "{count} weitere anzeigen",
+      "showLess": "Weniger anzeigen"
     },
     "sections": {
       "label": "Bereiche von {name}"
@@ -31755,6 +31806,20 @@
         "files": "Dateien",
         "keys": "Schlüssel"
       }
+    },
+    "made": {
+      "search": "Artefakte und Dateien suchen",
+      "previous": "Vorheriges Artefakt",
+      "next": "Nächstes Artefakt",
+      "showToolbar": "Symbolleiste einblenden",
+      "hideToolbar": "Symbolleiste ausblenden",
+      "fullScreen": "Vollbild",
+      "exitFullScreen": "Vollbild beenden",
+      "chat": "Chat",
+      "images": "Bilder",
+      "noMatch": "Keine Treffer.",
+      "artifacts": "{count, plural, one {# Artefakt} other {# Artefakte}}",
+      "files": "{count, plural, one {# Datei} other {# Dateien}}"
     }
   },
   "botTasks": {
@@ -32824,5 +32889,18 @@
       "next": "Nächster Treffer",
       "close": "Schließen"
     }
+  },
+  "downloadPage": {
+    "title": "Kortix herunterladen.",
+    "titleFor": "Kortix für {platform}.",
+    "desktopLine": "Mit deinen Dateien und deinem Terminal.",
+    "phoneLine": "Starte überall eine Sitzung, mach später weiter.",
+    "downloadFor": "Für {platform} herunterladen",
+    "openAppStore": "App Store öffnen",
+    "openGooglePlay": "Google Play öffnen",
+    "everywhereElse": "Für alle anderen Geräte",
+    "terminalSupport": "Kortix für dein Terminal. macOS und Linux, WSL unter Windows.",
+    "shotAlt": "Die Kortix-Desktop-App unter macOS: eine Sitzung, die eine Vertriebspipeline geprüft hat, mit der erstellten Seite neben dem Chat.",
+    "chromeExtension": "Chrome-Erweiterung"
   }
 }

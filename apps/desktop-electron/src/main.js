@@ -16,7 +16,7 @@
 // `window.__TAURI__` bridge shape (see preload.js) so the web app's desktop
 // bridge (apps/web/src/lib/desktop.ts) runs UNCHANGED.
 
-const { app, BrowserWindow, Menu, Notification, ShareMenu, dialog, shell, ipcMain, nativeImage, nativeTheme, safeStorage, clipboard, globalShortcut, powerMonitor, session } = require('electron');
+const { app, BrowserWindow, Menu, Notification, ShareMenu, dialog, shell, ipcMain, nativeImage, nativeTheme, safeStorage, clipboard, ClipboardItem, globalShortcut, powerMonitor, session } = require('electron');
 const path = require('node:path');
 
 // Name comes from the bundle (productName): "Kortix" for prod, "Kortix Dev" for
@@ -66,7 +66,7 @@ const { buildFrontendMenu } = require('./frontend-menu');
 const { FILE_MENU_IDS, buildAppMenuTemplate, fileMenuState } = require('./app-menu');
 const { createNativeFiles } = require('./native-files');
 const { createNativeNotifications } = require('./native-notifications');
-const { copyFileToClipboard } = require('./clipboard-file');
+const { copyFileToClipboard, copyText } = require('./clipboard-file');
 const { installSendTo, sendToFiles, sendToShortcut } = require('./send-to');
 const { placeAfter, startUrl } = require('./last-place');
 const { EMPTY, appPath, dockMenuTemplate, jumpListTasks, normalizeActivity, workMenuItems } = require('./shell-activity');
@@ -76,7 +76,7 @@ const { explainNetError, hostOf, normalizeInstanceUrl } = require('./instance-ru
 const { createInstanceStore } = require('./instance-store');
 const { isConfiguredAppUrl, isTrustedAppSender } = require('./native-sender');
 const { isAppPath, isPreviewHost, isStripeHostedPage } = require('./nav-rules');
-const { rendererGoneNeedsRecovery } = require('./renderer-recovery');
+const { rendererGoneDetail, rendererGoneNeedsRecovery, watchHeapUse } = require('./renderer-recovery');
 const { ignoreClosedOutput, setupCrashTelemetry } = require('./crash-telemetry');
 const { NAVIGATION_SHORTCUTS, historyTarget } = require('./navigation');
 const {
@@ -362,13 +362,7 @@ const nativeFiles = createNativeFiles({
       .getFileIcon(filePath, { size: 'normal' })
       .catch(() => nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'tray', 'tray.png'))),
   popupShare: (filePath, window) => new ShareMenu({ filePaths: [filePath] }).popup({ window }),
-  copyFile: (filePath) =>
-    copyFileToClipboard(filePath, {
-      platform: process.platform,
-      clipboard,
-      env: process.env,
-      run: require('node:util').promisify(require('node:child_process').execFile),
-    }),
+  copyFile: (filePath) => copyFileToClipboard(filePath, { platform: process.platform, clipboard, ClipboardItem }),
   getWindow: frontWindow,
 });
 
@@ -841,13 +835,14 @@ function createMainWindow(restored = restoredWindowState()) {
 
   // A renderer that crashes, is killed, or runs out of memory leaves only the
   // window background: no page, no script, no in-app exit. Offer a way back.
+  const takeHeapUse = watchHeapUse(mainWindow.webContents);
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     if (!rendererGoneNeedsRecovery(details)) return;
     console.warn(`[kortix] renderer gone: ${details?.reason} (exit ${details?.exitCode}).`);
     // A page that cannot render must not be the page the next launch opens.
     lastPlace = null;
     schedulePersist();
-    reportCrash?.('renderer', `${details?.reason || 'unknown'} (exit ${details?.exitCode ?? 'unknown'})`);
+    reportCrash?.('renderer', rendererGoneDetail(details, takeHeapUse()));
     if (!mainWindow || mainWindow.isDestroyed()) return;
     void dialog
       .showMessageBox(mainWindow, {
@@ -1073,6 +1068,8 @@ function writeBasicAuthStore(store) {
   }
 }
 
+// ponytail: Electron 46 removes the synchronous safeStorage calls. The async ones stay
+// pending on Linux while a locked keyring waits for its password, which would hang the sign-in: give them a timeout.
 function canRememberBasicCredential() {
   try {
     return safeStorage.isEncryptionAvailable();
@@ -1318,7 +1315,7 @@ function buildMenu() {
       home: () => navigateWindow('home'),
       copyUrl: () => {
         const url = copyableUrl(frontWindow()?.webContents.getURL() || '');
-        if (url) clipboard.writeText(url);
+        if (url) copyText(clipboard, url);
       },
       keepOnTop: (on, window) => {
         const win = window ?? frontWindow();

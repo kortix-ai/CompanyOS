@@ -132,7 +132,7 @@ patchedDependencies:
     hash: fyccb4gtuigtm6lt43y5xfkoie
     path: patches/@extend-ai__react-xlsx@0.24.4.patch
   '@react-native/virtualized-lists@0.88.1':
-    hash: 6u77wvme6jko4sf5bufuymisna
+    hash: tcdhwjsbos65frhyyumdh2lj3q
     path: patches/@react-native__virtualized-lists@0.88.1.patch
   blume@1.5.3:
     hash: it2pabpg2lgtvij6y2zaubcyqq
@@ -515,8 +515,8 @@ importers:
         version: 6.8.9
     devDependencies:
       electron:
-        specifier: ^42.11.3
-        version: 42.11.18
+        specifier: ^45.8.2
+        version: 45.8.2
       electron-builder:
         specifier: ^26.18.0
         version: 26.18.0(electron-builder-squirrel-windows@26.18.0)
@@ -882,6 +882,9 @@ importers:
       react-native-url-polyfill:
         specifier: ^3.0.0
         version: 3.0.0(react-native@0.88.1)
+      react-native-view-shot:
+        specifier: 6.1.1
+        version: 6.1.1(react-native@0.88.1)(react@19.3.0)
       react-native-web:
         specifier: ~0.21.4
         version: 0.21.4(react-dom@19.3.0)(react@19.3.0)
@@ -928,6 +931,9 @@ importers:
       '@babel/plugin-transform-unicode-regex':
         specifier: ^7.26.0
         version: 7.29.7(@babel/core@7.29.7)
+      '@iconify-json/keyline-icons':
+        specifier: ^1.2.31
+        version: 1.2.31
       '@types/react':
         specifier: 19.2.18
         version: 19.2.18
@@ -8123,6 +8129,12 @@ packages:
     resolution: {integrity: sha512-bV0Tgo9K4hfPCek+aMAn81RppFKv2ySDQeMoSZuvTASywNTnVJCArCZE2FWqpvIatKu7VMRLWlR1EazvVhDyhQ==}
     engines: {node: '>=18.18'}
 
+  /@iconify-json/keyline-icons@1.2.31:
+    resolution: {integrity: sha512-YGtcHqdj1yQxJIQ2kZhXImWbsBfC78N4VLJ3MApmqkbEEA/SY9GrEM3/wZOWPI/MUFoLaUQw9IdPoCP224EnZg==}
+    dependencies:
+      '@iconify/types': 2.0.0
+    dev: true
+
   /@iconify-json/lucide@1.2.132:
     resolution: {integrity: sha512-YgblweuQSz0AVG+zPvfECiYrJeTEFSKEthFSfwVB3OMJrL3dJ6QS0gX2akImqg3IEMRK1wVooAEAPbd7Kzj4FA==}
     dependencies:
@@ -11570,7 +11582,7 @@ packages:
   /@react-native/normalize-colors@0.88.1:
     resolution: {integrity: sha512-2SAKiLyZRf+peBLkhhJWGY5vC26w1Uj9QBgUZvjAnOxjgeEKUGBE5riPS0R7+YoqSrRL0w8ucwZB4M+vvy9HMg==}
 
-  /@react-native/virtualized-lists@0.88.1(patch_hash=6u77wvme6jko4sf5bufuymisna)(@types/react@19.2.18)(react-native@0.88.1)(react@19.3.0):
+  /@react-native/virtualized-lists@0.88.1(patch_hash=tcdhwjsbos65frhyyumdh2lj3q)(@types/react@19.2.18)(react-native@0.88.1)(react@19.3.0):
     resolution: {integrity: sha512-Zt+OGvJE6VgmzgemZL8TSA0VomNWpHMNcG0OvLkkBQEGrzY8OdDHRfjJh7S+f+UFJF77kicRC6o6mt3A7ER9lQ==}
     engines: {node: ^22.13.0 || ^24.3.0 || >= 26.0.0}
     peerDependencies:
@@ -20484,8 +20496,8 @@ packages:
       - supports-color
     dev: true
 
-  /electron@42.11.18:
-    resolution: {integrity: sha512-hbzodG06x/l7uq+oeyob5ugv6qZBmJRWC7Uto5QEE99xSHUARz6d+++Rz+79T/ssTYTQkONW4ciTTcJuAbXKIQ==}
+  /electron@45.8.2:
+    resolution: {integrity: sha512-m8Nk0X0bvjDBzMiFaOAW55ZuL/Bd8E76RpWfKCLDnQSNck+pVjAVybLfSAd5ju6boPpZsetOKpTs/7/RND9mTQ==}
     engines: {node: '>= 22.12.0'}
     hasBin: true
     dependencies:
@@ -28877,6 +28889,23 @@ packages:
       whatwg-url-without-unicode: 8.0.0-3
     dev: false
 
+  /react-native-view-shot@6.1.1(react-native@0.88.1)(react@19.3.0):
+    resolution: {integrity: sha512-eMoNXNgADlcMT5mbquHqueE55bUuJA6vpUj650ZiresuorgdRrhDCfaxI2QGL6TN1UT+76EgQMjDO6Vx/H0ZLA==}
+    engines: {node: '>=20.19.4', npm: '>=10'}
+    peerDependencies:
+      html2canvas-pro: ^2.0.0
+      react: '>=18.0.0'
+      react-native: '>=0.80.0'
+    peerDependenciesMeta:
+      html2canvas-pro:
+        optional: true
+      react-native:
+        optional: true
+    dependencies:
+      react: 19.3.0
+      react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.89.0)(@types/react@19.2.18)(react@19.3.0)
+    dev: false
+
   /react-native-web@0.21.4(react-dom@19.3.0)(react@19.3.0):
     resolution: {integrity: sha512-77B6KlalB4osNIck91TNFixPkYPsTbuNEvw8P7IV+4v4/5wZSBRKZnw0Zhx6YjuauDTz71gc8IW+fVhcBMjr5A==}
     peerDependencies:
@@ -28954,7 +28983,7 @@ packages:
       '@react-native/community-cli-plugin': 0.88.1(@react-native/metro-config@0.89.0)
       '@react-native/gradle-plugin': 0.88.1
       '@react-native/normalize-colors': 0.88.1
-      '@react-native/virtualized-lists': 0.88.1(patch_hash=6u77wvme6jko4sf5bufuymisna)(@types/react@19.2.18)(react-native@0.88.1)(react@19.3.0)
+      '@react-native/virtualized-lists': 0.88.1(patch_hash=tcdhwjsbos65frhyyumdh2lj3q)(@types/react@19.2.18)(react-native@0.88.1)(react@19.3.0)
       '@types/react': 19.2.18
       anser: 1.4.10
       ansi-regex: 5.0.1

@@ -298,7 +298,6 @@
     "./internal/icons/codex": "./src/internal/icons/codex.tsx",
     "./internal/icons/cursor": "./src/internal/icons/cursor.tsx",
     "./internal/icons/discord": "./src/internal/icons/discord.tsx",
-    "./internal/icons/download": "./src/internal/icons/download.tsx",
     "./internal/icons/edge": "./src/internal/icons/edge.tsx",
     "./internal/icons/github": "./src/internal/icons/github.tsx",
     "./internal/icons/home": "./src/internal/icons/home.tsx",
@@ -376,6 +375,7 @@
     "./internal/stores/connector-gate-store": "./src/internal/stores/connector-gate-store.ts",
     "./internal/stores/current-account-store": "./src/internal/stores/current-account-store.ts",
     "./internal/stores/diagnostics-store": "./src/internal/stores/diagnostics-store.ts",
+    "./internal/stores/file-over-page-store": "./src/internal/stores/file-over-page-store.ts",
     "./internal/stores/files-store": "./src/internal/stores/files-store.ts",
     "./internal/stores/first-chat-store": "./src/internal/stores/first-chat-store.ts",
     "./internal/stores/kortix-computer-store": "./src/internal/stores/kortix-computer-store.ts",
@@ -1728,10 +1728,6 @@
         "types": "./dist/internal/icons/discord.d.ts",
         "import": "./dist/internal/icons/discord.js"
       },
-      "./internal/icons/download": {
-        "types": "./dist/internal/icons/download.d.ts",
-        "import": "./dist/internal/icons/download.js"
-      },
       "./internal/icons/edge": {
         "types": "./dist/internal/icons/edge.d.ts",
         "import": "./dist/internal/icons/edge.js"
@@ -2039,6 +2035,10 @@
       "./internal/stores/diagnostics-store": {
         "types": "./dist/internal/stores/diagnostics-store.d.ts",
         "import": "./dist/internal/stores/diagnostics-store.js"
+      },
+      "./internal/stores/file-over-page-store": {
+        "types": "./dist/internal/stores/file-over-page-store.d.ts",
+        "import": "./dist/internal/stores/file-over-page-store.js"
       },
       "./internal/stores/files-store": {
         "types": "./dist/internal/stores/files-store.d.ts",

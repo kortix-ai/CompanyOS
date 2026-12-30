@@ -7,15 +7,18 @@ import {
   expectDesktopDownload,
   openDesktopFile,
   quickLookDesktopFile,
-  revealDesktopFile,
   setDesktopReading,
   shareDesktopFile,
   stageDesktopFile,
-  type DesktopDownload,
 } from '../../internal/lib/desktop';
+import { uniqueZipNames } from '../../internal/files/runtime-files';
+import { downloadBlob } from '../../internal/lib/utils/download';
 import { copyImageBytes } from '../../session/media/image-actions';
 import type { FileSource } from '../viewer/file-source';
 import { printKind } from './file-paths';
+import { downloadByKey } from './kept-downloads';
+
+export { downloadByKey, rememberDownload, showInFolder } from './kept-downloads';
 
 /** One file, and where its bytes come from. */
 export interface FileTarget {
@@ -29,45 +32,6 @@ export interface FileTarget {
 
 export const fileKey = (target: Pick<FileTarget, 'path' | 'source'>) => `${target.source.id}\n${target.path}`;
 
-/** The files this window downloaded, by `fileKey`: their menus can show them on this computer. */
-const downloaded = new Map<string, DesktopDownload>();
-
-/** Downloads started by "Show in Finder": the folder opens when they land. */
-const revealing = new Set<string>();
-
-/** Keeps a finished download. True: "Show in Finder" started it, so its folder opens in place of a toast. */
-export function rememberDownload(download: DesktopDownload): boolean {
-  const { key } = download;
-  if (!key) return false;
-  const reveal = revealing.delete(key);
-  if (download.state === 'completed') downloaded.set(key, download);
-  return reveal && download.state === 'completed';
-}
-
-/** Show the file in the system's file manager. One that is not on this computer yet is saved first. */
-export async function showInFolder(key: string, save: () => Promise<void>): Promise<void> {
-  // A second click while the file is on its way changes nothing.
-  if (revealing.has(key)) return;
-  const known = downloaded.get(key);
-  if (known) {
-    try {
-      await revealDesktopFile(known.id);
-      return;
-    } catch {
-      // Moved or deleted since: save it again.
-      downloaded.delete(key);
-    }
-  }
-  revealing.add(key);
-  try {
-    await save();
-  } catch (error) {
-    revealing.delete(key);
-    throw error;
-  }
-}
-
-export const downloadByKey = (key: string) => downloaded.get(key);
 export const downloadOf = (target: Pick<FileTarget, 'path' | 'source'>) => downloadByKey(fileKey(target));
 
 /** While the bytes come from Kortix, the app icon shows it. */
@@ -97,6 +61,22 @@ export async function downloadTarget(target: FileTarget, options: { saveAs?: boo
   anchor.download = name;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Several files as one zip, so the browser asks nothing and saves one file. */
+export async function downloadTargetsAsZip(targets: readonly FileTarget[], name: string): Promise<void> {
+  const { default: JSZip } = await import('jszip');
+  const zip = new JSZip();
+  const names = uniqueZipNames(targets.map((target) => target.name));
+  await reading(() =>
+    Promise.all(
+      targets.map(async ({ source, path }, at) => {
+        if (!source.read) throw new Error('This file cannot be read here.');
+        zip.file(names[at]!, await source.read(path));
+      }),
+    ),
+  );
+  downloadBlob(await zip.generateAsync({ type: 'blob' }), `${name}.zip`);
 }
 
 /** The image types a browser can draw, by ending. A read may not say what it holds. */

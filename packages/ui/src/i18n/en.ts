@@ -2548,15 +2548,9 @@ const catalog = {
     },
     "inbox": {
       "title": "Inbox",
-      "description": "Updates about the sessions, triggers, and artifacts that concern you, from every workspace.",
       "unreadLabel": "Inbox: {count} unread",
       "unreadCount": "{count} unread",
       "markAllRead": "Mark all as read",
-      "tabAll": "All",
-      "tabNeedsYou": "Needs you",
-      "tabDone": "Done",
-      "emptyNeedsYou": "Nothing needs you right now",
-      "emptyNeedsYouDescription": "Questions, permission requests and failures show up in this tab.",
       "empty": "Notifications will show up here",
       "emptyDescription": "Kortix notifies you when a session finishes, needs your answer or fails.",
       "loadError": "Could not load notifications",
@@ -2567,7 +2561,50 @@ const catalog = {
       "turnOn": "Turn on",
       "dismiss": "Dismiss",
       "settings": "Notification settings",
-      "emailOptIn": "Email is off for most kinds until you turn it on."
+      "outcomes": "{count, plural, one {# artifact} other {# artifacts}}",
+      "showAll": "Show all {count}",
+      "showLess": "Show less",
+      "showOlder": "Show older",
+      "noMatch": "Nothing matches",
+      "noMatchDescription": "No update matches these filters.",
+      "clearFilters": "Clear filters",
+      "filter": {
+        "title": "Filter and sort",
+        "active": "{count, plural, one {# filter on} other {# filters on}}",
+        "status": "Status",
+        "types": "Type",
+        "state": "Read state",
+        "projects": "Workspace",
+        "sort": "Sort by",
+        "group": "Group by",
+        "statusOption": {
+          "needs_you": "Needs you",
+          "updates": "Updates"
+        },
+        "typesOption": {
+          "question": "Question",
+          "permission": "Permission request",
+          "review": "Waiting for review",
+          "finished": "Finished",
+          "failed": "Failed",
+          "shared": "Shared with you",
+          "recovered": "Working again"
+        },
+        "stateOption": {
+          "unread": "Unread",
+          "read": "Read"
+        },
+        "sortOption": {
+          "newest": "Newest first",
+          "oldest": "Oldest first",
+          "unread": "Unread first"
+        },
+        "groupOption": {
+          "status": "Status",
+          "workspace": "Workspace",
+          "none": "No grouping"
+        }
+      }
     },
     "arrival": {
       "inProject": "{kind} in {project}",
@@ -7456,6 +7493,7 @@ const catalog = {
     "filterMenu": {
       "since": "Since",
       "today": "Today",
+      "yesterday": "Yesterday",
       "week": "Last week",
       "month": "Last month",
       "older": "Older",
@@ -11149,7 +11187,7 @@ const catalog = {
     "reviewVersion": "Version {number}",
     "reviewFolderName": "{agent}, {date}",
     "reviewNoSession": "No session",
-    "reviewEmpty": "Outputs an agent submits for review show here.",
+    "reviewEmpty": "What your agents make shows here.",
     "reviewLoadFailed": "Could not load the outputs for review.",
     "keepInArtifacts": "Keep in Artifacts",
     "keptInArtifacts": "Kept in Artifacts",
@@ -12170,7 +12208,8 @@ const catalog = {
     "copy": "Copy",
     "filename": "Filename",
     "imageCopyFailed": "Couldn't copy the image",
-    "imageSaveFailed": "Couldn't save the image"
+    "imageSaveFailed": "Couldn't save the image",
+    "attachAsContext": "Attach as context"
   },
   "mediaViewer": {
     "title": "Preview",
@@ -12181,7 +12220,11 @@ const catalog = {
     "loading": "Loading",
     "imageUnavailable": "This image can't be shown here.",
     "videoUnavailable": "This video can't be played here.",
-    "download": "Download"
+    "download": "Download",
+    "open": "Open {name}",
+    "downloadName": "Download {name}",
+    "downloadAll": "Download all",
+    "openInPanel": "Open in right panel"
   },
   "imageGen": {
     "generating": "Generating image",
@@ -14000,7 +14043,6 @@ const catalog = {
       "copy": "Copy",
       "copied": "Copied",
       "moreActions": "More actions",
-      "copyMarkdown": "Copy as Markdown",
       "jumpToLatest": "Jump to latest",
       "unread": "New",
       "replyFailed": "Reply failed.",
@@ -14150,6 +14192,10 @@ const catalog = {
         "task": "Task",
         "reminder": "Reminder",
         "trigger": "Trigger",
+        "schedule": "Schedule",
+        "webhook": "Webhook",
+        "monitor": "Monitor",
+        "event": "App event",
         "channel": "Channel",
         "email": "Email",
         "phone": "Phone call",
@@ -14159,9 +14205,6 @@ const catalog = {
       "progress": {
         "stillOnStep": "Still on this step",
         "place": "{number} of {total}",
-        "workedFor": "Worked for {time}",
-        "doneIn": "Done in {time}",
-        "steps": "{count, plural, one {# step} other {# steps}}",
         "more": "{count, plural, other {# more}}"
       },
       "stepOn": {
@@ -14211,6 +14254,12 @@ const catalog = {
       "remindNoChat": "Send a first message, then set a reminder",
       "remindThisChat": "this chat",
       "stopped": "Stopped before an answer",
+      "session": {
+        "versions": "{count, plural, one {# version} other {# versions}}",
+        "images": "{count, plural, one {# image} other {# images}}",
+        "files": "{count, plural, one {# file} other {# files}}",
+        "hide": "Hide {name}"
+      },
       "sessionsBehind": "{count, plural, one {# session} other {# sessions}}"
     },
     "add": {
@@ -14614,7 +14663,9 @@ const catalog = {
       },
       "open": "Open task {title}, {status}",
       "planning": "Planning the steps…",
-      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
+      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}",
+      "showMore": "Show {count} more",
+      "showLess": "Show less"
     },
     "sections": {
       "label": "{name} sections"
@@ -14634,6 +14685,20 @@ const catalog = {
         "files": "Files",
         "keys": "Keys"
       }
+    },
+    "made": {
+      "search": "Search artifacts and files",
+      "previous": "Previous artifact",
+      "next": "Next artifact",
+      "showToolbar": "Show toolbar",
+      "hideToolbar": "Hide toolbar",
+      "fullScreen": "Full screen",
+      "exitFullScreen": "Exit full screen",
+      "chat": "Chat",
+      "images": "Images",
+      "noMatch": "Nothing matches.",
+      "artifacts": "{count, plural, one {# artifact} other {# artifacts}}",
+      "files": "{count, plural, one {# file} other {# files}}"
     }
   },
   "botTasks": {

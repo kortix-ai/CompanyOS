@@ -13,7 +13,7 @@ import { KIND_GLYPH, artifactKindOf } from '../primitives/kind-glyphs';
 import { Skeleton } from '../primitives/skeleton';
 import { useUiComponents, useUiRouter } from '../providers/ui-provider';
 import { ChatOutcomeAction, ChatOutcomeCard, ChatOutcomeCopyAction } from '../internal/components/chat-outcome-card';
-import { Download } from '../internal/icons/download';
+import { DownloadIcon } from '../icons/download';
 import { pruneFrames, useFrameStatus } from '../apps/app-preview-pool';
 import { ArtifactFileThumbnail, ArtifactFileView, downloadArtifactFile } from './artifact-file-view';
 import { ArtifactFrame, SLIDE_STAGE } from './artifact-frame';
@@ -113,7 +113,7 @@ export function ShowArtifactCard({ url, fallback }: { url: string; fallback: Rea
 }
 
 /** The artifact's live first page at card size, inert; a skeleton while it loads. */
-function ArtifactThumb({ artifact, frameKey }: { artifact: ShownArtifact | null; frameKey?: string }) {
+function ArtifactThumb({ artifact, frameKey, stage }: { artifact: ShownArtifact | null; frameKey?: string; stage?: { width: number; height: number } }) {
   if (artifact?.type === 'file' && artifact.entry)
     return <ArtifactFileThumbnail viewUrl={artifact.src} entry={artifact.entry} revision={artifact.revision} className="absolute inset-0" />;
   if (!artifact) return <Skeleton className="absolute inset-0 rounded-none" />;
@@ -124,14 +124,22 @@ function ArtifactThumb({ artifact, frameKey }: { artifact: ShownArtifact | null;
       frameKey={frameKey ?? `${artifact.frameKey}:chat`}
       src={artifact.src}
       title={artifact.title}
-      stage={artifact.kind === 'slides' ? SLIDE_STAGE : undefined}
+      stage={artifact.kind === 'slides' ? SLIDE_STAGE : stage}
       className="pointer-events-none absolute top-0 left-0 h-[400%] w-[400%] origin-top-left scale-25 border-0"
     />
   );
 }
 
 /** An artifact's live first page for a gallery card: its own frame, dropped when the card leaves. Its kind's glyph when it cannot be drawn. */
-export function ArtifactGalleryThumb({ url, version }: { url: string; /** The version to draw; absent: now. */ version?: string }) {
+export function ArtifactGalleryThumb({ url, version, kind, stage }: {
+  url: string;
+  /** The version to draw; absent: now. */
+  version?: string;
+  /** Lay a page out at this size and fit it whole: a box too small for the usual quarter-size crop. */
+  stage?: { width: number; height: number };
+  /** The kind the caller already knows: its glyph shows when the artifact cannot be read. */
+  kind?: ArtifactKind;
+}) {
   const { artifact, failed } = useShownArtifact(url, version);
   const id = useId();
   const frameKey = artifact ? `${artifact.frameKey}:gallery:${id}` : '';
@@ -139,10 +147,10 @@ export function ArtifactGalleryThumb({ url, version }: { url: string; /** The ve
   const page = useFrameStatus(frameKey);
   const framed = !!artifact && !(artifact.type === 'file' && artifact.entry);
   if (failed || (framed && page === 'failed')) {
-    const Glyph = KIND_GLYPH[artifact ? artifactKindOf(artifact) : 'doc'];
+    const Glyph = KIND_GLYPH[artifact ? artifactKindOf(artifact) : (kind ?? 'doc')];
     return <Glyph aria-hidden className="text-muted-foreground absolute inset-0 m-auto size-8" />;
   }
-  return <ArtifactThumb artifact={artifact} frameKey={frameKey} />;
+  return <ArtifactThumb artifact={artifact} frameKey={frameKey} stage={stage} />;
 }
 
 /**
@@ -184,7 +192,7 @@ export function ArtifactChatCard({ url, shape, className }: { url: string; shape
       action={
         entry ? (
           <ChatOutcomeAction label={t('download')} onClick={() => downloadArtifactFile(artifact!.src, entry)}>
-            <Download />
+            <DownloadIcon />
           </ChatOutcomeAction>
         ) : (
           <ChatOutcomeCopyAction label={t('copyLink')} copiedLabel={t('copied')} text={() => new URL(url, window.location.href).href} />

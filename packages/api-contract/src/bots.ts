@@ -953,8 +953,10 @@ export const BotMessageOriginSchema = z.object({
   kind: z.enum(BOT_MESSAGE_ORIGIN_KINDS),
   /** The task's id, the trigger's slug, the channel (`slack`, `email`, …) or the change request's id. */
   id: z.string().nullable(),
-  /** The task's title, the trigger's slug or the change request's number. */
+  /** The task's title, the first words of the reminder, the trigger's slug, the channel's place (`#general`, an email's subject) or sender, or the change request's number. */
   label: z.string().nullable(),
+  /** What fires a `trigger`: `cron`, `webhook`, `monitor`, `event`, `app`, `log`, `change_request` or `manual`. Optional on the wire. */
+  trigger_type: z.string().nullable().optional(),
 });
 export type BotMessageOrigin = z.infer<typeof BotMessageOriginSchema>;
 

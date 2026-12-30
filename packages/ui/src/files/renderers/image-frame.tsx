@@ -1,6 +1,6 @@
 'use client';
 
-import { imagePathProps } from '../../session/media/image-path';
+import { imagePathProps } from '../../lib/image-path';
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
 import { cn } from '../../lib/utils';

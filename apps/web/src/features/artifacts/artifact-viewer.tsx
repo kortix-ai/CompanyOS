@@ -67,7 +67,7 @@ import {
   XCircleIcon,
   XIcon,
 } from '@phosphor-icons/react';
-import { DetailSidebarToggle, useInPanelTab } from '@kortix/ui/file-viewer';
+import { DetailSidebarToggle, PanelWidthButton, useInPanelTab, useOverPage } from '@kortix/ui/file-viewer';
 import { useKortixComputerStore } from '@kortix/ui/internal/stores/kortix-computer-store';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -95,12 +95,18 @@ import {
 } from '@kortix/ui/artifacts';
 import { VISIBILITY_ICON, artifactHref, libraryHref, relativeTime } from './artifact-meta';
 import dynamic from 'next/dynamic';
-import { AskAgentSheet, type AskRequest } from './ask-agent-sheet';
+import type { AskRequest } from './ask-agent-sheet';
 import type { DocSaveStatus } from './doc-editor';
 import type { SheetAskRequest } from './sheet/sheet-editor';
 
 const SHEET_ENTRY = /\.(xlsx|csv|tsv)$/i;
 
+const AskAgentSheet = dynamic(() => import('./ask-agent-sheet').then((mod) => mod.AskAgentSheet), {
+  ssr: false,
+});
+const ShareArtifactDialog = dynamic(() => import('./share-artifact-dialog').then((mod) => mod.ShareArtifactDialog), {
+  ssr: false,
+});
 const DocEditor = dynamic(() => import('./doc-editor').then((mod) => mod.DocEditor), {
   ssr: false,
 });
@@ -118,7 +124,6 @@ import { hasActiveContent } from './deck/deck-sanitize';
 import { isKortixDeck } from './deck/deck-template';
 import { retrySave, saveBlock, settleSaves } from './doc-autosave';
 import { DOWNLOAD_FORMAT_ICON } from './download-format';
-import { ShareArtifactDialog } from './share-artifact-dialog';
 import { rootRem, useElementWidth } from './use-element-width';
 import { DownloadIcon } from '@kortix/ui/icons';
 
@@ -220,7 +225,10 @@ export function ArtifactViewer(props: ArtifactViewerProps) {
 function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besideChat = false, expandable = false }: ArtifactViewerProps) {
   const embedded = !!onClose;
   // In a tabbed panel, the tab strip closes the artifact and fills the window.
-  const inTab = useInPanelTab();
+  const inTabStrip = useInPanelTab();
+  // Over the page, beside its chat: the chat closes it, whose window names it and has full screen.
+  const overPage = useOverPage();
+  const inTab = inTabStrip || !!overPage;
   // The session panel's full screen: the chat column folds away and the artifact fills the window.
   const panelExpanded = useKortixComputerStore((s) => s.isExpanded);
   const togglePanelExpanded = useKortixComputerStore((s) => s.toggleExpanded);
@@ -314,7 +322,9 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
   }, [exporting, exportUrl, docStatus, exportToast, t, printPdf]);
   const [sharing, setSharing] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [asking, setAsking] = useState(false);
+  // Never opened: skip the chat bundle. Once closed, keep following outstanding turns.
+  const [chatOpen, setAsking] = useState<boolean | null>(null);
+  const asking = chatOpen === true;
   const [renaming, setRenaming] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
   // Set by the ⋯ menu's Rename: the menu returns focus to ⋯ when it closes, which would leave
@@ -368,7 +378,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
   const inMakingSession = embedded && !!sessionId && artifact?.created_by_session_id === sessionId;
   // That session works now: the deck follows its writes (merged with the person's edits) until it stops.
   const sessionPanel = useOptionalSessionPanel();
-  const makingRunLive = inMakingSession && sessionPanel?.isSessionBusy === true;
+  const makingRunLive = inMakingSession && (sessionPanel?.isSessionBusy === true || overPage?.working === true);
   // Ask Kortix (and Make editable) start a session, and a session writes only what Files lets it:
   // a person who edits only through the artifact's share (`can_edit_files` false) gets neither.
   const canAsk = canEdit && artifact?.can_edit_files !== false && !inMakingSession && !besideChat;
@@ -726,7 +736,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
               else if (frame.current) void requestFrameFullscreen(frame.current);
             }}
           >
-            <CornersOutIcon /> {t('fullScreen')}
+            <CornersOutIcon /> {overPage ? t('deck.present') : t('fullScreen')}
           </DropdownMenuItem>
         )}
         {!isPage && !isFile && viewUrl && frameKey ? (
@@ -820,7 +830,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
             )}
             <BreadcrumbItem className={cn('min-w-0 gap-2', isPage ? 'shrink' : 'flex-1')}>
               {/* Every artifact leads with its kind (doc, sheet, slides, page, pdf), as in the library. */}
-              {KindGlyph ? <KindGlyph /> : null}
+              {KindGlyph && !overPage ? <KindGlyph /> : null}
               {artifact ? (
                 renaming ? (
                   <input
@@ -839,7 +849,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
                       if (e.key === 'Enter') finishRename(e.currentTarget.value, true);
                     }}
                   />
-                ) : (
+                ) : overPage ? null : (
+                  // The window over the page names it in its own bar.
                   <h1 className="text-foreground min-w-0 truncate font-medium">
                     {artifact.can_manage || (isDoc && canEdit) ? (
                       <Hint label={isDoc && canEdit ? t('docPage.editTitle') : t('rename')} side="bottom">
@@ -878,6 +889,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
           Embedded in the session panel: the panel's own plain header row. */}
       <header
         ref={header}
+        // The window over the page can hide this row, but never a save that failed.
+        data-viewer-bar={notSaved ? 'keep' : ''}
         className={
           embedded
             ? // The session bar beside it: one height, so the two bottom rules meet as one line.
@@ -1054,6 +1067,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
             </ButtonGroup>
           </div>
         ) : null}
+        {overPage ? <PanelWidthButton isMobile={false} variant="ghost" /> : null}
         {embedded && !inTab ? (
           // Two separate ghost controls, not a group: full screen (or the full page) and close.
           <div className="flex shrink-0 items-center gap-0.5">
@@ -1295,7 +1309,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
             )}
           </div>
         </SplitSheetMain>
-        {artifact ? (
+        {artifact && chatOpen !== null ? (
           <AskAgentSheet
             projectId={projectId}
             artifact={artifact}

@@ -497,11 +497,17 @@ function setupQuickEntry({ dir, openMainWindow, getMainWindow, wayland = false }
      */
     attachFiles(paths) {
       const read = paths.slice(0, MAX_ATTACHMENTS).flatMap((filePath) => {
+        let fd;
         try {
-          if (!fs.statSync(filePath).isFile() || fs.statSync(filePath).size > MAX_ATTACHMENT_BYTES) return [];
-          return [{ name: path.basename(filePath), bytes: new Uint8Array(fs.readFileSync(filePath)) }];
+          // One open file for the check and the read. O_NONBLOCK (absent on Windows): opening a pipe never waits.
+          fd = fs.openSync(filePath, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+          const stat = fs.fstatSync(fd);
+          if (!stat.isFile() || stat.size > MAX_ATTACHMENT_BYTES) return [];
+          return [{ name: path.basename(filePath), bytes: new Uint8Array(fs.readFileSync(fd)) }];
         } catch {
           return [];
+        } finally {
+          if (fd !== undefined) fs.closeSync(fd);
         }
       });
       const files = normalizeAttachments(read);

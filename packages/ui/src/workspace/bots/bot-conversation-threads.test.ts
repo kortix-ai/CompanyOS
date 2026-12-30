@@ -337,8 +337,8 @@ describe('runPartCorners', () => {
     const files = [{ path: '/a/deck.pdf', kind: 'file' }, { path: '/a/deck.pptx', kind: 'file' }, { path: '/a/deck.pdf', kind: 'file' }];
     expect(runPartCorners([post('one'), post('two', { files })], 'start')).toEqual([
       ['rounded-2xl rounded-bl-md'],
-      // Its bubble, then one card per file: the repeated path is one card.
-      ['rounded-2xl rounded-l-md', 'rounded-2xl rounded-l-md', 'rounded-2xl rounded-tl-md'],
+      // Its bubble, then its files: cards side by side are one part of the stack.
+      ['rounded-2xl rounded-l-md', 'rounded-2xl rounded-tl-md'],
     ]);
     expect(runPartCorners([post('one')], 'start')).toEqual([['rounded-2xl']]);
   });
@@ -393,19 +393,4 @@ test('what the Agent says about its suggestions stays out of the chat; an answer
   const suggestions = { kind: 'suggestions' as const, id: null, label: null };
   const items = chatTimeline({ messages: [msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a' }), msg('s', 3, 'agent', { origin: suggestions })], now: T0 + 60_000 });
   expect(items.map((item) => ('text' in item ? item.text : item.kind))).toEqual(['a text', 'a1 text']);
-});
-
-test('the last answer of a finished thread says how long it took, from the last ask to the end of the turn', () => {
-  const steps: BotRunStep[] = [{ title: 'Read the brief', status: 'completed' }];
-  const messages = [msg('a', 1, 'person'), msg('a1', 5, 'agent', { thread_root_id: 'a' }), msg('b', 10, 'person', { thread_root_id: 'a' }), msg('b1', 20, 'agent', { thread_root_id: 'a' }), msg('b2', 60, 'agent', { thread_root_id: 'a' })];
-  const work = (extra: Partial<BotChatWorker>, list = messages) =>
-    chatTimeline({ messages: list, workers: [{ ...worker('a', 'done'), ...extra }], now: T0 + 600_000 }).map((item) => (item.kind === 'bot' ? (item.work ?? null) : undefined));
-  expect(work({ finished_at: at(74), steps })).toEqual([undefined, null, undefined, null, { ms: 64_000, steps }]);
-  // An older server names no end, a failed run has no answer, and a new ask starts over.
-  expect(work({ steps }).filter(Boolean)).toEqual([]);
-  expect(work({ status: 'failed', finished_at: at(74), steps }).filter(Boolean)).toEqual([]);
-  expect(work({ finished_at: at(74), steps }, [...messages, msg('c', 80, 'person', { thread_root_id: 'a' })]).filter(Boolean)).toEqual([]);
-  // Answered at once: nothing to say, unless it followed a plan.
-  expect(work({ finished_at: at(6) }, messages.slice(0, 2)).filter(Boolean)).toEqual([]);
-  expect(work({ finished_at: at(6), steps }, messages.slice(0, 2)).filter(Boolean)).toEqual([{ ms: 5_000, steps }]);
 });

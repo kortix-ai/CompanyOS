@@ -86,7 +86,7 @@ export function UploadStatus({ uploads }: { uploads: readonly SendUpload[] }) {
   const tChat = useTranslations('botPage.chat');
   if (uploads.length === 0) return null;
   return (
-    <div role="status" data-testid="send-uploads" className="mb-1.5 flex flex-col gap-1 px-3">
+    <div role="status" data-testid="send-uploads" className="bg-muted mb-1.5 flex flex-col gap-1 rounded-2xl px-4 py-2">
       <p className="text-muted-foreground text-xs">{t('sending', { count: uploads.length })}</p>
       <ul className="flex flex-col gap-0.5">
         {uploads.map((upload) => (

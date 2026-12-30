@@ -3917,15 +3917,9 @@
     },
     "inbox": {
       "title": "Caixa de entrada",
-      "description": "Atualizações das sessões, gatilhos e artefatos que envolvem você, de todos os espaços de trabalho.",
       "unreadLabel": "Caixa de entrada: {count} não lidas",
       "unreadCount": "{count} não lidas",
       "markAllRead": "Marcar tudo como lido",
-      "tabAll": "Tudo",
-      "tabNeedsYou": "Precisa de você",
-      "tabDone": "Concluído",
-      "emptyNeedsYou": "Nada precisa de você agora",
-      "emptyNeedsYouDescription": "Perguntas, pedidos de permissão e falhas aparecem nesta aba.",
       "empty": "As notificações aparecerão aqui",
       "emptyDescription": "O Kortix avisa você quando uma sessão termina, precisa da sua resposta ou falha.",
       "loadError": "Não foi possível carregar as notificações",
@@ -3936,7 +3930,50 @@
       "turnOn": "Ativar",
       "dismiss": "Dispensar",
       "settings": "Configurações de notificação",
-      "emailOptIn": "O e-mail fica desligado para a maioria dos tipos até você ativá-lo."
+      "outcomes": "{count, plural, one {# artefato} other {# artefatos}}",
+      "showAll": "Mostrar todos ({count})",
+      "showLess": "Ver menos",
+      "showOlder": "Ver anteriores",
+      "noMatch": "Nada corresponde",
+      "noMatchDescription": "Nenhuma atualização corresponde a estes filtros.",
+      "clearFilters": "Limpar filtros",
+      "filter": {
+        "title": "Filtrar e ordenar",
+        "active": "{count, plural, one {# filtro ativo} other {# filtros ativos}}",
+        "status": "Status",
+        "types": "Tipo",
+        "state": "Leitura",
+        "projects": "Workspace",
+        "sort": "Ordenar por",
+        "group": "Agrupar por",
+        "statusOption": {
+          "needs_you": "Precisa de você",
+          "updates": "Atualizações"
+        },
+        "typesOption": {
+          "question": "Pergunta",
+          "permission": "Pedido de permissão",
+          "review": "Aguardando revisão",
+          "finished": "Concluído",
+          "failed": "Falhou",
+          "shared": "Compartilhado com você",
+          "recovered": "Funcionando de novo"
+        },
+        "stateOption": {
+          "unread": "Não lido",
+          "read": "Lido"
+        },
+        "sortOption": {
+          "newest": "Mais recentes primeiro",
+          "oldest": "Mais antigos primeiro",
+          "unread": "Não lidos primeiro"
+        },
+        "groupOption": {
+          "status": "Status",
+          "workspace": "Workspace",
+          "none": "Sem agrupamento"
+        }
+      }
     },
     "arrival": {
       "inProject": "{kind} em {project}",
@@ -22746,6 +22783,7 @@
     "filterMenu": {
       "since": "Desde",
       "today": "Hoje",
+      "yesterday": "Ontem",
       "week": "Última semana",
       "month": "Último mês",
       "older": "Mais antigos",
@@ -28010,7 +28048,7 @@
     "reviewVersion": "Versão {number}",
     "reviewFolderName": "{agent}, {date}",
     "reviewNoSession": "Sem sessão",
-    "reviewEmpty": "Os resultados que um agente envia para revisão aparecem aqui.",
+    "reviewEmpty": "O que seus agentes criam aparece aqui.",
     "reviewLoadFailed": "Não foi possível carregar os resultados para revisão.",
     "keepInArtifacts": "Manter em Artefatos",
     "keptInArtifacts": "Mantido em Artefatos",
@@ -29108,7 +29146,8 @@
     "copy": "Copiar",
     "filename": "Nome do arquivo",
     "imageCopyFailed": "Não foi possível copiar a imagem",
-    "imageSaveFailed": "Não foi possível salvar a imagem"
+    "imageSaveFailed": "Não foi possível salvar a imagem",
+    "attachAsContext": "Anexar como contexto"
   },
   "mediaViewer": {
     "title": "Pré-visualização",
@@ -29119,7 +29158,11 @@
     "loading": "Carregando",
     "imageUnavailable": "Esta imagem não pode ser exibida aqui.",
     "videoUnavailable": "Este vídeo não pode ser reproduzido aqui.",
-    "download": "Baixar"
+    "download": "Baixar",
+    "open": "Abrir {name}",
+    "downloadName": "Baixar {name}",
+    "downloadAll": "Baixar tudo",
+    "openInPanel": "Abrir no painel direito"
   },
   "imageGen": {
     "generating": "Gerando imagem",
@@ -31121,7 +31164,6 @@
       "copy": "Copiar",
       "copied": "Copiado",
       "moreActions": "Mais ações",
-      "copyMarkdown": "Copiar como Markdown",
       "jumpToLatest": "Ir para o mais recente",
       "unread": "Novo",
       "replyFailed": "A resposta falhou.",
@@ -31271,6 +31313,10 @@
         "task": "Tarefa",
         "reminder": "Lembrete",
         "trigger": "Gatilho",
+        "schedule": "Agendamento",
+        "webhook": "Webhook",
+        "monitor": "Monitor",
+        "event": "Evento de app",
         "channel": "Canal",
         "email": "E-mail",
         "phone": "Chamada",
@@ -31280,9 +31326,6 @@
       "progress": {
         "stillOnStep": "Ainda nesta etapa",
         "place": "{number} de {total}",
-        "workedFor": "Trabalhou {time}",
-        "doneIn": "Concluído em {time}",
-        "steps": "{count, plural, one {# etapa} other {# etapas}}",
         "more": "{count, plural, other {mais #}}"
       },
       "stepOn": {
@@ -31332,6 +31375,12 @@
       "remindNoChat": "Envie uma primeira mensagem e depois crie o lembrete",
       "remindThisChat": "este chat",
       "stopped": "Interrompido antes de uma resposta",
+      "session": {
+        "versions": "{count, plural, one {# versão} other {# versões}}",
+        "images": "{count, plural, one {# imagem} other {# imagens}}",
+        "files": "{count, plural, one {# arquivo} other {# arquivos}}",
+        "hide": "Ocultar {name}"
+      },
       "sessionsBehind": "{count, plural, one {# sessão} other {# sessões}}"
     },
     "add": {
@@ -31735,7 +31784,9 @@
       },
       "open": "Abrir a tarefa {title}, {status}",
       "planning": "Planejando as etapas…",
-      "earlierSteps": "{count, plural, one {# etapa anterior} other {# etapas anteriores}}"
+      "earlierSteps": "{count, plural, one {# etapa anterior} other {# etapas anteriores}}",
+      "showMore": "Mostrar mais {count}",
+      "showLess": "Mostrar menos"
     },
     "sections": {
       "label": "Seções de {name}"
@@ -31755,6 +31806,20 @@
         "files": "Arquivos",
         "keys": "Chaves"
       }
+    },
+    "made": {
+      "search": "Buscar artefatos e arquivos",
+      "previous": "Artefato anterior",
+      "next": "Próximo artefato",
+      "showToolbar": "Mostrar barra de ferramentas",
+      "hideToolbar": "Ocultar barra de ferramentas",
+      "fullScreen": "Tela cheia",
+      "exitFullScreen": "Sair da tela cheia",
+      "chat": "Chat",
+      "images": "Imagens",
+      "noMatch": "Nenhum resultado.",
+      "artifacts": "{count, plural, one {# artefato} other {# artefatos}}",
+      "files": "{count, plural, one {# arquivo} other {# arquivos}}"
     }
   },
   "botTasks": {
@@ -32824,5 +32889,18 @@
       "next": "Próximo resultado",
       "close": "Fechar"
     }
+  },
+  "downloadPage": {
+    "title": "Baixe o Kortix.",
+    "titleFor": "Kortix para {platform}.",
+    "desktopLine": "Com seus arquivos e seu terminal.",
+    "phoneLine": "Inicie uma sessão em qualquer lugar e continue depois.",
+    "downloadFor": "Baixar para {platform}",
+    "openAppStore": "Abrir a App Store",
+    "openGooglePlay": "Abrir o Google Play",
+    "everywhereElse": "Em todos os outros",
+    "terminalSupport": "Kortix para o seu terminal. macOS e Linux, WSL no Windows.",
+    "shotAlt": "O app de desktop do Kortix no macOS: uma sessão que analisou um pipeline de vendas, com a página criada aberta ao lado do chat.",
+    "chromeExtension": "Extensão do Chrome"
   }
 }

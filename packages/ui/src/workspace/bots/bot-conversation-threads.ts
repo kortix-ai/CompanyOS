@@ -3,7 +3,7 @@ import { parseArtifactUrl, type BotChatDraft, type BotChatWorker, type BotMessag
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { messageArtifactUrls } from './bot-artifacts';
 import { dmItem, dmKey, liveKey } from './bot-conversation-dm';
-import { messageTime, parseReply, postWords, replyExcerpt, taskTitle, type ConversationItem, type FinishedWork, type OtherWork } from './bot-conversation-items';
+import { messageTime, parseReply, postWords, replyExcerpt, taskTitle, type ConversationItem, type OtherWork } from './bot-conversation-items';
 
 /**
  * A threaded Agent chat (`BotChat.workers` present), drawn from its stored
@@ -209,36 +209,8 @@ export function repliesByRoot(messages: readonly BotMessage[]): Map<string, BotM
   return out;
 }
 
-/** Work shorter than this says nothing about how long it took: the answer was there at once (ms). */
-export const WORK_TIME_MIN_MS = 10_000;
-
-/**
- * The last answer of each thread whose worker ended, by message id, with how
- * long it took: from the person's last ask to the end of the worker's turn.
- * An answer right away (`WORK_TIME_MIN_MS`) with no plan has none. Pure.
- */
-export function finishedWork(messages: readonly BotMessage[], workers: readonly BotChatWorker[] | undefined): Map<string, FinishedWork> {
-  const out = new Map<string, FinishedWork>();
-  const seen = new Set<string>();
-  for (const worker of workers ?? []) {
-    const root = worker.thread_root_id;
-    if (!root || seen.has(root)) continue;
-    seen.add(root);
-    if (worker.status !== 'done' || !worker.finished_at) continue;
-    const thread = messages.filter((message) => (message.thread_root_id ?? message.message_id) === root && message.source !== 'notice');
-    const asked = thread.findLast((message) => message.author === 'person');
-    const last = thread.at(-1);
-    if (!asked || last?.author !== 'agent') continue;
-    const ms = Date.parse(worker.finished_at) - Date.parse(asked.created_at);
-    const steps = worker.steps ?? [];
-    if (!(ms > 0) || (steps.length === 0 && ms < WORK_TIME_MIN_MS)) continue;
-    out.set(last.message_id, { ms, steps });
-  }
-  return out;
-}
-
-/** How much of a message a quote line names it by (characters): it shows one line. */
-const ABOUT_MAX = 120;
+/** How much of a message its preview over a reply holds (characters): it shows three lines. */
+const ABOUT_MAX = 240;
 
 /** A message in one plain line, to name what a post answers. */
 function aboutText(message: BotMessage): string {
@@ -289,13 +261,11 @@ export function chatTimeline({ messages: all, workers, waitingRoots = [], decide
   let newestAsk: BotMessage | null = null;
   let above: BotMessage | null = null;
   const items = threadedItems(messages);
-  const finished = finishedWork(stored, workers);
   for (const [index, message] of messages.entries()) {
     const thread = threadOf(message);
     const read = placed(items[index]!, message, index >= stored.length, adopted);
     const session = read.kind === 'person' ? sessionOf.get(thread) : undefined;
-    const work = read.kind === 'bot' ? finished.get(message.message_id) : undefined;
-    const item = session && read.kind === 'person' ? { ...read, workSessionId: session } : work && read.kind === 'bot' ? { ...read, work } : read;
+    const item = session && read.kind === 'person' ? { ...read, workSessionId: session } : read;
     if (item.kind === 'notice') {
       if (!message.thread_root_id) out.push(item);
       else if (!running.has(thread) && replies.get(thread)?.at(-1) === message) out.push({ ...item, failure: true });

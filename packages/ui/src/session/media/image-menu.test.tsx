@@ -4,6 +4,8 @@ import { Window } from 'happy-dom';
 import React, { act } from 'react';
 import { createRoot, type Container, type Root } from 'react-dom/client';
 
+import type { ContextImage } from '../composer/image-context';
+
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
 
 const win = new Window({ width: 1440, height: 900, url: 'https://app.example.test/' });
@@ -22,11 +24,13 @@ for (const key of ['Event', 'CustomEvent', 'FocusEvent', 'KeyboardEvent', 'Mouse
 }
 
 const { ImageMenuArea } = await import('./image-menu');
+const { offerContextBox } = await import('../composer/image-context');
 
 let root: Root | null = null;
 afterEach(() => {
   act(() => root?.unmount());
   root = null;
+  runIn(userAgent);
   win.document.body.innerHTML = '';
 });
 
@@ -48,7 +52,11 @@ async function rightClick(node: React.ReactNode, side = 200): Promise<boolean> {
 }
 
 const rows = () => [...win.document.querySelectorAll('[role="menuitem"]')].map((row) => row.textContent!.trim());
-const IMAGE = ['Copy image', 'Save image', 'Copy'];
+const IMAGE = ['Copy image', 'Save image'];
+
+/** The desktop app names itself in the user agent. */
+const userAgent = win.navigator.userAgent;
+const runIn = (agent: string) => Object.defineProperty(win.navigator, 'userAgent', { value: agent, configurable: true });
 const SRC = 'blob:https://app.example.test/1';
 
 describe('right-click on an image', () => {
@@ -57,9 +65,15 @@ describe('right-click on an image', () => {
     expect(rows()).toEqual(IMAGE);
   });
 
-  test('the Copy row holds the paths and the file name', async () => {
+  test('the web has no paths to copy', async () => {
     await rightClick(<div data-image-path="/workspace/out/chart.png"><img id="target" src={SRC} alt="A chart" /></div>);
     expect(rows()).toEqual(IMAGE);
+  });
+
+  test('in the desktop app the Copy row holds the paths and the file name', async () => {
+    runIn('KortixDesktop/1.0');
+    await rightClick(<div data-image-path="/workspace/out/chart.png"><img id="target" src={SRC} alt="A chart" /></div>);
+    expect(rows()).toEqual([...IMAGE, 'Copy']);
     const copy = [...win.document.querySelectorAll('[role="menuitem"]')].find((row) => row.textContent === 'Copy')!;
     await act(async () => {
       copy.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
@@ -69,6 +83,7 @@ describe('right-click on an image', () => {
   });
 
   test('a picture with no file and no name has no Copy row', async () => {
+    runIn('KortixDesktop/1.0');
     await rightClick(<img id="target" src={SRC} alt="" />);
     expect(rows()).toEqual(['Copy image', 'Save image']);
   });
@@ -76,6 +91,33 @@ describe('right-click on an image', () => {
   test('on the button that holds the image', async () => {
     expect(await rightClick(<button id="target" type="button"><img src={SRC} alt="" /></button>)).toBe(true);
     expect(rows()).toEqual(['Copy image', 'Save image']);
+  });
+});
+
+describe('attach as context', () => {
+  test('hands the picture and its file to the message box of the chat', async () => {
+    const added: ContextImage[] = [];
+    const leave = offerContextBox({
+      element: () => win.document.querySelector('#box') as unknown as Element,
+      accepts: () => true,
+      add: (image) => added.push(image),
+    });
+    try {
+      await rightClick(
+        <>
+          <div data-image-path="/workspace/out/chart.png"><img id="target" src={SRC} alt="chart.png" /></div>
+          <form id="box" />
+        </>,
+      );
+      expect(rows()).toEqual(['Copy image', 'Save image', 'Attach as context']);
+      const row = [...win.document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === 'Attach as context')!;
+      await act(async () => {
+        row.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      });
+      expect(added.map(({ name, path }) => ({ name, path }))).toEqual([{ name: 'chart.png', path: '/workspace/out/chart.png' }]);
+    } finally {
+      leave();
+    }
   });
 });
 

@@ -1,5 +1,5 @@
 import { afterAll, expect, mock, test } from 'bun:test';
-import { configureKortix, platformConfig, type ToolCallBlock } from '@kortix/sdk';
+import { ApiError, configureKortix, platformConfig, type ToolCallBlock } from '@kortix/sdk';
 import { useRuntimeConnectionStore } from '@kortix/sdk/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Window } from 'happy-dom';
@@ -128,17 +128,20 @@ test.each(['stopped', 'none', 'running'])('inline and side-panel PDF/XLSX with b
   }
 });
 
-test('an Agent chat with no session: a Drive file that does not open is not blamed on a computer, and Refresh opens it', async () => {
+test('an Agent chat with no session: a Drive file that does not open is not blamed on a computer, and Refresh opens it with its Drive link', async () => {
   const previous = platformConfig();
   const connection = useRuntimeConnectionStore.getState();
   useRuntimeConnectionStore.setState({ status: 'unreachable', healthy: false });
-  const knownMounts = async () => [{ driveId: 'd1', mountPath: '/drives/me', subdir: '/Users/ana' }];
   let denied = true;
+  const knownMounts = async () => {
+    if (denied) throw new ApiError('Drive refused to list its folders.', { status: 403 });
+    return [{ driveId: 'd1', mountPath: '/drives/me', subdir: '/Users/ana' }];
+  };
   configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => 'synthetic', fetch: async (input, init) => {
     const url = new URL(new Request(input, init).url);
     if (url.pathname === '/v1/p/config') return Response.json({});
     if (url.pathname !== '/v1/drives/d1/files/content') throw new Error(`Unexpected request: ${url}`);
-    return denied ? Response.json({ message: 'You do not have access to this file.' }, { status: 403 }) : new Response('Film the teaser');
+    return new Response('Film the teaser');
   } });
   const host = document.createElement('main');
   document.body.appendChild(host);
@@ -156,10 +159,11 @@ test('an Agent chat with no session: a Drive file that does not open is not blam
         <FilePreview path="/drives/me/plan.txt" name="plan.txt" onClose={() => {}} />
       </QueryClientProvider></TestUiHost></IntlTestProvider>,
     ));
-    await shows("This file couldn't be opened.You do not have access to this file.");
+    await shows("This file couldn't be opened.Drive refused to list its folders.");
     denied = false;
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label*="efresh"]')?.click());
     await shows('Film the teaser');
+    expect(host.querySelector('a[aria-label="Open in Drive"]')?.getAttribute('href')).toContain('path=Users/ana&file=plan.txt');
   } finally {
     await act(async () => root.unmount());
     host.remove();

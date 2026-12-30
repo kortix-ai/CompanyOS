@@ -272,7 +272,7 @@ function TreeChildren({ parent, depth, ...tree }: TreeProps & { parent: string; 
         const channel = e.name.startsWith('#');
         const icon = folderGlyph(e.path, { mine, channel, drive: tree.isDrive(e.path) });
         return (
-          <TreeRow key={e.path} {...tree} depth={depth} path={e.path} name={driveDisplayLabel(e.path, t) ?? (mine ? t('treeYou', { name: e.name }) : channel ? e.name.slice(1) : e.name)} icon={icon} hint={driveMountHint(e.path)}>
+          <TreeRow key={e.path} {...tree} depth={depth} path={e.path} name={driveDisplayLabel(e.path, t) ?? (mine ? t('treeYou', { name: e.name }) : channel ? e.name.slice(1) : e.name)} icon={icon}>
             <TreeChildren {...tree} parent={e.path} depth={depth + 1} />
           </TreeRow>
         );
@@ -314,7 +314,6 @@ function TreeRow({
   depth,
   name,
   icon: Icon,
-  hint,
   drive,
   marked,
   expanded,
@@ -322,8 +321,9 @@ function TreeRow({
   onToggle,
   onOpen,
   children,
-}: TreeProps & { path: string; depth: number; name: string; icon: Glyph; hint: string | null; children: ReactNode }) {
+}: TreeProps & { path: string; depth: number; name: string; icon: Glyph; children: ReactNode }) {
   const t = useTranslations('drives');
+  const hint = driveMountHint(path);
   const leaf = leaves.has(path);
   const open = expanded.has(path) && !leaf;
   // Your own folder is marked on My files, not a second time under Users.

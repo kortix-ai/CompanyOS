@@ -315,13 +315,14 @@ export function boundedFileReader(reader: VersionReader, budget: ReadBudget, ref
 
 /**
  * `reader`, and `ahead(paths)`, which starts the reads of files a walk reads
- * next, `concurrency` at once: the walk's own read of a file then takes the
- * one started. Only the waiting changes: the walk still charges and refuses
- * each file when it reads it. A file its folder does not list, one over
- * `maxFileBytes`, or one past `maxBytes` in all is not read ahead. A read
- * ahead that fails fails the walk's read of that file.
+ * next: at most `window` read or being read that the walk has not taken yet,
+ * so a walk that stops leaves no more than those. The walk's own read of a
+ * file takes the one started. Only the waiting changes: the walk still charges
+ * and refuses each file when it reads it, and a read ahead that fails fails
+ * the walk's read of that file. A file its folder does not list, one over
+ * `maxFileBytes`, or one past `maxBytes` in all is not read ahead.
  */
-export function readAhead(reader: VersionReader, bounds: { concurrency: number; maxFileBytes: number; maxBytes: number }): { reader: VersionReader; ahead: (paths: readonly string[]) => void } {
+export function readAhead(reader: VersionReader, bounds: { window: number; maxFileBytes: number; maxBytes: number }): { reader: VersionReader; ahead: (paths: readonly string[]) => void } {
   const lists = new Map<string, Promise<Array<[string, number]>>>();
   const list: VersionReader['list'] = (folder, recursive) => {
     const key = listKey(folder, recursive);
@@ -330,35 +331,43 @@ export function readAhead(reader: VersionReader, bounds: { concurrency: number; 
     return entries;
   };
   let left = bounds.maxBytes;
-  const started = new Map<string, Promise<[string, string] | null>>();
   const start = async (path: string): Promise<[string, string] | null> => {
     const size = (await list(parentOf(path), false)).find(([listed]) => listed === path)?.[1];
     if (size === undefined || size > bounds.maxFileBytes || size > left) return null;
     left -= size;
     return reader.read(path);
   };
-  const waiting: Array<() => Promise<unknown>> = [];
-  let running = 0;
+  const asked = new Set<string>();
+  const waiting = new Set<string>();
+  /** Started, and not taken by the walk yet. */
+  const started = new Map<string, Promise<[string, string] | null>>();
   const next = () => {
-    while (running < bounds.concurrency && waiting.length > 0) {
-      running++;
-      const done = () => {
-        running--;
-        next();
-      };
-      void waiting.shift()!().then(done, done);
+    for (const path of waiting) {
+      if (started.size >= bounds.window) return;
+      waiting.delete(path);
+      const file = start(path);
+      started.set(path, file);
+      // A file that is not read ahead keeps no place; a failure waits for the walk.
+      file.then((read) => read ?? taken(path), () => undefined);
     }
   };
+  const taken = (path: string) => {
+    if (started.delete(path)) next();
+  };
   return {
-    reader: { ...reader, list, read: async (path) => (await started.get(path)) ?? reader.read(path) },
+    reader: {
+      ...reader,
+      list,
+      async read(path) {
+        waiting.delete(path);
+        const file = await started.get(path);
+        taken(path);
+        return file ?? reader.read(path);
+      },
+    },
     ahead(paths) {
-      for (const path of paths) {
-        if (started.has(path)) continue;
-        const read = new Promise<[string, string] | null>((resolve, reject) => waiting.push(() => start(path).then(resolve, reject)));
-        // A walk that stopped before this file never reads it.
-        read.catch(() => undefined);
-        started.set(path, read);
-      }
+      for (const path of paths) if (!asked.has(path)) waiting.add(path);
+      for (const path of paths) asked.add(path);
       next();
     },
   };

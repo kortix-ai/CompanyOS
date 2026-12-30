@@ -145,14 +145,22 @@ describe('the reads of a held merge with path_access on', () => {
     fake.slow = true;
     fake.resetInFlight();
     const mark = fake.calls.length;
+    // Measured at the commit: the steps after a save read the tools too.
+    let calls: string[] = [];
+    let most = 0;
+    fake.beforeCommit = () => {
+      calls = fake.calls.slice(mark);
+      most = fake.maxInFlight;
+    };
     try {
       expect(await call(w, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {})).toMatchObject({ status: 200 });
     } finally {
       fake.slow = false;
+      fake.beforeCommit = null;
     }
-    const read = fake.calls.slice(mark).filter((name) => /^content \/tools\//.test(name));
+    const read = calls.filter((name) => /^content \/tools\//.test(name));
     expect(read.sort()).toEqual([...tools.map((name) => `content /tools/${name}/main.ts`), 'content /tools/lib/shared.ts'].sort());
     // 8 reads, and a listing the walk asks for meanwhile.
-    expect(fake.maxInFlight).toBeGreaterThanOrEqual(8);
+    expect(most).toBeGreaterThanOrEqual(8);
   });
 });

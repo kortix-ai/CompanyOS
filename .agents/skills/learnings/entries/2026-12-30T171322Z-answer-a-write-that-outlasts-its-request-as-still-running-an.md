@@ -14,12 +14,10 @@ bounds and refusals stay in the walk's order.
 **Trigger surface:** Writing a route whose storage or provider call can outlive 25 s, or a
 check that opens config files one after another (`nestedContentDeclarations`).
 
-**Incident:** 2026-12-30: a merge of a one-file held config change answered 503 at 25 s and
-landed about 13 s later. About 10 s went to 48 storage reads, one at a time, of the modules
-the config's tools load; most of the rest was one slow storage upload and commit. Clicking
-Merge again could not help: the first merge still ran. The time inside a config version's
-id is when its upload was planned, not when it landed: read `created_at` before you blame
-the steps after a save.
+**Incident:** 2026-12-30: the merge of a held config change outlasted the request deadline.
+The caller got a 503 for a write that landed later, and a second merge could only be
+refused. Before the save, most of the time went to storage reads made one at a time; the
+rest was the save itself.
 
 **Enforcement:** `apps/api/src/__tests__/integration-held-merge-deadline-http.test.ts`
 (a merge held past the deadline; the reads that overlap) and

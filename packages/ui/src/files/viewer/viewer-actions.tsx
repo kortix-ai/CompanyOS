@@ -36,6 +36,7 @@ import { Popover, PopoverAnchor, PopoverContent } from '../../primitives/popover
 import { ViewerDownloadButton } from '../renderers/shared/viewer-download-button';
 import { downloadFile, readFileAsBlob } from '../../internal/files/runtime-files';
 import { FileContextMenu } from '../actions/file-menu';
+import { OpenInDrive } from '../actions/open-in-drive';
 import { downloadTarget, type FileTarget } from '../actions/file-operations';
 import { Copy } from '../../icons/copy';
 import { SidebarGlyph } from '../../icons/sidebar-toggle';
@@ -171,7 +172,12 @@ export function ViewerPathPill({
       ) : (
         name
       )}
-      {children && <ButtonGroup className="shrink-0">{children}</ButtonGroup>}
+      {children && (
+        <ButtonGroup className="shrink-0">
+          {children}
+          <OpenInDrive href={target?.driveLink} variant="ghost" className={PILL_ICON_BUTTON} />
+        </ButtonGroup>
+      )}
     </span>
   );
   return target ? <FileContextMenu target={target} everyRow>{pill}</FileContextMenu> : pill;

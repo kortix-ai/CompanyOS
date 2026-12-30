@@ -1,0 +1,78 @@
+// The Drive page's viewer plays a video from byte ranges (KRTX-6340). It read the whole file twice over: once for
+// the player, once to learn whether the caller sees the file by name only.
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { configureKortix, platformConfig } from '@kortix/sdk';
+import { UiProvider } from '@kortix/ui';
+import { useFilesStore } from '@kortix/ui/internal/stores/files-store';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { DriveFilesProvider, driveExplorerSource } from './drive-explorer-source';
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const realFetch = globalThis.fetch;
+const realConfig = platformConfig();
+const api: string[] = [];
+let media: () => Response;
+let view: ReactTestRenderer | undefined;
+let seen: { url: string | null; refused: string | undefined } | undefined;
+
+beforeEach(() => {
+  api.length = 0;
+  configureKortix({
+    backendUrl: 'https://api.example.test/v1',
+    getToken: async () => 'synthetic',
+    fetch: async (input) => {
+      api.push(String(input instanceof Request ? input.url : input));
+      return Response.json({});
+    },
+  });
+  globalThis.fetch = Object.assign(async () => media(), { preconnect: realFetch.preconnect });
+});
+afterEach(async () => {
+  await act(async () => view?.unmount());
+  globalThis.fetch = realFetch;
+  configureKortix(realConfig);
+});
+
+function Probe({ path }: { path: string }) {
+  const source = driveExplorerSource.useFileViewerSource();
+  const stream = source.useMediaStream?.(path);
+  seen = { url: stream?.url ?? null, refused: source.useListedRefusal?.(path)?.request.resourceId };
+  return null;
+}
+
+async function open(path: string) {
+  useFilesStore.setState({ selectedFilePath: path });
+  await act(async () => {
+    view = create(
+      <QueryClientProvider client={new QueryClient()}>
+        <UiProvider config={{ driveMediaPath: '/api/drive-media' }}>
+          <DriveFilesProvider driveId="drive-1" projectId="proj-1" userId="user-1" personalFolder="/Users/me">
+            <Probe path={path} />
+          </DriveFilesProvider>
+        </UiProvider>
+      </QueryClientProvider>,
+    );
+  });
+  for (let i = 0; i < 5; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+}
+const wholeReads = () => api.filter((url) => url.includes('/files/content'));
+
+test('a video in Drive streams, and nothing reads the whole file', async () => {
+  media = () => new Response('x', { status: 206, headers: { etag: '"v1"' } });
+  await open('Project/demos/clip.mp4');
+  expect(seen).toEqual({ url: '/api/drive-media/drive-1?path=%2FProject%2Fdemos%2Fclip.mp4&v=%22v1%22', refused: undefined });
+  expect(wholeReads()).toEqual([]);
+});
+
+test('a video the caller sees by name only still offers the access request the refusal names', async () => {
+  media = () => Response.json({
+    message: 'Ask for access to open this file', code: 'list_only',
+    request_access: { resource_type: 'drive_folder', resource_id: 'folder-1', level: 'read' },
+  }, { status: 403 });
+  await open('Project/demos/clip.mp4');
+  expect(seen).toEqual({ url: null, refused: 'folder-1' });
+  expect(wholeReads()).toEqual([]);
+});

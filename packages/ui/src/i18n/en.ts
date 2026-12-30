@@ -15514,6 +15514,7 @@ const catalog = {
     "open": "Open",
     "openInNewWindow": "Open in new window",
     "openInDefaultApp": "Open in default app",
+    "openInDrive": "Open in Drive",
     "quickLook": "Quick Look",
     "copyLink": "Copy link",
     "copyAbsolutePath": "Absolute path",

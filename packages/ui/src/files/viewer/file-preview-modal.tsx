@@ -1,6 +1,7 @@
 "use client";
 
 import { downloadTarget, type FileTarget } from '../actions/file-operations';
+import { useDriveLink } from '../actions/use-drive-link';
 import { sessionFileLink } from '../actions/file-paths';
 import { useOpenFile } from '../actions/open-file';
 import { desktopHasFiles } from '../../internal/lib/desktop';
@@ -257,9 +258,10 @@ export function FilePreviewModal({
   );
 
 
+  const driveLink = useDriveLink(selectedFilePath ?? "");
   const target: FileTarget | null =
     isOpen && selectedFilePath && !listed
-      ? { path: selectedFilePath, name: fileName, source, link: shareContext ? sessionFileLink(shareContext, selectedFilePath) : null }
+      ? { path: selectedFilePath, name: fileName, source, link: shareContext ? sessionFileLink(shareContext, selectedFilePath) : null, driveLink }
       : null;
   useOpenFile(target, embedded ? () => setExpanded((on) => !on) : undefined);
 

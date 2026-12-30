@@ -269,12 +269,13 @@ export function FilePreview({
   const rich = !!owner || isRich(fileName);
 
   const holder = owner ?? (ids.projectId && ids.sessionId ? { projectId: ids.projectId, sessionId: ids.sessionId } : null);
-  const driveLink = useDriveLink(path);
+  const driveLink = useDriveLink(path, owner);
   const target: FileTarget = {
     path,
     name: fileName,
     source: owner ? ownerSource : workspaceFileSource,
     link: holder ? sessionFileLink(holder, path) : driveLink,
+    driveLink,
   };
   // The desktop app's File menu acts on the file this shows.
   const overPage = useOverPage();

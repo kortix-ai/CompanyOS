@@ -47,6 +47,9 @@ import { useSharedImage } from '../runtime/hooks/use-shared-image';
 import { sessionDriveMountPath } from '../../internal/files/session-drive-files';
 import { useWorkspaceVolumeSource } from '../../internal/files/session-workspace-volume';
 import { useFileContent } from '../runtime/hooks/use-file-content';
+import { workspaceFileSource } from '../runtime/file-source';
+import { useDriveLink } from '../actions/use-drive-link';
+import { MediaLoadFailed } from '../viewer/media-load-failed';
 import { NO_OWNER, useSessionFileSource } from '../runtime/session-file-source';
 import { useFilePreview } from '../../internal/stores/file-preview-store';
 import type { FileSource } from '../viewer/file-source';
@@ -475,10 +478,21 @@ export function ShowContentRenderer({
   const onMediaError = mediaStream.active ? mediaStream.onError : undefined;
   const blobUrl = mediaStream.active ? mediaStream.url : isImage && !isHeic ? sharedImage.url : binary.blobUrl;
   const blobLoading = mediaStream.active
-    ? !mediaStream.url
+    ? !mediaStream.url && !mediaStream.error
     : isImage && !isHeic
       ? sharedImage.loading
       : binary.isLoading;
+  // Read here, not in the error: a lookup that failed starts over when a new reader mounts.
+  const driveLink = useDriveLink(path, owner);
+  const mediaFailure = mediaStream.active && mediaStream.error ? (
+    <div className={mediaH}>
+      <MediaLoadFailed
+        target={{ path, name: fileName, source: owner ? ownerSource : workspaceFileSource, driveLink }}
+        error={mediaStream.error}
+        onRetry={mediaStream.retry}
+      />
+    </div>
+  ) : null;
   const blobError = mediaStream.active ? null : isImage && !isHeic ? sharedImage.error : binary.error;
 
   const { url: heicImageUrl, isConverting: heicConverting } = useHeicBlob(
@@ -723,6 +737,7 @@ export function ShowContentRenderer({
   // Uses `framed()` to supply the toolbar actions header (refresh, full screen,
   // open in panel) — same as image and the no-toolbar renderers.
   // ═════════════════════════════════════════════════════════════════════════
+  if (mediaFailure) return framed(mediaFailure);
   if (isVideo && path) {
     if (blobLoading) return <RendererFallback className={mediaH} />;
     if (blobError) return <LoadError message={blobError} />;

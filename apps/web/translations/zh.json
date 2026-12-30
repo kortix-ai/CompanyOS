@@ -28048,7 +28048,7 @@
     "reviewVersion": "版本 {number}",
     "reviewFolderName": "{agent}，{date}",
     "reviewNoSession": "无会话",
-    "reviewEmpty": "智能体提交审核的成果会显示在这里。",
+    "reviewEmpty": "智能体创建的内容会显示在这里。",
     "reviewLoadFailed": "无法加载待审核的成果。",
     "keepInArtifacts": "保留到工件",
     "keptInArtifacts": "已保留到工件",

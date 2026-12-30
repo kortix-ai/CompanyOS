@@ -11187,7 +11187,7 @@ const catalog = {
     "reviewVersion": "Version {number}",
     "reviewFolderName": "{agent}, {date}",
     "reviewNoSession": "No session",
-    "reviewEmpty": "Outputs an agent submits for review show here.",
+    "reviewEmpty": "What your agents make shows here.",
     "reviewLoadFailed": "Could not load the outputs for review.",
     "keepInArtifacts": "Keep in Artifacts",
     "keptInArtifacts": "Kept in Artifacts",

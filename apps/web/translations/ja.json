@@ -28048,7 +28048,7 @@
     "reviewVersion": "バージョン{number}",
     "reviewFolderName": "{agent}、{date}",
     "reviewNoSession": "セッションなし",
-    "reviewEmpty": "エージェントがレビューに提出した成果物がここに表示されます。",
+    "reviewEmpty": "エージェントが作成したものがここに表示されます。",
     "reviewLoadFailed": "レビュー用の成果物を読み込めませんでした。",
     "keepInArtifacts": "アーティファクトに残す",
     "keptInArtifacts": "アーティファクトに残しました",

@@ -28048,7 +28048,7 @@
     "reviewVersion": "Верзија {number}",
     "reviewFolderName": "{agent}, {date}",
     "reviewNoSession": "Без сесије",
-    "reviewEmpty": "Овде се приказују резултати које агент пошаље на преглед.",
+    "reviewEmpty": "Овде се приказује оно што твоји агенти направе.",
     "reviewLoadFailed": "Није могуће учитати резултате за преглед.",
     "keepInArtifacts": "Задржи у Артефактима",
     "keptInArtifacts": "Задржано у Артефактима",

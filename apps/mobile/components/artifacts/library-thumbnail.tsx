@@ -38,7 +38,7 @@
  */
 
 import * as React from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import { Image, type ImageRef } from 'expo-image';
 import { WebView } from 'react-native-webview';
 import type { App, Artifact } from '@kortix/sdk';
@@ -69,6 +69,19 @@ import { resolveLocalUrl } from '@/lib/utils/resolve-local-url';
 /** The well's width / height: web's card (`aspect-[16/9]`). */
 const WELL_ASPECT = 16 / 9;
 
+/**
+ * Where the preview sits: a Library card's well, or (the Inbox) the page alone,
+ * edge to edge, as a small picture in a row or a tile under it.
+ */
+export type ThumbnailBox = 'card' | 'row' | 'tile';
+
+const PLAIN_FRAME = 'absolute inset-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-background';
+const BOX_FRAME: Record<ThumbnailBox, string> = {
+  card: 'absolute inset-x-[11%] bottom-0 top-[9%] items-center justify-center overflow-hidden rounded-t-lg border border-b-0 border-border bg-background',
+  row: PLAIN_FRAME,
+  tile: PLAIN_FRAME,
+};
+
 /** One preview per saved state: an edit loads again (an App: per release, `previewKey`). */
 const artifactPreviewKey = (artifact: Artifact) => `${artifact.artifact_id}:${artifact.updated_at}`;
 
@@ -84,6 +97,20 @@ function useSnapshot(key: string) {
   );
   return [librarySnapshot(key), save] as const;
 }
+
+/**
+ * A row's page is laid out at twice the row's size and drawn at half: Android
+ * does not zoom a page below 0.1, and a row needs less.
+ */
+const HALF: ViewStyle = {
+  position: 'absolute',
+  top: 0,
+  left: 0,
+  width: '200%',
+  height: '200%',
+  transform: [{ scale: 0.5 }],
+  transformOrigin: 'top left',
+};
 
 type FrameView = React.ComponentRef<typeof View>;
 
@@ -121,17 +148,20 @@ export function ArtifactThumbnail({
   failed,
   slots,
   onFail,
-}: PreviewProps & { artifact: Artifact; icon: AppIcon }) {
+  box = 'card',
+}: PreviewProps & { artifact: Artifact; icon: AppIcon; box?: ThumbnailBox }) {
   const url = artifactPreviewUrl(artifact);
-  const key = artifactPreviewKey(artifact);
+  // A picture is as wide as its box: each size keeps its own.
+  const key = box === 'card' ? artifactPreviewKey(artifact) : `${artifactPreviewKey(artifact)}:${box}`;
   const [snapshot, onSnapshot] = useSnapshot(key);
   return (
-    <Tile icon={icon} snapshot={url ? snapshot : undefined}>
+    <Tile icon={icon} snapshot={url ? snapshot : undefined} box={box}>
       {!snapshot && live && url && !failed.has(key) ? (
         <ArtifactPreview
           key={key}
           id={key}
           url={url}
+          half={box === 'row'}
           slots={slots}
           onFail={onFail}
           onSnapshot={onSnapshot}
@@ -179,11 +209,13 @@ function Tile({
   icon,
   iconUri,
   snapshot,
+  box = 'card',
   children,
 }: {
   icon: AppIcon;
   iconUri?: string | null;
   snapshot?: ImageRef;
+  box?: ThumbnailBox;
   children: React.ReactNode;
 }) {
   // The URL that failed, not a flag: a new signed URL is tried again.
@@ -191,12 +223,12 @@ function Tile({
   return (
     <View
       testID="library-thumbnail"
-      className="overflow-hidden rounded-2xl bg-secondary"
+      className={box === 'card' ? 'overflow-hidden rounded-2xl bg-secondary' : undefined}
       style={{ aspectRatio: WELL_ASPECT }}
       accessible={false}
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden>
-      <View className="absolute inset-x-[11%] bottom-0 top-[9%] items-center justify-center overflow-hidden rounded-t-lg border border-b-0 border-border bg-background">
+      <View className={BOX_FRAME[box]}>
         {iconUri && failedUri !== iconUri ? (
           <Image
             testID="library-app-icon"
@@ -206,7 +238,7 @@ function Tile({
             onError={() => setFailedUri(iconUri)}
           />
         ) : (
-          <Icon as={icon} size={32} className="text-muted-foreground" />
+          <Icon as={icon} size={box === 'row' ? 20 : 32} className="text-muted-foreground" />
         )}
         {snapshot ? (
           <Image testID="library-snapshot" source={snapshot} style={StyleSheet.absoluteFill} />
@@ -238,12 +270,14 @@ type SnapshotProps = { onSnapshot: (picture: ImageRef) => void };
 function ArtifactPreview({
   id,
   url,
+  half,
   slots,
   onFail,
   onSnapshot,
 }: SnapshotProps & {
   id: string;
   url: string;
+  half: boolean;
   slots: PreviewSlots;
   onFail: (key: string) => void;
 }) {
@@ -254,6 +288,7 @@ function ArtifactPreview({
     <PreviewFrame
       url={resolveLocalUrl(url)}
       artifact
+      half={half}
       onDrawn={turn.onDrawn}
       onFail={fail}
       onSnapshot={onSnapshot}
@@ -303,12 +338,15 @@ function AppPreview({
 function PreviewFrame({
   url,
   artifact,
+  half = false,
   onDrawn,
   onFail,
   onSnapshot,
 }: SnapshotProps & {
   url: string;
   artifact: boolean;
+  /** Lay the page out at twice the box and draw it at half (`HALF`). */
+  half?: boolean;
   onDrawn: () => void;
   onFail: () => void;
 }) {
@@ -357,48 +395,50 @@ function PreviewFrame({
     allowPreviewNavigation(loadedRef.current, isTopFrame);
   return (
     <View ref={frameRef} collapsable={false} style={StyleSheet.absoluteFill} pointerEvents="none">
-      <WebView
-        source={source}
-        style={{ flex: 1, backgroundColor: 'transparent', opacity: shown ? 1 : 0 }}
-        injectedJavaScriptBeforeContentLoaded={PREVIEW_INJECTED_JS}
-        injectedJavaScript={PREVIEW_CONTENT_JS}
-        onMessage={(event) => {
-          if (shownRef.current) return;
-          if (event.nativeEvent.data === 'empty') failNow();
-          if (event.nativeEvent.data !== 'content') return;
-          shownRef.current = true;
-          setShown(true);
-          onDrawn();
-        }}
-        javaScriptEnabled
-        scalesPageToFit
-        scrollEnabled={false}
-        bounces={false}
-        overScrollMode="never"
-        showsVerticalScrollIndicator={false}
-        showsHorizontalScrollIndicator={false}
-        mediaPlaybackRequiresUserAction
-        mediaCapturePermissionGrantType="deny"
-        setSupportMultipleWindows={false}
-        javaScriptCanOpenWindowsAutomatically={false}
-        allowsLinkPreview={false}
-        textInteractionEnabled={false}
-        geolocationEnabled={false}
-        // Never `incognito` on Android: it empties the shared cookie store
-        // (the file comment says why the page stays isolated without it).
-        incognito={artifact && Platform.OS === 'ios'}
-        thirdPartyCookiesEnabled={!artifact}
-        // `*`: every navigation reaches the guard, not `Linking.openURL`.
-        originWhitelist={['*']}
-        onShouldStartLoadWithRequest={(request) => allowed(request.url, request.isTopFrame)}
-        onLoad={() => {
-          loadedRef.current = true;
-        }}
-        onError={failNow}
-        onHttpError={failNow}
-        onContentProcessDidTerminate={failNow}
-        onRenderProcessGone={failNow}
-      />
+      <View style={half ? HALF : StyleSheet.absoluteFill}>
+        <WebView
+          source={source}
+          style={{ flex: 1, backgroundColor: 'transparent', opacity: shown ? 1 : 0 }}
+          injectedJavaScriptBeforeContentLoaded={PREVIEW_INJECTED_JS}
+          injectedJavaScript={PREVIEW_CONTENT_JS}
+          onMessage={(event) => {
+            if (shownRef.current) return;
+            if (event.nativeEvent.data === 'empty') failNow();
+            if (event.nativeEvent.data !== 'content') return;
+            shownRef.current = true;
+            setShown(true);
+            onDrawn();
+          }}
+          javaScriptEnabled
+          scalesPageToFit
+          scrollEnabled={false}
+          bounces={false}
+          overScrollMode="never"
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
+          mediaPlaybackRequiresUserAction
+          mediaCapturePermissionGrantType="deny"
+          setSupportMultipleWindows={false}
+          javaScriptCanOpenWindowsAutomatically={false}
+          allowsLinkPreview={false}
+          textInteractionEnabled={false}
+          geolocationEnabled={false}
+          // Never `incognito` on Android: it empties the shared cookie store
+          // (the file comment says why the page stays isolated without it).
+          incognito={artifact && Platform.OS === 'ios'}
+          thirdPartyCookiesEnabled={!artifact}
+          // `*`: every navigation reaches the guard, not `Linking.openURL`.
+          originWhitelist={['*']}
+          onShouldStartLoadWithRequest={(request) => allowed(request.url, request.isTopFrame)}
+          onLoad={() => {
+            loadedRef.current = true;
+          }}
+          onError={failNow}
+          onHttpError={failNow}
+          onContentProcessDidTerminate={failNow}
+          onRenderProcessGone={failNow}
+        />
+      </View>
     </View>
   );
 }

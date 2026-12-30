@@ -43,6 +43,7 @@ import { useFailedSendStore } from '@/lib/session/failed-sends';
 import { Image } from 'expo-image';
 import * as FileSystem from 'expo-file-system/legacy';
 import { clearLibrarySnapshots } from '@/lib/projects/library-snapshots';
+import { useInboxViewStore } from '@/stores/inbox-view-store';
 import { useSessionFilterStore } from '@/stores/session-filter-store';
 import { useSessionTreeStore } from '@/stores/session-tree-store';
 
@@ -86,6 +87,7 @@ function resetUserStores() {
   void Image.clearMemoryCache().catch(() => {});
   clearLibrarySnapshots();
   // A session search is the user's text too.
+  useInboxViewStore.getState().reset();
   useSessionFilterStore.getState().reset();
   useSessionTreeStore.getState().reset();
   // Tab screenshots of older app versions (the feature is gone): delete the

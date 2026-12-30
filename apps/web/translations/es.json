@@ -3917,15 +3917,9 @@
     },
     "inbox": {
       "title": "Bandeja de entrada",
-      "description": "Novedades de las sesiones, los disparadores y los artefactos que te afectan, de todos los espacios de trabajo.",
       "unreadLabel": "Bandeja de entrada: {count} sin leer",
       "unreadCount": "{count} sin leer",
       "markAllRead": "Marcar todo como leído",
-      "tabAll": "Todo",
-      "tabNeedsYou": "Te necesitan",
-      "tabDone": "Hecho",
-      "emptyNeedsYou": "Nada te necesita ahora",
-      "emptyNeedsYouDescription": "Las preguntas, las solicitudes de permiso y los fallos aparecen en esta pestaña.",
       "empty": "Las notificaciones aparecerán aquí",
       "emptyDescription": "Kortix te avisa cuando una sesión termina, necesita tu respuesta o falla.",
       "loadError": "No se pudieron cargar las notificaciones",
@@ -3936,7 +3930,50 @@
       "turnOn": "Activar",
       "dismiss": "Descartar",
       "settings": "Ajustes de notificaciones",
-      "emailOptIn": "El correo está desactivado para la mayoría de los tipos hasta que lo actives."
+      "outcomes": "{count, plural, one {# artefacto} other {# artefactos}}",
+      "showAll": "Mostrar los {count}",
+      "showLess": "Ver menos",
+      "showOlder": "Ver anteriores",
+      "noMatch": "Sin coincidencias",
+      "noMatchDescription": "Ninguna novedad coincide con estos filtros.",
+      "clearFilters": "Borrar filtros",
+      "filter": {
+        "title": "Filtrar y ordenar",
+        "active": "{count, plural, one {# filtro activo} other {# filtros activos}}",
+        "status": "Estado",
+        "types": "Tipo",
+        "state": "Lectura",
+        "projects": "Espacio de trabajo",
+        "sort": "Ordenar por",
+        "group": "Agrupar por",
+        "statusOption": {
+          "needs_you": "Te necesita",
+          "updates": "Novedades"
+        },
+        "typesOption": {
+          "question": "Pregunta",
+          "permission": "Solicitud de permiso",
+          "review": "Pendiente de revisión",
+          "finished": "Terminado",
+          "failed": "Fallido",
+          "shared": "Compartido contigo",
+          "recovered": "Vuelve a funcionar"
+        },
+        "stateOption": {
+          "unread": "Sin leer",
+          "read": "Leído"
+        },
+        "sortOption": {
+          "newest": "Más recientes primero",
+          "oldest": "Más antiguos primero",
+          "unread": "Sin leer primero"
+        },
+        "groupOption": {
+          "status": "Estado",
+          "workspace": "Espacio de trabajo",
+          "none": "Sin agrupar"
+        }
+      }
     },
     "arrival": {
       "inProject": "{kind} en {project}",
@@ -22746,6 +22783,7 @@
     "filterMenu": {
       "since": "Desde",
       "today": "Hoy",
+      "yesterday": "Ayer",
       "week": "Última semana",
       "month": "Último mes",
       "older": "Más antiguos",

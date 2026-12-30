@@ -13,6 +13,7 @@ import { qk } from './query-keys';
 import {
   notificationInboxQueryOptions,
   useNotificationInbox,
+  useNotificationPages,
   useNotificationPreferences,
   useSessionWatch,
 } from './use-notifications';
@@ -323,5 +324,64 @@ describe('useSessionWatch', () => {
     await settle();
     expect(failure).toBeTruthy();
     expect(watch!.data).toEqual({ watching: true });
+  });
+});
+
+describe('useNotificationPages', () => {
+  let pages: ReturnType<typeof useNotificationPages>;
+  let inbox: ReturnType<typeof useNotificationInbox>;
+  function Pages(props: { userId: string | null }) {
+    inbox = useNotificationInbox(props);
+    pages = useNotificationPages(props);
+    return null;
+  }
+  const paged = () => {
+    answer = (method, path) =>
+      method !== 'GET'
+        ? { status: 200, body: { updated: 1, unread_count: 0 } }
+        : { status: 200, body: path.includes('before=') ? { ...PAGE, notifications: [row('n5', 'S5')], next_before: null } : { ...PAGE, next_before: 'cursor-1' } };
+  };
+
+  test('no user: no request', async () => {
+    await mount(React.createElement(Pages, { userId: null }));
+    expect(requests).toEqual([]);
+  });
+
+  test('reads 50 rows, then the older page from the cursor, then stops', async () => {
+    paged();
+    await mount(React.createElement(Pages, { userId: USER }));
+    expect(pages!.hasNextPage).toBe(true);
+    await act(async () => void (await pages!.fetchNextPage()));
+    await settle();
+    expect(requests.map((r) => r.path).filter((path) => path.includes('limit=50'))).toEqual([
+      '/notifications?limit=50',
+      '/notifications?limit=50&before=cursor-1',
+    ]);
+    expect(pages!.data?.pages.flatMap((page) => page.notifications).map((n) => n.id)).toEqual(['n1', 'n2', 'n3', 'n4', 'n5']);
+    expect(pages!.hasNextPage).toBe(false);
+  });
+
+  test('marking a row of an older page read shows at once, and a rejected write restores it', async () => {
+    paged();
+    await mount(React.createElement(Pages, { userId: USER }));
+    await act(async () => void (await pages!.fetchNextPage()));
+    await settle();
+    const older = () => pages!.data?.pages[1]?.notifications[0]?.read;
+    hold = () => true;
+    let failure: unknown = null;
+    await act(async () => {
+      inbox!.markRead(['n5']).catch((error: unknown) => {
+        failure = error;
+      });
+    });
+    await settle();
+    expect(older()).toBe(true);
+    await act(async () => held.find((r) => r.method === 'POST')!.respond(500, { error: 'boom' }));
+    await settle();
+    expect(failure).toBeTruthy();
+    expect(older()).toBe(false);
+    await act(async () => {
+      for (const request of held) if (request.method === 'GET') request.respond(200, PAGE);
+    });
   });
 });

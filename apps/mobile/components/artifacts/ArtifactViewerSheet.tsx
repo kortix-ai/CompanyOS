@@ -67,7 +67,7 @@ export function ArtifactViewerSheet({
   const { user } = useAuthContext();
   const userId = user?.id ?? null;
   const target = useArtifactViewerStore((s) =>
-    s.userId === userId && s.target?.projectId === projectId ? s.target : null
+    s.userId === userId && (s.target?.projectId === projectId || s.target?.anyProject) ? s.target : null
   );
   const close = useArtifactViewerStore((s) => s.close);
   const modalRef = React.useRef<BottomSheetModal>(null);
@@ -91,8 +91,8 @@ export function ArtifactViewerSheet({
 
   // The store is the source of truth: an open presents the sheet, its dismiss clears it.
   React.useEffect(() => {
-    if (target?.projectId === projectId) modalRef.current?.present();
-  }, [target, projectId]);
+    if (target) modalRef.current?.present();
+  }, [target]);
 
   // The actions sheet over the viewer registers its own handler, which runs first.
   useAndroidBack(!!target, () => modalRef.current?.dismiss());
@@ -175,7 +175,8 @@ export function ArtifactViewerSheet({
           projectId={target.projectId}
           onReload={reload}
           onRemoved={onRemoved}
-          onAskAi={askAi}
+          // A new chat starts in the mounted project: not for another workspace's artifact.
+          onAskAi={target.projectId === projectId ? askAi : undefined}
           pushed
         />
       ) : null}

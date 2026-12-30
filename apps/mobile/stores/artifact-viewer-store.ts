@@ -32,6 +32,11 @@ export interface ArtifactViewerTarget {
   artifactId: string;
   /** Shown in the title row until the artifact loads. */
   title?: string;
+  /**
+   * Shown although it belongs to another project than the mounted one (the
+   * Inbox lists every workspace). A saved one is not restored: `bind` drops it.
+   */
+  anyProject?: boolean;
 }
 
 interface ArtifactViewerState {

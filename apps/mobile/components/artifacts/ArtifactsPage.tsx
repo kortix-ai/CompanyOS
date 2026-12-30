@@ -41,6 +41,7 @@ import { useArtifactFolders, useArtifacts, useFeatureFlag } from '@kortix/sdk/re
 
 import { ArtifactActionsSheet, type ArtifactActionsSheetRef } from '@/components/artifacts/ArtifactActionsSheet';
 import { ArtifactFolderGlyph, folderChildren } from '@/components/artifacts/artifact-folders';
+import { KIND_ICONS, artifactIcon } from '@/components/artifacts/kind-icons';
 import { AppThumbnail, ArtifactThumbnail } from '@/components/artifacts/library-thumbnail';
 import { PageContent } from '@/components/kortix/page-content';
 import { PageHeader } from '@/components/kortix/page-header';
@@ -69,17 +70,10 @@ import { haptics } from '@/lib/haptics';
 import {
   AppWindowIcon,
   ArrowUpRightIcon,
-  BooksIcon,
-  BrowserIcon,
-  HashIcon,
   CaretDownIcon,
   DotsThreeIcon,
-  FilePdfIcon,
-  FileTextIcon,
   GlobeIcon,
-  PresentationChartIcon,
   PushPinIcon,
-  TableIcon,
   XIcon,
 } from '@/lib/icons';
 import { createPreviewSlots } from '@/lib/projects/app-preview';
@@ -100,19 +94,6 @@ const BAR_CONTROL_HEIGHT = 40;
 /** A card is on screen once a tenth of it shows for 250 ms: a fling loads no preview. */
 const VIEWABILITY = { itemVisiblePercentThreshold: 10, minimumViewTime: 250 };
 
-type IconType = typeof FileTextIcon;
-
-/** The glyph of each Library kind, in the filter sheet and on the pill. */
-const KIND_ICONS: Record<LibraryKind, IconType> = {
-  all: BooksIcon,
-  doc: FileTextIcon,
-  slides: PresentationChartIcon,
-  sheet: TableIcon,
-  page: BrowserIcon,
-  canvas: HashIcon,
-  app: AppWindowIcon,
-};
-
 /** The SF Symbol of each Library kind, in the iOS dropdown. */
 const KIND_SYMBOLS = {
   all: 'books.vertical',
@@ -123,12 +104,6 @@ const KIND_SYMBOLS = {
   canvas: 'square.on.square',
   app: 'macwindow',
 } as const satisfies Record<LibraryKind, string>;
-
-/** The glyph of one artifact: its own kind's, a PDF its own. */
-function artifactIcon(artifact: Artifact): IconType {
-  const kind = artifactKind(artifact);
-  return kind === 'pdf' ? FilePdfIcon : KIND_ICONS[kind];
-}
 
 /** One card of the Library: an artifact or an App. */
 type LibraryItem = { type: 'artifact'; artifact: Artifact } | { type: 'app'; app: App };

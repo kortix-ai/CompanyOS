@@ -65,6 +65,11 @@ const CANCEL_CREATE_REASON =
   "cancels a pending cloud-sandbox session create; no local flow reaches a pending create; covered by apps/api/src/projects/session-lifecycle/__tests__/cancel-create-command.test.ts and create-session-failures.test.ts";
 
 export const uncoveredAllow: AllowEntry[] = [
+  {
+    method: "POST",
+    path: "/v1/internal/provider-relay/platinum/:*",
+    reason: "Provider-only fixed-operation ingress behind its dedicated CP bearer. The assembled app is exercised over real local HTTP with real session PATs and PostgreSQL in apps/api/src/__tests__/integration-provider-secret-relay.test.ts; streaming and broker policy reuse run in unit-project-secret-{relay,broker}-route.test.ts. No local product-flow provider host exists.",
+  },
     ...allowFor(DRIVE_SYNC_ROUTES, DRIVE_SYNC_REASON),
     ...allowFor(MANAGED_PI_ROUTES, MANAGED_PI_REASON),
   // A session's own box wakes its session (a background job finished, a

@@ -115,3 +115,9 @@ describe('Sentry request header redaction', () => {
     expect(redactSentryRequestHeaders(null)).toBeNull();
   });
 });
+
+
+test('provider relay session credential is redacted as a request header', () => {
+  const request = { request: { headers: { 'x-kortix-session-token': 'kortix_pat_synthetic-sensitive' } } };
+  expect(JSON.stringify(redactSentryRequestHeaders(request))).not.toContain('kortix_pat_synthetic-sensitive');
+});

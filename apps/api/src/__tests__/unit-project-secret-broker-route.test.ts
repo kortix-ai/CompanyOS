@@ -8,6 +8,7 @@ import {
   sessionSandboxes,
 } from '@kortix/db';
 import { Hono } from 'hono';
+import { createProviderRelayApp } from '../platform/routes/provider-relay';
 import { config } from '../config';
 import * as realAccess from '../projects/lib/access';
 import * as realProjectSecrets from '../projects/secrets';
@@ -88,7 +89,9 @@ function sharedSecret(overrides: Record<string, unknown> = {}) {
 }
 
 /** `null` = no pin recorded. Set `{ metadata: { egress_ip: '…' } }` to pin. */
-let sandboxRow: { metadata: Record<string, unknown> } | null = null;
+let sandboxRow: { metadata: Record<string, unknown>; provider?: string; externalId?: string; projectId?: string; status?: string } | null = null;
+let providerStatus = 200;
+mock.module('../shared/platinum', () => ({ platinumFetch: async () => new Response(null, { status: providerStatus }) }));
 
 const databaseMock = {
   select: () => ({
@@ -191,6 +194,7 @@ function buildApp() {
     c.set('agentGrant', agentGrant);
     await next();
   });
+  app.route('/v1/internal/provider-relay/platinum', createProviderRelayApp(async (request) => app.fetch(request)));
   app.route('/v1/projects', projectsApp);
   return app;
 }
@@ -569,5 +573,60 @@ describe('POST /v1/projects/:projectId/secrets/:identifier/broker', () => {
       'secret.broker.failed',
     ]);
     expect(JSON.stringify(audits)).not.toContain('shared-secret-value');
+  });
+});
+
+
+describe('provider broker keeps existing authorization and audit', () => {
+  beforeEach(() => {
+    authType = 'pat'; tokenProjectId = PROJECT_ID; sessionId = SESSION_ID;
+    agentGrant = { agent: 'default', permissions: 'all', connectors: 'all', env: ['PRIMARY'] };
+    sessionRow = { sessionId: SESSION_ID, secretsAllowlist: ['PRIMARY'] };
+    handleRows = [handleFor()]; secretRows = [sharedSecret()];
+    audits.length = 0; decrypted.length = 0; brokerCalls.length = 0; brokerFailure = null;
+    sandboxRow = null;
+  });
+  function providerBroker() {
+    config.PLATINUM_SECRET_RELAY_TOKEN = 'synthetic-integration-token';
+    return buildApp().request('/v1/internal/provider-relay/platinum/broker', {
+      method: 'POST', headers: {
+        authorization: 'Bearer synthetic-integration-token', 'content-type': 'application/json',
+        'x-pt-relay-version': '1', 'x-pt-sandbox-id': 'synthetic-vm',
+        'x-pt-relay-agent': 'synthetic-host-instance', 'x-pt-relay-generation': '42',
+        'x-kortix-session-token': 'kortix_pat_synthetic', 'x-kortix-workspace-id': PROJECT_ID,
+        'x-kortix-secret-identifier': 'PRIMARY',
+      }, body: JSON.stringify({ url: 'https://api.example.com/v1/messages', method: 'POST' }),
+    });
+  }
+  function enroll() {
+    sessionRow = { sessionId: SESSION_ID, secretsAllowlist: ['PRIMARY'], metadata: { platinum_secret_relay_v1: true } };
+    providerStatus = 200;
+    sandboxRow = { provider: 'platinum', externalId: 'synthetic-vm', projectId: PROJECT_ID,
+      status: 'active', metadata: { platinum_secret_relay_v1: true } };
+  }
+  test('verified provider request executes existing broker policy and records audit', async () => {
+    enroll();
+    const response = await providerBroker();
+    expect(response.status).toBe(200);
+    expect(brokerCalls).toHaveLength(1);
+    expect(audits.some((row) => row.action === 'secret.broker.completed')).toBe(true);
+  });
+  test('provider proof cannot widen secret allowlists and unavailable proof spends nothing', async () => {
+    enroll();
+    providerStatus = 503;
+    expect((await providerBroker()).status).toBe(503);
+    providerStatus = 200;
+    sessionRow = { sessionId: SESSION_ID, secretsAllowlist: [] };
+    expect((await providerBroker()).status).toBe(403);
+    expect(brokerCalls).toHaveLength(0);
+  });
+  test('enrolled direct broker is denied even when legacy source enforcement is off', async () => {
+    enroll();
+    const previous = config.KORTIX_SANDBOX_EGRESS_PIN_ENFORCED;
+    config.KORTIX_SANDBOX_EGRESS_PIN_ENFORCED = false;
+    try {
+      expect((await brokerRequest()).status).toBe(403);
+      expect(brokerCalls).toHaveLength(0);
+    } finally { config.KORTIX_SANDBOX_EGRESS_PIN_ENFORCED = previous; }
   });
 });

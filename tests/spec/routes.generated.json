@@ -1,6 +1,6 @@
 {
   "generatedAt": "static",
-  "count": 2193,
+  "count": 2194,
   "aliases": 880,
   "routes": [
     {
@@ -2283,6 +2283,10 @@
     {
       "method": "GET",
       "path": "/v1/health/ready"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/internal/provider-relay/platinum/:operation"
     },
     {
       "method": "GET",

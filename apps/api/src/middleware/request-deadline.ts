@@ -116,6 +116,7 @@ const EXEMPT_METHOD_PATH_PATTERNS: Array<{ method: string; path: RegExp }> = [
   // The buffered `/broker` sibling is deliberately NOT exempt: it is capped at
   // 1 MiB / 5 MiB and answers in one shot.
   { method: 'POST', path: /\/secrets\/[^/]+\/relay$/ },
+  { method: 'POST', path: /^\/v1\/internal\/provider-relay\/platinum\/relay$/ },
   { method: 'POST', path: /\/secrets\/[^/]+\/relay\/ws-ticket$/ },
   // The session runtime stream. It is a never-ending `text/event-stream`, so a
   // 25 s deadline would kill every healthy one on schedule. The `accept:

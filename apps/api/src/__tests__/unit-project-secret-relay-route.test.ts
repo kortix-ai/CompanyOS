@@ -29,6 +29,7 @@ import {
   type SecretRelayMeta,
 } from '@kortix/api-contract/secret-relay';
 import { Hono } from 'hono';
+import { createProviderRelayApp } from '../platform/routes/provider-relay';
 import { config } from '../config';
 import * as realAccess from '../projects/lib/access';
 import * as realProjectSecrets from '../projects/secrets';
@@ -65,7 +66,17 @@ let sessionRow: Record<string, unknown> | null = {
 let secretRows: Array<Record<string, unknown>> = [];
 let handleRows: Array<Record<string, unknown>> = [];
 const audits: Array<Record<string, unknown>> = [];
-let sandboxRow: { metadata: Record<string, unknown> } | null = null;
+let sandboxRow: { metadata: Record<string, unknown>; provider?: string; externalId?: string; projectId?: string; accountId?: string; status?: string } | null = null;
+let providerStatus = 200;
+let providerThrows = false;
+const providerVerifications: Array<{ path: string; init?: RequestInit }> = [];
+mock.module('../shared/platinum', () => ({
+  platinumFetch: async (path: string, init?: RequestInit) => {
+    providerVerifications.push({ path, init });
+    if (providerThrows) throw new Error('synthetic provider unavailable');
+    return new Response(null, { status: providerStatus });
+  },
+}));
 
 function sharedSecret(overrides: Record<string, unknown> = {}) {
   return {
@@ -234,6 +245,7 @@ function buildApp() {
     c.set('agentGrant', agentGrant);
     await next();
   });
+  app.route('/v1/internal/provider-relay/platinum', createProviderRelayApp(async (request) => app.fetch(request)));
   app.route('/v1/projects', projectsApp);
   return app;
 }
@@ -267,6 +279,10 @@ function relay(
 }
 
 beforeEach(() => {
+  config.PLATINUM_SECRET_RELAY_TOKEN = 'synthetic-integration-token';
+  providerStatus = 200;
+  providerThrows = false;
+  providerVerifications.length = 0;
   authType = 'pat';
   tokenProjectId = PROJECT_ID;
   sessionId = SESSION_ID;
@@ -886,5 +902,129 @@ describe('a handle presented in a STREAMED body is still classified', () => {
     });
     await response.arrayBuffer();
     expect(audits.some((event) => event.action === 'secret.handle.refused')).toBe(false);
+  });
+});
+
+
+describe('provider-authenticated secret relay admission', () => {
+  const externalId = 'synthetic-vm';
+  const providerHeaders = {
+    authorization: 'Bearer synthetic-integration-token',
+    'x-pt-relay-version': '1',
+    'x-pt-sandbox-id': externalId,
+    'x-pt-relay-agent': 'synthetic-host-instance',
+    'x-pt-relay-generation': '42',
+    'x-kortix-session-token': 'kortix_pat_synthetic',
+    'x-kortix-workspace-id': PROJECT_ID,
+    'x-kortix-secret-identifier': 'PRIMARY',
+    [RELAY_VERSION_HEADER]: '1',
+  };
+  function enroll() {
+    sessionRow = { sessionId: SESSION_ID, secretsAllowlist: ['PRIMARY'], metadata: { platinum_secret_relay_v1: true } };
+    sandboxRow = {
+      provider: 'platinum', externalId, projectId: PROJECT_ID, accountId: ACCOUNT_ID,
+      status: 'active', metadata: { platinum_secret_relay_v1: true, egress_ip: '198.51.100.1' },
+    };
+  }
+  function providerRelay(headers: Record<string, string> = {}, operation = 'relay', body?: BodyInit) {
+    return buildApp().request(`/v1/internal/provider-relay/platinum/${operation}`, {
+      method: 'POST', headers: { ...providerHeaders, [RELAY_META_HEADER]: encodeRelayMeta(meta()), ...headers }, body,
+    });
+  }
+  test('admits exact live generation and reuses the real relay policy and audit', async () => {
+    enroll();
+    const response = await providerRelay();
+    expect(response.status).toBe(200);
+    expect(decodeRelayStatus(response.headers.get(RELAY_STATUS_HEADER) ?? '')?.status).toBe(200);
+    expect(await response.text()).toContain('"ok":true');
+    expect(providerVerifications).toHaveLength(1);
+    expect(providerVerifications[0]?.path).toBe(`/v1/sandboxes/${externalId}/kortix-relay/verify`);
+    expect(JSON.parse(String(providerVerifications[0]?.init?.body))).toEqual({ v: 1, agent_instance_id: 'synthetic-host-instance', generation: '42' });
+    expect(upstreamCalls).toHaveLength(1);
+    expect(audits.some((row) => row.action === 'secret.broker.completed')).toBe(true);
+  });
+  test('preserves opaque streamed bytes and the positive completion sentinel', async () => {
+    enroll();
+    const bytes = new Uint8Array([0, 255, 13, 10, 128, 65]);
+    const stream = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close(); } });
+    upstreamBody = ['data: one\n\n', 'data: two\n\n'];
+    upstreamHeaders = [['content-type', 'text/event-stream']];
+    const response = await providerRelay({ [RELAY_META_HEADER]: encodeRelayMeta(meta({ body: { present: true, length: null }, eos: true })) }, 'relay', stream);
+    expect(response.status).toBe(200);
+    expect(upstreamCalls[0]?.body).toEqual(Buffer.from(bytes));
+    const status = decodeRelayStatus(response.headers.get(RELAY_STATUS_HEADER) ?? '');
+    expect(status?.eos).toBeString();
+    if (!status?.eos) throw new Error('Missing relay sentinel');
+    const responseBytes = Buffer.from(await response.arrayBuffer());
+    const sentinel = Buffer.from(status.eos, 'hex');
+    expect(responseBytes.subarray(-sentinel.length)).toEqual(sentinel);
+    expect(responseBytes.subarray(0, -sentinel.length).toString()).toBe(upstreamBody.join(''));
+  });
+  test('verified provider transport also serves a not-yet-enrolled exact sandbox', async () => {
+    enroll();
+    if (!sandboxRow) throw new Error('Missing fixture');
+    if (!sessionRow) throw new Error('Missing session fixture');
+    sessionRow.metadata = {};
+    expect((await providerRelay()).status).toBe(200);
+    expect(providerVerifications).toHaveLength(1);
+  });
+  test('denies a direct enrolled request even with legacy enforcement disabled and matching IP', async () => {
+    enroll();
+    const previous = config.KORTIX_SANDBOX_EGRESS_PIN_ENFORCED;
+    config.KORTIX_SANDBOX_EGRESS_PIN_ENFORCED = false;
+    try {
+      const response = await relay({ headers: { 'x-forwarded-for': '198.51.100.1', ...providerHeaders } });
+      expect(response.status).toBe(403);
+      expect(upstreamCalls).toHaveLength(0);
+      expect(providerVerifications).toHaveLength(0);
+    } finally { config.KORTIX_SANDBOX_EGRESS_PIN_ENFORCED = previous; }
+  });
+  test('durable enrollment refuses a missing or replacement sandbox without legacy fallback', async () => {
+    enroll();
+    sandboxRow = null;
+    expect((await relay()).status).toBe(403);
+    expect((await providerRelay()).status).toBe(403);
+    sandboxRow = { provider: 'another-provider', externalId: 'replacement', status: 'active', metadata: {} };
+    expect((await relay()).status).toBe(403);
+    expect((await providerRelay()).status).toBe(403);
+    expect(upstreamCalls).toHaveLength(0);
+  });
+  test('denies stale generation, unavailable provider, other VM and missing row before upstream', async () => {
+    enroll();
+    for (const status of [409, 503, 302]) {
+      providerStatus = status;
+      expect((await providerRelay()).status).toBe(status === 409 ? 403 : 503);
+    }
+    providerThrows = true;
+    expect((await providerRelay()).status).toBe(503);
+    providerThrows = false;
+    providerStatus = 200;
+    expect((await providerRelay({ 'x-pt-sandbox-id': 'another-vm' })).status).toBe(403);
+    sandboxRow = null;
+    expect((await providerRelay()).status).toBe(403);
+    expect(upstreamCalls).toHaveLength(0);
+  });
+  test('does not let provider admission replace agent grants or session allowlists', async () => {
+    enroll();
+    sessionRow = { sessionId: SESSION_ID, secretsAllowlist: [] };
+    expect((await providerRelay()).status).toBe(403);
+    expect(upstreamCalls).toHaveLength(0);
+  });
+  test('requires integration auth and bounded identity headers before dispatch', async () => {
+    enroll();
+    for (const headers of [{ authorization: 'Bearer wrong' }, { 'x-pt-relay-version': '2' }, { 'x-pt-relay-generation': '42,43' }] as Array<Record<string, string>>) {
+      expect((await providerRelay(headers)).status).toBeGreaterThanOrEqual(400);
+    }
+    expect((await providerRelay({}, 'unknown')).status).toBe(404);
+    expect(providerVerifications).toHaveLength(0);
+    expect(upstreamCalls).toHaveLength(0);
+  });
+  test('probes authenticated enrolled sessions without looking up a secret', async () => {
+    enroll();
+    secretRows = [];
+    const response = await providerRelay({}, 'probe');
+    expect(response.status).toBe(204);
+    expect(response.headers.get(RELAY_VERSION_HEADER)).toBe('1');
+    expect(upstreamCalls).toHaveLength(0);
   });
 });

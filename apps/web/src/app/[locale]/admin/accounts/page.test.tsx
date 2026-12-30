@@ -97,7 +97,8 @@ function find(selector: string, text?: string): HTMLElement {
 const button = (text: string) => find('button', text);
 const amountField = () => find('input[placeholder="Amount in credits (e.g. 2500)"]');
 const amount = () => Reflect.get(amountField(), 'value');
-const dialog = () => document.querySelector('[role="alertdialog"]');
+// A boolean: a failed matcher on the node itself prints the whole DOM.
+const dialogOpen = () => document.querySelector('[role="alertdialog"]') !== null;
 
 async function click(el: HTMLElement) {
   await act(async () => el.click());
@@ -217,12 +218,12 @@ describe('admin credit adjustments', () => {
     await type(amountField(), '150');
     await click(button('Debit'));
     expect(writes).toEqual([]);
-    expect(dialog()?.textContent).toContain('Deduct 150 credits');
+    expect(find('[role="alertdialog"]').textContent).toContain('Deduct 150 credits');
 
     hold = true;
     await click(find('[role="alertdialog"] button', 'Debit'));
     // Still in flight: the dialog stays until the write settles.
-    expect(dialog()).not.toBeNull();
+    expect(dialogOpen()).toBe(true);
     expect(toasts).toEqual([]);
     expect(amount()).toBe('150');
     release?.();
@@ -242,7 +243,7 @@ describe('admin credit adjustments', () => {
       },
     ]);
     expect(amount()).toBe('');
-    expect(dialog()).toBeNull();
+    expect(dialogOpen()).toBe(false);
   });
 
   test('a rejected debit toasts the reason, keeps the amount and still closes the dialog', async () => {
@@ -259,7 +260,7 @@ describe('admin credit adjustments', () => {
       },
     ]);
     expect(amount()).toBe('150');
-    expect(dialog()).toBeNull();
+    expect(dialogOpen()).toBe(false);
   });
 
   test.each(['', '0', '-5'])('the amount %p can be neither granted nor debited', async (value) => {
@@ -270,6 +271,6 @@ describe('admin credit adjustments', () => {
     await click(button('Grant credits'));
     await click(button('Debit'));
     expect(writes).toEqual([]);
-    expect(dialog()).toBeNull();
+    expect(dialogOpen()).toBe(false);
   });
 });

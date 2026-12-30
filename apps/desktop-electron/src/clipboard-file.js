@@ -14,4 +14,13 @@ async function copyFileToClipboard(file, { platform, clipboard, ClipboardItem })
   await clipboard.write([new ClipboardItem(formats)]);
 }
 
-module.exports = { copyFileToClipboard };
+/** Copy text from a menu item. Nothing waits for a menu click, so a refused clipboard ends here. */
+async function copyText(clipboard, text) {
+  try {
+    await clipboard.writeText(text);
+  } catch (error) {
+    console.warn(`[kortix] could not copy: ${error?.message ?? error}`);
+  }
+}
+
+module.exports = { copyFileToClipboard, copyText };

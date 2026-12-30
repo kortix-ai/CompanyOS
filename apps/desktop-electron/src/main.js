@@ -66,7 +66,7 @@ const { buildFrontendMenu } = require('./frontend-menu');
 const { FILE_MENU_IDS, buildAppMenuTemplate, fileMenuState } = require('./app-menu');
 const { createNativeFiles } = require('./native-files');
 const { createNativeNotifications } = require('./native-notifications');
-const { copyFileToClipboard } = require('./clipboard-file');
+const { copyFileToClipboard, copyText } = require('./clipboard-file');
 const { installSendTo, sendToFiles, sendToShortcut } = require('./send-to');
 const { placeAfter, startUrl } = require('./last-place');
 const { EMPTY, appPath, dockMenuTemplate, jumpListTasks, normalizeActivity, workMenuItems } = require('./shell-activity');
@@ -1315,7 +1315,7 @@ function buildMenu() {
       home: () => navigateWindow('home'),
       copyUrl: () => {
         const url = copyableUrl(frontWindow()?.webContents.getURL() || '');
-        if (url) clipboard.writeText(url);
+        if (url) copyText(clipboard, url);
       },
       keepOnTop: (on, window) => {
         const win = window ?? frontWindow();

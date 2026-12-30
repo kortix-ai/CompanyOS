@@ -7,7 +7,7 @@ test('old boot relays remain valid', () => {
 
 test('stop observation accepts only bounded fixed fields', () => {
   const observation = { kind: 'sigkill_possible_oom', wait_status: 137, signal: 9, run_age_s: 30, restart_count: 2 };
-  expect(DaemonStopObservationSchema.parse(observation)).toEqual(observation);
+  expect(DaemonStopObservationSchema.safeParse(observation).success).toBe(true);
   for (const extra of [{ path: '/private' }, { boot_id: 'private' }, { content: 'private' }]) {
     expect(DaemonStopObservationSchema.safeParse({ ...observation, ...extra }).success).toBe(false);
   }

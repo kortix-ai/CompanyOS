@@ -28,20 +28,25 @@ let root: Root | undefined;
 afterEach(async () => { await act(async () => root?.unmount()); });
 afterAll(() => fetchSpy.mockRestore());
 
-async function render(): Promise<HTMLElement> {
+async function render(text: string): Promise<HTMLElement> {
   const host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
   await act(async () => root?.render(<QueryClientProvider client={client}><SessionDrivesList projectId="p1" sessionId="s1" /></QueryClientProvider>));
-  await settle();
+  await until(() => host.textContent?.includes(text));
   return host;
 }
-const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+/** Renders until the page shows what the test looks for: a busy machine takes longer than any fixed wait. */
+async function until(done: () => unknown) {
+  for (const deadline = Date.now() + 4_000; !done() && Date.now() < deadline;) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+  }
+}
 
 test('mounts read in the Drive page\u2019s names and open their exact folder', async () => {
   answer = () => Response.json({ drives: [mount('/drives/project', '/Project'), mount('/drives/r-d', '/R&D #1'), mount('/drives/me', '/Users/ana', 'me')], personal: true, skipped: [{ driveId: 'd1', name: '/Project/studio', reason: 'unavailable' }] });
-  const host = await render();
+  const host = await render('/drives/project');
   const links = Array.from(host.querySelectorAll('li a'), (a) => [a.querySelector('.truncate')?.textContent, a.getAttribute('href')]);
   expect(links).toEqual([
     ['Project files', '/workspaces/p1/drive?path=Project'],
@@ -54,12 +59,12 @@ test('mounts read in the Drive page\u2019s names and open their exact folder', a
 
 test('a list that fails to load says so, never "no folders", and Try again recovers', async () => {
   answer = () => Response.json({ error: 'Not found' }, { status: 404 });
-  const host = await render();
+  const host = await render("Couldn't load Drive");
   expect(host.textContent).toContain("Couldn't load Drive");
   expect(host.textContent).not.toContain('No folders are mounted');
   answer = () => Response.json({ drives: [mount('/drives/project', '/Project')], personal: false });
   const retry = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === 'Try again');
   await act(async () => retry?.click());
-  await settle();
+  await until(() => host.textContent?.includes('Project files'));
   expect(host.textContent).toContain('Project files');
 });

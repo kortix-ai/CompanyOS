@@ -58,7 +58,13 @@ async function click(path: string) {
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => root?.render(<ClickableInlineCode>{path}</ClickableInlineCode>));
-  await act(async () => { host.querySelector<HTMLElement>('[role=button]')?.click(); await new Promise((done) => setTimeout(done, 20)); });
+  const button = () => host.querySelector<HTMLElement>('[role=button]');
+  expect(button()).not.toBeNull();
+  await act(async () => button()?.click());
+  // The file opens, or its path stops being a button.
+  for (const deadline = Date.now() + 4_000; !opened.length && button() && Date.now() < deadline;) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+  }
   return host;
 }
 

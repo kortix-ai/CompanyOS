@@ -32,12 +32,19 @@ const { AgentDrivesSection } = await import('./agent-drives-section');
 let root: Root | undefined;
 afterEach(async () => { await act(async () => root?.unmount()); });
 afterAll(() => fetchSpy.mockRestore());
-const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 20)); });
-const press = async (label: string) => {
-  const button = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes(label));
-  if (!button) throw new Error(`No button "${label}" in: ${document.body.textContent}`);
-  await act(async () => button.click());
-  await settle();
+/** Renders until the page shows what the test looks for: a busy machine takes longer than any fixed wait. */
+async function until(done: () => unknown) {
+  for (const deadline = Date.now() + 4_000; !done() && Date.now() < deadline;) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+  }
+}
+/** Presses a button once it is there, and waits for the text that answers it. */
+const press = async (label: string, answer: string) => {
+  const button = () => Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes(label));
+  await until(button);
+  await act(async () => button()?.click());
+  await until(() => document.body.textContent?.includes(answer));
+  expect(document.body.textContent).toContain(answer);
 };
 
 test('a folder list that fails says so, never "no folders"; Try again shows the project folder by its one name', async () => {
@@ -49,16 +56,13 @@ test('a folder list that fails says so, never "no folders"; Try again shows the 
   await act(async () => root?.render(
     <IntlTestProvider><TestUiHost viewerId="user-1"><QueryClientProvider client={client}><AgentDrivesSection projectId="p1" agentName="editor" ownRow={<span />} /></QueryClientProvider></TestUiHost></IntlTestProvider>,
   ));
-  await settle();
-  await press('Add folder');
-  expect(document.body.textContent).toContain("Couldn't load Drive");
+  await press('Add folder', "Couldn't load Drive");
   expect(document.body.textContent).not.toContain('No folders here.');
 
   listing = () => Response.json({ entries: ['Project', 'Workspace', 'Users'].map((name) => ({ name, path: `/${name}`, type: 'dir' })), access: 'manage' });
-  await press('Try again');
+  await press('Try again', 'Project files');
   const rows = Array.from(document.querySelectorAll('li button'), (b) => b.textContent);
   expect(rows).toEqual(['Project files/drives/project', 'Workspace (folder)']);
-  await press('Project files');
+  await press('Project files', 'Add Project files');
   expect(document.querySelector('nav')?.textContent).toBe('All filesProject files');
-  expect(document.body.textContent).toContain('Add Project files');
 });

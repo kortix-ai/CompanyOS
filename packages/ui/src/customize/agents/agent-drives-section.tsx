@@ -350,7 +350,7 @@ function FolderPicker({
                 </li>
               ) : folder.isError && !folder.data ? (
                 <li>
-                  <ErrorState size="sm" title={tDrive('loadError')} action={<Button variant="outline" onClick={() => void folder.refetch()}>{t('retry')}</Button>} />
+                  <ErrorState size="sm" title={tDrive('loadError')} action={<Button variant="outline" onClick={() => void folder.refetch()}>{tDrive('retry')}</Button>} />
                 </li>
               ) : dirs.length === 0 ? (
                 <li className="text-muted-foreground px-4 py-3 text-sm">{t('pickerEmpty')}</li>

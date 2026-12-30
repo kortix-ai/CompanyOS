@@ -42,6 +42,7 @@ async function until(done: () => unknown) {
 const press = async (label: string, answer: string) => {
   const button = () => Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes(label));
   await until(button);
+  if (!button()) throw new Error(`No button "${label}" in: ${document.body.textContent}`);
   await act(async () => button()?.click());
   await until(() => document.body.textContent?.includes(answer));
   expect(document.body.textContent).toContain(answer);

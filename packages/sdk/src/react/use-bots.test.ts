@@ -625,6 +625,16 @@ describe('Bots v1 (Bots = Agents)', () => {
     expect(pausedNeedsYou.refetchInterval).toBe(false);
   });
 
+  test('a reader that mounts on a failed Bot list reads again only once the failure is a poll old, and never on a gone answer', () => {
+    const retries = (msAgo: number, status: number, options?: { poll?: boolean }) =>
+      (useBots('P1', options) as any).retryOnMount({ state: { error: { status }, errorUpdatedAt: Date.now() - msAgo } });
+    expect(retries(0, 500)).toBe(false);
+    expect(retries(14_000, 500)).toBe(false);
+    expect(retries(15_000, 500)).toBe(true);
+    expect(retries(0, 500, { poll: false })).toBe(false);
+    expect(retries(60_000, 404)).toBe(false);
+  });
+
   test('useMarkBotRead stops a list read in flight before its patch, and reads the lists again when it settles', async () => {
     const mark = useMarkBotRead('P1') as any;
     await mark.onMutate('ops');

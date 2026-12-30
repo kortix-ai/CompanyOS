@@ -99,6 +99,8 @@ const refresh = (queryClient: QueryClient, ...keys: (readonly unknown[])[]) => {
 /**
  * The Bots the caller can use (`GET /projects/:id/bots`). `archived: true` adds the archived ones the caller can configure.
  * Re-reads on the needs-you poll while the page is in front, so each row's unread dot, count and status stay current.
+ * A reader that mounts on a list that failed less than one poll ago does not read again: a refetch turns the error back
+ * into loading, so a reader that only the error state mounts would restart the read each time it fails.
  */
 export function useBots(projectId: Id, options?: ReadOptions & { archived?: boolean; poll?: boolean }) {
   const archived = options?.archived === true;
@@ -109,6 +111,7 @@ export function useBots(projectId: Id, options?: ReadOptions & { archived?: bool
     enabled: on(options, projectId),
     ...inventory,
     ...(poll ? feedReads : { refetchInterval: false as const }),
+    retryOnMount: (query) => inventory.retryOnMount(query) && Date.now() - query.state.errorUpdatedAt >= NEEDS_YOU_POLL_MS,
   });
 }
 

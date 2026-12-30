@@ -5,10 +5,10 @@
  * that does not apply to them (KRTX-2005). The hint renders on desktop only
  * now; the row itself stays.
  */
-import { afterEach, expect, mock, test } from 'bun:test';
+import { afterEach, expect, jest, mock, test } from 'bun:test';
 import React, { act } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { PROJECT_ACTIONS } from '@kortix/sdk';
+import { environmentManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { configureKortix, PROJECT_ACTIONS } from '@kortix/sdk';
 import { permissionProbeKey, qk } from '@kortix/sdk/react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Window } from 'happy-dom';
@@ -167,6 +167,7 @@ mock.module('@kortix/ui/internal/layout/open-command-palette', () => ({
 
 const { SidebarProvider, useSidebar } = await import('@kortix/ui/sidebar');
 const { ProjectSidebar } = await import('@kortix/ui/workspace/sidebar/project-sidebar');
+const { AgentFacesProvider } = await import('@kortix/ui/workspace');
 
 let root: Root | undefined;
 // Cross-realm DOM: happy-dom's HTMLElement tree is structurally narrower
@@ -192,7 +193,11 @@ function MobileOpenHarness({ projectId, menu }: { projectId: string; menu?: Reac
 async function mountSidebar(
   width: number,
   seed?: (client: QueryClient) => void,
-  { projectId = 'synthetic-project', menu }: { projectId?: string; menu?: React.ReactNode } = {},
+  {
+    projectId = 'synthetic-project',
+    menu,
+    wrap = (sidebar) => sidebar,
+  }: { projectId?: string; menu?: React.ReactNode; wrap?: (sidebar: React.ReactElement) => React.ReactElement } = {},
 ) {
   (win as unknown as { innerWidth: number }).innerWidth = width;
   const raw = win.document.createElement('div');
@@ -211,9 +216,11 @@ async function mountSidebar(
         React.createElement(
           SidebarProvider,
           null,
-          mobile
-            ? React.createElement(MobileOpenHarness, { projectId, menu })
-            : React.createElement(ProjectSidebar, { projectId, menu }),
+          wrap(
+            mobile
+              ? React.createElement(MobileOpenHarness, { projectId, menu })
+              : React.createElement(ProjectSidebar, { projectId, menu }),
+          ),
         ),
       ),
     );
@@ -403,8 +410,6 @@ function seedAppDeploy(client: QueryClient, allowed: boolean, projectId = 'synth
     }),
     { allowed },
   );
-  // The Agents list, as the API answers it: with no server here its read fails at once and re-renders without end.
-  client.setQueryData(qk.project.botList(projectId, true), []);
 }
 const seedAppDeployer = (client: QueryClient) => seedAppDeploy(client, true);
 
@@ -601,4 +606,52 @@ test('agent_rail on, desktop: the rail lists My Kortix, the primary agents and t
   expect(more).toBeDefined();
   await act(async () => more?.click());
   expect(linkedHrefs(document.body)).toContain('/workspaces/synthetic-project/settings/agents/support?tab=basics');
+});
+
+// A failed Agents list (KRTX-6337): the list's error state mounts the view options, a second reader of
+// the same query. That reader fetched again, the list went back to loading and the reader left, without end.
+test('kortix_v2_ux on: while the Agents list fails, the open workspace reads it once per poll, and shows it once it answers', async () => {
+  otherFlagsOn = true;
+  let failing = true;
+  let reads = 0;
+  const answer = async (url: RequestInfo | URL) => {
+    if (!new URL(String(url)).pathname.endsWith('/bots')) return Response.json({ apps: [] });
+    reads += 1;
+    return failing
+      ? Response.json({ error: 'server error' }, { status: 500 })
+      : Response.json({ bots: [{ bot_id: 'ops', project_id: 'synthetic-project', name: 'Synthetic Ops', access: {} }] });
+  };
+  configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'token', fetch: answer });
+  // query-core loaded before this file's window: without this it schedules no poll.
+  environmentManager.setIsServer(() => false);
+  jest.useFakeTimers();
+  const shows = (text: string) => container!.innerHTML.includes(text);
+  /** `ms` of page time, a tick at a time: every answer lands and renders before the next tick. */
+  const pass = async (ms: number) => {
+    for (let at = 0; at < ms; at += 250) {
+      await act(async () => {
+        jest.advanceTimersByTime(250);
+        for (let hop = 0; hop < 50; hop++) await Promise.resolve();
+      });
+    }
+  };
+  try {
+    // The workspace shell: the marks' own reader of the list around the sidebar.
+    await mountSidebar(1280, undefined, { menu: switcher, wrap: (sidebar) => React.createElement(AgentFacesProvider, { projectId: 'synthetic-project' }, sidebar) });
+    await pass(10_000);
+    expect(reads).toBe(1);
+    expect(shows('sidebar.loadFailed')).toBe(true);
+    await pass(50_000);
+    // 60 s: the first read, then one per 15 s poll.
+    expect(reads).toBeGreaterThanOrEqual(4);
+    expect(reads).toBeLessThanOrEqual(5);
+
+    failing = false;
+    await pass(16_000);
+    expect(shows('Synthetic Ops')).toBe(true);
+    expect(shows('sidebar.loadFailed')).toBe(false);
+  } finally {
+    jest.useRealTimers();
+    environmentManager.setIsServer(() => true);
+  }
 });

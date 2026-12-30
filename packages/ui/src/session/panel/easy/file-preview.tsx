@@ -34,6 +34,7 @@ import { useHeldFileSource } from '../../../files/viewer/file-source';
 import { volumeFileSource, workspaceFileSource } from '../../../files/runtime/file-source';
 import { useServerHealth } from '../../../files/runtime/hooks/use-server-health';
 import { NO_OWNER, sessionFilesKey, useSessionFileSource } from '../../../files/runtime/session-file-source';
+import { sessionDriveMountPath } from '../../../internal/files/session-drive-files';
 import { useWorkspaceVolumeSource, volumeBlobVersion } from '../../../internal/files/session-workspace-volume';
 import { type FileOwner, PostedFileOwnerContext } from '../../../internal/stores/file-preview-store';
 import { useFileContent } from '../../../files/runtime/hooks';
@@ -469,7 +470,7 @@ export function FilePreview({
             <>
               <FileWarning className="size-5" />
               <span>
-                {!sandboxAlive && volumeSource === 'other'
+                {!sandboxAlive && volumeSource === 'other' && !sessionDriveMountPath(path)
                   ? tI18nComplete.raw('text2a0be92cc91f')
                   : tI18nComplete.raw('textd59d8e8ed646')}
               </span>

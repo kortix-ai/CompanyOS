@@ -1,5 +1,6 @@
 import { afterAll, expect, mock, test } from 'bun:test';
 import { configureKortix, platformConfig, type ToolCallBlock } from '@kortix/sdk';
+import { useRuntimeConnectionStore } from '@kortix/sdk/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Window } from 'happy-dom';
 import { act } from 'react';
@@ -123,6 +124,46 @@ test.each(['stopped', 'none', 'running'])('inline and side-panel PDF/XLSX with b
     await act(async () => root.unmount());
     host.remove();
     client.clear();
+    configureKortix(previous);
+  }
+});
+
+test('an Agent chat with no session: a Drive file that does not open is not blamed on a computer, and Refresh opens it', async () => {
+  const previous = platformConfig();
+  const connection = useRuntimeConnectionStore.getState();
+  useRuntimeConnectionStore.setState({ status: 'unreachable', healthy: false });
+  const knownMounts = async () => [{ driveId: 'd1', mountPath: '/drives/me', subdir: '/Users/ana' }];
+  let denied = true;
+  configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => 'synthetic', fetch: async (input, init) => {
+    const url = new URL(new Request(input, init).url);
+    if (url.pathname === '/v1/p/config') return Response.json({});
+    if (url.pathname !== '/v1/drives/d1/files/content') throw new Error(`Unexpected request: ${url}`);
+    return denied ? Response.json({ error: 'No access' }, { status: 403 }) : new Response('Film the teaser');
+  } });
+  const host = document.createElement('main');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const shows = async (text: string) => {
+    for (const deadline = Date.now() + 4_000; !host.textContent?.includes(text) && Date.now() < deadline;) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+    }
+    expect(host.textContent).toContain(text);
+  };
+  try {
+    await act(async () => root.render(
+      <IntlTestProvider><TestUiHost><QueryClientProvider client={new QueryClient()}>
+        <SessionDriveFilesScope projectId="proj_drive" sessionId={null} knownMounts={knownMounts} />
+        <FilePreview path="/drives/me/plan.txt" name="plan.txt" onClose={() => {}} />
+      </QueryClientProvider></TestUiHost></IntlTestProvider>,
+    ));
+    await shows("This file couldn't be opened.");
+    denied = false;
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label*="efresh"]')?.click());
+    await shows('Film the teaser');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    useRuntimeConnectionStore.setState(connection);
     configureKortix(previous);
   }
 });

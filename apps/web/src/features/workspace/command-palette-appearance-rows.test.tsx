@@ -143,7 +143,6 @@ describe('theme rows', () => {
 
   test('the root page never previews a highlighted theme', async () => {
     await openPalette('kortix light');
-    while (row('Themes', 'Light Theme')?.getAttribute('data-selected') !== 'true') await press('ArrowDown');
     await press('ArrowDown');
     await press('ArrowUp');
     expect(row('Themes', 'Light Theme')?.getAttribute('data-selected')).toBe('true');

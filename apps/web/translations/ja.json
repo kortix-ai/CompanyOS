@@ -31784,7 +31784,9 @@
       },
       "open": "タスク「{title}」を開く、{status}",
       "planning": "手順を計画しています…",
-      "earlierSteps": "{count, plural, other {以前のステップ#件}}"
+      "earlierSteps": "{count, plural, other {以前のステップ#件}}",
+      "showMore": "さらに{count}件を表示",
+      "showLess": "表示を減らす"
     },
     "sections": {
       "label": "{name} のセクション"

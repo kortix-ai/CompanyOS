@@ -31784,7 +31784,9 @@
       },
       "open": "Отвори задатак {title}, {status}",
       "planning": "Планирање корака…",
-      "earlierSteps": "{count, plural, one {# ранији корак} few {# ранија корака} other {# ранијих корака}}"
+      "earlierSteps": "{count, plural, one {# ранији корак} few {# ранија корака} other {# ранијих корака}}",
+      "showMore": "Prikaži još {count}",
+      "showLess": "Prikaži manje"
     },
     "sections": {
       "label": "Odeljci za {name}"

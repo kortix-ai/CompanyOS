@@ -31784,7 +31784,9 @@
       },
       "open": "Aufgabe {title} öffnen, {status}",
       "planning": "Schritte werden geplant…",
-      "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}"
+      "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}",
+      "showMore": "{count} weitere anzeigen",
+      "showLess": "Weniger anzeigen"
     },
     "sections": {
       "label": "Bereiche von {name}"

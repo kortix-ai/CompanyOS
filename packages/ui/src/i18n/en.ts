@@ -14663,7 +14663,9 @@ const catalog = {
       },
       "open": "Open task {title}, {status}",
       "planning": "Planning the steps…",
-      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
+      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}",
+      "showMore": "Show {count} more",
+      "showLess": "Show less"
     },
     "sections": {
       "label": "{name} sections"

@@ -31784,7 +31784,9 @@
       },
       "open": "Apri l’attività {title}, {status}",
       "planning": "Pianifico i passaggi…",
-      "earlierSteps": "{count, plural, one {# passaggio precedente} other {# passaggi precedenti}}"
+      "earlierSteps": "{count, plural, one {# passaggio precedente} other {# passaggi precedenti}}",
+      "showMore": "Mostra altri {count}",
+      "showLess": "Mostra meno"
     },
     "sections": {
       "label": "Sezioni di {name}"

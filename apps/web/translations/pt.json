@@ -31784,7 +31784,9 @@
       },
       "open": "Abrir a tarefa {title}, {status}",
       "planning": "Planejando as etapas…",
-      "earlierSteps": "{count, plural, one {# etapa anterior} other {# etapas anteriores}}"
+      "earlierSteps": "{count, plural, one {# etapa anterior} other {# etapas anteriores}}",
+      "showMore": "Mostrar mais {count}",
+      "showLess": "Mostrar menos"
     },
     "sections": {
       "label": "Seções de {name}"

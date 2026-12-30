@@ -1765,7 +1765,7 @@ async function insertSessionAndBindings(
           projectId: config.PLATINUM_SECRET_RELAY_CANARY_WORKSPACE,
           templateId: config.PLATINUM_SECRET_RELAY_CANARY_TEMPLATE,
           configured: Boolean(config.PLATINUM_SECRET_RELAY_TOKEN),
-        }, projectId, providerName),
+        }, projectId, providerName, projectImageAllowedForSession(agentName, metadata.repository_access)),
         ...(typeof body.fork_from_session_id === 'string' ? { forkedFromSessionId: body.fork_from_session_id } : {}),
       },
       updatedAt: new Date(),

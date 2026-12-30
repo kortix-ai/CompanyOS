@@ -6,8 +6,10 @@ export function platinumRelayCanaryMetadata(
   scope: { projectId: string; templateId: string; configured: boolean },
   projectId: string,
   provider: string,
+  projectImageAllowed: boolean,
 ): Record<string, unknown> {
-  return scope.configured && scope.templateId && scope.projectId === projectId && provider === 'platinum'
+  // Platform-image sessions cannot boot the canary's exact project template.
+  return projectImageAllowed && scope.configured && scope.templateId && scope.projectId === projectId && provider === 'platinum'
     ? { [PLATINUM_SECRET_RELAY_ENROLLED]: true, [PLATINUM_SECRET_RELAY_TEMPLATE]: scope.templateId }
     : {};
 }

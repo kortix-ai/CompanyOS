@@ -520,7 +520,7 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
                   <Button
                     variant="secondary"
                     onClick={handleDismiss}
-                    disabled={closeMutation.isPending}
+                    disabled={closeMutation.isPending || merging}
                     className="active:scale-[0.96]"
                   >
                     {closeMutation.isPending ? <Loading className="size-4 shrink-0" /> : null}

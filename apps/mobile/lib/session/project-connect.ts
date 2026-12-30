@@ -6,7 +6,7 @@ import { useWhenBackOnline } from '@/lib/network/use-when-back-online';
 import { haptics } from '@/lib/haptics';
 import { log } from '@/lib/logger';
 import { useQueryClient } from '@tanstack/react-query';
-import { projectKeys, useCreateProjectSession, useProjectSession } from '@/lib/projects/hooks';
+import { cachedSessionRow, projectKeys, useCreateProjectSession, useProjectSession } from '@/lib/projects/hooks';
 import { getSessionHealth, projectSessionForRuntimeId, sessionStartKey } from '@kortix/sdk';
 import { mapSandboxHealth, type SandboxHealth } from './project-health';
 import { getUpgradeGate } from '@/lib/billing/upgrade-gate';
@@ -504,7 +504,7 @@ export function useProjectSessionConnect(projectId: string, projectSessions: Pro
   // The single read has no row after it fails (offline): the list the reader
   // tapped still knows the session's name and what the reader may do.
   const connectingRow = connectingProjectSessionId
-    ? (connectingSessionRow ?? projectSessions.find((row) => row.session_id === connectingProjectSessionId))
+    ? (connectingSessionRow ?? cachedSessionRow(queryClient, projectId, connectingProjectSessionId))
     : activeProjectSession;
   const canManageLifecycle = connectingRow?.can_manage_lifecycle !== false;
 

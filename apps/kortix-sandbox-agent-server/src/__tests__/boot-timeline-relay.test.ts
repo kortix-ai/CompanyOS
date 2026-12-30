@@ -1,3 +1,4 @@
+import { BootTimelineRelayBodySchema } from '@kortix/api-contract/runtime-relay'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 
 import { __resetBootTimelineRelayForTests, relayBootTimelineToApi } from '@/harness/shared/boot-timeline-relay'
@@ -65,6 +66,31 @@ describe('relayBootTimelineToApi', () => {
     expect(body.session_id).toBe('sess-1')
     expect(body.timeline).toEqual(TIMELINE)
     expect(body.project_id).toBeUndefined()
+  })
+
+  test.each([
+    JSON.stringify({ kind: 'crash', wait_status: 23, run_age_s: 42, restart_count: 3 }),
+    'invalid-json',
+    JSON.stringify({ kind: 'crash', restart_count: 3, content: 'must-not-leak' }),
+    'x'.repeat(513),
+  ])('relays only validated bounded stop evidence: %s', async (observation) => {
+    setEnv({ ...BASE_ENV, KORTIX_DAEMON_STOP_OBSERVATION: observation })
+    const requests: Request[] = []
+    globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+      requests.push(new Request(String(input), init))
+      return new Response('{}')
+    }, { preconnect: realFetch.preconnect })
+    relayBootTimelineToApi(TIMELINE)
+    relayBootTimelineToApi(TIMELINE)
+    await flush()
+    expect(requests).toHaveLength(1)
+    const body = BootTimelineRelayBodySchema.parse(await requests[0]!.json())
+    expect(body.timeline).toEqual(TIMELINE)
+    if (observation.includes('wait_status')) {
+      expect(body.daemon_stop).toEqual(JSON.parse(observation))
+    } else {
+      expect(body.daemon_stop).toBeUndefined()
+    }
   })
 
   test('is a silent no-op without a control plane (self-host / local dev)', async () => {

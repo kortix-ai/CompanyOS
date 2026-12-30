@@ -91,6 +91,10 @@ bootTimelineRouter.openapi(
       return c.json({ error: 'sandbox token is not scoped to this session' }, 403);
     }
 
+    if (body.daemon_stop) {
+      logger.info('[daemon-stop] prior supervisor observation', body.daemon_stop);
+    }
+
     // Pin the sandbox's egress address on the way past. THIS call is the right
     // moment: it is the daemon, authenticated with the SANDBOX credential, and
     // it happens before the agent can run — so the pin cannot be set by whoever

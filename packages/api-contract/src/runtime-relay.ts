@@ -309,10 +309,20 @@ export function isSafeRuntimeAuditSummary(value: unknown, depth = 0): boolean {
 export const BootMarkSchema = z.object({ label: z.string(), atMs: z.number() });
 export type BootMark = z.infer<typeof BootMarkSchema>;
 
+/** Fixed, content-free supervisor evidence. SIGKILL is not proof of OOM. */
+export const DaemonStopObservationSchema = z.object({
+  kind: z.enum(['clean_exit', 'crash', 'update_swap', 'sigkill_possible_oom', 'box_restart', 'stale_state', 'unknown']),
+  wait_status: z.number().int().min(0).max(255).nullable().optional(),
+  signal: z.number().int().min(1).max(127).nullable().optional(),
+  run_age_s: z.number().int().min(0).max(31536000).nullable().optional(),
+  restart_count: z.number().int().min(0).max(1000000),
+}).strict();
+
 /** `POST /v1/platform/boot-timeline`, once per boot when the runtime is first ready. */
 export const BootTimelineRelayBodySchema = z.object({
   session_id: z.string(),
   timeline: z.array(BootMarkSchema),
+  daemon_stop: DaemonStopObservationSchema.optional(),
 });
 export type BootTimelineRelayBody = z.infer<typeof BootTimelineRelayBodySchema>;
 

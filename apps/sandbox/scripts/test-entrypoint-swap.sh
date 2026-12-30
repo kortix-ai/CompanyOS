@@ -296,6 +296,34 @@ else
   echo "SKIP  one supervisor per box (no flock on this machine)"
 fi
 
+# Real supervisor evidence must distinguish a completed wait from an interrupted
+# supervisor and a different kernel boot, without leaking the private identity.
+for row in 'clean_exit 0 0' 'crash 23 0' 'sigkill_possible_oom 137 0' 'box_restart 0 1' 'stale_state 0 2' 'unknown 0 3' 'stale_state 008 0' 'stale_state 23 4' 'stale_state 23 5' 'stale_state 23 6'; do
+  read -r expected wait_status mode <<< "${row}"
+  setup
+  make_agent "${TMP}/bin/kortix-agent" observation 0
+  sed -i '/echo "AGENT:/a printf "%s" "${KORTIX_DAEMON_STOP_OBSERVATION}" > "${KORTIX_AGENT_STATE_DIR}/observed.json"' "${TMP}/bin/kortix-agent"
+  identity=$(cat /proc/sys/kernel/random/boot_id)
+  phase=stopped
+  [ "${mode}" = 1 ] && identity=synthetic-prior-boot
+  [ "${mode}" = 2 ] && phase=running
+  age=42
+  count=3
+  observed_at=$(date +%s)
+  [ "${mode}" = 4 ] && age=00000008
+  [ "${mode}" = 5 ] && count=0000008
+  [ "${mode}" = 6 ] && observed_at=0000000008
+  [ "${mode}" != 3 ] && printf '%s %s %s %s %s %s\n' "${identity}" "${phase}" "${wait_status}" "${age}" "${count}" "${observed_at}" > "${TMP}/state/daemon-stop.state"
+  code=$(run_case)
+  if [ "${code}" = 0 ] && grep -q "\"kind\":\"${expected}\"" "${TMP}/state/observed.json" \
+    && ! grep -q "${identity}" "${TMP}/state/observed.json"; then
+    ok "bounded supervisor observation ${expected}"
+  else
+    no "bounded supervisor observation ${expected}" "$(cat "${TMP}/state/observed.json" 2>/dev/null)"
+  fi
+  rm -rf "${TMP}"
+done
+
 echo
 echo "${pass} passed, ${fail} failed"
 [ "${fail}" -eq 0 ]

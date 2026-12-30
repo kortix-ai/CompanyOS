@@ -681,6 +681,62 @@ if [ -e /usr/local/bin/kortix-desktop ]; then
   ( KORTIX_DESKTOP_SESSION_DELAY_S=2 /usr/local/bin/kortix-desktop start || true ) 9>&- >&2 &
 fi
 
+# Private supervisor evidence. Boot identity stays in this local file and never
+# crosses the telemetry boundary. A missing wait result is not a crash or OOM.
+stop_state="${AGENT_STATE_DIR}/daemon-stop.state"
+boot_identity=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)
+restart_count=0
+previous_kind=unknown
+previous_status=null
+previous_age=null
+previous_signal=null
+if [ -f "${stop_state}" ]; then
+  IFS=' ' read -r -n 256 saved_boot saved_phase saved_status saved_age saved_count saved_at saved_extra < "${stop_state}" || true
+  # Reject oversized numbers before shell arithmetic (including overflow).
+  if ! [[ "${saved_status:-}:${saved_age:-}:${saved_count:-}:${saved_at:-}" =~ ^(0|[1-9][0-9]{0,2}):(0|[1-9][0-9]{0,7}):(0|[1-9][0-9]{0,6}):(0|[1-9][0-9]{0,9})$ ]]; then
+    previous_kind=stale_state
+  else
+  case "${saved_status:-}:${saved_age:-}:${saved_count:-}:${saved_at:-}" in
+    *[!0-9:]*|::*|*::*) previous_kind=stale_state ;;
+    *)
+      if [ -n "${saved_extra:-}" ] || [ -z "${saved_at:-}" ]; then
+        previous_kind=stale_state
+      elif [ "${boot_identity}" = unknown ]; then
+        previous_kind=unknown
+      elif [ "${saved_boot}" != "${boot_identity}" ]; then
+        previous_kind=box_restart
+      elif [ "${saved_phase}" != stopped ] || [ "${saved_at}" -gt "$(date +%s)" ] \
+        || [ "$(( $(date +%s) - saved_at ))" -gt 604800 ] \
+        || [ "${saved_status}" -gt 255 ] || [ "${saved_count}" -gt 1000000 ] \
+        || [ "${saved_age}" -gt 31536000 ]; then
+        previous_kind=stale_state
+      else
+        previous_status=${saved_status}
+        previous_age=${saved_age}
+        restart_count=${saved_count}
+      fi
+      ;;
+  esac
+  fi
+fi
+publish_stop_observation() {
+  previous_signal=null
+  if [ "${previous_status}" != null ]; then
+    previous_kind=crash
+    [ "${previous_status}" -eq 0 ] && previous_kind=clean_exit
+    [ "${previous_status}" -eq 75 ] && previous_kind=update_swap
+    [ "${previous_status}" -gt 128 ] && previous_signal=$(( previous_status - 128 ))
+    [ "${previous_status}" -eq 137 ] && previous_kind=sigkill_possible_oom
+  fi
+  export KORTIX_DAEMON_STOP_OBSERVATION="{\"kind\":\"${previous_kind}\",\"wait_status\":${previous_status},\"signal\":${previous_signal},\"run_age_s\":${previous_age},\"restart_count\":${restart_count}}"
+}
+write_stop_state() {
+  # Best effort only: telemetry cannot change the supervisor's exit policy.
+  ( umask 077
+    printf '%s %s %s %s %s %s\n' "${boot_identity}" "$1" "$2" "$3" "${restart_count}" "$(date +%s)" > "${stop_state}.tmp" \
+      && mv -f "${stop_state}.tmp" "${stop_state}"
+  ) 2>/dev/null || true
+}
 echo "[entrypoint] daemon takeover (cwd=/, workspace=${WORKSPACE})" >&2
 while :; do
   # A staged binary from the previous run is installed before launch, never
@@ -688,12 +744,20 @@ while :; do
   promote_staged_agent || true
 
   agent_bin="$(select_agent)"
+  publish_stop_observation
+  write_stop_state running 0 0
   started=$(date +%s)
   set +e
   "${agent_bin}" "$@" 9>&-
   status=$?
   set -e
   ran=$(( $(date +%s) - started ))
+  previous_status=${status}
+  previous_age=${ran}
+  [ "${previous_age}" -lt 0 ] && previous_age=0
+  [ "${previous_age}" -gt 31536000 ] && previous_age=31536000
+  [ "${restart_count}" -lt 1000000 ] && restart_count=$(( restart_count + 1 ))
+  write_stop_state stopped "${status}" "${previous_age}"
   # A run that lasted HEALTHY_AFTER_S proves the binary starts: the early-exit
   # budget counts only early exits in a row. Before, two early crashes hours
   # apart, with healthy service between them, rolled back and pinned for good.

@@ -1,3 +1,4 @@
+import { DaemonStopObservationSchema } from '@kortix/api-contract/runtime-relay'
 import { logger } from '@/lib/log/logger'
 import type { BootMark, BootTimelineRelayBody } from '@kortix/api-contract/runtime-relay'
 import { sandboxRelayContext } from '@/lib/kortix-api/relay-context'
@@ -58,6 +59,14 @@ async function doRelay(timeline: BootMark[]): Promise<void> {
   const { sessionId, token, apiRoot } = ctx
   const url = `${apiRoot}/platform/boot-timeline`
   const body: BootTimelineRelayBody = { session_id: sessionId, timeline }
+  // The supervisor exports only a fixed-size projection, never its private state.
+  const observation = process.env.KORTIX_DAEMON_STOP_OBSERVATION
+  if (observation && observation.length <= 512) {
+    try {
+      const parsed = DaemonStopObservationSchema.safeParse(JSON.parse(observation))
+      if (parsed.success) body.daemon_stop = parsed.data
+    } catch { /* Invalid evidence must never prevent the existing boot relay. */ }
+  }
   try {
     const res = await fetch(url, {
       method: 'POST',

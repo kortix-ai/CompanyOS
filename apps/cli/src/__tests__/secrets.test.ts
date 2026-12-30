@@ -1362,7 +1362,7 @@ describe('kortix secrets call', () => {
     }, direct);
     expect(await runSecrets(['call', 'DEMO', 'https://api.example.test/', '--json'])).toBe(0);
     expect(JSON.parse(stdout).status).toBe(201);
-    expect(unix).toBe('/run/platinum/kortix-relay.sock');
+    expect(unix).toBe('/run/platinum/kortix/relay.sock');
     expect(target).toBe('/broker');
     expect(received.get('x-kortix-session-token')).toBe(process.env.KORTIX_TOKEN);
     expect(received.get('x-kortix-workspace-id')).toBe(process.env.KORTIX_PROJECT_ID ?? null);

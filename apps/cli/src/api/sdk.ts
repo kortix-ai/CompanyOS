@@ -69,7 +69,7 @@ export function brokerSecretFromCli(auth: Auth, workspaceId: string, identifier:
       headers.set('x-kortix-workspace-id', workspaceId);
       headers.set('x-kortix-secret-identifier', identifier);
       const request: RequestInit & { unix: string } = {
-        ...init, headers, unix: '/run/platinum/kortix-relay.sock', redirect: 'error',
+        ...init, headers, unix: '/run/platinum/kortix/relay.sock', redirect: 'error',
       };
       return fetch('http://localhost/broker', request);
     };

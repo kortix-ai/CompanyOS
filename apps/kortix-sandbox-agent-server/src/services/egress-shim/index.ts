@@ -24,7 +24,7 @@ import { resolveShimConfig, type ShimConfig, shimUnavailableReason } from '@kort
 
 /** Loopback only. Follows the daemon's `4319`/`4320` proxy convention. */
 const DEFAULT_SHIM_PORT = 4321
-const PLATINUM_RELAY_SOCKET = '/run/platinum/kortix-relay.sock'
+const PLATINUM_RELAY_SOCKET = '/run/platinum/kortix/relay.sock'
 const CA_DIR = '/tmp/kortix'
 /**
  * The bundle handed to clients: the SYSTEM roots with our CA appended.

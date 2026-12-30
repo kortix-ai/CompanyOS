@@ -134,7 +134,11 @@ describe('/debug/tools previews', () => {
     const ids = (sessionId: string) => messages[sessionId]?.map((row) => row.id);
     expect(ids('debug-easy')).toEqual(['m_easy']);
     expect(ids('debug-easy-empty')).toEqual(['m_empty']);
-    expect(ids('debug-easy-completed')).toEqual(['m_completed_1', 'm_completed_2', 'm_completed_3']);
+    expect(ids('debug-easy-completed')).toEqual([
+      'm_completed_1',
+      'm_completed_2',
+      'm_completed_3',
+    ]);
     expect(ids('debug-easy-failed')).toEqual(['m_failed']);
     expect(ids('debug-advanced-failed')).toEqual(['m_failed']);
     expect(ids('debug-easy-stopped')).toEqual(['m_stopped']);

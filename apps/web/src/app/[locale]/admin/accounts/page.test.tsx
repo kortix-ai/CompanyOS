@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { configureKortix } from '@kortix/sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { act } from 'react';
 
@@ -106,7 +106,10 @@ async function click(el: HTMLElement) {
 
 async function type(field: HTMLElement, value: string) {
   await act(async () => {
-    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')?.set?.call(field, value);
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')?.set?.call(
+      field,
+      value,
+    );
     field.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }

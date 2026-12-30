@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, mock, test } from 'bun:test';
 import { configureKortix } from '@kortix/sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, describe, expect, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { act } from 'react';
 
@@ -84,7 +84,10 @@ async function weigh(provider: string, value: string) {
   const field = document.getElementById(`weight-${provider}`);
   if (!field) throw new Error(`Missing weight field: ${provider}`);
   await act(async () => {
-    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')?.set?.call(field, value);
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')?.set?.call(
+      field,
+      value,
+    );
     field.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }

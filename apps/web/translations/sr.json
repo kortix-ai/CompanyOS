@@ -4302,71 +4302,9 @@
   "signup": {
     "home": "Kortix почетна",
     "signIn": "Пријави се",
-    "continue": "Настави",
-    "progress": "Корак {current} од {total}",
-    "skipIntro": "Пређи на регистрацију",
-    "team": {
-      "title": "Где ради твој тим?",
-      "description": "Kortix је CompanyOS отвореног кода. Изабери једну опцију да видиш како се уклапа.",
-      "email": "Имејл",
-      "solo": "За сада само ја",
-      "teams": "Microsoft Teams"
-    },
-    "alone": {
-      "title": "Данас свако користи AI сам",
-      "description": "Одвојена ћаскања, исти контекст који се лепи изнова и изнова, и резултати заглављени у картици једне особе."
-    },
-    "together": {
-      "title": "Radni prostor za ljude i agente",
-      "description": "Radite zajedno u Kortix radnom prostoru. Tim deli agente, veštine i memoriju kompanije preko veba, Slacka ili CLI-ja.",
-      "channel": "Tim zadaje zadatke agentima direktno u {channel}. Svaka nit je sesija u zajedničkom Kortix radnom prostoru."
-    },
-    "memory": {
-      "title": "Framework u osnovi. Repozitorijum je vaš.",
-      "description": "kortix.yaml definiše agente, alate i okidače. Proširite pi agente veštinama, koristite @kortix/sdk i @kortix/ui i čuvajte svaku izmenu u Gitu."
-    },
-    "tools": {
-      "title": "Агенти раде у апликацијама које већ користиш",
-      "description": "Преко 3.000 апликација једним кликом, плус MCP, OpenAPI, Postman, GraphQL и сирови HTTP.",
-      "channel": "Додај Kortix у {channel}, позови бота и помени га уз задатак."
-    },
-    "work": {
-      "title": "Агенти испоручују завршен посао",
-      "description": "Свака сесија ради на сопственом изолованом рачунару у облаку. Рад из сесије стиже у main кроз захтев за промену који одобрава особа."
-    },
     "finish": {
       "title": "Направи налог",
       "description": "Почни бесплатни 7-дневни пробни период са 500 кредита. Потребна је картица."
-    },
-    "art": {
-      "workspace": "Твој радни простор",
-      "chat": "Нови чет",
-      "pasted": "Ево опет пајплајна",
-      "sessions": "Сесије",
-      "agents": "Агенти",
-      "skills": "Вештине",
-      "memory": "Меморија",
-      "launch": "План лансирања",
-      "slackAsk": "@Kortix напиши најаву",
-      "toolsTitle": "Нови лидови",
-      "toolsAsk": "Јави се новим лидовима ове недеље",
-      "apps": "3.000+ апликација",
-      "changeTitle": "Недељни извештај о пајплајну",
-      "changeMeta": "Захтев за промену који је отворио агент",
-      "review": "Спремно за преглед",
-      "approve": "Одобри",
-      "aloneReply": "Наравно. Налепи и бројеве од прошле недеље да могу да упоредим.",
-      "launchReply": "План је спреман: три фазе, власници и рокови.",
-      "toolGmail": "Пронађено 12 нових лидова",
-      "toolHubspot": "Ажурирано 12 контаката",
-      "toolSlack": "Резиме објављен у #sales",
-      "toolsDone": "Написао сам наставак за сваки лид.",
-      "working": "Радим на томе…",
-      "openInKortix": "Отвори у Kortix-у",
-      "changeLeads": "Наставци за 12 нових лидова",
-      "mailToAgent": "за agent@acme.kortix.email",
-      "teamsPosts": "Објаве",
-      "teamsFiles": "Датотеке"
     }
   },
   "workspaceOnboarding": {

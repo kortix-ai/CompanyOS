@@ -4302,71 +4302,9 @@
   "signup": {
     "home": "Kortix ホーム",
     "signIn": "サインイン",
-    "continue": "続ける",
-    "progress": "ステップ {current}/{total}",
-    "skipIntro": "登録へスキップ",
-    "team": {
-      "title": "チームはどこで仕事をしていますか？",
-      "description": "Kortix はオープンソースの CompanyOS です。ひとつ選んで、どう使えるかを見てみましょう。",
-      "email": "メール",
-      "solo": "今は自分だけ",
-      "teams": "Microsoft Teams"
-    },
-    "alone": {
-      "title": "今は、誰もが AI をひとりで使っている",
-      "description": "チャットはばらばら、同じ文脈を何度も貼り付け、成果はひとりのタブの中に閉じ込められています。"
-    },
-    "together": {
-      "title": "人とエージェントのワークスペース",
-      "description": "Kortixワークスペースで共同作業。ウェブ、Slack、CLIからエージェント、スキル、会社の記憶をチームで共有できます。",
-      "channel": "チームは {channel} から直接エージェントに依頼できます。各スレッドは共有の Kortix ワークスペースのセッションになります。"
-    },
-    "memory": {
-      "title": "基盤はフレームワーク。リポジトリはあなたのもの。",
-      "description": "kortix.yamlでエージェント、ツール、トリガーを定義。piエージェントをスキルで拡張し、@kortix/sdkと@kortix/uiで構築し、変更をGitで管理できます。"
-    },
-    "tools": {
-      "title": "エージェントはいつものアプリで働く",
-      "description": "3,000 以上のアプリをワンクリックで。さらに MCP、OpenAPI、Postman、GraphQL、生の HTTP にも対応。",
-      "channel": "Kortix を {channel} に追加し、ボットを招待して、タスクと一緒にメンションしてください。"
-    },
-    "work": {
-      "title": "エージェントは完成した仕事を届ける",
-      "description": "各セッションは専用の隔離されたクラウドコンピューターで動きます。セッションの作業は、人が承認するチェンジリクエストを通じて main に届きます。"
-    },
     "finish": {
       "title": "アカウントを作成",
       "description": "500 クレジット付きの 7 日間無料トライアルを開始します。カードが必要です。"
-    },
-    "art": {
-      "workspace": "あなたのワークスペース",
-      "chat": "新しいチャット",
-      "pasted": "またパイプラインを貼ります",
-      "sessions": "セッション",
-      "agents": "エージェント",
-      "skills": "スキル",
-      "memory": "メモリ",
-      "launch": "ローンチ計画",
-      "slackAsk": "@Kortix 告知文の下書きをお願い",
-      "toolsTitle": "新規リード",
-      "toolsAsk": "今週の新規リードにフォローアップして",
-      "apps": "3,000 以上のアプリ",
-      "changeTitle": "週次パイプラインレポート",
-      "changeMeta": "エージェントが作成したチェンジリクエスト",
-      "review": "レビュー待ち",
-      "approve": "承認",
-      "aloneReply": "わかりました。比較できるよう、先週の数字も貼り付けてください。",
-      "launchReply": "計画ができました：3つのフェーズ、担当者、日程。",
-      "toolGmail": "新しいリードを12件発見",
-      "toolHubspot": "12件の連絡先を更新",
-      "toolSlack": "#sales に要約を投稿",
-      "toolsDone": "各リードへのフォローアップを下書きしました。",
-      "working": "対応中…",
-      "openInKortix": "Kortix で開く",
-      "changeLeads": "新規リード12件へのフォローアップ",
-      "mailToAgent": "agent@acme.kortix.email 宛",
-      "teamsPosts": "投稿",
-      "teamsFiles": "ファイル"
     }
   },
   "workspaceOnboarding": {

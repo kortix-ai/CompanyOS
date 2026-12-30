@@ -4302,71 +4302,9 @@
   "signup": {
     "home": "Início do Kortix",
     "signIn": "Entrar",
-    "continue": "Continuar",
-    "progress": "Passo {current} de {total}",
-    "skipIntro": "Pular para o cadastro",
-    "team": {
-      "title": "Onde sua equipe trabalha?",
-      "description": "O Kortix é o CompanyOS de código aberto. Escolha uma opção para ver como ele se encaixa.",
-      "email": "E-mail",
-      "solo": "Só eu por enquanto",
-      "teams": "Microsoft Teams"
-    },
-    "alone": {
-      "title": "Hoje, cada um usa IA sozinho",
-      "description": "Chats separados, o mesmo contexto colado várias vezes e resultados presos na aba de uma só pessoa."
-    },
-    "together": {
-      "title": "Um workspace para pessoas e agentes",
-      "description": "Trabalhe no workspace Kortix. A equipa partilha agentes, skills e memória da empresa na web, no Slack ou na CLI.",
-      "channel": "A equipa pede tarefas aos agentes diretamente no {channel}. Cada conversa é uma sessão no workspace Kortix partilhado."
-    },
-    "memory": {
-      "title": "Um framework por baixo. Um repositório seu.",
-      "description": "kortix.yaml define agentes, ferramentas e gatilhos. Expanda agentes pi com skills, use @kortix/sdk e @kortix/ui e guarde cada alteração no Git."
-    },
-    "tools": {
-      "title": "Os agentes trabalham nos apps que você já usa",
-      "description": "Mais de 3.000 apps com um clique, além de MCP, OpenAPI, Postman, GraphQL e HTTP direto.",
-      "channel": "Adicione o Kortix ao {channel}, convide o bot e mencione-o com uma tarefa."
-    },
-    "work": {
-      "title": "Os agentes entregam trabalho pronto",
-      "description": "Cada sessão roda em seu próprio computador na nuvem isolado. O trabalho da sessão chega à main por um change request que uma pessoa aprova."
-    },
     "finish": {
       "title": "Crie sua conta",
       "description": "Comece um teste grátis de 7 dias com 500 créditos. É necessário um cartão."
-    },
-    "art": {
-      "workspace": "Seu workspace",
-      "chat": "Novo chat",
-      "pasted": "Aqui está o pipeline de novo",
-      "sessions": "Sessões",
-      "agents": "Agentes",
-      "skills": "Skills",
-      "memory": "Memória",
-      "launch": "Plano de lançamento",
-      "slackAsk": "@Kortix escreva o anúncio",
-      "toolsTitle": "Novos leads",
-      "toolsAsk": "Faça o follow-up dos novos leads desta semana",
-      "apps": "Mais de 3.000 apps",
-      "changeTitle": "Relatório semanal do pipeline",
-      "changeMeta": "Change request aberto por um agente",
-      "review": "Pronto para revisão",
-      "approve": "Aprovar",
-      "aloneReply": "Claro. Cole também os números da semana passada para eu comparar.",
-      "launchReply": "O plano está pronto: três fases, responsáveis e datas.",
-      "toolGmail": "12 novos leads encontrados",
-      "toolHubspot": "12 contatos atualizados",
-      "toolSlack": "Resumo publicado em #sales",
-      "toolsDone": "Escrevi um follow-up para cada lead.",
-      "working": "Trabalhando nisso…",
-      "openInKortix": "Abrir no Kortix",
-      "changeLeads": "Follow-ups para 12 novos leads",
-      "mailToAgent": "para agent@acme.kortix.email",
-      "teamsPosts": "Publicações",
-      "teamsFiles": "Arquivos"
     }
   },
   "workspaceOnboarding": {

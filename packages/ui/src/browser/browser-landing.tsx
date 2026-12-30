@@ -197,7 +197,7 @@ export function BrowserLanding({
         ))}
       {loadingApps ? (
         <div role="status" className="text-muted-foreground flex items-center gap-2 px-2 text-sm">
-          <span aria-hidden="true"><Loading /></span>
+          <Loading />
           {tOnboardingApps('loading')}
         </div>
       ) : unavailableApps ? (

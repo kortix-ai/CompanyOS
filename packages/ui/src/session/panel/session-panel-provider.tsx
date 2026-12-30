@@ -46,9 +46,8 @@ import {
   useSessionPanelMemoryStore,
 } from '../../internal/stores/session-panel-memory-store';
 import { useUserPreferencesStore } from '../../internal/stores/user-preferences-store';
-import { getProjectSession, listApps, SANDBOX_PORTS, type ProjectSession } from '@kortix/sdk';
-import { contract, qk } from '@kortix/sdk/react';
-import { withStaleChunkRecovery } from '../../internal/lib/chunk-reload';
+import { getProjectSession, SANDBOX_PORTS, type ProjectSession } from '@kortix/sdk';
+import { qk } from '@kortix/sdk/react';
 import { SessionPanelPending } from './session-panel-pending';
 import { useQueryClient } from '@tanstack/react-query';
 import { FileTextIcon as FileText } from '@phosphor-icons/react';
@@ -87,10 +86,11 @@ const SessionFilesBooting = lazy(() =>
 const SessionFilesExplorer = lazy(() =>
   import('./session-files-explorer').then((m) => ({ default: m.SessionFilesExplorer })),
 );
-let appPreviewModule: Promise<typeof import('./easy/app-preview')> | undefined;
-const loadAppPreview = () => (appPreviewModule ??= import('./easy/app-preview'));
-const AppPreview = lazy(withStaleChunkRecovery(async () => ({ default: (await loadAppPreview()).AppPreview })));
-const AppPreviewBooting = lazy(withStaleChunkRecovery(async () => ({ default: (await loadAppPreview()).AppPreviewBooting })));
+const loadAppPreview = () => import('./easy/app-preview');
+const AppPreview = lazy(() => loadAppPreview().then((m) => ({ default: m.AppPreview })));
+const AppPreviewBooting = lazy(() =>
+  loadAppPreview().then((m) => ({ default: m.AppPreviewBooting })),
+);
 const FilePreview = lazy(() =>
   import('./easy/file-preview').then((m) => ({ default: m.FilePreview })),
 );
@@ -515,16 +515,9 @@ export function SessionPanelProvider({
       // port landing for that. Guarding on `output.url` here silently ate the
       // click (the browser button did nothing), which reads as broken.
       if (output.kind === 'app') {
-        // Start the body and its inventory alongside the detail shell, not after it paints.
-        // React.lazy owns recovery when the shared import is rendered.
+        // Fetch the body with the detail shell, not after it paints. `lazy`
+        // reports a failed import when the body renders.
         void loadAppPreview().catch(() => {});
-        if (projectId && !booting) {
-          void queryClient.prefetchQuery({
-            queryKey: qk.project.apps(projectId),
-            queryFn: () => listApps(projectId),
-            ...contract('inventory'),
-          });
-        }
         const pending = <SessionPanelPending preview onClose={closeDetail} />;
         track('deliverable_opened', { kind: output.kind, source });
         openDetail({
@@ -545,16 +538,16 @@ export function SessionPanelProvider({
             >
               <Suspense fallback={pending}>
                 <AppPreview
-                  url={output.url ?? ''}
-                  name={displayName}
-                  sandboxId={output.sandboxId}
-                  historyKey={output.sandboxId ? `${sessionId}:${output.sandboxId}` : sessionId}
-                  projectId={projectId}
-                  shareContext={
-                    projectId && projectSessionId
-                      ? { projectId, sessionId: projectSessionId }
-                      : undefined
-                  }
+                url={output.url ?? ''}
+                name={displayName}
+                sandboxId={output.sandboxId}
+                historyKey={output.sandboxId ? `${sessionId}:${output.sandboxId}` : sessionId}
+                projectId={projectId}
+                shareContext={
+                  projectId && projectSessionId
+                    ? { projectId, sessionId: projectSessionId }
+                    : undefined
+                }
                   onClose={closeDetail}
                   onSendToAgent={() => sendAppToAgent(output)}
                 />
@@ -615,8 +608,6 @@ export function SessionPanelProvider({
     },
     [
       getServiceUrl,
-      booting,
-      queryClient,
       closeDetail,
       openDetail,
       setPanelSplit,

@@ -5,7 +5,6 @@ import { SessionOutcomesBridge } from '../session/outcomes/session-outcomes-brid
 import { SessionPanelProvider } from '../session/panel/session-panel-provider';
 import { SessionPanelPending } from '../session/panel/session-panel-pending';
 import { useOptionalSessionPanel } from '../internal/stores/session-panel-context';
-import { withStaleChunkRecovery } from '../internal/lib/chunk-reload';
 import { ProviderPoolDraftBoundary } from '../session/overrides/provider-pool-draft-context';
 import { PanelHeaderSwitcher } from '../session/panel/session-panel-header';
 import { SessionWallpaperLayerContext } from '../session/panel/session-wallpaper-layer';
@@ -44,9 +43,9 @@ const SessionMobileModal = lazy(() =>
 const BrowserPanel = lazy(() =>
   import('../browser/browser-panel').then((m) => ({ default: m.BrowserPanel })),
 );
-const SessionDetailPanel = lazy(withStaleChunkRecovery(() =>
+const SessionDetailPanel = lazy(() =>
   import('../session/panel/session-detail-panel').then((m) => ({ default: m.SessionDetailPanel })),
-));
+);
 const MobileToolDrawer = lazy(() =>
   import('../session/panel/mobile-tool-drawer').then((m) => ({ default: m.MobileToolDrawer })),
 );
@@ -291,7 +290,7 @@ function useSessionPanelBody({
   if (!active) return null;
 
   const panelBody = (
-    <Suspense fallback={<SessionPanelBodyPending sessionId={sessionId} />}>
+    <Suspense fallback={<SessionPanelBodyPending />}>
       <div className="relative h-full w-full">
         {terminalActivated && (
           <div className={cn('absolute inset-0', !showTerminal && 'hidden')}>
@@ -322,19 +321,12 @@ function useSessionPanelBody({
   return panelBody;
 }
 
-function SessionPanelBodyPending({ sessionId }: { sessionId: string }) {
+function SessionPanelBodyPending() {
   const panel = useOptionalSessionPanel();
-  const pendingPreview = useKortixComputerStore((s) =>
-    s.pendingQuickView?.sessionId === sessionId && s.pendingQuickView.view === 'browser',
-  );
-  const closePanel = useKortixComputerStore((s) => s.setIsSidePanelOpen);
-  const onClose = panel?.terminalOpen ? panel.closeTerminal : panel?.closeDetail;
-  return (
-    <SessionPanelPending
-      preview={pendingPreview || panel?.detail?.key.startsWith('app:')}
-      onClose={onClose ?? (() => closePanel(false))}
-    />
-  );
+  const isSidePanelOpen = useKortixComputerStore((s) => s.isSidePanelOpen);
+  // The phone's cards sit in a modal with its own close: no second one there.
+  const onClose = panel?.terminalOpen ? panel.closeTerminal : isSidePanelOpen ? panel?.closeDetail : undefined;
+  return <SessionPanelPending preview={panel?.detail?.key.startsWith('app:')} onClose={onClose} />;
 }
 
 // The provider wraps BOTH panels. It has to: the docked cards column renders

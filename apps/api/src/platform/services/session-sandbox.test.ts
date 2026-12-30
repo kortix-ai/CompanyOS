@@ -998,6 +998,85 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     expect(providerCreateOpts[0]?.snapshot).toBe('snap-test-1');
   });
 
+  test('the enrolled project relay boots its exact non-shared template', async () => {
+    activeRouting = {
+      activeProvider: 'platinum',
+      activeExternalTemplateId: 'tpl_reviewed_relay',
+      activeSnapshotName: 'snap-project-relay',
+    };
+    imageResolutionQueue.push({
+      snapshotName: 'snap-project-relay',
+      slug: 'project-relay',
+      contentHash: 'relay-hash',
+      isDefault: false,
+      built: false,
+    });
+    const opened = waitFor((resolve) => {
+      onComputeOpened = resolve;
+    });
+
+    await provisionSessionSandbox({
+      ...baseOpts(),
+      secretRelayEnrollment: {
+        platinum_secret_relay_v1: true,
+        platinum_secret_relay_template: 'tpl_reviewed_relay',
+      },
+    });
+    await opened;
+
+    expect(providerIdCreateCalls).toEqual(['tpl_reviewed_relay']);
+    expect(providerCreateCalls).toBe(1);
+    expect(providerCreateOpts[0]?.envVars).toMatchObject({ KORTIX_PLATINUM_SECRET_RELAY: '1' });
+  });
+
+  test.each(['template', 'name', 'provider', 'repository', 'kill-switch'])('enrolled relay refuses a mismatched %s fence before create', async (fence) => {
+    const previousSwitch = process.env.KORTIX_SESSION_BOOT_BY_TEMPLATE_ID;
+    if (fence === 'kill-switch') process.env.KORTIX_SESSION_BOOT_BY_TEMPLATE_ID = '0';
+    activeRouting = {
+      activeProvider: fence === 'provider' ? 'other' : 'platinum',
+      activeExternalTemplateId: fence === 'template' ? 'tpl_other' : 'tpl_reviewed_relay',
+      activeSnapshotName: fence === 'name' ? 'snap-other' : 'snap-project-relay',
+    };
+    imageResolutionQueue.push({
+      snapshotName: 'snap-project-relay', slug: 'project-relay', contentHash: 'relay-hash', isDefault: false, built: false,
+    });
+    const failed = waitFor((resolve) => { onProviderEvent = resolve; });
+    try {
+      await provisionSessionSandbox({
+        ...baseOpts(),
+        ...(fence === 'repository' ? { allowProjectImage: false } : {}),
+        secretRelayEnrollment: {
+          platinum_secret_relay_v1: true,
+          platinum_secret_relay_template: 'tpl_reviewed_relay',
+        },
+      });
+      await failed;
+      expect(recordedEvents.at(-1)?.outcome).toBe('error');
+      expect(providerCreateCalls).toBe(0);
+      expect(providerIdCreateCalls).toEqual([]);
+      expect(computeSessionsOpened).toEqual([]);
+    } finally {
+      if (previousSwitch === undefined) delete process.env.KORTIX_SESSION_BOOT_BY_TEMPLATE_ID;
+      else process.env.KORTIX_SESSION_BOOT_BY_TEMPLATE_ID = previousSwitch;
+    }
+  });
+
+  test('an unenrolled non-shared project template still boots by name', async () => {
+    activeRouting = {
+      activeProvider: 'platinum',
+      activeExternalTemplateId: 'tpl_custom',
+      activeSnapshotName: 'snap-custom',
+    };
+    imageResolutionQueue.push({
+      snapshotName: 'snap-custom', slug: 'custom', contentHash: 'custom-hash', isDefault: false, built: false,
+    });
+    const opened = waitFor((resolve) => { onComputeOpened = resolve; });
+    await provisionSessionSandbox(baseOpts());
+    await opened;
+    expect(providerIdCreateCalls).toEqual([]);
+    expect(providerCreateOpts[0]?.snapshot).toBe('snap-custom');
+  });
+
   test('the resolved image name-boots when its name differs from the activated image', async () => {
     activeRouting = {
       activeProvider: 'platinum',

@@ -1156,7 +1156,10 @@ async function createAttemptSandbox(
     routing: state.activeRouting,
     providerName,
     providerSupportsIdBoot: typeof provider.createFromExternalId === 'function',
-    imageIsDefault: image.isDefault,
+    // A reviewed relay enrollment selects an exact project template, not a
+    // shared default. The provider/name/repository gates still apply, and
+    // requirePlatinumRelayTemplate below validates the enrolled ID before create.
+    imageIsDefault: image.isDefault || opts.secretRelayEnrollment?.[PLATINUM_SECRET_RELAY_ENROLLED] === true,
     imageSnapshotName: image.snapshotName,
     disabledForSession: state.idBootDisabled || opts.allowProjectImage === false,
   });

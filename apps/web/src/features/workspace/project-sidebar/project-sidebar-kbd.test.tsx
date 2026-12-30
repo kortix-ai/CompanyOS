@@ -403,6 +403,8 @@ function seedAppDeploy(client: QueryClient, allowed: boolean, projectId = 'synth
     }),
     { allowed },
   );
+  // The Agents list, as the API answers it: with no server here its read fails at once and re-renders without end.
+  client.setQueryData(qk.project.botList(projectId, true), []);
 }
 const seedAppDeployer = (client: QueryClient) => seedAppDeploy(client, true);
 

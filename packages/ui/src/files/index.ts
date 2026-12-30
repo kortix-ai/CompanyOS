@@ -60,6 +60,7 @@ export {
 } from './project/hooks/use-change-requests';
 export { useSelectedVersion } from './project/store/version-store';
 export { workspaceFileSource } from './runtime/file-source';
+export { useDriveMediaStream } from './runtime/hooks/use-media-stream';
 export { useWorkspaceSearch } from './runtime/hooks/use-workspace-search';
 export { SandboxFileExplorer } from './runtime/sandbox-file-explorer';
 export { CodeEditor } from './editor/lazy-code-editor';

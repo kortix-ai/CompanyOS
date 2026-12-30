@@ -78,9 +78,22 @@ describe('session drive files', () => {
     ]);
 
     await readFileAsBlob('/workspace/report.md');
-    await readFile('/drives/unmounted/a.txt');
-    expect(sandboxReads).toEqual(['/workspace/report.md', '/drives/unmounted/a.txt']);
+    // A relative path no mount has can be a workspace folder of that name.
+    await readFile('drives/unmounted/a.txt');
+    expect(sandboxReads).toEqual(['/workspace/report.md', 'drives/unmounted/a.txt']);
     expect(driveReads).toHaveLength(2);
+  });
+
+  test('a folder the session does not mount, or a mount lookup that fails, is refused: never a read of the computer', async () => {
+    openSession();
+    await expect(readFile('/drives/unmounted/a.txt')).rejects.toMatchObject({ status: 403, code: 'drive_not_mounted' });
+    undo?.();
+    // Nothing cached and no backend: the lookup itself fails.
+    undo = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 's-unread', queryClient: new QueryClient() });
+    await expect(readFileAsBlob('/drives/me/a.gif')).rejects.toThrow();
+    await expect(readFileAsBlob('drives/me/a.gif')).rejects.toThrow();
+    expect(sandboxReads).toEqual([]);
+    expect(driveReads).toEqual([]);
   });
 
   test('mounts the page knows read with no session, and before its session', async () => {
@@ -89,9 +102,9 @@ describe('session drive files', () => {
     const knownMounts = async () => [{ driveId: 'known', mountPath: '/drives/me', subdir: '/Users/alex' }];
     undo = setSessionDriveFilesScope({ projectId: 'p1', sessionId: null, queryClient, knownMounts });
     await readFileAsBlob('/drives/me/a.gif');
-    await readFileAsBlob('/drives/company/b.gif');
+    await expect(readFileAsBlob('/drives/company/b.gif')).rejects.toMatchObject({ code: 'drive_not_mounted' });
     expect(driveReads).toEqual([{ driveId: 'known', path: '/Users/alex/a.gif' }]);
-    expect(sandboxReads).toEqual(['/drives/company/b.gif']);
+    expect(sandboxReads).toEqual([]);
     undo();
     // A failed read of them falls back to the session's own.
     undo = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 's1', queryClient, knownMounts: () => Promise.reject(new Error('offline')) });

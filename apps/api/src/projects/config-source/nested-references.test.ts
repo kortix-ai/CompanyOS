@@ -5,7 +5,7 @@
  * every read. Every fixture is synthetic.
  */
 import { describe, expect, test } from 'bun:test';
-import { boundedFileReader, readAhead, readBudget, type VersionReader } from '../config-volume/record';
+import { boundedFileReader, readBudget, type VersionReader } from '../config-volume/record';
 import { MAX_PARSED_MODULE_BYTES } from '../../config-releases/import-resolution';
 import { MAX_NESTED_MODULES, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedReadRefusal, type NestedFiles } from './nested-references';
 
@@ -283,62 +283,64 @@ describe('a listing or a read the version refuses fails the walk closed (A4.9 ro
 });
 
 
-describe('the walk with its reads started ahead', () => {
-  /** `reader`, each read a macrotask long: the most reads at once, and every file read. */
-  function measured(reader: VersionReader) {
-    const seen = { inFlight: 0, most: 0, reads: [] as string[] };
-    const read: VersionReader['read'] = async (path) => {
-      seen.reads.push(path);
-      seen.most = Math.max(seen.most, ++seen.inFlight);
-      await new Promise((resolve) => setImmediate(resolve));
-      return reader.read(path).finally(() => seen.inFlight--);
+/**
+ * The walk of a config save reads the modules it already knows of together
+ * (`NestedFiles.ahead`): one storage read at a time took seconds of every
+ * change request merge. Reading ahead decides nothing.
+ */
+describe('modules read ahead', () => {
+  const TOOLS = 24;
+  const wide = () =>
+    Object.fromEntries(Array.from({ length: TOOLS }, (_, i) => [`tools/pack/t${String(i).padStart(2, '0')}.ts`, i === TOOLS - 1 ? "import '../../memory/x';\n" : 'export {};\n']));
+  const raw = { tools: { pack: 'tools/pack/t00.ts' } };
+
+  /** `tree` as a volume that logs its reads and how many ran at once; `fail` names a path whose read fails. */
+  function counted(tree: Record<string, string>, fail?: string) {
+    const inner = volume(tree);
+    const seen = { reads: [] as string[], live: 0, peak: 0 };
+    const reader: VersionReader = {
+      list: inner.list,
+      read: async (path) => {
+        seen.reads.push(path);
+        seen.peak = Math.max(seen.peak, ++seen.live);
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+        seen.live--;
+        if (path === fail) throw new Error(`the read of ${path} failed`);
+        return inner.read(path);
+      },
     };
-    return { seen, reader: { ...reader, read } };
+    return { reader, seen };
   }
-  /** The files of `reader` as a save checks them, `max` bytes in all. */
-  const filesOf = (reader: VersionReader, max = 1_000_000) => {
-    const reading = readAhead(reader, { window: 4, maxFileBytes: MAX_PARSED_MODULE_BYTES, maxBytes: max });
-    return { ...nestedFilesOf(boundedFileReader(reading.reader, readBudget(max), nestedReadRefusal)), ahead: reading.ahead };
-  };
-  const names = Array.from({ length: 10 }, (_, i) => `t${i}`);
-  const raw = { tools: Object.fromEntries(names.map((name) => [name, `tools/${name}.ts`])) };
-  const tree: Record<string, string> = {
-    ...Object.fromEntries(names.map((name) => [`tools/${name}.ts`, "import './lib/shared';\n"])),
-    'tools/lib/shared.ts': "import '../../memory/notes';\n",
-  };
+  const walk = (reader: VersionReader, max: number, ahead: boolean) =>
+    nestedContentDeclarations(raw, nestedFilesOf(boundedFileReader(reader, readBudget(max), nestedReadRefusal), { ahead })).then(pairs, (err: Error) => `${err.name}: ${err.message}`);
 
-  test('finds what the walk finds without it, reads each module once, and never more than the bound ahead', async () => {
-    const plain = nestedFilesOf(boundedFileReader(volume(tree), readBudget(1_000_000), nestedReadRefusal));
-    const { seen, reader } = measured(volume(tree));
-    const found = await nestedContentDeclarations(raw, filesOf(reader));
-    expect(found).toEqual(await nestedContentDeclarations(raw, plain));
-    expect(found).toHaveLength(10);
-    expect(seen.reads.sort()).toEqual(Object.keys(tree).sort());
-    // 4 ahead, and the one the walk waits for.
-    expect(seen.most).toBe(4 + 1);
+  test('the modules of a tool folder are read together, at most 8 at once, each once, with the same answer', async () => {
+    const one = counted(wide());
+    const many = counted(wide());
+    const expected = await walk(one.reader, 100_000, false);
+    expect(await walk(many.reader, 100_000, true)).toEqual(expected);
+    expect(expected).toEqual(['tools.pack.imports memory/x ../../memory/x']);
+    expect([one.seen.peak, many.seen.peak]).toEqual([1, 8]);
+    expect([...many.seen.reads].sort()).toEqual(Object.keys(wide()).sort());
   });
 
-  test('stops at the same file past the byte bound, with what it found before it', async () => {
-    const max = Buffer.byteLength(tree['tools/t0.ts']!) * 3 + 5;
-    const stop = (files: NestedFiles) => nestedContentDeclarations(raw, files).then(() => null, (err: NestedCheckTooLargeError) => ({ unit: err.unit, module: err.module, found: err.found }));
-    const plain = await stop(nestedFilesOf(boundedFileReader(volume(tree), readBudget(max), nestedReadRefusal)));
-    expect(plain?.unit).toBe('bytes');
-    expect(await stop(filesOf(measured(volume(tree)).reader, max))).toEqual(plain);
+  test('past the shared byte bound: the same refusal, and nothing past the bound is read', async () => {
+    const one = counted(wide());
+    const many = counted(wide());
+    const expected = await walk(one.reader, 100, false);
+    expect(await walk(many.reader, 100, true)).toEqual(expected);
+    expect(expected).toContain('NestedCheckTooLargeError');
+    expect([...many.seen.reads].sort()).toEqual([...one.seen.reads].sort());
   });
 
-  test('a walk that stops leaves at most the bound of reads behind it', async () => {
-    const many = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`tools/m${String(i).padStart(2, '0')}.ts`, 'export {};\n']));
-    const { seen, reader } = measured(volume({ ...many, 'tools/m03.ts': 'x'.repeat(MAX_PARSED_MODULE_BYTES + 1) }));
-    const tools = Object.fromEntries(Object.keys(many).map((path, i) => [`m${i}`, path]));
-    await expect(nestedContentDeclarations({ tools }, filesOf(reader, 100_000_000))).rejects.toThrow(NestedCheckTooLargeError);
-    for (let turn = 0; turn < 200; turn++) await new Promise((resolve) => setImmediate(resolve));
-    // The 3 modules before the one too large to parse, and the 4 started ahead.
-    expect(seen.reads.length).toBeLessThanOrEqual(3 + 4);
+  test('a read that fails ahead is read again by the walk, and its failure is the answer', async () => {
+    const { reader } = counted(wide(), 'tools/pack/t05.ts');
+    expect(await walk(reader, 100_000, true)).toBe('Error: the read of tools/pack/t05.ts failed');
   });
 
-  test('a module whose read fails fails the walk, also when it was started ahead', async () => {
-    const base = volume(tree);
-    const failing: VersionReader = { ...base, read: async (path) => (path === 'tools/t7.ts' ? Promise.reject(new Error('synthetic read fault')) : base.read(path)) };
-    await expect(nestedContentDeclarations(raw, filesOf(failing))).rejects.toThrow('synthetic read fault');
+  test('a module too large to parse is refused unread', async () => {
+    const { reader, seen } = counted({ ...wide(), 'tools/pack/t07.ts': 'x'.repeat(MAX_PARSED_MODULE_BYTES + 1) });
+    expect(await walk(reader, 10_000_000, true)).toContain('tools/pack/t07.ts is larger');
+    expect(seen.reads).not.toContain('tools/pack/t07.ts');
   });
 });

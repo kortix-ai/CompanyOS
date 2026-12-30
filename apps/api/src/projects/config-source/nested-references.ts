@@ -53,8 +53,8 @@ export interface NestedFiles {
   list(folder: string, recursive: boolean): Promise<string[]>;
   /** The size of the file at `path` as its folder lists it, when known: the walk refuses a module too large to parse before it reads it. */
   size?(path: string): Promise<number | null | undefined>;
-  /** Start reading these files: the walk reads them next (config-volume/record.ts `readAhead`). */
-  ahead?(paths: readonly string[]): void;
+  /** Fetches modules the walk is about to read, several at once. It decides nothing and never throws: `read` answers for each file. */
+  ahead?(paths: readonly string[]): Promise<void>;
 }
 
 /**
@@ -65,13 +65,16 @@ export interface NestedFiles {
  * bound passed: `listing_too_large`, which the save answers
  * `config_change_too_large`; a fault). A read past the bounds of a
  * `boundedFileReader` built with {@link nestedReadRefusal} throws
- * {@link NestedCheckTooLargeError}.
+ * {@link NestedCheckTooLargeError}. `ahead`: the walk may read several modules
+ * at once; for a version on the volume, where each read is a call to the
+ * store. A git reader starts processes per read, and stays one at a time.
  */
-export function nestedFilesOf(reader: SizedVersionReader): NestedFiles {
+export function nestedFilesOf(reader: SizedVersionReader, opts: { ahead?: boolean } = {}): NestedFiles {
   return {
     read: async (path) => ((await reader.size(path)) === undefined ? null : (await reader.read(path))[0]),
     list: async (folder, recursive) => (await reader.list(folder, recursive)).map(([path]) => path),
     size: (path) => reader.size(path),
+    ...(opts.ahead ? { ahead: (paths: readonly string[]) => reader.ahead(paths, MAX_PARSED_MODULE_BYTES) } : {}),
   };
 }
 
@@ -312,17 +315,24 @@ async function moduleImportReferences(raw: Record<string, unknown>, files: Neste
     return importsOf(module, text);
   };
   const parsed = new Map<string, string[] | null>();
-  // The walk reads one module at a time, in order: the reads it will ask for start as soon as it knows them.
-  const ahead = (modules: readonly string[]) => files.ahead?.(modules.filter((module) => parsesImports(module) && !parsed.has(module)));
+  // Reading ahead: the modules known so far, fetched together; each is still read, bounded and parsed in the walk's order.
+  const asked = new Set<string>();
+  const ahead = async (modules: readonly string[]) => {
+    if (!files.ahead) return;
+    const next = [...new Set(modules)].filter((path) => !asked.has(path) && !parsed.has(path) && parsesImports(path)).slice(0, MAX_NESTED_MODULES - count);
+    for (const path of next) asked.add(path);
+    if (next.length > 1) await files.ahead(next);
+  };
+  await ahead(roots.flatMap(({ modules }) => modules));
   // Follows the imports of `modules` for `key`: the modules it newly takes that the version holds.
   const follow = async (key: string, seen: Set<string>, modules: readonly string[]): Promise<string[]> => {
     const taken: string[] = [];
     const queue = [...modules];
-    ahead(modules);
     while (queue.length > 0) {
       const module = queue.shift()!;
       if (seen.has(module)) continue;
       seen.add(module);
+      if (!parsed.has(module) && !asked.has(module)) await ahead([module, ...queue]);
       if (!parsed.has(module)) parsed.set(module, await importsAt(module));
       const imports = parsed.get(module);
       if (imports === null || imports === undefined) continue;
@@ -342,7 +352,6 @@ async function moduleImportReferences(raw: Record<string, unknown>, files: Neste
         for (const candidate of candidates) {
           if (await holds(candidate)) {
             queue.push(candidate);
-            ahead([candidate]);
             break;
           }
         }
@@ -350,7 +359,6 @@ async function moduleImportReferences(raw: Record<string, unknown>, files: Neste
     }
     return taken;
   };
-  ahead(roots.flatMap(({ modules }) => modules));
   for (const { key, modules, tool } of roots) {
     const seen = new Set<string>();
     const taken = await follow(key, seen, modules);

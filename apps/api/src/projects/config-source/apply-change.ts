@@ -194,7 +194,6 @@
  * does (503 or 409 with that code). The caller learns the outcome from the
  * head: the next read of the versions (or the next write, which reconciles).
  */
-import { MAX_PARSED_MODULE_BYTES } from '../../config-releases/import-resolution';
 import { failureNames } from '../../shared/error-cause';
 import {
   CONFIG_CHANGE_MAX_BYTES,
@@ -294,7 +293,7 @@ import {
 } from '../config-volume/index';
 import { storeCompiledVersion, versionReaderOf, type ReadBounds } from '../config-volume/compiled';
 import { CONFIG_PATH_MAX_BYTES, recordVersionPaths } from '../config-volume/paths';
-import { CONFIG_COMPILE_MAX_READ_BYTES, boundedFileReader, compileFromReader, emptyRecord, listKey, readAhead, readBudget, recordedFile, type CompileRecord, type CompiledVersion, type VersionReader } from '../config-volume/record';
+import { CONFIG_COMPILE_MAX_READ_BYTES, boundedFileReader, compileFromReader, emptyRecord, listKey, readBudget, recordedFile, type CompileRecord, type CompiledVersion, type VersionReader } from '../config-volume/record';
 import { normalizeTreePath } from '../git/mirror';
 import type { GitBackedProject } from '../git/types';
 import { withProjectGitAuth } from '../lib/git';
@@ -314,7 +313,7 @@ import { ConfigVersionInvalidError, GIT_VERSION_ID, VOLUME_VERSION_ID, servableV
 /** The most saves one change sends: the first, and two after a `head_moved` with no conflict. */
 export const MAX_SAVES = 3;
 
-/** The stats (and the reads of the files they find) one version view runs at once, and the reads the nested check starts ahead. */
+/** The stats (and the reads of the files they find) one version view runs at once. */
 const STAT_CONCURRENCY = 8;
 
 /** The time the secret scan's diffs of one change may take in all; after it, every line of the remaining files is scanned. */
@@ -1423,10 +1422,7 @@ export async function contentDeclarationRefusal(
 }
 
 /** The files of a version for a walk past the manifest: it reads within the compile's read bounds, and fails closed past them. */
-export const boundedFilesOf = (reader: VersionReader): NestedFiles => {
-  const reading = readAhead(reader, { window: STAT_CONCURRENCY, maxFileBytes: MAX_PARSED_MODULE_BYTES, maxBytes: CONFIG_COMPILE_MAX_READ_BYTES });
-  return { ...nestedFilesOf(boundedFileReader(reading.reader, readBudget(CONFIG_COMPILE_MAX_READ_BYTES), nestedReadRefusal)), ahead: reading.ahead };
-};
+export const boundedFilesOf = (reader: VersionReader): NestedFiles => nestedFilesOf(boundedFileReader(reader, readBudget(CONFIG_COMPILE_MAX_READ_BYTES), nestedReadRefusal), { ahead: true });
 
 /**
  * The content paths of the nested declarations (`nestedContentDeclarations`)

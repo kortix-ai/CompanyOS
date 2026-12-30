@@ -9,19 +9,14 @@
  * - The request reads `merged` only once the save landed and is recorded.
  * - A save that fails after the answer leaves the request open, unclaimed and
  *   with its files: the next merge lands it.
- * - What a merge spent its time on before the save: with `path_access` on it
- *   reads every module the config's tools load, once each and not one by one.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, jest, spyOn, test } from 'bun:test';
 import type { Workspace } from './helpers/config-volume-write-refusal';
 
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { fakePlatinum } = await import('./helpers/fake-config-volume');
-const { heldChangeFixtures, ROSTER } = await import('./helpers/held-change-fixtures');
+const { heldChangeFixtures } = await import('./helpers/held-change-fixtures');
 const { settledOnFakeClock, untilOnFakeClock } = await import('./helpers/fake-clock');
-const { eq } = await import('drizzle-orm');
-const { projects } = await import('@kortix/db');
-const { db } = await import('../shared/db');
 const requestDeadline = await import('../middleware/request-deadline');
 
 const REQUEST_DEADLINE_MS = 25_000;
@@ -124,43 +119,5 @@ describe('a held merge that outlasts the request deadline', () => {
     expect(fake.writes.slice(mark)).toEqual([]);
     expect(await read(w, crId)).toMatchObject({ status: 'open' });
     expect((await merge(w, crId)).status).toBe(200);
-  });
-});
-
-describe('the reads of a held merge with path_access on', () => {
-  test('the modules of 12 tools and the one they share are read once each, 8 at once', async () => {
-    const tools = Array.from({ length: 12 }, (_, i) => `tool_${i}`);
-    const modules = Object.fromEntries(tools.map((name, i) => [`tools/${name}/main.ts`, `import { shared } from '../lib/shared';\nexport default shared(${i});\n`]));
-    const roster = `${ROSTER}tools:\n${tools.map((name) => `  ${name}: tools/${name}/main.ts\n`).join('')}`;
-    const { w, writers } = await fx.served({}, { ...modules, 'tools/lib/shared.ts': 'export const shared = (n: number) => n;\n' }, roster);
-    const held = await call(fx.as(w, writers.agentToken), 'PUT', `/v1/projects/${w.projectId}/default-agent`, { agent: 'narrow' });
-    expect(held).toMatchObject({ status: 202 });
-    const crId = (held.body.change_request as { cr_id: string }).cr_id;
-    // Held before the flag went on: it has no revision to name.
-    await db
-      .update(projects)
-      .set({ metadata: { experimental: { config_volume: true, path_access: true } } })
-      .where(eq(projects.projectId, w.projectId));
-
-    fake.slow = true;
-    fake.resetInFlight();
-    const mark = fake.calls.length;
-    // Measured at the commit: the steps after a save read the tools too.
-    let calls: string[] = [];
-    let most = 0;
-    fake.beforeCommit = () => {
-      calls = fake.calls.slice(mark);
-      most = fake.maxInFlight;
-    };
-    try {
-      expect(await call(w, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {})).toMatchObject({ status: 200 });
-    } finally {
-      fake.slow = false;
-      fake.beforeCommit = null;
-    }
-    const read = calls.filter((name) => /^content \/tools\//.test(name));
-    expect(read.sort()).toEqual([...tools.map((name) => `content /tools/${name}/main.ts`), 'content /tools/lib/shared.ts'].sort());
-    // 8 reads, and a listing the walk asks for meanwhile.
-    expect(most).toBeGreaterThanOrEqual(8);
   });
 });

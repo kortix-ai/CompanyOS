@@ -93,6 +93,8 @@ export interface FilePreviewModalProps extends FilePreviewState {
   extraActions?: ReactNode;
   /** Public share context. Omit for non-session file surfaces. */
   shareContext?: { projectId: string; sessionId: string };
+  /** The file in the Drive page (`useDriveLink`), for a file of a session's Drive mount. */
+  driveLink?: string | null;
   /** History button tooltip. */
   historyLabel?: string;
   /** Where this file sits in the list ("2 of 5"), shown beside previous / next. */
@@ -189,6 +191,7 @@ export function FilePreviewModal({
   statusSlot,
   extraActions,
   shareContext,
+  driveLink,
   historyLabel = "History",
   positionLabel,
   embedded = false,
@@ -259,7 +262,7 @@ export function FilePreviewModal({
 
   const target: FileTarget | null =
     isOpen && selectedFilePath && !listed
-      ? { path: selectedFilePath, name: fileName, source, link: shareContext ? sessionFileLink(shareContext, selectedFilePath) : null }
+      ? { path: selectedFilePath, name: fileName, source, link: shareContext ? sessionFileLink(shareContext, selectedFilePath) : null, driveLink }
       : null;
   useOpenFile(target, embedded ? () => setExpanded((on) => !on) : undefined);
 

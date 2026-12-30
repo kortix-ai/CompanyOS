@@ -230,6 +230,8 @@ export interface UiHostConfig {
   sessionAttachmentMediaPath?: string;
   /** Same-origin media range requests for a session workspace volume. */
   sessionWorkspaceMediaPath?: string;
+  /** Same-origin media range requests for a file in Drive. */
+  driveMediaPath?: string;
   /**
    * The backend serves the hosted app-connector catalog ("Easy connect").
    * False hides that catalog; custom connectors stay. Default: true.

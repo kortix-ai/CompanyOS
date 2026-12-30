@@ -58,6 +58,7 @@ const { IntlTestProvider } = await import('../../test-utils/intl');
 const { TestUiHost } = await import('../../test-utils/ui-host');
 const { TooltipProvider } = await import('../../primitives/tooltip');
 const { BotThreadedChat } = await import('./bot-threaded-chat');
+const { WRITE_STEP_MS } = await import('./use-written-text');
 
 let root: Root;
 const draw = async (props: { chat?: BotChat; bot?: Bot; confirmed?: boolean } = {}) =>
@@ -329,6 +330,11 @@ describe('the working state', () => {
   });
 
   test('the answer grows in the place of the dots, and its stored message keeps the bubble', async () => {
+    // The test steps the timer that writes the text out: on real time a slow runner finishes it between two draws.
+    const steps: (() => void)[] = [];
+    const every = globalThis.setInterval;
+    const timer = spyOn(globalThis, 'setInterval').mockImplementation(((run: () => void, ms?: number) =>
+      ms === WRITE_STEP_MS ? (steps.push(run), 0) : every(run, ms)) as typeof setInterval);
     stored = [ask];
     await draw({ chat: working });
     expect(read).toEqual(['s']);
@@ -350,7 +356,8 @@ describe('the working state', () => {
     expect(document.querySelector('[data-item-key="dm:b"]')).toBe(bubble);
     // The rest is written out, not dropped in: until then there is still nothing to copy.
     expect(bubble!.querySelectorAll('button')).toHaveLength(0);
-    for (let step = 0; step < 20 && bubble!.querySelectorAll('button').length === 0; step += 1) await act(async () => new Promise((done) => setTimeout(done, 10)));
+    for (let step = 0; step < 40 && bubble!.querySelectorAll('button').length === 0; step += 1) await act(async () => steps.forEach((run) => run()));
+    timer.mockRestore();
     expect(bubble!.textContent).toContain('The month is closed.');
     expect(bubble!.querySelectorAll('button').length).toBeGreaterThan(0);
   });

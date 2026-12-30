@@ -114,6 +114,7 @@
   "POST /v1/billing/webhook/stripe": "alias mount of POST /v1/billing/webhooks/stripe (billing/index.ts mounts webhooksRouter twice): the same operation, kept for providers configured with the singular path",
   "POST /v1/git/:project/git-receive-pack": "git smart-HTTP push: raw pack stream the git client speaks, not an operation",
   "POST /v1/git/:project/git-upload-pack": "git smart-HTTP clone/fetch: raw pack stream the git client speaks, not an operation",
+  "POST /v1/internal/provider-relay/platinum/:operation": "private Platinum-to-API RPC authenticated by its dedicated service credential; plain Hono, kept out of the published spec and SDK",
   "POST /v1/mcp": "MCP Streamable HTTP endpoint: JSON-RPC protocol; its tools dispatch to catalog operations",
   "POST /v1/prewarm": "retired route: answers 410 ENDPOINT_RETIRED and runs no other code (routes/retired.ts), not an operation",
   "POST /v1/projects/:workspaceId/artifacts/:artifactId/comments": "retired route (routes/retired.ts): answers 410 ENDPOINT_RETIRED to old clients and runs no other code",

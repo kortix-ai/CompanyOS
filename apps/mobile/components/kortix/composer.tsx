@@ -593,7 +593,8 @@ export const Composer = React.memo(function Composer({
           onStop();
         }}
         accessibilityLabel="Stop">
-        <StopIcon size={13} className="text-foreground" />
+        {/* The square fills 14/24 of its box: 13pt drawn, level with the + and the arrow. */}
+        <StopIcon size={22} className="text-foreground" />
       </ControlButton>
     ) : null;
 

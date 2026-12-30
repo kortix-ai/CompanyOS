@@ -625,7 +625,7 @@ test('kortix_v2_ux on: while the Agents list fails, the open workspace reads it 
   // query-core loaded before this file's window: without this it schedules no poll.
   environmentManager.setIsServer(() => false);
   jest.useFakeTimers();
-  const shows = (text: string) => container!.innerHTML.includes(text);
+  const shows = (text: string) => container?.innerHTML.includes(text);
   /** `ms` of page time, a tick at a time: every answer lands and renders before the next tick. */
   const pass = async (ms: number) => {
     for (let at = 0; at < ms; at += 250) {

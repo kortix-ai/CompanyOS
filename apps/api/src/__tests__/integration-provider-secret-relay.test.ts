@@ -24,11 +24,15 @@ const userId = crypto.randomUUID();
 const externalId = 'synthetic-provider-vm';
 let token: string;
 let providerStatus = 200;
+let providerGeneration: string | null = null;
 const verifications: Array<{ path: string; body: unknown }> = [];
 const provider = Bun.serve({ port: 0, hostname: '127.0.0.1', async fetch(request) {
+  if (request.method !== 'POST') return new Response(null, { status: 404 });
   expect(request.headers.get('authorization')).toBe('Bearer synthetic-provider-key');
-  verifications.push({ path: new URL(request.url).pathname, body: await request.json() });
-  return new Response(null, { status: providerStatus });
+  const body: { generation?: string } = await request.json();
+  verifications.push({ path: new URL(request.url).pathname, body });
+  const stale = providerGeneration !== null && body.generation !== providerGeneration;
+  return new Response(null, { status: stale ? 409 : providerStatus });
 } });
 const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch });
 const previous = { key: config.PLATINUM_API_KEY, url: config.PLATINUM_API_URL, relay: config.PLATINUM_SECRET_RELAY_TOKEN };
@@ -89,6 +93,23 @@ test('provider status is checked online for each request and fails closed', asyn
   providerStatus = 200;
   expect((await request()).status).toBe(204);
 });
+test('first protected probe after wake uses the current provider generation, not the old address', async () => {
+  const box = eq(sessionSandboxes.sessionId, sessionId);
+  try {
+    await db.update(sessionSandboxes).set({ status: 'stopped' }).where(box);
+    expect((await request()).status).toBe(401);
+    providerGeneration = '43';
+    await db.update(sessionSandboxes).set({
+      status: 'active', metadata: { egress_ips: ['192.0.2.10', '2001:db8::10'] },
+    }).where(box);
+    expect((await request('probe', { 'x-pt-relay-generation': '43' })).status).toBe(204);
+    expect((await request()).status).toBe(403);
+  } finally {
+    providerGeneration = null;
+    await db.update(sessionSandboxes).set({ status: 'active', metadata: {} }).where(box);
+  }
+});
+
 test('provider admission never substitutes for the session PAT or its workspace fence', async () => {
   expect((await request('probe', { 'x-kortix-session-token': 'kortix_pat_invalid' })).status).toBe(401);
   expect((await request('probe', { 'x-kortix-workspace-id': crypto.randomUUID() })).status).toBe(403);

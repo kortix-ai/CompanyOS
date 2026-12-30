@@ -6,9 +6,7 @@ import { db } from '../../shared/db';
 import { platinumFetch } from '../../shared/platinum';
 import { providerRelayIdentity } from '../../shared/provider-relay-context';
 import { pinnedEgressIps } from './sandbox-egress-pin';
-
-/** Written only by the controlled enrollment path, never by guest callbacks. */
-export const PLATINUM_SECRET_RELAY_ENROLLED = 'platinum_secret_relay_v1';
+import { PLATINUM_SECRET_RELAY_ENROLLED } from './platinum-relay-canary';
 
 type SourceVerdict =
   | { ok: true }
@@ -24,6 +22,10 @@ export async function verifySecretRelaySource(
 ): Promise<SourceVerdict> {
   const [session] = await db.select({ metadata: projectSessions.metadata }).from(projectSessions)
     .where(and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.projectId, projectId))).limit(1);
+  const identity = providerRelayIdentity(request);
+  if (!identity && session?.metadata?.[PLATINUM_SECRET_RELAY_ENROLLED] === true) {
+    return { ok: false, code: 'provider_relay_required', status: 403 };
+  }
   const [row] = await db.select({
     metadata: sessionSandboxes.metadata,
     externalId: sessionSandboxes.externalId,
@@ -31,8 +33,6 @@ export async function verifySecretRelaySource(
     projectId: sessionSandboxes.projectId,
     status: sessionSandboxes.status,
   }).from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, sessionId)).limit(1);
-  const identity = providerRelayIdentity(request);
-  const enrolled = session?.metadata?.[PLATINUM_SECRET_RELAY_ENROLLED] === true;
   if (identity) {
     if (!session || row?.provider !== 'platinum' || row.externalId !== identity.sandboxId ||
       row.projectId !== projectId || row.status !== 'active') {
@@ -53,7 +53,6 @@ export async function verifySecretRelaySource(
     }
     return { ok: false, code: 'provider_relay_unavailable', status: 503 };
   }
-  if (enrolled) return { ok: false, code: 'provider_relay_required', status: 403 };
   const pins = pinnedEgressIps(row?.metadata);
   if (!pins.length || (seen !== null && pins.includes(seen.trim()))) return { ok: true };
   logger.warn('[secret-relay] source refused', { reason: 'legacy_pin_mismatch', enforced: config.KORTIX_SANDBOX_EGRESS_PIN_ENFORCED });

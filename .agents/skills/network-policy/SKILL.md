@@ -54,6 +54,8 @@ the guest. Nothing in the sandbox can turn it off.
    agent's `environment` needs `project.sandbox.write`
    (`change-request-policy.ts`, `routes/agent-config.ts`).
 
+For session-bound protected HTTPS, see [Provider-bound secret relay](references/provider-secret-relay.md). It is separate from network domain filtering.
+
 ## What Platinum enforces, and the limits
 
 - nftables per tap plus a transparent egress proxy on :80/:443 that matches

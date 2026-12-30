@@ -280,11 +280,15 @@ function useDriveBlob(filePath: string | null) {
   });
 }
 
-/** A video or audio file, played from byte ranges: its first frame does not wait for the whole file. */
+/**
+ * A video or audio file, played from byte ranges: its first frame does not wait for the whole file. Bytes this page
+ * already holds play instead: a file still going up (`useUploadPreview`) is not in the drive yet.
+ */
 function useDriveStream(filePath: string | null) {
   const driveId = useDriveId();
-  const file = useMemo(() => (filePath ? { driveId, path: toDrivePath(filePath) } : null), [driveId, filePath]);
-  return useDriveMediaStream(file, blobKey(driveId, filePath ?? ''));
+  const key = blobKey(driveId, filePath ?? '');
+  const held = useQueryClient().getQueryData(key) !== undefined;
+  return useDriveMediaStream(filePath && !held ? { driveId, path: toDrivePath(filePath) } : null, key);
 }
 
 /**

@@ -1,7 +1,5 @@
 import type { NextRequest } from 'next/server';
-import { forwardPrivateMedia, mediaMime, refuseMedia } from '@/lib/private-media';
-
-const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+import { forwardPrivateMedia, isUuid, mediaMime, refuseMedia } from '@/lib/private-media';
 
 type Params = { projectId: string; sessionId: string };
 
@@ -10,7 +8,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<Pa
   const { projectId, sessionId } = await params;
   const path = request.nextUrl.searchParams.get('path') ?? '';
   const mime = mediaMime(path);
-  if (!UUID.test(projectId) || !UUID.test(sessionId) || !mime || !path.startsWith('/workspace/') ||
+  if (!isUuid(projectId) || !isUuid(sessionId) || !mime || !path.startsWith('/workspace/') ||
     path.slice('/workspace/'.length).split('/').some((part) => !part || part === '.' || part === '..') || /[\\\u0000]/.test(path)) {
     return refuseMedia(404);
   }

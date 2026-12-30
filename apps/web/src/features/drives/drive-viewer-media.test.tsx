@@ -5,6 +5,7 @@ import { configureKortix, platformConfig } from '@kortix/sdk';
 import { UiProvider } from '@kortix/ui';
 import { useFilesStore } from '@kortix/ui/internal/stores/files-store';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { DriveFilesProvider, driveExplorerSource } from './drive-explorer-source';
@@ -17,6 +18,8 @@ const api: string[] = [];
 let media: () => Response;
 let view: ReactTestRenderer | undefined;
 let seen: { url: string | null; refused: string | undefined } | undefined;
+let held: { error: string | null | undefined; bytes: number | undefined } | undefined;
+let upload: ((file: File, targetPath?: string) => void) | undefined;
 
 beforeEach(() => {
   api.length = 0;
@@ -40,22 +43,31 @@ function Probe({ path }: { path: string }) {
   const source = driveExplorerSource.useFileViewerSource();
   const stream = source.useMediaStream?.(path);
   seen = { url: stream?.url ?? null, refused: source.useListedRefusal?.(path)?.request.resourceId };
+  const blob = source.useBinaryBlob(stream?.active ? null : path);
+  held = { error: stream?.error, bytes: blob.blob?.size };
   return null;
 }
 
-async function open(path: string) {
+function Uploader() {
+  upload = driveExplorerSource.useUploadPreview?.();
+  return null;
+}
+
+async function open(path: string, before?: () => void) {
   useFilesStore.setState({ selectedFilePath: path });
-  await act(async () => {
-    view = create(
-      <QueryClientProvider client={new QueryClient()}>
-        <UiProvider config={{ driveMediaPath: '/api/drive-media' }}>
-          <DriveFilesProvider driveId="drive-1" projectId="proj-1" userId="user-1" personalFolder="/Users/me">
-            <Probe path={path} />
-          </DriveFilesProvider>
-        </UiProvider>
-      </QueryClientProvider>,
-    );
-  });
+  const client = new QueryClient();
+  const page = (node: ReactNode) => (
+    <QueryClientProvider client={client}>
+      <UiProvider config={{ driveMediaPath: '/api/drive-media' }}>
+        <DriveFilesProvider driveId="drive-1" projectId="proj-1" userId="user-1" personalFolder="/Users/me">
+          {node}
+        </DriveFilesProvider>
+      </UiProvider>
+    </QueryClientProvider>
+  );
+  await act(async () => { view = create(page(<Uploader />)); });
+  await act(async () => before?.());
+  await act(async () => view?.update(page(<Probe path={path} />)));
   for (let i = 0; i < 5; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 }
 const wholeReads = () => api.filter((url) => url.includes('/files/content'));
@@ -74,5 +86,12 @@ test('a video the caller sees by name only still offers the access request the r
   }, { status: 403 });
   await open('Project/demos/clip.mp4');
   expect(seen).toEqual({ url: null, refused: 'folder-1' });
+  expect(wholeReads()).toEqual([]);
+});
+
+test('a video opened while it is still going up plays the bytes the page holds, not a "not found"', async () => {
+  media = () => Response.json({ message: 'File or folder not found' }, { status: 404 });
+  await open('Project/new.mp4', () => upload?.(new File(['local bytes'], 'new.mp4', { type: 'video/mp4' }), 'Project'));
+  expect(held).toEqual({ error: null, bytes: 11 });
   expect(wholeReads()).toEqual([]);
 });

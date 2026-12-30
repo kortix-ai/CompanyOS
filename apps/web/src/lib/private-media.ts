@@ -15,6 +15,9 @@ const mediaTypes = new Map(UPLOAD_TYPES.flatMap(({ mime, extensions }) =>
   /^(audio|video)\//.test(mime) ? extensions.map((extension) => [extension, mime] as const) : [],
 ));
 
+/** A row id, safe as one segment of an API path. */
+export const isUuid = (id: string) => /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
+
 /** The MIME type of a video or audio path, by its extension; undefined for any other file. */
 export const mediaMime = (path: string) => mediaTypes.get(uploadExtension(path));
 

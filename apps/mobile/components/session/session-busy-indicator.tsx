@@ -2,8 +2,9 @@
  * SessionBusyIndicator — quiet monochrome status line shown only before a turn
  * has an activity step burst or streaming reply text, or while a retry waits.
  *
- * No dot matrix (`SessionDotMatrix`) and no shimmer sweep: once tool steps
- * begin, the Signature Work Ledger (`Working · N steps ›`) owns progress, and
+ * The status shimmers (`TextShimmer`); a waiting retry is still, since nothing
+ * runs. No dot matrix (`SessionDotMatrix`): once tool steps begin, the
+ * Signature Work Ledger (`Working ›`) owns progress, and
  * once reply prose streams, no trailing status line competes with the text.
  * It renders nothing without an honest label or clock.
  */
@@ -13,6 +14,7 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 import type { SessionLogBlock } from '@kortix/sdk';
 import { busyStatusText } from '@/lib/session/turn-body';
 
+import { TextShimmer } from '@/components/kortix/text-shimmer';
 import { Text } from '@/components/ui/text';
 import { FONT_MEDIUM, TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
 import {
@@ -34,6 +36,8 @@ interface SessionBusyIndicatorProps {
   sessionId?: string;
   style?: StyleProp<ViewStyle>;
 }
+
+const STATUS_TYPE = { ...TURN_TYPE.sm, fontFamily: FONT_MEDIUM };
 
 export function SessionStartingRow({ label }: { label: string }) {
   return (
@@ -70,7 +74,11 @@ function SessionBusyIndicatorImpl({ statusText, elapsedLabel, retryLabel, style 
         style,
       ]}
     >
-      {label ? (
+      {label && !retryText ? (
+        <TextShimmer variant="muted" numberOfLines={1} style={STATUS_TYPE}>
+          {label}
+        </TextShimmer>
+      ) : label ? (
         <Text
           variant="muted"
           numberOfLines={1}

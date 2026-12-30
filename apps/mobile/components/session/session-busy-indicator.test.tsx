@@ -1,4 +1,4 @@
-/** The busy indicator: quiet monochrome status text, no dot matrix and no shimmer. */
+/** The busy indicator: a shimmering status, a still retry line, no dot matrix. */
 
 import { afterEach, beforeAll, describe, expect, mock, test } from 'bun:test';
 import React from 'react';
@@ -39,21 +39,21 @@ describe('SessionBusyIndicator', () => {
     expect(tree!.toJSON()).toBeNull();
   });
 
-  test('renders a quiet monochrome status line with no dot matrix and no shimmer', () => {
+  test('the live status shimmers, with no dot matrix', () => {
     act(() => {
       tree = create(React.createElement(SessionBusyIndicator, { statusText: 'Reading files' }));
     });
     const types = tree!.root.findAll(() => true).map((node: { type: unknown }) => String(node.type));
     expect(types).not.toContain('dot-matrix');
-    expect(types).not.toContain('text-shimmer');
-    expect(tree!.root.findAllByType('text' as never).some((node) => node.props.children === 'Reading files')).toBe(true);
+    expect(tree!.root.findByType('text-shimmer' as never).props.children).toBe('Reading files');
   });
 
-  test('renders retry label when provided', () => {
+  test('a waiting retry is still text', () => {
     act(() => {
       tree = create(React.createElement(SessionBusyIndicator, { retryLabel: 'Retrying (2)…' }));
     });
     expect(tree!.root.findAllByType('text' as never).some((node) => node.props.children === 'Retrying (2)…')).toBe(true);
+    expect(tree!.root.findAllByType('text-shimmer' as never)).toHaveLength(0);
   });
 });
 

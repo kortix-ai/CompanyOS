@@ -138,7 +138,7 @@ test('an Agent chat with no session: a Drive file that does not open is not blam
     const url = new URL(new Request(input, init).url);
     if (url.pathname === '/v1/p/config') return Response.json({});
     if (url.pathname !== '/v1/drives/d1/files/content') throw new Error(`Unexpected request: ${url}`);
-    return denied ? Response.json({ error: 'No access' }, { status: 403 }) : new Response('Film the teaser');
+    return denied ? Response.json({ message: 'You do not have access to this file.' }, { status: 403 }) : new Response('Film the teaser');
   } });
   const host = document.createElement('main');
   document.body.appendChild(host);
@@ -156,7 +156,7 @@ test('an Agent chat with no session: a Drive file that does not open is not blam
         <FilePreview path="/drives/me/plan.txt" name="plan.txt" onClose={() => {}} />
       </QueryClientProvider></TestUiHost></IntlTestProvider>,
     ));
-    await shows("This file couldn't be opened.");
+    await shows("This file couldn't be opened.You do not have access to this file.");
     denied = false;
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label*="efresh"]')?.click());
     await shows('Film the teaser');

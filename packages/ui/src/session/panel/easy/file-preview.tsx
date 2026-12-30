@@ -43,7 +43,7 @@ import { getFileIcon } from '../../../files/project/components/file-icon';
 import { useIsMobile } from '../../../internal/hooks';
 import { track } from '../../../lib/telemetry';
 import { useKortixComputerStore, useToggleExpanded } from '../../../internal/stores/kortix-computer-store';
-import { isSandboxNotReadyError } from '@kortix/sdk';
+import { ApiError, isSandboxNotReadyError } from '@kortix/sdk';
 import { saveFile } from '../../../internal/files/runtime-files';
 import {
   binaryBlobKeys,
@@ -354,6 +354,7 @@ export function FilePreview({
   };
   const fetchRevision = useContentRevision(dataUpdatedAt || undefined);
 
+  const inDrive = !!sessionDriveMountPath(path);
   // A readiness 503 means the sandbox is parked or booting — a pending state,
   // never a failure. `useFileContent` keeps polling while this is true, so the
   // content replaces the waking notice on its own.
@@ -470,10 +471,11 @@ export function FilePreview({
             <>
               <FileWarning className="size-5" />
               <span>
-                {!sandboxAlive && volumeSource === 'other' && !sessionDriveMountPath(path)
+                {!sandboxAlive && volumeSource === 'other' && !inDrive
                   ? tI18nComplete.raw('text2a0be92cc91f')
                   : tI18nComplete.raw('textd59d8e8ed646')}
               </span>
+              {inDrive && error instanceof ApiError && !!error.status && <span className="max-w-sm text-xs">{error.message}</span>}
             </>
           )}
         </Centered>

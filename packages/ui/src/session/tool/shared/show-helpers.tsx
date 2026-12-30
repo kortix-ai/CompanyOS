@@ -303,7 +303,7 @@ export function ShowFileActions({
    */
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
-    const keys = owner ? [sessionFilesKey(owner)] : [fileContentKeys.all, binaryBlobKeys.all];
+    const keys = owner ? [sessionFilesKey(owner)] : [fileContentKeys.all, binaryBlobKeys.all, ['drive-file-link']];
     void Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey }))).finally(() =>
       setRefreshing(false),
     );

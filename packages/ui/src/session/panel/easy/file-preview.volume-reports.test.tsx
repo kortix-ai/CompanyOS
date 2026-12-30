@@ -128,7 +128,10 @@ test.each(['stopped', 'none', 'running'])('inline and side-panel PDF/XLSX with b
   }
 });
 
-test('an Agent chat with no session: a Drive file that does not open is not blamed on a computer, and Refresh opens it with its Drive link', async () => {
+test.each([
+  ['side panel', "This file couldn't be opened.Drive refused to list its folders.", () => <FilePreview path="/drives/me/plan.txt" name="plan.txt" onClose={() => {}} />],
+  ['result card', 'Drive refused to list its folders.', () => <ShowTool sessionId="" call={{ ...htmlCall, input: { type: 'file', path: '/drives/me/plan.txt' } }} />],
+])('an Agent chat with no session, %s: a Drive file that does not open is not blamed on a computer, and Refresh opens it with its Drive link', async (_surface, reason, view) => {
   const previous = platformConfig();
   const connection = useRuntimeConnectionStore.getState();
   useRuntimeConnectionStore.setState({ status: 'unreachable', healthy: false });
@@ -156,10 +159,10 @@ test('an Agent chat with no session: a Drive file that does not open is not blam
     await act(async () => root.render(
       <IntlTestProvider><TestUiHost><QueryClientProvider client={new QueryClient()}>
         <SessionDriveFilesScope projectId="proj_drive" sessionId={null} knownMounts={knownMounts} />
-        <FilePreview path="/drives/me/plan.txt" name="plan.txt" onClose={() => {}} />
+        {view()}
       </QueryClientProvider></TestUiHost></IntlTestProvider>,
     ));
-    await shows("This file couldn't be opened.Drive refused to list its folders.");
+    await shows(reason);
     denied = false;
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label*="efresh"]')?.click());
     await shows('Film the teaser');

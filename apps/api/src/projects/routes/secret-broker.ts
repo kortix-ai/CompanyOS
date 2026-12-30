@@ -13,13 +13,10 @@ import {
 } from '../../secrets/handle-substitution';
 import { authorizeSecretRelay } from '../../secrets/relay-authorize';
 import { recordAuditEvent } from '../../shared/audit';
-import { config } from '../../config';
 import { masterKeysForReading } from '../../shared/master-key';
 import { loadProjectForUser } from '../lib/access';
-import {
-  requestEgressIp,
-  verifySandboxEgressIp,
-} from '../../platform/services/sandbox-egress-pin';
+import { requestEgressIp } from '../../platform/services/sandbox-egress-pin';
+import { verifySecretRelaySource } from '../../platform/services/secret-relay-source';
 import { projectsApp } from '../lib/app';
 import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
@@ -41,7 +38,7 @@ export function registerSecretBrokerRoutes(): void {
       },
       responses: {
         200: json(SecretBrokerResponseSchema, 'Upstream response'),
-        ...errors(400, 403, 404, 409, 413, 502, 504),
+        ...errors(400, 403, 404, 409, 413, 502, 503, 504),
       },
     }),
     async (c) => {
@@ -69,33 +66,10 @@ export function registerSecretBrokerRoutes(): void {
         );
       }
 
-      // Is this request coming from the sandbox the session token was issued to?
-      //
-      // The token lives in the agent's own shell env (it needs it for the CLI and
-      // git), so the agent can copy it out. Everything else on this route checks
-      // what the token IS; this checks where it is being used FROM. Unpinned
-      // sessions pass — see sandbox-egress-pin.ts on why that direction is the
-      // safe one.
-      const pin = await verifySandboxEgressIp(sessionId, requestEgressIp(c));
-      if (!pin.ok) {
-        // Logged whether or not it blocks, so log-only mode still surfaces the
-        // event — a kill switch that also silences the evidence is useless.
-        console.warn('[secret-broker] refused an off-sandbox token use', {
-          sessionId,
-          projectId,
-          pinned: pin.pinned,
-          seen: pin.seen,
-          enforced: config.KORTIX_SANDBOX_EGRESS_PIN_ENFORCED,
-        });
-      }
-      if (!pin.ok && config.KORTIX_SANDBOX_EGRESS_PIN_ENFORCED) {
-        return c.json(
-          {
-            error: 'This session credential may only be used from its own sandbox',
-            code: 'sandbox_egress_mismatch',
-          },
-          403,
-        );
+      const source = await verifySecretRelaySource(sessionId, projectId, c.req.raw, requestEgressIp(c));
+      if (!source.ok) {
+        c.header('x-kortix-relay-error', source.code);
+        return c.json({ error: 'The sandbox source could not be verified', code: source.code }, source.status);
       }
 
       const loaded = await loadProjectForUser(c, projectId, 'read');

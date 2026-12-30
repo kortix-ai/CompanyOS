@@ -153,5 +153,11 @@ describe('API entrypoint characterization', () => {
     await server.fetch(new Request(url('/v1/llm-gateway/missing')), edge);
     await server.fetch(new Request(url('/v1/p/sandbox/8000/')), edge);
     expect(edgeCalls.filter((seconds) => seconds === 0).length).toBeGreaterThanOrEqual(3);
+    const beforeProviderRelay = edgeCalls.length;
+    await server.fetch(new Request(url('/v1/internal/provider-relay/platinum/relay'), { method: 'POST' }), edge);
+    expect(edgeCalls.slice(beforeProviderRelay)).toEqual([0]);
+    const beforeProviderBroker = edgeCalls.length;
+    await server.fetch(new Request(url('/v1/internal/provider-relay/platinum/broker'), { method: 'POST' }), edge);
+    expect(edgeCalls.slice(beforeProviderBroker)).toEqual([]);
   });
 });

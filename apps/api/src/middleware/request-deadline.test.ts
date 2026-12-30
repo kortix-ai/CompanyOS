@@ -321,3 +321,14 @@ describe('claimRequestAnswer: one answer, either the deadline or the handler', (
     expect(body.claimed).toBe(true);
   });
 });
+
+
+test('provider streaming relay retains its own idle budgets without unbounding broker or siblings', () => {
+  expect(isExempt(ctx('/v1/internal/provider-relay/platinum/relay'))).toBe(true);
+  for (const [path, method] of [
+    ['/v1/internal/provider-relay/platinum/relay', 'GET'],
+    ['/v1/internal/provider-relay/platinum/broker', 'POST'],
+    ['/v1/internal/provider-relay/platinum/probe', 'POST'],
+    ['/v1/internal/provider-relay/platinum/relay/extra', 'POST'],
+  ]) expect(isExempt(ctx(path, method))).toBe(false);
+});

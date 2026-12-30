@@ -43,7 +43,8 @@ import {
 import { config } from '../../config';
 import { getAgentGrant } from '../../iam/agent-scope';
 import { auth, errors } from '../../openapi';
-import { requestEgressIp, verifySandboxEgressIp } from '../../platform/services/sandbox-egress-pin';
+import { requestEgressIp } from '../../platform/services/sandbox-egress-pin';
+import { verifySecretRelaySource } from '../../platform/services/secret-relay-source';
 import { loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { prepareRelayRequest, refuse, runRelayHops } from '../secrets/http-relay-hop';
@@ -111,27 +112,10 @@ export function registerSecretRelayRoutes(): void {
         );
       }
 
-      // Same egress pin as /broker: this checks WHERE the token is being used
-      // from, not what it is. Unpinned sessions pass — see sandbox-egress-pin.ts.
-      const pin = await verifySandboxEgressIp(sessionId, requestEgressIp(c));
-      if (!pin.ok) {
-        console.warn('[secret-relay] refused an off-sandbox token use', {
-          sessionId,
-          projectId,
-          pinned: pin.pinned,
-          seen: pin.seen,
-          enforced: config.KORTIX_SANDBOX_EGRESS_PIN_ENFORCED,
-        });
-      }
-      if (!pin.ok && config.KORTIX_SANDBOX_EGRESS_PIN_ENFORCED) {
-        c.header(RELAY_ERROR_HEADER, 'sandbox_egress_mismatch');
-        return c.json(
-          {
-            error: 'This session credential may only be used from its own sandbox',
-            code: 'sandbox_egress_mismatch',
-          },
-          403,
-        );
+      const source = await verifySecretRelaySource(sessionId, projectId, c.req.raw, requestEgressIp(c));
+      if (!source.ok) {
+        c.header(RELAY_ERROR_HEADER, source.code);
+        return c.json({ error: 'The sandbox source could not be verified', code: source.code }, source.status);
       }
 
       const loaded = await loadProjectForUser(c, projectId, 'read');

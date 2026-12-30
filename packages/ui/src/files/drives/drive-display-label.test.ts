@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { driveDisplayLabel, driveLocationLabel, driveMountHint } from './drive-display-label';
 
 const copy: Record<string, string> = { projectFiles: 'Project files', users: 'Users', allFiles: 'All files' };
-const t = (key: string, values?: { name: string }) => (key === 'namedFolder' ? `${values!.name} (folder)` : copy[key]!);
+const t = (key: string, values?: { name: string }) => (key === 'namedFolder' ? `${values?.name} (folder)` : (copy[key] ?? key));
 
 test('the project folder has one name, and its session path stands beside it', () => {
   expect(driveDisplayLabel('/Project', t)).toBe('Project files');

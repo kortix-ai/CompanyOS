@@ -49,7 +49,7 @@ async function stepUp(start: string, state: (path: string) => 'listed' | 'missin
     useStepUp(state(path) === 'missing', state(path) === 'listed', path, (next) => { path = next === '/' ? next : `/${next}`; });
     return null;
   }
-  root = createRoot(document.createElement('div') as unknown as Element);
+  root = createRoot(document.createElement('div'));
   const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => root?.render(<View />)); };
   await settle();
   if (then) { path = then; await settle(); }

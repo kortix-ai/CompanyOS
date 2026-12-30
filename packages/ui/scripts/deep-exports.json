@@ -181,7 +181,6 @@
     "./internal/lib/onboarding/last-project-cookie",
     "./internal/lib/onboarding/use-app-home",
     "./internal/lib/project-preamble",
-    "./internal/lib/promo-art",
     "./internal/lib/provider-branding",
     "./internal/lib/query-client-singleton",
     "./internal/lib/relative-time",

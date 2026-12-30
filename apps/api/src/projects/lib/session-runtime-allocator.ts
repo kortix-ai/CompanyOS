@@ -79,6 +79,7 @@ async function allocateSessionRuntimeAsync(input: AllocateSessionRuntimeInput): 
       agentName: input.agentName,
       allowProjectImage: input.allowProjectImage,
       provider: input.providerName,
+      secretRelayEnrollment: input.sessionMetadata,
       metadata: {
         session_id: input.sessionId,
         project_id: input.projectId,

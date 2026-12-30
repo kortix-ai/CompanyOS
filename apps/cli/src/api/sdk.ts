@@ -1,7 +1,7 @@
-import { type Kortix, type KortixPlatformConfig, createKortix } from '@kortix/sdk';
+import { type Kortix, type KortixPlatformConfig, type SecretBrokerRequest, brokerWorkspaceSecretRequest, createKortix } from '@kortix/sdk';
 import { runWithKortix } from '@kortix/sdk/server';
 
-import type { Auth } from './auth.ts';
+import { type Auth, loadEnvAuth, sameApiBase } from './auth.ts';
 import { openKortixWebSocket } from './kortix-socket.ts';
 import { sdkBackendUrl } from '@kortix/shared/host-config';
 import { NO_WORKSPACE_CODE, NO_WORKSPACE_LINE } from './no-workspace.ts';
@@ -56,6 +56,25 @@ export function kortixFromAuth(auth: Auth): Kortix {
  */
 export function withKortixScope<T>(auth: Auth, fn: () => Promise<T>): Promise<T> {
   return runWithKortix(sdkConfigFromAuth(auth), fn);
+}
+
+/** Reuse the SDK's broker contract; change only this sandbox call's transport. */
+export function brokerSecretFromCli(auth: Auth, workspaceId: string, identifier: string, input: SecretBrokerRequest) {
+  const config = sdkConfigFromAuth(auth);
+  const sandboxAuth = process.env.KORTIX_PLATINUM_SECRET_RELAY === '1' ? loadEnvAuth() : null;
+  if (sandboxAuth && sandboxAuth.token === auth.token && sameApiBase(sandboxAuth.api_base, auth.api_base)) {
+    config.credentialHeader = 'x-kortix-session-token';
+    config.fetch = (_url, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set('x-kortix-workspace-id', workspaceId);
+      headers.set('x-kortix-secret-identifier', identifier);
+      const request: RequestInit & { unix: string } = {
+        ...init, headers, unix: '/run/platinum/kortix-relay.sock', redirect: 'error',
+      };
+      return fetch('http://localhost/broker', request);
+    };
+  }
+  return runWithKortix(config, () => brokerWorkspaceSecretRequest(workspaceId, identifier, input));
 }
 
 export interface RunningSandboxPortProxy {

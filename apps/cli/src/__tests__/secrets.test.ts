@@ -16,6 +16,7 @@ const ENV_KEYS = [
   'KORTIX_API_URL',
   'KORTIX_PROJECT_ID',
   'KORTIX_DISABLE_SANDBOX_ENV_FILE',
+  'KORTIX_PLATINUM_SECRET_RELAY',
   'KORTIX_CONFIG_FILE',
   'KORTIX_AUTH_FILE',
 ] as const;
@@ -1344,6 +1345,31 @@ describe('kortix secrets delivery', () => {
 });
 
 describe('kortix secrets call', () => {
+  test('an enabled sandbox brokers through the provider bridge, never the public route', async () => {
+    process.env.KORTIX_PLATINUM_SECRET_RELAY = '1';
+    process.env.KORTIX_TOKEN = 'kortix_pat_synthetic_session';
+    process.env.KORTIX_API_URL = 'https://api.sandbox.example.test';
+    const received = new Headers();
+    let target: string | undefined;
+    let unix: string | undefined;
+    const direct = globalThis.fetch;
+    globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit & { unix?: string }) => {
+      if (!init?.unix) return direct(input, init);
+      unix = init.unix;
+      target = new URL(input instanceof Request ? input.url : input).pathname;
+      new Headers(init.headers).forEach((value, name) => received.set(name, value));
+      return Response.json({ status: 201, headers: {}, body_base64: 'b2s=' });
+    }, direct);
+    expect(await runSecrets(['call', 'DEMO', 'https://api.example.test/', '--json'])).toBe(0);
+    expect(JSON.parse(stdout).status).toBe(201);
+    expect(unix).toBe('/run/platinum/kortix-relay.sock');
+    expect(target).toBe('/broker');
+    expect(received.get('x-kortix-session-token')).toBe(process.env.KORTIX_TOKEN);
+    expect(received.get('x-kortix-workspace-id')).toBe(process.env.KORTIX_PROJECT_ID);
+    expect(received.get('x-kortix-secret-identifier')).toBe('DEMO');
+    expect(received.has('authorization')).toBe(false);
+    expect(requests.filter(({ url }) => url.endsWith('/broker'))).toHaveLength(0);
+  });
   test('sends a broker request through the SDK and prints the decoded response', async () => {
     const code = await runSecrets([
       'call',

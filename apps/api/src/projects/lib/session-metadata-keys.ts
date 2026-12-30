@@ -15,8 +15,12 @@
  */
 import { AGENT_HANDLE_KEY, SESSION_INBOUND_KEY } from '@kortix/api-contract/multi-agent';
 import { SUBAGENT_NOTIFY_PARENT_KEY } from '@kortix/api-contract/runtime-relay';
+import { PLATINUM_SECRET_RELAY_ENROLLED, PLATINUM_SECRET_RELAY_TEMPLATE } from '../../platform/services/platinum-relay-canary';
 
 export const SERVER_MANAGED_SESSION_METADATA_KEYS = [
+  // The protected secret path stays provider-bound across replacement boxes.
+  PLATINUM_SECRET_RELAY_ENROLLED,
+  PLATINUM_SECRET_RELAY_TEMPLATE,
   // Session trust (shared/session-trust.ts): the agent rule gate judges a
   // session by it, so only the server marks it, and the mark never reverts.
   'trust',

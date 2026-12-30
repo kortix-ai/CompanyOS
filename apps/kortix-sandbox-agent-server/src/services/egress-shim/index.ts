@@ -25,6 +25,7 @@ import { resolveShimConfig, type ShimConfig, shimUnavailableReason } from '@kort
 
 /** Loopback only. Follows the daemon's `4319`/`4320` proxy convention. */
 const DEFAULT_SHIM_PORT = 4321
+const PLATINUM_RELAY_SOCKET = '/run/platinum/kortix-relay.sock'
 const CA_DIR = '/tmp/kortix'
 /**
  * The bundle handed to clients: the SYSTEM roots with our CA appended.
@@ -177,7 +178,7 @@ let started: StartedEgressShim | null = null
  */
 let armedSignature: string | null = null
 
-function shimConfigSignature(config: ShimConfig | null): string | null {
+function shimConfigSignature(config: ShimConfig | null, env: NodeJS.ProcessEnv): string | null {
   if (!config) return null
   return JSON.stringify({
     rules: config.rules
@@ -186,6 +187,7 @@ function shimConfigSignature(config: ShimConfig | null): string | null {
     apiUrl: config.apiUrl,
     projectId: config.projectId,
     token: createHash('sha256').update(config.token).digest('hex').slice(0, 16),
+    providerRelay: env.KORTIX_PLATINUM_SECRET_RELAY === '1',
   })
 }
 
@@ -262,6 +264,7 @@ export async function startEgressShim(
     apiUrl: config.apiUrl,
     projectId: config.projectId,
     token: config.token,
+    providerRelaySocket: env.KORTIX_PLATINUM_SECRET_RELAY === '1' ? PLATINUM_RELAY_SOCKET : undefined,
     onError: (where, err) => logger.warn('[egress-shim] error', { where, error: err.message }),
   })
 
@@ -302,7 +305,7 @@ export async function startEgressShim(
       }
     },
   }
-  armedSignature = shimConfigSignature(config)
+  armedSignature = shimConfigSignature(config, env)
   return started
 }
 
@@ -340,7 +343,7 @@ export async function syncEgressShim(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<EgressShimSyncResult> {
   const next = resolveShimConfig(env)
-  const nextSignature = shimConfigSignature(next)
+  const nextSignature = shimConfigSignature(next, env)
   if (nextSignature === armedSignature) {
     return { outcome: 'unchanged', hosts: started?.hosts ?? [] }
   }

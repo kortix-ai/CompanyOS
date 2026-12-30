@@ -58,6 +58,7 @@ export interface RelayClientOptions {
   readonly apiUrl: string
   readonly projectId: string
   readonly token: string
+  readonly providerRelaySocket?: string
 }
 
 /** How long the one-shot capability probe may take before we assume legacy. */
@@ -102,12 +103,33 @@ function relayUrl(options: RelayClientOptions, identifier: string): string {
  * means legacy `/broker` for this process's whole life. That is a deliberate
  * fail-CLOSED-to-the-old-path: the buffered route always works.
  */
+export function sendSecretRelayRequest(
+  options: RelayClientOptions,
+  identifier: string,
+  op: 'broker' | 'relay' | 'probe',
+  init: RequestInit,
+): Promise<Response> {
+  if (!options.providerRelaySocket) {
+    const url = relayUrl(options, identifier)
+    return kortixApiFetch(op === 'broker' ? url.replace(/\/relay$/, '/broker') : url, init)
+  }
+  const headers = new Headers(init.headers)
+  headers.delete('authorization')
+  headers.set('x-kortix-session-token', options.token)
+  headers.set('x-kortix-workspace-id', options.projectId)
+  headers.set('x-kortix-secret-identifier', identifier)
+  const request: RequestInit & { unix: string } = {
+    ...init, headers, unix: options.providerRelaySocket, redirect: 'error',
+  }
+  return fetch(`http://localhost/${op}`, request)
+}
+
 export async function probeRelay(
   options: RelayClientOptions,
   identifier: string,
 ): Promise<boolean> {
   try {
-    const response = await kortixApiFetch(relayUrl(options, identifier), {
+    const response = await sendSecretRelayRequest(options, identifier, 'probe', {
       method: 'POST',
       headers: {
         authorization: `Bearer ${options.token}`,
@@ -250,7 +272,7 @@ export async function relayStreaming(
     hasBody: body !== null,
   })
 
-  const response = await kortixApiFetch(relayUrl(options, rule.identifier), {
+  const response = await sendSecretRelayRequest(options, rule.identifier, 'relay', {
     method: 'POST',
     headers: {
       authorization: `Bearer ${options.token}`,

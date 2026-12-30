@@ -1031,6 +1031,10 @@ const envSchema = z.object({
   PLATINUM_API_KEY: optStr,
   PLATINUM_API_URL: optStr,
   PLATINUM_TEMPLATE: optStr,
+  // Off unless both are set with the dedicated relay integration token. Only
+  // new sessions in this workspace may enroll with this reviewed template ID.
+  PLATINUM_SECRET_RELAY_CANARY_WORKSPACE: optStr,
+  PLATINUM_SECRET_RELAY_CANARY_TEMPLATE: optStr,
   // The org's template cap (Platinum tiers 10/50/500; the API exposes no read
   // of it). The snapshot quota GC reclaims from 80% of this value.
   PLATINUM_TEMPLATE_QUOTA: optInt(500),
@@ -2015,6 +2019,8 @@ export const config = {
   PLATINUM_API_URL:
     env.PLATINUM_TARGET === 'local' ? env.PLATINUM_API_URL_LOCAL : env.PLATINUM_API_URL,
   PLATINUM_TEMPLATE: env.PLATINUM_TEMPLATE,
+  PLATINUM_SECRET_RELAY_CANARY_WORKSPACE: env.PLATINUM_SECRET_RELAY_CANARY_WORKSPACE,
+  PLATINUM_SECRET_RELAY_CANARY_TEMPLATE: env.PLATINUM_SECRET_RELAY_CANARY_TEMPLATE,
   PLATINUM_TEMPLATE_QUOTA: env.PLATINUM_TEMPLATE_QUOTA,
   PLATINUM_WEBHOOK_SECRET: env.PLATINUM_WEBHOOK_SECRET,
   KORTIX_MANAGED_PI: env.KORTIX_MANAGED_PI,

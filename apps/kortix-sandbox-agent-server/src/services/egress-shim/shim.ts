@@ -42,11 +42,11 @@ import { LeafIssuer, type EphemeralCa } from './ca'
 import {
   canStreamDecode,
   probeRelay,
+  sendSecretRelayRequest,
   relayStreaming,
   RelayRefusedError,
 } from './relay-client'
 import type { ShimBrokerRule } from '@kortix/api-contract/egress-shim-rules'
-import { kortixApiFetch } from '@/lib/kortix-api/workspace-routes'
 
 export interface EgressShimOptions {
   readonly ca: EphemeralCa
@@ -56,6 +56,7 @@ export interface EgressShimOptions {
   readonly projectId: string
   /** The session credential — already in the guest; grants no new authority. */
   readonly token: string
+  readonly providerRelaySocket?: string
   readonly onError?: (where: string, err: Error) => void
 }
 
@@ -209,10 +210,7 @@ async function relayBuffered(
   }
 
   const target = new URL(request.url)
-  const url =
-    `${options.apiUrl.replace(/\/$/, '')}/workspaces/${options.projectId}` +
-    `/secrets/${encodeURIComponent(rule.identifier)}/broker`
-  const response = await kortixApiFetch(url, {
+  const response = await sendSecretRelayRequest(options, rule.identifier, 'broker', {
     method: 'POST',
     headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
     body: JSON.stringify({

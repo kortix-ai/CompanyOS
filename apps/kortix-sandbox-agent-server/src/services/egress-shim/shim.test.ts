@@ -9,7 +9,10 @@
  */
 import { afterEach, describe, expect, test } from 'bun:test'
 import type http from 'node:http'
+import { mkdtempSync, rmSync } from 'node:fs'
 import net from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import zlib from 'node:zlib'
 import { createEphemeralCa } from './ca'
 import { parseShimRules, resolveShimConfig, shimUnavailableReason } from '@kortix/api-contract/egress-shim-rules'
@@ -139,6 +142,46 @@ function readUntil(socket: net.Socket, seed: string, needle: string): Promise<st
     setTimeout(() => reject(new Error(`timed out waiting for ${needle}; got ${JSON.stringify(buf)}`)), 4000)
   })
 }
+
+test('provider relay sends the session brokerage only to the per-VM socket', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relay-v1-'))
+  const socketPath = join(dir, 'bridge.sock')
+  const seen: Array<{ path: string; token: string | null; workspace: string | null; identifier: string | null }> = []
+  const provider = Bun.serve({
+    unix: socketPath,
+    fetch(req) {
+      const path = new URL(req.url).pathname
+      seen.push({ path, token: req.headers.get('x-kortix-session-token'), workspace: req.headers.get('x-kortix-workspace-id'), identifier: req.headers.get('x-kortix-secret-identifier') })
+      return path === '/probe' ? new Response(null, { status: 501 }) : brokered()
+    },
+  })
+  try {
+    const { port, calls } = await startShim({ providerRelaySocket: socketPath })
+    const read = async () => {
+      const { socket } = await connect(port, 'api.example.com:443')
+      const tls = await import('node:tls')
+      return new Promise<string>((resolve, reject) => {
+        const secured = tls.connect({ socket, servername: 'api.example.com', ca: CA.certPem }, () => {
+          secured.write('GET / HTTP/1.1\r\nHost: api.example.com\r\nConnection: close\r\n\r\n')
+        })
+        let response = ''
+        secured.on('data', (data) => { response += data.toString() })
+        secured.once('end', () => resolve(response))
+        secured.once('error', reject)
+      })
+    }
+    expect(await read()).toContain('{"ok":true}')
+    expect(seen).toEqual(['/probe', '/broker'].map((path) => ({
+      path, token: 'kortix_pat_test', workspace: 'proj-1', identifier: 'DEMO_TOKEN',
+    })))
+    await provider.stop(true)
+    expect(await read()).toContain('502')
+    expect(calls).toEqual([])
+  } finally {
+    await provider.stop(true)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 describe('the shim cannot hold a credential', () => {
   test('the request it sends Kortix carries no injected header of its own', async () => {

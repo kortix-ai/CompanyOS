@@ -92,6 +92,7 @@ import { resolveSessionResidentialProxy } from './residential-proxy';
 import { recordSessionNetworkPolicy, resolveSessionNetwork } from './session-network';
 import type { WorkspaceVolume } from './workspace-volume';
 import { logger } from '../../lib/logger';
+import { PLATINUM_SECRET_RELAY_ENROLLED, requirePlatinumRelayTemplate } from './platinum-relay-canary';
 
 // Fallback spec for sandboxes that don't declare `sandbox:` in kortix.yaml.
 // Mirrors the platform default sandbox size (2 vCPU / 4 GB / 20 GB).
@@ -575,6 +576,8 @@ export async function provisionSessionSandbox(opts: {
    * choice must pass `false`, or one-shot failover can never run for them.
    */
   providerLocked?: boolean;
+  /** Server-owned `project_sessions` marker, deliberately not sandbox metadata. */
+  secretRelayEnrollment?: Record<string, unknown> | null;
   serverType?: string;
   location?: string;
   metadata?: Record<string, unknown>;
@@ -1163,6 +1166,10 @@ async function createAttemptSandbox(
       `${bootDecision.bootByTemplateId} (provider ${providerName})`,
     );
   }
+  const providerRelay = requirePlatinumRelayTemplate(opts.secretRelayEnrollment, providerName, bootDecision.bootByTemplateId);
+  if (providerRelay) {
+    providerCreateInput.envVars = { ...providerCreateInput.envVars, KORTIX_PLATINUM_SECRET_RELAY: '1' };
+  }
   const createFn = bootDecision.bootByTemplateId
     ? (o: CreateSandboxOpts) => provider.createFromExternalId!(bootDecision.bootByTemplateId!, o)
     : undefined;
@@ -1223,7 +1230,7 @@ async function createAttemptSandbox(
     // the provider-transition controller re-pin. A transient 5xx (or any
     // other error) is re-thrown to the outer catch (failover/capacity/error)
     // and surfaced — never silently name-booted onto a possibly-wrong image.
-    if (bootDecision.bootByTemplateId && createErr instanceof SandboxTemplateNotFoundError) {
+    if (!providerRelay && bootDecision.bootByTemplateId && createErr instanceof SandboxTemplateNotFoundError) {
       console.warn(
         `[session-sandbox] pinned template ${bootDecision.bootByTemplateId} for ${sandbox.sandboxId} ` +
         `is gone (404) — booting by name; leaving the pin for the controller to re-pin`,
@@ -1537,7 +1544,10 @@ async function runProvisionAttempt(
   ctx: SessionProvisionContext,
   state: SessionProvisionState,
 ): Promise<'done' | 'retry'> {
-  if (state.providerName === 'managed_pi') return managedPiAttempt(ctx, state);
+  if (state.providerName === 'managed_pi') {
+    requirePlatinumRelayTemplate(ctx.opts.secretRelayEnrollment, state.providerName, null);
+    return managedPiAttempt(ctx, state);
+  }
   const { opts, sandbox, tl } = ctx;
   const branch = opts.baseRef || opts.gitProject.defaultBranch;
   // The template's `residential_proxy` (residential-proxy.ts), read before the
@@ -1708,6 +1718,7 @@ async function failOverToNextProvider(
     // So does a session whose web traffic leaves through a residential IP.
     providerLocked:
       providerWasExplicitlySelected ||
+      opts.secretRelayEnrollment?.[PLATINUM_SECRET_RELAY_ENROLLED] === true ||
       euDataBoundary ||
       (drivesRequirePlatinum && !drivesSyncAllowed) ||
       !!state.workspaceVolume ||

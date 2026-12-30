@@ -281,14 +281,16 @@ function useDriveBlob(filePath: string | null) {
 }
 
 /**
- * A video or audio file, played from byte ranges: its first frame does not wait for the whole file. Bytes this page
- * already holds play instead: a file still going up (`useUploadPreview`) is not in the drive yet.
+ * A video or audio file, played from byte ranges: its first frame does not wait for the whole file. One still going
+ * up (`useUploadPreview`) is not in the drive yet: it plays the bytes this page holds, also after it lands.
  */
 function useDriveStream(filePath: string | null) {
   const driveId = useDriveId();
   const key = blobKey(driveId, filePath ?? '');
-  const held = useQueryClient().getQueryData(key) !== undefined;
-  return useDriveMediaStream(filePath && !held ? { driveId, path: toDrivePath(filePath) } : null, key);
+  const uploading = useQueryClient().getQueryData<{ version: string | null }>(key)?.version === null;
+  const [heldPath, setHeldPath] = useState<string | null>(null);
+  if (uploading && heldPath !== filePath) setHeldPath(filePath);
+  return useDriveMediaStream(filePath && heldPath !== filePath ? { driveId, path: toDrivePath(filePath) } : null, key);
 }
 
 /**

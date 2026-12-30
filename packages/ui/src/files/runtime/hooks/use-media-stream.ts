@@ -20,7 +20,7 @@ import {
 import { type SessionDriveFile, sessionDriveMountPath, useSessionDriveFile } from '../../../internal/files/session-drive-files';
 import { useWorkspaceVolumeSource, workspaceVolumePath } from '../../../internal/files/session-workspace-volume';
 import { useSessionIds } from '../../../providers/session-ids';
-import type { FileOwner } from '../../../internal/stores/file-preview-store';
+import { type FileOwner, sessionBlobKey } from '../../../internal/stores/file-preview-store';
 import type { MediaStreamResult } from '../../viewer/file-source';
 import { useFilesScope } from './use-files-scope';
 import { useServerHealth } from './use-server-health';
@@ -175,7 +175,8 @@ function useMountedDriveStream(filePath: string | null, owner?: FileOwner): Medi
   const { driveMediaPath } = useUiHostConfig();
   const impersonation = useImpersonation();
   const { data: file, error, isFetching, refetch, projectId } = useSessionDriveFile(filePath, owner);
-  const stream = useDriveMediaStream(file ?? null, binaryBlobKeys.file(scope, filePath ?? ''), true);
+  const key = owner ? sessionBlobKey(owner, filePath) : binaryBlobKeys.file(scope, filePath ?? '');
+  const stream = useDriveMediaStream(file ?? null, key, true);
   const retry = useCallback(() => void refetch(), [refetch]);
   if (file !== undefined || !(isFetching || error) || !driveMediaPath || impersonation) {
     return { ...stream, driveLink: file && projectId ? driveFileHref(projectId, file.path) : null };

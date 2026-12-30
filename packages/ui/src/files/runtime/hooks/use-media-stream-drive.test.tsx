@@ -173,6 +173,8 @@ for (const [surface, node] of [['chat card', card], ['side panel', panel]] as co
     mounts = () => Response.json({ drives: [], personal: true });
     await mount(node);
     await until(() => !!button('Try again'));
+    expect(button('Try again')).toBeDefined();
+    expect(container.textContent).toContain('This session does not have that Drive folder');
     expect(ranges).toEqual([]);
     expect(sandboxReads()).toEqual([]);
     expect(container.textContent).not.toContain('Open in Drive');
@@ -205,6 +207,17 @@ test('a card of an embedded session resolves the path in that session, not in th
   expect(player()?.getAttribute('src')).toBe(STREAM);
   expect(api).toEqual([`${API}/workspaces/p1/sessions/child/drives`]);
 });
+
+for (const sessionId of ['s1', 'child']) {
+  test(`Refresh on a card of ${sessionId === 's1' ? 'the open' : 'an embedded'} session plays the version the agent just wrote`, async () => {
+    await mount(<><ShowFileActions path={PATH} />{card}</>, sessionId);
+    await until(() => !!player());
+    media = () => new Response('x', { status: 206, headers: { etag: '"v2"' } });
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')?.click());
+    await until(() => player()?.getAttribute('src') !== STREAM);
+    expect(player()?.getAttribute('src')).toBe(`${ROUTE}&v=%22v2%22`);
+  });
+}
 
 test('storage that never answers ends the spinner with an error, no sooner than idle storage needs to wake', async () => {
   media = () => new Promise<Response>(() => {});

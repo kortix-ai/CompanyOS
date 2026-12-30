@@ -53,9 +53,10 @@ function Uploader() {
   return null;
 }
 
+let client: QueryClient;
 async function open(path: string, before?: () => void) {
   useFilesStore.setState({ selectedFilePath: path });
-  const client = new QueryClient();
+  client = new QueryClient();
   const page = (node: ReactNode) => (
     <QueryClientProvider client={client}>
       <UiProvider config={{ driveMediaPath: '/api/drive-media' }}>
@@ -93,5 +94,24 @@ test('a video opened while it is still going up plays the bytes the page holds, 
   media = () => Response.json({ message: 'File or folder not found' }, { status: 404 });
   await open('Project/new.mp4', () => upload?.(new File(['local bytes'], 'new.mp4', { type: 'video/mp4' }), 'Project'));
   expect(held).toEqual({ error: null, bytes: 11 });
+  expect(wholeReads()).toEqual([]);
+});
+
+test('an upload that lands while its video is open keeps playing the same bytes; opened later, it streams', async () => {
+  const path = 'Project/new.mp4';
+  const file = new File(['local bytes'], 'new.mp4', { type: 'video/mp4' });
+  media = () => Response.json({ message: 'File or folder not found' }, { status: 404 });
+  await open(path, () => upload?.(file, 'Project'));
+  media = () => new Response('x', { status: 206, headers: { etag: '"v1"' } });
+  // What the upload writes when it is done: the same bytes, at their version.
+  const landed = client.getQueryCache().getAll().find(({ queryKey }) => queryKey.includes('blob') && queryKey.at(-1) === path);
+  const land = (updatedAt?: number) => client.setQueryData(landed?.queryKey ?? [], { blob: file, version: '"v1"' }, { updatedAt });
+  await act(async () => { land(); });
+  expect(seen?.url).toBeNull();
+  expect(held).toEqual({ error: null, bytes: 11 });
+
+  await act(async () => view?.unmount());
+  await open(path, () => { land(Date.now() - 60_000); });
+  expect(seen?.url).toContain('/api/drive-media/drive-1');
   expect(wholeReads()).toEqual([]);
 });

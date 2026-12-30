@@ -41,17 +41,30 @@ test.each([
   expect(win.location.search).toBe(`?path=${file.slice(1).replace('/ana.md', '')}&file=ana.md`);
 });
 
-test('a link to a folder that does not open lands on the nearest one that does, and says so once', async () => {
-  const listed = new Set(['/', '/Project']);
-  let path = '/Project/studio/cuts';
+/** The Files view's step-up, over folders that list, that are missing, or that fail another way. */
+async function stepUp(start: string, state: (path: string) => 'listed' | 'missing' | 'failed', then?: string) {
+  let path = start;
+  notices.length = 0;
   function View() {
-    useStepUp(!listed.has(path), listed.has(path), path, (next) => { path = next === '/' ? next : `/${next}`; });
+    useStepUp(state(path) === 'missing', state(path) === 'listed', path, (next) => { path = next === '/' ? next : `/${next}`; });
     return null;
   }
   root = createRoot(document.createElement('div') as unknown as Element);
-  for (let i = 0; i < 4; i++) await act(async () => root?.render(<View />));
-  expect(path).toBe('/Project');
+  const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => root?.render(<View />)); };
+  await settle();
+  if (then) { path = then; await settle(); }
+  return path;
+}
+
+test('a link to a folder that does not open lands on the nearest one that does, and says so once', async () => {
+  expect(await stepUp('/Project/studio/cuts', (path) => (path === '/Project' ? 'listed' : 'missing'))).toBe('/Project');
   expect(notices).toHaveLength(1);
   expect(notices[0]).toContain('cuts');
   expect(notices[0]).toContain('you don’t have access');
+});
+
+test('a folder the person opens themself is never called the closest one', async () => {
+  const state = (path: string) => (path === '/Team/secret' ? 'missing' : path === '/Team' ? 'failed' : 'listed');
+  expect(await stepUp('/Team/secret', state, '/Other')).toBe('/Other');
+  expect(notices).toEqual([]);
 });

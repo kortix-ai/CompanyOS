@@ -40,7 +40,7 @@ async function render(): Promise<HTMLElement> {
 const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 20)); });
 
 test('mounts read in the Drive page\u2019s names and open their exact folder', async () => {
-  answer = () => Response.json({ drives: [mount('/drives/project', '/Project'), mount('/drives/r-d', '/R&D #1'), mount('/drives/me', '/Users/ana', 'me')], personal: true, skipped: [{ driveId: 'd1', name: '/Project', reason: 'unavailable' }] });
+  answer = () => Response.json({ drives: [mount('/drives/project', '/Project'), mount('/drives/r-d', '/R&D #1'), mount('/drives/me', '/Users/ana', 'me')], personal: true, skipped: [{ driveId: 'd1', name: '/Project/studio', reason: 'unavailable' }] });
   const host = await render();
   const links = Array.from(host.querySelectorAll('li a'), (a) => [a.querySelector('.truncate')?.textContent, a.getAttribute('href')]);
   expect(links).toEqual([
@@ -49,7 +49,7 @@ test('mounts read in the Drive page\u2019s names and open their exact folder', a
     ['My files', '/workspaces/p1/drive?path=Users/ana'],
   ]);
   expect(host.textContent).toContain('/drives/project');
-  expect(host.querySelector('[role=status]')?.textContent).toContain('Project files');
+  expect(host.querySelector('[role=status]')?.textContent).toContain('Project files / studio');
 });
 
 test('a list that fails to load says so, never "no folders", and Try again recovers', async () => {

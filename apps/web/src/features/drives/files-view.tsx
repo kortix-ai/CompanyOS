@@ -259,6 +259,7 @@ export function DrivePathInUrl({ personal, projectId }: { personal: string | nul
  * A folder that is gone (deleted, moved, or never there) or that the caller
  * may not see (the API answers 404 for both) is not an error page: step up to
  * the nearest folder that lists, and say once, there, which one did not open.
+ * Whoever opens another folder meanwhile chose it: nothing to say.
  */
 export function useStepUp(missing: boolean, listed: boolean, path: string, navigateToPath: (path: string) => void) {
   const t = useTranslations('drives');
@@ -267,6 +268,8 @@ export function useStepUp(missing: boolean, listed: boolean, path: string, navig
     if (missing) {
       lost.current ??= path;
       navigateToPath(parentDrivePath(path).replace(/^\//, '') || '/');
+    } else if (lost.current && path !== '/' && !lost.current.startsWith(`${path}/`)) {
+      lost.current = null;
     } else if (listed && lost.current) {
       infoToast(t('folderUnavailable', { name: driveDisplayLabel(lost.current, t) ?? lost.current.split('/').pop() ?? lost.current }));
       lost.current = null;

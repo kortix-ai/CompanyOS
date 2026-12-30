@@ -64,6 +64,7 @@ export function AgentDrivesSection({
   ownRow?: ReactNode;
 }) {
   const t = useTranslations('agentMounts');
+  const tDrive = useTranslations('drives');
   const tRow = useTranslations('agentSettings.nav.rows');
   const drive = useProjectDrive(projectId);
   const driveId = drive.data?.driveId ?? null;
@@ -173,7 +174,7 @@ export function AgentDrivesSection({
               {t('mount')}
             </Button>
           ) : null}
-          {agentName ? null : <ManageButton href={(id) => uiRoutes().drive(id)} label={t('openFiles')} />}
+          {agentName ? null : <ManageButton href={(id) => uiRoutes().drive(id)} label={tDrive('openDrive')} />}
         </>
       }
     >
@@ -347,7 +348,7 @@ function FolderPicker({
                 <li className="flex min-h-10 items-center px-4 py-2">
                   <Skeleton className="h-4 w-40 rounded-md" />
                 </li>
-              ) : folder.isError ? (
+              ) : folder.isError && !folder.data ? (
                 <li>
                   <ErrorState size="sm" title={tDrive('loadError')} action={<Button variant="outline" onClick={() => void folder.refetch()}>{t('retry')}</Button>} />
                 </li>

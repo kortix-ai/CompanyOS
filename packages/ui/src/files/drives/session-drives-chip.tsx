@@ -1,6 +1,6 @@
 'use client';
 
-import { driveDisplayLabel, driveLocationLabel } from './drive-display-label';
+import { driveLocationLabel } from './drive-display-label';
 import { driveFolderHref } from './drive-path-param';
 import { Button } from '../../primitives/button';
 import { ErrorState } from '../../primitives/error-state';
@@ -48,7 +48,7 @@ export function SessionDrivesList({ projectId, sessionId }: { projectId: string;
   const skipped = session.data?.skipped ?? [];
   // A folder too large to mount names its size: the number to get it under.
   const named = (d: NonNullable<SessionDrives['skipped']>[number]) => {
-    const name = driveDisplayLabel(d.name, t) ?? d.name;
+    const name = driveLocationLabel(d.name, t);
     return d.reason === 'too_large' && typeof d.bytes === 'number' ? `${name} (${formatStorageBytes(d.bytes, locale)})` : name;
   };
 

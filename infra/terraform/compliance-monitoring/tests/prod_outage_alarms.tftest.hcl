@@ -127,11 +127,15 @@ run "prod_outage_alarms_page_and_resolve" {
     condition = (
       aws_cloudwatch_metric_alarm.prod_api_5xx_rate.threshold == 2 &&
       aws_cloudwatch_metric_alarm.prod_gateway_5xx_rate.threshold == 5 &&
+      alltrue([
+        for q in aws_cloudwatch_metric_alarm.prod_gateway_5xx_rate.metric_query :
+        length(q.metric) == 0 ? true : q.metric[0].period == 900
+      ]) &&
       strcontains(aws_cloudwatch_log_metric_filter.prod_api_server_errors.pattern, "path!=\"/v1/p/*\"") &&
       strcontains(aws_cloudwatch_log_metric_filter.prod_api_server_errors.pattern, "status=5*") &&
       aws_cloudwatch_log_metric_filter.prod_api_server_errors.log_group_name == "/ecs/kortix-prod-euc1"
     )
-    error_message = "The API 5xx rate counts the API's own /v1 routes without the sandbox proxy, and the gateway rate pages above 5 %."
+    error_message = "The API 5xx rate counts the API's own /v1 routes without the sandbox proxy, and the gateway rate pages above 5 % over 15 minutes."
   }
 
   assert {

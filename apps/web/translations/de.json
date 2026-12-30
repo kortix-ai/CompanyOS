@@ -28048,7 +28048,7 @@
     "reviewVersion": "Version {number}",
     "reviewFolderName": "{agent}, {date}",
     "reviewNoSession": "Ohne Sitzung",
-    "reviewEmpty": "Ergebnisse, die ein Agent zur Prüfung einreicht, erscheinen hier.",
+    "reviewEmpty": "Hier erscheint, was deine Agenten erstellen.",
     "reviewLoadFailed": "Die Ergebnisse zur Prüfung konnten nicht geladen werden.",
     "keepInArtifacts": "In Artefakten behalten",
     "keptInArtifacts": "In Artefakten behalten",

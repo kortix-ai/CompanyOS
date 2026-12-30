@@ -28048,7 +28048,7 @@
     "reviewVersion": "Versione {number}",
     "reviewFolderName": "{agent}, {date}",
     "reviewNoSession": "Senza sessione",
-    "reviewEmpty": "Qui compaiono i risultati che un agente invia in revisione.",
+    "reviewEmpty": "Qui compare ciò che creano i tuoi agenti.",
     "reviewLoadFailed": "Impossibile caricare i risultati da revisionare.",
     "keepInArtifacts": "Conserva in Artefatti",
     "keptInArtifacts": "Conservato in Artefatti",

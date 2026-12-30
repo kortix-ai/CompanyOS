@@ -70,6 +70,8 @@ export interface Artifact {
   pinned: boolean;
   created_by: ArtifactPerson;
   created_by_session_id: string | null;
+  /** The title of that session. Null when it has none or you may not open it. Only the list sends it; older servers omit it. */
+  created_by_session_title?: string | null;
   /** The caller may share, rename or unshare it. */
   can_manage: boolean;
   /** Signed URL of the current state, valid 12 h. Embed it in an iframe. */

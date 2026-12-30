@@ -68,6 +68,8 @@ let agentRailOn = false;
 // Every other flag: a project that turned on every other experiment.
 let otherFlagsOn = false;
 let standaloneGoalsEnabled = false;
+// A host with permission probes: each probe answers from the seeded cache. Without them every probe is allowed.
+let accountApiEnabled = false;
 const realSdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...realSdkReact,
@@ -157,7 +159,7 @@ const realUiProvider = await import('@kortix/ui/providers/ui-provider');
 mock.module('@kortix/ui/providers/ui-provider', () => ({
   ...realUiProvider,
   useUiViewerId: () => 'synthetic-viewer',
-  useUiHostConfig: () => ({ standaloneGoalsEnabled }),
+  useUiHostConfig: () => ({ standaloneGoalsEnabled, accountApiEnabled }),
 }));
 mock.module('@kortix/ui/internal/layout/open-command-palette', () => ({
   openCommandPalette: () => undefined,
@@ -173,7 +175,7 @@ let root: Root | undefined;
 let container: { innerHTML: string; remove(): void } | undefined;
 
 /** Opens the mobile sheet on mount: its content only exists while open. */
-function MobileOpenHarness({ projectId }: { projectId: string }) {
+function MobileOpenHarness({ projectId, menu }: { projectId: string; menu?: React.ReactNode }) {
   const { openMobile, setOpenMobile } = useSidebar();
   React.useEffect(() => {
     setOpenMobile(true);
@@ -183,11 +185,15 @@ function MobileOpenHarness({ projectId }: { projectId: string }) {
     null,
     // Outside the sheet: whether the sheet is open.
     React.createElement('span', { 'data-testid': 'sheet', 'data-open': openMobile ? 'true' : 'false' }),
-    React.createElement(ProjectSidebar, { projectId }),
+    React.createElement(ProjectSidebar, { projectId, menu }),
   );
 }
 
-async function mountSidebar(width: number, seed?: (client: QueryClient) => void) {
+async function mountSidebar(
+  width: number,
+  seed?: (client: QueryClient) => void,
+  { projectId = 'synthetic-project', menu }: { projectId?: string; menu?: React.ReactNode } = {},
+) {
   (win as unknown as { innerWidth: number }).innerWidth = width;
   const raw = win.document.createElement('div');
   container = raw;
@@ -206,8 +212,8 @@ async function mountSidebar(width: number, seed?: (client: QueryClient) => void)
           SidebarProvider,
           null,
           mobile
-            ? React.createElement(MobileOpenHarness, { projectId: 'synthetic-project' })
-            : React.createElement(ProjectSidebar, { projectId: 'synthetic-project' }),
+            ? React.createElement(MobileOpenHarness, { projectId, menu })
+            : React.createElement(ProjectSidebar, { projectId, menu }),
         ),
       ),
     );
@@ -225,6 +231,7 @@ afterEach(async () => {
   agentRailOn = false;
   otherFlagsOn = false;
   standaloneGoalsEnabled = false;
+  accountApiEnabled = false;
   newSessionCalls = 0;
   reviewAccess = { settled: true, tabs: ['review'] };
   if (root) {
@@ -386,20 +393,66 @@ const PAGE_HREFS = ['review', 'settings/general', 'apps', 'artifacts'].map((page
 const linkedHrefs = (scope: ParentNode | null) =>
   scope ? [...scope.querySelectorAll('a[href]')].map((a) => a.getAttribute('href') ?? '') : [];
 
-/** The viewer may deploy Apps: the permission probe answer, cached as the API returns it. */
-function seedAppDeployer(client: QueryClient) {
-  client.setQueryData(qk.project.summary('synthetic-project'), {
-    project_id: 'synthetic-project',
-    account_id: 'synthetic-account',
-  });
+/** Whether the viewer may deploy Apps: the permission probe answer, cached as the API returns it. */
+function seedAppDeploy(client: QueryClient, allowed: boolean, projectId = 'synthetic-project') {
+  client.setQueryData(qk.project.summary(projectId), { project_id: projectId, account_id: 'synthetic-account' });
   client.setQueryData(
     permissionProbeKey('synthetic-account', 'synthetic-viewer', PROJECT_ACTIONS.PROJECT_APP_DEPLOY, {
       resourceType: 'project',
-      resourceId: 'synthetic-project',
+      resourceId: projectId,
     }),
-    { allowed: true },
+    { allowed },
   );
 }
+const seedAppDeployer = (client: QueryClient) => seedAppDeploy(client, true);
+
+// The Apps icon of the v2 bottom bar, beside the workspace switcher (KRTX-6335).
+const APPS_LABEL = 'text89dd748442c1';
+const switcher = React.createElement('button', { type: 'button', 'data-testid': 'switcher' }, 'Workspace');
+const footer = () => document.querySelector('[data-slot="sidebar-footer"]');
+const footerApps = () => [...(footer()?.querySelectorAll<HTMLAnchorElement>(`a[aria-label="${APPS_LABEL}"]`) ?? [])];
+
+test('kortix_v2_ux on: one Apps icon in the bottom bar beside the switcher, to the open workspace\'s Apps', async () => {
+  otherFlagsOn = true;
+  accountApiEnabled = true;
+  await mountSidebar(1280, seedAppDeployer, { menu: switcher });
+  expect(footer()?.querySelector('[data-testid="switcher"]')).not.toBeNull();
+  expect(footerApps().map((a) => a.getAttribute('href'))).toEqual(['/workspaces/synthetic-project/apps']);
+  // The icons it joins stay: Review, Artifacts, the gear.
+  expect(linkedHrefs(footer())).toEqual(
+    ['review', 'apps', 'artifacts', 'settings/general'].map((page) => `/workspaces/synthetic-project/${page}`),
+  );
+});
+
+test('kortix_v2_ux on: in another workspace the Apps icon opens that workspace\'s Apps', async () => {
+  otherFlagsOn = true;
+  accountApiEnabled = true;
+  await mountSidebar(1280, (client) => seedAppDeploy(client, true, 'second-project'), { projectId: 'second-project', menu: switcher });
+  expect(footerApps().map((a) => a.getAttribute('href'))).toEqual(['/workspaces/second-project/apps']);
+});
+
+test('kortix_v2_ux on: no Apps icon for a viewer who cannot deploy and has no App to open; one App shows it', async () => {
+  otherFlagsOn = true;
+  accountApiEnabled = true;
+  const seed = (apps: unknown[]) => (client: QueryClient) => {
+    seedAppDeploy(client, false);
+    client.setQueryData(qk.project.apps('synthetic-project'), apps);
+  };
+  await mountSidebar(1280, seed([]), { menu: switcher });
+  expect(footer()).not.toBeNull();
+  expect(footerApps()).toHaveLength(0);
+  await act(async () => root?.unmount());
+  root = undefined;
+  await mountSidebar(1280, seed([{ app_id: 'synthetic-app' }]), { menu: switcher });
+  expect(footerApps()).toHaveLength(1);
+});
+
+test('kortix_v2_ux off: the bottom bar has no Apps icon', async () => {
+  accountApiEnabled = true;
+  await mountSidebar(1280, seedAppDeployer, { menu: switcher });
+  expect(footer()).not.toBeNull();
+  expect(footerApps()).toHaveLength(0);
+});
 
 test('kortix_v2_ux on, sidebar_rail off: no rail; every page is a row of the one sidebar', async () => {
   otherFlagsOn = true;

@@ -201,15 +201,18 @@ async function startReplicaServices(kind: ProcessKind) {
   await import('./platform/services/managed-git-backend')
     .then((m) => m.refreshGitBackend())
     .catch(() => {});
-  // Self-host: the sign-up policy the auth service's hook reads. A failure
-  // leaves the previous policy row in force.
-  await import('./shared/self-host-signup-policy')
-    .then((m) => m.syncSelfHostSignupPolicy())
-    .catch((err) =>
-      appLogger.error('[startup] Self-host sign-up policy not written', {
-        error: err instanceof Error ? err.message : String(err),
-      }),
-    );
+  // Self-host: the sign-up policy the auth service's hook reads. The hook
+  // fails closed with no row, so a write failure is a boot error rather than
+  // silently leaving the instance running with a missing or stale policy.
+  try {
+    const { syncSelfHostSignupPolicy } = await import('./shared/self-host-signup-policy');
+    await syncSelfHostSignupPolicy();
+  } catch (err) {
+    appLogger.error('[startup] Self-host sign-up policy not written', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
   // Warm the maintenance config, so a fresh pod serves the stored config from
   // request #1, not the cold-cache default.
   await maintenanceSetting.refresh().catch(() => {});

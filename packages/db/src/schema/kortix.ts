@@ -11686,8 +11686,10 @@ export const claudeSubscriptionLoginFlows = kortixSchema.table('claude_subscript
  * Who may create an account on a self-hosted instance by signing up. One row
  * at most (`id` is always true). The API writes it at boot from
  * KORTIX_SIGNUP_MODE and KORTIX_PLATFORM_ADMIN_EMAILS, and the auth service's
- * before-user-created hook (`kortix.before_user_created_hook`) reads it. No row
- * (Kortix cloud, or a self-host API that never booted) allows every sign-up.
+ * before-user-created hook (`kortix.before_user_created_hook`) reads it. When
+ * the hook is enabled on self-host and no row exists yet, non-SSO sign-ups fail
+ * closed (503) until the API writes the row; Kortix cloud does not enable the
+ * hook.
  *
  * - `signup_mode`: `open` (anyone), `invite` (only an address with a pending
  *   account invitation), or `closed` (nobody). An SSO sign-in is always allowed.

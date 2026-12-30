@@ -168,25 +168,34 @@ export function SessionDriveFilesScope({ projectId, sessionId, knownMounts }: Pi
 
 /**
  * The drive file behind `filePath` in `current` (the scope the read took at its start; omitted: the open one),
- * or null when no session is open or the path is not a mount's. Only a path under `/drives` costs a lookup, and
- * that one is the cached mounts query. The box never serves `/drives`, so a lookup that fails throws, and an
- * absolute `/drives/…` path under none of the session's mounts is refused (403 `drive_not_mounted`): neither is a
- * file for the box. A relative `drives/…` under no mount can be the workspace's own folder: null.
+ * or null when no page set a scope or the path is not a mount's. Only a path under `/drives` costs a lookup: the
+ * mounts the page knows, then its session's (the cached mounts query). The box never serves `/drives`, so a lookup
+ * that fails throws unless the other one has the folder, and an absolute `/drives/…` path under no mount is refused
+ * (403 `drive_not_mounted`): neither is a file for the box. A relative `drives/…` under no mount can be the
+ * workspace's own folder: null.
  */
 export async function sessionDriveFileFor(filePath: string, current: DriveFilesScope | null = scope): Promise<SessionDriveFile | null> {
   if (!current || !sessionDriveMountPath(filePath)) return null;
+  let failed: unknown;
   if (current.knownMounts) {
-    const known = resolveSessionDriveFile(filePath, await current.knownMounts().catch(() => []));
-    if (known) return known;
+    try {
+      const known = resolveSessionDriveFile(filePath, await current.knownMounts());
+      if (known) return known;
+    } catch (error) {
+      failed = error;
+    }
   }
-  if (!current.sessionId) return null;
-  const { queryKey, queryFn, staleTime } = sessionDrivesQueryOptions(current.projectId, current.sessionId, true);
-  const mounts = await current.queryClient.fetchQuery({ queryKey, queryFn, staleTime });
-  const file = resolveSessionDriveFile(filePath, mounts.drives);
-  if (!file && filePath.trim().startsWith('/')) {
-    throw new ApiError('This session doesn’t have that Drive folder. Open it in Drive, or share it with the session’s agent.', { status: 403, code: 'drive_not_mounted' });
+  if (current.sessionId) {
+    const { queryKey, queryFn, staleTime } = sessionDrivesQueryOptions(current.projectId, current.sessionId, true);
+    const mounts = await current.queryClient.fetchQuery({ queryKey, queryFn, staleTime });
+    const file = resolveSessionDriveFile(filePath, mounts.drives);
+    if (file) return file;
   }
-  return file;
+  if (failed) throw failed;
+  if (filePath.trim().startsWith('/')) {
+    throw new ApiError('This chat doesn’t have that Drive folder. Open it in Drive, or share it with the agent.', { status: 403, code: 'drive_not_mounted' });
+  }
+  return null;
 }
 
 /**

@@ -1975,11 +1975,11 @@ export function ReviewDetail({
   // The change's one verb, written for its state.
   const primary: PillPrimary | null = !change
     ? null
+    : merging
+    ? { label: tChange('merging'), onClick: () => undefined, loading: true }
     : change.status === 'needs_you'
       ? !actions.allows(change, 'approve')
         ? null
-        : merging
-          ? { label: tChange('merging'), onClick: () => undefined, loading: true }
         : conflicts.length > 0
           ? {
               label: tPage('fixConflicts'),

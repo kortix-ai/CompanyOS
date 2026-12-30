@@ -35,6 +35,7 @@ import {
   useReanimatedKeyboardAnimation,
 } from 'react-native-keyboard-controller';
 import { sessionWebUrl } from '@/lib/kortix-web';
+import { rowOnScreen, viewableReport, type ViewableReport } from '@/lib/session/row-viewability';
 import { BUSY_WORKING_LABEL } from '@/lib/session/busy-status';
 import { nextKeyboardInset } from '@/lib/session/keyboard-inset';
 import Reanimated, {
@@ -2677,24 +2678,28 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     },
     [turnLiveStore],
   );
-  const workingTurnIdRef = useRef(workingTurnId);
-  workingTurnIdRef.current = workingTurnId;
+  // The row's list key, not the turn's id: a row keeps its first key when its
+  // turn gets another id (`useTailTurns`), and the list reports keys.
+  const workingRowIndex = useMemo(
+    () => (workingTurnId === null ? -1 : listTurns.findIndex((turn) => turn.id === workingTurnId)),
+    [listTurns, workingTurnId],
+  );
+  const workingRowKey = workingRowIndex < 0 ? workingTurnId : keyOf(listTurns[workingRowIndex]);
+  const workingRowRef = useRef({ key: workingRowKey, index: workingRowIndex });
+  workingRowRef.current = { key: workingRowKey, index: workingRowIndex };
   // The list re-checks viewability on a data change or the next scroll, but
   // reports only when the viewable SET changes. This effect is the fallback
   // for a working-turn change that leaves the set as it was (a turn appended
   // below the viewport): recompute from the last reported set. Before the
   // first report the set is unknown and the turn counts as on screen.
-  const viewableKeysRef = useRef<Set<string> | null>(null);
+  const viewableReportRef = useRef<ViewableReport | null>(null);
   useEffect(() => {
-    const keys = viewableKeysRef.current;
-    setWorkingTurnOnScreen(keys == null || workingTurnId == null || keys.has(workingTurnId));
-  }, [workingTurnId, setWorkingTurnOnScreen]);
-  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: { key: string }[] }) => {
-    const keys = new Set<string>();
-    for (let i = 0; i < viewableItems.length; i++) keys.add(viewableItems[i].key);
-    viewableKeysRef.current = keys;
-    const id = workingTurnIdRef.current;
-    setWorkingTurnOnScreen(id == null || keys.has(id));
+    setWorkingTurnOnScreen(rowOnScreen(viewableReportRef.current, workingRowKey, workingRowIndex));
+  }, [workingRowKey, workingRowIndex, setWorkingTurnOnScreen]);
+  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: { key: string; index?: number | null }[] }) => {
+    viewableReportRef.current = viewableReport(viewableItems);
+    const { key, index } = workingRowRef.current;
+    setWorkingTurnOnScreen(rowOnScreen(viewableReportRef.current, key, index));
   }).current;
 
   // Memoize per-turn failed-send uploadStatus objects so `React.memo` on

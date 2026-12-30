@@ -53,6 +53,8 @@ export interface NestedFiles {
   list(folder: string, recursive: boolean): Promise<string[]>;
   /** The size of the file at `path` as its folder lists it, when known: the walk refuses a module too large to parse before it reads it. */
   size?(path: string): Promise<number | null | undefined>;
+  /** Start reading these files: the walk reads them next (config-volume/record.ts `readAhead`). */
+  ahead?(paths: readonly string[]): void;
 }
 
 /**
@@ -310,10 +312,13 @@ async function moduleImportReferences(raw: Record<string, unknown>, files: Neste
     return importsOf(module, text);
   };
   const parsed = new Map<string, string[] | null>();
+  // The walk reads one module at a time, in order: the reads it will ask for start as soon as it knows them.
+  const ahead = (modules: readonly string[]) => files.ahead?.(modules.filter((module) => parsesImports(module) && !parsed.has(module)));
   // Follows the imports of `modules` for `key`: the modules it newly takes that the version holds.
   const follow = async (key: string, seen: Set<string>, modules: readonly string[]): Promise<string[]> => {
     const taken: string[] = [];
     const queue = [...modules];
+    ahead(modules);
     while (queue.length > 0) {
       const module = queue.shift()!;
       if (seen.has(module)) continue;
@@ -337,6 +342,7 @@ async function moduleImportReferences(raw: Record<string, unknown>, files: Neste
         for (const candidate of candidates) {
           if (await holds(candidate)) {
             queue.push(candidate);
+            ahead([candidate]);
             break;
           }
         }
@@ -344,6 +350,7 @@ async function moduleImportReferences(raw: Record<string, unknown>, files: Neste
     }
     return taken;
   };
+  ahead(roots.flatMap(({ modules }) => modules));
   for (const { key, modules, tool } of roots) {
     const seen = new Set<string>();
     const taken = await follow(key, seen, modules);

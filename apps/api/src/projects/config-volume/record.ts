@@ -313,6 +313,57 @@ export function boundedFileReader(reader: VersionReader, budget: ReadBudget, ref
   };
 }
 
+/**
+ * `reader`, and `ahead(paths)`, which starts the reads of files a walk reads
+ * next, `concurrency` at once: the walk's own read of a file then takes the
+ * one started. Only the waiting changes: the walk still charges and refuses
+ * each file when it reads it. A file its folder does not list, one over
+ * `maxFileBytes`, or one past `maxBytes` in all is not read ahead. A read
+ * ahead that fails fails the walk's read of that file.
+ */
+export function readAhead(reader: VersionReader, bounds: { concurrency: number; maxFileBytes: number; maxBytes: number }): { reader: VersionReader; ahead: (paths: readonly string[]) => void } {
+  const lists = new Map<string, Promise<Array<[string, number]>>>();
+  const list: VersionReader['list'] = (folder, recursive) => {
+    const key = listKey(folder, recursive);
+    let entries = lists.get(key);
+    if (!entries) lists.set(key, (entries = reader.list(folder, recursive)));
+    return entries;
+  };
+  let left = bounds.maxBytes;
+  const started = new Map<string, Promise<[string, string] | null>>();
+  const start = async (path: string): Promise<[string, string] | null> => {
+    const size = (await list(parentOf(path), false)).find(([listed]) => listed === path)?.[1];
+    if (size === undefined || size > bounds.maxFileBytes || size > left) return null;
+    left -= size;
+    return reader.read(path);
+  };
+  const waiting: Array<() => Promise<unknown>> = [];
+  let running = 0;
+  const next = () => {
+    while (running < bounds.concurrency && waiting.length > 0) {
+      running++;
+      const done = () => {
+        running--;
+        next();
+      };
+      void waiting.shift()!().then(done, done);
+    }
+  };
+  return {
+    reader: { ...reader, list, read: async (path) => (await started.get(path)) ?? reader.read(path) },
+    ahead(paths) {
+      for (const path of paths) {
+        if (started.has(path)) continue;
+        const read = new Promise<[string, string] | null>((resolve, reject) => waiting.push(() => start(path).then(resolve, reject)));
+        // A walk that stopped before this file never reads it.
+        read.catch(() => undefined);
+        started.set(path, read);
+      }
+      next();
+    },
+  };
+}
+
 async function listing(reader: VersionReader, sizes: Map<string, number>, folder: string, recursive: boolean): Promise<Array<[string, number]>> {
   const entries = await reader.list(folder, recursive);
   for (const [path, size] of entries) sizes.set(path, size);

@@ -32835,5 +32835,18 @@
       "next": "下一个匹配项",
       "close": "关闭"
     }
+  },
+  "downloadPage": {
+    "title": "下载 Kortix。",
+    "titleFor": "{platform} 版 Kortix。",
+    "desktopLine": "使用你的文件和终端。",
+    "phoneLine": "随处开始会话，稍后继续。",
+    "downloadFor": "下载 {platform} 版",
+    "openAppStore": "打开 App Store",
+    "openGooglePlay": "打开 Google Play",
+    "everywhereElse": "其他平台",
+    "terminalSupport": "终端版 Kortix。支持 macOS 和 Linux，Windows 需使用 WSL。",
+    "shotAlt": "macOS 上的 Kortix 桌面应用：一个会话分析了销售管道，生成的页面显示在聊天旁边。",
+    "chromeExtension": "Chrome 扩展程序"
   }
 }

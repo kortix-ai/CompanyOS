@@ -32835,5 +32835,18 @@
       "next": "Nächster Treffer",
       "close": "Schließen"
     }
+  },
+  "downloadPage": {
+    "title": "Kortix herunterladen.",
+    "titleFor": "Kortix für {platform}.",
+    "desktopLine": "Mit deinen Dateien und deinem Terminal.",
+    "phoneLine": "Starte überall eine Sitzung, mach später weiter.",
+    "downloadFor": "Für {platform} herunterladen",
+    "openAppStore": "App Store öffnen",
+    "openGooglePlay": "Google Play öffnen",
+    "everywhereElse": "Für alle anderen Geräte",
+    "terminalSupport": "Kortix für dein Terminal. macOS und Linux, WSL unter Windows.",
+    "shotAlt": "Die Kortix-Desktop-App unter macOS: eine Sitzung, die eine Vertriebspipeline geprüft hat, mit der erstellten Seite neben dem Chat.",
+    "chromeExtension": "Chrome-Erweiterung"
   }
 }

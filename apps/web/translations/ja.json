@@ -32835,5 +32835,18 @@
       "next": "次の一致",
       "close": "閉じる"
     }
+  },
+  "downloadPage": {
+    "title": "Kortix をダウンロード。",
+    "titleFor": "{platform} 版 Kortix。",
+    "desktopLine": "あなたのファイルとターミナルとともに。",
+    "phoneLine": "どこでもセッションを始めて、あとで再開。",
+    "downloadFor": "{platform} 版をダウンロード",
+    "openAppStore": "App Store を開く",
+    "openGooglePlay": "Google Play を開く",
+    "everywhereElse": "その他のデバイス",
+    "terminalSupport": "ターミナル版 Kortix。macOS と Linux、Windows では WSL に対応。",
+    "shotAlt": "macOS の Kortix デスクトップアプリ。営業パイプラインを確認したセッションと、作成されたページがチャットの横に開いています。",
+    "chromeExtension": "Chrome 拡張機能"
   }
 }

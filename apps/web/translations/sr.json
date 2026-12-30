@@ -32835,5 +32835,18 @@
       "next": "Sledeći rezultat",
       "close": "Zatvori"
     }
+  },
+  "downloadPage": {
+    "title": "Преузмите Kortix.",
+    "titleFor": "Kortix за {platform}.",
+    "desktopLine": "Са вашим датотекама и терминалом.",
+    "phoneLine": "Започните сесију било где, наставите касније.",
+    "downloadFor": "Преузми за {platform}",
+    "openAppStore": "Отвори App Store",
+    "openGooglePlay": "Отвори Google Play",
+    "everywhereElse": "За све остало",
+    "terminalSupport": "Kortix за ваш терминал. macOS и Linux, WSL на Windows-у.",
+    "shotAlt": "Kortix апликација за рачунар на macOS-у: сесија која је прегледала продајни ток, са направљеном страницом отвореном поред ћаскања.",
+    "chromeExtension": "Chrome додатак"
   }
 }

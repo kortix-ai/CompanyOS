@@ -74,6 +74,7 @@ import {
   PROJECT_VIEW_ROUTE,
   homeAndRoute,
   isSubPageId,
+  openRoutes,
   subPageBackMove,
   subPageLeaveMove,
   subPageShouldLeave,
@@ -224,7 +225,7 @@ export function ProjectHomeRoute() {
     // Only a focused home pushes. While another screen covers home (a
     // covering route, or a root screen such as Billing), nothing moves here.
     if (isHome || !isFocused) return;
-    if (navigation.getState().routes.some((route) => route.name === PROJECT_VIEW_ROUTE)) return;
+    if (openRoutes(navigation.getState()).some((route) => route.name === PROJECT_VIEW_ROUTE)) return;
     const fromDrawer = takeDrawerSwap();
     // A first send changes the empty state into its conversation, not a new
     // page. Reuse the in-place transition and keep the project stack mounted.
@@ -275,7 +276,7 @@ export function ProjectViewRoute() {
     // route. React Navigation 8 (Expo SDK 58) no longer emits `beforeRemove`.
     const offState = navigation.addListener('state', (event) => {
       if (removingRef.current) return;
-      if (event.data.state.routes.some((route) => route.key === routeKey)) return;
+      if (openRoutes(event.data.state).some((route) => route.key === routeKey)) return;
       removingRef.current = true;
       callbacksRef.current.goHome();
     });
@@ -370,12 +371,12 @@ export function useCoveringRoute(): (session: ProjectSession, focusRuntimeId?: s
  * call it.
  */
 export function backFromSubPage(navigation: {
-  getState: () => { key: string; routes: { name: string }[] };
+  getState: () => { key: string; index?: number; routes: { name: string }[] };
   dispatch: (
     action: ReturnType<typeof StackActions.replace> | (ReturnType<typeof StackActions.pop> & { target: string })
   ) => void;
 }) {
-  const stack = navigation.getState().routes.map((route) => route.name);
+  const stack = openRoutes(navigation.getState()).map((route) => route.name);
   if (subPageBackMove(stack) === 'pop') popOwnScreen(navigation);
   else navigation.dispatch(StackActions.replace(PROJECT_HOME_ROUTE));
 }
@@ -386,12 +387,11 @@ export function backFromSubPage(navigation: {
  * from the sheet's first page the sheet closes.
  */
 export function backInSettingsSheet(navigation: {
-  getState: () => { routes: { name: string; state?: { key?: string; index?: number } }[] };
+  getState: () => { index?: number; routes: { name: string; state?: { key?: string; index?: number } }[] };
   goBack: () => void;
   dispatch: (action: ReturnType<typeof StackActions.pop> & { target?: string; source?: string }) => void;
 }) {
-  const routes = navigation.getState().routes;
-  const inner = routes[routes.length - 1]?.state;
+  const inner = openRoutes(navigation.getState()).at(-1)?.state;
   if (inner?.key && (inner.index ?? 0) > 0) {
     // `dispatch` stamps this screen as the source; the inner stack has no such
     // route and would ignore the pop.
@@ -439,7 +439,7 @@ export function ProjectSubPageRoute() {
     if (!subPageShouldLeave({ viewKey, viewKeyAtMount }) || !isFocused || leavingRef.current) return;
     leavingRef.current = true;
     const state = navigation.getState();
-    if (subPageLeaveMove(state.routes.map((route) => route.name)) === 'pop-to-view') {
+    if (subPageLeaveMove(openRoutes(state).map((route) => route.name)) === 'pop-to-view') {
       // Named, like `popOwnScreen`: dropped when a drawer row replaced this route.
       navigation.dispatch({ ...StackActions.popTo(PROJECT_VIEW_ROUTE), target: state.key });
       return;

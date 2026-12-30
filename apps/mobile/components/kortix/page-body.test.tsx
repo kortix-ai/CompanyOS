@@ -6,7 +6,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 mock.module('react-native', () => ({ Platform: { OS: 'android' } }));
 
 const { PageBody } = await import('./page-body');
-const { coverWithNextPage, uncoverIfAlreadyOpen, useNextPage } = await import('@/lib/session/next-page');
+const { coverWithNextPage, nextPageFocused, nextPageShown, uncoverIfAlreadyOpen, uncoverNextPage, useNextPage } = await import('@/lib/session/next-page');
 
 const realFrame = globalThis.requestAnimationFrame;
 const realCancel = globalThis.cancelAnimationFrame;
@@ -95,4 +95,28 @@ test('a second tap keeps its own cover', () => {
   frame();
   frame();
   expect(cover()?.title).toBe('Library');
+});
+
+test('the Settings cover stays until its screen is up, not until it has mounted', () => {
+  coverWithNextPage({ kind: 'sheet', title: 'Settings' });
+  uncoverIfAlreadyOpen();
+  nextPageFocused();
+  uncoverNextPage();
+  frame();
+  frame();
+  act(() => {
+    jest.advanceTimersByTime(400);
+  });
+  expect(cover()?.title).toBe('Settings');
+  nextPageShown();
+  expect(cover()).toBeNull();
+});
+
+test('a screen that never reports itself does not keep its cover', () => {
+  coverWithNextPage({ kind: 'sheet', title: 'Settings' });
+  nextPageFocused();
+  act(() => {
+    jest.advanceTimersByTime(1000);
+  });
+  expect(cover()).toBeNull();
 });

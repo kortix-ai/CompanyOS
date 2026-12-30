@@ -34,6 +34,7 @@ import {
   drawerRowSwapKey,
   drawerSwapApplies,
   projectRouteAnimation,
+  openRoutes,
 } from './project-stack';
 
 const COVERING = [
@@ -503,4 +504,10 @@ describe('drawerRowSwapKey', () => {
       expect(drawerSwapApplies(recorded, drawerSessionViewKey('s-1'))).toBe(false);
     }
   });
+});
+
+test('openRoutes leaves out the screens built ahead of their tap', () => {
+  const routes = [{ name: PROJECT_HOME_ROUTE }, { name: PROJECT_VIEW_ROUTE }, { name: PROJECT_ACCOUNT_ROUTE }];
+  expect(openRoutes({ routes, index: 1 }).map((route) => route.name)).toEqual([PROJECT_HOME_ROUTE, PROJECT_VIEW_ROUTE]);
+  expect(openRoutes({ routes })).toEqual(routes);
 });

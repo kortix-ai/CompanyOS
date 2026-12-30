@@ -19,6 +19,7 @@
 import * as React from 'react';
 import { FlatList, View, type ListRenderItem } from 'react-native';
 import { StackActions, useIsFocused, useNavigation } from 'expo-router/react-navigation';
+import { openRoutes } from '@/lib/session/project-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import type { Bot, NeedsYouItem } from '@kortix/sdk';
@@ -74,7 +75,8 @@ export function NeedsYouPage() {
   React.useEffect(() => {
     if (botsOn || botsFlagLoading || !isFocused || leavingRef.current) return;
     leavingRef.current = true;
-    const routes = navigation.getState?.()?.routes;
+    const state = navigation.getState?.();
+    const routes = state && openRoutes(state);
     if (routes && routes.length > 1) navigation.goBack();
     else navigation.dispatch(StackActions.replace(PROJECT_HOME_ROUTE));
   }, [botsOn, botsFlagLoading, isFocused, navigation]);

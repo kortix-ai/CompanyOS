@@ -85,6 +85,7 @@ import {
   pendingOpenedThread,
   threadSandboxReady,
 } from '@/lib/session/session-sandbox';
+import { nextPageFocused, nextPageShown } from '@/lib/session/next-page';
 import { NextPageCover } from '@/components/session/NextPageCover';
 import { PageBody } from '@/components/kortix/page-body';
 import { PageFrame } from '@/components/kortix/page-frame';
@@ -219,6 +220,12 @@ const PAGE_MODULES: ReadonlyArray<() => unknown> = [
 ];
 /** Wait this long after the project mounts: its own first render and reads come first. */
 const PAGE_PRELOAD_DELAY_MS = 1_500;
+
+/**
+ * Android builds the Settings screen this long after the page on screen has
+ * settled (`preloadRoute`). Files and Library gained nothing from it.
+ */
+const SETTINGS_PRELOAD_DELAY_MS = 2_500;
 
 // ─── Module-local helpers (copied verbatim from ProjectScreenLegacy) ─────────
 
@@ -689,9 +696,15 @@ export function ProjectScreen() {
     []
   );
 
-  const { topRouteRef, topNavigationRef, edgeGesture, setEdgeGesture, replaceProject, returnHome, navigateProjectRoute, openSubPage } = useProjectStack(
+  const { topRouteRef, topNavigationRef, edgeGesture, setEdgeGesture, replaceProject, returnHome, navigateProjectRoute, preloadRoute, openSubPage } = useProjectStack(
     projectId, goHome, returnToThread, drawerOpen, closeDrawer,
   );
+  // Android: Settings is built ahead of its tap, and again after each visit.
+  // Never while the drawer is open: a tap comes next.
+  useEffect(() => {
+    if (!ANDROID_DRAWER || drawerOpen) return undefined;
+    return preloadWhenIdle([() => preloadRoute(PROJECT_ACCOUNT_ROUTE)], SETTINGS_PRELOAD_DELAY_MS);
+  }, [drawerOpen, topRouteName, preloadRoute]);
   // A drawer move swaps its screen in place: no push slide under the closing
   // drawer (`DRAWER_SWAP_PARAM`). A drawer route carries the param itself. A
   // store change (Review, Apps, a session row) records the view it opens
@@ -1466,6 +1479,10 @@ export function ProjectScreen() {
         topNavigationRef.current = routeNavigation;
         setEdgeGesture(projectEdgeGesture(route.name));
         setTopRouteName(route.name);
+        if (ANDROID_DRAWER) nextPageFocused();
+      },
+      transitionEnd: (event) => {
+        if (ANDROID_DRAWER && !(event.data as { closing?: boolean } | undefined)?.closing) nextPageShown();
       },
     }),
     [setEdgeGesture]

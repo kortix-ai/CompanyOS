@@ -182,11 +182,11 @@ const SHEET_DEFAULTS = {
  *
  * `open` — the present, every snap after a drag, a pan-down close and a
  * backdrop tap. A critically damped spring (ratio 1: no overshoot, `stiffness`
- * 256 with `mass` 1 is ω0 = 16 rad/s): 95% of the way in ~300 ms, 99% in
- * ~415 ms. A spring, not a timing curve, because gorhom hands it the finger's
+ * 484 with `mass` 1 is ω0 = 22 rad/s): 95% of the way in ~215 ms, 99% in
+ * ~300 ms. A spring, not a timing curve, because gorhom hands it the finger's
  * release velocity: a flick carries straight into the snap with no seam.
  * `energyThreshold` 5e-6 ends it once less than ~0.2% of the distance is left
- * (~520 ms), so `onChange` (and `SheetSettledContext`) fire close to the
+ * (~380 ms), so `onChange` (and `SheetSettledContext`) fire close to the
  * visible end. Reanimated 4 ignores gorhom's old `restDisplacementThreshold`;
  * at the default threshold the sheet reported "moving" for ~750 ms.
  * Replaces gorhom's defaults, which differed per platform: a
@@ -199,7 +199,7 @@ const SHEET_DEFAULTS = {
  * spring's tail.
  */
 export const SHEET_MOTION = {
-  open: { stiffness: 256, damping: 32, mass: 1, overshootClamping: true, energyThreshold: 5e-6 },
+  open: { stiffness: 484, damping: 44, mass: 1, overshootClamping: true, energyThreshold: 5e-6 },
   close: { duration: 250, easing: Easing.bezier(0.32, 0.72, 0, 1) },
 } as const;
 

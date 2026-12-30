@@ -117,6 +117,15 @@ export function subPageOpenMove(
   return top.name === PROJECT_PAGE_ROUTE && top.pageId === pageId ? 'none' : 'push';
 }
 
+/**
+ * The routes that are open, bottom first. A stack's `routes` also holds, after
+ * `index`, the screens built ahead of their tap (`preload`): they are not open.
+ * Read a stack through this, never `state.routes`.
+ */
+export function openRoutes<R>(state: { routes: readonly R[]; index?: number }): readonly R[] {
+  return state.routes.slice(0, (state.index ?? state.routes.length - 1) + 1);
+}
+
 /** Return to project home (New session): pop a covering route, if any. */
 export function returnHomeMove(top: string | null): 'pop-home' | 'none' {
   return top === null || top === PROJECT_HOME_ROUTE ? 'none' : 'pop-home';

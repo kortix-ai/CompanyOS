@@ -6,11 +6,13 @@ import {
   backInSettingsSheet,
 } from '@/components/session/ProjectRoutes';
 import {
+  DRAWER_SWAP_PARAMS,
   type ProjectDrawerRoute,
   type SubPageId,
   androidBackMove,
   drawerRouteMove,
   homeAndRoute,
+  openRoutes,
   returnHomeMove,
   subPageOpenMove,
 } from '@/lib/session/project-stack';
@@ -102,7 +104,7 @@ export function useProjectStack(
     (route: ProjectDrawerRoute, routeParams?: Record<string, string>) => {
       const top = topNavigationRef.current;
       const state = top?.getState();
-      const move = drawerRouteMove(state?.routes.map((r) => r.name) ?? null, route);
+      const move = drawerRouteMove(state ? openRoutes(state).map((r) => r.name) : null, route);
       if (move === 'none') return;
       const params = { id: projectId, ...routeParams };
       if (!top || !state) {
@@ -121,7 +123,7 @@ export function useProjectStack(
         return;
       }
       // replace and reset remove the view when it is in the stack.
-      if (state.routes.some((r) => r.name === PROJECT_VIEW_ROUTE)) goHome();
+      if (openRoutes(state).some((r) => r.name === PROJECT_VIEW_ROUTE)) goHome();
       if (move === 'replace') {
         top.dispatchSync(StackActions.replace(route, params));
         return;
@@ -133,6 +135,17 @@ export function useProjectStack(
     [goHome, router, projectId],
   );
 
+  // Build a drawer route's screen ahead of its tap, hidden: the tap then only
+  // shows it. The navigator uses it for the next push or replace of `route`.
+  const preloadRoute = useCallback(
+    (route: ProjectDrawerRoute) => {
+      const top = topNavigationRef.current;
+      if (!top || top.getState().routes.some((r) => r.name === route)) return;
+      top.dispatch(CommonActions.preload(route, { id: projectId, ...DRAWER_SWAP_PARAMS }));
+    },
+    [projectId],
+  );
+
   // Push a sub-page over the focused route: project Settings from Settings,
   // Schedules or Secrets from project Settings. Back pops exactly this one.
   // Reads the live stack, not topRouteRef: a double tap lands before the
@@ -142,7 +155,7 @@ export function useProjectStack(
       const top = topNavigationRef.current;
       if (!top) return;
       const state = top.getState();
-      const last = state.routes[state.routes.length - 1];
+      const last = openRoutes(state).at(-1);
       const lastPageId = (last?.params as { pageId?: string } | undefined)?.pageId ?? null;
       const move = subPageOpenMove(last ? { name: last.name, pageId: lastPageId } : null, pageId);
       if (move === 'none') return;
@@ -198,6 +211,7 @@ export function useProjectStack(
     replaceProject,
     returnHome,
     navigateProjectRoute,
+    preloadRoute,
     openSubPage,
   };
 }

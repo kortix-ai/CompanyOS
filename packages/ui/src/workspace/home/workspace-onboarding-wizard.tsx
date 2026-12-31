@@ -34,6 +34,7 @@ import { ConnectorLogo } from "../../internal/connector-logo/connector-logo";
 import { MicrosoftTeams } from "../../internal/icons/microsoft-teams";
 import { Slack } from "../../internal/icons/slack";
 import { SolidCheckIcon } from "../../internal/icons/solid-check-icon";
+import { costReadBusyRetryDelay, retryCostReadBusy } from "../../internal/billing/use-cost-explorer";
 import { useCan } from "../../internal/lib/use-permission";
 import { cn } from "../../internal/lib/utils";
 import { Alert, AlertActions, AlertDescription } from "../../primitives/alert";
@@ -655,6 +656,15 @@ function wayInstalled(entry: CatalogEntry, detail: DiscoverConnectorDetail | und
   return detail?.installed;
 }
 
+let lastDetailRead: Promise<unknown> = Promise.resolve();
+
+/** One app's detail, after the wizard's previous one: the API admits one detail read at a time and answers any other 429. */
+function readAppDetail(projectId: string, id: string): Promise<DiscoverConnectorDetail> {
+  const read = lastDetailRead.then(() => getDiscoverConnector(projectId, id));
+  lastDetailRead = read.catch(() => undefined);
+  return read;
+}
+
 /**
  * The pick: every app the step can sign in, in one searchable grid. The use
  * case's apps lead, then the catalogue in its own order. A click selects an
@@ -688,9 +698,10 @@ function AppsStep({ projectId, useCase, apps, picked, pendingCount, signedIn, on
   const forUseCase = useQueries({
     queries: onboardingAppIds(useCase).map((id) => ({
       queryKey: ["onboarding-app", projectId, id],
-      queryFn: () => getDiscoverConnector(projectId, id),
+      queryFn: () => readAppDetail(projectId, id),
       staleTime: 5 * 60_000,
-      retry: false,
+      retry: retryCostReadBusy,
+      retryDelay: costReadBusyRetryDelay,
     })),
   });
   const leading = searching
@@ -712,7 +723,8 @@ function AppsStep({ projectId, useCase, apps, picked, pendingCount, signedIn, on
     const name = appNameKey(entry.name);
     return seen.has(name) ? false : (seen.add(name), true);
   });
-  const loading = catalog.isLoading || (!searching && forUseCase.some((result) => result.isPending));
+  // An app refused as busy joins the grid when its retry answers; the grid does not wait for it.
+  const loading = catalog.isLoading || (!searching && forUseCase.some((result) => result.isPending && result.failureCount === 0));
   const sentinelRef = useCatalogAutoload({
     // A failed page waits for "Show more apps" instead of retrying on its own.
     hasMore: catalog.hasMore && !catalog.isError,
@@ -888,7 +900,7 @@ function ConnectStep({
   const installedDetails = useQueries({
     queries: picked.map((entry) => ({
       queryKey: ["onboarding-installed", projectId, entry.connector.id, apps.connectors],
-      queryFn: () => getDiscoverConnector(projectId, entry.connector.id),
+      queryFn: () => readAppDetail(projectId, entry.connector.id),
       staleTime: 0,
     })),
   });

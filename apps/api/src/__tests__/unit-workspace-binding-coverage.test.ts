@@ -106,6 +106,8 @@ describe('the fence decides each credential × route class', () => {
     // own session only
     ['POST', '/v1/platform/boot-timeline', sessionPat, true],
     ['POST', '/v1/platform/boot-timeline', projectPat, 'platform-route'],
+    ['POST', '/v1/internal/provider-relay/platinum/relay', projectPat, 'platform-route'],
+    ['POST', '/v1/internal/provider-relay/platinum/relay', sessionPat, 'platform-route'],
     ['POST', '/v1/platform/runtime-projection', sessionPat, true],
     ['POST', '/v1/chrome/attach', sessionPat, true],
     ['POST', '/v1/chrome/release', sessionPat, true],

@@ -9,7 +9,7 @@ const APPLICATION_HEADERS = [
   'content-type', 'x-kortix-relay', 'x-kortix-relay-meta', 'x-kortix-relay-probe',
 ];
 const RESPONSE_HEADERS = [
-  'content-type', 'x-kortix-relay', 'x-kortix-relay-status', 'x-kortix-relay-error',
+  'content-type', 'retry-after', 'x-kortix-relay', 'x-kortix-relay-status', 'x-kortix-relay-error',
 ];
 
 /** Fixed operations only. The inner route authenticates the PAT and owns policy. */

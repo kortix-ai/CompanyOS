@@ -1065,6 +1065,29 @@ describe('provider-authenticated secret relay admission', () => {
     expect(upstreamCalls).toHaveLength(1);
     expect(audits.some((row) => row.action === 'secret.broker.completed')).toBe(true);
   });
+  test('returns Retry-After on both provider operations when the workspace has no free slot', async () => {
+    enroll();
+    const previous = config.KORTIX_SECRET_EGRESS_MAX_IN_FLIGHT;
+    config.KORTIX_SECRET_EGRESS_MAX_IN_FLIGHT = 1;
+    openBody = new Readable({ read() {} });
+    const first = await providerRelay();
+    try {
+      expect(first.status).toBe(200);
+      const broker = await providerRelay({ 'content-type': 'application/json' }, 'broker',
+        JSON.stringify({ url: 'https://api.example.com/v1/search', method: 'GET' }));
+      const stream = await providerRelay();
+      for (const response of [broker, stream]) {
+        expect(response.status).toBe(429);
+        expect(await response.json()).toMatchObject({ code: 'workspace_secret_egress_limit', retry_after_seconds: 1 });
+      }
+      expect(upstreamCalls).toHaveLength(1);
+      expect(brokered).toHaveLength(0);
+      expect([broker.headers.get('retry-after'), stream.headers.get('retry-after')]).toEqual(['1', '1']);
+    } finally {
+      config.KORTIX_SECRET_EGRESS_MAX_IN_FLIGHT = previous;
+      await first.body?.cancel();
+    }
+  });
   test('preserves opaque streamed bytes and the positive completion sentinel', async () => {
     enroll();
     const bytes = new Uint8Array([0, 255, 13, 10, 128, 65]);

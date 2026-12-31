@@ -1,40 +1,33 @@
-/**
- * Coordinates in-flight auth callback exchanges between `DeepLinkHandler`
- * (`app/_layout.tsx`), `app/auth/callback.tsx`, and the Android OAuth watcher
- * in `hooks/useAuth.ts`.
- *
- * Prevents slow-network `exchangeCodeForSession` / `setSession` calls from
- * racing fixed timers, falsely failing OAuth, or disarming `oauth-admission`.
- */
+/** Coordinates the one-time exchange across browser and deep-link delivery. */
+export type AuthCallbackResult = { ok: true } | { ok: false; message: string };
 
-let activeExchanges = 0;
-let waiters: Array<() => void> = [];
+const activeExchanges = new Map<string, Promise<AuthCallbackResult>>();
+const REPEAT_MS = 5_000;
+let lastSuccess: { url: string; expiresAt: number } | null = null;
 
-function notifyWaiters(): void {
-  if (activeExchanges > 0 || waiters.length === 0) return;
-  const current = waiters;
-  waiters = [];
-  for (const resolve of current) resolve();
-}
-
-export function beginAuthCallbackExchange(): () => void {
-  activeExchanges += 1;
-  let ended = false;
-  return () => {
-    if (ended) return;
-    ended = true;
-    activeExchanges = Math.max(0, activeExchanges - 1);
-    notifyWaiters();
-  };
+/** A second delivery joins the first one; it never consumes state or a code again. */
+export function runAuthCallbackExchange(
+  url: string,
+  exchange: () => Promise<AuthCallbackResult>,
+): Promise<AuthCallbackResult> {
+  const active = activeExchanges.get(url);
+  if (active) return active;
+  if (lastSuccess?.url === url && Date.now() < lastSuccess.expiresAt) {
+    return Promise.resolve({ ok: true });
+  }
+  const completion = Promise.resolve().then(exchange).then((result) => {
+    // Remember only success, not the session. A later tap still goes through validation.
+    if (result.ok) lastSuccess = { url, expiresAt: Date.now() + REPEAT_MS };
+    return result;
+  }).finally(() => { activeExchanges.delete(url); });
+  activeExchanges.set(url, completion);
+  return completion;
 }
 
 export function isAuthCallbackExchanging(): boolean {
-  return activeExchanges > 0;
+  return activeExchanges.size > 0;
 }
 
-export function waitForAuthCallbackExchange(): Promise<void> {
-  if (activeExchanges === 0) return Promise.resolve();
-  return new Promise((resolve) => {
-    waiters.push(resolve);
-  });
+export async function waitForAuthCallbackExchange(): Promise<void> {
+  while (activeExchanges.size > 0) await Promise.allSettled(activeExchanges.values());
 }

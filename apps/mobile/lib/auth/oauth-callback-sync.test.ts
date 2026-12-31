@@ -1,51 +1,53 @@
-import { describe, expect, test } from 'bun:test';
-
+import { beforeEach, afterEach, expect, setSystemTime, test } from 'bun:test';
 import {
-  beginAuthCallbackExchange,
   isAuthCallbackExchanging,
+  runAuthCallbackExchange,
   waitForAuthCallbackExchange,
+  type AuthCallbackResult,
 } from './oauth-callback-sync';
 
-describe('oauth-callback-sync', () => {
-  test('tracks in-flight exchanges and resolves waiters when finished', async () => {
-    expect(isAuthCallbackExchanging()).toBe(false);
-    await waitForAuthCallbackExchange();
+let start: number;
+beforeEach(() => { start = Date.now(); });
+afterEach(() => setSystemTime());
 
-    const end = beginAuthCallbackExchange();
-    expect(isAuthCallbackExchanging()).toBe(true);
+function deferred() {
+  let resolve!: (value: AuthCallbackResult) => void;
+  const promise = new Promise<AuthCallbackResult>((done) => { resolve = done; });
+  return { promise, resolve };
+}
 
-    let resolved = false;
-    const waiter = waitForAuthCallbackExchange().then(() => {
-      resolved = true;
-    });
-
+for (const firstSource of ['browser', 'deep link']) {
+  test(`${firstSource} delivery owns the exchange; the other joins without consuming state`, async () => {
+    const url = `kortix://auth/callback?code=synthetic-code&state=${firstSource}`;
+    const pending = deferred();
+    let exchanges = 0;
+    const exchange = () => { exchanges++; return pending.promise; };
+    const first = runAuthCallbackExchange(url, exchange);
+    const duplicate = runAuthCallbackExchange(url, exchange);
+    const activeWhileWaiting = isAuthCallbackExchanging();
+    let settled = false;
+    const waiter = waitForAuthCallbackExchange().then(() => { settled = true; });
     await Promise.resolve();
-    expect(resolved).toBe(false);
-
-    end();
+    const settledTooEarly = settled;
+    pending.resolve({ ok: true });
     await waiter;
-    expect(resolved).toBe(true);
+    expect(await first).toEqual({ ok: true });
+    expect(await duplicate).toEqual({ ok: true });
+    expect(activeWhileWaiting).toBe(true);
+    expect(settledTooEarly).toBe(false);
     expect(isAuthCallbackExchanging()).toBe(false);
+    const tappedAgain = async () => ({ ok: false as const, message: 'link expired' });
+    expect(await runAuthCallbackExchange(url, tappedAgain)).toEqual({ ok: true });
+    expect(exchanges).toBe(1);
+    setSystemTime(start + 6_000);
+    expect(await runAuthCallbackExchange(url, tappedAgain)).toEqual({ ok: false, message: 'link expired' });
   });
+}
 
-  test('handles overlapping exchanges and idempotent end calls', async () => {
-    const end1 = beginAuthCallbackExchange();
-    const end2 = beginAuthCallbackExchange();
-
-    let resolved = false;
-    const waiter = waitForAuthCallbackExchange().then(() => {
-      resolved = true;
-    });
-
-    end1();
-    end1();
-    await Promise.resolve();
-    expect(isAuthCallbackExchanging()).toBe(true);
-    expect(resolved).toBe(false);
-
-    end2();
-    await waiter;
-    expect(isAuthCallbackExchanging()).toBe(false);
-    expect(resolved).toBe(true);
-  });
+test('a rejected exchange does not mark the link successful, and a new link can sign in', async () => {
+  const url = 'kortix://auth/callback?code=other';
+  const failure = { ok: false as const, message: 'invalid or expired' };
+  expect(await runAuthCallbackExchange(url, async () => failure)).toEqual(failure);
+  expect(await runAuthCallbackExchange(url, async () => failure)).toEqual(failure);
+  expect(await runAuthCallbackExchange(`${url}-new`, async () => ({ ok: true }))).toEqual({ ok: true });
 });

@@ -10,6 +10,7 @@
 import { afterEach, beforeAll, expect, jest, test } from 'bun:test';
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import Yoga, { Edge, MeasureMode, Overflow } from 'yoga-layout';
 import { mockGraph } from '@/lib/testing/mock-graph';
 import { sessionLogThreadWithPrompts, type SessionLogThread, type SessionPrompt, type SessionSentPrompt } from '@kortix/sdk';
 import { threadOf } from '@/lib/testing/session-log';
@@ -449,6 +450,52 @@ const scrollEvent = (offset: number, contentHeight: number) => ({
 });
 /** The list's own prop, after the page re-rendered. */
 const list = () => allOf('flat-list')[0];
+/**
+ * Lay the page's list out with Yoga, React Native's layout engine: one text per
+ * answer. A native text is never taller than the height it may take. Returns the
+ * height the list scrolls over and where its last row ends.
+ */
+function yogaScrollRange(answers: number[]) {
+  const { style, contentContainerStyle } = list().props;
+  const box = (parent?: ReturnType<typeof Yoga.Node.create>) => {
+    const node = Yoga.Node.create();
+    parent?.insertChild(node, parent.getChildCount());
+    return node;
+  };
+  const page = box();
+  page.setWidth(390);
+  page.setHeight(VIEWPORT);
+  // `ScrollView`'s own style, then the page's.
+  const scroller = box(page);
+  scroller.setFlexGrow(1);
+  scroller.setFlexShrink(1);
+  scroller.setOverflow({ overflow: 'scroll', ...style }.overflow === 'scroll' ? Overflow.Scroll : Overflow.Visible);
+  const content = box(scroller);
+  content.setPadding(Edge.Top, contentContainerStyle.paddingTop);
+  for (const height of answers) {
+    const text = box(box(content));
+    text.setMeasureFunc((width, _widthMode, max, mode) => ({
+      width,
+      height: mode === MeasureMode.Undefined ? height : Math.min(height, max),
+    }));
+  }
+  const clearance = box(content);
+  clearance.setHeight(CLEARANCE);
+  page.calculateLayout(390, VIEWPORT);
+  const range = { scrolls: content.getComputedHeight(), ends: clearance.getComputedTop() + CLEARANCE };
+  page.freeRecursive();
+  return range;
+}
+
+test('the list scrolls to the end of an answer taller than the screen (KRTX-6386)', async () => {
+  await mount(2, false);
+  const top = numeric(list().props.contentContainerStyle.paddingTop);
+  for (const answers of [[300, 200], [300, 2_000], [2_000, 300], [1_500, 2_500]]) {
+    const end = top + answers[0] + answers[1] + CLEARANCE;
+    expect(yogaScrollRange(answers)).toEqual({ scrolls: end, ends: end });
+  }
+});
+
 async function rerenderWith(rows: unknown[]) {
   thread = threadOf(rows);
   await act(async () => tree?.update(<SessionPage sessionId="ses_test" onBack={() => {}} onOpenDrawer={noop} />));

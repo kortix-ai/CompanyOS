@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
 process.env.INTERNAL_KORTIX_ENV = 'dev';
 process.env.KORTIX_APPS_BASE_DOMAIN = 'apps.kortix.com';
@@ -777,4 +777,40 @@ describe('Apps public edge', () => {
     expect(html).toContain('Deployment failed');
     expect(html).not.toContain('http-equiv="refresh"');
   });
+});
+
+
+test('only Kortix-generated starting 503s emit a bounded app_starting diagnostic', async () => {
+  const { logger } = await import('../lib/logger');
+  const { getContextFields, runWithContext } = await import('../lib/request-context');
+  const { resetLogWindowsForTests } = await import('../shared/log-window');
+  resetLogWindowsForTests();
+  const contexts: Record<string, string>[] = [];
+  const warn = spyOn(logger, 'warn').mockImplementation(() => { contexts.push(getContextFields()); });
+  const now = Date.now();
+  const clock = spyOn(Date, 'now').mockReturnValue(now);
+  const request = new Request('https://app.example.test/private?token=synthetic-secret', { headers: { 'sec-fetch-dest': 'script' } });
+  try {
+    for (let i = 0; i < 3; i++) {
+      const response = runWithContext('GET', '/private', () => appPublicUnavailableResponse(request, { name: 'Private App name' }));
+      expect(response.status).toBe(503);
+      expect(response.headers.get('retry-after')).toBe('3');
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await response.json()).toEqual({ error: 'App deployment is starting', code: 'app_starting', status: 'starting' });
+    }
+    expect(warn.mock.calls).toEqual([['App ingress unavailable', { reason: 'app_starting', status: 503, suppressed: 0 }]]);
+    clock.mockReturnValue(now + 600_000);
+    appPublicUnavailableResponse(request);
+    expect(warn.mock.calls[1]).toEqual(['App ingress unavailable', { reason: 'app_starting', status: 503, suppressed: 2 }]);
+    expect(contexts).toEqual([{}, {}]);
+    warn.mockClear(); resetLogWindowsForTests();
+    expect(appPublicUnavailableResponse().status).toBe(202);
+    expect(appPublicUnavailableResponse(new Request('https://app.example.test/', { headers: { accept: 'text/html', 'sec-fetch-dest': 'document' } })).status).toBe(202);
+    for (const status of ['building', 'checking', 'ready', 'failed', 'cancelled'] as const) {
+      expect(appPublicStatusResponse(request, { name: 'App' }, { status }).status).toBe(503);
+    }
+    expect(warn).not.toHaveBeenCalled();
+  } finally {
+    warn.mockRestore(); clock.mockRestore(); resetLogWindowsForTests();
+  }
 });

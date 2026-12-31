@@ -1228,7 +1228,7 @@ jobs:
   attach-desktop:
     name: Attach desktop installers
     needs: [version, github-release, desktop-plan, build-desktop]
-    if: always() && needs.github-release.result == 'success' && needs.desktop-plan.result == 'success' && (needs.desktop-plan.outputs.build == 'false' || needs.build-desktop.result == 'success')
+    if: always() && needs.github-release.result == 'success' && needs.desktop-plan.result == 'success' && (needs.desktop-plan.outputs.build == 'false' || needs.build-desktop.result == 'success' || needs.build-desktop.result == 'failure')
     # GitHub-hosted: this job pulls hundreds of MB of build artifacts from
     # GitHub's storage, which a sandbox runner pulled at ~0.4 MB/s.
     runs-on: ubuntu-latest
@@ -1239,6 +1239,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Each matrix leg uploads only after its signing/verification passes.
+      # A failed leg has no artifact; keep publishing the verified platforms.
       - name: Download desktop artifacts
         if: needs.desktop-plan.outputs.build == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1253,8 +1255,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ ! -d desktop-artifacts ] || [ -z "$(ls -A desktop-artifacts 2>/dev/null)" ]; then
-            echo "::error::No desktop installers built despite a successful build-desktop run."
-            exit 1
+            echo "::warning::No verified desktop installers built — attaching nothing."
+            exit 0
           fi
           cd desktop-artifacts
           sha256sum ./* > DESKTOP-SHA256SUMS

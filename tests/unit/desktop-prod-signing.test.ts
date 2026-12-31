@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readWorkflow, REPO_ROOT as root } from '../src/fixtures/repo';
 
@@ -137,12 +139,78 @@ describe('deploy-prod desktop signing and attach gates', () => {
     expect(step).toContain('Kortix AI Corp');
   });
 
-  it('attaches installers only when every platform build succeeded', () => {
+  it.each([
+    ['success', 'true', 'success', 'success', true],
+    ['failure', 'true', 'success', 'success', true],
+    ['cancelled', 'true', 'success', 'success', false],
+    ['skipped', 'false', 'success', 'success', true],
+    ['failure', 'true', 'failure', 'success', false],
+    ['failure', 'true', 'success', 'failure', false],
+  ])(
+    'evaluates attachment for matrix=%s build=%s release=%s plan=%s',
+    (result, build, release, plan, expected) => {
+      const attach = jobBlock(workflow, 'attach-desktop');
+      const condition = attach.match(/^ {4}if: (.+)$/m)?.[1];
+      expect(condition).toBeDefined();
+      const expression = (condition ?? '')
+        .replace(/always\(\)/g, 'true')
+        .replace(/needs.github-release.result/g, JSON.stringify(release))
+        .replace(/needs.desktop-plan.result/g, JSON.stringify(plan))
+        .replace(/needs.desktop-plan.outputs.build/g, JSON.stringify(build))
+        .replace(/needs.build-desktop.result/g, JSON.stringify(result));
+      expect(new Function(`return (${expression})`)()).toBe(expected);
+    },
+  );
+
+  it.each([true, false])('publishes only available verified artifacts (present=%s)', (present) => {
     const attach = jobBlock(workflow, 'attach-desktop');
-    expect(attach).toContain(
-      "needs.desktop-plan.outputs.build == 'false' || needs.build-desktop.result == 'success'",
-    );
-    expect(attach).toContain('::error::No desktop installers built');
-    expect(attach).not.toContain('release ships CLI + images only');
+    const upload = attach.slice(attach.indexOf('      - name: Upload installers'));
+    const shell = upload
+      .match(/ {8}run: \|\n([\s\S]*?) {8}env:/)?.[1]
+      .replace(/^ {10}/gm, '')
+      .replace(/\$\{\{ needs.version.outputs.tag \}\}/g, 'v-test');
+    expect(shell).toBeDefined();
+    const cwd = mkdtempSync(join(tmpdir(), 'desktop-attach-'));
+    try {
+      const log = join(cwd, 'uploads');
+      writeFileSync(join(cwd, 'gh'), '#!/bin/bash\nprintf "%s\\n" "$@" > "$UPLOAD_LOG"\n', {
+        mode: 0o755,
+      });
+      if (present) {
+        mkdirSync(join(cwd, 'desktop-artifacts'));
+        for (const file of [
+          'Kortix.dmg',
+          'latest-mac.yml',
+          'Kortix.AppImage',
+          'latest-linux.yml',
+        ]) {
+          writeFileSync(join(cwd, 'desktop-artifacts', file), 'verified fixture');
+        }
+      }
+      const result = spawnSync('bash', ['-c', shell ?? 'exit 99'], {
+        cwd,
+        encoding: 'utf8',
+        env: {
+          PATH: `${cwd}:${process.env.PATH}`,
+          UPLOAD_LOG: log,
+          GITHUB_REPOSITORY: 'test/repo',
+          FINGERPRINT: 'fixture',
+          DESKTOP_VERSION: '1.0.0',
+        },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      if (present) {
+        const uploaded = readFileSync(log, 'utf8');
+        expect(uploaded).toContain('latest-mac.yml');
+        expect(uploaded).toContain('latest-linux.yml');
+        expect(uploaded).not.toContain('latest.yml');
+        expect(uploaded).not.toContain('.exe');
+      } else {
+        expect(result.stdout).toContain('No verified desktop installers');
+        expect(() => readFileSync(log)).toThrow();
+      }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 });

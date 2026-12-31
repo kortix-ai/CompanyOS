@@ -17,7 +17,8 @@ const existingUser: User = { id: USER, created_at: '2020-01-01', app_metadata: {
 let user: User | null = existingUser;
 let accessToken: string | undefined;
 const updateUser = mock(async (_args: unknown) => ({ error: null }));
-const exchange = mock(async (_credential: unknown) => ({ data: { user }, error: null }));
+type ExchangeError = { message: string; status?: number };
+const exchange = mock(async (_credential: unknown): Promise<{ data: { user: User | null }; error: ExchangeError | null }> => ({ data: { user }, error: null }));
 mock.module('@/lib/supabase/server', () => ({
   createClient: async () => ({
     auth: {
@@ -170,4 +171,29 @@ test('no credential opens the sign-in page, and a thrown exchange reports an une
   exchange.mockImplementationOnce(async () => { throw new Error('synthetic exchange failure'); });
   const thrown = await get(`returnUrl=${PROJECT}`);
   expect([landing(thrown), thrown.headers.getSetCookie()]).toEqual(['/auth?error=unexpected_error', []]);
+});
+
+test("somebody else's bounce is demoted to the door, also when billing keeps the destination", async () => {
+  backend.mockImplementation(async () => Response.json({ plan: { key: 'free' } }));
+  const response = await get(`returnUrl=${PROJECT}`, { cookie: `${AUTH_BOUNCE_COOKIE}=${OTHER_USER}:ignored` });
+  expect(landing(response)).toBe(`/workspaces/start?${LOGIN}`);
+  expect(backend).toHaveBeenCalledTimes(1);
+});
+
+const RESEND = `/auth?expired=true&returnUrl=${encodeURIComponent(PROJECT)}`;
+for (const [name, error, target] of [
+  ['only its message says expired', { message: 'Link has Expired' }, RESEND],
+  ['only its message says invalid', { message: 'Invalid link' }, RESEND],
+  ['its status is 400', { message: 'synthetic', status: 400 }, RESEND],
+  ['it is any other failure', { message: "synthetic & 'odd' failure", status: 500 }, '/auth?error=synthetic%20%26%20%27odd%27%20failure'],
+] as const) {
+  test(`a failed exchange redirects by its error when ${name}`, async () => {
+    exchange.mockImplementationOnce(async () => ({ data: { user: null }, error }));
+    expect(landing(await get(`returnUrl=${PROJECT}`))).toBe(target);
+  });
+}
+
+test('a provider error opens the resend form when only its description says expired', async () => {
+  const response = await GET(new NextRequest(`${ORIGIN}/auth/callback?error=access_denied&error_description=Email+link+has+expired&returnUrl=${PROJECT}`));
+  expect(landing(response)).toBe(RESEND);
 });

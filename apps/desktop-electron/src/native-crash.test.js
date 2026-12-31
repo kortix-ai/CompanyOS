@@ -26,7 +26,7 @@ const ENGINE = 0x7f0000000000n;
 const STACK = 0x16f000000n;
 
 /** A dump in the published minidump layout: one crashed thread, the engine, and a stack of `calls`. */
-function dumpOf({ cpu, pc, fp }, { system = MAC, pid = 42, code = 6, at = 0x100n, calls = [], loop = false, engine = '/Users/ada/Kortix.app/Electron Framework' } = {}) {
+function dumpOf({ cpu, pc, fp }, { system = MAC, pid = 42, code = 6, at = 0x100n, calls = [], start = STACK, loop = false, engine = '/Users/ada/Kortix.app/Electron Framework' } = {}) {
   const dump = Buffer.alloc(8192);
   const [streams, info, misc, threads, modules, exception, registers, name, stack] = [32, 128, 256, 512, 1024, 2048, 2304, 4096, 5120];
   dump.write('MDMP');
@@ -58,7 +58,7 @@ function dumpOf({ cpu, pc, fp }, { system = MAC, pid = 42, code = 6, at = 0x100n
   dump.writeUInt32LE(code, exception + 8);
   dump.writeUInt32LE(registers, exception + 164);
   dump.writeBigUInt64LE(ENGINE + at, registers + pc);
-  dump.writeBigUInt64LE(STACK, registers + fp);
+  dump.writeBigUInt64LE(start, registers + fp);
   calls.forEach((address, i) => {
     const caller = i + 1 < calls.length ? STACK + BigInt((i + 1) * 32) : loop ? STACK : 0n;
     dump.writeBigUInt64LE(caller, stack + i * 32);
@@ -104,7 +104,25 @@ test('Windows code keeps no frame pointer, so only the crash itself is named', (
   expect(takeNativeCrash(dir, 42)).toEqual(['Electron Framework+100']);
 });
 
+test('a return address that Apple silicon signed still names its code', () => {
+  save('a', dumpOf(ARM64, { calls: [(ENGINE + 5n) | (0x5a5an << 48n)] }));
+  expect(takeNativeCrash(dir, 42)).toEqual(['Electron Framework+100', 'Electron Framework+5']);
+});
+
+// Windows refuses to delete a dump that something still reads. This runs while the app starts
+// and before it offers Reload: it must never throw.
+test('a dump that cannot be deleted still gives its address', () => {
+  save('a', dumpOf(ARM64));
+  mkdirSync(join(dir, 'locked.dmp')); // rmSync refuses a folder
+  expect(takeNativeCrash(dir, 42)[0]).toBe('Electron Framework+100');
+  expect(() => takeNativeCrash(dir, null)).not.toThrow();
+});
+
 test('a damaged stack ends the list', () => {
+  for (const start of [STACK - 8n, STACK + 1016n]) {
+    save('outside', dumpOf(ARM64, { calls: [ENGINE + 1n], start }));
+    expect(takeNativeCrash(dir, 42)).toEqual(['Electron Framework+100']);
+  }
   save('loop', dumpOf(ARM64, { calls: [ENGINE + 1n, ENGINE + 2n], loop: true }));
   expect(takeNativeCrash(dir, 42)).toEqual(['Electron Framework+100', 'Electron Framework+1', 'Electron Framework+2']);
   save('deep', dumpOf(ARM64, { calls: Array(30).fill(ENGINE + 1n) }));

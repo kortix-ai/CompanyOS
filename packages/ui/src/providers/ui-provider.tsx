@@ -7,6 +7,8 @@ import type { ProjectSession } from '@kortix/sdk';
 
 import type { AbstractIntlMessages, useTranslations as useIntlTranslations } from 'use-intl';
 
+import { markMouseDrag } from './mouse-drag';
+
 /** What a host passes as `<UiProvider i18n>`. Pass a stable object. */
 export interface UiI18nHost {
   /** The host's translation hook (use-intl's or next-intl's `useTranslations`). Wins over `messages`. */
@@ -635,6 +637,7 @@ export function UiHostProvider({
       resolvePreviewUrl,
     ],
   );
+  React.useEffect(markMouseDrag, []);
   return <UiContext.Provider value={value}>{children}</UiContext.Provider>;
 }
 

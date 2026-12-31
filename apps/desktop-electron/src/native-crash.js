@@ -3,7 +3,7 @@ const path = require('node:path');
 
 // Where a page's process crashed, read from the dump Electron's crash reporter wrote.
 //
-// A dump holds the page's memory, so it never leaves the computer: this module takes the
+// A dump holds memory of the process, so it never leaves the computer: this module takes the
 // addresses of the engine code out of it and deletes it. "Read a crash report" in the README
 // turns the addresses into function names.
 
@@ -46,7 +46,9 @@ function readDump(dump) {
     });
   }
   // Mostly compiled JavaScript: it is in no module, and its raw address says nothing.
-  const frame = (address) => {
+  const frame = (saved) => {
+    // System code on Apple silicon signs a return address in the bits above the address.
+    const address = saved & 0x7fffffffffffn;
     const module = modules.find(({ start, end }) => address >= start && address < end);
     return module ? `${module.name}+${(address - module.start).toString(16)}` : '?';
   };
@@ -98,7 +100,9 @@ function takeNativeCrash(dir, pid) {
         if (crash?.pid === pid) found = crash.frames;
       }
     } catch { /* a damaged dump names nothing */ }
-    fs.rmSync(full, { force: true });
+    try {
+      fs.rmSync(full, { force: true });
+    } catch { /* in use: the next call deletes it, and the app still starts and recovers */ }
   }
   return found;
 }

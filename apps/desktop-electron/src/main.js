@@ -101,8 +101,8 @@ const reportCrash = setupCrashTelemetry({
   channel: kortixUpdateChannel,
   dsn: process.env.KORTIX_DESKTOP_SENTRY_DSN || kortixDesktopSentryDsn,
 });
-// A dump holds the page's memory. It stays on this computer until the crash report took the
-// crash address out of it; the last run can have left one.
+// Dumps stay on this computer. A page crash reads its address out of its dump and deletes them
+// all; a crash of any other process leaves one until then, or until the next start.
 const crashDumps = app.getPath('crashDumps');
 if (reportCrash) {
   takeNativeCrash(crashDumps, null);

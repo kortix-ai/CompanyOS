@@ -574,13 +574,17 @@ error tracker and to `crashes.log` in its data folder:
 desktop renderer: crashed (exit 5), JS heap 5% full, at Electron Framework+971f058 < Electron Framework+b38120c
 ```
 
-The addresses say which engine code stopped, the crash first, then its callers. They come out of
-a crash dump that stays on the computer and is deleted at once (`src/native-crash.js`): a dump
-holds the page's memory. On Windows only the crash itself has an address. `JS heap` is a hint
-only: a page can fill its memory between two readings and still say 0%.
+The addresses say which engine code stopped, the crash first, then its callers. On Windows only
+the crash itself has an address. `JS heap` is a hint only: a page can fill its memory between two
+readings and still say 0%.
+
+The addresses come out of a crash dump (`src/native-crash.js`). A dump holds memory of the process
+and never leaves the computer. A crash of the main window's page deletes every dump at once. A
+crash of any other process leaves its dump in `Crashpad` in the data folder until the next page
+crash or the next start.
 
 To get the function names, take the Electron version from `pnpm-lock.yaml` at the release tag, and
-the system from the report's `platform` and `arch` tags:
+the system from the report's `platform` and `arch` tags. For a Mac with Apple silicon:
 
 ```bash
 gh release download v45.8.2 --repo electron/electron --pattern 'electron-v45.8.2-darwin-arm64-symbols.zip'

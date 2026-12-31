@@ -252,7 +252,7 @@ export const WORKSPACE_BINDINGS: readonly WorkspaceBindingRule[] = [
   // ── public or separately authenticated (never behind the key fence) ────
   // Listed so every route has a binding; a workspace key that ever reached
   // the fence here is refused.
-  { method: 'POST', pattern: '/v1/internal/provider-relay/platinum/:operation', binding: PLATFORM },
+  { methods: ['POST'], pattern: '/v1/internal/provider-relay/platinum/:operation', binding: PLATFORM },
   ...['/.well-known', '/health', '/internal', '/metrics', '/robots.txt', '/scim', '/sitemap.xml'].flatMap(
     (prefix) => both(prefix, PLATFORM),
   ),

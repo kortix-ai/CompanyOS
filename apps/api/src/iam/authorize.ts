@@ -38,6 +38,7 @@ import { ssoProviderIdOf } from '../shared/auth-identity';
 import { db } from '../shared/db';
 import { jsonRows } from '../shared/json-rows';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
+import { drainCostReadQueries } from '../shared/cost-read-guard';
 import { retryTransientDatabaseRead } from '../shared/database-errors';
 import { isImpersonatingAccount, isImpersonationBlockedAccount } from '../shared/impersonation';
 import { isUuid } from '../shared/validate';
@@ -280,7 +281,8 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
 
   // 3. The acting principal.
   const principal = actingPrincipal(actor);
-  const [rec, facts] = await Promise.all([
+  // A failure waits for the read beside it: a read permit around this decision (admitConnectorDetail) covers both.
+  const [rec, facts] = await drainCostReadQueries([
     resolvePrincipal(principal, actor.accountId),
     workspaceFactsOf(actor.accountId),
   ]);

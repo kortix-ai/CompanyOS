@@ -57,6 +57,9 @@ const catalog = (): DiscoverConnector[] => [
   ...extraCatalog,
   ...["GitHub", "Gmail", "Notion", "Figma"].map((name): DiscoverConnector => ({ id: name.toLowerCase(), slug: name.toLowerCase(), name, kind: "composio", description: null, url: null, icon: null, domain: "example.test", categories: [], feeds: [], popularity: null, installed: managedInstalled[name.toLowerCase()] ?? [] })),
 ];
+const detailOf = async (id: string) => ({ item: catalog().find((item) => item.id === id), variants: detailVariants, installed: installedProfiles ?? catalog().find((item) => item.id === id)?.installed });
+/** The server's answer to one app detail read. */
+let readDetail: (id: string) => Promise<unknown> = detailOf;
 const saveProfile = mock(async (_id: string, profile: OnboardingProfile) =>
   project({ onboarding: profile }),
 );
@@ -103,7 +106,7 @@ mock.module("@kortix/sdk", () => ({
   listDiscoverConnectors: async () => ({ items: catalog(), hasMore: false }),
   listDiscoverSections: async () => ({ popular: [], categories: [], sections: [] }),
   listConnectToolkits: async (_id: string, query: { q?: string }) => ({ provider: 'composio', toolkits: query.q === 'Slack' ? [{ slug: 'Slack', name: 'Slack', connected: false, isNoAuth: false, logo: null }] : query.q === 'Figma' ? [{ slug: 'figma', name: 'Figma', connected: false, isNoAuth: false, logo: null }] : [], hasMore: false }),
-  getDiscoverConnector: async (_id: string, id: string) => ({ item: catalog().find((item) => item.id === id), variants: detailVariants, installed: installedProfiles ?? catalog().find((item) => item.id === id)?.installed }),
+  getDiscoverConnector: (_id: string, id: string) => readDetail(id),
   getSlackInstallation: async () => slackInstallation,
   getSlackMode: async () => ({
     oauth_available: true,
@@ -241,6 +244,7 @@ afterEach(async () => {
   extraCatalog = [];
   installedProfiles = undefined;
   detailVariants = [];
+  readDetail = detailOf;
   managedInstalled = {};
   slackInstallation = null;
   teamsInstallation = null;
@@ -316,6 +320,34 @@ test("a new workspace starts on the profile; one pick saves it and moves on", as
   expect(saveProfile).toHaveBeenCalledWith(PROJECT, { use_case: "engineering" });
   expect(heading()).toBe("Which tools does your team use?");
   expect(progress()).toBe("Step 2 of 3");
+});
+
+test("the use case's apps are read one after another: the API admits one detail read at a time", async () => {
+  let running = 0;
+  let peak = 0;
+  const read: string[] = [];
+  readDetail = async (id) => {
+    peak = Math.max(peak, ++running);
+    await Promise.resolve();
+    running -= 1;
+    read.push(id);
+    return detailOf(id);
+  };
+  await render({ use_case: "engineering" });
+  await waitForRow("GitHub");
+  expect(read).toEqual(["github", "linear", "sentry", "atlassian", "vercel", "supabase"].map((slug) => `kortix:${slug}`));
+  expect(peak).toBe(1);
+});
+
+test("an app whose detail read was refused as busy is asked again, and the grid does not wait for it", async () => {
+  readDetail = async (id) => {
+    if (id === "kortix:github") throw Object.assign(new Error("busy"), { status: 429, code: "cost_read_busy" });
+    return detailOf(id);
+  };
+  await render({ use_case: "engineering" });
+  await waitForRow("Gmail");
+  expect(tile("Gmail")).toBeDefined();
+  expect(renderedClient.getQueryState(["onboarding-app", PROJECT, "kortix:github"])).toMatchObject({ status: "pending", fetchFailureCount: 1 });
 });
 
 test("switching workspace resets the step", async () => {

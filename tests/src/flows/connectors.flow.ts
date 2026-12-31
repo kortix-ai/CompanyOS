@@ -6037,6 +6037,7 @@ flow(
   'CONN-39',
   {
     domain: 'connectors',
+    serial: true, // The API admits one connector detail read at a time (429 past it).
     routes: [
       'GET /v1/connectors/projects/:projectId/discover/connectors',
       'GET /v1/connectors/projects/:projectId/discover/connectors/detail',
@@ -6584,6 +6585,7 @@ flow(
   'CONN-41',
   {
     domain: 'connectors',
+    serial: true, // The API admits one connector detail read at a time (429 past it).
     requires: ['database'],
     timeoutMs: 300_000,
     routes: [

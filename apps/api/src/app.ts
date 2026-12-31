@@ -75,6 +75,7 @@ import {
   workspaceProjectsApp,
   workspacesRootApp,
 } from './workspaces';
+import { admitConnectorDetail } from './middleware/connector-detail-admission';
 import { canonicalWorkspaceGate } from './middleware/workspace-account';
 import { setupApp } from './setup';
 import { skillsApp } from './skills';
@@ -316,6 +317,9 @@ app.route('/v1/runtime-assets', runtimeAssetsApp); // GET /manifest, /cli, /agen
 {
   app.use('/v1/connectors/projects/*', combinedAuth);
   app.use('/v1/connectors/workspaces/*', combinedAuth);
+  // Before the gate: its reads count toward the one admitted detail too.
+  app.use('/v1/connectors/projects/:workspaceId/discover/connectors/detail', admitConnectorDetail);
+  app.use('/v1/connectors/workspaces/:workspaceId/discover/connectors/detail', admitConnectorDetail);
   // Canonical id rule: an account id or an unknown id → 404 workspace_not_found; an unreadable workspace → 403 workspace_access_denied.
   app.use('/v1/connectors/workspaces/*', canonicalWorkspaceGate());
   app.use('/v1/connectors/connect-status', combinedAuth); // deployment capability flag (authed)

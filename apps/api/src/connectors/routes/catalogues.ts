@@ -10,6 +10,7 @@ import { auth, errors, json } from '../../openapi';
 import { HELD_CHANGE_RESPONSE } from '../../projects/surface';
 import type { ConnectorRouterDeps } from '../router';
 import { OpaqueSchema, ProjectParam, featureNotSupportedResponse } from './shared';
+import { drainCostReadQueries } from '../../shared/cost-read-guard';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { workspaceIdParam } from '../../shared/route-params';
 import { requestConfigWriter } from '../../middleware/config-writer';
@@ -167,7 +168,7 @@ export function registerDiscoverDetailRoutes(app: OpenAPIHono, deps: ConnectorRo
       },
       responses: {
         200: json(OpaqueSchema, 'Connector surface detail'),
-        ...errors(403, 404, 502),
+        ...errors(403, 404, 429, 502),
       },
     }),
     async (c: any) => {
@@ -176,7 +177,8 @@ export function registerDiscoverDetailRoutes(app: OpenAPIHono, deps: ConnectorRo
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.getDiscoverConnector) return c.json({ error: 'catalogue unavailable' }, 502);
       try {
-        const [detail, profiles] = await Promise.all([
+        // A failed lookup waits for the profile read beside it: the request's permit covers both.
+        const [detail, profiles] = await drainCostReadQueries([
           visibleDetail(deps, projectId, c.req.query('id')),
           deps.listConnectorIdentities?.(projectId) ?? [],
         ]);

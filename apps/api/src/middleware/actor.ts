@@ -1,3 +1,4 @@
+import { drainCostReadQueries } from '../shared/cost-read-guard';
 /**
  * The bridge from a Hono request to an IAM `Actor`: what the auth middleware
  * put on the context, folded into the plain values `iam/` authorizes. The
@@ -139,7 +140,7 @@ export async function actorOf(c: Context, accountId: string): Promise<Actor> {
   // subtrees (design.md §3.2 C4, finding 12): a revoked browser session gets
   // `401 session_token_revoked` here. Memoized per request and account, and
   // run beside the actor build so it adds no depth.
-  const [actor] = await Promise.all([actorFor(c, accountId), enforceSessionPolicy(c, accountId)]);
+  const [actor] = await drainCostReadQueries([actorFor(c, accountId), enforceSessionPolicy(c, accountId)]);
   return actor ?? { userId: '', accountId, credential: { kind: 'jwt' }, ctx: {} };
 }
 

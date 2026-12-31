@@ -15,6 +15,9 @@ import { AppHostingProvider, type AppdStatus } from './hosting';
 import { proxyRunningApp } from './public-proxy-handler';
 import { ensureAppRuntimeRunning, handleAppPublicRequest, loadPublicApp, loadPublicAppState } from './public-proxy';
 import { APP_RUNTIME_VERSION, enqueueCurrentAppRuntime } from './deployment-worker';
+import { logger } from '../lib/logger';
+import { getContextFields, runWithContext } from '../lib/request-context';
+import { resetLogWindowsForTests } from '../shared/log-window';
 
 const CONFIRMATION = 'I_UNDERSTAND_THIS_DELETES_TEST_DATA';
 const HAS_CONFIRMED_TEST_DB = Boolean(
@@ -233,6 +236,92 @@ describeWithDb('App wake lifecycle races — real PostgreSQL', () => {
       expect(upstream).toHaveBeenCalledTimes(1);
     } finally {
       upstream.mockRestore(); forget.mockRestore(); ingress.mockRestore();
+    }
+  });
+
+  test('App ingress logs only the two fixed Platinum 503 verdicts without changing forwarding', async () => {
+    await seedStoppedRuntime();
+    await testDb().update(appRuntimes).set({ status: 'running', idleDeadlineAt: new Date(Date.now() + 86_400_000) })
+      .where(eq(appRuntimes.runtimeId, RUNTIME_ID));
+    const loaded = await loadPublicApp(ROUTE_KEY);
+    if (!loaded) throw new Error('warm App did not resolve');
+    const hosting = new AppHostingProvider();
+    const ingress = spyOn(hosting, 'ingress').mockResolvedValue({ url: 'https://upstream.example.test', headers: {}, effectivePort: 4321 });
+    const forget = spyOn(hosting, 'forgetIngress').mockImplementation(async () => {});
+    const wake = spyOn(hosting, 'ensureRunning').mockRejectedValue(new Error('must not wake'));
+    const contexts: Record<string, string>[] = [];
+    const warn = spyOn(logger, 'warn').mockImplementation(() => { contexts.push(getContextFields()); });
+    const upstream = spyOn(globalThis, 'fetch');
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    const url = new URL('https://app.example.test/private-path?token=synthetic-secret');
+    const send = async (method: string, provider = loaded.runtime.provider) => {
+      const request = new Request(url, { method, headers: { authorization: 'Bearer synthetic-secret' }, ...(method === 'POST' ? { body: 'private body' } : {}) });
+      return runWithContext(method, url.pathname, () => proxyRunningApp(request, url, 'app.example.test', null,
+        { ...loaded, runtime: { ...loaded.runtime, provider } }, hosting, false, 4321));
+    };
+    try {
+      for (const reason of ['revocation-unavailable', 'edge-transport-overloaded']) {
+        for (const method of ['GET', 'HEAD', 'POST']) {
+          resetLogWindowsForTests(); warn.mockClear(); upstream.mockClear();
+          upstream.mockResolvedValueOnce(new Response(method === 'HEAD' ? null : 'provider refusal', {
+            status: 503, headers: { 'x-pt-edge-verdict': reason, 'retry-after': '7' },
+          }));
+          const response = await send(method);
+          expect(response.status).toBe(503);
+          expect(response.headers.get('x-pt-edge-verdict')).toBe(reason);
+          expect(response.headers.get('retry-after')).toBe('7');
+          expect(await response.text()).toBe(method === 'HEAD' ? '' : 'provider refusal');
+          expect(upstream).toHaveBeenCalledTimes(1);
+          expect(warn.mock.calls).toEqual([['App ingress unavailable', { reason, status: 503, suppressed: 0 }]]);
+        }
+      }
+      expect(contexts).toEqual(Array.from({ length: 6 }, () => ({})));
+      expect(forget).not.toHaveBeenCalled();
+      expect(wake).not.toHaveBeenCalled();
+
+      // Application JSON/status and arbitrary verdict values are not provider evidence.
+      warn.mockClear();
+      const cases = [
+        { status: 503, verdict: null, provider: 'platinum', body: 'application busy' },
+        { status: 503, verdict: null, provider: 'platinum', body: '{"code":"app_starting"}' },
+        { status: 503, verdict: 'unknown-private-value', provider: 'platinum', body: 'application busy' },
+        { status: 502, verdict: 'revocation-unavailable', provider: 'platinum', body: 'other status' },
+        { status: 200, verdict: 'edge-transport-overloaded', provider: 'platinum', body: 'ready' },
+        { status: 503, verdict: 'revocation-unavailable', provider: 'managed_pi', body: 'other provider' },
+      ];
+      for (const entry of cases) {
+        resetLogWindowsForTests(); upstream.mockClear();
+        upstream.mockResolvedValueOnce(new Response(entry.body, {
+          status: entry.status, headers: entry.verdict ? { 'x-pt-edge-verdict': entry.verdict } : {},
+        }));
+        const response = await send('GET', entry.provider);
+        expect(response.status).toBe(entry.status);
+        expect(await response.text()).toBe(entry.body);
+        expect(upstream).toHaveBeenCalledTimes(1);
+      }
+      expect(warn).not.toHaveBeenCalled();
+      expect(forget).not.toHaveBeenCalled();
+      expect(wake).not.toHaveBeenCalled();
+
+      resetLogWindowsForTests(); upstream.mockClear();
+      clock.mockReturnValue(now);
+      for (const reason of ['revocation-unavailable', 'revocation-unavailable', 'edge-transport-overloaded']) {
+        upstream.mockResolvedValueOnce(new Response('refused', { status: 503, headers: { 'x-pt-edge-verdict': reason } }));
+        await (await send('GET')).text();
+      }
+      expect(warn.mock.calls).toEqual([
+        ['App ingress unavailable', { reason: 'revocation-unavailable', status: 503, suppressed: 0 }],
+        ['App ingress unavailable', { reason: 'edge-transport-overloaded', status: 503, suppressed: 0 }],
+      ]);
+      clock.mockReturnValue(now + 600_000);
+      upstream.mockResolvedValueOnce(new Response('refused', { status: 503, headers: { 'x-pt-edge-verdict': 'revocation-unavailable' } }));
+      await (await send('GET')).text();
+      expect(warn.mock.calls[2]).toEqual(['App ingress unavailable', { reason: 'revocation-unavailable', status: 503, suppressed: 1 }]);
+      expect(upstream).toHaveBeenCalledTimes(4);
+    } finally {
+      clock.mockRestore(); upstream.mockRestore(); warn.mockRestore(); wake.mockRestore(); forget.mockRestore(); ingress.mockRestore();
+      resetLogWindowsForTests();
     }
   });
 

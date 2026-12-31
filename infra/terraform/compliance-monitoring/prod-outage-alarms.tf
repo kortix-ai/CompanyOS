@@ -31,12 +31,9 @@
 #   percentile, almost all hosted App routes (/api/chats 502) and sandbox
 #   proxy 503s that the API passes through.
 # - Gateway 5xx rate: the gateway ALB's target and load balancer 5xx above 5 %
-#   over 15 minutes with at least 100 requests. The original 5-minute window
-#   fired at 5.3 % on 2026-12-30 when one model's upstream returned 8 errors
-#   in 151 requests; the 15-minute window was 3.3 %. The real incidents stay
-#   above the threshold: 12-15 was 5.6 % and 12-22 was 6.4 %. Gateway latency
-#   is not alarmed: LLM streams make its p95 18 s at the 90th percentile by
-#   design.
+#   over 15 minutes with at least 100 requests. A longer window reduces
+#   pages caused by short upstream error bursts. Gateway latency is not
+#   alarmed because LLM streams keep requests open by design.
 
 locals {
   prod_outage_api_alb       = "kortix-prod-euc1-alb"

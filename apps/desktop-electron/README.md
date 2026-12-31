@@ -565,6 +565,31 @@ and keeps the version it has. Raise both when an Electron major drops another ma
 > packaged app (`pnpm build:mac`) — it will reach GitHub and either find a newer
 > release or report "up to date".
 
+## Read a crash report
+
+A page whose process dies shows "Kortix stopped unexpectedly". The app sends one line to the
+error tracker and to `crashes.log` in its data folder:
+
+```
+desktop renderer: crashed (exit 5), JS heap 5% full, at Electron Framework+971f058 < Electron Framework+b38120c
+```
+
+The addresses say which engine code stopped, the crash first, then its callers. They come out of
+a crash dump that stays on the computer and is deleted at once (`src/native-crash.js`): a dump
+holds the page's memory. On Windows only the crash itself has an address. `JS heap` is a hint
+only: a page can fill its memory between two readings and still say 0%.
+
+To get the function names, take the Electron version from `pnpm-lock.yaml` at the release tag, and
+the system from the report's `platform` and `arch` tags:
+
+```bash
+gh release download v45.8.2 --repo electron/electron --pattern 'electron-v45.8.2-darwin-arm64-symbols.zip'
+unzip -j electron-v45.8.2-darwin-arm64-symbols.zip '*/Electron Framework.sym'
+node scripts/name-crash.js 'Electron Framework.sym' '<the report message>'
+```
+
+`v8::Utils::ReportOOMFailure` in the list means the page ran out of JavaScript memory.
+
 ## Parity with the Tauri shell
 
 The web app talks to the native shell through exactly one module —

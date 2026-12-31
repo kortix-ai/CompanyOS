@@ -9,7 +9,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.0",
     "deepsec": "^2.1.2",
-    "glob": "15.0.5",
+    "glob": "15.0.14",
     "minimatch": "11.0.27"
   },
   "pnpm": {

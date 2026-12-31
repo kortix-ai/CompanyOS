@@ -601,6 +601,10 @@ export interface AccountAuditExport {
   nextCursor?: string | null;
 }
 
+/** A host can have no token for a moment while its session loads. An export waits up to 1.8 s for
+ *  it on every page, so a gap mid-export does not discard the pages already read. */
+const EXPORT_TOKEN_RETRY = { attempts: 4, baseDelayMs: 600, invalidateBetweenAttempts: true };
+
 /** One page of an audit export. Without `options` it goes through the configured client. */
 export async function downloadAccountAudit(
   accountId: string,
@@ -611,7 +615,7 @@ export async function downloadAccountAudit(
   // No deadline on either path: a page holds up to 10,000 rows and can come from the archive.
   const response = options
     ? await withWorkspaceRouteFallback(fetch)(url, { headers: requestHeaders(options, false), signal: options.signal })
-    : await send(url, { headers: { Accept: 'application/json' } }, { timeoutMs: null });
+    : await send(url, { headers: { Accept: 'application/json' } }, { timeoutMs: null, tokenRetry: EXPORT_TOKEN_RETRY });
   if (!response.ok) {
     const body = await parseResponseBody(response);
     throw new HostBoundaryError(errorMessage(response, body), response.status, body);

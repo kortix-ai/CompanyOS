@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { AuthError } from '../../http/api/errors';
 import { configureKortix } from '../../http/config';
 import { downloadCompleteAccountAudit } from './host-boundary';
@@ -137,10 +137,58 @@ describe('downloadCompleteAccountAudit transport', () => {
     expect(requests.map(({ signal }) => signal ?? null)).toEqual([null]);
   });
 
-  test('with nobody signed in it rejects with AuthError and sends nothing', async () => {
-    configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => null });
-    await expect(downloadCompleteAccountAudit('a', { format: 'csv' })).rejects.toBeInstanceOf(AuthError);
-    expect(requests).toHaveLength(0);
+  describe('while the host has no token', () => {
+    /** Each wait the export asks for, in ms. A wait ends at once, so no test sleeps. */
+    let waits: number[];
+    let timers: { mockRestore(): void };
+    /** What each read of `getToken` answers; the last answer repeats. */
+    let answers: Array<string | null>;
+    let reads: number;
+    let invalidated: string[];
+
+    beforeEach(() => {
+      waits = [];
+      reads = 0;
+      invalidated = [];
+      const realSetTimeout = globalThis.setTimeout;
+      const endAtOnce = (done: () => void, ms: number) => {
+        waits.push(ms);
+        return realSetTimeout(done, 0);
+      };
+      timers = spyOn(globalThis, 'setTimeout').mockImplementation(Object.assign(endAtOnce, realSetTimeout));
+      const getToken = async () => answers[Math.min(reads++, answers.length - 1)] ?? null;
+      configureKortix({
+        backendUrl: 'https://api.example.test/v1',
+        getToken: Object.assign(getToken, { invalidate: (token: string) => void invalidated.push(token) }),
+      });
+    });
+    afterEach(() => timers.mockRestore());
+
+    test('it waits for a session that is still loading, then exports', async () => {
+      answers = [null, null, null, 'late'];
+      pages = [page('id\n1', { rows: 1 })];
+      const result = await downloadCompleteAccountAudit('a', { format: 'csv' });
+      expect(await result.blob.text()).toBe('id\n1');
+      expect(requests.map(({ headers }) => headers.get('authorization'))).toEqual(['Bearer late']);
+      expect(waits).toEqual([600, 600, 600]);
+    });
+
+    test('a gap between two pages drops the cached token and does not end the export', async () => {
+      answers = ['first', null, 'second'];
+      pages = [page('id\n1', { rows: 1, next: 'c1' }), page('id\n2', { rows: 1 })];
+      const result = await downloadCompleteAccountAudit('a', { format: 'csv' });
+      expect(await result.blob.text()).toBe('id\n1\n2');
+      expect(requests.map(({ headers }) => headers.get('authorization'))).toEqual(['Bearer first', 'Bearer second']);
+      expect(invalidated).toEqual(['first']);
+    });
+
+    test('with nobody signed in it stops after 4 reads, rejects with AuthError and sends nothing', async () => {
+      answers = [null];
+      await expect(downloadCompleteAccountAudit('a', { format: 'csv' })).rejects.toBeInstanceOf(AuthError);
+      expect(reads).toBe(4);
+      expect(waits).toEqual([600, 600, 600]);
+      expect(requests).toHaveLength(0);
+    });
   });
 
   test('explicit host options win over the configured client, from the given cursor on', async () => {

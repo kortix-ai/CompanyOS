@@ -16,7 +16,6 @@ import { db } from '../shared/db';
 import { insertIntoView } from './helpers/compat-views';
 import { localTestDatabaseUrl, removeSeeded, seedProject, type SeededProject } from './helpers/integration-fixtures';
 import { PgClient } from './helpers/pg-client';
-// eslint-disable-next-line kortix-api/layers -- Integration test drives the assembled application over HTTP.
 const { app } = await import('../app');
 
 const LINEAR = 'kortix:linear';
@@ -30,7 +29,7 @@ const network = spyOn(globalThis, 'fetch').mockImplementation(Object.assign(
 ));
 setComposioRestClientForTest({ toolkits: { list: async () => ({ items: [] }) } });
 
-interface Person { project: SeededProject; token: string; profile: string }
+interface Person { userId: string; project: SeededProject; token: string; profile: string }
 const seeded: SeededProject[] = [];
 const people: string[] = [];
 const locker = new PgClient({ connectionString: localTestDatabaseUrl() });
@@ -50,7 +49,7 @@ async function owner(profile: string): Promise<Person> {
     providerType: 'mcp', config: { url: LINEAR_URL },
   });
   const { secretKey } = await createAccountToken({ accountId: project.account_id, userId, name: profile });
-  return { project, token: secretKey, profile };
+  return { userId, project, token: secretKey, profile };
 }
 
 type Alias = 'projects' | 'workspaces';
@@ -133,7 +132,7 @@ test('authentication and authorization answer as before, and an admitted read ho
 
   // A credential that fails authentication hears 401, never the 429 of a read it may not make.
   const scoped = await createAccountToken({
-    accountId: bo.project.account_id, projectId: bo.project.project_id, userId: people[1]!, name: 'bound-to-bo',
+    accountId: bo.project.account_id, projectId: bo.project.project_id, userId: bo.userId, name: 'bound-to-bo',
   });
   await lock('connectors');
   const held = detail(ada, 'projects');
@@ -187,9 +186,9 @@ test('an authorization read that fails keeps the permit until the read beside it
 }, 30_000);
 
 test('the role read of the workspace gate waits for the read beside it too', async () => {
-  const { account_id, project_id } = (await owner('di-linear')).project;
+  const { userId, project: { account_id, project_id } } = await owner('di-linear');
   const { failing, settledEarly } = await failPrincipalRead(() =>
-    workspaceRoleFor(actorForUser(people.at(-1)!, account_id), project_id));
+    workspaceRoleFor(actorForUser(userId, account_id), project_id));
   expect(settledEarly).toBe(false);
   await unlock();
   await expect(failing).rejects.toThrow();

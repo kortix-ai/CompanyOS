@@ -281,7 +281,7 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
 
   // 3. The acting principal.
   const principal = actingPrincipal(actor);
-  // A failure waits for the read beside it: a read permit around this decision (admitConnectorDetail) covers both.
+  // A failure waits for the read beside it, here and in workspaceRoleFor: a read permit around the gate (admitConnectorDetail) covers both.
   const [rec, facts] = await drainCostReadQueries([
     resolvePrincipal(principal, actor.accountId),
     workspaceFactsOf(actor.accountId),
@@ -1400,7 +1400,7 @@ export async function workspaceRoleFor(actor: Actor, workspaceId: string): Promi
   const accountId = (await workspaceAccountOf(id)) ?? id;
   if (isImpersonatingAccount(actor.userId, accountId)) return 'owner';
   if (isImpersonationBlockedAccount(actor.userId, accountId)) return null;
-  const [rec, facts] = await Promise.all([
+  const [rec, facts] = await drainCostReadQueries([
     resolvePrincipal(actingPrincipal(actor), accountId),
     workspaceFactsOf(accountId),
   ]);

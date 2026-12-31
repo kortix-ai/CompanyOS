@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, expect, spyOn, test } from 'bun:test';
 import { accountMembers, connectors } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { setComposioRestClientForTest } from '../connectors/composio-catalog-search';
+import { actorForUser, workspaceRoleFor } from '../iam';
 import { createAccountToken } from '../repositories/account-tokens';
 import { db } from '../shared/db';
 import { insertIntoView } from './helpers/compat-views';
@@ -161,20 +162,35 @@ test('a detail that fails early keeps the permit until its profile read settles'
   expect((await detail(bo, 'workspaces', 'GET', bo.project)).status).toBe(200);
 }, 30_000);
 
-test('an authorization read that fails keeps the permit until the read beside it settles', async () => {
-  const cy = await owner('cy-linear'); // nothing about this workspace is memoized yet
+/** Start `run` on unread authorization facts, fail its principal read, and say whether it settled before the read beside it. */
+async function failPrincipalRead<T>(run: () => Promise<T>) {
   await lock('role_assignments', 'account_deletion_requests');
   let settled = false;
-  const failing = detail(cy, 'projects', 'GET', cy.project).finally(() => { settled = true; });
+  const failing = run().finally(() => { settled = true; });
+  failing.catch(() => {});
   expect(await waitUntil(async () =>
     (await blocked('role_assignments')).length === 1 && (await blocked('account_deletion_requests')).length === 1)).toBe(true);
-  const [{ pid }] = await blocked('role_assignments') as [{ pid: number }];
-  await locker.query('select pg_cancel_backend($1)', [pid]);
+  for (const { pid } of await blocked('role_assignments')) await locker.query('select pg_cancel_backend($1)', [pid]);
   expect(await waitUntil(async () => (await blocked('role_assignments')).length === 0)).toBe(true);
   await Bun.sleep(50);
-  expect(settled).toBe(false);
+  return { failing, settledEarly: settled };
+}
+
+test('an authorization read that fails keeps the permit until the read beside it settles', async () => {
+  const cy = await owner('cy-linear'); // nothing about this workspace is memoized yet
+  const { failing, settledEarly } = await failPrincipalRead(() => detail(cy, 'projects', 'GET', cy.project));
+  expect(settledEarly).toBe(false);
   await expectBusy(await detail(bo, 'workspaces', 'GET', bo.project));
   await unlock();
   expect((await failing).status).toBeGreaterThanOrEqual(500);
   expect((await detail(cy, 'projects', 'GET', cy.project)).status).toBe(200);
+}, 30_000);
+
+test('the role read of the workspace gate waits for the read beside it too', async () => {
+  const { account_id, project_id } = (await owner('di-linear')).project;
+  const { failing, settledEarly } = await failPrincipalRead(() =>
+    workspaceRoleFor(actorForUser(people.at(-1)!, account_id), project_id));
+  expect(settledEarly).toBe(false);
+  await unlock();
+  await expect(failing).rejects.toThrow();
 }, 30_000);

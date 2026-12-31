@@ -108,13 +108,13 @@ export function commandLabel(command: string): { object: string; note?: string }
   const lines = command.trim().split('\n').map((line) => line.trim());
   const first = lines[0] ?? '';
   // `cd /workspace && python3 …`: the last link of the chain is what ran.
-  const run = first.split(/\s*&&\s*/).at(-1) ?? first;
+  const run = (first.split('&&').at(-1) ?? first).trim();
   const program = run.split(/\s+/)[0]?.split('/').at(-1) ?? '';
   const heredoc = /<<-?\s*['"]?(\w+)['"]?/.exec(run);
-  const inline = /\s-(?:c|e)\s+['"](.*)$/.exec(run);
+  const inline = /\s-[ce]\s+['"]/.exec(run);
   const language = SCRIPT_LANGUAGES.find(([pattern]) => pattern.test(program))?.[1];
   if (!language || (!heredoc && !inline)) return { object: first };
-  const body = heredoc ? lines.slice(1).filter((line) => line !== heredoc[1]) : [inline?.[1] ?? '', ...lines.slice(1)];
+  const body = heredoc ? lines.slice(1).filter((line) => line !== heredoc[1]) : [inline ? run.slice(inline.index + inline[0].length) : '', ...lines.slice(1)];
   // Only a comment says what the script is for; `items = {` does not.
   const note = body.find((line) => /^(#(?!!)|\/\/)\s*\S/.test(line))?.replace(/^(#|\/\/)\s*/, '').trim();
   return { object: language, note: note ? firstMeaningfulLine(note, 80) : undefined };
@@ -139,7 +139,7 @@ function toolTitle(block: SessionLogBlock, running: boolean): { title: string; n
   // An unregistered tool's object is its raw identifier; name it in words.
   const object = label.verb === 'Used' && isCall(block) ? narrationToolName(block.name) : label.object;
   // A batch search joins its queries with `|||`, a separator for the tool only.
-  return { title: object ? `${verb} ${object.split(/\s*\|{3}\s*/).filter(Boolean).join(', ')}` : verb };
+  return { title: object ? `${verb} ${object.split('|||').map((query) => query.trim()).filter(Boolean).join(', ')}` : verb };
 }
 
 /** A failed call's error in one line: the thrown error, else the error the call returned. */

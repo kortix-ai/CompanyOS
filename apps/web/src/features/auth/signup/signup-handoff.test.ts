@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { sanitizeAuthReturnUrl } from '@/lib/auth/return-url';
 
-import { AUTH_FLOW_PARAMS, bypassesSignupIntro, signupAuthHref } from './signup-handoff';
+import { needsAuthHandoff, signupAuthHref } from './signup-handoff';
 
 /** What `/auth` resolves as the destination: `returnUrl`, else `redirect`, sanitized. */
 function destinationAtAuth(href: string): string {
@@ -47,13 +47,17 @@ test('an unsafe destination stays as unsafe after the handoff as before it, and 
   }
 });
 
-test('an auth flow in progress skips the explanation', () => {
-  for (const key of AUTH_FLOW_PARAMS) {
-    expect(bypassesSignupIntro(new URLSearchParams({ [key]: '1' }))).toBe(true);
+test('in-progress auth flows hand off to /auth', () => {
+  for (const query of [
+    'pkce_code=test', 'code=test', 'token_hash=test', 'error=access_denied',
+    'error_code=access_denied', 'error_description=test', 'expired=true',
+    'mobile_callback=1', 'sso=1', 'reason=session_ended',
+  ]) {
+    expect(needsAuthHandoff(new URLSearchParams(query))).toBe(true);
   }
 });
 
-test('a new visitor, with or without a destination, sees the explanation', () => {
-  expect(bypassesSignupIntro(new URLSearchParams())).toBe(false);
-  expect(bypassesSignupIntro(new URLSearchParams({ returnUrl: '/use-cases/x', utm_source: 'blog' }))).toBe(false);
+test('a new visitor stays on /signup even with a destination and attribution', () => {
+  expect(needsAuthHandoff(new URLSearchParams())).toBe(false);
+  expect(needsAuthHandoff(new URLSearchParams({ returnUrl: '/use-cases/x', utm_source: 'blog' }))).toBe(false);
 });

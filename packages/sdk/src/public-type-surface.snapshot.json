@@ -2744,6 +2744,7 @@
     "dismissDriveConflict",
     "dismissTelegramAccessRequest",
     "downloadAccountAudit",
+    "downloadCompleteAccountAudit",
     "downloadDriveFile",
     "driveAccessRefusal",
     "driveLimitRefusal",

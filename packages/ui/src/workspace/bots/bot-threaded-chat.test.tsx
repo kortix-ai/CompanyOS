@@ -31,12 +31,14 @@ let activity = '';
 let live: BotChatDrafts = { drafts: [], adopted: new Map() };
 let read: readonly string[] = [];
 let older: BotMessage[][] = [];
+let drive = async (): Promise<{ driveId: string; personalFolder: string }> => { throw new Error('Drive is offline'); };
 const loadOlder = mock(async () => {});
 const send = mock((draft: { message_id: string; text: string }): Promise<BotMessage> => new Promise(() => void draft));
 const refetch = mock(async () => {});
 const sdk = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...sdk,
+  projectDriveQueryOptions: () => ({ queryKey: ['test-drive'], queryFn: () => drive() }),
   useFeatureFlag: (_id: string, key: string) => ({ enabled: key === 'kortix_v2_ux' ? v2 : key !== 'drives', isLoading: false }),
   useBotMessages: () => ({ messages: stored, hasOlder: older.length > 0, loadOlder, isLoadingOlder: false, isLoading: false, isError: false, error: null, refetch }),
   useBotRuns: () => ({ data: [], refetch }),
@@ -58,6 +60,8 @@ const { IntlTestProvider } = await import('../../test-utils/intl');
 const { TestUiHost } = await import('../../test-utils/ui-host');
 const { TooltipProvider } = await import('../../primitives/tooltip');
 const { BotThreadedChat } = await import('./bot-threaded-chat');
+const { sessionDriveFileFor } = await import('../../internal/files/session-drive-files');
+const { readFileAsBlob } = await import('../../internal/files/runtime-files');
 const { WRITE_STEP_MS } = await import('./use-written-text');
 
 let root: Root;
@@ -172,6 +176,14 @@ describe('a new chat', () => {
     expect(document.querySelector('[data-testid="agent-introduction"]')).toBeNull();
     expect(text()).toContain("Hi, I'm Ledger.");
   });
+});
+
+test('a Drive file named before any session starts reads from Drive, or says why not: never from a computer', async () => {
+  await draw();
+  await expect(readFileAsBlob('/drives/me/plan.md')).rejects.toThrow('Drive is offline');
+  drive = async () => ({ driveId: 'd1', personalFolder: '/Users/ana' });
+  expect(await sessionDriveFileFor('/drives/me/plan.md')).toEqual({ driveId: 'd1', path: '/Users/ana/plan.md' });
+  await expect(readFileAsBlob('/drives/other/plan.md')).rejects.toMatchObject({ status: 403, code: 'drive_not_mounted' });
 });
 
 describe('the time over the introduction', () => {

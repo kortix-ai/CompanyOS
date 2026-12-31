@@ -1,4 +1,4 @@
-import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 import type {
   AdminConnector,
   DiscoverConnector,
@@ -198,6 +198,10 @@ async function render(saved: OnboardingProfile = {}, projectId = PROJECT, checko
 
 const settle = () =>
   act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+/** Moves the fake clock on in steps, so each step's reads answer and render. */
+async function advance(ms: number) {
+  for (let passed = 0; passed < ms; passed += 100) await act(async () => void jest.advanceTimersByTime(100));
+}
 const heading = () => document.querySelector("[data-testid=workspace-onboarding] h1")?.textContent;
 const text = () => document.querySelector("[data-testid=workspace-onboarding]")?.textContent ?? "";
 const button = (name: string) =>
@@ -234,6 +238,7 @@ async function type(input: HTMLInputElement, value: string) {
 }
 
 afterEach(async () => {
+  jest.useRealTimers();
   await act(async () => root.render(null));
   for (const client of clients.splice(0)) {
     await client.cancelQueries();
@@ -339,15 +344,26 @@ test("the use case's apps are read one after another: the API admits one detail 
   expect(peak).toBe(1);
 });
 
-test("an app whose detail read was refused as busy is asked again, and the grid does not wait for it", async () => {
+test("an app whose detail read was refused as busy is asked again after 5 s and then leads; the grid does not wait for it", async () => {
+  let sentryReads = 0;
+  const refusal = Promise.withResolvers<never>();
   readDetail = async (id) => {
-    if (id === "kortix:github") throw Object.assign(new Error("busy"), { status: 429, code: "cost_read_busy" });
-    return detailOf(id);
+    if (id !== "kortix:sentry") return detailOf(id);
+    if (++sentryReads === 1) return refusal.promise;
+    return { item: { ...catalog()[0], id, slug: "sentry", name: "Sentry" }, variants: [], installed: [] };
   };
+  const firstTile = () => document.body.querySelector("ul button")?.textContent;
   await render({ use_case: "engineering" });
-  await waitForRow("Gmail");
-  expect(tile("Gmail")).toBeDefined();
-  expect(renderedClient.getQueryState(["onboarding-app", PROJECT, "kortix:github"])).toMatchObject({ status: "pending", fetchFailureCount: 1 });
+  jest.useFakeTimers();
+  refusal.reject(Object.assign(new Error("busy"), { status: 429, code: "cost_read_busy" }));
+
+  await advance(4_900);
+  expect(firstTile()).toBe("GitHub");
+  expect(sentryReads).toBe(1);
+
+  await advance(2_500);
+  expect(sentryReads).toBe(2);
+  expect(firstTile()).toBe("Sentry");
 });
 
 test("switching workspace resets the step", async () => {

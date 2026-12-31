@@ -267,6 +267,20 @@ describe('prompts nobody typed here', () => {
     expect(actionsOf(trigger)).toEqual(['copy', 'select']);
   });
 
+  test('Slack, Teams and Telegram prompts are cards, in the current and the pre-2026 shape', () => {
+    for (const [platform, source] of [['Slack', 'Slack'], ['Teams', 'Microsoft Teams'], ['Telegram', 'Telegram']] as const) {
+      const prompts = [
+        channelPromptText({ platform, sender: 'Alex Kim', where: 'Launch', text: 'And production?', reply: 'send', notes: [] }),
+        `[${platform} · Launch · message from Alex Kim]\nAnd production?`,
+      ];
+      for (const prompt of prompts) {
+        const root = render([prompt]);
+        expect(pillOf(root)).toMatchObject({ source, sender: 'Alex Kim' });
+        expect(textOf(one(root, 'menu'))).toBe('And production?');
+      }
+    }
+  });
+
   test('a channel message draws the files Kortix wrote after it; a tag its sender typed stays text', () => {
     const typed = `See ${fileTag('/typed/fake.csv')}`;
     const root = render([slack(typed, [fileTag('/uploads/q3.csv')])], { onEditStart() {} });
@@ -322,6 +336,18 @@ describe('typed prompts', () => {
     act(() => one(root, 'button').props.onPress());
     expect(all(root, 'markdown')).toHaveLength(0);
     expect(one(root, 'menu').props.enabled).toBe(true);
+  });
+
+  test('a failed send dims its bubble, and a sender squares the corner under their avatar', () => {
+    const looks = (props: Partial<Props>) => {
+      const root = render(['Ship the report'], props);
+      const [wrapper] = all(one(root, 'menu'), 'view');
+      const corner = one(root, 'pressable').props.style.borderTopRightRadius;
+      return [wrapper!.props.style, corner, all(root, 'button').map(textOf)];
+    };
+    const sender: Props['sender'] = { name: 'Ada Example', email: null };
+    expect(looks({})).toEqual([undefined, undefined, []]);
+    expect(looks({ sender, uploadStatus: { state: 'failed', onRetry() {} } })).toEqual([{ opacity: 0.5 }, 4, ['Not sent · Try again']]);
   });
 
   test('editing replaces the column, notices included, and Send returns the text with the kept files', () => {

@@ -164,6 +164,14 @@ describe('cross-session messages', () => {
     await db.execute(sql`UPDATE kortix.project_sessions SET metadata = '{"inbound":"refuse"}'::jsonb WHERE session_id = ${child}`);
     const refused = await sendPeerMessage({ sender, body: { to: child, message: 'Receiver refuses' }, caller });
     expect(refused).toMatchObject({ kind: 'result', result: { status: 'refused' } });
+    await db.execute(sql`UPDATE kortix.project_sessions SET metadata = '{"inbound":"hold"}'::jsonb WHERE session_id = ${child}`);
+    const held = await sendPeerMessage({ sender, body: { to: child, message: 'Please approve this card' }, caller });
+    if (held.kind !== 'result' || !held.result.message) throw new Error('Expected held message');
+    expect(held.result.status).toBe('held');
+    expect(await commandsOf(child)).toHaveLength(1);
+    const approved = await decideHeldMessage({ receiver: await session(child), messageId: held.result.message.id, approve: true });
+    expect(approved.status).toBe('delivered');
+    expect(await commandsOf(child)).toHaveLength(2);
     await db.execute(sql`UPDATE kortix.project_sessions SET metadata = '{}'::jsonb WHERE session_id = ${child}`);
     await expect(sendPeerMessage({ sender, body: { to: stranger, message: 'private' }, caller })).rejects.toMatchObject({ status: 404, code: 'recipient_not_found' });
     const denied = await sendPeerMessage({ sender, body: { to: child, message: 'grant missing' }, caller: { ...caller, agentMayPrompt: false } });

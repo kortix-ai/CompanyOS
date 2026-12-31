@@ -523,7 +523,7 @@ export async function listPeerMessages(sessionId: string, direction: 'in' | 'out
 
 /**
  * The receiver's person approves or denies a held message. Approval re-checks
- * that the sender's person may still prompt the receiver, then delivers it.
+ * direct delegation or the sender's person may still prompt the receiver, then delivers it.
  */
 export async function decideHeldMessage(input: { receiver: SessionRow; messageId: string; approve: boolean }): Promise<PeerMessage> {
   const { receiver } = input;
@@ -535,8 +535,12 @@ export async function decideHeldMessage(input: { receiver: SessionRow; messageId
   if (row.status === 'expired') throw new PeerMessageError(409, 'This message expired before anyone approved it', 'peer_message_expired');
   if (row.status !== 'held') throw new PeerMessageError(409, `This message is ${row.status}, not waiting for approval`, 'peer_message_not_held');
   let status: PeerMessageStatus = input.approve ? 'delivered' : 'denied';
-  if (input.approve && !(await mayPromptSessions(row.actorUserId, receiver.accountId, [receiver.sessionId])).has(receiver.sessionId)) {
-    status = 'refused';
+  if (input.approve) {
+    const sender = await loadSession(row.fromSessionId);
+    if (!(sender && isLive(sender) && isDirectRelative(sender, receiver)) &&
+      !(await mayPromptSessions(row.actorUserId, receiver.accountId, [receiver.sessionId])).has(receiver.sessionId)) {
+      status = 'refused';
+    }
   }
   let key: string | null = null;
   const decided = await db.transaction(async (tx) => {

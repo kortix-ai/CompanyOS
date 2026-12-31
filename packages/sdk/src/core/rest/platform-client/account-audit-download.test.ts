@@ -4,7 +4,7 @@ import { configureKortix } from '../../http/config';
 import { downloadCompleteAccountAudit } from './host-boundary';
 
 const originalFetch = globalThis.fetch;
-const requests: Array<{ url: URL; headers: Headers }> = [];
+const requests: Array<{ url: URL; headers: Headers; signal: RequestInit['signal'] }> = [];
 let pages: Response[];
 
 /** One export page as `GET /accounts/:id/audit/export` answers it. `next` absent: the last page. */
@@ -25,7 +25,7 @@ beforeEach(() => {
   requests.length = 0;
   configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => 'host-token' });
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    requests.push({ url: new URL(String(input)), headers: new Headers(init?.headers) });
+    requests.push({ url: new URL(String(input)), headers: new Headers(init?.headers), signal: init?.signal });
     const next = pages.shift();
     if (!next) throw new Error('requested a page past the end');
     return next;
@@ -129,6 +129,12 @@ describe('downloadCompleteAccountAudit transport', () => {
     const result = await downloadCompleteAccountAudit('a', { format: 'csv' });
     expect(await result.blob.text()).toBe('id\n1\n2');
     expect(requests.map(({ headers }) => headers.get('authorization'))).toEqual(['Bearer old', 'Bearer old', 'Bearer new']);
+  });
+
+  test('a page request has no deadline: a large archive page takes as long as it needs', async () => {
+    pages = [page('id\n1', { rows: 1 })];
+    await downloadCompleteAccountAudit('a', { format: 'csv' });
+    expect(requests.map(({ signal }) => signal ?? null)).toEqual([null]);
   });
 
   test('with nobody signed in it rejects with AuthError and sends nothing', async () => {

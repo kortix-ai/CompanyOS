@@ -127,6 +127,12 @@ export function relationOf(self: SessionRow, other: SessionRow): AgentRelation {
   return 'session';
 }
 
+/** Direct delegation is session-scoped, not ownership by the trigger's person. */
+function isDirectRelative(self: SessionRow, other: SessionRow): boolean {
+  return self.accountId === other.accountId && self.projectId === other.projectId &&
+    isLive(other) && (other.parentSessionId === self.sessionId || self.parentSessionId === other.sessionId);
+}
+
 // ── Reads ───────────────────────────────────────────────────────────────────
 
 async function loadSession(sessionId: string): Promise<SessionRow | null> {
@@ -179,7 +185,7 @@ async function describe(self: SessionRow, rows: SessionRow[], caller: PeerCaller
       relation,
       state: boards.get(row.sessionId)?.board_state ?? 'idle',
       inbound,
-      can_receive: relation !== 'self' && inbound !== 'refuse' && promptable.has(row.sessionId),
+      can_receive: caller.agentMayPrompt && relation !== 'self' && inbound !== 'refuse' && (isDirectRelative(self, row) || promptable.has(row.sessionId)),
     };
   });
 }
@@ -204,7 +210,7 @@ export async function reachableAgents(input: {
   const candidates = input.scope === 'project' ? await projectSessionsOf(otherProject ?? self.projectId) : await circleOf(self);
   const others = candidates.filter((row) => row.sessionId !== self.sessionId);
   const visible = await maySeeSessions(caller.userId, [...(await loadSessionAccessRows(others.map((row) => row.sessionId))).values()]);
-  const described = await describe(self, [self, ...others.filter((row) => visible.has(row.sessionId))], caller);
+  const described = await describe(self, [self, ...others.filter((row) => isDirectRelative(self, row) || visible.has(row.sessionId))], caller);
   const order: AgentRelation[] = ['lead', 'parent', 'teammate', 'child', 'session'];
   return {
     self: described[0]!,
@@ -270,11 +276,11 @@ export async function resolveRecipient(self: SessionRow, to: string, projectId: 
   return { kind: 'none' };
 }
 
-async function visibleOnly(found: Resolution, userId: string): Promise<Resolution> {
+async function visibleOnly(self: SessionRow, found: Resolution, userId: string): Promise<Resolution> {
   if (found.kind === 'none') return found;
   const rows = found.kind === 'one' ? [found.row] : found.rows;
   const visible = await maySeeSessions(userId, [...(await loadSessionAccessRows(rows.map((row) => row.sessionId))).values()]);
-  return one(rows.filter((row) => visible.has(row.sessionId)));
+  return one(rows.filter((row) => isDirectRelative(self, row) || visible.has(row.sessionId)));
 }
 
 // ── Sending ─────────────────────────────────────────────────────────────────
@@ -417,9 +423,9 @@ export async function sendPeerMessage(input: {
     await requireAccountProject(projectId, sender.accountId);
   }
   const found = await resolveRecipient(sender, body.to, projectId);
-  // A session the caller's person may not see does not exist for this send:
-  // not as a recipient, not as a candidate, not in a note.
-  const resolved = await visibleOnly(found, caller.userId);
+  // Outside direct delegation, a session the caller's person cannot see does
+  // not exist for this send: not as a recipient, candidate, or in a note.
+  const resolved = await visibleOnly(sender, found, caller.userId);
   if (resolved.kind === 'none') {
     throw new PeerMessageError(404, `No session "${body.to}" to send to. Call list_agents to see who you can reach.`, 'recipient_not_found');
   }

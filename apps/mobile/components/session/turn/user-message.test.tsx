@@ -58,7 +58,7 @@ mock.module('@/components/kortix/sheet-parts', () => ({ SheetScrollView: host('v
 mock.module('@/components/kortix/toast-provider', () => ({ useToast: () => ({ success() {} }) }));
 mock.module('@/components/markdown/markdown-text', () => ({ MarkdownText: host('markdown') }));
 mock.module('@/components/markdown/marked-text', () => ({ useReportActiveMatch: () => undefined }));
-mock.module('@/components/markdown/markdown-theme', () => ({ markdownPalette: () => ({}) }));
+mock.module('@/components/markdown/markdown-theme', () => ({ markdownPalette: () => ({ findMatch: 'yellow' }) }));
 mock.module('@/components/ui/button', () => ({ Button: host('button') }));
 mock.module('@/components/ui/icon', () => ({ Icon: none }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
@@ -86,12 +86,14 @@ mock.module('./source-pill', () => ({ SourcePill: host('source-pill') }));
 
 let UserMessage: typeof import('./user-message').UserMessage;
 let UserMessageBubble: typeof import('./user-message').UserMessageBubble;
+let useFindInChat: typeof import('@/lib/session/find-in-chat').useFindInChat;
 let useThemeStore: typeof import('@/stores/theme-store').useThemeStore;
 let resolveAccentTint: typeof import('@/lib/ui/accent-tint').resolveAccentTint;
 let THEME: typeof import('@/lib/utils/theme').THEME;
 beforeAll(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   ({ UserMessage, UserMessageBubble } = await import('./user-message'));
+  ({ useFindInChat } = await import('@/lib/session/find-in-chat'));
   ({ useThemeStore } = await import('@/stores/theme-store'));
   ({ resolveAccentTint } = await import('@/lib/ui/accent-tint'));
   ({ THEME } = await import('@/lib/utils/theme'));
@@ -101,6 +103,7 @@ let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   scheme = 'light';
   useThemeStore.setState({ tint: 'default' });
+  useFindInChat.getState().close();
   copied.length = 0;
 });
 afterEach(() => {
@@ -118,7 +121,7 @@ function turnOf(...blocks: Block[]) {
     type: 'text',
     ...(typeof block === 'string' ? { text: block } : { text: block.synthetic, synthetic: true }),
   }));
-  return turnsOf([{ info: { id: 'msg_1', role: 'user', sessionID: 'ses_test', time: { created: 1 } }, parts }])[0]!;
+  return turnsOf([{ info: { id: 'msg_1', role: 'user', sessionID: 'ses_test', time: { created: 1 } }, parts }])[0];
 }
 
 function show(element: React.ReactElement): ReactTestInstance {
@@ -126,7 +129,8 @@ function show(element: React.ReactElement): ReactTestInstance {
     if (tree) tree.update(element);
     else tree = create(element);
   });
-  return tree!.root;
+  if (!tree) throw new Error('nothing rendered');
+  return tree.root;
 }
 const render = (blocks: Block[], props: Partial<Props> = {}) =>
   show(<UserMessage turn={turnOf(...blocks)} isDark={scheme === 'dark'} {...props} />);
@@ -135,7 +139,7 @@ const all = (root: ReactTestInstance, type: string) => root.findAll((node) => St
 const one = (root: ReactTestInstance, type: string) => {
   const found = all(root, type);
   expect(found.map((node) => String(node.type))).toEqual([type]);
-  return found[0]!;
+  return found[0];
 };
 const textOf = (node: ReactTestInstance | string): string =>
   typeof node === 'string' ? node : node.children.map(textOf).join('');
@@ -206,7 +210,7 @@ describe('accent', () => {
       const root = render([slack('Hi @Kortix, ship it')]);
       const ink = { color: THEME[look[1]].foreground };
       expect(one(root, 'chip').props).toMatchObject({ kind: 'agent', label: 'Kortix' });
-      expect(all(one(root, 'menu'), 'text')[0]!.props.style[1]).toEqual(ink);
+      expect(all(one(root, 'menu'), 'text')[0].props.style[1]).toEqual(ink);
       await pick(root, 'select');
       const selectable = one(root, 'markdown');
       expect(textOf(selectable)).toBe('Hi @Kortix, ship it');
@@ -318,7 +322,9 @@ describe('typed prompts', () => {
 
   test('a template command is found again when the command list arrives', () => {
     const prompt = 'Summarize this repository for a new teammate: the API';
-    const commands = [{ name: 'tour', template: 'Summarize this repository for a new teammate: $ARGUMENTS' }] as Props['commands'];
+    const commands: Props['commands'] = [
+      { name: 'tour', template: 'Summarize this repository for a new teammate: $ARGUMENTS', hints: [] },
+    ];
     const turn = turnOf(prompt);
     expect(textOf(one(show(<UserMessage turn={turn} isDark={false} />), 'menu'))).toBe(prompt);
     const root = show(<UserMessage turn={turn} isDark={false} commands={commands} />);
@@ -338,12 +344,34 @@ describe('typed prompts', () => {
     expect(one(root, 'menu').props.enabled).toBe(true);
   });
 
+  test('Find in chat lights its matches in a typed and in a channel bubble', () => {
+    act(() => useFindInChat.setState({ sessionId: 'ses_test', query: 'ship' }));
+    for (const prompt of ['Ship the report', slack('Hi, ship it')]) {
+      const lit = all(render([prompt]), 'text').filter((node) => node.props.style?.[1]?.backgroundColor === 'yellow');
+      expect(lit.map(textOf).join().toLowerCase()).toBe('ship');
+    }
+  });
+
+  test('a long message, typed or from a channel, clamps and opens whole in a sheet', () => {
+    const long = 'A long synthetic line. '.repeat(40).trim();
+    for (const prompt of [long, slack(long)]) {
+      const root = render([prompt]);
+      expect(all(root, 'sheet')).toHaveLength(0);
+      const measured = root.find((node) => String(node.type) === 'view' && 'onLayout' in node.props);
+      act(() => measured.props.onLayout({ nativeEvent: { layout: { height: 900 } } }));
+      expect(one(root, 'pressable').props.accessibilityLabel).toBe('Show the whole message');
+      expect(textOf(one(root, 'sheet'))).toBe(long);
+      act(() => tree?.unmount());
+      tree = undefined;
+    }
+  });
+
   test('a failed send dims its bubble, and a sender squares the corner under their avatar', () => {
     const looks = (props: Partial<Props>) => {
       const root = render(['Ship the report'], props);
       const [wrapper] = all(one(root, 'menu'), 'view');
       const corner = one(root, 'pressable').props.style.borderTopRightRadius;
-      return [wrapper!.props.style, corner, all(root, 'button').map(textOf)];
+      return [wrapper.props.style, corner, all(root, 'button').map(textOf)];
     };
     const sender: Props['sender'] = { name: 'Ada Example', email: null };
     expect(looks({})).toEqual([undefined, undefined, []]);
@@ -361,9 +389,9 @@ describe('typed prompts', () => {
     const root = render([prompt], editing);
     expect(all(root, 'menu')).toHaveLength(0);
     expect(all(root, 'tile').map((tile) => tile.props.filename)).toEqual(['a.csv', 'b.csv']);
-    act(() => all(root, 'remove')[0]!.props.onRemove());
+    act(() => all(root, 'remove')[0].props.onRemove());
     act(() => one(root, 'text-input').props.onChangeText('Ship it today'));
-    act(() => all(root, 'button')[1]!.props.onPress());
+    act(() => all(root, 'button')[1].props.onPress());
     expect(sent).toEqual([['msg_1', 'Ship it today', ['b.csv']]]);
 
     const notice = render([{ synthetic: AGENT_NOTICE }], editing);

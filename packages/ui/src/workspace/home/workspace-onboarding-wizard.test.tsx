@@ -327,7 +327,7 @@ test("a new workspace starts on the profile; one pick saves it and moves on", as
   expect(progress()).toBe("Step 2 of 3");
 });
 
-test("the use case's apps are read one after another: the API admits one detail read at a time", async () => {
+test("the use case's apps, then the picked ones, are read one after another: the API admits one detail read at a time", async () => {
   let running = 0;
   let peak = 0;
   const read: string[] = [];
@@ -341,6 +341,11 @@ test("the use case's apps are read one after another: the API admits one detail 
   await render({ use_case: "engineering" });
   await waitForRow("GitHub");
   expect(read).toEqual(["github", "linear", "sentry", "atlassian", "vercel", "supabase"].map((slug) => `kortix:${slug}`));
+  expect(peak).toBe(1);
+
+  read.length = 0;
+  await pickAndContinue("GitHub", "Notion", "Figma");
+  expect(read).toEqual(["github", "notion", "figma"]);
   expect(peak).toBe(1);
 });
 

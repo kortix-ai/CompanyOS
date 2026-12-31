@@ -5,6 +5,7 @@ import { type SandboxProviderName } from '../config';
 import { db } from '../shared/db';
 import { ingressTargetUrl } from '../platform/providers/ingress-url';
 import { AppAccountUnfundedError, AppLimitError } from './limits';
+import { logAppIngressDiagnostic } from './ingress-diagnostic';
 import { AppHostingProvider } from './hosting';
 import { enqueueCurrentAppRuntime } from './deployment-worker';
 import { authorizeAppRequest, authorizeServiceRequest, resolveAppViewerUserId, bindAppViewerSession, appViewerEndpointResponse,
@@ -199,13 +200,20 @@ export async function proxyRunningApp(
   const sendUpstream = async () => {
     const ingress = await hosting.ingress(runtime.provider as SandboxProviderName, runtime.externalId, 'http', servicePort);
     const upstreamUrl = ingressTargetUrl(ingress, `${url.pathname}${url.search}`);
-    return fetch(upstreamUrl, {
+    const response = await fetch(upstreamUrl, {
       method: request.method,
       headers: appUpstreamHeaders(request, ingress.headers, publicHost, viewer),
       body: replayableRequest ? undefined : request.body,
       redirect: 'manual',
       duplex: 'half',
     } as RequestInit);
+    if (runtime.provider === 'platinum' && response.status === 503) {
+      const verdict = response.headers.get('x-pt-edge-verdict');
+      if (verdict === 'revocation-unavailable' || verdict === 'edge-transport-overloaded') {
+        logAppIngressDiagnostic(verdict);
+      }
+    }
+    return response;
   };
   // The provider token comes from a 5-minute cache. When the provider edge
   // itself refuses it (a revoked or re-exposed port), drop it and send a GET

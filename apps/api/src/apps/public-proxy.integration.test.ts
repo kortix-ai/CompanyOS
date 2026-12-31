@@ -11,6 +11,8 @@ import {
 } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import { config } from '../config';
+import { logger } from '../lib/logger';
+import { resetLogWindowsForTests } from '../shared/log-window';
 import { AppHostingProvider, type AppdStatus } from './hosting';
 import { proxyRunningApp } from './public-proxy-handler';
 import { ensureAppRuntimeRunning, handleAppPublicRequest, loadPublicApp, loadPublicAppState } from './public-proxy';
@@ -233,6 +235,51 @@ describeWithDb('App wake lifecycle races — real PostgreSQL', () => {
       expect(upstream).toHaveBeenCalledTimes(1);
     } finally {
       upstream.mockRestore(); forget.mockRestore(); ingress.mockRestore();
+    }
+  });
+
+  test('provider 503 diagnostics preserve the handler response without retries or invalidation', async () => {
+    await seedStoppedRuntime();
+    await testDb().update(appRuntimes).set({ status: 'running', idleDeadlineAt: new Date(Date.now() + 300_000) })
+      .where(eq(appRuntimes.runtimeId, RUNTIME_ID));
+    const loaded = await loadPublicApp(ROUTE_KEY);
+    if (!loaded) throw new Error('warm App did not resolve');
+    const hosting = new AppHostingProvider();
+    const ingress = spyOn(hosting, 'ingress').mockResolvedValue({ url: 'https://upstream.example.test', headers: {}, effectivePort: 4321 });
+    const forget = spyOn(hosting, 'forgetIngress').mockImplementation(async () => {});
+    const provider = spyOn(hosting, 'providerStatus').mockResolvedValue('running');
+    const wake = spyOn(hosting, 'ensureRunning').mockRejectedValue(new Error('must not wake'));
+    const upstream = spyOn(globalThis, 'fetch');
+    const info = spyOn(logger, 'info').mockImplementation(() => {});
+    try {
+      for (const method of ['GET', 'HEAD', 'POST']) {
+        for (const verdict of ['revocation-unavailable', 'edge-transport-overloaded', 'unknown', '']) {
+          for (const status of [503, 502]) {
+            for (const providerName of ['platinum', 'other']) {
+              resetLogWindowsForTests(); info.mockClear(); upstream.mockClear();
+              const headers = { 'x-pt-edge-verdict': verdict, 'content-type': 'application/json', 'x-app-test': 'preserved' };
+              const body = method === 'HEAD' ? null : '{"code":"app_starting"}';
+              upstream.mockResolvedValueOnce(new Response(body, { status, headers }));
+              const url = new URL('https://app.example.test/private?token=secret');
+              const response = await proxyRunningApp(new Request(url, { method, ...(method === 'POST' ? { body: 'once' } : {}) }),
+                url, 'app.example.test', null, { ...loaded, runtime: { ...loaded.runtime, provider: providerName } }, hosting, false, 4321);
+              expect(response.status).toBe(status);
+              expect(await response.text()).toBe(body ?? '');
+              expect(response.headers.get('x-app-test')).toBe('preserved');
+              expect(response.headers.get('x-pt-edge-verdict')).toBe(verdict);
+              expect(upstream).toHaveBeenCalledTimes(1);
+              const expected = providerName === 'platinum' && status === 503 &&
+                (verdict === 'revocation-unavailable' || verdict === 'edge-transport-overloaded');
+              expect(info.mock.calls).toEqual(expected ? [['App ingress diagnostic', { reason: verdict, suppressed: 0 }]] : []);
+            }
+          }
+        }
+      }
+      expect(forget).not.toHaveBeenCalled();
+      expect(wake).not.toHaveBeenCalled();
+      expect(provider).not.toHaveBeenCalled();
+    } finally {
+      info.mockRestore(); upstream.mockRestore(); wake.mockRestore(); provider.mockRestore(); forget.mockRestore(); ingress.mockRestore(); resetLogWindowsForTests();
     }
   });
 

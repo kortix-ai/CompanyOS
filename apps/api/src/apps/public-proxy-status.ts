@@ -2,6 +2,7 @@ import { config, type SandboxProviderName } from '../config';
 import { configuredCorsOrigins } from '../shared/domain-aliases';
 import { trustedWebOrigins } from '../shared/web-origins';
 import { escapeHtml } from '../shared/html';
+import { logAppIngressDiagnostic } from './ingress-diagnostic';
 
 // The `frame-ancestors` directive for App responses on a Kortix App host. It
 // decides which origins may embed an App in an iframe: the Kortix web app,
@@ -181,6 +182,7 @@ export function appPublicStatusResponse(
   deployment: { status: PublicAppStatus } | null,
 ): Response {
   const status = deployment?.status ?? 'waiting';
+  if (status === 'starting') logAppIngressDiagnostic('app_starting');
   const copy = PUBLIC_STATUS_COPY[status];
   // A browser sub-resource or fetch() (Sec-Fetch-Dest set, not a navigation)
   // treats any 2xx as the resource: a module script ran this JSON and the page

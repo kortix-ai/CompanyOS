@@ -1,10 +1,10 @@
 /**
- * The layout frame, the route state, the command runner and the global keymap.
+ * The layout frame, the route state and the global keymap.
  *
  * The TUI is SESSION-FIRST. One session fills the screen; with none open, the
  * draft view stands in for the session it is about to create. Every action is
  * a slash command typed into that one input (`commands/registry.ts`), and
- * `runCommand` below is the one place each command is carried out. The
+ * `commands/dispatch.ts` is the one place each command is carried out. The
  * sidebar is an optional view (`/ui`, `/sidebar`), hidden by default and
  * remembered in `tui.json`; the chords are accelerators for the same commands.
  *
@@ -30,9 +30,8 @@
  * `Ctrl+C` belongs to the shell, so quitting there is `Ctrl+Q`.
  */
 
-import { clearAuth } from '@kortix/cli/src/api/auth.ts';
 import { webDashboardUrl } from '@kortix/cli/src/web-url.ts';
-import { ApiError, type SessionPromptPart, sessionParentId, sessionStartKey } from '@kortix/sdk';
+import { ApiError, type SessionPromptPart, sessionStartKey } from '@kortix/sdk';
 import { useFeatureFlag, useProjectSessions, useProjects } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react';
@@ -48,21 +47,8 @@ import {
   type CommandName,
   unavailableReason,
 } from './commands/registry.ts';
-import {
-  compactSession,
-  deleteSession,
-  errorText,
-  forkSession,
-  reloadSession,
-  renameSession,
-  restartSession,
-  sessionWebUrl,
-  shareSession,
-  type StartPicks,
-  startSession,
-  toggleArchive,
-  togglePin,
-} from './commands/session-actions.ts';
+import { dispatchCommand } from './commands/dispatch.ts';
+import { deleteSession, errorText, forkSession, type StartPicks, startSession } from './commands/session-actions.ts';
 import { HelpOverlay } from './features/help/index.ts';
 import { useInboxUnread } from './features/inbox/index.ts';
 import { type LinkRow, LinksOverlay } from './features/links/index.ts';
@@ -77,16 +63,12 @@ import { computerRequestLine } from './features/computer/offer.ts';
 import { useComputer } from './features/computer/use-computer.ts';
 import {
   type FullTerminalOutcome,
-  TERMINAL_COMMAND_USAGE,
   fullTerminalAtBoot,
   fullTerminalNotice,
   fullTerminalRefusal,
-  terminalCommandMode,
 } from './features/terminal/full-screen.ts';
 import { kortix } from './kortix.ts';
-import { copyToClipboard } from './lib/clipboard.ts';
 import { useCopyOnSelect } from './lib/copy-on-select.ts';
-import { openUrl } from './lib/open-url.ts';
 import { writePrefs } from './lib/prefs.ts';
 import { type Tab, TabsBar } from './layout/tabs-bar.tsx';
 import { UI_PANEL_ROWS, UiPanel } from './layout/ui-panel.tsx';
@@ -104,8 +86,6 @@ import { Panel, type SplashLine, StatusBar, Toast, type ToastKind } from './ui/i
 const SIDEBAR_WIDTH = 28;
 /** The draft's tab id: no session has it. */
 const DRAFT_TAB = 'draft';
-/** Where `/feedback` sends a bug report or an idea. */
-const FEEDBACK_URL = 'https://github.com/kortix-ai/CompanyOS/issues/new';
 /** Below this width the terminal panel takes the whole main area. */
 export const SPLIT_MIN_COLUMNS = 100;
 /** Below this width the sidebar never draws, whatever was chosen. */
@@ -531,7 +511,6 @@ export function App({
     },
     [saveUi],
   );
-  const toggleSidebar = useCallback(() => toggle('sidebar'), [toggle]);
 
   const toggleTerminal = useCallback(() => {
     const decision = terminalToggle(terminalOpen, sessionId);
@@ -666,246 +645,17 @@ export function App({
     [act, projectId, sessionId, openDraft],
   );
 
-  /**
-   * Carry out one slash command. The switch is exhaustive over `CommandName`,
-   * so a command added to the table without a case here does not compile.
-   * Availability (a session, a capability, a flag) was checked by the input
-   * before the command got here.
-   */
-  const runCommand = useCallback(
-    (command: CommandName, args: string) => {
-      const pid = projectId;
-      const sid = sessionId;
-      switch (command) {
-        case 'new':
-          if (args.trim()) return void start(args).catch(() => {});
-          return openDraft();
-        case 'sessions':
-          return setPanel({ kind: 'sessions', query: args });
-        case 'parent': {
-          const parent = sessionRow ? sessionParentId(sessionRow) : null;
-          if (!parent) return pushToast('This session was not started by another agent.');
-          return openSession(parent);
-        }
-        case 'rename':
-          if (!pid || !sid) return;
-          if (!args.trim()) {
-            // Prefill the current title: edit it, Enter saves.
-            return setSeed((current) => ({
-              text: `/rename ${title ?? ''}`,
-              seq: (current?.seq ?? 0) + 1,
-            }));
-          }
-          return void act('Rename', () => renameSession(kortix(), pid, sid, args));
-        case 'stop':
-          // Runs inside the composer, on the session's own hook.
-          return;
-        case 'compact':
-          if (!pid || !sid) return;
-          return void act('Compact', () => compactSession(kortix(), pid, sid));
-        case 'restart':
-          if (!pid || !sid) return;
-          return void act('Restart', () => restartSession(kortix(), pid, sid));
-        case 'fork':
-          if (!sid) return;
-          return void start(args, sid).catch(() => {});
-        case 'pin':
-          if (!pid || !sid) return;
-          return void act('Pin', () =>
-            togglePin(kortix(), pid, sid, Boolean(sessionRow?.pinned_at)),
-          );
-        case 'archive':
-          if (!pid || !sid) return;
-          return void act('Archive', async () => (await toggleArchive(kortix(), pid, sid)).message);
-        case 'share':
-          if (!pid || !sid) return;
-          return void act('Share', () => shareSession(kortix(), pid, sid, args));
-        case 'reload':
-          if (!pid || !sid) return;
-          return void act('Reload', () => reloadSession(kortix(), pid, sid));
-        case 'copy':
-        case 'export':
-        case 'shown':
-          // Run inside the composer: they read the thread on screen.
-          return;
-        case 'link': {
-          if (!pid || !sid) return;
-          const url = sessionWebUrl(webDashboardUrl(host.backendUrl), pid, sid);
-          return void copyToClipboard(url).then((result) =>
-            result.ok
-              ? pushToast(`Copied ${url}`)
-              : pushToast(`Copy failed: ${result.error ?? 'no clipboard tool'}. ${url}`, 'error'),
-          );
-        }
-        case 'delete':
-          if (!sid) return;
-          return setPanel({
-            kind: 'confirm',
-            title: `Delete "${title ?? sid.slice(0, 8)}"?`,
-            yes: 'Delete session',
-            action: { kind: 'delete-session', sessionId: sid },
-          });
-        case 'workspaces':
-          return setPanel({ kind: 'workspaces', query: args });
-        case 'hosts':
-          if (onSwitchHost) return onSwitchHost();
-          return pushToast('Host switching needs the login screen.', 'error');
-        case 'logout':
-          if (host.source === 'env') {
-            return pushToast(
-              'This TUI runs on KORTIX_API_KEY / KORTIX_TOKEN. Unset it to log out.',
-              'error',
-            );
-          }
-          // The same call `kortix logout` makes: the host stays, its token goes.
-          clearAuth(host.name);
-          pushToast(`Logged out of ${host.name}.`);
-          if (onSwitchHost) return onSwitchHost();
-          return onQuit();
-        case 'computer':
-          setRoute('session');
-          return setPanel({ kind: 'computer' });
-        case 'status':
-          return setPanel({
-            kind: 'status',
-            lines: [
-              { label: 'host', value: `${hostLabel}  ${hostOrigin(host.backendUrl)}` },
-              { label: 'user', value: host.userEmail || 'unknown' },
-              { label: 'workspace', value: projectId ? `${projectName}  ${projectId}` : 'none' },
-              { label: 'session', value: sid ? `${title ?? ''}  ${sid}` : 'none (draft)' },
-              {
-                label: 'runtime',
-                value: sid
-                  ? capabilities
-                    ? capabilities.filter((entry) => entry.startsWith('session.')).join(' ') ||
-                      'no session.* capabilities'
-                    : 'not read yet'
-                  : '—',
-              },
-              {
-                label: 'layout',
-                value:
-                  (['header', 'tabs', 'sidebar', 'info', 'tray'] as const)
-                    .filter((id) => ui[id].on)
-                    .map((id) => (ui[id].side ? `${id} ${ui[id].side}` : id))
-                    .join(' · ') || 'chat only (/ui)',
-              },
-              { label: 'version', value: process.env.KORTIX_TUI_VERSION || 'dev' },
-            ],
-          });
-        case 'feedback':
-          void openUrl(FEEDBACK_URL).catch(() => {});
-          return pushToast(`Opening ${FEEDBACK_URL}`);
-        case 'model':
-        case 'effort':
-        case 'agent':
-          // Run inside the composer: its pickers read the session's hook.
-          return;
-        case 'sidebar':
-          return toggleSidebar();
-        case 'info':
-        case 'tabs':
-        case 'header':
-        case 'tray':
-        case 'title':
-          return toggle(command);
-        case 'ui':
-          return setPanel({ kind: 'ui', welcome: false });
-        case 'close': {
-          if (!sid) return;
-          const index = openTabs.indexOf(sid);
-          const rest = openTabs.filter((tab) => tab !== sid);
-          setOpenTabs(rest);
-          const next = rest[Math.min(Math.max(index, 0), rest.length - 1)];
-          if (next) return openSession(next);
-          return openDraft();
-        }
-        case 'terminal': {
-          const mode = terminalCommandMode(args);
-          if (mode === 'full') return openFullTerminal();
-          if (mode === 'panel') return toggleTerminal();
-          return pushToast(TERMINAL_COMMAND_USAGE, 'error');
-        }
-        case 'ports':
-          if (!portsApi) return pushToast('Open a session first.', 'error');
-          return setOverlay('ports');
-        case 'links':
-          return setOverlay('links');
-        case 'files':
-        case 'artifacts':
-          // `/artifacts <id>` opens on that artifact, `/files <path>` on that file.
-          return openScreen(command, args.trim() || null);
-        case 'drive':
-        case 'repo':
-        case 'inbox':
-        case 'approvals':
-        case 'goals':
-        case 'memory':
-        case 'spaces':
-        case 'triggers':
-        case 'audit':
-        case 'review':
-        case 'apps':
-        case 'customize':
-          return openScreen(command);
-        case 'members':
-          return openScreen('account');
-        case 'providers':
-          return openScreen('providers', args.trim().toLowerCase() || null);
-        case 'connectors':
-        case 'connect':
-          return openScreen(command, args.trim() || null);
-        case 'life':
-          return setLifeSignal((value) => value + 1);
-        case 'help':
-          return setOverlay('help');
-        case 'quit':
-          return onQuit();
-        case 'agents':
-          return setPanel({ kind: 'agents' });
-        case 'workflows':
-          return setPanel({ kind: 'workflows' });
-        case 'tasks':
-          return setPanel({ kind: 'tasks' });
-        case 'find':
-        case 'queue':
-        case 'editor':
-          // The composer runs `/queue`, the input `/editor`: they own the inbox and the draft.
-          return;
-        default: {
-          // Every command has a case: a new one fails the typecheck until it gets one.
-          const unreachable: never = command;
-          return unreachable;
-        }
-      }
-    },
-    [
-      projectId,
-      sessionId,
-      title,
-      sessionRow,
-      host,
-      hostLabel,
-      accountId,
-      projectName,
-      capabilities,
-      ui,
-      toggle,
-      openTabs,
-      openSession,
-      start,
-      openDraft,
-      act,
-      onSwitchHost,
-      toggleSidebar,
-      toggleTerminal,
-      openFullTerminal,
-      portsApi,
-      openScreen,
-      onQuit,
-      pushToast,
-    ],
-  );
+  const runCommand = (command: CommandName, args: string) =>
+    dispatchCommand(
+      {
+        host, hostLabel, projectId, projectName, sessionId, sessionRow, title, capabilities, ui, openTabs,
+        hasPorts: portsApi !== null,
+        act, start, openDraft, openSession, openScreen, openFullTerminal, toggleTerminal, toggle,
+        setRoute, setPanel, setOverlay, setOpenTabs, setSeed, setLifeSignal, pushToast, onSwitchHost, onQuit,
+      },
+      command,
+      args,
+    );
 
   const onComposerMetrics = useCallback((metrics: ComposerMetrics) => {
     setMenuOpen(metrics.menuOpen);

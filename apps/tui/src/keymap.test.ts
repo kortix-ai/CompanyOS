@@ -200,12 +200,12 @@ describe('import order', () => {
         const source = `
           await import(${JSON.stringify(`${import.meta.dir}/${entry}`)});
           const { allBindings, hintFor } = await import(${JSON.stringify(`${import.meta.dir}/keymap.ts`)});
-          postMessage(allBindings().map((binding) => [binding.id, hintFor(binding.id)]));`;
+          postMessage(allBindings().map((binding) => [binding.id, hintFor(binding.id)]));
+          process.exit();`;
         const url = URL.createObjectURL(new Blob([source], { type: 'application/typescript' }));
         const worker = new Worker(url);
-        const done = () => (worker.terminate(), URL.revokeObjectURL(url));
-        worker.onmessage = ({ data }) => (done(), resolve(data));
-        worker.onerror = ({ message }) => (done(), reject(new Error(`${entry}: ${message}`)));
+        worker.onmessage = ({ data }) => resolve(data);
+        worker.onerror = ({ message }) => reject(new Error(`${entry}: ${message}`));
       });
     for (const registry of await Promise.all([...tables, 'keymap.ts'].map(load))) {
       expect(registry).toEqual(expected);

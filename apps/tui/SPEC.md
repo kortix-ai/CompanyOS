@@ -100,6 +100,7 @@ apps/tui/
     kortix.ts                createKortix once; exports `kortix` + `hostInfo`
     auth/hosts.ts            load hosts from CLI config; env override; `saveHost` after login
     keymap.ts                one table: { id, keys, when, description }
+    chords.ts                chord types, matching and printing; every `keys.ts` imports it, never `keymap.ts`
     theme.ts                 tokens: fg, dim, accent, border, surface, danger (light+dark aware)
     ui/                      primitives: Panel, List, Modal, Picker, StatusBar, Spinner, Kbd, Toast
     features/
@@ -192,8 +193,8 @@ columns the terminal panel is a full-screen toggle instead of a split. Below
   a one-line description, a group, the keymap binding that accelerates it,
   and what it needs (a project, a session, an account, a runtime capability,
   a project flag). The slash menu ranks it, the help overlay and the README
-  print it, the sidebar's screen rows are built from it, and `app.tsx`'s
-  `runCommand` switches on `CommandName` exhaustively.
+  print it, the sidebar's screen rows are built from it, and
+  `dispatch.ts` switches on `CommandName` exhaustively.
 - `unavailableReason` turns a missing need into one line ("needs an open
   session", "turned off for this project"). The menu lists the command dimmed
   with that line; Enter on it says the line and keeps the draft.

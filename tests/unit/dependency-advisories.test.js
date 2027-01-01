@@ -9,9 +9,8 @@ const FIXED = {
   // GHSA-mrhx-c7xc-m3w5 (unbounded issue accumulation). zod 3 is affected too but has
   // no fixed 3.x release: a documented exception (.trivyignore, pnpm.auditConfig).
   zod: '<4 || >=4.6.6',
-  // GHSA-86w9-cpqp-85rv (PKCS#1 v1.5 verification), GHSA-w73w-hhm4-q25p
-  // (multi-prime RSA private keys)
-  'node-forge': '>=1.4.4',
+  // GHSA-v27q-xm59-5w47, GHSA-j9p8-jr9h-jf4f, GHSA-9qhm-wq3j-j774, GHSA-q5xr-2c22-5qfr
+  'node-forge': '>=1.5.0',
   // GHSA-fchq-xxfc-3c5m (AWS Lambda adapter host header path confusion)
   hono: '>=4.13.26',
   // GHSA-27r3-jxmh-p828 (DoS on trailing bytes after a compressed body)
@@ -24,6 +23,13 @@ const FIXED = {
   'postcss-selector-parser': '>=6.1.5',
   // GHSA-rwwr-mcmf-whxp (plist parser)
   plist: '>=5.0.1',
+  // GHSA-5vw7-xqq4-x9hg, GHSA-q6pp-gp3x-fc7h, GHSA-qxp6-2fh7-hvwj, GHSA-4fq2-59rh-c7cw
+  tar: '>=8.1.9',
+  // GHSA-xmcr-vgrj-vxj8
+  'ua-parser-js': '>=0.7.42 <0.8.0 || >=1.0.42',
+  glob: '>=15.0.5',
+  'js-yaml': '>=4.3.3',
+  ws: '>=7.5.16 <8 || >=8.23.4',
 };
 
 function resolved(keys, name, prefix) {
@@ -45,7 +51,7 @@ test('the workspace lockfile resolves every advisory package at its fixed versio
 test('the independently installed daemon lockfile resolves its advisory packages at fixed versions', () => {
   const lock = Bun.JSONC.parse(readFileSync(new URL('../../apps/kortix-sandbox-agent-server/bun.lock', import.meta.url), 'utf8'));
   const ids = Object.values(lock.packages).map((entry) => entry[0]);
-  for (const name of ['hono', 'node-forge']) {
+  for (const name of ['hono', 'node-forge', 'tar', 'js-yaml', 'ws']) {
     const versions = ids
       .filter((id) => id.startsWith(`${name}@`))
       .map((id) => id.slice(`${name}@`.length));
@@ -61,7 +67,7 @@ test('the independently installed daemon lockfile resolves its advisory packages
 test('the scanner workspace resolves advisory packages at fixed versions', () => {
   const scanner = Bun.YAML.parse(readFileSync(new URL('../../.deepsec/pnpm-lock.yaml', import.meta.url), 'utf8'));
   const keys = Object.keys(scanner.packages);
-  for (const name of ['hono', 'zod']) {
+  for (const name of ['hono', 'zod', 'tar', 'glob', 'ws']) {
     const versions = resolved(keys, name, '');
     expect(versions.length, name).toBeGreaterThan(0);
     for (const version of versions) {

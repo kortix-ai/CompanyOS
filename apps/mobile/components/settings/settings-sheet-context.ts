@@ -20,11 +20,6 @@ export interface SettingsSheetValue {
 
 export const SettingsSheetContext = React.createContext<SettingsSheetValue | null>(null);
 
-/** The open Settings sheet, or null outside it. */
-export function useSettingsSheet(): SettingsSheetValue | null {
-  return React.useContext(SettingsSheetContext);
-}
-
 /**
  * Push a route inside the Settings sheet, from a screen of the sheet's stack.
  * Null outside the sheet: the caller then uses its own root route.

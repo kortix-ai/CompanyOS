@@ -71,7 +71,8 @@ import { useCapabilityAccess } from '@kortix/ui/internal/layout/project-settings
 import { useMyInvites } from '@kortix/ui/internal/hooks/account/use-my-invites';
 import { CountBadge } from '@kortix/ui/count-badge';
 import { canCreateWorkspace } from '@kortix/ui/workspace/project-selector/project-selector-model';
-import { settingsShortcutLabel } from '@/features/workspace/settings/settings-shortcut';
+import { openCommandPalette } from '@kortix/ui/internal/layout/open-command-palette';
+import { searchShortcutLabel, settingsShortcutLabel } from '@/features/workspace/settings/settings-shortcut';
 import { type SettingsTab } from '@kortix/ui/customize/settings/settings-tabs';
 import { useEnsureSelectedAccount } from '@/hooks/account/use-ensure-selected-account';
 import { useAdminRole } from '@kortix/ui/internal/hooks/admin/use-admin-role';
@@ -81,7 +82,7 @@ import { useSettingsPanelStore } from '@kortix/ui/internal/stores/settings-panel
 import { settingsPageHref } from '@kortix/ui/workspace/admin/simple-settings';
 import { getProject } from '@kortix/sdk';
 import { contract, qk, useFeatureFlag, useNotificationInbox } from '@kortix/sdk/react';
-import { tabUnreadCount } from '@kortix/ui/internal/notifications/notification-rows';
+import { inboxNeedsYou } from '@kortix/shared/notification-inbox';
 import { InboxLink } from '@/features/notifications/inbox-link';
 import { useAuth } from '@/features/providers/auth-provider';
 import {
@@ -90,6 +91,7 @@ import {
   CaretUpDownIcon,
   ChatsIcon,
   GearSixIcon as CogOne,
+  MagnifyingGlassIcon,
   DoorOpenIcon,
   SignOutIcon as LogOut,
   PlusIcon,
@@ -122,7 +124,7 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
   const { user } = useAuth();
   const inbox = useNotificationInbox({ userId: user?.id });
   const inboxCount = inbox.unreadCount;
-  const inboxNeedsYou = tabUnreadCount(inbox.data?.notifications ?? [], 'needs') > 0;
+  const inboxWaits = inboxNeedsYou(inbox.data?.notifications ?? []);
   const sidebar = React.useContext(SidebarContext);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -227,6 +229,20 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
             </Link>
           </DropdownMenuItem>
         ) : null;
+      case 'search':
+        return (
+          <DropdownMenuItem
+            onSelect={() => {
+              if (isMobile) sidebar?.setOpenMobile(false);
+              deferAfterClose(openCommandPalette);
+            }}
+            size="sm"
+          >
+            <MagnifyingGlassIcon />
+            {t('search')}
+            {isMobile ? null : <DropdownMenuShortcut>{searchShortcutLabel()}</DropdownMenuShortcut>}
+          </DropdownMenuItem>
+        );
       case 'invite':
         return (
           <DropdownMenuItem asChild onSelect={() => setMenuOpen(false)} size="sm">
@@ -294,7 +310,7 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
                 <CountBadge
                   className="ml-auto"
                   count={inboxCount}
-                  tone={inboxNeedsYou ? 'waiting' : 'neutral'}
+                  tone={inboxWaits ? 'waiting' : 'neutral'}
                   aria-label={tNotifications('inbox.unreadCount', { count: inboxCount })}
                 />
               ) : null}
@@ -388,7 +404,7 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
                         emoji={project.icon}
                         size="sm"
                       />
-                      {inboxNeedsYou ? (
+                      {inboxWaits ? (
                         <span
                           data-testid="workspace-inbox-dot"
                           aria-hidden

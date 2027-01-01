@@ -48,6 +48,11 @@ own workspace after a person approves it; the person must still hold
 billing writes retain their existing caller requirements, and Stripe Checkout
 and customer portal links stay on person-facing routes.
 
+A subscription can still carry a Stripe subscription schedule from the retired
+"schedule downgrade" control. Stripe refuses a cancelation change on it, so
+cancel and reactivate release the schedule first (`updateCancelation`). The
+price in effect stays; the scheduled change is gone.
+
 ## Billing plan
 
 | | Free | Credits |
@@ -271,9 +276,12 @@ runs and new workspaces stay on Free.
   answer `429 onboarding_chat_daily_limit` until midnight UTC, the usual setup
   takes over, and a Better Stack incident opens. The
   card form is the same Checkout with `embedded`, inside the chat; when
-  Stripe's script cannot load, the button opens the hosted page. The return
-  is the one below, with the job and part one as the kickoff. The chat has no
-  "Skip for now" on its card.
+  Stripe's script cannot load, the button opens the hosted page. A failed
+  captcha or 3-D Secure offers that page too, and opening it expires the
+  embedded Checkout. The return
+  is the one below, with the job and part one as the kickoff. "Skip for now"
+  under the card opens the workspace as the setup's does, with that kickoff in
+  the message box, unsent.
 - Before the card no session runs and nothing leaves the workspace: an unpaid
   workspace has 0 credits, so no session starts, and teammates named on the
   invite step wait in the browser (`onboarding-draft.ts`) until the trial

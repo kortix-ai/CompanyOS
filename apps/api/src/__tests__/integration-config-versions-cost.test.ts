@@ -604,7 +604,95 @@ describe("Platinum's diff: its page bound, an index being built, a change it can
   });
 });
 
+describe('cold listing measurement (synthetic storage, not production index latency)', () => {
+  test('first and repeat HTTP pages preserve 600 files across 30 folders and report listing separately from hashing', async () => {
+    const files = Object.fromEntries(Array.from({ length: 30 }, (_, folder) => Object.entries(many(`skills/group-${String(folder).padStart(2, '0')}`, 20, 'synthetic config\n'))).flat());
+    const w = await workspace({ [V(1)]: { ...BASE, ...files }, [V(2)]: { ...BASE, ...files } });
+    fake.pagesListings = true;
+    fake.listPageMax = 250;
+    // Pass-through instrumentation of the real stages, not replacements.
+    // eslint-disable-next-line kortix-api/projects-surface
+    const volume = await import('../projects/config-volume');
+    // eslint-disable-next-line kortix-api/projects-surface
+    const hashes = await import('../projects/config-versions/file-hashes');
+    const measurements: Array<{ endpoint: string; read: string; totalMs: number; listingMs: number; hashingMs: number; listingPages: number; contentReads: number }> = [];
+    let listingMs = 0;
+    let hashingMs = 0;
+    const listAfter = volume.configFilesAfter;
+    const listFirst = volume.firstConfigFiles;
+    const hash = hashes.hashVersionFiles;
+    const afterSpy = spyOn(volume, 'configFilesAfter').mockImplementation(async (...args) => {
+      const start = performance.now();
+      try { return await listAfter(...args); } finally { listingMs += performance.now() - start; }
+    });
+    const firstSpy = spyOn(volume, 'firstConfigFiles').mockImplementation(async (...args) => {
+      const start = performance.now();
+      try { return await listFirst(...args); } finally { listingMs += performance.now() - start; }
+    });
+    const hashSpy = spyOn(hashes, 'hashVersionFiles').mockImplementation(async (...args) => {
+      const start = performance.now();
+      try { return await hash(...args); } finally { hashingMs += performance.now() - start; }
+    });
+    try {
+      for (const endpoint of ['files?limit=1000', '']) {
+        resetConfigVersionMemo();
+        for (const read of ['first', 'repeat']) {
+          w.mark();
+          listingMs = hashingMs = 0;
+          afterSpy.mockClear();
+          firstSpy.mockClear();
+          hashSpy.mockClear();
+          const start = performance.now();
+          const answer = await w.call('GET', `/config/versions/${V(2)}${endpoint ? `/${endpoint}` : ''}`);
+          const totalMs = performance.now() - start;
+          expect(answer.status).toBe(200);
+          expect(answer.body.files.map((file: { path: string }) => file.path)).toEqual(Object.keys({ ...BASE, ...files }).sort());
+          if (endpoint) expect(answer.body.next_cursor).toBeNull();
+          else expect(answer.body.files_truncated).toBe(false);
+          const memoized = !endpoint && read === 'repeat';
+          expect(afterSpy).toHaveBeenCalledTimes(endpoint ? 1 : 0);
+          expect(firstSpy).toHaveBeenCalledTimes(!endpoint && !memoized ? 1 : 0);
+          expect(hashSpy).toHaveBeenCalledTimes(memoized ? 0 : 1);
+          measurements.push({ endpoint: endpoint ? 'paginated' : 'legacy detail', read, totalMs, listingMs, hashingMs, listingPages: w.listings().length, contentReads: w.fileReads().length });
+        }
+      }
+      expect(measurements.map(({ listingPages, contentReads }) => ({ listingPages, contentReads }))).toEqual([
+        { listingPages: 3, contentReads: 602 }, { listingPages: 3, contentReads: 602 },
+        { listingPages: 3, contentReads: 602 }, { listingPages: 0, contentReads: 0 },
+      ]);
+      // eslint-disable-next-line no-console -- benchmark output is the purpose of this test
+      console.info('KRTX-6161 synthetic first/repeat measurements', JSON.stringify(measurements));
+    } finally {
+      afterSpy.mockRestore();
+      firstSpy.mockRestore();
+      hashSpy.mockRestore();
+      fake.listPageMax = 10_000;
+    }
+  });
+});
+
 describe('the request deadline (a fake clock)', () => {
+  test('a files page cancels slow optional hashes and answers 200 with every path before the server deadline', async () => {
+    const w = await workspace({ [V(1)]: { ...BASE, ...many('held', 20, 'slow content') } });
+    const gate = fake.gate(/^content \/held\//, { volume: w.volumeId });
+    jest.useFakeTimers();
+    try {
+      const request = w.call('GET', `/config/versions/${V(1)}/files?limit=100`);
+      await untilHeld(gate, 8, [request]);
+      jest.advanceTimersByTime(5_000);
+      const answer = await settledOnFakeClock(request);
+      expect(answer.status).toBe(200);
+      expect(answer.body.files.filter((file: { path: string }) => file.path.startsWith('held/'))).toEqual(
+        Object.keys(many('held', 20, 'slow content')).map((path) => ({ path, sha256: null, size: 12, mode: null })),
+      );
+      expect(answer.body.next_cursor).toBeNull();
+      expect(gate.pending()).toBe(0);
+    } finally {
+      gate.release();
+      jest.useRealTimers();
+    }
+  });
+
   test('a detail: at the 503 its diff of the changed paths, its listing, its diff of the sides or its file reads in flight stop, and the next detail reads the version again', async () => {
     const w = await workspace({ [V(1)]: { ...BASE, 'held/a.md': 'A1\n' }, [V(2)]: { ...BASE, 'held/a.md': 'A2\n', 'held/b.md': 'B2\n' } });
     const atDeadline: Array<Record<string, unknown>> = [];

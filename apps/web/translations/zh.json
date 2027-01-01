@@ -684,6 +684,7 @@
       "quickEntryDescription": "在任意应用中打开提示栏的快捷键。",
       "quickEntryOff": "关闭",
       "quickEntryInUse": "另一个应用正在使用此快捷键，因此它无法打开提示栏。请选择其他快捷键。",
+      "quickEntryWayland": "此 Linux 桌面（Wayland）不允许应用使用全局快捷键。请从 File 菜单的 Open Quick Entry 打开输入栏。",
       "shortcuts": {
         "newTab": "新标签页",
         "closeActiveTab": "关闭活动选项卡",
@@ -1334,8 +1335,8 @@
       "updateFailed": "无法更新 {key}",
       "flags": {
         "reminders": {
-          "name": "循环",
-          "description": "让代理和用户在会话上安排一次性或重复的检查。每次触发都会重新提示该会话。在触发器列表中新增循环，以及会话循环标记和 `kortix loop`。"
+          "name": "会话定时触发器",
+          "description": "安排一次性或重复的检查，唤醒现有会话。"
         },
         "us_region": {
           "name": "美国沙箱",
@@ -1347,7 +1348,7 @@
         },
         "goals": {
           "name": "目标",
-          "description": "给代理一个目标，它会一直负责，直到独立检查确认结果。它会规划、执行、等待、跟进相关人员，并把状态保存在“文件”中的 Goals 文件夹里。需要开启卷和循环。"
+          "description": "给代理一个目标，它会一直负责，直到独立检查确认结果。它会规划、执行、等待、跟进相关人员，并把状态保存在“文件”中的 Goals 文件夹里。需要开启卷和触发器。"
         },
         "email_channel": {
           "name": "电子邮件渠道",
@@ -1511,7 +1512,7 @@
         },
         "automation": {
           "title": "自动化",
-          "description": "自己持续工作的智能体：循环、目标、团队和事件。"
+          "description": "自己持续工作的智能体：触发器、目标、团队和事件。"
         },
         "platform": {
           "title": "平台",
@@ -1730,18 +1731,6 @@
     }
   },
   "sidebar": {
-    "customizeSidebar": "自定义侧边栏",
-    "customizeSidebarDescription": "在两个分组之间拖动项目。",
-    "resetSidebar": "恢复默认",
-    "reorderItem": "重新排序 {name}",
-    "reorderHint": "拖动以重新排序。也可按上下方向键；越过“更多”分隔线会将项目从侧边栏隐藏。",
-    "reorderAnnouncement": "{name}：{group}，第 {position} 位，共 {total} 位",
-    "more": "更多",
-    "inSidebar": "侧边栏",
-    "underMore": "更多",
-    "sidebarEmpty": "将项目拖到这里以在侧边栏中显示。",
-    "moreEmpty": "将项目拖到这里以移入“更多”。",
-    "moreCaption": "“更多”中的项目可从导航下方的“更多”菜单打开。",
     "goals": "目标",
     "evals": "Evals",
     "referAndEarn": "推荐赚取",
@@ -1995,7 +1984,7 @@
       "others": "共享",
       "automated": "自动"
     },
-    "reminders": "循环",
+    "reminders": "触发器",
     "labels": {
       "menu": "编辑标签",
       "title": "标签",
@@ -2440,7 +2429,10 @@
       "uploadFiles": "上传文件",
       "attachOrMention": "附加或提及",
       "catGoals": "目标",
-      "catReview": "审查"
+      "catReview": "审查",
+      "agentWorking": "工作中",
+      "pastedAsFile": "长文本已粘贴为文件",
+      "keepAsText": "保留为文本"
     },
     "history": {
       "restoreTitle": "部分较早的内容无法恢复",
@@ -2537,7 +2529,16 @@
       "autoDismissed": "{days, plural, other {# 天}}后自动忽略",
       "reopenFailed": "无法恢复更改请求。",
       "approveAsk": "批准此更改？",
+      "hideCard": "从聊天中隐藏",
       "waitingOnOthers": "正在等待可在此工作区合并的人。"
+    },
+    "codeBlock": {
+      "wrap": "自动换行",
+      "unwrap": "取消自动换行",
+      "showAll": "显示全部 {count} 行",
+      "showLess": "收起",
+      "copyTable": "复制表格",
+      "tableCopied": "已复制"
     }
   },
   "agents": {
@@ -2662,6 +2663,7 @@
     "scrollToLatestAnswer": "{count, plural, =1 {回答问题} other {回答问题 (#)}}",
     "scrollToLatestPermission": "批准操作",
     "scrollToLatestAccess": "允许访问",
+    "scrollToLatestReview": "待审阅",
     "scrollToLatestWorking": "滚动到最新内容。智能体正在工作",
     "newThread": "新线程",
     "sendMessage": "发送消息",
@@ -2746,7 +2748,8 @@
     "expandQueue": "展开等待中的消息",
     "chatInputReset": "Reset",
     "queuedDisconnected": "此会话与 Kortix 的连接已断开。请开始新会话以继续。",
-    "chatReachTitle": "此聊天可以访问的内容"
+    "chatReachTitle": "此聊天可以访问的内容",
+    "sendWhileBusy": "立即发送，工作会继续。"
   },
   "billing": {
     "ledger": {
@@ -3904,8 +3907,8 @@
       "question": "智能体提出问题并等待回答。",
       "permission": "智能体请求运行工具的权限。",
       "shared": "有人与你共享了一个会话。",
-      "automation_failed": "触发器或循环开始失败。",
-      "automation_recovered": "失败的触发器或循环恢复正常。",
+      "automation_failed": "触发器开始失败。",
+      "automation_recovered": "失败的触发器已恢复。",
       "capture_device_down": "有一台 Kortix Capture 电脑未在录制。发送给管理 Capture 的人员。",
       "capture_device_recovered": "停止的 Kortix Capture 电脑已重新录制。",
       "channel_failed": "某个邮件收件箱或聊天应用无法根据其消息启动会话。发送给管理工作区的人员。",
@@ -3914,15 +3917,9 @@
     },
     "inbox": {
       "title": "收件箱",
-      "description": "来自所有工作区、与你相关的会话、触发器和工件的动态。",
       "unreadLabel": "收件箱：{count} 条未读",
       "unreadCount": "{count} 条未读",
       "markAllRead": "全部标记为已读",
-      "tabAll": "全部",
-      "tabNeedsYou": "待处理",
-      "tabDone": "已完成",
-      "emptyNeedsYou": "目前没有需要你处理的事项",
-      "emptyNeedsYouDescription": "问题、权限请求和失败会显示在此标签页中。",
       "empty": "通知将显示在这里",
       "emptyDescription": "当会话完成、需要你回答或失败时，Kortix 会通知你。",
       "loadError": "无法加载通知",
@@ -3933,13 +3930,56 @@
       "turnOn": "开启",
       "dismiss": "关闭",
       "settings": "通知设置",
-      "emailOptIn": "大多数类型的邮件在你开启之前都处于关闭状态。"
+      "outcomes": "{count, plural, other {# 个产物}}",
+      "showAll": "显示全部 {count} 个",
+      "showLess": "收起",
+      "showOlder": "显示更早的内容",
+      "noMatch": "没有匹配项",
+      "noMatchDescription": "没有更新符合这些筛选条件。",
+      "clearFilters": "清除筛选",
+      "filter": {
+        "title": "筛选和排序",
+        "active": "{count, plural, other {已启用 # 个筛选}}",
+        "status": "状态",
+        "types": "类型",
+        "state": "阅读状态",
+        "projects": "工作区",
+        "sort": "排序方式",
+        "group": "分组方式",
+        "statusOption": {
+          "needs_you": "需要你处理",
+          "updates": "更新"
+        },
+        "typesOption": {
+          "question": "问题",
+          "permission": "权限请求",
+          "review": "等待审核",
+          "finished": "已完成",
+          "failed": "失败",
+          "shared": "与你共享",
+          "recovered": "已恢复"
+        },
+        "stateOption": {
+          "unread": "未读",
+          "read": "已读"
+        },
+        "sortOption": {
+          "newest": "最新在前",
+          "oldest": "最早在前",
+          "unread": "未读在前"
+        },
+        "groupOption": {
+          "status": "状态",
+          "workspace": "工作区",
+          "none": "不分组"
+        }
+      }
     },
     "arrival": {
       "inProject": "{project} 中的{kind}",
       "openSession": "打开会话",
       "openReview": "打开审核",
-      "openReminders": "打开循环",
+      "openReminders": "打开触发器",
       "openTriggers": "打开触发器",
       "openChannels": "打开渠道",
       "openConversation": "打开对话"
@@ -3949,6 +3989,17 @@
       "unmute": "取消通知静音",
       "muted": "通知已静音",
       "unmuted": "已取消通知静音"
+    },
+    "system": {
+      "needsOk": "{agent} 需要你的批准",
+      "hasQuestion": "{agent} 有一个问题",
+      "finished": "{agent} 已完成",
+      "stopped": "{agent} 因错误停止",
+      "allow": "允许",
+      "deny": "拒绝",
+      "reply": "回复",
+      "notSent": "你的回答未发送",
+      "notSentBody": "打开聊天，在那里回答。"
     }
   },
   "modes": {
@@ -4251,71 +4302,9 @@
   "signup": {
     "home": "Kortix 首页",
     "signIn": "登录",
-    "continue": "继续",
-    "progress": "第 {current} 步，共 {total} 步",
-    "skipIntro": "跳到注册",
-    "team": {
-      "title": "你的团队在哪里协作？",
-      "description": "Kortix 是开源的 CompanyOS。选一个，看看它如何适配你。",
-      "email": "电子邮件",
-      "solo": "暂时只有我",
-      "teams": "Microsoft Teams"
-    },
-    "alone": {
-      "title": "今天，每个人都在独自使用 AI",
-      "description": "聊天各自分散，同样的上下文一遍遍粘贴，成果困在某一个人的标签页里。"
-    },
-    "together": {
-      "title": "面向人与智能体的工作区",
-      "description": "在Kortix工作区协作。团队可通过网页、Slack或CLI共享智能体、技能和公司记忆。",
-      "channel": "团队直接在 {channel} 中向智能体布置任务。每个会话串都是共享 Kortix 工作区中的一个会话。"
-    },
-    "memory": {
-      "title": "底层是框架，仓库属于你。",
-      "description": "kortix.yaml定义智能体、工具和触发器。通过技能扩展pi智能体，使用@kortix/sdk和@kortix/ui构建，并通过Git管理所有更改。"
-    },
-    "tools": {
-      "title": "智能体在你已在用的应用中工作",
-      "description": "一键接入 3,000+ 款应用，另支持 MCP、OpenAPI、Postman、GraphQL 和原始 HTTP。",
-      "channel": "把 Kortix 添加到 {channel}，邀请机器人，然后带着任务提及它。"
-    },
-    "work": {
-      "title": "智能体交付完成的工作",
-      "description": "每个会话都运行在自己独立隔离的云端计算机上。会话产出通过一个由人审批的变更请求进入 main。"
-    },
     "finish": {
       "title": "创建账户",
       "description": "开始 7 天免费试用，含 500 积分。需要绑定银行卡。"
-    },
-    "art": {
-      "workspace": "你的工作区",
-      "chat": "新对话",
-      "pasted": "又把 pipeline 贴一遍",
-      "sessions": "会话",
-      "agents": "智能体",
-      "skills": "技能",
-      "memory": "记忆",
-      "launch": "发布计划",
-      "slackAsk": "@Kortix 起草公告",
-      "toolsTitle": "新线索",
-      "toolsAsk": "跟进本周的新线索",
-      "apps": "3,000+ 个应用",
-      "changeTitle": "每周销售管线报告",
-      "changeMeta": "由智能体发起的变更请求",
-      "review": "待审阅",
-      "approve": "批准",
-      "aloneReply": "好的。也请粘贴上周的数据，方便我对比。",
-      "launchReply": "计划已就绪：三个阶段、负责人和日期。",
-      "toolGmail": "找到 12 个新线索",
-      "toolHubspot": "更新了 12 个联系人",
-      "toolSlack": "已在 #sales 发布摘要",
-      "toolsDone": "我为每个线索起草了跟进邮件。",
-      "working": "正在处理…",
-      "openInKortix": "在 Kortix 中打开",
-      "changeLeads": "12 个新线索的跟进邮件",
-      "mailToAgent": "发送至 agent@acme.kortix.email",
-      "teamsPosts": "帖子",
-      "teamsFiles": "文件"
     }
   },
   "workspaceOnboarding": {
@@ -9306,7 +9295,7 @@
     },
     "featuresFilesComponentsFileContentRenderer": {
       "line195JsxTextFileNotFound": "未找到文件",
-      "line201JsxTextThisFileDoesNotExistOrMayHave": "此文件不存在或可能已被删除。",
+      "line201JsxTextThisFileDoesNotExistOrMayHave": "它可能已被移动或删除，或者你没有访问权限。",
       "line554JsxTextViewOnly": "仅查看",
       "line586JsxAttrTitleSaveS": "保存 (⌘S)",
       "line600JsxAttrTitleDiscardChanges": "放弃更改",
@@ -9427,10 +9416,8 @@
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "打开文件夹",
-      "line231JsxTextCopyPath": "复制路径",
       "line390JsxTextOpenInTab": "在标签页中打开",
       "line402JsxTextCheckpointHistory": "版本历史",
-      "line420JsxTextCopyPath": "复制路径",
       "line604JsxTextThisFolderIsEmpty": "此文件夹为空",
       "line606JsxTextNoFilesOrSubfoldersAtThisPathIn": "当前版本中此路径下没有文件或子文件夹。"
     },
@@ -13171,7 +13158,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + 长正文",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "重新登录以继续。",
-      "texte3b9f31f9549": "连接器 连接 mcp openapi postman 集合 连接器",
+      "texte3b9f31f9549": "连接器 连接 mcp openapi postman 集合 连接器 integrations gmail google calendar notion github",
       "text410083735735": "允许",
       "text41089bf34bc8": "同一个连接器，一个 agent 可读取，另一个 agent 不可见。",
       "text41112adcd22c": "配置",
@@ -13333,7 +13320,7 @@
       "text45989de49fb7": "详情",
       "text459a23a5980f": "舒适",
       "text459ff8f45278": "自动配置群组",
-      "text45a12827a72e": "支持 帮助 faq 联系 退款 bug 报告 问题 疑问",
+      "text45a12827a72e": "支持 帮助 faq 联系 退款 bug 报告 问题 疑问 feedback",
       "text45afe4152eb7": "移除映射？",
       "text45b37f9e9c85": "PageShell",
       "text45b895cb8502": "与 IdP 发送的群组声明中的条目进行精确、区分大小写的匹配。",
@@ -15295,7 +15282,7 @@
       "text7f8b8908c573": "无法发送该提示词",
       "text7f920bb639c9": "7 天",
       "text7fa5deaf333c": "# 潜客开发",
-      "text7fa8aef486d8": "了解团队如何让 AI 代理团队投入工作——他们设计的循环、交付的成果，以及让公司日益进步的审查后更改。",
+      "text7fa8aef486d8": "了解团队如何让 AI 代理团队投入工作——他们设置的触发器、交付的成果，以及让公司日益进步的审查后更改。",
       "text7fadfca18f08": "复制模型 ID",
       "text7fc00a40fb11": "Kortix vs Poetic：两者都将工作流转化为代码——区别在于谁拥有代码",
       "text7fda2b723187": "Initech Retail",
@@ -15493,7 +15480,6 @@
       "text8654b486889c": "对账交易、标记异常，并等待签字确认。",
       "text865837414ad3": "一个作为公司的 git 仓库。",
       "text865e89de78d9": "上传",
-      "text866956901fd1": "所有文件",
       "text866f4db9c935": "额度活动会显示在这里。",
       "text86771dc859f8": "本次会话更改了什么？",
       "text86781ce4c5b4": "{value0} 再次遵循默认模型",
@@ -18387,7 +18373,7 @@
       "text2319ec274750": "会话键",
       "text398d270b036a": "无法加载运行记录。",
       "text4c2e1df4570b": "监视器",
-      "text31757bbfa17e": "循环",
+      "text31757bbfa17e": "已安排",
       "text12698ce1ea5c": "已跳过",
       "text9daf8e05c684": "未签名",
       "text7f2b8f3a675c": "Webhook 签名未经验证。",
@@ -20465,14 +20451,9 @@
       "textd88c84258c7a": "列出了已连接的应用",
       "text37698a37f9d2": "撤销了已连接的应用",
       "text8c8fb214b592": "以用户身份授权了 GitHub",
-      "texteab7d17350fa": "已列出会话循环",
-      "textc53d93c9c90d": "已创建会话循环",
-      "texte9d677555dc8": "已开启或关闭会话循环",
-      "text84dbf9dd09a9": "已删除会话循环",
       "text9dcde51d9ff2": "代理的说明",
       "textfa0db737cb09": "由代理撰写，未经验证。连接器接收的是下方参数。",
       "text2edf70730233": "给代理的消息（可选）",
-      "text5b5bb99354e5": "已列出工作区循环",
       "text711edad21902": "已将电脑添加到工作区",
       "texta3ecfa724d04": "计算机已自行解除配对",
       "text734315a9e07d": "读取 MCP 资源元数据",
@@ -20921,7 +20902,6 @@
       "textffeb0c99532f": "快照保留 {value0} 天",
       "text6f52b07880a0": "立即创建快照",
       "text91dc861375bc": "已查看移动端发布策略",
-      "texta37dd5ef6ef2": "自定义侧边栏",
       "text8c712bd7c1ec": "侧边栏 自定义 排序 隐藏 显示 导航 sidebar",
       "text2313fe21ea84": "编辑 {name}",
       "text2b2c3ec032a6": "已转移工作区",
@@ -21166,7 +21146,7 @@
       "text08f3c151d323": "咨询定制条款",
       "texta0990a4a86dc": "白标:运行在 Platinum.dev 算力上的你的 AI 产品",
       "text189a80625f24": "Fork Kortix,打上你的品牌,作为你自己的产品出售。许可证免费。它要求你的算力运行在 Platinum.dev 上。",
-      "text7971dd752669": "循环",
+      "text7971dd752669": "触发器",
       "textf952fee736ed": "版本历史",
       "text68b8fd794db4": "已上线内容",
       "textb8471beb7d98": "{count, plural, other {另有 # 项新功能}}",
@@ -21723,12 +21703,11 @@
       "text73738b374f4b": "工作区管理",
       "text2b8a7a0458b5": "每个智能体使用的资源库，以及此工作区的运行方式。",
       "text4da7c2d25273": "工作区资源",
-      "textc08f99e3947d": "循环",
+      "textc08f99e3947d": "触发器",
       "text37737d817d12": "返回工作区",
       "text9eebeabf6094": "无法检查你的访问权限",
       "text078931e34187": "工作区管理需要设置权限",
       "textb24d48611918": "需要 {grant}。管理此工作区的任何人都可以授予。",
-      "textce53edc1b757": "已立即运行会话循环",
       "textcf789cba73dc": "搜索触发器",
       "text362ec1f12075": "还没有触发器",
       "text8fbb8c347fc0": "按计划或事件启动智能体或唤醒会话。",
@@ -21763,7 +21742,7 @@
       "textba98740fde39": "ChatGPT 订阅用量",
       "text856bf8853b69": "Claude 订阅用量",
       "text116cd3982a9b": "目标",
-      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact",
+      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact tasks",
       "textb0571ad96905": "目标 目的 成果 结果",
       "text20d55e8c3373": "取消中",
       "text3bd428ea044b": "积分码已创建",
@@ -21937,7 +21916,16 @@
       "texta91d166b8b9d": "Kortix 是开源的。SOC 2 Type II 已验证。您可以选择在 Kortix Cloud、自己的 VPC 或本地基础设施上运行。",
       "text88baed7e33b7": "整个工作区",
       "texte451b6b0d9ab": "指定的人员或群组",
-      "text12f182a18ed9": "仅限你选择的人员和群组。"
+      "text12f182a18ed9": "仅限你选择的人员和群组。",
+      "texte50dd18d1fde": "已列出工作区会话触发器",
+      "text0cf0926cf217": "已列出会话触发器",
+      "text3305bbadeca4": "已读取会话触发器",
+      "textcee36c8326dc": "已创建会话触发器",
+      "textbfe2a37f3dad": "已开启或关闭会话触发器",
+      "textce08d1b39568": "已立即运行会话触发器",
+      "textf187e0cb213a": "已删除会话触发器",
+      "text98a23e6db343": "新建智能体",
+      "textab9963284132": "创建 添加 智能体 新 机器人"
     },
     "publicShareConfirm": {
       "title": "创建公开链接？",
@@ -22283,6 +22271,10 @@
       "undoNotAttributableHint": "请改为撤销那项更改的合并。",
       "undoEmpty": "文件已与此合并之前相同。",
       "personOnly": "只有人员可以撤销合并。",
+      "busy": "Kortix 现在无法保存此内容。",
+      "outdated": "此更改太旧，无法合并。",
+      "outdatedHint": "请将其驳回，并让智能体重新制作。",
+      "recoveryFailed": "无法请智能体修复此更改。",
       "action": {
         "solveWithAgent": "让代理解决",
         "fixWithAgent": "使用代理修复",
@@ -22716,7 +22708,8 @@
         "conflictsWhy": "智能体可以解决。解决后会回到这里。",
         "nothing": "你的工作区已包含此内容。要关闭吗？",
         "nothingWhy": "关闭不会改变任何内容。",
-        "merged": "已合并到你的工作区。"
+        "merged": "已合并到你的工作区。",
+        "replaced": "已由 #{number} 取代"
       },
       "details": "详细信息",
       "about": "关于",
@@ -22727,6 +22720,7 @@
     "filterMenu": {
       "since": "时间",
       "today": "今天",
+      "yesterday": "昨天",
       "week": "最近一周",
       "month": "最近一个月",
       "older": "更早",
@@ -22760,7 +22754,10 @@
     "themesHeading": "主题",
     "wallpapersHeading": "壁纸",
     "appearanceSettings": "外观设置",
-    "searchWallpapers": "搜索壁纸..."
+    "searchWallpapers": "搜索壁纸...",
+    "autoReview": "自动审查",
+    "agentSettings": "智能体设置",
+    "downloadApps": "下载应用"
   },
   "personalWelcome": {
     "dismiss": "关闭",
@@ -23917,35 +23914,35 @@
     }
   },
   "reminders": {
-    "title": "循环",
-    "docs": "循环如何工作",
+    "title": "触发器",
+    "docs": "触发器如何工作",
     "tabActive": "活跃",
     "tabPaused": "已暂停",
     "tabDone": "已完成",
-    "emptyTitle": "还没有循环",
-    "emptyDescription": "在任意会话中让代理稍后回来检查，或重复检查。它设置的循环会显示在这里。",
-    "loadFailed": "无法加载循环",
+    "emptyTitle": "还没有触发器",
+    "emptyDescription": "在任意会话中让代理稍后回来检查，或重复检查。它设置的触发器会显示在这里。",
+    "loadFailed": "无法加载触发器",
     "retry": "重试",
     "sessionFilter": "会话：{name}",
     "clearFilter": "显示所有会话",
     "untitledSession": "未命名会话",
-    "columnReminder": "循环",
+    "columnReminder": "触发器",
     "columnSchedule": "计划",
     "columnSession": "会话",
     "columnWhen": "时间",
     "columnActions": "操作",
-    "selectAll": "选择所有循环",
+    "selectAll": "选择所有触发器",
     "selectReminder": "选择 {title}",
     "selectedCount": "已选择 {count} 项",
     "clearSelection": "清除选择",
     "bulkPause": "暂停所选",
     "bulkResume": "恢复所选",
     "bulkRemove": "删除所选",
-    "bulkPaused": "{count, plural, other {已暂停 # 个循环}}",
-    "bulkResumed": "{count, plural, other {已恢复 # 个循环}}",
-    "bulkRemoved": "{count, plural, other {已删除 # 个循环}}",
-    "bulkFailed": "{count, plural, other {# 个循环无法更改}}",
-    "bulkRemoveTitle": "{count, plural, other {删除 # 个循环？}}",
+    "bulkPaused": "{count, plural, other {已暂停 # 个触发器}}",
+    "bulkResumed": "{count, plural, other {已恢复 # 个触发器}}",
+    "bulkRemoved": "{count, plural, other {已删除 # 个触发器}}",
+    "bulkFailed": "{count, plural, other {# 个触发器无法更改}}",
+    "bulkRemoveTitle": "{count, plural, other {删除 # 个触发器？}}",
     "bulkRemoveDescription": "它们将停止触发并被删除。会话会保留其历史记录。",
     "once": "一次",
     "every": "每 {period}",
@@ -23956,25 +23953,25 @@
     "pause": "暂停",
     "resume": "恢复",
     "remove": "删除",
-    "removeTitle": "删除此循环？",
+    "removeTitle": "删除此触发器？",
     "removeDescription": "它将停止触发并被删除。会话保留其历史记录。",
-    "paused": "循环已暂停",
-    "resumed": "循环已恢复",
-    "removed": "循环已删除",
-    "updateFailed": "无法更新循环",
-    "chipLabel": "{count, plural, other {# 个活跃循环}}",
-    "chipTitle": "此会话的循环",
-    "manage": "管理循环",
-    "openInReminders": "在循环中打开",
+    "paused": "触发器已暂停",
+    "resumed": "触发器已恢复",
+    "removed": "触发器已删除",
+    "updateFailed": "无法更新触发器",
+    "chipLabel": "{count, plural, other {# 个活跃触发器}}",
+    "chipTitle": "此会话的触发器",
+    "manage": "管理触发器",
+    "openInReminders": "在触发器中打开",
     "nextRun": "下次运行 {time}",
     "repeats": "重复",
     "timeZone": "时区",
     "lastRun": "上次运行",
     "lastRunFailed": "上次运行失败",
-    "runQueued": "循环已发送到会话",
-    "runFailed": "无法运行循环",
+    "runQueued": "触发器已发送到会话",
+    "runFailed": "无法运行触发器",
     "neverRun": "尚未运行",
-    "searchPlaceholder": "搜索循环",
+    "searchPlaceholder": "搜索触发器",
     "statusAll": "全部",
     "timeFilterLabel": "下次运行",
     "timeAny": "任何时间",
@@ -23982,18 +23979,18 @@
     "timeDay": "24 小时内",
     "timeWeek": "7 天内",
     "timeLater": "更晚",
-    "noMatch": "没有匹配的循环",
-    "cardLabel": "循环",
+    "noMatch": "没有匹配的触发器",
+    "cardLabel": "触发器",
     "cardOneTime": "一次",
     "cardRecurring": "重复",
     "cardManage": "管理",
-    "gateDescription": "开启循环后，代理和用户可以安排重新提示会话的定时检查。",
-    "emptyActive": "没有活跃的循环",
-    "emptyPaused": "没有已暂停的循环 — 暂停循环可让它停止触发而不被删除",
-    "emptyDone": "还没有已完成的循环",
+    "gateDescription": "开启触发器后，代理和用户可以安排重新提示会话的定时检查。",
+    "emptyActive": "没有活跃的触发器",
+    "emptyPaused": "没有已暂停的触发器 — 暂停触发器可让它停止触发而不被删除",
+    "emptyDone": "还没有已完成的触发器",
     "allSessions": "所有会话",
     "clearSessionFilter": "清除会话筛选",
-    "filterFooter": "{count} / {total, plural, other {# 个循环}}",
+    "filterFooter": "{count} / {total, plural, other {# 个触发器}}",
     "viewLabel": "视图",
     "viewList": "列表",
     "viewCalendar": "日历",
@@ -24011,7 +24008,7 @@
     "calendarPreviousMonth": "上个月",
     "calendarNextMonth": "下个月",
     "calendarMore": "还有 {count} 个",
-    "calendarMoreOn": "{date} 还有 {count, plural, other {# 个循环}}",
+    "calendarMoreOn": "{date} 还有 {count, plural, other {# 个触发器}}",
     "calendarSession": "会话",
     "calendarEmptyWeek": "本周没有触发",
     "calendarEmptyDay": "这一天没有触发",
@@ -24247,6 +24244,13 @@
     "connectAgain": "重新连接",
     "lastSeen": "最后在线 {time}",
     "scopeLine": "只有你能使用它：在你的私人会话中，在每个工作区里。",
+    "links": {
+      "title": "已关联的会话",
+      "empty": "目前没有会话在使用此电脑。私人会话在此打开文件或端口时会自动关联。",
+      "untitled": "未命名会话",
+      "shifted": "会话中的端口 {port}",
+      "count": "{count, plural, other {已关联 # 个会话}}"
+    },
     "capabilitiesTitle": "Kortix 可以使用的内容",
     "capabilitiesHint": "随时开启或关闭任意一项。下一个请求即按此执行。",
     "capability": {
@@ -24320,7 +24324,11 @@
   },
   "workingSession": {
     "cta": "预约沟通",
-    "solutions": "解决方案"
+    "solutions": "解决方案",
+    "email": "工作邮箱",
+    "continue": "继续",
+    "errorEmail": "请输入有效的邮箱地址。",
+    "errorWorkEmail": "请使用公司邮箱，不要使用 Gmail 等个人邮箱。"
   },
   "workingSessionPage": {
     "title": "预约与我们团队通话。",
@@ -24336,14 +24344,6 @@
     "agenda2Body": "现场了解平台，随时提问。",
     "agenda3Title": "落地实施",
     "agenda3Body": "讨论部署、安全、价格和后续步骤。",
-    "securityLabel": "安全",
-    "proofSecurity": "SOC 2 Type II 已验证",
-    "deploymentLabel": "部署",
-    "proofDeployment": "支持云端、VPC 或本地部署",
-    "starsLabel": "开源",
-    "proofStars": "GitHub 星标超过 2 万",
-    "microsoftLabel": "融资",
-    "proofMicrosoft": "获 Microsoft 投资支持",
     "contact": "更想书面联系？",
     "contactLink": "联系我们"
   },
@@ -24505,7 +24505,6 @@
     "versionDeleted": "{count, plural, other {删除了 # 个文件}}",
     "sessionChipLabel": "{count, plural, other {# 个云盘}}",
     "sessionChipTitle": "此会话中的云盘",
-    "sessionCanUse": "此会话可使用",
     "readOnly": "只读",
     "openDrive": "打开云盘",
     "unavailableTitle": "此工作区未开启云盘",
@@ -24644,8 +24643,10 @@
     "you": "你",
     "manageFolderAccess": "管理访问权限",
     "viewFolderAccess": "查看访问权限",
-    "myDrive": "My drive",
-    "workspaceFolder": "工作区",
+    "myDrive": "我的文件",
+    "projectFiles": "项目文件",
+    "sessionFiles": "会话文件",
+    "folderUnavailable": "“{name}”不在云盘中，或者你没有访问权限。正在显示你能打开的最近一级文件夹。",
     "namedFolder": "{name} (文件夹)",
     "memory": {
       "title": "记忆",
@@ -24663,7 +24664,7 @@
     "badgeEveryone": "Everyone",
     "badgePeople": "{count, plural, other {# people}}",
     "noTeamFolders": "还没有团队文件夹。",
-    "sessionFilesName": "Files",
+    "sessionFilesName": "云盘",
     "sessionFilesHint": "可打开的文件夹",
     "sessionFilesDescription": "此会话挂载的云盘文件夹，以及智能体看到它们的位置。在云盘中共享文件夹即可添加；停止共享即可移除。",
     "readWrite": "Read & write",
@@ -25405,9 +25406,9 @@
   },
   "automationsPause": {
     "groupTitle": "触发器",
-    "groupDescription": "此工作区中的计划、循环、Webhook、连接器事件和应用事件。",
+    "groupDescription": "此工作区中的计划、Webhook、连接器事件和应用事件。",
     "label": "暂停所有触发器",
-    "description": "此工作区中不会自动运行任何内容：没有计划、循环、Webhook、连接器事件或应用事件。手动运行触发器仍然可用。",
+    "description": "此工作区中不会自动运行任何内容：没有计划、Webhook、连接器事件或应用事件。手动运行触发器仍然可用。",
     "readOnlyDescription": "只有所有者或管理员可以暂停或恢复触发器。",
     "pausedSince": "自 {date} 起已暂停。",
     "pauseTitle": "暂停所有触发器？",
@@ -25504,8 +25505,8 @@
       "closed": "已关闭"
     },
     "issue": {
-      "no_heartbeat": "没有任何东西会唤醒此目标：缺少心跳循环。",
-      "heartbeat_paused": "心跳循环已暂停。",
+      "no_heartbeat": "没有任何东西会唤醒此目标：缺少心跳触发器。",
+      "heartbeat_paused": "心跳触发器已暂停。",
       "heartbeat_failed": "上次唤醒失败：{error}",
       "missed_wake": "上次唤醒已逾期。",
       "ask_overdue": "有一项请求已过期。",
@@ -27985,7 +27986,7 @@
     "reviewVersion": "版本 {number}",
     "reviewFolderName": "{agent}，{date}",
     "reviewNoSession": "无会话",
-    "reviewEmpty": "智能体提交审核的成果会显示在这里。",
+    "reviewEmpty": "智能体创建的内容会显示在这里。",
     "reviewLoadFailed": "无法加载待审核的成果。",
     "keepInArtifacts": "保留到工件",
     "keptInArtifacts": "已保留到工件",
@@ -28580,7 +28581,7 @@
       "appsLoadError": "无法加载应用。",
       "triggers": {
         "loadError": "无法加载触发器。",
-        "privateNote": "触发器无法发布到私有空间。请改为在线程中设置循环。"
+        "privateNote": "工作区触发器无法发布到私有空间。请改为在该空间的线程中让代理设置会话触发器。"
       },
       "reply": "回复",
       "rosterTitlePeople": "成员",
@@ -29077,6 +29078,15 @@
       "no": "否"
     }
   },
+  "imageMenu": {
+    "copyImage": "复制图片",
+    "saveImage": "保存图片",
+    "copy": "复制",
+    "filename": "文件名",
+    "imageCopyFailed": "无法复制图片",
+    "imageSaveFailed": "无法保存图片",
+    "attachAsContext": "作为上下文附加"
+  },
   "mediaViewer": {
     "title": "预览",
     "close": "关闭预览",
@@ -29086,7 +29096,11 @@
     "loading": "正在加载",
     "imageUnavailable": "无法在此显示此图片。",
     "videoUnavailable": "无法在此播放此视频。",
-    "download": "下载"
+    "download": "下载",
+    "open": "打开 {name}",
+    "downloadName": "下载 {name}",
+    "downloadAll": "全部下载",
+    "openInPanel": "在右侧面板中打开"
   },
   "imageGen": {
     "generating": "正在生成图像",
@@ -29285,14 +29299,13 @@
     "unmount": "移除",
     "unmountLabel": "移除 {path}",
     "unmountTitle": "移除 {path}？",
-    "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Files.",
+    "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Drive.",
     "skipped": "超出 {slots} 个文件夹的上限，会话无法打开：{list}",
     "emptyTitle": "还没有共享文件夹",
     "emptyDescription": "还没有共享文件夹。",
     "pickerTitle": "添加文件夹",
-    "pickerDescription": "Pick a folder in Files. Sessions of {agent} see it under /drives.",
+    "pickerDescription": "Pick a folder in Drive. Sessions of {agent} see it under /drives.",
     "pickerPath": "Folder path",
-    "pickerRoot": "Files",
     "pickerEmpty": "No folders here.",
     "pickerChoose": "Choose a folder",
     "pickerMount": "添加 {path}",
@@ -29303,16 +29316,15 @@
     "retry": "Try again",
     "title": "共享文件夹",
     "projectLead": "这里的所有人和每个新会话都能打开。",
-    "unmountProjectDescription": "工作区所有人及其会话会立即失去此共享访问权限。文件仍保留在“文件”中。",
+    "unmountProjectDescription": "工作区所有人及其会话会立即失去此共享访问权限。文件仍保留在云盘中。",
     "pickerProjectDescription": "工作区所有人和每个新会话都将获得访问权限。",
     "agentTitle": "可打开的文件夹",
-    "agentLead": "{name} 工作时可以打开的文件中的文件夹。",
+    "agentLead": "{name} 工作时可以打开的云盘文件夹。",
     "canView": "可查看",
     "canEdit": "可编辑",
     "whoAgent": "仅此智能体",
     "whoProject": "此工作区的所有人",
-    "sessionPath": "在其会话中：{path}",
-    "openFiles": "打开“文件”"
+    "sessionPath": "在其会话中：{path}"
   },
   "projectAdmin": {
     "tools": "Tools",
@@ -29762,6 +29774,19 @@
     "modeCustom": "使用我的备用模型",
     "modeInherit": "让 Kortix 选择",
     "modeDisabled": "显示错误",
+    "noBackups": "无备用模型",
+    "addBackup": "添加备用模型",
+    "tryEarlier": "提前尝试",
+    "tryLater": "延后尝试",
+    "remove": "移除",
+    "useOwn": "使用自己的备用模型",
+    "openAgent": "打开智能体",
+    "special": "特殊请求",
+    "imageRequests": "带图片的请求",
+    "undo": "撤销",
+    "saved": "路由已保存",
+    "agentSaved": "{agent}：备用模型已保存",
+    "agentFollows": "{agent} 沿用工作区路由",
     "autoModel": "自动（{model}）",
     "sameModels": "相同的模型",
     "addException": "添加例外",
@@ -29781,20 +29806,7 @@
     "sourceWorkspace": "沿用工作区",
     "sourceException": "{model} 的例外",
     "pickedByKortix": "由 Kortix 选择",
-    "errorShown": "直接显示错误",
-    "noBackups": "无备用模型",
-    "addBackup": "添加备用模型",
-    "tryEarlier": "提前尝试",
-    "tryLater": "延后尝试",
-    "remove": "移除",
-    "useOwn": "使用自己的备用模型",
-    "openAgent": "打开智能体",
-    "special": "特殊请求",
-    "imageRequests": "带图片的请求",
-    "undo": "撤销",
-    "saved": "路由已保存",
-    "agentSaved": "{agent}：备用模型已保存",
-    "agentFollows": "{agent} 沿用工作区路由"
+    "errorShown": "直接显示错误"
   },
   "sessionModelSwitch": {
     "agentSession": "智能体会话 · {id}",
@@ -30490,7 +30502,7 @@
       "models": "模型",
       "repo": "代码",
       "review": "审核",
-      "reminders": "循环",
+      "reminders": "触发器",
       "members": "成员",
       "settings": "设置"
     }
@@ -31050,11 +31062,9 @@
       "modelLabel": "模型",
       "modelDefault": "工作区默认",
       "accessLabel": "访问权限",
-      "addPeople": "添加成员或群组",
       "searchPeople": "搜索成员和群组",
       "loadingPeople": "正在加载成员",
       "noPeople": "未找到成员或群组",
-      "owner": "所有者",
       "addPeopleFailed": "智能体已创建，但无法添加以下成员：{names}"
     },
     "chat": {
@@ -31090,7 +31100,6 @@
       "copy": "复制",
       "copied": "已复制",
       "moreActions": "更多操作",
-      "copyMarkdown": "复制为 Markdown",
       "jumpToLatest": "跳到最新",
       "unread": "新消息",
       "replyFailed": "回复失败。",
@@ -31240,12 +31249,75 @@
         "task": "任务",
         "reminder": "提醒",
         "trigger": "触发器",
+        "schedule": "定时任务",
+        "webhook": "Webhook",
+        "monitor": "监控",
+        "event": "应用事件",
         "channel": "频道",
         "email": "电子邮件",
         "phone": "电话",
         "changeRequest": "变更请求 #{number}",
         "changeRequestPlain": "变更请求"
-      }
+      },
+      "progress": {
+        "stillOnStep": "仍在这一步",
+        "place": "第 {number} 步，共 {total} 步",
+        "more": "{count, plural, other {还有 # 项}}"
+      },
+      "stepOn": {
+        "read": "正在读取 {name}",
+        "change": "正在修改 {name}",
+        "search": "正在搜索 {name}"
+      },
+      "backToPlace": "回到刚才的位置",
+      "dayToday": "今天",
+      "dayYesterday": "昨天",
+      "placeholderWorking": "补充内容，工作会继续",
+      "placeholderAsk": "回答，或写点别的",
+      "stopFailed": "无法停止工作，请重试。",
+      "notRightStart": "这里不对：",
+      "aboutFile": "关于 {name}：",
+      "copyLink": "复制链接",
+      "useAgain": "再次使用",
+      "askAgain": "再问一次",
+      "notRight": "不对",
+      "sources": "来源",
+      "sourcesFailed": "来源未能加载",
+      "sourcesNone": "此会话没有读取网页或文件。",
+      "showMore": "显示更多",
+      "showLess": "收起",
+      "find": {
+        "title": "在聊天中查找",
+        "placeholder": "查找消息",
+        "filesPlaceholder": "查找文件",
+        "messages": "消息",
+        "files": "文件",
+        "close": "关闭",
+        "none": "没有匹配的消息",
+        "noFiles": "此聊天中没有文件",
+        "reading": "正在读取更早的消息"
+      },
+      "away": {
+        "done": "{count, plural, other {完成 # 个任务}}",
+        "needsYou": "{count, plural, other {# 项需要你处理}}",
+        "line": "你离开期间：{summary}"
+      },
+      "uploads": {
+        "sending": "{count, plural, other {正在上传 # 个文件，完成后发送}}",
+        "cancel": "取消"
+      },
+      "remindHow": "用英文输入时间，例如 /remind tomorrow 9am 发送发票",
+      "remindUnread": "该提醒中没有找到时间",
+      "remindNoChat": "请先发送一条消息，再设置提醒",
+      "remindThisChat": "此聊天",
+      "stopped": "在回答之前已停止",
+      "session": {
+        "versions": "{count, plural, other {# 个版本}}",
+        "images": "{count, plural, other {# 张图片}}",
+        "files": "{count, plural, other {# 个文件}}",
+        "hide": "隐藏 {name}"
+      },
+      "sessionsBehind": "{count, plural, other {# 个会话}}"
     },
     "add": {
       "tabsLabel": "已固定",
@@ -31257,7 +31329,9 @@
       "unpin": "取消固定",
       "unpinned": "已取消固定 {name}",
       "morePins": "另有 {count} 个已固定",
-      "full": "顶部最多固定 {count} 项，请先取消一项。"
+      "full": "顶部最多固定 {count} 项，请先取消一项。",
+      "changed": "自上次打开后有更改",
+      "rename": "重命名"
     },
     "panel": {
       "label": "{name} 的详情",
@@ -31275,6 +31349,7 @@
       "noArtifacts": "还没有发布内容。",
       "artifactsFailed": "制品未能加载",
       "noTerminal": "智能体开始工作后即可打开终端。",
+      "sessionFailed": "无法打开此会话。",
       "tab": {
         "review": "审阅",
         "artifacts": "制品",
@@ -31335,7 +31410,10 @@
         "search": "搜索或打开…",
         "sections": "分区",
         "recent": "最近",
-        "matches": "结果"
+        "matches": "结果",
+        "working": "{count, plural, other {# 个进行中}}",
+        "open": "已打开",
+        "closed": "最近关闭"
       },
       "editSkills": "编辑技能",
       "noSkills": "还没有技能。",
@@ -31356,7 +31434,10 @@
         "access": "访问权限",
         "goal": "目标",
         "task": "任务"
-      }
+      },
+      "askAbout": "就此提问",
+      "session": "会话",
+      "sessionViews": "显示此会话的哪部分"
     },
     "tabs": {
       "work": "任务",
@@ -31505,7 +31586,23 @@
       "unpinTop": "取消置顶",
       "pinRail": "固定到左侧栏",
       "unpinRail": "从左侧栏取消固定",
-      "chatSettings": "聊天设置"
+      "chatSettings": "聊天设置",
+      "step": "{title} · {number}/{total}",
+      "draft": "草稿：{text}",
+      "needs": {
+        "answer": "回答：{title}",
+        "approve": "批准：{title}",
+        "review": "审核：{title}"
+      },
+      "markUnread": "标记为未读",
+      "markUnreadFailed": "无法标记为未读",
+      "quiet": "近期无活动",
+      "only": {
+        "needs_you": "仅显示需要你处理的智能体",
+        "unread": "仅显示未读的智能体",
+        "working": "仅显示正在工作的智能体"
+      },
+      "clearFilter": "清除"
     },
     "home": {
       "templates": "从模板开始",
@@ -31523,7 +31620,10 @@
       "settings": "设置",
       "archived": "已归档",
       "textFromPhone": "用手机发消息",
-      "workingOn": "正在处理 {count, plural, other {# 件事}}"
+      "changeRequests": "{count, plural, other {# 个更改请求}}",
+      "workingOn": "正在处理 {count, plural, other {# 件事}}",
+      "more": "更多",
+      "openAgent": "打开与 {name} 的聊天"
     },
     "apps": {
       "search": "搜索应用",
@@ -31544,7 +31644,9 @@
       "openFile": "打开 {name}",
       "copyLink": "复制链接",
       "copied": "已复制",
-      "download": "下载"
+      "download": "下载",
+      "openAll": "打开全部 {count} 个",
+      "updated": "已更新"
     },
     "media": {
       "empty": "{name} 还没有分享任何内容",
@@ -31618,7 +31720,9 @@
       },
       "open": "打开任务 {title}，{status}",
       "planning": "正在规划步骤…",
-      "earlierSteps": "{count, plural, other {# 个之前的步骤}}"
+      "earlierSteps": "{count, plural, other {# 个之前的步骤}}",
+      "showMore": "再显示 {count} 项",
+      "showLess": "收起"
     },
     "sections": {
       "label": "{name} 的分区"
@@ -31638,6 +31742,20 @@
         "files": "文件",
         "keys": "密钥"
       }
+    },
+    "made": {
+      "search": "搜索工件和文件",
+      "previous": "上一个工件",
+      "next": "下一个工件",
+      "showToolbar": "显示工具栏",
+      "hideToolbar": "隐藏工具栏",
+      "fullScreen": "全屏",
+      "exitFullScreen": "退出全屏",
+      "chat": "聊天",
+      "images": "图片",
+      "noMatch": "没有匹配项。",
+      "artifacts": "{count, plural, other {# 个工件}}",
+      "files": "{count, plural, other {# 个文件}}"
     }
   },
   "botTasks": {
@@ -31680,7 +31798,8 @@
       "open": "打开",
       "waiting": "等待你的回答",
       "cancelReminder": "Cancel reminder",
-      "cancelReminderOf": "Cancel the reminder “{title}”"
+      "cancelReminderOf": "Cancel the reminder “{title}”",
+      "step": "{title} · {number}/{total}"
     },
     "add": {
       "label": "添加任务",
@@ -32152,6 +32271,8 @@
       "orCard": "或用银行卡支付",
       "loading": "正在加载银行卡表单",
       "declined": "银行卡未被接受。请检查后重试。",
+      "unconfirmed": "无法验证你的银行卡。未产生任何扣款。请重试，或使用 Stripe 的安全页面。",
+      "openHosted": "前往 Stripe 页面继续",
       "starting": "正在开始你的试用",
       "note": "今天不扣款。在{date}之前取消，无需付费。"
     },
@@ -32414,7 +32535,8 @@
       "emptyTeamDescription": "与工作区共享的智能体会显示在这里。",
       "activityLoadFailed": "未能加载智能体活动",
       "tasksNeedYou": "{count, plural, other {# 项任务需要你处理}}",
-      "openTasks": "打开任务"
+      "openTasks": "打开任务",
+      "step": "{title} · {number}/{total}"
     },
     "create": {
       "nameTaken": "已有其他智能体使用此名称。请换一个。",
@@ -32513,7 +32635,6 @@
     "pickerTitle": "选择你的文件",
     "pickerSessionDescription": "此会话只能看到你选择的内容。Memory 始终保留。",
     "pickerAgentDescription": "你用 {agent} 启动的会话只能看到你选择的内容。Memory 始终保留。",
-    "pickerRoot": "你的文件",
     "pickerPath": "文件夹路径",
     "pickerEmpty": "此文件夹为空",
     "pickerLoadError": "无法加载你的文件",
@@ -32658,5 +32779,66 @@
         "cta": "选择备用模型"
       }
     }
+  },
+  "fileActions": {
+    "open": "打开",
+    "openInNewWindow": "在新窗口中打开",
+    "openInDefaultApp": "用默认应用打开",
+    "openInDrive": "在云盘中打开",
+    "quickLook": "快速查看",
+    "copyLink": "复制链接",
+    "copyAbsolutePath": "绝对路径",
+    "copyRelativePath": "相对路径",
+    "copyFile": "复制文件",
+    "download": "下载",
+    "downloadAs": "下载为…",
+    "showInFinder": "在访达中显示",
+    "showInExplorer": "在资源管理器中显示",
+    "showInFolder": "在文件夹中显示",
+    "share": "分享…",
+    "linkCopied": "已复制链接",
+    "pathCopied": "已复制路径",
+    "fileCopied": "已复制文件",
+    "failed": "操作未成功",
+    "downloaded": "已下载 {name}",
+    "downloadFailed": "{name} 未能下载",
+    "copied": "已复制",
+    "printInApp": "请在打开的应用中打印",
+    "why": {
+      "nothingToDownload": "还没有可下载的内容",
+      "nothingToFilter": "还没有可筛选的内容",
+      "nothingToOpen": "还没有可打开的内容",
+      "first": "这是第一个",
+      "last": "这是最后一个",
+      "empty": "文件为空",
+      "loading": "文件仍在加载"
+    }
+  },
+  "desktopApp": {
+    "restartToUpdate": "重启以更新",
+    "openAtLogin": "登录时打开",
+    "openAtLoginDescription": "登录此电脑时启动 Kortix。",
+    "offline": "你已离线。你输入的内容会保留。",
+    "find": {
+      "placeholder": "在此页面中查找",
+      "none": "无结果",
+      "count": "第 {at} 个，共 {count} 个",
+      "previous": "上一个匹配项",
+      "next": "下一个匹配项",
+      "close": "关闭"
+    }
+  },
+  "downloadPage": {
+    "title": "下载 Kortix。",
+    "titleFor": "{platform} 版 Kortix。",
+    "desktopLine": "使用你的文件和终端。",
+    "phoneLine": "随处开始会话，稍后继续。",
+    "downloadFor": "下载 {platform} 版",
+    "openAppStore": "打开 App Store",
+    "openGooglePlay": "打开 Google Play",
+    "everywhereElse": "其他平台",
+    "terminalSupport": "终端版 Kortix。支持 macOS 和 Linux，Windows 需使用 WSL。",
+    "shotAlt": "macOS 上的 Kortix 桌面应用：一个会话分析了销售管道，生成的页面显示在聊天旁边。",
+    "chromeExtension": "Chrome 扩展程序"
   }
 }

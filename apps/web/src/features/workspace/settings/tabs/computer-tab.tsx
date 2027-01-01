@@ -24,7 +24,7 @@ import { SettingsRow, SettingsRowGroup } from '@kortix/ui/settings-row';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
 import { SkeletonText } from '@kortix/ui/skeleton';
 import { SettingsRowsSkeleton } from '@kortix/ui/customize/shared/capability-skeleton';
-import { Download } from '@kortix/ui/internal/icons/download';
+import { DownloadIcon } from '@kortix/ui/icons';
 import { SolidCheckIcon } from '@kortix/ui/internal/icons/solid-check-icon';
 import {
   ComputerCapabilities,
@@ -36,6 +36,7 @@ import {
   useOwnsPairedComputer,
   useThisComputerState,
 } from '@kortix/ui/internal/tunnel/computer-connect';
+import { useTunnelConnections } from '@/hooks/tunnel/use-tunnel';
 import { ComputerDetailsModal } from '@/features/tunnel/local-computer-modal';
 import { buildTunnelConnectCommand } from '@kortix/ui/internal/tunnel/tunnel-connect-command';
 import { useCopy } from '@kortix/ui/internal/hooks/use-copy';
@@ -50,6 +51,8 @@ export function ComputerTab({ projectId }: { projectId: string }) {
   const tPage = useTranslations('settings.computer');
   const tApps = useTranslations('appsModal');
   const paired = useOwnsPairedComputer();
+  // `paired` reads once; this page shows live state, so it keeps that read fresh (5 s).
+  useTunnelConnections();
   const { desktop, oneClick, stale, tunnelId } = useThisComputerState();
   const connectDesktop = useConnectDesktopComputer(projectId);
   // The button itself confirms the copy; no toast.
@@ -87,6 +90,7 @@ export function ComputerTab({ projectId }: { projectId: string }) {
           <SettingsRowGroup>
             {paired.owned.map((machine) => {
               const platform = platformName(machine.machineInfo?.platform);
+              const linked = machine.access?.links?.length ?? 0;
               return (
                 <button
                   key={machine.tunnelId}
@@ -100,7 +104,7 @@ export function ComputerTab({ projectId }: { projectId: string }) {
                       {computerDisplayName(machine.name, machine.machineInfo) || machine.name}
                     </p>
                     <p className="text-muted-foreground truncate text-xs">
-                      {[machine.tunnelId === tunnelId ? t('thisComputerBadge') : null, platform]
+                      {[machine.tunnelId === tunnelId ? t('thisComputerBadge') : null, platform, linked > 0 ? t('links.count', { count: linked }) : null]
                         .filter(Boolean)
                         .join(' · ')}
                     </p>
@@ -162,7 +166,7 @@ export function ComputerTab({ projectId }: { projectId: string }) {
                 className="gap-1.5"
                 onClick={() => startDownload(desktopDownloadUrl())}
               >
-                <Download className="size-3.5 shrink-0" />
+                <DownloadIcon className="size-3.5 shrink-0" />
                 {tPage('download')}
               </Button>
             </SettingsRow>

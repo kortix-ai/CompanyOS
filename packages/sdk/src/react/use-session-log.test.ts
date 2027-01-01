@@ -549,6 +549,31 @@ describe('useSessionLogSync: negotiation, the first page and the stream', () => 
     expect(useSyncStore.getState().sessionLogs[SESSION]).toBeUndefined();
   });
 
+  test('KRTX-6064: a session left mid-turn and reopened paints its prompt before any read answers; the streaming reply and a queued prompt do not come back', async () => {
+    setSavedCopyStore(createSavedCopyStore({ storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, userId: 'u1' }));
+    const { thread_id: thread, messages } = page();
+    const [prompt, reply] = [messages.find((m) => m.role === 'user'), messages.find((m) => m.role === 'assistant')];
+    if (!prompt || !reply) throw new Error('the fixture holds no exchange');
+    const seq = messages.length + 1;
+    const put = (message: typeof prompt, rev: number) =>
+      act(() => useSyncStore.getState().applySessionLogEvent(SESSION, { type: 'log.message', properties: { rev, message } }));
+    mount({ loader: async () => ({ ...page(), has_more: true }) });
+    await flush();
+    put({ ...prompt, message_id: 'msg_running', seq: seq + 1 }, 1);
+    put({ ...reply, message_id: 'msg_step', reply_to: 'msg_running', seq: seq + 2 }, 2);
+    put({ ...reply, message_id: 'msg_streaming', reply_to: 'msg_running', seq: seq + 3, status: 'streaming', completed_at: null }, 3);
+    put({ ...prompt, message_id: 'msg_queued', seq: Number.MAX_SAFE_INTEGER }, 4);
+    const left = heldMessages();
+    expect(left.slice(-4).map((m) => m.message_id)).toEqual(['msg_running', 'msg_step', 'msg_streaming', 'msg_queued']);
+    act(() => renderer?.unmount());
+    renderer = null;
+    expect(useSyncStore.getState().sessionLogs[SESSION]).toBeUndefined();
+
+    mount({ loader: () => new Promise(() => {}) });
+    expect(heldMessages()).toEqual(left.slice(0, -2));
+    expect(useSyncStore.getState().sessionLogs[SESSION]?.older[thread]).toBe(true);
+  });
+
   test('reconnect fills a missed interval larger than the newest page', async () => {
     const template = page().messages.find((message) => message.role === 'assistant')!;
     const records = Array.from({ length: 100 }, (_, index) => ({ ...structuredClone(template), message_id: `msg_recovery${String(index).padStart(12, '0')}`, seq: index + 1 }));
@@ -785,6 +810,32 @@ describe('useSessionLogSync: negotiation, the first page and the stream', () => 
     act(reconnect);
     await flush();
     expect(heldMessages().map((message) => message.message_id)).toEqual(records.map((message) => message.message_id));
+  });
+
+  test('a gap of thousands of messages reads a bounded number of pages and leaves no hole', async () => {
+    const template = page().messages.find((message) => message.role === 'assistant')!;
+    const records = Array.from({ length: 9_000 }, (_, index) => ({ ...template, message_id: `msg_far${String(index).padStart(17, '0')}`, seq: index + 1 }));
+    let reconnected = false;
+    let reads = 0;
+    const loader: LoadSessionLogPage = async (_project, _session, query) => {
+      reads++;
+      const end = query.before_seq === undefined ? (reconnected ? records.length : 40) : query.before_seq - 1;
+      const messages = records.slice(Math.max(0, end - (query.limit ?? 40)), end);
+      return { ...page(), messages, has_more: end > messages.length };
+    };
+    mount({ loader });
+    await flush();
+    act(() => useSyncStore.getState().applySessionLogEvent(SESSION, { type: 'log.message', properties: { rev: 999, message: records.at(-1)! } }));
+    reconnected = true;
+    reads = 0;
+    act(() => { latestStream().onConnectionChange?.(false); latestStream().onConnectionChange?.(true); });
+    for (let i = 0; i < 12; i++) await flush();
+    expect(reads).toBeLessThanOrEqual(25);
+    const seqs = heldMessages().map((message) => message.seq);
+    expect(seqs.at(-1)).toBe(9_000);
+    expect(seqs[0]).toBeGreaterThan(40);
+    expect(seqs.every((seq, index) => index === 0 || seq === seqs[index - 1]! + 1)).toBe(true);
+    expect(Object.values(useSyncStore.getState().sessionLogs[SESSION]!.older)).toContain(true);
   });
 
   test('KRTX-5046: disposal cancels pending retries', async () => {
@@ -2000,6 +2051,32 @@ describe('useSessionLogOlder: older pages of a thread from GET …/log?before_se
     await act(async () => { await state.value.loadOlder(); });
     expect(state.value.hasOlder).toBe(false);
     expect(ids()).toEqual(all().slice(4).map((m) => m.message_id));
+  });
+
+  test('a failed read says so, so a host can offer the same page again', async () => {
+    act(() => useSyncStore.getState().applySessionLogPage(SESSION, newest()));
+    let available = false;
+    const state = mountOlder(async () => {
+      if (!available) throw new Error('offline');
+      return { ...page(), messages: all().slice(0, 4), has_more: false };
+    });
+    expect(state.value.olderFailed).toBe(false);
+    await act(async () => { await state.value.loadOlder(); });
+    expect(state.value.olderFailed).toBe(true);
+    available = true;
+    await act(async () => { await state.value.loadOlder(); });
+    expect(state.value.olderFailed).toBe(false);
+    expect(ids()).toEqual(all().map((m) => m.message_id));
+  });
+
+  test('trim keeps the newest messages and offers the others again', () => {
+    act(() => useSyncStore.getState().applySessionLogPage(SESSION, page()));
+    const state = mountOlder(async () => null);
+    expect(state.value.hasOlder).toBe(false);
+    act(() => state.value.trim(1));
+    expect(ids().length).toBeLessThan(all().length);
+    expect(ids().at(-1)).toBe(all().at(-1)!.message_id);
+    expect(state.value.hasOlder).toBe(true);
   });
 
   test('foreground reopens older history after a transient pagination failure', async () => {

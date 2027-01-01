@@ -1,8 +1,9 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 /**
  * Characterization of the sessions family's help decision (KRTX-4804): for
@@ -20,8 +21,6 @@ import { join, resolve } from 'node:path';
  * stdout — the pins hold both shapes.
  */
 
-const CLI_ROOT = resolve(import.meta.dir, '..', '..');
-const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
 
 const dir = mkdtempSync(join(tmpdir(), 'sessions-help-characterization-'));
 
@@ -99,7 +98,7 @@ async function runCli(args: string[]) {
     delete env[key];
   }
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...cliCommand, ...args],
     cwd: dir,
     env: env as Record<string, string>,
     stdin: 'ignore',
@@ -134,6 +133,21 @@ describe('sessions subcommand --help and bare invocation (KRTX-4804)', () => {
       expect(result.code).toBe(bare);
       if (bareBytes === 'help') expect(sha(result.stdout)).toBe(helpSha);
       if (bareBytes === 'empty') expect(result.stdout).toBe('');
+    });
+  }
+
+  for (const [command, aliases] of Object.entries({ chat: ['talk'], shell: ['terminal', 'ssh'], forward: ['ports'], log: ['messages', 'history'], status: ['overview', 'ps'], digest: ['review', 'summary'], cp: ['copy'], 'wait-for': ['wait'], pending: ['prompts'], scope: ['access'], update: ['label', 'set'], share: ['sharing'], links: ['link'], stop: ['pause'], start: ['wake'], restore: ['undelete'], usage: ['cost'], compact: ['summarize'] })) {
+    test(`${command} aliases forward repeatable arguments unchanged`, async () => {
+      const args = ['--option', 'one', '--option', 'two', '--help'];
+      const expected = await runCli(['sessions', command, ...args]);
+      for (const alias of aliases) expect(await runCli(['sessions', alias, ...args])).toEqual(expected);
+    });
+  }
+  for (const verb of ['pin', 'unpin', 'archive', 'unarchive', 'unknown', 'constructor', 'toString', '__proto__']) {
+    test(`${verb} preserves its fallback`, async () => {
+      const result = await runCli(['sessions', verb, '--help']);
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain('sessions');
     });
   }
 

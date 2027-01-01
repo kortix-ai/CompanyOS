@@ -2,6 +2,7 @@
   "name": "@kortix/shared",
   "version": "1.0.0",
   "private": true,
+  "sideEffects": false,
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
@@ -26,6 +27,8 @@
     "./runtime-versions": "./src/runtime-versions.ts",
     "./email-url": "./src/email-url.ts",
     "./notification-kinds": "./src/notification-kinds.ts",
+    "./notification-inbox": "./src/notification-inbox.ts",
+    "./since": "./src/since.ts",
     "./personal-email": "./src/personal-email.ts",
     "./posthog-projects": "./src/posthog-projects.ts",
     "./signup-source": "./src/signup-source.ts",
@@ -73,6 +76,7 @@
     "test": "node ../../scripts/test-guard.mjs \"bun test --timeout ${KORTIX_TEST_TIMEOUT_MS:-15000}\""
   },
   "dependencies": {
+    "free-email-domains": "^1.16.43",
     "zod": "^4.6.7"
   },
   "devDependencies": {

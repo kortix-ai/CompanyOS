@@ -32,6 +32,7 @@ const { db } = await import('../shared/db');
 const { saveConfigChange } = await import('../projects/lib/config-save');
 const { loadProjectRow } = await import('../projects/lib/project-access');
 const { loadManifestForEdit } = await import('../projects/lib/trigger-manifest');
+const { openChangeRequestsWithOutdatedRisk } = await import('../projects/change-request-risk-compute');
 const { runChangeRequestExpiryTick } = await import('../projects/change-request-expiry');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
 const requestDeadline = await import('../middleware/request-deadline');
@@ -177,6 +178,52 @@ describe('one held change carries every write of its session', () => {
     const held = await heldManifest(crId);
     expect(held.default_agent).toBe('wide');
     expect(held.agents.narrow!.kortix_permissions).toEqual(['project.agent.write']);
+  });
+});
+
+describe('a conflict is resolved by its own session', () => {
+  test('two sessions edit one file: the second merge answers MERGE_CONFLICT and overwrites nothing; its session closes the request and pushes the change on the current file; the replacement merges with both edits', async () => {
+    const { w, writers } = await fx.served({}, { 'skills/notes/SKILL.md': 'Intro\n' });
+    const first = await fx.agentSession(w, writers.ownerId, [...ROUTE_GRANT, 'project.gitops.push']);
+    const second = await fx.agentSession(w, writers.ownerId, [...ROUTE_GRANT, 'project.gitops.push']);
+    const base = fx.headOf(w);
+    const push = (bearer: Workspace, content: string, on: string, message: string) =>
+      call(bearer, 'POST', configPath(w, '/changes'), { files: [{ path: 'skills/notes/SKILL.md', content }], removes: [], base: on, message });
+    const held = async (r: Promise<{ status: number; body: Record<string, unknown> }>) => {
+      const answer = await r;
+      expect(answer.status).toBe(202);
+      return answer.body.change_request as { cr_id: string; number: number };
+    };
+    const a = await held(push(first.bearer, 'Intro\nFirst\n', base, 'synthetic: first'));
+    const b = await held(push(second.bearer, 'Intro\nSecond\n', base, 'synthetic: second'));
+    expect((await call(w, 'POST', fx.changeRequestsPath(w, `/${a.cr_id}/merge`), {})).status).toBe(200);
+
+    // The conflict is real: Review shows it, the merge refuses it, and neither edit is lost.
+    expect((await call(w, 'GET', fx.changeRequestsPath(w, `/${b.cr_id}/merge-preview`))).body).toMatchObject({ can_merge: false, conflicts: ['skills/notes/SKILL.md'] });
+    expect(await call(w, 'POST', fx.changeRequestsPath(w, `/${b.cr_id}/merge`), {})).toMatchObject({ status: 409, body: { code: 'MERGE_CONFLICT', conflicts: ['skills/notes/SKILL.md'] } });
+    expect(fx.fileAtHead(w, 'skills/notes/SKILL.md')).toBe('Intro\nFirst\n');
+    expect((await fx.heldFiles(b.cr_id)).map((f) => f.content)).toEqual(['Intro\nSecond\n']);
+
+    // The steps of the recovery prompt (`heldRecoveryPrompt`, packages/sdk): the open request holds the path, so the close comes first.
+    const resolved = 'Intro\nFirst\nSecond\n';
+    expect((await push(second.bearer, resolved, fx.headOf(w), 'synthetic: second')).body.code).toBe('held_change_overlap');
+    expect((await call(second.bearer, 'POST', fx.changeRequestsPath(w, `/${b.cr_id}/close`), {})).status).toBe(200);
+    const again = await held(push(second.bearer, resolved, fx.headOf(w), 'synthetic: second'));
+    expect(again.cr_id).not.toBe(b.cr_id);
+
+    // The old request names its replacement; the replacement has no conflict left and lands both edits.
+    expect((await call(w, 'GET', fx.changeRequestsPath(w, `/${b.cr_id}`))).body.change_request).toMatchObject({ status: 'closed', superseded_by: { cr_id: again.cr_id, number: again.number } });
+    expect((await call(w, 'GET', fx.changeRequestsPath(w, `/${again.cr_id}/merge-preview`))).body).toMatchObject({ can_merge: true, conflicts: [] });
+    expect((await call(w, 'POST', fx.changeRequestsPath(w, `/${again.cr_id}/merge`), {})).status).toBe(200);
+    expect(fx.fileAtHead(w, 'skills/notes/SKILL.md')).toBe(resolved);
+  });
+
+  test('an open held change is never listed for a risk rating: it has no branch to rate', async () => {
+    const { w, writers } = await fx.served();
+    const { bearer } = await fx.agentSession(w, writers.ownerId, ROUTE_GRANT);
+    const r = await call(bearer, 'POST', configPath(w, '/changes'), { files: [{ path: 'skills/notes/SKILL.md', content: 'Intro\n' }], removes: [], base: fx.headOf(w), message: 'synthetic' });
+    expect(r.status).toBe(202);
+    expect(await openChangeRequestsWithOutdatedRisk(w.projectId)).toEqual([]);
   });
 });
 

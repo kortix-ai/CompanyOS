@@ -1,13 +1,12 @@
 // `kortix connectors apps` searches the Composio toolkit catalog, because
 // those slugs are the ones `add --provider composio --app <slug>` accepts.
 // The connector sync rejects anything else with `Invalid toolkit slugs`.
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
-const CLI_ROOT = resolve(import.meta.dir, '..', '..');
-const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
 const PROJECT = 'proj_toolkits';
 
 let tmp: string;
@@ -101,7 +100,7 @@ async function runCli(args: string[], configFile: string) {
   for (const key of ['KORTIX_API_URL', 'KORTIX_CLI_TOKEN', 'KORTIX_FRONTEND_URL', 'KORTIX_PROJECT_ID', 'KORTIX_TOKEN', 'BASH_ENV']) {
     delete env[key];
   }
-  const proc = Bun.spawn({ cmd: [process.execPath, CLI_ENTRY, ...args], cwd: tmp, env, stdout: 'pipe', stderr: 'pipe' });
+  const proc = Bun.spawn({ cmd: [...cliCommand, ...args], cwd: tmp, env, stdout: 'pipe', stderr: 'pipe' });
   const timeout = setTimeout(() => proc.kill(), 15_000);
   const [code, stdout, stderr] = await Promise.all([
     proc.exited,

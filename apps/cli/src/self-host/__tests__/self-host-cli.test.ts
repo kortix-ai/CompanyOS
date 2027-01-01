@@ -2,8 +2,9 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from '
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { parse } from 'yaml';
+import { compiledCli } from '../../__tests__/support/cli-command.ts';
 
 // Black-box tests for the generic (Docker-only) `kortix self-host` CLI: no
 // "target" flag, no AWS coordinates — `init`/`env set` only ever write a
@@ -16,21 +17,11 @@ import { parse } from 'yaml';
 // `start`, not by this CLI). `init`/`start` never hard-fail on a missing
 // secret — they warn and proceed; see secrets.test.ts for coverage of that
 // warning behavior.
-// Compile the real entrypoint once per suite, inside the measured test run.
-// Never reuse dist/kortix: it may be stale or built for a different platform.
 const buildDir = mkdtempSync(join(tmpdir(), 'kortix-cli-build-'));
-const cli = join(buildDir, 'kortix');
+let cli: string;
 afterAll(() => rmSync(buildDir, { recursive: true, force: true }));
 beforeAll(async () => {
-  await Bun.build({
-    entrypoints: [resolve(import.meta.dir, '..', '..', 'index.ts')],
-    compile: { outfile: cli },
-    target: 'bun',
-    format: 'esm',
-    bytecode: true,
-    bytecodeDepth: 0,
-    minify: { whitespace: true },
-  });
+  cli = await compiledCli(join(buildDir, 'kortix'));
 });
 
 // Several black-box cases intentionally execute more than one bounded Docker

@@ -2,19 +2,19 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { cliCommand } from './support/cli-command.ts';
 
 // `kortix templates add <id>` adds a template to the workspace repository: its
 // files in the root layout (agents/, skills/, <id>.yaml, a settings JSON) plus
 // one line under imports: in kortix.yaml. The one-prompt setup guide runs it
 // with --repo <code repository> --json and acts on `next`.
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 let repo: string;
 
 function kortix(args: string[]) {
   const home = join(repo, '.home');
-  const r = spawnSync('bun', [CLI_ENTRY, ...args], {
+  const r = spawnSync(cliCommand[0], [...cliCommand.slice(1), ...args], {
     cwd: repo,
     encoding: 'utf8',
     env: { ...process.env, HOME: home, XDG_CONFIG_HOME: home, KORTIX_NO_UPDATE_CHECK: '1', NO_COLOR: '1' },

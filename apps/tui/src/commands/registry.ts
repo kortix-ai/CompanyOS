@@ -4,7 +4,7 @@
  * The TUI is session-first: one session fills the screen and every action is
  * reachable from its input by typing `/`. This table is the one list of those
  * actions. The slash menu ranks it, the help overlay prints it, and
- * `app.tsx`'s `runCommand` switches on `CommandName` — an exhaustive switch, so
+ * `dispatch.ts` switches on `CommandName` — an exhaustive switch, so
  * a row with no handler is a type error, not a dead menu entry.
  *
  * A row may name a keymap binding (`binding`). That chord is an accelerator for
@@ -49,6 +49,9 @@ export interface CommandSpec {
   /** A workspace feature flag (`useFeatureFlag`) the command needs. */
   flag?: string;
 }
+
+/** Standalone Goals: the menu entry, the help and starting a goal. `/goals` always opens existing ones. */
+export const standaloneGoalsEnabled = process.env.KORTIX_TUI_STANDALONE_GOALS_ENABLED === '1';
 
 /**
  * The commands, in menu order: what you do to the open session first, then
@@ -400,9 +403,9 @@ export const COMMANDS = [
     flag: 'chat',
   },
   {
-    name: 'loops',
-    aliases: ['reminders', 'schedule'],
-    description: "This session's loops: prompts that run on a schedule.",
+    name: 'triggers',
+    aliases: ['loops', 'reminders', 'schedule'],
+    description: "This session's triggers: scheduled or event-driven prompts.",
     group: 'screen',
     needs: 'session',
     flag: 'reminders',
@@ -633,6 +636,7 @@ export function menuEntries(
   const entries: { entry: MenuEntry; score: number; order: number }[] = [];
   let order = 0;
   for (const spec of COMMANDS as readonly CommandSpec[]) {
+    if (spec.name === 'goals' && !standaloneGoalsEnabled) continue;
     const words = [spec.name, ...(spec.aliases ?? [])];
     const score = Math.max(...words.map((word) => matchScore(word, query)));
     order += 1;

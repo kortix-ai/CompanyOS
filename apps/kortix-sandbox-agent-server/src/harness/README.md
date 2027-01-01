@@ -171,10 +171,28 @@ API serves permanently.
 | `shared/turn-relay.ts` | `POST /workspaces/:id/turn-stream` (initial-turn claim, `turn_accepted`, `turn_abandoned`, `runtime_session` pin, `turn_begin`, `end`, `steer_read`, `steer_dropped`, memory-guard end), `/turn-question`, `/turn-permission` |
 | `shared/projection-relay.ts` | `POST /platform/runtime-projection`; the adapter registers its state reader |
 | `shared/audit-relay.ts` | `POST /workspaces/:id/sessions/:id/audit/events`: sanitize, batch, spool; batches carry `source: 'runtime'` and the harness id. pi feeds it every frame it publishes (`PiRuntimeHooks.onFrame`), so pi sessions have a tool audit trail |
-| `shared/boot-timeline-relay.ts` | `POST /platform/boot-timeline` |
+| `shared/boot-timeline-relay.ts` | `POST /platform/boot-timeline`: timeline and bounded previous-daemon observation |
 | `shared/session-log-journal.ts` | `POST /workspaces/:id/sessions/:id/log/journal`: the session log (`kortix.session/2`, `@kortix/api-contract/session-log`), and `GET`/`PUT …/log/blobs/:sha256`: the bytes of each attachment it names (P2.13), see below |
 | `shared/session-log-restore.ts` | `GET /workspaces/:id/sessions/:id/attachments/:id`: the full text of each text a restore answer (P6.1) stores by reference (`sessionLogFromRestore`, `apiTextReader`), see "Restore" below |
 | `shared/session-log-boot.ts` | `GET /workspaces/:id/sessions/:id/log/manifest` and `POST …/log/restore`: the boot reconcile (P6.4), see "When the boot restores" below |
+
+The boot relay also carries `daemon_stop`. The API logs `[daemon-stop] previous daemon observation`
+once per ready daemon through its existing logger. Fields are fixed classes and numbers:
+`previous_state`, `wait_status`, `exit_code`, `signal`, `oom_killed`, `run_age_s`, and `restart_count`.
+The supervisor records its wait and launch count atomically in its state directory. A different
+Linux boot ID means `box_restarted`; an unfinished wait means `supervisor_interrupted`.
+Boot IDs and raw records never leave the guest. Missing or malformed evidence is `unknown`.
+Shell wait statuses above 127 cannot distinguish an explicit exit from a signal. Their exit code,
+signal and OOM attribution stay null; 137 and cgroup-wide OOM counters do not prove a daemon OOM.
+`boot_loop_lag_ms` is the new daemon's recent peak event-loop slip at readiness, read from
+its existing sampler. It adds no timer or request and cannot measure the previous process.
+Runtime request logs already carry `sandbox_loop_lag_ms` when the daemon answers a turn verb.
+
+New images include the supervisor recording. Updating only the daemon on an existing box cannot
+replace its running supervisor, so it reports unknown until the entrypoint is installed and
+relaunched by the existing legacy bootstrap path, or a new image supplies it. A snapshot resume
+keeps the existing process and boot identity; it is not a box reboot. This telemetry does not
+trigger a repair, restart or image replacement, and it cannot recover pre-install exit evidence.
 
 The API accepts only these names. Since 0.15.0 it no longer reads the pre-W3
 spellings (`opencode_session_id`, kind `opencode_session`): the runtime floor
@@ -751,7 +769,8 @@ apps/api before anyone sees it (`relayQuestion`, `relayPermission`). apps/api
 stores it and answers how long the call may wait for a live answer
 (`live_wait_ms`: 3 minutes, 0 for a trigger, unattended or worker session).
 Past that window the ask PARKS: the call returns (`PARKED_QUESTION_RESULT`, or
-a blocked call with `PARKED_PERMISSION_REASON`), the frame `question.parked` /
+a blocked call with `PARKED_PERMISSION_REASON`, each followed by the ask's
+Review link when the relay answered `review_url`), the frame `question.parked` /
 `permission.parked` drops the live card, and the turn goes on. The ask stays
 open in apps/api (`GET /projects/:id/asks`, Review) until a person decides it;
 the decision reaches the agent as a new message. A permission approved while
@@ -1484,7 +1503,7 @@ Kortix an inline spec may also carry `connectors` and `secrets`: they ride as th
 create's `colleague_access`, and the API answers 409
 `COLLEAGUE_ACCESS_APPROVAL_REQUIRED` until a person allows that list
 (`apps/api/src/projects/lib/colleague-access.ts`). The tool then returns
-`<task_awaiting_approval>` with no task id, and its details carry
+`<task_awaiting_approval>` with the ask's Review link and no task id, and its details carry
 `awaitingApproval` and the `askId`. Any
 other spec prompt is a note beside the agent's own prompt in
 `initial_context`, which the child pastes into its first message. Every child, named ones included, gets the parent agent's

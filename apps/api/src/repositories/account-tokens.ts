@@ -1,3 +1,5 @@
+import { getRequestContext } from '../lib/request-context';
+import { timeStage } from '../lib/server-timing';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { eq, and, desc, gt, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { SESSION_LEASE_REFUSAL } from '../shared/session-lease-refusal';
@@ -803,9 +805,11 @@ export async function validateAccountToken(
     console.error('Account token hashing error:', err);
     return { isValid: false, error: 'Validation error', unavailable: true };
   }
-  const result = await validateAccountTokenMatching(() =>
-    inArray(accountTokens.secretKeyHash, hashes),
-  );
+  const lookup = () => validateAccountTokenMatching(() => inArray(accountTokens.secretKeyHash, hashes));
+  const ctx = getRequestContext();
+  const result = ctx?.method === 'POST' && ctx.path.endsWith('/log/journal')
+    ? await timeStage('token_lookup', lookup)
+    : await lookup();
   if (result.isValid) {
     markTokenValidated(secretKey);
     // A row hashed with the previous master key moves to the current one

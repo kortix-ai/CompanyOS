@@ -1,5 +1,8 @@
-import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
+import { RepositoryDisconnectedError } from '../shared/repository-health';
 import { projectSessions, sessionSandboxes } from '@kortix/db';
+import { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import * as realSandboxProxyBackend from '../sandbox-proxy/backend';
 
 let sandboxCandidates: any[] = [];
@@ -9,6 +12,8 @@ let cacheInvalidations: string[] = [];
 let branchDeletes: string[] = [];
 let updateCalls: Array<{ table: unknown; updates: Record<string, unknown> }> = [];
 let providerStopError: Error | null = null;
+let branchDeleteError: Error | null = null;
+let branchDeleteResult: boolean | null = true;
 let auditInserts: Array<Record<string, unknown>> = [];
 
 mock.module('../config', () => ({
@@ -89,7 +94,8 @@ mock.module('../projects/git', () => ({
   archiveRepoSubtree: async () => undefined,
   deleteRemoteSessionBranch: async (_project: unknown, branchName: string) => {
     branchDeletes.push(branchName);
-    return true;
+    if (branchDeleteError) throw branchDeleteError;
+    return branchDeleteResult;
   },
   listRepoFiles: async () => [],
   loadProjectConfig: async () => ({}),
@@ -158,12 +164,64 @@ beforeEach(() => {
   branchDeletes = [];
   updateCalls = [];
   providerStopError = null;
+  branchDeleteError = null;
+  branchDeleteResult = true;
   auditInserts = [];
   process.env.KORTIX_SANDBOX_IDLE_TTL = '3600000';
   process.env.KORTIX_BRANCH_RETENTION_DAYS = '90';
 });
 
 describe('project maintenance', () => {
+  test('keeps credentialless hosted branches pending and retries after credentials return', async () => {
+    branchCandidates = [{ sessionId: 'session-old', branchName: 'session-old', metadata: {}, projectId: '00000000-0000-4000-a000-000000000201', repoUrl: 'https://github.com/synthetic/repository.git', defaultBranch: 'main', manifestPath: 'kortix.yaml' }];
+    const errorLog = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      branchDeleteResult = null;
+      expect(await sweepExpiredSessionBranches()).toEqual({ candidates: 1, deleted: 0, skipped: 1, errors: 0 });
+      expect(errorLog).not.toHaveBeenCalled();
+      expect(updateCalls).toHaveLength(1);
+      const metadata = updateCalls[0]?.updates.metadata;
+      expect(metadata).toBeInstanceOf(SQL);
+      if (!(metadata instanceof SQL)) throw new Error('Expected a SQL metadata merge');
+      const query = new PgDialect().sqlToQuery(metadata);
+      expect(JSON.stringify(query.params)).toContain('failed_at');
+      expect(JSON.stringify(query.params)).not.toContain('deleted_at');
+      expect(auditInserts).toHaveLength(0);
+      branchDeleteResult = true;
+      expect(await sweepExpiredSessionBranches()).toEqual({ candidates: 1, deleted: 1, skipped: 0, errors: 0 });
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
+  test('defers disconnected repositories without marking branches deleted, then retries', async () => {
+    branchCandidates = [{ sessionId: 'session-old', branchName: 'session-old', baseRef: 'main', metadata: {}, projectId: '00000000-0000-4000-a000-000000000201', repoUrl: 'https://github.com/synthetic/repository.git', defaultBranch: 'main', manifestPath: 'kortix.yaml' }];
+    const errorLog = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      branchDeleteError = new RepositoryDisconnectedError({ reason: 'app_uninstalled', repository: 'synthetic/repository', installationId: null });
+      expect(await sweepExpiredSessionBranches()).toEqual({ candidates: 1, deleted: 0, skipped: 1, errors: 0 });
+      expect(errorLog).not.toHaveBeenCalled();
+      expect(updateCalls).toHaveLength(1);
+      expect(auditInserts).toHaveLength(0);
+      branchDeleteError = null;
+      expect(await sweepExpiredSessionBranches()).toEqual({ candidates: 1, deleted: 1, skipped: 0, errors: 0 });
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
+  test('still reports unclassified branch deletion failures as errors', async () => {
+    branchCandidates = [{ sessionId: 'session-old', branchName: 'session-old', metadata: {}, projectId: '00000000-0000-4000-a000-000000000201', repoUrl: '/synthetic', defaultBranch: 'main', manifestPath: 'kortix.yaml' }];
+    const errorLog = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      branchDeleteError = new Error('remote unavailable');
+      expect(await sweepExpiredSessionBranches()).toEqual({ candidates: 1, deleted: 0, skipped: 0, errors: 1 });
+      expect(errorLog).toHaveBeenCalledTimes(1);
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
   test('detects open PR metadata before branch GC', () => {
     expect(hasOpenPullRequestMarker({ open_pr: true })).toBe(true);
     expect(hasOpenPullRequestMarker({ pull_request: { state: 'open' } })).toBe(true);

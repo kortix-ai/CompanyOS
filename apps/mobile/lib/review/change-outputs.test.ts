@@ -6,6 +6,7 @@ import {
   changeOutputs,
   matchDiffFile,
   outputPreviewList,
+  outputPreviewMaxBytes,
   outputViewerInput,
   outputViewerKind,
   parseCsv,
@@ -135,6 +136,15 @@ describe('changeHeadRef', () => {
     expect(changeHeadRef(undefined, d)).toBe('abc123');
     expect(changeHeadRef(undefined, detail({ advanced: { ...d.advanced, headSha: '' } }))).toBe('kortix/session-a1');
   });
+
+  test('a held change: the files its diff shows; none before the diff names them', () => {
+    const held = detail({ advanced: { ...detail().advanced, headSha: '', headRef: 'held:person' } });
+    expect(changeHeadRef({ files_ref: 'held:cr-1:0a', head_sha: '' }, held)).toBe('held:cr-1:0a');
+    expect(changeHeadRef({ head_sha: '' }, held)).toBe('');
+    expect(changeHeadRef(undefined, held)).toBe('');
+    // Merged: the version its merge saved.
+    expect(changeHeadRef({ head_sha: 'vc_1' }, held)).toBe('vc_1');
+  });
 });
 
 describe('splitOutputPath', () => {
@@ -179,6 +189,15 @@ describe('outputViewerKind', () => {
     expect(outputViewerInput('pdf')).toBe('data-url');
     expect(outputViewerInput('native')).toBe('file');
     expect(outputViewerInput('none')).toBe('file');
+  });
+
+  test('a file the page carries as base64 stops at 10 MB on Android, 15 MB on iOS', () => {
+    expect(outputPreviewMaxBytes('data-url', 'android')).toBe(10 * 1024 * 1024);
+    expect(outputPreviewMaxBytes('data-url', 'ios')).toBe(15 * 1024 * 1024);
+    for (const os of ['ios', 'android']) {
+      expect(outputPreviewMaxBytes('text', os)).toBe(5 * 1024 * 1024);
+      expect(outputPreviewMaxBytes('file', os)).toBe(64 * 1024 * 1024);
+    }
   });
 });
 

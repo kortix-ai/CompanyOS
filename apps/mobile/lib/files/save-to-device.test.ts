@@ -348,6 +348,13 @@ test('iOS exports the file under its own name, whatever the cache file is called
   expect(panel.exported[0]).toEndWith('/Q3 report.pdf');
 });
 
+test('a file saved at the top of Files never names the folder on disk', async () => {
+  platform.OS = 'ios';
+  addSource('file:///cache/a.png', [chunkOf(512, 1)]);
+  exportPanel(async () => ({ name: 'a.png', folder: 'File Provider Storage' }));
+  expect(await saveFileToDevice('file:///cache/a.png', 'a.png')).toEqual({ status: 'saved', name: 'a.png', folder: 'Files' });
+});
+
 test('each iOS export stages in a folder of its own, removed once the panel closes', async () => {
   platform.OS = 'ios';
   addSource('file:///cache/a.txt', [chunkOf(512, 1)]);
@@ -427,12 +434,23 @@ test('downloadToDevice streams the authenticated request to the cache, saves tho
   const [download] = downloads;
   expect(download).toEqual({
     url: request.url,
-    target: expect.stringMatching(/^file:\/\/\/cache\/download-\d+-\d+\/a\.png$/),
+    target: expect.stringMatching(/^file:\/\/\/cache\/download-\d+-\d+\/body$/),
     headers: request.headers,
   });
   const saved = concatChunks(lastTargetIn(PICKER_URI).receivedChunks);
   expect(saved).toEqual(concatChunks(sources.get(download?.target ?? '') ?? []));
   expect(deletedCacheFiles).toEqual([folderOf(download?.target ?? '')]); // saved: its cache copy goes
+});
+
+test('downloadToDevice keeps the display name out of the temporary file URI', async () => {
+  const name = 'Résumé #1 (100%).pdf';
+  const request = { url: 'https://api.test/report', headers: {} };
+
+  const result = await downloadToDevice(request, name);
+
+  expect(downloads[0]?.target).toMatch(/^file:\/\/\/cache\/download-\d+-\d+\/body$/);
+  expect(result).toEqual({ status: 'saved', name, folder: 'Downloads' });
+  expect(createdFiles).toEqual([{ folder: PICKER_URI, name, mime: 'application/pdf' }]);
 });
 
 test('downloadToDevice never saves an error body: it deletes it and throws the message', async () => {

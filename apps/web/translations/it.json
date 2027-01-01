@@ -684,6 +684,7 @@
       "quickEntryDescription": "La scorciatoia che apre la barra dei prompt da qualsiasi app.",
       "quickEntryOff": "Disattivata",
       "quickEntryInUse": "Un'altra app usa questa scorciatoia, quindi non apre la barra. Scegline un'altra.",
+      "quickEntryWayland": "Questo desktop Linux (Wayland) non consente alle app scorciatoie globali. Apri la barra da File, Open Quick Entry.",
       "shortcuts": {
         "newTab": "Nuova scheda",
         "closeActiveTab": "Chiudi la scheda attiva",
@@ -1334,8 +1335,8 @@
       "updateFailed": "Impossibile aggiornare {key}",
       "flags": {
         "reminders": {
-          "name": "Cicli",
-          "description": "Consente ad agenti e persone di programmare controlli su una sessione, una volta o in modo ricorrente. Ogni attivazione richiama quella sessione. Aggiunge i cicli all’elenco dei Trigger, l’indicatore dei cicli della sessione e `kortix loop`."
+          "name": "Trigger di sessione pianificati",
+          "description": "Consente di pianificare un controllo singolo o ricorrente che riattiva una sessione esistente."
         },
         "us_region": {
           "name": "Sandbox negli USA",
@@ -1347,7 +1348,7 @@
         },
         "goals": {
           "name": "Obiettivi",
-          "description": "Assegna a un agente un obiettivo di cui resta responsabile finché un controllo indipendente non conferma il risultato. Pianifica, lavora, attende, sollecita le persone e conserva il suo stato in una cartella Goals in File. Richiede Volumi e Cicli attivi."
+          "description": "Assegna a un agente un obiettivo di cui resta responsabile finché un controllo indipendente non conferma il risultato. Pianifica, lavora, attende, sollecita le persone e conserva il suo stato in una cartella Goals in File. Richiede Volumi e Trigger attivi."
         },
         "email_channel": {
           "name": "Canale email",
@@ -1511,7 +1512,7 @@
         },
         "automation": {
           "title": "Automazione",
-          "description": "Agenti che continuano a lavorare da soli: loop, obiettivi, team ed eventi."
+          "description": "Agenti che continuano a lavorare da soli: trigger, obiettivi, team ed eventi."
         },
         "platform": {
           "title": "Piattaforma",
@@ -1730,18 +1731,6 @@
     }
   },
   "sidebar": {
-    "customizeSidebar": "Personalizza barra laterale",
-    "customizeSidebarDescription": "Trascina gli elementi tra i due gruppi.",
-    "resetSidebar": "Ripristina predefiniti",
-    "reorderItem": "Riordina {name}",
-    "reorderHint": "Trascina per riordinare. Oppure usa i tasti freccia su e giù; superare «Altro» nasconde l'elemento dalla barra laterale.",
-    "reorderAnnouncement": "{name}: {group}, posizione {position} di {total}",
-    "more": "Altro",
-    "inSidebar": "Barra laterale",
-    "underMore": "Altro",
-    "sidebarEmpty": "Trascina qui un elemento per mostrarlo nella barra laterale.",
-    "moreEmpty": "Trascina qui un elemento per spostarlo in Altro.",
-    "moreCaption": "Gli elementi in Altro si aprono dal menu Altro, sotto la navigazione.",
     "goals": "Obiettivi",
     "evals": "Evals",
     "referAndEarn": "Invita e Guadagna",
@@ -1995,7 +1984,7 @@
       "others": "Condivise",
       "automated": "Automatizzate"
     },
-    "reminders": "Cicli",
+    "reminders": "Trigger",
     "labels": {
       "menu": "Modifica etichette",
       "title": "Etichette",
@@ -2440,7 +2429,10 @@
       "uploadFiles": "Carica file",
       "attachOrMention": "Allega o menziona",
       "catGoals": "Obiettivi",
-      "catReview": "Revisione"
+      "catReview": "Revisione",
+      "agentWorking": "Al lavoro",
+      "pastedAsFile": "Testo lungo incollato come file",
+      "keepAsText": "Mantieni come testo"
     },
     "history": {
       "restoreTitle": "Non è stato possibile ripristinare parte del contenuto precedente",
@@ -2537,7 +2529,16 @@
       "autoDismissed": "Ignorata automaticamente dopo {days, plural, one {# giorno} other {# giorni}}",
       "reopenFailed": "Impossibile ripristinare la richiesta di modifica.",
       "approveAsk": "Approvare questa modifica?",
+      "hideCard": "Nascondi dalla chat",
       "waitingOnOthers": "In attesa di qualcuno che possa unire in questo spazio di lavoro."
+    },
+    "codeBlock": {
+      "wrap": "A capo automatico",
+      "unwrap": "Non andare a capo",
+      "showAll": "Mostra tutte le {count} righe",
+      "showLess": "Mostra meno",
+      "copyTable": "Copia tabella",
+      "tableCopied": "Copiato"
     }
   },
   "agents": {
@@ -2662,6 +2663,7 @@
     "scrollToLatestAnswer": "{count, plural, =1 {Rispondi alla domanda} other {Rispondi a # domande}}",
     "scrollToLatestPermission": "Approva azione",
     "scrollToLatestAccess": "Consenti accesso",
+    "scrollToLatestReview": "Pronta per la revisione",
     "scrollToLatestWorking": "Vai al più recente. L’agente sta lavorando",
     "newThread": "Nuovo thread",
     "sendMessage": "Invia messaggio",
@@ -2746,7 +2748,8 @@
     "expandQueue": "Espandi i messaggi in attesa",
     "chatInputReset": "Reset",
     "queuedDisconnected": "Questa sessione ha perso la connessione a Kortix. Avvia una nuova sessione per continuare.",
-    "chatReachTitle": "A cosa può accedere questa chat"
+    "chatReachTitle": "A cosa può accedere questa chat",
+    "sendWhileBusy": "Invia ora. Continua a lavorare."
   },
   "billing": {
     "ledger": {
@@ -3904,8 +3907,8 @@
       "question": "L'agente fa una domanda e attende la risposta.",
       "permission": "L'agente chiede l'autorizzazione per eseguire uno strumento.",
       "shared": "Qualcuno condivide una sessione con te.",
-      "automation_failed": "Un trigger o un ciclo inizia a fallire.",
-      "automation_recovered": "Un trigger o un ciclo che falliva torna a funzionare.",
+      "automation_failed": "Un trigger inizia a non riuscire.",
+      "automation_recovered": "Un trigger che non riusciva torna a funzionare.",
       "capture_device_down": "Un computer Kortix Capture non registra. Inviato a chi gestisce Capture.",
       "capture_device_recovered": "Un computer Kortix Capture che si era fermato registra di nuovo.",
       "channel_failed": "Una casella email o un’app di chat non avvia sessioni dai suoi messaggi. Inviato a chi gestisce il workspace.",
@@ -3914,15 +3917,9 @@
     },
     "inbox": {
       "title": "Posta in arrivo",
-      "description": "Aggiornamenti su sessioni, trigger e artefatti che ti riguardano, da tutti i workspace.",
       "unreadLabel": "Posta in arrivo: {count} non lette",
       "unreadCount": "{count} non lette",
       "markAllRead": "Segna tutto come letto",
-      "tabAll": "Tutte",
-      "tabNeedsYou": "Per te",
-      "tabDone": "Fatto",
-      "emptyNeedsYou": "Al momento nulla ti aspetta",
-      "emptyNeedsYouDescription": "Domande, richieste di autorizzazione ed errori appaiono in questa scheda.",
       "empty": "Le notifiche appariranno qui",
       "emptyDescription": "Kortix ti avvisa quando una sessione finisce, ha bisogno della tua risposta o non riesce.",
       "loadError": "Impossibile caricare le notifiche",
@@ -3933,13 +3930,56 @@
       "turnOn": "Attiva",
       "dismiss": "Scarta",
       "settings": "Impostazioni delle notifiche",
-      "emailOptIn": "L'email è disattivata per la maggior parte dei tipi finché non la attivi."
+      "outcomes": "{count, plural, one {# artefatto} other {# artefatti}}",
+      "showAll": "Mostra tutti ({count})",
+      "showLess": "Mostra meno",
+      "showOlder": "Mostra precedenti",
+      "noMatch": "Nessun risultato",
+      "noMatchDescription": "Nessun aggiornamento corrisponde a questi filtri.",
+      "clearFilters": "Cancella filtri",
+      "filter": {
+        "title": "Filtra e ordina",
+        "active": "{count, plural, one {# filtro attivo} other {# filtri attivi}}",
+        "status": "Stato",
+        "types": "Tipo",
+        "state": "Lettura",
+        "projects": "Workspace",
+        "sort": "Ordina per",
+        "group": "Raggruppa per",
+        "statusOption": {
+          "needs_you": "Richiede te",
+          "updates": "Aggiornamenti"
+        },
+        "typesOption": {
+          "question": "Domanda",
+          "permission": "Richiesta di permesso",
+          "review": "In attesa di revisione",
+          "finished": "Completato",
+          "failed": "Non riuscito",
+          "shared": "Condiviso con te",
+          "recovered": "Funziona di nuovo"
+        },
+        "stateOption": {
+          "unread": "Non letto",
+          "read": "Letto"
+        },
+        "sortOption": {
+          "newest": "Prima i più recenti",
+          "oldest": "Prima i meno recenti",
+          "unread": "Prima i non letti"
+        },
+        "groupOption": {
+          "status": "Stato",
+          "workspace": "Workspace",
+          "none": "Nessun raggruppamento"
+        }
+      }
     },
     "arrival": {
       "inProject": "{kind} in {project}",
       "openSession": "Apri sessione",
       "openReview": "Apri Revisione",
-      "openReminders": "Apri cicli",
+      "openReminders": "Apri trigger",
       "openTriggers": "Apri trigger",
       "openChannels": "Apri canali",
       "openConversation": "Apri conversazione"
@@ -3949,6 +3989,17 @@
       "unmute": "Riattiva notifiche",
       "muted": "Notifiche silenziate",
       "unmuted": "Notifiche riattivate"
+    },
+    "system": {
+      "needsOk": "{agent} ha bisogno del tuo ok",
+      "hasQuestion": "{agent} ha una domanda",
+      "finished": "{agent} ha finito",
+      "stopped": "{agent} si è fermato con un errore",
+      "allow": "Consenti",
+      "deny": "Rifiuta",
+      "reply": "Rispondi",
+      "notSent": "La tua risposta non è stata inviata",
+      "notSentBody": "Apri la chat per rispondere lì."
     }
   },
   "modes": {
@@ -4251,71 +4302,9 @@
   "signup": {
     "home": "Home di Kortix",
     "signIn": "Accedi",
-    "continue": "Continua",
-    "progress": "Passaggio {current} di {total}",
-    "skipIntro": "Vai alla registrazione",
-    "team": {
-      "title": "Dove lavora il tuo team?",
-      "description": "Kortix è il CompanyOS open source. Scegli un'opzione per vedere come si adatta.",
-      "email": "Email",
-      "solo": "Solo io per ora",
-      "teams": "Microsoft Teams"
-    },
-    "alone": {
-      "title": "Oggi ognuno usa l'IA da solo",
-      "description": "Chat separate, contesto incollato più e più volte e risultati bloccati nella scheda di una sola persona."
-    },
-    "together": {
-      "title": "Un workspace per persone e agenti",
-      "description": "Lavora nel workspace Kortix. Il team condivide agenti, skills e memoria aziendale dal web, Slack o dalla CLI.",
-      "channel": "Il team chiede agli agenti direttamente in {channel}. Ogni thread è una sessione nel workspace Kortix condiviso."
-    },
-    "memory": {
-      "title": "Un framework alla base. Un repo tuo.",
-      "description": "kortix.yaml definisce agenti, strumenti e trigger. Estendi gli agenti pi con skills, usa @kortix/sdk e @kortix/ui e conserva ogni modifica in Git."
-    },
-    "tools": {
-      "title": "Gli agenti lavorano nelle app che usi già",
-      "description": "Oltre 3.000 app con un clic, più MCP, OpenAPI, Postman, GraphQL e HTTP diretto.",
-      "channel": "Aggiungi Kortix a {channel}, invita il bot e menzionalo con un compito."
-    },
-    "work": {
-      "title": "Gli agenti consegnano lavoro finito",
-      "description": "Ogni sessione gira sul proprio computer cloud isolato. Il lavoro della sessione arriva su main tramite una change request che una persona approva."
-    },
     "finish": {
       "title": "Crea il tuo account",
       "description": "Inizia una prova gratuita di 7 giorni con 500 crediti. È richiesta una carta."
-    },
-    "art": {
-      "workspace": "Il tuo workspace",
-      "chat": "Nuova chat",
-      "pasted": "Ecco di nuovo la pipeline",
-      "sessions": "Sessioni",
-      "agents": "Agenti",
-      "skills": "Skill",
-      "memory": "Memoria",
-      "launch": "Piano di lancio",
-      "slackAsk": "@Kortix scrivi la bozza dell'annuncio",
-      "toolsTitle": "Nuovi lead",
-      "toolsAsk": "Ricontatta i nuovi lead di questa settimana",
-      "apps": "Oltre 3.000 app",
-      "changeTitle": "Report settimanale della pipeline",
-      "changeMeta": "Change request aperta da un agente",
-      "review": "Pronta per la revisione",
-      "approve": "Approva",
-      "aloneReply": "Certo. Incolla anche i numeri della settimana scorsa così posso confrontarli.",
-      "launchReply": "Il piano è pronto: tre fasi, responsabili e date.",
-      "toolGmail": "Trovati 12 nuovi lead",
-      "toolHubspot": "Aggiornati 12 contatti",
-      "toolSlack": "Riepilogo pubblicato in #sales",
-      "toolsDone": "Ho preparato un follow-up per ogni lead.",
-      "working": "Ci sto lavorando…",
-      "openInKortix": "Apri in Kortix",
-      "changeLeads": "Follow-up per 12 nuovi lead",
-      "mailToAgent": "a agent@acme.kortix.email",
-      "teamsPosts": "Post",
-      "teamsFiles": "File"
     }
   },
   "workspaceOnboarding": {
@@ -9306,7 +9295,7 @@
     },
     "featuresFilesComponentsFileContentRenderer": {
       "line195JsxTextFileNotFound": "File non trovato",
-      "line201JsxTextThisFileDoesNotExistOrMayHave": "Questo file non esiste o potrebbe essere stato eliminato.",
+      "line201JsxTextThisFileDoesNotExistOrMayHave": "Potrebbe essere stato spostato o eliminato, oppure non hai accesso.",
       "line554JsxTextViewOnly": "Solo visualizzazione",
       "line586JsxAttrTitleSaveS": "Salva (⌘S)",
       "line600JsxAttrTitleDiscardChanges": "Annulla le modifiche",
@@ -9427,10 +9416,8 @@
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "Apri cartella",
-      "line231JsxTextCopyPath": "Copia percorso",
       "line390JsxTextOpenInTab": "Apri in scheda",
       "line402JsxTextCheckpointHistory": "Cronologia delle versioni",
-      "line420JsxTextCopyPath": "Copia percorso",
       "line604JsxTextThisFolderIsEmpty": "Questa cartella è vuota",
       "line606JsxTextNoFilesOrSubfoldersAtThisPathIn": "Nessun file o sottocartella in questo percorso nella versione attuale."
     },
@@ -13171,7 +13158,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + corpo lungo",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "Accedi di nuovo per continuare.",
-      "texte3b9f31f9549": "connettori connessioni mcp openapi postman raccolte connettore",
+      "texte3b9f31f9549": "connettori connessioni mcp openapi postman raccolte connettore integrations gmail google calendar notion github",
       "text410083735735": "consenti",
       "text41089bf34bc8": "Lo stesso connettore, leggibile da un agente e invisibile a un altro.",
       "text41112adcd22c": "Provision",
@@ -13333,7 +13320,7 @@
       "text45989de49fb7": "Dettagli",
       "text459a23a5980f": "Confortevole",
       "text459ff8f45278": "Provisiona gruppi automaticamente",
-      "text45a12827a72e": "supporto aiuto faq contatto rimborso segnalazione bug problema domanda",
+      "text45a12827a72e": "supporto aiuto faq contatto rimborso segnalazione bug problema domanda feedback",
       "text45afe4152eb7": "Rimuovere la mappatura?",
       "text45b37f9e9c85": "PageShell",
       "text45b895cb8502": "Corrispondenza esatta, con distinzione tra maiuscole e minuscole, con una voce del claim dei gruppi inviato dall'IdP.",
@@ -15295,7 +15282,7 @@
       "text7f8b8908c573": "Impossibile inviare quel prompt",
       "text7f920bb639c9": "7 giorni",
       "text7fa5deaf333c": "# Prospecting",
-      "text7fa8aef486d8": "Come i team mettono al lavoro una forza lavoro di agenti AI: i loop che progettano, i deliverable che consegnano e le modifiche revisionate che migliorano l’azienda ogni giorno.",
+      "text7fa8aef486d8": "Come i team mettono al lavoro una forza lavoro di agenti AI: i trigger che configurano, i deliverable che consegnano e le modifiche revisionate che migliorano l’azienda ogni giorno.",
       "text7fadfca18f08": "Copia ID modello",
       "text7fc00a40fb11": "Kortix vs Poetic: entrambi trasformano i workflow in codice; la differenza è chi possiede il codice",
       "text7fda2b723187": "Initech Retail",
@@ -15493,7 +15480,6 @@
       "text8654b486889c": "Riconcilia le transazioni, segnala le eccezioni e attende l’approvazione.",
       "text865837414ad3": "Un unico repository git che è l’azienda.",
       "text865e89de78d9": "Carica",
-      "text866956901fd1": "Tutti i file",
       "text866f4db9c935": "L'attività dei crediti apparirà qui.",
       "text86771dc859f8": "Cosa ha modificato questa sessione?",
       "text86781ce4c5b4": "{value0} segue nuovamente il modello predefinito",
@@ -18387,7 +18373,7 @@
       "text2319ec274750": "Chiave di sessione",
       "text398d270b036a": "Impossibile caricare le esecuzioni.",
       "text4c2e1df4570b": "Monitor",
-      "text31757bbfa17e": "Ciclo",
+      "text31757bbfa17e": "Pianificato",
       "text12698ce1ea5c": "Saltata",
       "text9daf8e05c684": "Non firmata",
       "text7f2b8f3a675c": "La firma del webhook non è stata verificata.",
@@ -20465,14 +20451,9 @@
       "textd88c84258c7a": "Ha elencato le app collegate",
       "text37698a37f9d2": "Ha revocato un'app collegata",
       "text8c8fb214b592": "Ha autorizzato GitHub come utente",
-      "texteab7d17350fa": "Cicli di sessione elencati",
-      "textc53d93c9c90d": "Ciclo di sessione creato",
-      "texte9d677555dc8": "Ciclo di sessione attivato o disattivato",
-      "text84dbf9dd09a9": "Ciclo di sessione eliminato",
       "text9dcde51d9ff2": "Descrizione dell'agente",
       "textfa0db737cb09": "Scritta dall'agente e non verificata. Il connettore riceve i parametri qui sotto.",
       "text2edf70730233": "Messaggio per l'agente (facoltativo)",
-      "text5b5bb99354e5": "Cicli del workspace elencati",
       "text711edad21902": "Computer aggiunto al workspace",
       "texta3ecfa724d04": "Il computer si è scollegato",
       "text734315a9e07d": "Metadati della risorsa MCP letti",
@@ -20921,7 +20902,6 @@
       "textffeb0c99532f": "Snapshot conservati {value0} giorni",
       "text6f52b07880a0": "Crea snapshot ora",
       "text91dc861375bc": "Criteri di versione mobile visualizzati",
-      "texta37dd5ef6ef2": "Personalizza barra laterale",
       "text8c712bd7c1ec": "barra laterale personalizza riordina nascondi mostra navigazione sidebar",
       "text2313fe21ea84": "Modifica {name}",
       "text2b2c3ec032a6": "Workspace trasferito",
@@ -21166,7 +21146,7 @@
       "text08f3c151d323": "Richiedi condizioni personalizzate",
       "texta0990a4a86dc": "White-label: il tuo prodotto di IA sul calcolo di Platinum.dev",
       "text189a80625f24": "Fai il fork di Kortix, applica il tuo marchio e vendilo come tuo prodotto. La licenza è gratuita. Richiede che il tuo calcolo giri su Platinum.dev.",
-      "text7971dd752669": "Cicli",
+      "text7971dd752669": "Trigger",
       "textf952fee736ed": "Cronologia delle versioni",
       "text68b8fd794db4": "Cosa abbiamo rilasciato",
       "textb8471beb7d98": "{count, plural, one {# altra novità} other {# altre novità}}",
@@ -21723,12 +21703,11 @@
       "text73738b374f4b": "Amministrazione del workspace",
       "text2b8a7a0458b5": "Le librerie da cui attinge ogni agente e come funziona questo workspace.",
       "text4da7c2d25273": "Risorse del workspace",
-      "textc08f99e3947d": "Cicli",
+      "textc08f99e3947d": "Trigger",
       "text37737d817d12": "Torna al workspace",
       "text9eebeabf6094": "Impossibile verificare il tuo accesso",
       "text078931e34187": "L’amministrazione del workspace richiede il permesso delle impostazioni",
       "textb24d48611918": "Richiede {grant}. Chiunque gestisca questo workspace può concederlo.",
-      "textce53edc1b757": "Ciclo di sessione eseguito ora",
       "textcf789cba73dc": "Cerca trigger",
       "text362ec1f12075": "Ancora nessun trigger",
       "text8fbb8c347fc0": "Avvia agenti o risveglia sessioni con una pianificazione o un evento.",
@@ -21763,7 +21742,7 @@
       "textba98740fde39": "Utilizzo dell'abbonamento ChatGPT",
       "text856bf8853b69": "Utilizzo dell'abbonamento Claude",
       "text116cd3982a9b": "Obiettivi",
-      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact",
+      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact tasks",
       "textb0571ad96905": "obiettivi obiettivo traguardi risultati",
       "text20d55e8c3373": "In annullamento",
       "text3bd428ea044b": "Codice credito creato",
@@ -21937,7 +21916,16 @@
       "texta91d166b8b9d": "Kortix è open source. SOC 2 Tipo II verificato. Scegli tu dove eseguirlo: Kortix Cloud, la tua VPC o la tua infrastruttura locale.",
       "text88baed7e33b7": "Tutto il workspace",
       "texte451b6b0d9ab": "Persone o gruppi specifici",
-      "text12f182a18ed9": "Solo le persone e i gruppi scelti."
+      "text12f182a18ed9": "Solo le persone e i gruppi scelti.",
+      "texte50dd18d1fde": "Trigger di sessione del workspace elencati",
+      "text0cf0926cf217": "Trigger di sessione elencati",
+      "text3305bbadeca4": "Trigger di sessione letto",
+      "textcee36c8326dc": "Trigger di sessione creato",
+      "textbfe2a37f3dad": "Trigger di sessione attivato o disattivato",
+      "textce08d1b39568": "Trigger di sessione eseguito ora",
+      "textf187e0cb213a": "Trigger di sessione eliminato",
+      "text98a23e6db343": "Nuovo agente",
+      "textab9963284132": "crea agente aggiungi nuovo bot"
     },
     "publicShareConfirm": {
       "title": "Creare un link pubblico?",
@@ -22283,6 +22271,10 @@
       "undoNotAttributableHint": "Annulla invece l’unione di quella modifica.",
       "undoEmpty": "I file sono già com’erano prima di questa unione.",
       "personOnly": "Solo una persona può annullare un’unione.",
+      "busy": "Kortix non è riuscito a salvare in questo momento.",
+      "outdated": "Questa modifica è troppo vecchia per essere unita.",
+      "outdatedHint": "Scartala e chiedi all’agente di rifarla.",
+      "recoveryFailed": "Impossibile chiedere all’agente di correggere questa modifica.",
       "action": {
         "solveWithAgent": "Risolvi con l’agente",
         "fixWithAgent": "Correggi con l’agente",
@@ -22716,7 +22708,8 @@
         "conflictsWhy": "L’agente può risolverlo. Poi tornerà qui.",
         "nothing": "Il tuo workspace contiene già questo. Chiuderla?",
         "nothingWhy": "Chiuderla non cambia nulla.",
-        "merged": "Unito al tuo workspace."
+        "merged": "Unito al tuo workspace.",
+        "replaced": "Sostituita da #{number}"
       },
       "details": "Dettagli",
       "about": "Informazioni",
@@ -22727,6 +22720,7 @@
     "filterMenu": {
       "since": "Da",
       "today": "Oggi",
+      "yesterday": "Ieri",
       "week": "Ultima settimana",
       "month": "Ultimo mese",
       "older": "Meno recenti",
@@ -22760,7 +22754,10 @@
     "themesHeading": "Temi",
     "wallpapersHeading": "Sfondi",
     "appearanceSettings": "Impostazioni aspetto",
-    "searchWallpapers": "Cerca sfondi..."
+    "searchWallpapers": "Cerca sfondi...",
+    "autoReview": "Revisione automatica",
+    "agentSettings": "Impostazioni dell'agente",
+    "downloadApps": "Scarica le app"
   },
   "personalWelcome": {
     "dismiss": "Chiudi",
@@ -23917,35 +23914,35 @@
     }
   },
   "reminders": {
-    "title": "Cicli",
-    "docs": "Come funzionano i cicli",
+    "title": "Trigger",
+    "docs": "Come funzionano i trigger",
     "tabActive": "Attivi",
     "tabPaused": "In pausa",
     "tabDone": "Completati",
-    "emptyTitle": "Ancora nessun ciclo",
-    "emptyDescription": "Chiedi a un agente, in qualsiasi sessione, di ricontrollare più tardi o in modo ricorrente. I suoi cicli compaiono qui.",
-    "loadFailed": "Impossibile caricare i cicli",
+    "emptyTitle": "Ancora nessun trigger",
+    "emptyDescription": "Chiedi a un agente, in qualsiasi sessione, di ricontrollare più tardi o in modo ricorrente. I suoi trigger compaiono qui.",
+    "loadFailed": "Impossibile caricare i trigger",
     "retry": "Riprova",
     "sessionFilter": "Sessione: {name}",
     "clearFilter": "Mostra tutte le sessioni",
     "untitledSession": "Sessione senza titolo",
-    "columnReminder": "Ciclo",
+    "columnReminder": "Trigger",
     "columnSchedule": "Pianificazione",
     "columnSession": "Sessione",
     "columnWhen": "Quando",
     "columnActions": "Azioni",
-    "selectAll": "Seleziona tutti i cicli",
+    "selectAll": "Seleziona tutti i trigger",
     "selectReminder": "Seleziona {title}",
     "selectedCount": "{count} selezionati",
     "clearSelection": "Cancella selezione",
     "bulkPause": "Metti in pausa la selezione",
     "bulkResume": "Riprendi la selezione",
     "bulkRemove": "Rimuovi la selezione",
-    "bulkPaused": "{count, plural, one {# ciclo in pausa} other {# cicli in pausa}}",
-    "bulkResumed": "{count, plural, one {# ciclo ripreso} other {# cicli ripresi}}",
-    "bulkRemoved": "{count, plural, one {# ciclo rimosso} other {# cicli rimossi}}",
-    "bulkFailed": "{count, plural, one {Impossibile modificare # ciclo} other {Impossibile modificare # cicli}}",
-    "bulkRemoveTitle": "{count, plural, one {Rimuovere # ciclo?} other {Rimuovere # cicli?}}",
+    "bulkPaused": "{count, plural, one {# trigger in pausa} other {# trigger in pausa}}",
+    "bulkResumed": "{count, plural, one {# trigger ripreso} other {# trigger ripresi}}",
+    "bulkRemoved": "{count, plural, one {# trigger rimosso} other {# trigger rimossi}}",
+    "bulkFailed": "{count, plural, one {Impossibile modificare # trigger} other {Impossibile modificare # trigger}}",
+    "bulkRemoveTitle": "{count, plural, one {Rimuovere # trigger?} other {Rimuovere # trigger?}}",
     "bulkRemoveDescription": "Smettono di attivarsi e vengono eliminati. Le sessioni conservano la cronologia.",
     "once": "Una volta",
     "every": "Ogni {period}",
@@ -23956,25 +23953,25 @@
     "pause": "Metti in pausa",
     "resume": "Riprendi",
     "remove": "Rimuovi",
-    "removeTitle": "Rimuovere questo ciclo?",
+    "removeTitle": "Rimuovere questo trigger?",
     "removeDescription": "Smette di scattare e viene eliminato. La sessione conserva la sua cronologia.",
-    "paused": "Ciclo in pausa",
-    "resumed": "Ciclo ripreso",
-    "removed": "Ciclo rimosso",
-    "updateFailed": "Impossibile aggiornare il ciclo",
-    "chipLabel": "{count, plural, one {# ciclo attivo} other {# cicli attivi}}",
-    "chipTitle": "Cicli di questa sessione",
-    "manage": "Gestisci cicli",
-    "openInReminders": "Apri in Cicli",
+    "paused": "Trigger in pausa",
+    "resumed": "Trigger ripreso",
+    "removed": "Trigger rimosso",
+    "updateFailed": "Impossibile aggiornare il trigger",
+    "chipLabel": "{count, plural, one {# trigger attivo} other {# trigger attivi}}",
+    "chipTitle": "Trigger di questa sessione",
+    "manage": "Gestisci trigger",
+    "openInReminders": "Apri in Trigger",
     "nextRun": "Prossima esecuzione {time}",
     "repeats": "Ripetizione",
     "timeZone": "Fuso orario",
     "lastRun": "Ultima esecuzione",
     "lastRunFailed": "Ultima esecuzione non riuscita",
-    "runQueued": "Ciclo inviato alla sessione",
-    "runFailed": "Impossibile eseguire il ciclo",
+    "runQueued": "Trigger inviato alla sessione",
+    "runFailed": "Impossibile eseguire il trigger",
     "neverRun": "Non ancora eseguito",
-    "searchPlaceholder": "Cerca cicli",
+    "searchPlaceholder": "Cerca trigger",
     "statusAll": "Tutti",
     "timeFilterLabel": "Prossima esecuzione",
     "timeAny": "In qualsiasi momento",
@@ -23982,18 +23979,18 @@
     "timeDay": "Prossime 24 ore",
     "timeWeek": "Prossimi 7 giorni",
     "timeLater": "Più avanti",
-    "noMatch": "Nessun ciclo corrispondente",
-    "cardLabel": "Ciclo",
+    "noMatch": "Nessun trigger corrispondente",
+    "cardLabel": "Trigger",
     "cardOneTime": "Una volta",
     "cardRecurring": "Ricorrente",
     "cardManage": "Gestisci",
-    "gateDescription": "Attiva i Cicli per consentire ad agenti e persone di programmare controlli che richiamano una sessione.",
+    "gateDescription": "Attiva i Trigger per consentire ad agenti e persone di programmare controlli che richiamano una sessione.",
     "emptyActive": "Niente di attivo",
-    "emptyPaused": "Niente in pausa — metti in pausa un ciclo per fermarlo senza eliminarlo",
+    "emptyPaused": "Niente in pausa — metti in pausa un trigger per fermarlo senza eliminarlo",
     "emptyDone": "Ancora niente di completato",
     "allSessions": "Tutte le sessioni",
     "clearSessionFilter": "Rimuovi il filtro di sessione",
-    "filterFooter": "{count} di {total, plural, one {# ciclo} other {# cicli}}",
+    "filterFooter": "{count} di {total, plural, one {# trigger} other {# trigger}}",
     "viewLabel": "Vista",
     "viewList": "Elenco",
     "viewCalendar": "Calendario",
@@ -24011,7 +24008,7 @@
     "calendarPreviousMonth": "Mese precedente",
     "calendarNextMonth": "Mese successivo",
     "calendarMore": "+{count} altri",
-    "calendarMoreOn": "{count, plural, one {# altro ciclo} other {altri # cicli}} il {date}",
+    "calendarMoreOn": "{count, plural, one {# altro trigger} other {altri # trigger}} il {date}",
     "calendarSession": "Sessione",
     "calendarEmptyWeek": "Nessuna attivazione questa settimana",
     "calendarEmptyDay": "Nessuna attivazione in questo giorno",
@@ -24247,6 +24244,13 @@
     "connectAgain": "Riconnetti",
     "lastSeen": "ultimo accesso {time}",
     "scopeLine": "Solo tu puoi usarlo, dalle tue sessioni private, in ogni workspace.",
+    "links": {
+      "title": "Sessioni collegate",
+      "empty": "Nessuna sessione usa questo computer ora. Una sessione privata si collega quando apre qui un file o una porta.",
+      "untitled": "Sessione senza titolo",
+      "shifted": "Porta {port} nella sessione",
+      "count": "{count, plural, one {# sessione collegata} other {# sessioni collegate}}"
+    },
     "capabilitiesTitle": "Cosa può usare Kortix",
     "capabilitiesHint": "Attiva o disattiva ciascuno in qualsiasi momento. La richiesta successiva lo rispetta.",
     "capability": {
@@ -24320,7 +24324,11 @@
   },
   "workingSession": {
     "cta": "Prenota un incontro",
-    "solutions": "Soluzioni"
+    "solutions": "Soluzioni",
+    "email": "Email di lavoro",
+    "continue": "Continua",
+    "errorEmail": "Inserisci un indirizzo email valido.",
+    "errorWorkEmail": "Usa l’email della tua azienda, non una personale come Gmail."
   },
   "workingSessionPage": {
     "title": "Prenota una chiamata con il nostro team.",
@@ -24336,14 +24344,6 @@
     "agenda2Body": "Guarda la piattaforma in azione e fai le tue domande.",
     "agenda3Title": "Avvio",
     "agenda3Body": "Parliamo di installazione, sicurezza, prezzi e prossimi passi.",
-    "securityLabel": "Sicurezza",
-    "proofSecurity": "SOC 2 Tipo II verificato",
-    "deploymentLabel": "Installazione",
-    "proofDeployment": "Cloud, VPC oppure on-premise",
-    "starsLabel": "Open source",
-    "proofStars": "Oltre 20.000 stelle su GitHub",
-    "microsoftLabel": "Finanziamento",
-    "proofMicrosoft": "Con il sostegno di Microsoft",
     "contact": "Preferisci scriverci?",
     "contactLink": "Contattaci"
   },
@@ -24505,7 +24505,6 @@
     "versionDeleted": "{count, plural, one {# file eliminato} other {# file eliminati}}",
     "sessionChipLabel": "{count, plural, one {# drive} other {# drive}}",
     "sessionChipTitle": "Drive in questa sessione",
-    "sessionCanUse": "Questa sessione può usare",
     "readOnly": "Sola lettura",
     "openDrive": "Apri Drive",
     "unavailableTitle": "Drive è disattivato per questo workspace",
@@ -24644,8 +24643,10 @@
     "you": "Tu",
     "manageFolderAccess": "Gestisci accesso",
     "viewFolderAccess": "Vedi accesso",
-    "myDrive": "My drive",
-    "workspaceFolder": "Area di lavoro",
+    "myDrive": "I miei file",
+    "projectFiles": "File del progetto",
+    "sessionFiles": "File della sessione",
+    "folderUnavailable": "“{name}” non è in Drive o non hai accesso. Viene mostrata la cartella più vicina che puoi aprire.",
     "namedFolder": "{name} (cartella)",
     "memory": {
       "title": "Memoria",
@@ -24663,7 +24664,7 @@
     "badgeEveryone": "Everyone",
     "badgePeople": "{count, plural, one {# person} other {# people}}",
     "noTeamFolders": "Ancora nessuna cartella del team.",
-    "sessionFilesName": "Files",
+    "sessionFilesName": "Drive",
     "sessionFilesHint": "Cartelle che può aprire",
     "sessionFilesDescription": "Le cartelle di Drive che questa sessione monta e dove l’agente le vede. Condividi una cartella in Drive per aggiungerla; smetti di condividerla per toglierla.",
     "readWrite": "Read & write",
@@ -25405,9 +25406,9 @@
   },
   "automationsPause": {
     "groupTitle": "Trigger",
-    "groupDescription": "Pianificazioni, loop, webhook, eventi del connettore ed eventi delle app in questo workspace.",
+    "groupDescription": "Pianificazioni, webhook, eventi del connettore ed eventi delle app in questo workspace.",
     "label": "Metti in pausa tutti i trigger",
-    "description": "In questo workspace nulla si avvia da solo: nessuna pianificazione, loop, webhook, evento del connettore o evento dell’app. Eseguire un trigger a mano funziona ancora.",
+    "description": "In questo workspace nulla si avvia da solo: nessuna pianificazione, webhook, evento del connettore o evento dell’app. Eseguire un trigger a mano funziona ancora.",
     "readOnlyDescription": "Solo un proprietario o un amministratore può mettere in pausa o riprendere i trigger.",
     "pausedSince": "In pausa dal {date}.",
     "pauseTitle": "Mettere in pausa tutti i trigger?",
@@ -25504,8 +25505,8 @@
       "closed": "Chiuso"
     },
     "issue": {
-      "no_heartbeat": "Niente risveglierà questo obiettivo: manca il ciclo del battito.",
-      "heartbeat_paused": "Il ciclo del battito è in pausa.",
+      "no_heartbeat": "Niente risveglierà questo obiettivo: manca il trigger del battito.",
+      "heartbeat_paused": "Il trigger del battito è in pausa.",
       "heartbeat_failed": "L'ultimo risveglio non è riuscito: {error}",
       "missed_wake": "L'ultimo risveglio è in ritardo.",
       "ask_overdue": "Una richiesta è scaduta.",
@@ -27985,7 +27986,7 @@
     "reviewVersion": "Versione {number}",
     "reviewFolderName": "{agent}, {date}",
     "reviewNoSession": "Senza sessione",
-    "reviewEmpty": "Qui compaiono i risultati che un agente invia in revisione.",
+    "reviewEmpty": "Qui compare ciò che creano i tuoi agenti.",
     "reviewLoadFailed": "Impossibile caricare i risultati da revisionare.",
     "keepInArtifacts": "Conserva in Artefatti",
     "keptInArtifacts": "Conservato in Artefatti",
@@ -28580,7 +28581,7 @@
       "appsLoadError": "Impossibile caricare le app.",
       "triggers": {
         "loadError": "Impossibile caricare i trigger.",
-        "privateNote": "I trigger non possono pubblicare in uno spazio privato. Chiedi invece a un agente, in un thread, di impostare un ciclo."
+        "privateNote": "I trigger del workspace non possono pubblicare in uno spazio privato. Chiedi invece a un agente, in un thread di quello spazio, di impostare un trigger di sessione."
       },
       "reply": "Rispondi",
       "rosterTitlePeople": "Persone",
@@ -29077,6 +29078,15 @@
       "no": "No"
     }
   },
+  "imageMenu": {
+    "copyImage": "Copia immagine",
+    "saveImage": "Salva immagine",
+    "copy": "Copia",
+    "filename": "Nome del file",
+    "imageCopyFailed": "Impossibile copiare l’immagine",
+    "imageSaveFailed": "Impossibile salvare l’immagine",
+    "attachAsContext": "Allega come contesto"
+  },
   "mediaViewer": {
     "title": "Anteprima",
     "close": "Chiudi anteprima",
@@ -29086,7 +29096,11 @@
     "loading": "Caricamento",
     "imageUnavailable": "Questa immagine non può essere mostrata qui.",
     "videoUnavailable": "Questo video non può essere riprodotto qui.",
-    "download": "Scarica"
+    "download": "Scarica",
+    "open": "Apri {name}",
+    "downloadName": "Scarica {name}",
+    "downloadAll": "Scarica tutto",
+    "openInPanel": "Apri nel pannello di destra"
   },
   "imageGen": {
     "generating": "Generazione immagine",
@@ -29285,14 +29299,13 @@
     "unmount": "Rimuovi",
     "unmountLabel": "Rimuovi {path}",
     "unmountTitle": "Rimuovere {path}?",
-    "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Files.",
+    "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Drive.",
     "skipped": "Oltre il limite di {slots} cartelle, quindi non disponibili nelle sessioni: {list}",
     "emptyTitle": "Ancora nessuna cartella condivisa",
     "emptyDescription": "Ancora nessuna cartella condivisa.",
     "pickerTitle": "Aggiungi una cartella",
-    "pickerDescription": "Pick a folder in Files. Sessions of {agent} see it under /drives.",
+    "pickerDescription": "Pick a folder in Drive. Sessions of {agent} see it under /drives.",
     "pickerPath": "Folder path",
-    "pickerRoot": "Files",
     "pickerEmpty": "No folders here.",
     "pickerChoose": "Choose a folder",
     "pickerMount": "Aggiungi {path}",
@@ -29303,16 +29316,15 @@
     "retry": "Try again",
     "title": "Cartelle condivise",
     "projectLead": "Tutti qui e ogni nuova sessione possono aprirle.",
-    "unmountProjectDescription": "Tutti nel workspace e le sue sessioni perdono subito questo accesso condiviso. I file restano in File.",
+    "unmountProjectDescription": "Tutti nel workspace e le sue sessioni perdono subito questo accesso condiviso. I file restano in Drive.",
     "pickerProjectDescription": "Tutti nel workspace e ogni nuova sessione avranno accesso.",
     "agentTitle": "Cartelle che può aprire",
-    "agentLead": "Cartelle di File che {name} può aprire mentre lavora.",
+    "agentLead": "Cartelle di Drive che {name} può aprire mentre lavora.",
     "canView": "Può vedere",
     "canEdit": "Può modificare",
     "whoAgent": "Solo questo agente",
     "whoProject": "Tutti in questo spazio di lavoro",
-    "sessionPath": "Nelle sue sessioni: {path}",
-    "openFiles": "Apri File"
+    "sessionPath": "Nelle sue sessioni: {path}"
   },
   "projectAdmin": {
     "tools": "Tools",
@@ -29762,6 +29774,19 @@
     "modeCustom": "Usa le mie riserve",
     "modeInherit": "Lascia scegliere Kortix",
     "modeDisabled": "Mostra l’errore",
+    "noBackups": "Nessuna riserva",
+    "addBackup": "Aggiungi una riserva",
+    "tryEarlier": "Prova prima",
+    "tryLater": "Prova dopo",
+    "remove": "Rimuovi",
+    "useOwn": "Usa le proprie riserve",
+    "openAgent": "Apri agente",
+    "special": "Richieste speciali",
+    "imageRequests": "Richieste con immagini",
+    "undo": "Annulla",
+    "saved": "Routing salvato",
+    "agentSaved": "{agent}: riserve salvate",
+    "agentFollows": "{agent} segue il workspace",
     "autoModel": "Auto ({model})",
     "sameModels": "Gli stessi modelli",
     "addException": "Aggiungi eccezione",
@@ -29781,20 +29806,7 @@
     "sourceWorkspace": "Segue il workspace",
     "sourceException": "Eccezione per {model}",
     "pickedByKortix": "Scelto da Kortix",
-    "errorShown": "Viene mostrato l’errore",
-    "noBackups": "Nessuna riserva",
-    "addBackup": "Aggiungi una riserva",
-    "tryEarlier": "Prova prima",
-    "tryLater": "Prova dopo",
-    "remove": "Rimuovi",
-    "useOwn": "Usa le proprie riserve",
-    "openAgent": "Apri agente",
-    "special": "Richieste speciali",
-    "imageRequests": "Richieste con immagini",
-    "undo": "Annulla",
-    "saved": "Routing salvato",
-    "agentSaved": "{agent}: riserve salvate",
-    "agentFollows": "{agent} segue il workspace"
+    "errorShown": "Viene mostrato l’errore"
   },
   "sessionModelSwitch": {
     "agentSession": "Sessione agente · {id}",
@@ -30490,7 +30502,7 @@
       "models": "Modelli",
       "repo": "Codice",
       "review": "Revisione",
-      "reminders": "Loops",
+      "reminders": "Trigger",
       "members": "Membri",
       "settings": "Impostazioni"
     }
@@ -31050,11 +31062,9 @@
       "modelLabel": "Modello",
       "modelDefault": "Predefinito dello spazio",
       "accessLabel": "Accesso",
-      "addPeople": "Aggiungi persone o gruppi",
       "searchPeople": "Cerca persone e gruppi",
       "loadingPeople": "Caricamento delle persone",
       "noPeople": "Nessuna persona o gruppo trovato",
-      "owner": "Proprietario",
       "addPeopleFailed": "L’agente è stato creato, ma non è stato possibile aggiungere queste persone: {names}"
     },
     "chat": {
@@ -31090,7 +31100,6 @@
       "copy": "Copia",
       "copied": "Copiato",
       "moreActions": "Altre azioni",
-      "copyMarkdown": "Copia come Markdown",
       "jumpToLatest": "Vai al più recente",
       "unread": "Nuovo",
       "replyFailed": "Risposta non riuscita.",
@@ -31240,12 +31249,75 @@
         "task": "Attività",
         "reminder": "Promemoria",
         "trigger": "Trigger",
+        "schedule": "Pianificazione",
+        "webhook": "Webhook",
+        "monitor": "Monitoraggio",
+        "event": "Evento app",
         "channel": "Canale",
         "email": "Email",
         "phone": "Chiamata",
         "changeRequest": "Richiesta di modifica #{number}",
         "changeRequestPlain": "Richiesta di modifica"
-      }
+      },
+      "progress": {
+        "stillOnStep": "Ancora su questo passaggio",
+        "place": "{number} di {total}",
+        "more": "{count, plural, one {un altro} other {altri #}}"
+      },
+      "stepOn": {
+        "read": "Legge {name}",
+        "change": "Modifica {name}",
+        "search": "Cerca {name}"
+      },
+      "backToPlace": "Torna dov’eri",
+      "dayToday": "Oggi",
+      "dayYesterday": "Ieri",
+      "placeholderWorking": "Aggiungi qualcosa, continua a lavorare",
+      "placeholderAsk": "Rispondi o scrivi altro",
+      "stopFailed": "Impossibile fermare il lavoro. Riprova.",
+      "notRightStart": "Non va bene:",
+      "aboutFile": "Su {name}:",
+      "copyLink": "Copia link",
+      "useAgain": "Usa di nuovo",
+      "askAgain": "Chiedi di nuovo",
+      "notRight": "Non va bene",
+      "sources": "Fonti",
+      "sourcesFailed": "Fonti non caricate",
+      "sourcesNone": "Nessuna pagina web o file letto in questa sessione.",
+      "showMore": "Mostra altro",
+      "showLess": "Mostra meno",
+      "find": {
+        "title": "Cerca nella chat",
+        "placeholder": "Cerca un messaggio",
+        "filesPlaceholder": "Cerca un file",
+        "messages": "Messaggi",
+        "files": "File",
+        "close": "Chiudi",
+        "none": "Nessun messaggio corrisponde",
+        "noFiles": "Nessun file in questa chat",
+        "reading": "Lettura dei messaggi precedenti"
+      },
+      "away": {
+        "done": "{count, plural, one {# attività completata} other {# attività completate}}",
+        "needsYou": "{count, plural, one {# ti aspetta} other {# ti aspettano}}",
+        "line": "Mentre eri via: {summary}"
+      },
+      "uploads": {
+        "sending": "{count, plural, one {Carico # file, poi invio} other {Carico # file, poi invio}}",
+        "cancel": "Annulla"
+      },
+      "remindHow": "Scrivi l’ora in inglese, es. /remind tomorrow 9am invia la fattura",
+      "remindUnread": "Nessun orario trovato in questo promemoria",
+      "remindNoChat": "Invia un primo messaggio, poi imposta il promemoria",
+      "remindThisChat": "questa chat",
+      "stopped": "Fermato prima di una risposta",
+      "session": {
+        "versions": "{count, plural, one {# versione} other {# versioni}}",
+        "images": "{count, plural, one {# immagine} other {# immagini}}",
+        "files": "{count, plural, one {# file} other {# file}}",
+        "hide": "Nascondi {name}"
+      },
+      "sessionsBehind": "{count, plural, one {# sessione} other {# sessioni}}"
     },
     "add": {
       "tabsLabel": "In evidenza",
@@ -31257,7 +31329,9 @@
       "unpin": "Rimuovi",
       "unpinned": "{name} non è più in evidenza",
       "morePins": "Altri {count} in evidenza",
-      "full": "La barra contiene al massimo {count} elementi. Rimuovine uno."
+      "full": "La barra contiene al massimo {count} elementi. Rimuovine uno.",
+      "changed": "Modificato dall’ultima apertura",
+      "rename": "Rinomina"
     },
     "panel": {
       "label": "Dettagli di {name}",
@@ -31275,6 +31349,7 @@
       "noArtifacts": "Ancora niente di pubblicato.",
       "artifactsFailed": "Gli artefatti non sono stati caricati",
       "noTerminal": "Il terminale si apre dopo che l’agente ha lavorato a qualcosa.",
+      "sessionFailed": "Impossibile aprire questa sessione.",
       "tab": {
         "review": "Revisione",
         "artifacts": "Artefatti",
@@ -31335,7 +31410,10 @@
         "search": "Cerca o apri…",
         "sections": "Sezioni",
         "recent": "Recenti",
-        "matches": "Risultati"
+        "matches": "Risultati",
+        "working": "{count, plural, other {# in corso}}",
+        "open": "Aperto",
+        "closed": "Chiuse di recente"
       },
       "editSkills": "Modifica skill",
       "noSkills": "Ancora nessuna skill.",
@@ -31356,7 +31434,10 @@
         "access": "Accesso",
         "goal": "Obiettivo",
         "task": "Attività"
-      }
+      },
+      "askAbout": "Chiedi di questo",
+      "session": "Sessione",
+      "sessionViews": "Cosa mostrare di questa sessione"
     },
     "tabs": {
       "work": "Attività",
@@ -31505,7 +31586,23 @@
       "unpinTop": "Rimuovi dall’alto",
       "pinRail": "Fissa nella barra sinistra",
       "unpinRail": "Rimuovi dalla barra sinistra",
-      "chatSettings": "Impostazioni chat"
+      "chatSettings": "Impostazioni chat",
+      "step": "{title} · {number} di {total}",
+      "draft": "Bozza: {text}",
+      "needs": {
+        "answer": "Rispondi: {title}",
+        "approve": "Approva: {title}",
+        "review": "Rivedi: {title}"
+      },
+      "markUnread": "Segna come non letto",
+      "markUnreadFailed": "Impossibile segnare come non letto",
+      "quiet": "Inattivi",
+      "only": {
+        "needs_you": "Solo gli agenti che ti aspettano",
+        "unread": "Solo gli agenti non letti",
+        "working": "Solo gli agenti al lavoro"
+      },
+      "clearFilter": "Rimuovi"
     },
     "home": {
       "templates": "Parti da un modello",
@@ -31523,7 +31620,10 @@
       "settings": "Impostazioni",
       "archived": "Archiviato",
       "textFromPhone": "Scrivi dal telefono",
-      "workingOn": "Al lavoro su {count, plural, one {# cosa} other {# cose}}"
+      "changeRequests": "{count, plural, one {# richiesta di modifica} other {# richieste di modifica}}",
+      "workingOn": "Al lavoro su {count, plural, one {# cosa} other {# cose}}",
+      "more": "Altro",
+      "openAgent": "Apri la chat con {name}"
     },
     "apps": {
       "search": "Cerca app",
@@ -31544,7 +31644,9 @@
       "openFile": "Apri {name}",
       "copyLink": "Copia link",
       "copied": "Copiato",
-      "download": "Scarica"
+      "download": "Scarica",
+      "openAll": "Apri tutti e {count}",
+      "updated": "Aggiornato"
     },
     "media": {
       "empty": "{name} non ha ancora condiviso nulla",
@@ -31618,7 +31720,9 @@
       },
       "open": "Apri l’attività {title}, {status}",
       "planning": "Pianifico i passaggi…",
-      "earlierSteps": "{count, plural, one {# passaggio precedente} other {# passaggi precedenti}}"
+      "earlierSteps": "{count, plural, one {# passaggio precedente} other {# passaggi precedenti}}",
+      "showMore": "Mostra altri {count}",
+      "showLess": "Mostra meno"
     },
     "sections": {
       "label": "Sezioni di {name}"
@@ -31638,6 +31742,20 @@
         "files": "File",
         "keys": "Chiavi"
       }
+    },
+    "made": {
+      "search": "Cerca artefatti e file",
+      "previous": "Artefatto precedente",
+      "next": "Artefatto successivo",
+      "showToolbar": "Mostra barra degli strumenti",
+      "hideToolbar": "Nascondi barra degli strumenti",
+      "fullScreen": "Schermo intero",
+      "exitFullScreen": "Esci da schermo intero",
+      "chat": "Chat",
+      "images": "Immagini",
+      "noMatch": "Nessun risultato.",
+      "artifacts": "{count, plural, one {# artefatto} other {# artefatti}}",
+      "files": "{count, plural, one {# file} other {# file}}"
     }
   },
   "botTasks": {
@@ -31680,7 +31798,8 @@
       "open": "Apri",
       "waiting": "In attesa della tua risposta",
       "cancelReminder": "Cancel reminder",
-      "cancelReminderOf": "Cancel the reminder “{title}”"
+      "cancelReminderOf": "Cancel the reminder “{title}”",
+      "step": "{title} · {number} di {total}"
     },
     "add": {
       "label": "Aggiungi un’attività",
@@ -32152,6 +32271,8 @@
       "orCard": "oppure paga con carta",
       "loading": "Carico il modulo della carta",
       "declined": "La carta non è stata accettata. Controllala e riprova.",
+      "unconfirmed": "Non siamo riusciti a verificare la tua carta. Nessun addebito. Riprova o usa la pagina sicura di Stripe.",
+      "openHosted": "Continua sulla pagina di Stripe",
       "starting": "Avvio la tua prova",
       "note": "Nessun addebito oggi. Annulla prima del {date} e non paghi nulla."
     },
@@ -32414,7 +32535,8 @@
       "emptyTeamDescription": "Qui compaiono gli agenti condivisi con il workspace.",
       "activityLoadFailed": "Impossibile caricare l'attività degli agenti",
       "tasksNeedYou": "{count, plural, one {# attività ha bisogno di te} other {# attività hanno bisogno di te}}",
-      "openTasks": "Apri Attività"
+      "openTasks": "Apri Attività",
+      "step": "{title} · {number} di {total}"
     },
     "create": {
       "nameTaken": "Un altro agente ha già questo nome. Scegline un altro.",
@@ -32513,7 +32635,6 @@
     "pickerTitle": "Scegli i tuoi file",
     "pickerSessionDescription": "Questa sessione vede solo ciò che scegli. Memory resta sempre.",
     "pickerAgentDescription": "Le sessioni che avvii con {agent} vedono solo ciò che scegli. Memory resta sempre.",
-    "pickerRoot": "I tuoi file",
     "pickerPath": "Percorso della cartella",
     "pickerEmpty": "Questa cartella è vuota",
     "pickerLoadError": "Impossibile caricare i tuoi file",
@@ -32658,5 +32779,66 @@
         "cta": "Scegli modello di riserva"
       }
     }
+  },
+  "fileActions": {
+    "open": "Apri",
+    "openInNewWindow": "Apri in una nuova finestra",
+    "openInDefaultApp": "Apri nell’app predefinita",
+    "openInDrive": "Apri in Drive",
+    "quickLook": "Visualizzazione rapida",
+    "copyLink": "Copia link",
+    "copyAbsolutePath": "Percorso assoluto",
+    "copyRelativePath": "Percorso relativo",
+    "copyFile": "Copia file",
+    "download": "Scarica",
+    "downloadAs": "Scarica come…",
+    "showInFinder": "Mostra nel Finder",
+    "showInExplorer": "Mostra in Esplora file",
+    "showInFolder": "Mostra nella cartella",
+    "share": "Condividi…",
+    "linkCopied": "Link copiato",
+    "pathCopied": "Percorso copiato",
+    "fileCopied": "File copiato",
+    "failed": "Non ha funzionato",
+    "downloaded": "{name} scaricato",
+    "downloadFailed": "{name} non è stato scaricato",
+    "copied": "Copiato",
+    "printInApp": "Stampalo dall’app che si è aperta",
+    "why": {
+      "nothingToDownload": "Ancora niente da scaricare",
+      "nothingToFilter": "Ancora niente da filtrare",
+      "nothingToOpen": "Ancora niente da aprire",
+      "first": "Questo è il primo",
+      "last": "Questo è l’ultimo",
+      "empty": "Il file è vuoto",
+      "loading": "Il file è ancora in caricamento"
+    }
+  },
+  "desktopApp": {
+    "restartToUpdate": "Riavvia per aggiornare",
+    "openAtLogin": "Apri all’accesso",
+    "openAtLoginDescription": "Kortix si avvia quando accedi a questo computer.",
+    "offline": "Sei offline. Quello che scrivi resta salvato.",
+    "find": {
+      "placeholder": "Cerca in questa pagina",
+      "none": "Nessun risultato",
+      "count": "{at} di {count}",
+      "previous": "Risultato precedente",
+      "next": "Risultato successivo",
+      "close": "Chiudi"
+    }
+  },
+  "downloadPage": {
+    "title": "Scarica Kortix.",
+    "titleFor": "Kortix per {platform}.",
+    "desktopLine": "Con i tuoi file e il tuo terminale.",
+    "phoneLine": "Avvia una sessione ovunque e riprendila più tardi.",
+    "downloadFor": "Scarica per {platform}",
+    "openAppStore": "Apri l’App Store",
+    "openGooglePlay": "Apri Google Play",
+    "everywhereElse": "Su tutti gli altri dispositivi",
+    "terminalSupport": "Kortix per il tuo terminale. macOS e Linux, WSL su Windows.",
+    "shotAlt": "L’app desktop di Kortix su macOS: una sessione che ha analizzato una pipeline di vendita, con la pagina creata aperta accanto alla chat.",
+    "chromeExtension": "Estensione per Chrome"
   }
 }

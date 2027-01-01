@@ -20,5 +20,4 @@ export {
   redactSecret,
   removeLoginHost,
 } from './login-flow.ts';
-export { LOGIN_KEYS, type LoginBinding, type LoginScope } from './keys.ts';
-export { matchesLoginBinding } from './match.ts';
+export { LOGIN_KEYS, matchesLoginBinding } from './keys.ts';

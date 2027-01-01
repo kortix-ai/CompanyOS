@@ -25,7 +25,7 @@ import {
 import { enabledFeatureFlags, featureOffMessage, featureShown } from '../feature-flags.ts';
 import { C, formatUtcInstant, status } from '../style.ts';
 import { terminalName, terminalText } from '../terminal-text.ts';
-import { ownSessionId } from './chat.ts';
+import { ownSessionId } from '../command-helpers.ts';
 
 const FLAG = 'kortix_v2_ux';
 /** `REMINDER_PROMPT_MAX_LENGTH` in apps/api/src/projects/lib/session-reminders.ts. */
@@ -116,7 +116,7 @@ export async function runBoardRemind(argv: string[]): Promise<number> {
 
   const own = await ownSessionId(flags.host);
   if (!own) {
-    return fail('Only an agent sets a reminder on its chat, from its chat session or a task session (KORTIX_SESSION_ID). For any other session: kortix loop "<prompt>" --session <id>.');
+    return fail('Only an agent sets a reminder on its chat, from its chat session or a task session (KORTIX_SESSION_ID). For any other session: kortix triggers add "<prompt>" --in <duration> --session <id>.');
   }
   const ctxOpts: CtxOpts = own.projectId
     ? { projectArg: flags.project ?? own.projectId, hostArg: flags.host, envPin: !flags.project && !flags.host }

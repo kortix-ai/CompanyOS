@@ -17,6 +17,8 @@
 import { parseOutcomeLine, type OutcomeFileLine } from '@kortix/shared/outcome-line';
 import type { ReviewChangeDetail } from '@kortix/sdk';
 
+import { ANDROID_PAGE_MAX_BYTES, BINARY_PREVIEW_MAX_BYTES } from '@/lib/files/preview-limits';
+
 /** A diff file, as the sheet reads it: the live diff's list, else the item's own. */
 export interface OutputDiffFile {
   path: string;
@@ -99,14 +101,16 @@ export function outputPreviewList(diffFiles: OutputDiffFile[], path: string): { 
 }
 
 /**
- * The ref the outputs are read at: the head commit (the diff's, then the
- * item's), the head branch as a last resort. Empty when none is known.
+ * The ref the outputs are read at: the held files the diff shows, the head
+ * commit (the diff's, then the item's), the head branch as a last resort.
+ * Empty when none is known: a held change's `held:` head ref names no files.
  */
 export function changeHeadRef(
-  diff: { head_sha?: string | null } | undefined,
+  diff: { files_ref?: string; head_sha?: string | null } | undefined,
   detail: Pick<ReviewChangeDetail, 'advanced'>,
 ): string {
-  return diff?.head_sha || detail.advanced.headSha || detail.advanced.headRef || '';
+  const { headSha, headRef } = detail.advanced;
+  return diff?.files_ref || diff?.head_sha || headSha || (headRef.startsWith('held:') ? '' : headRef);
 }
 
 /** "people/plan.docx" → name "plan.docx", folder "people". */
@@ -195,11 +199,12 @@ export function outputViewerInput(kind: OutputViewerKind): 'text' | 'data-url' |
 }
 
 /** Largest file the preview draws: over it the sheet offers Share and Download only. */
-export const OUTPUT_PREVIEW_MAX_BYTES: Record<'text' | 'data-url' | 'file', number> = {
-  text: 5 * 1024 * 1024,
-  'data-url': 15 * 1024 * 1024,
-  file: 64 * 1024 * 1024,
-};
+export function outputPreviewMaxBytes(input: 'text' | 'data-url' | 'file', os: string): number {
+  if (input === 'text') return 5 * 1024 * 1024;
+  if (input === 'file') return 64 * 1024 * 1024;
+  // Every data URL is drawn by a WebView page that carries it.
+  return os === 'android' ? ANDROID_PAGE_MAX_BYTES : BINARY_PREVIEW_MAX_BYTES;
+}
 
 /** Rows and columns the CSV grid draws. */
 export const CSV_GRID_MAX_ROWS = 500;

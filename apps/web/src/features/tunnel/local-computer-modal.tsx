@@ -42,6 +42,7 @@ import {
   useUpdateTunnelConnection,
   type ComputerAccess,
   type ComputerAccessChange,
+  type ComputerLink,
   type TunnelConnection,
 } from '@/hooks/tunnel/use-tunnel';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
@@ -52,6 +53,7 @@ import {
   desktopComputerPause,
   desktopComputerRequestGrants,
   desktopComputerResume,
+  openExternalRoute,
 } from '@kortix/ui/internal/lib/desktop';
 import { relativeTime } from '@kortix/ui/internal/lib/relative-time';
 import { cn } from '@kortix/ui';
@@ -273,6 +275,7 @@ function LocalComputerContent({ projectId, onClose }: { projectId: string; onClo
             update={access.update}
           />
         ) : null}
+        <LinkedSessions machine={machine} onNavigate={onClose} />
         {access.current ? (
           <AccessSection
             access={access.current}
@@ -352,6 +355,78 @@ function LocalComputerContent({ projectId, onClose }: { projectId: string; onClo
         onConfirm={() => disconnect.mutate()}
       />
     </>
+  );
+}
+
+/**
+ * The sessions using the machine now, each with its sandbox ports on the
+ * machine's `localhost`. A web server is a link; a database is only named.
+ * Nothing while the machine is offline or its agent does not report them.
+ */
+function LinkedSessions({ machine, onNavigate }: { machine: TunnelConnection | undefined; onNavigate: () => void }) {
+  const t = useTranslations('computers');
+  const links = machine?.access?.links;
+  if (!links) return null;
+  return (
+    <section className="space-y-2">
+      <Label>{t('links.title')}</Label>
+      {links.length === 0 ? (
+        <p className="text-muted-foreground text-xs text-pretty">{t('links.empty')}</p>
+      ) : (
+        <SettingsRowGroup>
+          {links.map((link) => (
+            <SettingsRow
+              key={link.sessionId}
+              label={
+                <Link
+                  href={`/workspaces/${link.projectId}/sessions/${link.sessionId}`}
+                  onClick={onNavigate}
+                  className="hover:underline"
+                >
+                  {link.sessionTitle || t('links.untitled')}
+                </Link>
+              }
+            >
+              {link.ports.length > 0 ? (
+                <div className="flex max-w-56 flex-wrap justify-end gap-x-3 gap-y-1 text-xs max-sm:justify-start">
+                  {link.ports.map((port) => (
+                    <LinkedPort key={port.port} {...port} />
+                  ))}
+                </div>
+              ) : null}
+            </SettingsRow>
+          ))}
+        </SettingsRowGroup>
+      )}
+    </section>
+  );
+}
+
+function LinkedPort({ port, local, web }: ComputerLink['ports'][number]) {
+  const t = useTranslations('computers');
+  const address = `localhost:${local}`;
+  const title = local === port ? undefined : t('links.shifted', { port: String(port) });
+  if (!web) {
+    return (
+      <span className="text-muted-foreground font-mono" title={title}>
+        {address}
+      </span>
+    );
+  }
+  const url = `http://${address}`;
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={title}
+      className="font-mono hover:underline"
+      onClick={(event) => {
+        if (openExternalRoute(url)) event.preventDefault();
+      }}
+    >
+      {address}
+    </a>
   );
 }
 
@@ -482,6 +557,7 @@ function RemoteComputerContent({
             update={access.update}
           />
         ) : null}
+        <LinkedSessions machine={machine} onNavigate={onClose} />
         {access.current ? (
           <AccessSection
             access={access.current}

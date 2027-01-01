@@ -192,7 +192,9 @@ export interface FakePlatinum {
    * (`DELETE …/files?path`) takes the file, or every file below the folder,
    * off the head (`404 not_found`: none). A move (`POST …/files/move`,
    * `{ src, dst }`) renames the file, or every file below the folder
-   * (`404 not_found`: none; `409 already_exists`: `dst` is taken). False (the
+   * (`404 not_found`: none; `409 already_exists`: `dst` is taken). A new
+   * folder (`POST …/files/folder`, `{ path }`) is kept empty
+   * (`409 already_exists`: something is there). False (the
    * default): those calls answer `501 fake_route_missing`.
    */
   storesDriveWrites: boolean;
@@ -217,9 +219,10 @@ export interface FakePlatinum {
    * Hold every call, or each call `match` matches (`<route> <path>`), until
    * `release()`; `pending()` counts the held ones. `ignoreAbort`: a held call
    * stays held when its signal aborts. `volume`: only the calls about that
-   * volume (another test's background work is never held).
+   * volume (another test's background work is never held). `method`: only
+   * its calls (`POST`: an upload's plan and commit, never a read).
    */
-  gate(match?: RegExp, opts?: { ignoreAbort?: boolean; volume?: string }): { pending: () => number; release: () => void };
+  gate(match?: RegExp, opts?: { ignoreAbort?: boolean; volume?: string; method?: string }): { pending: () => number; release: () => void };
   install(): void;
   uninstall(): void;
 }
@@ -353,7 +356,7 @@ export function fakePlatinum(): FakePlatinum {
   let maxInFlight = 0;
   const state = { slow: false, listPage: null as number | null, diffPage: null as number | null };
   let faults: Array<{ match: RegExp; status: number; code: string; times: number; at?: string; volume?: string }> = [];
-  let held: { match: RegExp | null; queue: Array<() => void>; ignoreAbort: boolean; volume: string | null } | null = null;
+  let held: { match: RegExp | null; queue: Array<() => void>; ignoreAbort: boolean; volume: string | null; method: string | null } | null = null;
   const realFetch = globalThis.fetch;
   const original = { PLATINUM_API_URL: config.PLATINUM_API_URL, PLATINUM_API_KEY: config.PLATINUM_API_KEY };
   const refuse = (status: number, code: string) => Response.json({ error: code, code }, { status });
@@ -586,11 +589,27 @@ export function fakePlatinum(): FakePlatinum {
     return Response.json({ path: `/${name}`, size: bytes.byteLength, version });
   }
 
+  /** The folders a Drive made, per head `files`. */
+  const madeFolders = new WeakMap<Map<string, string | Uint8Array>, Set<string>>();
+  const foldersMade = (files: Map<string, string | Uint8Array>) => [...(madeFolders.get(files) ?? [])];
+
+  /** A Drive's new empty folder ({@link FakePlatinum.storesDriveWrites}). */
+  function driveFolder(files: Map<string, string | Uint8Array>, body: unknown): Response {
+    const { path = '' } = JSON.parse(typeof body === 'string' ? body : '{}') as { path?: string };
+    const name = path.replace(/^\/+|\/+$/g, '');
+    if (!name) return refuse(400, 'bad_request');
+    if ([...files.keys(), ...foldersMade(files)].some((p) => p === name || p.startsWith(`${name}/`))) return refuse(409, 'already_exists');
+    madeFolders.set(files, new Set([...foldersMade(files), name]));
+    return Response.json({ path: `/${name}` });
+  }
+
   /** A Drive's single delete ({@link FakePlatinum.storesDriveWrites}): the file at `path`, or every file below it, leaves the head `files`. */
   function driveRemove(files: Map<string, string | Uint8Array>, path: string): Response {
     const name = path.replace(/^\/+/, '');
     const gone = [...files.keys()].filter((p) => p === name || p.startsWith(`${name}/`));
-    if (gone.length === 0) return refuse(404, 'not_found');
+    const emptied = foldersMade(files).filter((p) => p === name || p.startsWith(`${name}/`));
+    if (gone.length + emptied.length === 0) return refuse(404, 'not_found');
+    for (const p of emptied) madeFolders.get(files)!.delete(p);
     for (const p of gone) files.delete(p);
     return new Response(null, { status: 204 });
   }
@@ -619,7 +638,7 @@ export function fakePlatinum(): FakePlatinum {
     calls.push(call);
     const asked = route === 'diff' ? { from: url.searchParams.get('from'), limit: url.searchParams.has('limit') ? Number(url.searchParams.get('limit')) : null } : {};
     reads.push({ route, path, at: url.searchParams.get(route === 'diff' ? 'to' : 'at'), ...asked });
-    if (held && (!held.match || held.match.test(call)) && (held.volume === null || held.volume === volumeId)) await hold(held.queue, held.ignoreAbort ? undefined : signal);
+    if (held && (!held.match || held.match.test(call)) && (held.volume === null || held.volume === volumeId) && (held.method === null || held.method === method)) await hold(held.queue, held.ignoreAbort ? undefined : signal);
     const fault = faults.find(
       (f) => f.times > 0 && f.match.test(call) && (f.at === undefined || f.at === url.searchParams.get('at')) && (f.volume === undefined || f.volume === volumeId),
     );
@@ -650,6 +669,7 @@ export function fakePlatinum(): FakePlatinum {
     if (knobs.storesDriveWrites && method === 'PUT' && route === 'content' && !url.searchParams.has('at')) return driveWrite(files, path, url.searchParams.get('overwrite') !== 'false', body);
     if (knobs.storesDriveWrites && method === 'DELETE' && route === 'list' && !url.searchParams.has('at')) return driveRemove(files, path);
     if (knobs.storesDriveWrites && method === 'POST' && joined === 'files/move') return driveMove(files, body);
+    if (knobs.storesDriveWrites && method === 'POST' && joined === 'files/folder') return driveFolder(files, body);
     if (method !== 'GET') return refuse(501, 'fake_route_missing');
     if (path.includes('\0') || Buffer.byteLength(path) > 4096 || path.split('/').some((name) => Buffer.byteLength(name) > 255)) return refuse(400, 'bad_request');
     if (route === 'stat') {
@@ -657,7 +677,7 @@ export function fakePlatinum(): FakePlatinum {
       const body = files.get(name);
       if (body === undefined) {
         // As Platinum: a folder is an entry of the version's index too.
-        const folder = emptyFolders.some((f) => f === name || f.startsWith(`${name}/`)) || [...files.keys()].some((p) => p.startsWith(`${name}/`));
+        const folder = [...emptyFolders, ...foldersMade(files)].some((f) => f === name || f.startsWith(`${name}/`)) || [...files.keys()].some((p) => p.startsWith(`${name}/`));
         if (!name || !folder) return refuse(404, 'path_not_found');
         return Response.json({ path: `/${name}`, type: 'dir', size: 0, mtime: LISTED_MTIME, mode: 0o40755, uid: 0, gid: 0, symlink_target: null, version: null, commit_id: at });
       }
@@ -680,7 +700,7 @@ export function fakePlatinum(): FakePlatinum {
       const under = folder ? `${folder}/` : '';
       const recursive = url.searchParams.get('recursive') === 'true';
       const inside = [...files].filter(([p]) => p.startsWith(under));
-      if (folder && inside.length === 0) return refuse(404, 'path_not_found');
+      if (folder && inside.length === 0 && !foldersMade(files).some((f) => f === folder || f.startsWith(under))) return refuse(404, 'path_not_found');
       const entries: Array<{ path: string; type: string; size?: number; mtime: number; mode?: number }> = inside
         .filter(([p]) => recursive || !p.slice(under.length).includes('/'))
         .map(([p, body]) => {
@@ -703,7 +723,7 @@ export function fakePlatinum(): FakePlatinum {
         const segments = p.slice(under.length).split('/').slice(0, -1);
         for (let depth = 1; depth <= (recursive ? segments.length : Math.min(1, segments.length)); depth++) folders.add(`/${under}${segments.slice(0, depth).join('/')}`);
       }
-      for (const empty of emptyFolders.filter((f) => f.startsWith(under))) {
+      for (const empty of [...emptyFolders, ...foldersMade(files)].filter((f) => f.startsWith(under))) {
         const segments = empty.slice(under.length).split('/');
         for (let depth = 1; depth <= (recursive ? segments.length : 1); depth++) folders.add(`/${under}${segments.slice(0, depth).join('/')}`);
       }
@@ -881,7 +901,7 @@ export function fakePlatinum(): FakePlatinum {
       faults = [];
     },
     gate(match, opts) {
-      const gate = { match: match ?? null, queue: [] as Array<() => void>, ignoreAbort: opts?.ignoreAbort === true, volume: opts?.volume ?? null };
+      const gate = { match: match ?? null, queue: [] as Array<() => void>, ignoreAbort: opts?.ignoreAbort === true, volume: opts?.volume ?? null, method: opts?.method ?? null };
       held = gate;
       return {
         pending: () => gate.queue.length,

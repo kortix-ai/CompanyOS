@@ -8,7 +8,7 @@ import { Button } from '../../../../primitives/button';
 import { Input } from '../../../../primitives/input';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../../primitives/popover';
 import { Tabs, TabsList, TabsTrigger } from '../../../../primitives/tabs';
-import { loadGlyphPaths } from '../../../../primitives/glyph-face';
+import { glyphFace, loadGlyphPaths } from '../../../../primitives/glyph-face';
 import {
   COLOR_DOT,
   COLOR_DOT_RAINBOW,
@@ -18,7 +18,6 @@ import {
   SWATCH,
   matchesSearch,
 } from '../../../../primitives/glyph-picker';
-import { glyphComponent } from '../../../../primitives/glyph-registry';
 import { useTranslations } from '../../../../i18n';
 import { cn } from '../../../lib/utils';
 import {
@@ -239,7 +238,7 @@ export function PixelBotCustomizer({
                   <h3 className="text-muted-foreground px-1 pt-2 pb-1 text-xs font-medium">{group.label}</h3>
                   <div className="grid grid-cols-9">
                     {group.names.map((name) => {
-                      const Glyph = glyphComponent(name);
+                      const Glyph = glyphFace(name);
                       if (!Glyph) return null;
                       return iconButton(name, name, <Glyph weight="fill" className="size-[18px]" />);
                     })}

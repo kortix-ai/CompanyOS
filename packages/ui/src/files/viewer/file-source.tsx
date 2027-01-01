@@ -101,6 +101,8 @@ export interface FileSource {
   useBinaryBlob: (filePath: string | null) => BinaryBlobResult;
   /** Download the file to the user's machine. */
   download: (filePath: string, fileName: string) => Promise<unknown>;
+  /** The file's bytes, once, outside React: Copy file, Print and dragging out. */
+  read?: (filePath: string) => Promise<Blob>;
   /** Persist edited text content. Read-only sources may reject. */
   upload: (file: File | Blob, targetPath?: string) => Promise<unknown>;
   /**
@@ -187,8 +189,13 @@ export interface MediaStreamResult {
   active: boolean;
   /** The address to play; null while it is authorized. */
   url: string | null;
-  /** The media element's `onError`: the stream failed, so read the file as a Blob. */
+  /** The media element's `onError`: the stream failed, so read the file as a Blob (or show `error`). */
   onError: () => void;
+  /** Why an active stream cannot play. The viewer shows it with `retry`: nothing reads the file as a Blob. */
+  error?: string | null;
+  retry?: () => void;
+  /** The file in the Drive page, for a file of a session's Drive mount. */
+  driveLink?: string | null;
 }
 
 export interface SharedImageResult {

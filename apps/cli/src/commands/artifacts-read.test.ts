@@ -1,3 +1,4 @@
+import { cliCommand } from '../__tests__/support/cli-command.ts';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,7 +12,7 @@ const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 async function run(args: string[], base: string) {
   const home = mkdtempSync(join(tmpdir(), 'kortix-read-'));
   try {
-    const child = Bun.spawn(['bun', join(import.meta.dir, '..', 'index.ts'), 'artifacts', ...args], {
+    const child = Bun.spawn([...cliCommand, 'artifacts', ...args], {
       cwd: home, stdout: 'pipe', stderr: 'pipe', env: {
         PATH: process.env.PATH ?? '', HOME: home, CI: '1', KORTIX_DISABLE_SANDBOX_ENV_FILE: '1',
         KORTIX_CONFIG_FILE: join(home, 'config.json'), KORTIX_DEFAULT_API_BASE: base,

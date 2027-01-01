@@ -19,6 +19,7 @@ import {
   listBotRuns,
   listBots,
   markBotRead,
+  markBotUnread,
   openBotChat,
   removeBotChannel,
   removeBotImessageHandle,
@@ -40,6 +41,7 @@ import {
   type BotUpdateInput,
 } from '../core/rest/projects-client';
 import { addWorkspaceMemoryNote } from '../core/rest/projects-client/memory';
+import { stopSessions } from './stop-sessions';
 import { prefetchSessionOpen } from './prefetch-session-open';
 import { contract } from './query-contracts';
 import { invalidateProject } from './invalidate-project';
@@ -52,6 +54,8 @@ type ReadOptions = { enabled?: boolean };
 const inventory = contract('inventory');
 /** How often the needs-you feed and the Bot reads re-read (`useNeedsYou`, `useBots`, `useBot`). */
 const NEEDS_YOU_POLL_MS = 15_000;
+/** The poll stops while the page is hidden: coming back to it reads at once, not at the next tick. */
+const feedReads = { refetchInterval: NEEDS_YOU_POLL_MS, refetchOnWindowFocus: 'always' } as const;
 const on = (options: ReadOptions | undefined, ...ids: Id[]) => options?.enabled !== false && ids.every((id) => !!id);
 /** A missing or forbidden Bot does not appear on a retry. */
 const retryUnlessRefused = (count: number, error: unknown) =>
@@ -95,15 +99,19 @@ const refresh = (queryClient: QueryClient, ...keys: (readonly unknown[])[]) => {
 /**
  * The Bots the caller can use (`GET /projects/:id/bots`). `archived: true` adds the archived ones the caller can configure.
  * Re-reads on the needs-you poll while the page is in front, so each row's unread dot, count and status stay current.
+ * A reader that mounts on a list that failed less than one poll ago does not read again: a refetch turns the error back
+ * into loading, so a reader that only the error state mounts would restart the read each time it fails.
  */
-export function useBots(projectId: Id, options?: ReadOptions & { archived?: boolean }) {
+export function useBots(projectId: Id, options?: ReadOptions & { archived?: boolean; poll?: boolean }) {
   const archived = options?.archived === true;
+  const poll = options?.poll !== false;
   return useQuery({
     queryKey: qk.project.botList(projectId ?? '', archived),
     queryFn: async () => withoutDeleted(projectId as string, await listBots(projectId as string, { archived })),
     enabled: on(options, projectId),
     ...inventory,
-    refetchInterval: NEEDS_YOU_POLL_MS,
+    ...(poll ? feedReads : { refetchInterval: false as const }),
+    retryOnMount: (query) => inventory.retryOnMount(query) && Date.now() - query.state.errorUpdatedAt >= NEEDS_YOU_POLL_MS,
   });
 }
 
@@ -199,8 +207,9 @@ function makePrefetchBot(queryClient: QueryClient, projectId: Id): PrefetchBot {
  * `live`: the host knows the Bot is mid-turn and may start a task, so the list re-reads every 5 s
  * even before one runs.
  */
-export function useBotRuns(projectId: Id, botId: Id, options?: ReadOptions & { live?: boolean }) {
+export function useBotRuns(projectId: Id, botId: Id, options?: ReadOptions & { live?: boolean; poll?: boolean }) {
   const live = options?.live === true;
+  const poll = options?.poll !== false;
   return useQuery({
     queryKey: qk.project.botRuns(projectId ?? '', botId ?? ''),
     queryFn: () => listBotRuns(projectId as string, botId as string),
@@ -209,11 +218,13 @@ export function useBotRuns(projectId: Id, botId: Id, options?: ReadOptions & { l
     // While the Bot's turn is busy (`live`), or a task it started runs (a run
     // other than the chat), the list re-reads every 5 s, so a new task, its
     // steps, status and time move on screen; otherwise the inventory
-    // contract's error self-heal applies.
-    refetchInterval: (query) =>
-      live || (query.state.data ?? []).some((run) => run.trigger !== 'chat' && run.status === 'running')
+    // contract's error self-heal applies. `poll: false` pauses the interval.
+    refetchInterval: (query) => {
+      if (!poll) return false;
+      return live || (query.state.data ?? []).some((run) => run.trigger !== 'chat' && run.status === 'running')
         ? BOT_RUNS_LIVE_MS
-        : (inventory.refetchInterval as (q: typeof query) => number | false)(query),
+        : (inventory.refetchInterval as (q: typeof query) => number | false)(query);
+    },
   });
 }
 
@@ -242,18 +253,19 @@ export function useAllBotRuns(projectId: Id, options?: ReadOptions) {
 /**
  * What waits on the caller across the workspace (`GET /workspaces/:id/needs-you`):
  * `{ items, resolved_today, by_bot }`. `bot` keeps one Bot's items (its slug).
- * Re-reads every 15 s. Each item resolves at its own `href`; this read never
+ * Re-reads every 15 s, and when the page comes back to the front. Each item resolves at its own `href`; this read never
  * resolves anything.
  */
-export function useNeedsYou(projectId: Id, options?: ReadOptions & { bot?: string }) {
+export function useNeedsYou(projectId: Id, options?: ReadOptions & { bot?: string; poll?: boolean }) {
   const bot = options?.bot || undefined;
+  const poll = options?.poll !== false;
   return useQuery({
     queryKey: qk.project.needsYou(projectId ?? '', bot),
     // The caller's IANA zone: "Resolved today" starts at their midnight, not UTC's.
     queryFn: () => getNeedsYou(projectId as string, { ...(bot ? { bot } : {}), ...localTimeZone() }),
     enabled: on(options, projectId),
     ...inventory,
-    refetchInterval: NEEDS_YOU_POLL_MS,
+    ...(poll ? feedReads : { refetchInterval: false as const }),
   });
 }
 
@@ -327,6 +339,23 @@ export function useMarkBotRead(projectId: string) {
         queryClient.cancelQueries({ queryKey: qk.project.botLists(projectId) }),
       ]);
       return patchBot(queryClient, projectId, botId, (bot) => ({ ...bot, unread: false }));
+    },
+    onError: (_error, _botId, snapshot) => restore(queryClient, snapshot),
+    onSettled: (): void => refresh(queryClient, qk.project.botLists(projectId)),
+  });
+}
+
+/** Mark the caller's chat with a Bot unread, to come back to it later. The dot shows at once and goes when the server refuses. */
+export function useMarkBotUnread(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<void, unknown, string, Snapshot>({
+    mutationFn: (botId) => markBotUnread(projectId, botId),
+    onMutate: async (botId) => {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: qk.project.bot(projectId, botId) }),
+        queryClient.cancelQueries({ queryKey: qk.project.botLists(projectId) }),
+      ]);
+      return patchBot(queryClient, projectId, botId, (bot) => ({ ...bot, unread: true }));
     },
     onError: (_error, _botId, snapshot) => restore(queryClient, snapshot),
     onSettled: (): void => refresh(queryClient, qk.project.botLists(projectId)),
@@ -521,6 +550,26 @@ const nextEdit = (projectId: string, botId: string) => {
   return seq;
 };
 const isLatestEdit = (projectId: string, botId: string, seq: number) => editSeq.get(`${projectId}:${botId}`) === seq;
+
+/**
+ * Stop the turns that run for an Agent's chat: `mutate(sessionIds)`, the
+ * running workers of the chat (`BotChatWorker.session_id`). Each session's
+ * prompt inbox is held first, as Stop on a session does, so a message queued
+ * behind the turn does not start it again; then the turn is aborted. The chat,
+ * its runs and the Bot lists read again after.
+ */
+export function useStopBotWork(projectId: string, botId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionIds: readonly string[]) => stopSessions(projectId, sessionIds),
+    onError: callerShowsError,
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: qk.project.botChat(projectId, botId) });
+      void queryClient.invalidateQueries({ queryKey: qk.project.botRuns(projectId, botId) });
+      void queryClient.invalidateQueries({ queryKey: qk.project.botLists(projectId) });
+    },
+  });
+}
 
 /**
  * Archive a Bot by id.

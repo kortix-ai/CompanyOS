@@ -252,9 +252,47 @@ The terms fixed before this run asked for a win in both rows with the distant da
 | 6 agent reads, mixed | 4.2 ms away | 94-95 to 77-78 | 121-124 to 100-105 | 14% |
 | both | same machine | 13-14 to 13-14 | 29-36 to 29-34 | not claimed |
 
+**A ChatGPT login that does not run the model** (`packages/llm-gateway/src/pipeline`). OpenAI refuses a model for the whole account when its plan does not include it. The API ranks such a login last for 15 minutes, but a login that is the only one was still asked first on every model call: the refusal (about 0.3 s in prod), a report and one more lookup, before the project's fallback started. The gateway now keeps the refusal per login for 10 minutes and starts at the first fallback. It is keyed on a hash of the credential, so a reconnected, added or removed login is asked at once; with no fallback, or when the fallback fails, nothing changes for the caller. Base `00e67eae39`, stand-ins with prod's median times and an assumed 1 s to the fallback's answer, 60 logins that change every 180 calls, 20/s, 4 alternating rounds of 90 s, no errors, ranges in ms:
+
+| Model call | p50 | p95 | p99 | p99 gain |
+|---|---|---|---|---:|
+| login refused, fallback answers | 1413-1419 to 1083-1091 | 1506-1512 to 1176-1180 | 1526-1530 to 1186-1423 | 7% |
+| healthy login | 101-102 to 101-102 | 106-111 to 106-110 | 107-119 to 109-115 | none |
+
+In three of the four rounds p99 fell 22%. In the fourth 2% of the calls asked a login again, as after a hold ends, so its p99 is one of those calls. With real models the saving is the same 0.3 s of a longer call.
+
+**The same with a second ChatGPT login.** When another login serves the model, the refused one can still come first in the list the API sends, on every call: seen in prod after another login had joined. The API means to rank it last for 15 minutes; why it did not is not proven. The gateway now leaves a login out for 10 minutes after its refusal while another one can serve. It is left out, not put last: after the other login's usage limit, a late refusal would hide that limit and end a chain that retries only transient failures. Base `e026e0128e`, same stand-ins, 1 s to the serving login's answer assumed, 20/s, 4 alternating rounds of 90 s, no errors, ranges in ms:
+
+| Model call | p50 | p95 | p99 | p99 gain |
+|---|---|---|---|---:|
+| first login refuses, second answers | 1349-1353 to 1050-1053 | 1442-1450 to 1140-1145 | 1458-1469 to 1152-1342 | 8% |
+| one healthy login | 101-102 to 101-102 | 106-109 to 107-111 | 109-118 to 111-116 | none |
+
+**The frames a session's computer sends** (`projects/routes/turn-stream.ts`). Every frame (the runtime's pin, a turn's begin and end, the boot claim) read the box, the box again and then its session, one after another. It is now one read: 2 statements fewer on every kind, `runtime_session` 7 to 5 in the test. Base `b831237c5a`, one sequence of three frames, 5 a second, 40 sessions, 4 alternating rounds of 240 s, ranges in ms:
+
+| Frame | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| `runtime_session` | 4.2 ms away | 57-59 to 41 | 118-124 to 101-105 | 11% |
+| `turn_begin` | 4.2 ms away | 132-136 to 114-118 | 175-181 to 157-166 | 5.0% |
+| `end` | 4.2 ms away | 151-155 to 134-137 | 194-200 to 174-177 | 8% |
+| all three | same machine | 9-19 to 8-20 | 26-37 to 22-40 | none |
+
+`turn_begin` is at the 5% line: 8.83 ms gained, 8.75 needed. An earlier run at 10 sequences a second overloaded the old code and is void. From the sixth distant round on, the test server's own idle sweep had parked one of the 40 boxes, so its frames were refused at sign-in on both versions (at most 90 of 3,600 a round). The test database did not wait for its disk on commit; both versions write the same rows.
+
+**The agent names of Needs you** (`lib/needs-you/roster.ts`, `git/mirror.ts` `withStaleMirrorReads`). In prod one person's polls, 15.5 s apart, took either about 80 or about 560 ms: every third or fourth one found the Git mirror past its 60 s refresh interval and waited for a fetch, only to name the agents in the list. That read now follows the rule of page views: the warm mirror answers and is refreshed behind the response, at most 5 minutes old for a push that bypassed Kortix, and never after a move Kortix made. It covers this read alone: a read of the same request that decides access still fetches. The Review list names agents through the same function. Base `4c6963fc6c`, Git host 400 ms, 23 workspaces polled every 1.5 s against a 6 s interval, 4 alternating rounds of 120 s, no errors, ranges in ms:
+
+| Database | p50 | p95 | p99 | p99 gain |
+|---|---|---|---|---:|
+| 4.2 ms away | 94-99 to 93-96 | 560-609 to 133-178 | 600-686 to 157-323 | 46% |
+| same machine | 20 to 19-20 | 447-452 to 28-43 | 464-474 to 38-4899 | none: one round stalled |
+
+In the stalled round the whole test computer stood still for 5.9 s: eight separate git processes froze and ended with the server at the same moment. The other three rounds have a p99 of 38 to 42 ms.
+
 **Looked at, not changed: calls of connected apps** (98,402 a day in prod, p50 967 ms). About 85% of a call is the provider. Kortix adds about 190 ms: 20 statements, already combined in earlier work. Most calls make two requests to the provider: the first checks that the connected account is still the expected one. That check is never remembered, on purpose.
 
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
+
+**Correction: how far away the database was.** "4.2 ms away" in the tables above is one round trip. A statement with a parameter takes two (`DB_PREPARE_STATEMENTS` is off by default, `packages/db/src/client.ts`), so it cost 8.6 ms there and costs about 5 to 6 ms in prod. The milliseconds saved by running fewer statements are therefore overstated about 1.6 times; the percentages less. The verdicts were not measured again: one at the 5% line, such as `turn_begin`, may not hold at prod's distance. Later runs use 1.2 ms each way: 5.3 ms a statement.
 
 **Looked at, not changed: bots list.** 19 to 22 statements, 39 to 48 when it renews the per-Bot counts it keeps for 15 s. Every read is already one query for all Bots.
 
@@ -272,7 +310,7 @@ These are local results for four fixed, public documents and probes, **not** a p
 
 ## Reproduce
 
-Install the frozen API workspace and k6. Run `bash apps/api/scripts/perf/run.sh /absolute/path/to/new-directory` in each checkout with the same harness. Run `node apps/api/scripts/perf/compare.mjs /path/to/base /path/to/head`. Use one quiet machine and no concurrent builds. Here the server was pinned to cores 0–1 and the client to 2–5. The CI job runs both revisions sequentially on one runner when the `test` label is added to a dev PR. It also supports manual dispatch. No remote host or user-supplied route is accepted. `spec` = `/v1/openapi.json`, `docs` = `/v1/docs`, `live` = `/health/live`, `v1live` = `/v1/health/live`.
+Install the frozen API workspace and k6. Run `bash apps/api/scripts/perf/run.sh /absolute/path/to/new-directory` in each checkout with the same harness. Run `node apps/api/scripts/perf/compare.mjs /path/to/base /path/to/head`. It fails when an answer changed, or when both rounds of a route take more than twice the slower base median; p95 and p99 are for the reader. (Until 2026-12-26 it judged p99, and failed identical code compared with itself.) It also runs every night, dev against prod. Use one quiet machine and no concurrent builds. Here the server was pinned to cores 0–1 and the client to 2–5. The CI job runs both revisions sequentially on one runner when the `test` label is added to a dev PR. It also supports manual dispatch. No remote host or user-supplied route is accepted. `spec` = `/v1/openapi.json`, `docs` = `/v1/docs`, `live` = `/health/live`, `v1live` = `/v1/health/live`.
 
 Each revision runs two rounds: 30 s at 12 requests/s for the spec, 60/s each for the other three, then all four at once. These paths contain no resource IDs. Vary negotiation, caller headers, query strings, origin and client. The two fake bearer headers exercise private cache policy, **not** authenticated tenant access. The 32 before-change cases include anonymous, malformed, credential-bearing, revalidation and compressed variants. Each run records its revision's status, stable headers, wire digest and decoded digest once, then holds later responses to them, also under load. `compare.mjs` fails unless the candidate's record equals the base's. Request IDs, trace IDs, timing and transport dates are not stable. The OpenAPI document may differ in its own bytes when a change edits the API; everything else about it may not.
 

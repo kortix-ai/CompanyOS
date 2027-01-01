@@ -11,8 +11,8 @@
 # and `open_access` — the name FAILS CLOSED: without PI_JS_ACCESS_TOKEN the
 # Worker answers 503 unless this input is set, which deploys OPEN_ACCESS=true
 # (pi.kortix.com parity, stated out loud here rather than fallen into).
-# Secrets — CLOUDFLARE_APPS_EDGE_API_TOKEN on the repo (same as pi-router); the
-# two below in the `pi-js` ENVIRONMENT (the job declares it):
+# Secrets — read from the kortix-ci-env blob through GitHub OIDC (aws-env):
+#   CLOUDFLARE_APPS_EDGE_API_TOKEN (same as pi-router),
 #   PI_JS_PREVIEW_TOKEN (the cell's exposure token — the Worker sends it to the
 #   Platinum edge as x-pt-preview-token, so the port stays private),
 #   PI_JS_ACCESS_TOKEN (the bearer the public name requires; optional only when
@@ -43,9 +43,10 @@ jobs:
   deploy:
     runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
     timeout-minutes: 10
-    # The `pi-js` environment stays as the deploy gate. The credentials live
-    # in the AWS Secrets Manager blob kortix-ci-env (.github/actions/aws-env).
-    environment: pi-js
+    # The credentials live in the AWS Secrets Manager blob kortix-ci-env
+    # (.github/actions/aws-env). No GitHub environment is declared: the OIDC
+    # subject is the ref, and the deploy role trusts only the deploying
+    # branches (dispatch from dev).
     permissions:
       contents: read
       id-token: write # OIDC -> AWS Secrets Manager (.github/actions/aws-env)

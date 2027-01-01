@@ -1286,6 +1286,10 @@ html[data-desktop-titlebar='overlay'] [data-side='left'] .kx-titlebar-row {
 html[data-desktop-titlebar='overlay'] [data-side='right'] [data-sidebar='header'] {
   padding-right: var(--kx-titlebar-controls-width);
 }
+/* `.kx-titlebar-trail`: the last row of a full-window layer, up to the right edge. */
+html[data-desktop-titlebar='overlay']:not([data-desktop-fullscreen='true']) .kx-titlebar-trail {
+  padding-right: var(--kx-titlebar-controls-width);
+}
 
 /* The window's one Back (root layout, `DesktopBackButton`). The desktop shell
    has no browser toolbar, so any screen without an in-page exit is a dead end
@@ -1653,6 +1657,31 @@ html[data-desktop='true'] [data-kx-desktop-tabs-on] :is(.h-svh, .h-dvh, .h-scree
    itself with `flex-1 min-h-0` (Drive) scrolls inside, below the strip. */
 html[data-desktop='true'] [data-kx-desktop-tabs-on] {
   max-height: 100svh;
+}
+
+/* No connection: `OfflineBanner` stands above the page, and a view sized to the
+   window gives up its height, as it does for the tab strip above. Without the
+   strip the banner is the window's top row in the desktop app, so it is as tall
+   as the title-bar band. A chat's own offline line would say it twice. */
+[data-kx-offline] {
+  --kx-offline-banner-height: 2rem;
+  max-height: 100svh;
+}
+html[data-desktop-titlebar='overlay'] [data-kx-offline]:not([data-kx-desktop-tabs-on]),
+html[data-desktop-platform='macos'] [data-kx-offline]:not([data-kx-desktop-tabs-on]) {
+  --kx-offline-banner-height: var(--kx-titlebar-inset);
+}
+.kx-offline-banner {
+  height: var(--kx-offline-banner-height);
+}
+html [data-kx-offline] :is(.h-svh, .h-dvh, .h-screen) {
+  height: calc(100svh - var(--kx-offline-banner-height));
+}
+html[data-desktop='true'] [data-kx-offline][data-kx-desktop-tabs-on] :is(.h-svh, .h-dvh, .h-screen) {
+  height: calc(100svh - var(--kx-desktop-tabstrip-height, 0px) - var(--kx-offline-banner-height));
+}
+[data-kx-offline] [data-offline-line] {
+  display: none;
 }
 
 /* Below the sidebar breakpoint, its docked cookie does not describe the

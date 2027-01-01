@@ -72,6 +72,7 @@ import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
 import { logWindowDecision } from '../../shared/log-window';
 import { PlatinumHttpError } from '../../shared/platinum';
+import { TimeoutError, withTimeout } from '../../shared/with-timeout';
 import { assertUploadName, assertUploadType, UPLOAD_SNIFF_BYTES } from '../../shared/upload-type-policy';
 import { PROVIDER_REMOVED_KEY } from '../reaping/archived-box-removal';
 
@@ -253,7 +254,17 @@ function startCommit(volume: WorkspaceVolume): Promise<void> {
 async function freshen(sessionId: string, volume: WorkspaceVolume, requestedAt: number): Promise<void> {
   const began = performance.now();
   for (let look = 0; ; look++) {
-    const behind = await whatIsMissing(sessionId, volume, requestedAt);
+    let behind: Behind | null;
+    try {
+      // A shared checkpoint can take 120s (including the older queued one),
+      // but this HTTP read must yield before the server's 25s deadline. Keep
+      // the checkpoint running for other readers; never serve its old snapshot.
+      behind = await withTimeout(whatIsMissing(sessionId, volume, requestedAt), Math.max(1, (freshenWaitMs || 8_000) - (performance.now() - began)), 'Workspace freshness');
+    } catch (cause) {
+      if (!(cause instanceof TimeoutError)) throw cause;
+      logRefusal('pending', { session_id: sessionId, waited_ms: Math.round(performance.now() - began), reason: 'freshness_timeout' }, 'info');
+      throw syncPending(503, cause);
+    }
     const waited = Math.round(performance.now() - began);
     if (!behind) {
       if (look > 0) logger.info('[workspace-volume] a read waited for the box’s last writes', { session_id: sessionId, waited_ms: waited, looks: look + 1 });
@@ -434,10 +445,42 @@ export async function listWorkspaceFiles(sessionId: string, sessionMetadata: unk
 }
 
 export async function readWorkspaceFile(sessionId: string, sessionMetadata: unknown, rawPath: string | undefined, requestedAt: number, range?: string): Promise<{ path: string; response: Response }> {
-  const volume = await volumeOf(sessionId, sessionMetadata);
-  const path = volumePath(rawPath, { allowRoot: false });
-  await freshen(sessionId, volume, requestedAt);
-  return { path, response: await readVolumeFile(storage(volume), path, range) };
+  const began = performance.now();
+  let identityMs: number | null = null;
+  let freshnessMs: number | null = null;
+  let contentMs: number | null = null;
+  let stage: 'identity' | 'path' | 'freshness' | 'content' = 'identity';
+  let status: number | null = null;
+  try {
+    const volume = await volumeOf(sessionId, sessionMetadata);
+    identityMs = performance.now() - began;
+    stage = 'path';
+    const path = volumePath(rawPath, { allowRoot: false });
+    stage = 'freshness';
+    const freshening = performance.now();
+    await freshen(sessionId, volume, requestedAt);
+    freshnessMs = performance.now() - freshening;
+    stage = 'content';
+    const reading = performance.now();
+    const response = await readVolumeFile(storage(volume), path, range);
+    contentMs = performance.now() - reading;
+    status = response.status;
+    return { path, response };
+  } finally {
+    const totalMs = performance.now() - began;
+    const outcome = status === null ? stage : status >= 400 ? 'http_error' : totalMs >= 1_000 ? 'slow' : 'ok';
+    // Fixed keys bound log volume and cardinality. A fast read cannot hide a slow
+    // or failed one. No path, IDs, headers, provider text or file bytes are logged.
+    const { log, suppressed } = logWindowDecision(`workspace-volume content timing ${outcome}`, Date.now());
+    if (log) logger.info('[workspace-volume] content read stage timings', {
+      outcome, status, total_ms: Math.round(totalMs),
+      incomplete_stage_ms: status === null ? Math.round(totalMs - (identityMs ?? 0) - (freshnessMs ?? 0)) : null,
+      identity_ms: identityMs === null ? null : Math.round(identityMs),
+      freshness_ms: freshnessMs === null ? null : Math.round(freshnessMs),
+      content_headers_ms: contentMs === null ? null : Math.round(contentMs),
+      suppressed,
+    });
+  }
 }
 
 /** Metadata only: do not download the file to answer a native image probe. */

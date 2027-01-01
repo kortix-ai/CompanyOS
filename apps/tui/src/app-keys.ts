@@ -48,7 +48,7 @@ export type Route =
   | 'goals'
   | 'memory'
   | 'spaces'
-  | 'loops'
+  | 'triggers'
   | 'audit';
 
 /** The regions Tab cycles through. */

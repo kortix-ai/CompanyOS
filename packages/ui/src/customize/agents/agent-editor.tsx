@@ -109,9 +109,7 @@ import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { UiLink as Link, useUiComponents, useUiPathname, useUiRouter, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
 import { isEqualBotAvatar } from '@kortix/shared/pixel-bot-avatar';
 import type { BotAvatar } from '@kortix/shared';
-import { AgentConnections } from '../access/agent-connections';
 import type { RulesDraftHost } from '../connectors/detail/connector-tools';
-import { SecretsPage } from '../secrets/secrets-page';
 import { configEntitySourcePath } from '../sections/component/config-entity-source-path';
 import {
   AgentConfigSections,
@@ -127,9 +125,7 @@ import { useAgentGrant } from '../shared/agent-resource-scope';
 import { CapabilityShellEmbedProvider } from '../shared/capability-page-shell';
 import { LeaveGuardProvider, useUnsavedChangesGuard } from '../shared/leave-guard';
 import { toArray } from '../shared/utils';
-import { ExtensionsPage, SkillsPage, ToolsPage } from '../skills/skills-page';
 import { useTriggerControls } from '../triggers/schedule/trigger-controls';
-import { TriggersPage } from '../triggers/triggers-page';
 import { editConfigPrompt, useConfigureThread } from '../use-configure-thread';
 import { useDeleteAgent } from './use-delete-agent';
 import { AgentApprovalRules } from './agent-approval-rules';
@@ -147,7 +143,7 @@ import {
 } from './agent-editor-parts';
 import { AgentBrowser } from './agent-browser';
 import { AgentFolderRows, AgentIdentity, useAvailableCapabilities } from './agent-identity';
-import { AgentInstructions } from './agent-instructions';
+import { AgentInstructions, ExtensionsPage, SkillsPage, ToolsPage, SecretsPage, TriggersPage, AgentConnections } from './lazy-agent-panels';
 import { AgentKortixView } from './agent-kortix-view';
 import { AgentMemory } from './agent-memory';
 import { AgentModelView } from './agent-model-view';

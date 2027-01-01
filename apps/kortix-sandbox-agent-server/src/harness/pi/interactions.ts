@@ -458,6 +458,8 @@ export interface AskRelayAnswer {
   grant?: string
   /** Question: answers that release the call at once (a chat channel posts the question and the reply is a new turn). */
   answers?: string[][]
+  /** The stored ask's Review link: the parked call names it, so the agent can pass it to whoever decides. */
+  reviewUrl?: string
 }
 
 /**
@@ -467,9 +469,22 @@ export interface AskRelayAnswer {
  */
 export const DEFAULT_LIVE_WAIT_MS = 180_000
 
-/** The call's outcome when it parked: the ask stays open in apps/api, and its answer arrives as a new message. */
-export const PARKED = 'parked' as const
-export type Parked = typeof PARKED
+/**
+ * The call's outcome when it parked: the ask stays open in apps/api, and its answer arrives as a
+ * new message. `reviewUrl`: its Review link, when apps/api answered the relay before it parked.
+ */
+export type Parked = { parked: true; reviewUrl?: string }
+
+export function isParked(value: unknown): value is Parked {
+  return typeof value === 'object' && value !== null && 'parked' in value
+}
+
+/** What a parked call adds for the agent when it has a Review link. */
+export function reviewLinkNote(reviewUrl: string | undefined): string {
+  return reviewUrl
+    ? ` Its Review link is ${reviewUrl} : give it to the person who decides, or to the session that started you. The link grants nothing.`
+    : ''
+}
 
 /**
  * The key an approval and the agent's re-run of the same call share: the tool and its canonical
@@ -514,6 +529,7 @@ type PermissionEntry = {
   /** `relaying`: registered, apps/api not answered yet, nothing on the wire. `asked`: published, waiting for a person. */
   phase: 'relaying' | 'asked'
   timer?: ReturnType<typeof setTimeout>
+  reviewUrl?: string
 }
 
 type QuestionEntry = {
@@ -522,6 +538,7 @@ type QuestionEntry = {
   askedAt: string
   parkable: boolean
   timer?: ReturnType<typeof setTimeout>
+  reviewUrl?: string
 }
 
 export class PermissionBroker {
@@ -591,7 +608,7 @@ export class PermissionBroker {
   }
 
   /**
-   * Resolves with the person's reply, or `PARKED` when nobody answered live: the
+   * Resolves with the person's reply, or `Parked` when nobody answered live: the
    * call does not run, the ask stays open in apps/api, and an approval reaches
    * the agent as a new message. Never rejects.
    */
@@ -628,6 +645,7 @@ export class PermissionBroker {
       return 'once'
     }
     entry.phase = 'asked'
+    entry.reviewUrl = relayed?.reviewUrl
     this.publish({ type: 'permission.asked', properties: { ...request } })
     this.onChange?.()
     entry.timer = liveWaitTimer(relayed?.liveWaitMs, () => void this.park(request.id))
@@ -644,13 +662,13 @@ export class PermissionBroker {
     return true
   }
 
-  /** Stop holding the call: it resolves `PARKED`, and the request stays open in apps/api. */
+  /** Stop holding the call: it resolves `Parked`, and the request stays open in apps/api. */
   park(id: string): boolean {
     const entry = this.take(id)
     if (!entry) return false
     // A relaying ask was never on the wire: nothing to withdraw there.
     if (entry.phase === 'asked') this.publish({ type: 'permission.parked', properties: { sessionID: this.sessionID, requestID: id } })
-    entry.resolve(PARKED)
+    entry.resolve({ parked: true, reviewUrl: entry.reviewUrl })
     if (entry.phase === 'asked') this.onChange?.()
     return true
   }
@@ -707,7 +725,7 @@ export class QuestionBroker {
   ) {}
 
   /**
-   * Resolves with the answers; null when dismissed; `PARKED` when nobody answered live and the
+   * Resolves with the answers; null when dismissed; `Parked` when nobody answered live and the
    * question waits in apps/api (its answer arrives as a new message). A question that is not
    * `parkable` (a workflow run approval) resolves null where another one parks. Never rejects.
    */
@@ -731,6 +749,7 @@ export class QuestionBroker {
           this.reply(request.id, answer.answers)
           return
         }
+        entry.reviewUrl = answer?.reviewUrl
         entry.timer = liveWaitTimer(answer?.liveWaitMs, () => void this.park(request.id))
       })
     })
@@ -761,7 +780,7 @@ export class QuestionBroker {
     if (!entry.parkable) return this.reject(id)
     this.take(id)
     this.publish({ type: 'question.parked', properties: { sessionID: this.sessionID, requestID: id } })
-    entry.resolve(PARKED)
+    entry.resolve({ parked: true, reviewUrl: entry.reviewUrl })
     this.onChange?.()
     return true
   }

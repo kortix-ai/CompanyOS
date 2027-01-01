@@ -39,6 +39,9 @@ export interface ExplorerCapabilities {
   hiddenToggle: boolean;
   /** Per-file git-status chip in the preview modal header. */
   gitStatusChip: boolean;
+  /** True when the paths are the open session's: a Paste stops once the page
+   *  shows another session. Absent: a session switch changes nothing here. */
+  followsSession?: boolean;
   /** "New file" in the New menu (an empty file). Off where people only upload. */
   newFile?: boolean;
   /** False for a folder that holds folders only (Files' top level and `/Users`):

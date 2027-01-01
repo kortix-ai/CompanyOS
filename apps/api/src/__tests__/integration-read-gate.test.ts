@@ -43,7 +43,8 @@ const READS: Array<[path: string, statements: number | null, fields: string]> = 
   ['/v1/workspaces/:w/goals', 17, 'goals'],
   // No budget: it starts the risk rating of open requests, and counts what of that ends before the answer.
   ['/v1/workspaces/:w/review/items', null, 'review_items next_cursor low_risk_ready_total'],
-  ['/v1/workspaces/:w/review/summary', 31, 'needs_you_total needs_you_by_session segment_totals'],
+  // 2 of them read whether the caller may decide: who may not is not waited on (#15071).
+  ['/v1/workspaces/:w/review/summary', 33, 'needs_you_total needs_you_by_session segment_totals'],
   ['/v1/workspaces/:w/secrets', 24, 'items required optional can_manage manifest_status manifest_path agent_scope'],
   ['/v1/workspaces/:w/sessions', 33, '[]'],
   ['/v1/workspaces/:w/sessions?q=nothing&parent=root', 20, '[]'],

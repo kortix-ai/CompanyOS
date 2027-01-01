@@ -30,6 +30,7 @@ import { PROJECT_ACTIONS } from '../iam/actions';
 import { isGatewayKey } from '../shared/crypto';
 import { recordGatewayTrace } from '../shared/gateway-logs';
 import { recordUsageEvent } from '../shared/usage-events';
+import { errorChain } from '../shared/error-cause';
 import { isPureHoldRefund, reconcileBillingHold } from './billing-hold-reconciliation';
 import { type BudgetCrossing, checkBudget, releaseBudgetReservation } from './budgets';
 import { validateGatewayKey } from './gateway-keys';
@@ -557,8 +558,29 @@ export async function recordGatewayUsage(event: UsageEvent): Promise<void> {
             ? { upstreamProvider: event.upstream.provider, upstreamModel: event.upstream.model }
             : {}),
         },
+      }).catch((error: unknown) => {
+        // The account can be deleted after admission while the upstream runs.
+        // Its usage/wallet rows cascade away too: acknowledge this terminal
+        // outcome, never recreate the account or try to debit its missing wallet.
+        // Only this insert's account FK is expected; all other failures retry.
+        for (const cause of errorChain(error)) {
+          if (cause.code === '23503' && (
+            cause.constraint_name === 'usage_events_account_id_accounts_account_id_fk' ||
+            cause.constraint_name === 'usage_events_account_id_fkey'
+          )) {
+            logger.info('[gateway] usage settlement discarded: account no longer exists', {
+              requestId: event.requestId,
+              billingMode: event.billingMode,
+              finalCostUsd: event.finalCost,
+              upstreamCostUsd: event.upstreamCost,
+            });
+            return undefined;
+          }
+        }
+        throw error;
       });
 
+  if (usageEventId === undefined) return;
   if (!config.KORTIX_BILLING_INTERNAL_ENABLED) return;
 
   // What this request owes Kortix: the BYOK fee on the customer's own key,

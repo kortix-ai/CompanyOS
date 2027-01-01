@@ -4,6 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { canaryEvent } from './prompt-latency-bench';
 
+// Two processes read two clocks, so a loaded CI runner adds scheduling skew. The
+// error the test looks for is the missing one-second attach gap, five times this.
+const CLOCK_SKEW_MS = 200;
+
 // The contract is the real bench process, HTTP requests and SSE reader. No model or cloud calls.
 for (const mode of ['text', 'reasoning', 'snapshot', 'snapshot-only', 'untyped', 'no-answer', 'empty', 'unrelated', 'failed', 'three-turns', 'native-stop', 'native-aborted', 'native-aborted-three-turns', 'native-unrelated-aborted']) {
   test.concurrent(`local canary measures assistant answer text: ${mode}`, async () => {
@@ -157,13 +161,13 @@ for (const mode of ['text', 'reasoning', 'snapshot', 'snapshot-only', 'untyped',
         if (mode === 'snapshot-only') expect(t.firstTokenMs).toBeNull();
         else if (mode.startsWith('native-')) expect(t.firstTextMs).toBe(t.firstTokenMs);
         else expect(t.firstTextMs).toBeGreaterThan(t.firstTokenMs);
-        expect(Math.abs(t.firstTextMs - (answerAt - sentAt))).toBeLessThan(40);
-        expect(Math.abs(t.createToFirstTextMs - (answerAt - createdAt))).toBeLessThan(40);
+        expect(Math.abs(t.firstTextMs - (answerAt - sentAt))).toBeLessThan(CLOCK_SKEW_MS);
+        expect(Math.abs(t.createToFirstTextMs - (answerAt - createdAt))).toBeLessThan(CLOCK_SKEW_MS);
         const gap = sentAt - createdAt - s.readyMs;
         expect(gap).toBeGreaterThan(950);
         // The peer handles each request after the client's clock starts. Allow
         // loopback scheduling skew, but not the missing one-second attach gap.
-        expect(Math.abs(t.createToFirstTextMs - s.readyMs - gap - t.firstTextMs)).toBeLessThan(40);
+        expect(Math.abs(t.createToFirstTextMs - s.readyMs - gap - t.firstTextMs)).toBeLessThan(CLOCK_SKEW_MS);
         if (mode === 'reasoning') expect(t.firstTextMs).toBeGreaterThan(80);
         if (mode === 'failed' || mode.startsWith('native-aborted')) {
           expect(event.canary_cold_first_text_ms).toBeNull();

@@ -34,6 +34,7 @@ import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FilePreviewSheet } from '@/components/files/FilePreviewSheet';
+import { mediaItem, uniqueMedia, type MediaItem } from '@/lib/files/media-items';
 import { KortixBottomSheetModal, useSheetHandle, type SheetRef } from '@/components/kortix/sheet';
 import { SheetTextInput } from '@/components/kortix/SheetInput';
 import { SettingsGroup, SettingsRow } from '@/components/kortix/settings-list';
@@ -61,6 +62,9 @@ interface SessionFilesSheetProps {
   onSelect: (file: SessionFile) => void;
 }
 
+/** Opens a listed file, with the list's images and videos to swipe to. */
+export type PreviewSessionFile = (file: SessionFile, gallery: readonly MediaItem[]) => void;
+
 /** Memoized: the composer around it re-renders on every keystroke and passes stable props. */
 export const SessionFilesSheet = React.memo(React.forwardRef<SheetRef, SessionFilesSheetProps>(
   ({ sessionId, sandboxUrl, onSelect }, ref) => {
@@ -70,6 +74,7 @@ export const SessionFilesSheet = React.memo(React.forwardRef<SheetRef, SessionFi
       const pageBackground = THEME[tone].background;
     const [open, setOpen] = React.useState(false);
     const [previewFile, setPreviewFile] = React.useState<SessionFile | null>(null);
+    const [gallery, setGallery] = React.useState<readonly MediaItem[]>([]);
     const modalRef = useSheetHandle(ref, () => setOpen(true));
     // The previewed file's text, once it has loaded: what the title row's Copy copies.
     const [copyText, setCopyText] = React.useState('');
@@ -87,9 +92,10 @@ export const SessionFilesSheet = React.memo(React.forwardRef<SheetRef, SessionFi
           {open && sessionId ? (
             <SessionFilesBody
               sessionId={sessionId}
-              onPreview={(file) => {
+              onPreview={(file, around) => {
                 haptics.tap();
                 setPreviewFile(file);
+                setGallery(around);
                 previewSheetRef.current?.open();
               }}
             />
@@ -102,11 +108,12 @@ export const SessionFilesSheet = React.memo(React.forwardRef<SheetRef, SessionFi
         <FilePreviewSheet
           ref={previewSheetRef}
           file={previewFile}
+          gallery={gallery}
           sandboxUrl={sandboxUrl}
           pushed
-          onAdd={() => {
+          onAdd={(file) => {
             modalRef.current?.dismiss();
-            if (previewFile) onSelect(previewFile);
+            if (previewFile) onSelect({ ...previewFile, name: file.name, path: file.path });
           }}
           onDismiss={() => setPreviewFile(null)}
         />
@@ -121,7 +128,7 @@ function SessionFilesBody({
   onPreview,
 }: {
   sessionId: string;
-  onPreview: (file: SessionFile) => void;
+  onPreview: PreviewSessionFile;
 }) {
   const insets = useSafeAreaInsets();
   const thread = useRuntimeThread(sessionId);
@@ -132,13 +139,7 @@ function SessionFilesBody({
   const [restHeight, setRestHeight] = React.useState<number | null>(null);
 
   const files = React.useMemo(() => deriveSessionFiles(thread?.messages), [thread]);
-  const groups = React.useMemo(() => {
-    const matches = filterSessionFiles(files, query);
-    return [
-      { title: null, files: matches.filter((file) => !isSupportingFile(file)) },
-      { title: 'Other files', files: matches.filter(isSupportingFile) },
-    ].filter((group) => group.files.length > 0);
-  }, [files, query]);
+  const matches = React.useMemo(() => filterSessionFiles(files, query), [files, query]);
 
   return (
     <SheetScrollView
@@ -170,30 +171,9 @@ function SessionFilesBody({
         />
       ) : null}
 
-      {groups.map((group) => (
-        <View key={group.title ?? ''}>
-          {group.title ? (
-            <Text variant="muted" className="mb-2 px-2">
-              {group.title}
-            </Text>
-          ) : null}
-          {/* `bg-secondary`: in dark mode `card` equals the sheet's `popover`. */}
-          <SettingsGroup>
-            {group.files.map((file) => (
-              <SettingsRow
-                key={file.key}
-                icon={showFileTypeIcon(file.kind, file.name)}
-                label={file.name}
-                // "File" says nothing the glyph does not; only a recognized kind shows.
-                value={isSupportingFile(file) ? undefined : sessionFileKindLabel(file)}
-                onPress={() => onPreview(file)}
-              />
-            ))}
-          </SettingsGroup>
-        </View>
-      ))}
+      <SessionFileGroups files={matches} onPreview={onPreview} />
 
-      {groups.length === 0 ? (
+      {matches.length === 0 ? (
         <View className="items-center py-6">
           <Text variant="muted">
             {files.length === 0 ? 'No files in this session yet' : 'No matching files'}
@@ -202,4 +182,40 @@ function SessionFilesBody({
       ) : null}
     </SheetScrollView>
   );
+}
+
+/**
+ * The files' rows: what the user came for (under `title`), then "Other files".
+ * Shared with the session panel (`SessionPanelSheet`).
+ */
+export function SessionFileGroups({
+  files,
+  title,
+  onPreview,
+}: {
+  files: SessionFile[];
+  /** The first group's title. Omit where the sheet's title already names it. */
+  title?: string;
+  onPreview: PreviewSessionFile;
+}) {
+  // A group without a row draws nothing (`SettingsGroup`).
+  const groups = [
+    { title, files: files.filter((file) => !isSupportingFile(file)) },
+    { title: 'Other files', files: files.filter(isSupportingFile) },
+  ];
+
+  return groups.map((group) => (
+    <SettingsGroup key={group.title ?? ''} title={group.title}>
+      {group.files.map((file) => (
+        <SettingsRow
+          key={file.key}
+          icon={showFileTypeIcon(file.kind, file.name)}
+          label={file.name}
+          // "File" says nothing the glyph does not; only a recognized kind shows.
+          value={isSupportingFile(file) ? undefined : sessionFileKindLabel(file)}
+          onPress={() => onPreview(file, uniqueMedia(files.map(({ path, uri }) => mediaItem({ path, url: uri }))))}
+        />
+      ))}
+    </SettingsGroup>
+  ));
 }

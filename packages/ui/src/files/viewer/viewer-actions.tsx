@@ -34,8 +34,12 @@ import Hint from '../../primitives/hint';
 import Loading from '../../primitives/loading';
 import { Popover, PopoverAnchor, PopoverContent } from '../../primitives/popover';
 import { ViewerDownloadButton } from '../renderers/shared/viewer-download-button';
-import { downloadFile } from '../../internal/files/runtime-files';
+import { downloadFile, readFileAsBlob } from '../../internal/files/runtime-files';
+import { FileContextMenu } from '../actions/file-menu';
+import { OpenInDrive } from '../actions/open-in-drive';
+import { downloadTarget, type FileTarget } from '../actions/file-operations';
 import { Copy } from '../../icons/copy';
+import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { SolidCheckIcon } from '../../internal/icons/solid-check-icon';
 import { usePublicShareLink } from '../../internal/share/use-public-share-link';
 import {
@@ -47,6 +51,7 @@ import {
 import { track } from '../../lib/telemetry';
 import { cn } from '../../lib/utils';
 import { useInPanelTab } from './in-panel-tab';
+import { useOverPage } from './over-page';
 import { useIsExpanded, useToggleExpanded } from '../../internal/stores/kortix-computer-store';
 import type { CreateSessionPublicShareInput } from '@kortix/sdk';
 import {
@@ -81,6 +86,9 @@ export interface ViewerDownload {
   fileName: string;
   /** The source's own download, for a file the open session does not hold. */
   run?: (path: string, fileName: string) => Promise<unknown>;
+  /** That source's bytes and id, so the desktop app can name the finished download. */
+  read?: FileTarget['source']['read'];
+  sourceId?: string;
 }
 
 /** Size and shape of every icon button inside the address pill. */
@@ -101,14 +109,15 @@ export function fileShareInput(
 /**
  * The folders above a file, as the pill shows them: `/workspace/src/pages/Home.tsx`
  * → `['src', 'pages']`. The sandbox root is implied, so it is never shown.
+ * `label` names a folder that shows another name than its stored one.
  */
-export function pathCrumbs(path: string | undefined): string[] {
+export function pathCrumbs(path: string | undefined, label?: (path: string) => string | undefined): string[] {
   if (!path) return [];
   const parts = path
     .replace(/^\/workspace(?=\/|$)/, '')
     .split('/')
     .filter(Boolean);
-  return parts.slice(0, -1);
+  return parts.slice(0, -1).map((part, i) => label?.(`/${parts.slice(0, i + 1).join('/')}`) ?? part);
 }
 
 /**
@@ -120,37 +129,62 @@ export function pathCrumbs(path: string | undefined): string[] {
 export function ViewerPathPill({
   icon,
   path,
+  pathLabel,
   fileName,
   nameRef,
+  target,
   children,
   className,
 }: {
   icon: React.ReactNode;
   path?: string;
+  /** The name a folder shows in place of its stored one, as the host's own breadcrumb does. */
+  pathLabel?: (path: string) => string | undefined;
   fileName: string;
   /** The name element, for a host that measures whether it is still readable. */
   nameRef?: React.Ref<HTMLSpanElement>;
+  /** The file the pill names: a right-click on it offers everything the file does. */
+  target?: FileTarget;
   /** The file's actions — `RefreshButton`, `ViewerActions`. */
   children?: React.ReactNode;
   className?: string;
 }) {
-  const crumbs = pathCrumbs(path);
-  return (
-    <span className={cn('bg-muted flex min-w-0 flex-1 items-center gap-1 rounded-lg p-1', className)}>
-      <span className="flex h-6 min-w-6 shrink-0 items-center justify-center">{icon}</span>
-      <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm" title={path}>
+  const crumbs = pathCrumbs(path, pathLabel);
+  // The window over the page names the file in its own bar.
+  const named = !!useOverPage();
+  const name = (
+      <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
         {crumbs.length > 0 && (
           <span className="text-muted-foreground min-w-0 shrink-[3] truncate">
-            {crumbs.join(' / ')} /
+            {crumbs.join(' / ')}{named ? null : ' /'}
           </span>
         )}
-        <span ref={nameRef} className="text-foreground min-w-0 truncate font-medium">
-          {fileName}
-        </span>
+        {named ? null : (
+          <span ref={nameRef} className="text-foreground min-w-0 truncate font-medium">
+            {fileName}
+          </span>
+        )}
       </span>
-      {children && <ButtonGroup className="shrink-0">{children}</ButtonGroup>}
+  );
+  const pill = (
+    <span className={cn('bg-muted flex min-w-0 flex-1 items-center gap-1 rounded-lg p-1', className)}>
+      <span className="flex h-6 min-w-6 shrink-0 items-center justify-center">{icon}</span>
+      {path ? (
+        <Hint label={path} side="bottom" className="max-w-96 break-all">
+          {name}
+        </Hint>
+      ) : (
+        name
+      )}
+      {children && (
+        <ButtonGroup className="shrink-0">
+          {children}
+          <OpenInDrive href={target?.driveLink} variant="ghost" className={PILL_ICON_BUTTON} />
+        </ButtonGroup>
+      )}
     </span>
   );
+  return target ? <FileContextMenu target={target} everyRow>{pill}</FileContextMenu> : pill;
 }
 
 /**
@@ -489,7 +523,11 @@ export function ViewerDownloadAction({
     if (pending) return;
     setPending(true);
     try {
-      await (download.run ?? downloadFile)(download.path, download.fileName);
+      await downloadTarget({
+        path: download.path,
+        name: download.fileName,
+        source: { id: download.sourceId ?? 'sandbox-workspace', download: download.run ?? downloadFile, read: download.read ?? (download.run ? undefined : readFileAsBlob) },
+      });
       track('deliverable_downloaded', { scope: 'one' });
     } catch {
       // The browser reports its own failure; the control just needs to recover.
@@ -550,6 +588,7 @@ export function RefreshButton({
  *
  * Absent on mobile, where the drawer never reads `isExpanded` and the control
  * would be dead weight. Self-gating so every toolbar can mount it the same way.
+ * In the window over the page (`FileOverPage`), whose bar holds full screen, it moves the file to the page's right panel.
  */
 export function PanelWidthButton({
   isMobile,
@@ -561,21 +600,23 @@ export function PanelWidthButton({
   const isExpanded = useIsExpanded();
   const toggleExpanded = useToggleExpanded();
   const inTab = useInPanelTab();
+  const overPage = useOverPage();
+  const tMedia = useTranslations('mediaViewer');
 
-  if (isMobile || inTab) return null;
+  if ((isMobile && !overPage) || inTab) return null;
 
-  const label = isExpanded ? 'Exit full screen' : 'Full screen';
+  const label = overPage ? tMedia('openInPanel') : isExpanded ? 'Exit full screen' : 'Full screen';
 
   return (
     <Hint label={label} side="bottom">
       <Button
         variant={variant}
         size="icon"
-        onClick={toggleExpanded}
+        onClick={overPage ? overPage.toPanel : toggleExpanded}
         aria-label={label}
         className="shrink-0 active:scale-[0.96]"
       >
-        {isExpanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+        {overPage ? <SidebarGlyph mirrored className="size-3.5" /> : isExpanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
       </Button>
     </Hint>
   );

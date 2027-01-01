@@ -122,7 +122,7 @@ Names: `ChangeList`, `ChangeSummary`, `DiffLayoutToggle`, `ExpandAllButton`, `us
 
 ## `@kortix/ui/files`
 
-`driveDisplayLabel` gives a Drive its display name. `DriveActionRow` is the action row above a file listing. `ListingSkeleton` draws the listing's placeholder rows while it loads.
+`driveDisplayLabel` gives a Drive its display name, and `driveMountHint` the path sessions see the project folder at. `DriveActionRow` is the action row above a file listing. `ListingSkeleton` draws the listing's placeholder rows while it loads.
 
 Source: `src/files/index.ts`. Browse and edit files. Workspace files are the git-backed repo; sandbox files are a live session workspace.
 
@@ -137,7 +137,7 @@ import { ProjectFilesView } from '@kortix/ui/workspace';
 <FilePreviewHost /> // Once on pages without a side panel.
 ```
 
-Names: `saveDriveFile`, `useDismissDriveConflict`, `useDriveAvailability`, `useDriveConflicts`, `useDriveFolder`, `useFolderAccess`, `useFolderPrincipals`, `useInvalidateDrives`, `useProjectDrive`, `useShareFolder`, `useUnshareFolder`, `FilesStoreProvider`, `getFileIcon`, `FilePreviewHost`, `ChangeRequestDetailDialog`, `DiffRenderer`, `DriveExplorer`, `DriveUploadTray`, `FileExplorerPage`, `FileThumbnail`, `ProjectFilesProvider`, `useProjectContext`, `FileExplorerSourceProvider`, `ExplorerQueryResult`, `FileExplorerSource`, `gitRefExplorerSource`, `useChangeRequestRecovery`, `changeRequestKeys`, `openChangeRequestListQuery`, `useChangeRequestDiff`, `useChangeRequestMergePreview`, `useCloseChangeRequest`, `useMergeChangeRequest`, `useRequestChangesOnChangeRequest`, `useSelectedVersion`, `workspaceFileSource`, `useWorkspaceSearch`, `SandboxFileExplorer`, `CodeEditor` (the CodeMirror editor, loaded as its own chunk on first render). Files storage: `DriveStorageSummary` (a workspace's storage against its limit, with folder-mount warnings), `StorageMeter`, `StorageNotice`, `StorageTone`, `storageTone`, `formatStorageBytes`, `useDriveUsage`, `useDriveLimitMessage` (the readable message of a storage refusal), `useFolderMountNotice`. Drive URLs: `drivePathToParam`, `drivePathFromParam` (the folder in view as Drive's `?path=` value; the caller's own folder is `~`), `driveUrlWithPath`. Items at "Can list" (the caller sees the name only): `ListedItemDialog` (the Request access dialog for one such item: `node`, `workspaceId`, `request`, `onClose`), `ListedAccessRequest` (what the optional `FileExplorerSource.useListedAccessRequest` returns: `workspaceId` and `requestFor(node)`; without it no item shows by name only)
+Names: `saveDriveFile`, `useDismissDriveConflict`, `useDriveAvailability`, `useDriveConflicts`, `useDriveFolder`, `useFolderAccess`, `useFolderPrincipals`, `useInvalidateDrives`, `useProjectDrive`, `useShareFolder`, `useUnshareFolder`, `FilesStoreProvider`, `getFileIcon`, `FilePreviewHost`, `ChangeRequestDetailDialog`, `DiffRenderer`, `DriveExplorer`, `DriveUploadTray`, `FileExplorerPage`, `FileThumbnail`, `ProjectFilesProvider`, `useProjectContext`, `FileExplorerSourceProvider`, `ExplorerQueryResult`, `FileExplorerSource`, `gitRefExplorerSource`, `useChangeRequestRecovery`, `changeRequestKeys`, `openChangeRequestListQuery`, `useChangeRequestDiff`, `useChangeRequestMergePreview`, `useCloseChangeRequest`, `useMergeChangeRequest`, `useRequestChangesOnChangeRequest`, `useSelectedVersion`, `workspaceFileSource`, `useDriveMediaStream` (a Drive video or audio file as a range stream, for a host with `UiHostConfig.driveMediaPath`), `useWorkspaceSearch`, `SandboxFileExplorer`, `CodeEditor` (the CodeMirror editor, loaded as its own chunk on first render). Files storage: `DriveStorageSummary` (a workspace's storage against its limit, with folder-mount warnings), `StorageMeter`, `StorageNotice`, `StorageTone`, `storageTone`, `formatStorageBytes`, `useDriveUsage`, `useDriveLimitMessage` (the readable message of a storage refusal), `useFolderMountNotice`. Drive URLs: `drivePathToParam`, `drivePathFromParam` (the folder in view as Drive's `?path=` value; the caller's own folder is `~`), `driveUrlWithPath`. Items at "Can list" (the caller sees the name only): `ListedItemDialog` (the Request access dialog for one such item: `node`, `workspaceId`, `request`, `onClose`), `ListedAccessRequest` (what the optional `FileExplorerSource.useListedAccessRequest` returns: `workspaceId` and `requestFor(node)`; without it no item shows by name only)
 
 ## `@kortix/ui/blank-workbook`
 
@@ -150,6 +150,7 @@ Source: `src/files/viewer/index.ts`. Render any file kind (pdf, docx, xlsx, csv,
 Mount: `FileViewer` with `content` needs no provider, no SDK client and no `QueryClientProvider`; with a `shareContext` it needs both (its Copy link reads the session). `FileContentRenderer`: inside `FileSourceProvider` (where the bytes come from).
 `DetailSidebarToggle` opens the collapsed sidebar from a fullscreen file detail on desktop.
 `InPanelTabProvider` marks a viewer that stands in a tab of a side panel, whose strip already has close and full screen; `useInPanelTab` reads it.
+`useOverPage` reads the window over the page that holds the viewer (null outside it). `PanelWidthButton` widens the side panel, or moves a file from that window to the right panel.
 
 Props: `FileViewer`: `content`, `fileName`, optional `path`, `onClose`, `refresh`, `className`. `HTML_PREVIEW_IFRAME_CLASS` is the class list of the HTML preview's iframe, for a host that draws its own. `FileContentRenderer`: `filePath`, `showHeader`, `readOnly`, `targetLine`, `onSaved`. `FileSource`: `id`, `useFileContent`, `useBinaryBlob`, `download`, `upload`, optional `save`, `bytesOnly`. `save` resolves `FILE_SAVE_SUGGESTED` when the write went to a person as a suggestion and the source already said so: the viewer shows no "Saved" and puts the file's own content back. `FileAnnotationsProvider` (`diagnosticsFor(filePath)`) adds diagnostics the LSP store does not hold, such as `kortix.yaml` issues; `useFileAnnotations(filePath)` reads them, none outside a provider.
 
@@ -317,7 +318,7 @@ Names: `SpaceView`, `SpaceViewProps`, `SpaceTarget`, `SpaceFolder`, `ChannelGlyp
 
 Source: `src/access/index.ts`. Sharing and roles: access dialog, rows, role select, principal picker.
 
-Mount: Takes the resource and its principals as props. `AudienceFields` renders the audience controls; `AudienceChoice` renders the audience selector.
+Mount: Takes the resource and its principals as props. `AudienceFields` renders the audience controls; `AudienceChoice` renders the audience selector. `JoinRequestsSection` lists the requests to join a workspace. `RequestsInReview` links to the requests that wait in Review.
 
 Props: `AccessDialog`: `open`, `onOpenChange`, `accountId`, `scope`, `mode`. `AccessRow`: `title`, `meta`, `leading`, `trailing`, `actions`, `onClick`. `RoleSelect`: `scope`, `accountId`, `value`, `onChange`.
 

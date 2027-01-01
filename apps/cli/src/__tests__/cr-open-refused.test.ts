@@ -1,7 +1,8 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 // An agent session's `kortix cr open` can be refused before the request is
 // written (project flag `change_request_lifecycle`, Config Volume P1.4): 409
@@ -11,7 +12,6 @@ import { join, resolve } from 'node:path';
 // how many more, and exits non-zero. The real CLI process runs against a stub
 // API that answers the create with each refusal.
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const PROJECT = 'proj_cr_refused';
 const ORIGINAL_ENV = { ...process.env };
 const HEAD = 'agent/rename-flag';
@@ -87,7 +87,7 @@ async function runCli(args: string[], configFile: string) {
   ]) {
     delete env[key];
   }
-  const proc = Bun.spawn({ cmd: [process.execPath, CLI_ENTRY, ...args], cwd: tmp, env, stdout: 'pipe', stderr: 'pipe' });
+  const proc = Bun.spawn({ cmd: [...cliCommand, ...args], cwd: tmp, env, stdout: 'pipe', stderr: 'pipe' });
   const timeout = setTimeout(() => proc.kill(), 15_000);
   const [code, stdout, stderr] = await Promise.all([
     proc.exited,

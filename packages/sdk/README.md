@@ -450,7 +450,7 @@ const found = await bots.messages('release-helper', { q: 'weekly update' }); // 
 
 The REST function is `listBotMessages(workspaceId, botId, { before, limit, q })`, and it rejects with 404 `bot_not_found` while `kortix_v2_ux` is off. React: `useBotMessages(workspaceId, botId, { sessionId, live })` reads the pages newest first and serves `{ messages, hasOlder, loadOlder, refetch }`, every message once, oldest first. With `sessionId` (the chat's current session), it reads the DM again when that session's log says a prompt landed, a tool call finished or a turn settled; a streamed word never re-reads it. `live: true` adds a read every 5 s (a task's post is not in the chat's log). `botLiveReply(messages, thread, { sessionId, busy })` is the reply the turn writes now, from the session's root thread: its `text`, `streaming`, the turn's `activity` ("Reading files..."), and `postedAs`, the stored message that carries it once one does. Draw the live reply until `postedAs` is set, then draw that message instead.
 
-An agent that answers with `kortix board post` shows its answer while it writes it. `useBotChatDrafts(workspaceId, sessionIds, { messages, onPosted })` returns `{ drafts, adopted }`: each draft is the whole text so far of one post (`draftId`, `sessionId`, `state`, `text`, `startedAt`). Draw it after the stored messages. When its stored message is in `messages`, the draft leaves `drafts` and `adopted` maps that message's id to the `draftId`, so the message keeps the draft's place. `onPosted` runs when a post is on the server: read the messages again. The hook opens one event stream per session, so name only the sessions that run or are about to. An agent whose sandbox is older sends no draft: its message shows once it is stored.
+An agent that answers with `kortix board post` shows its answer while it writes it. `useBotChatDrafts(workspaceId, sessionIds, { messages, onPosted })` returns `{ drafts, adopted }`: each draft is the whole text so far of one post (`draftId`, `sessionId`, `state`, `text`, `startedAt`). Draw it after the stored messages. When its stored message is in `messages`, the draft leaves `drafts` and `adopted` maps that message's id to the `draftId`, so the message keeps the draft's place. `onPosted` runs when a post is on the server: read the messages again. `onAsked` runs when a session asks its person something, when an ask is answered, and when a `kortix` command finishes, which may have opened a change request: read `useNeedsYou` again. The hook opens one event stream per session, so name only the sessions that run or are about to. An agent whose sandbox is older sends no draft: its message shows once it is stored.
 
 **Tasks.** A task is one unit of Bot work the caller sees, opens, replies to and closes. Each belongs to the caller's chat with one Bot and is private to the caller. The quick-add field starts one (`origin: 'person'`), and every background session the Bot starts from its chat is one too (`origin: 'bot'`). The server derives `status` on every read: `needs_you`, `working`, `scheduled` (`next_at`), `failed`, `ready_for_review`, `done`, `archived`. The task's `session_id` is also its reply thread.
 
@@ -1808,8 +1808,10 @@ await changeRequests.close(change_request.cr_id); // reject
     an accept of a person's suggestion names the revision the caller
     read);
   - `MERGE_CONFLICT` (409, `conflicts`);
-  - `CR_HELD_MERGE_BUSY`, `CR_HELD_FILES_GONE`, `CR_HELD_BASE_UNAVAILABLE`
-    (409).
+  - `CR_HELD_MERGE_BUSY` (409: a merge of it runs, another person's or this
+    one past the API's 25-second limit; read the request until `merging` is
+    gone);
+  - `CR_HELD_FILES_GONE`, `CR_HELD_BASE_UNAVAILABLE` (409).
 - React: `useConfigSuggestions(workspaceId, options)` sits under
   `changeRequestsKey`. Every `useChangeRequests` mutation refreshes it.
   An accept (`merge`) also refreshes every read of the workspace and the
@@ -2309,6 +2311,12 @@ visible origin session and returns its ID. It uses queue delivery, so a running
 turn is not interrupted. The origin prompt updates the existing change request
 and leaves application to the person. A visible archived origin creates a child;
 an unavailable origin creates a root with `metadata.origin_session_id`.
+A held config change (`head_ref` `held:…`) has no Git branch: the prompt has the
+agent make the change again on the current config, close the request and push a
+replacement that a person merges.
+After a failure that does not say whether the request arrived, call it again
+with the same `{ attemptId }` (a v4 UUID, the fourth argument): the server queues
+one prompt, or creates one session, per id.
 `createWorkspaceSession` accepts an optional `parent_session_id` for a visible
 same-project parent. This groups the new session without inheriting the parent's
 sharing or automation identity. A session-bound credential retains its own

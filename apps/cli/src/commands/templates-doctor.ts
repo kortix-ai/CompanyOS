@@ -48,7 +48,7 @@ export function installedText(root: string, template: TemplateInfo): string {
 export async function runTemplatesDoctor(template: TemplateInfo, opts: { repo: string | null; json: boolean }): Promise<number> {
   const { state, manifestFile } = await loadLoopsState({
     repo: opts.repo,
-    options: { envFiles: [], allowRemote: false, channels: [], connect: [], githubToken: null, buildTimeoutSec: 1800, message: 'chore: add Kortix loops' },
+    options: { envFiles: [], allowRemote: false, channels: [], connect: [], githubToken: null, buildTimeoutSec: 1800, message: 'chore: add Kortix triggers' },
   });
   const root = state.root;
   const manifest = manifestCandidatePaths().map((path) => join(root, path)).find((path) => existsSync(path));

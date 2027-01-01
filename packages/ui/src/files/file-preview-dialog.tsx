@@ -18,6 +18,8 @@ import { useTranslations } from '../i18n';
 
 import { type FileOwner, useFilePreviewStore } from '../internal/stores/file-preview-store';
 import { ProjectScope } from '../internal/project-scope';
+import { InteractionProvider } from '../primitives/interaction-provider';
+import { useDriveLink } from './actions/use-drive-link';
 import { getFileIcon } from './project';
 import { workspaceFileSource } from './runtime/file-source';
 import { useSessionFileSource } from './runtime/session-file-source';
@@ -39,8 +41,17 @@ function HistoryContent(_props: { filePath: string; onClose: () => void }) {
   );
 }
 
-/** The dialog body. Renders nothing while the store is closed. */
+/** The dialog. A host may mount it above its `InteractionProvider`, so it brings its own. */
 export function FilePreviewDialog() {
+  return (
+    <InteractionProvider>
+      <OpenFilePreview />
+    </InteractionProvider>
+  );
+}
+
+/** The dialog body. Renders nothing while the store is closed. */
+function OpenFilePreview() {
   const isOpen = useFilePreviewStore((s) => s.isOpen);
   const filePath = useFilePreviewStore((s) => s.filePath);
   const owner = useFilePreviewStore((s) => s.owner);
@@ -56,13 +67,14 @@ function OwnedFilePreview({ owner, path, onClose }: { owner: FileOwner; path: st
   const source = useSessionFileSource(owner, 'wake');
   return (
     <ProjectScope {...owner} embedded>
-      <Preview path={path} onClose={onClose} source={source} />
+      <Preview path={path} onClose={onClose} source={source} owner={owner} />
     </ProjectScope>
   );
 }
 
-function Preview({ path: filePath, onClose: closePreview, source }: { path: string; onClose: () => void; source: FileSource }) {
+function Preview({ path: filePath, onClose: closePreview, source, owner }: { path: string; onClose: () => void; source: FileSource; owner?: FileOwner }) {
   const lineNumber = useFilePreviewStore((s) => s.lineNumber);
+  const driveLink = useDriveLink(filePath, owner);
   return (
     <FilePreviewModal
       docMarkdown
@@ -76,6 +88,7 @@ function Preview({ path: filePath, onClose: closePreview, source }: { path: stri
       onNext={NO_OP}
       onPrev={NO_OP}
       source={source}
+      driveLink={driveLink}
       HistoryContent={HistoryContent}
       renderFileIcon={(name) =>
         getFileIcon(name, {

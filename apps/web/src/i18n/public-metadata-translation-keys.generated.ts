@@ -28,7 +28,7 @@ export const PUBLIC_METADATA_TRANSLATION_KEYS: Readonly<Record<string, string>> 
   'Get Kortix for macOS, Windows, Linux, iOS, and Android.': 'textd587acccbf63',
   'How Kortix is built to survive a security review: an isolated machine per session, connector credentials brokered server-side that never enter that machine, permissions for people and agents, human approval gates, and a change request between an agent and main.':
     'textbe229f0684bc',
-  'How teams put a workforce of AI agents to work — the loops they engineer, the deliverables they ship, and the reviewed changes that make the company better every day.':
+  'How teams put a workforce of AI agents to work — the triggers they set up, the deliverables they ship, and the reviewed changes that make the company better every day.':
     'text7fa8aef486d8',
   'Kortix Agent Computer': 'text751b691af4b0',
   'Kortix Agents & Skills': 'text099b6264cb74',

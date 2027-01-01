@@ -32,11 +32,14 @@ import {
   botsInTab,
   groupRunsByBot,
   sidebarListsBots,
+  botRowSignal,
 } from './bot-nav-model';
 import { BotRailActions, BotSidebarList } from './bot-sidebar-list';
-import { BotLoadingShell, BotView } from './bot-view';
+import { BotLoadingShell } from './bot-chat-skeleton';
 import { PixelMarkTile } from '../../internal/components/bot-mark';
 import { BOT_TEMPLATES, botTemplateMarkSlug } from './bot-templates';
+
+const BotView = lazy(() => import('./bot-view').then((m) => ({ default: m.BotView })));
 
 const QuickAgentDialog = lazy(() =>
   import('../../customize/agents/quick-agent-dialog').then((m) => ({ default: m.QuickAgentDialog })),
@@ -129,6 +132,12 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
     );
   }
 
+  const chat = (
+    <Suspense fallback={<BotLoadingShell />}>
+      <BotView key={botId} projectId={projectId} botId={botId} />
+    </Suspense>
+  );
+
   // The sidebar lists the Bots (the plain sidebar or the icon rail's panel): no
   // second column here. Only with the agent rail, whose panel shows an agent,
   // do the Bots column and the chat share one resizable group; the width is
@@ -137,7 +146,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
     return (
       <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 overflow-clip">
         <div className="flex min-w-0 flex-1 flex-col">
-          <BotView key={botId} projectId={projectId} botId={botId} />
+          {chat}
         </div>
         {dialog}
       </div>
@@ -155,7 +164,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
         </ResizablePanel>
         <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3" />
         <ResizablePanel id="bots-chat" order={2} minSize={40} className="flex min-w-0 flex-col">
-          <BotView key={botId} projectId={projectId} botId={botId} />
+          {chat}
         </ResizablePanel>
       </ResizablePanelGroup>
       {dialog}
@@ -220,7 +229,8 @@ function BotsHome({
   const [query, setQuery] = useState('');
   const reveal = useLoadReveal(!live || loading);
 
-  const all = useMemo(() => [...botsInTab(bots, 'personal'), ...botsInTab(bots, 'team')], [bots]);
+  // Who needs the person first, then who works, then the rest in their usual order.
+  const all = useMemo(() => [...botsInTab(bots, 'personal'), ...botsInTab(bots, 'team')].sort((a, b) => homeRank(a) - homeRank(b)), [bots]);
   const needle = query.trim().toLowerCase();
   const shown = useMemo(() => (needle ? all.filter((bot) => botMatches(bot, needle)) : all), [all, needle]);
   const tasksByBot = useMemo(() => {
@@ -292,6 +302,12 @@ function BotsHome({
     </div>
   );
 }
+
+/** The Agents page's order: needs you, working, everything else. */
+const homeRank = (bot: Bot) => {
+  const signal = botRowSignal(bot);
+  return signal === 'needs_you' ? 0 : (bot.working_count ?? 0) > 0 || bot.status === 'working' ? 1 : 2;
+};
 
 /** Needs you rows shown before "Show more". */
 const NEEDS_YOU_ROWS = 5;

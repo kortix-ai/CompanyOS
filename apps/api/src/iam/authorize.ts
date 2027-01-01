@@ -1,3 +1,4 @@
+import { drainCostReadQueries } from '../shared/cost-read-guard';
 import { requestMemo } from '../lib/request-context';
 /**
  * THE canonical authorization engine. One function, one fixed precedence, ten
@@ -280,7 +281,7 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
 
   // 3. The acting principal.
   const principal = actingPrincipal(actor);
-  const [rec, facts] = await Promise.all([
+  const [rec, facts] = await drainCostReadQueries([
     resolvePrincipal(principal, actor.accountId),
     workspaceFactsOf(actor.accountId),
   ]);
@@ -1398,7 +1399,7 @@ export async function workspaceRoleFor(actor: Actor, workspaceId: string): Promi
   const accountId = (await workspaceAccountOf(id)) ?? id;
   if (isImpersonatingAccount(actor.userId, accountId)) return 'owner';
   if (isImpersonationBlockedAccount(actor.userId, accountId)) return null;
-  const [rec, facts] = await Promise.all([
+  const [rec, facts] = await drainCostReadQueries([
     resolvePrincipal(actingPrincipal(actor), accountId),
     workspaceFactsOf(accountId),
   ]);

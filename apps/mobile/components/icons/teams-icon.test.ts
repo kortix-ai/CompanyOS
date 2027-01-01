@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 /**
  * Mobile showed a current Slack or Microsoft Teams prompt as raw scaffold text:
  * its parser knew only the pre-2026 header. It now reads prompts with the web's
- * parser (`@kortix/shared` `parseChannelMessage`) and draws each platform's mark.
+ * parser (`@kortix/shared` `parseChannelMessage`; `../session/turn/user-message.test.tsx`)
+ * and draws each platform's mark.
  */
 const read = (path: string) => readFileSync(`${import.meta.dir}/${path}`, 'utf8');
 const mobileMark = read('teams-icon.tsx');
@@ -32,12 +33,6 @@ describe('the mobile Microsoft Teams mark', () => {
 });
 
 describe('the mobile channel card', () => {
-  test('reads Slack, Teams and Telegram prompts with the shared parser, current and pre-2026', () => {
-    expect(userMessage).toContain("parseChannelMessage } from '@kortix/shared'");
-    expect(userMessage).toContain('parseChannelMessage(rawText)');
-    expect(userMessage).not.toContain('parseLegacyChannelMessage');
-  });
-
   test("draws each platform's own mark, and names Teams in full", () => {
     // `ChannelMark` returns each platform's mark (#9369 made the ternary ifs).
     expect(userMessage).toMatch(/platform === 'Teams'\)? (\?|return) <TeamsIcon size=\{size\} \/>/);

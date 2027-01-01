@@ -23,6 +23,10 @@ import { Badge } from '../../../primitives/badge';
 const UnifiedMarkdown = lazy(() =>
   import('../../../markdown').then((mod) => ({ default: mod.UnifiedMarkdown })),
 );
+// Lazy: Review is a layer above files, and most changes opened here are code.
+const ChangeOutcome = lazy(() =>
+  import('../../../workspace/review/change-outcome').then((mod) => ({ default: mod.ChangeOutcome })),
+);
 import { Button } from '../../../primitives/button';
 import { ButtonGroup } from '../../../primitives/button-group';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '../../../primitives/alert';
@@ -49,6 +53,7 @@ import { useProjectManifestHealth } from '../../../internal/lib/manifest-health'
 import { agoLocale } from '../../../internal/lib/relative-time';
 import { useProjectCans } from '../../../internal/lib/use-project-can';
 import { REVIEW_CONTROL_ACTIONS, changeRequestControlsFrom, isSuggestionReviewStale } from '@kortix/sdk';
+import { useFeatureFlag } from '@kortix/sdk/react';
 import {
   ArrowCounterClockwiseIcon,
   CheckIcon,
@@ -126,12 +131,16 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
   const mergeMutation = useMergeChangeRequest();
   const closeMutation = useCloseChangeRequest();
   const reopenMutation = useReopenChangeRequest();
+  // Review outcomes (flag `review_outcome`): what the change made comes first, its files wait behind Details.
+  const outcomeOn = useFeatureFlag(projectId, 'review_outcome').enabled === true;
   const { startRecovery, startingCrId } = useChangeRequestRecovery();
   const [layout, setLayout] = useState<DiffLayout>('unified');
   const mergeFeedback = useMergeFeedback();
   const undo = useUndoMerge();
 
   const cr = detailQuery.data?.change_request;
+  // This viewer's merge, or one the server still runs.
+  const merging = mergeMutation.isPending || cr?.merging === true;
   const risk = cr && cr.status === 'open' ? changeRequestRisk(cr) : null;
   const undoTarget = cr ? { crId: cr.cr_id, number: cr.number, title: cr.title } : null;
   const autoDismissedDays = cr?.status === 'closed' ? autoDismissedAfterDays(cr) : null;
@@ -174,7 +183,9 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
   const previewHasConflicts = Boolean(
     cr?.status === 'open' && preview && !preview.is_up_to_date && !preview.can_merge,
   );
-  const conflictPaths = previewHasConflicts ? (preview?.conflicts ?? []) : mergeErrorConflicts;
+  // A preview read after the refusal is the newer answer: a resolved conflict stops blocking the merge.
+  const conflictResolved = previewQuery.dataUpdatedAt > mergeMutation.submittedAt;
+  const conflictPaths = previewHasConflicts ? (preview?.conflicts ?? []) : conflictResolved ? null : mergeErrorConflicts;
   const alreadyApplied = Boolean(cr?.status === 'open' && preview?.is_up_to_date);
 
   const recoveryBlocker: ChangeRequestRecoveryBlocker | null =
@@ -250,6 +261,40 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
   const hasDecision =
     cr?.status === 'open' ? controls.canClose || controls.canMerge : controls.canClose;
   const canRevert = cr ? canRevertChangeRequest(cr, controls.canMerge) : false;
+
+  // What the person who proposed it wrote, unwrapped, at reading size — it
+  // used to sit inside a card headed "Review changes", a label for the screen
+  // the reader was already on.
+  const message = cr?.description ? (
+    <div className="text-foreground text-sm wrap-break-word [&_pre]:overflow-x-auto">
+      <Suspense fallback={<p className="whitespace-pre-wrap">{cr.description}</p>}>
+        <UnifiedMarkdown content={cr.description} trust="agent" />
+      </Suspense>
+    </div>
+  ) : null;
+  const filesLoading = (
+    <div className="space-y-2">
+      <Skeleton className="h-4 w-32" />
+      <Skeleton className="h-64 w-full rounded-lg" />
+    </div>
+  );
+  const fileList = (
+    <section className="space-y-2">
+      <div className="flex items-center gap-2">
+        <ChangeSummary entries={entries} />
+        <div className="ml-auto flex items-center gap-1.5">
+          <ExpandAllButton allExpanded={allExpanded} onToggle={toggleAll} />
+          <DiffLayoutToggle layout={layout} onChange={setLayout} />
+        </div>
+      </div>
+      <ChangeList
+        entries={entries}
+        layout={layout}
+        expanded={expanded}
+        onRowOpenChange={setRow}
+      />
+    </section>
+  );
 
   return (
     <Modal open={open} onOpenChange={(v) => !v && onClose()}>
@@ -395,57 +440,48 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
               </BannerAlertDescription></BannerAlert>
             )}
 
-            {/* What the person who proposed it wrote. First, unwrapped, at
-                reading size — it used to sit inside a card headed "Review
-                changes", a label for the screen the reader was already on. */}
-            {cr?.description && (
-              <div className="text-foreground text-sm wrap-break-word [&_pre]:overflow-x-auto">
-                <Suspense fallback={<p className="whitespace-pre-wrap">{cr.description}</p>}>
-                  <UnifiedMarkdown content={cr.description} trust="agent" />
-                </Suspense>
-              </div>
-            )}
-
-            {/* Files */}
-            {diffQuery.isLoading ? (
-              <div className="space-y-2">
-                <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-64 w-full rounded-lg" />
-              </div>
-            ) : entries.length > 0 ? (
-              <section className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <ChangeSummary entries={entries} />
-                  <div className="ml-auto flex items-center gap-1.5">
-                    <ExpandAllButton allExpanded={allExpanded} onToggle={toggleAll} />
-                    <DiffLayoutToggle layout={layout} onChange={setLayout} />
-                  </div>
-                </div>
-                <ChangeList
-                  entries={entries}
-                  layout={layout}
-                  expanded={expanded}
-                  onRowOpenChange={setRow}
-                />
-              </section>
+            {outcomeOn && diffQuery.isLoading ? (
+              // The message waits with the files: what the change made goes above it.
+              filesLoading
+            ) : outcomeOn && diff && entries.length > 0 ? (
+              <Suspense fallback={filesLoading}>
+                <ChangeOutcome
+                  key={crId}
+                  projectId={projectId}
+                  diff={diff}
+                  message={message}
+                  onShowDiff={(path) => setRow(path, true)}
+                >
+                  {fileList}
+                </ChangeOutcome>
+              </Suspense>
             ) : (
-              // Upstream's wording for this state, kept: it names the two
-              // versions being compared, which a dashed box saying "nothing
-              // changed" did not.
-              <EmptyState
-                size="sm"
-                className="py-16"
-                icon={FileDashedIcon}
-                title={tI18nComplete.raw('text37d715d202ea')}
-                description={
-                  cr
-                    ? tI18nComplete('texta09346870b37', {
-                        value0: cr.head_ref,
-                        value1: cr.base_ref,
-                      })
-                    : undefined
-                }
-              />
+              <>
+                {message}
+                {diffQuery.isLoading ? (
+                  filesLoading
+                ) : entries.length > 0 ? (
+                  fileList
+                ) : (
+                  // Upstream's wording for this state, kept: it names the two
+                  // versions being compared, which a dashed box saying "nothing
+                  // changed" did not.
+                  <EmptyState
+                    size="sm"
+                    className="py-16"
+                    icon={FileDashedIcon}
+                    title={tI18nComplete.raw('text37d715d202ea')}
+                    description={
+                      cr
+                        ? tI18nComplete('texta09346870b37', {
+                            value0: cr.head_ref,
+                            value1: cr.base_ref,
+                          })
+                        : undefined
+                    }
+                  />
+                )}
+              </>
             )}
           </div>
         </div>
@@ -484,7 +520,7 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
                   <Button
                     variant="secondary"
                     onClick={handleDismiss}
-                    disabled={closeMutation.isPending}
+                    disabled={closeMutation.isPending || merging}
                     className="active:scale-[0.96]"
                   >
                     {closeMutation.isPending ? <Loading className="size-4 shrink-0" /> : null}
@@ -514,15 +550,15 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
                 ) : (
                   <Button
                     onClick={handleApply}
-                    disabled={mergeMutation.isPending || alreadyApplied}
+                    disabled={merging || alreadyApplied}
                     className="ml-auto min-w-36 active:scale-[0.96]"
                   >
-                    {mergeMutation.isPending ? (
+                    {merging ? (
                       <Loading className="size-4 shrink-0" />
                     ) : (
                       <CheckIcon className="size-4" />
                     )}
-                    {mergeMutation.isPending
+                    {merging
                       ? tChange('merging')
                       : tChange('merge')}
                   </Button>

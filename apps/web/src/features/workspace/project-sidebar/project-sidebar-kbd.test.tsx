@@ -5,10 +5,10 @@
  * that does not apply to them (KRTX-2005). The hint renders on desktop only
  * now; the row itself stays.
  */
-import { afterEach, expect, mock, test } from 'bun:test';
+import { afterEach, expect, jest, mock, test } from 'bun:test';
 import React, { act } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { PROJECT_ACTIONS } from '@kortix/sdk';
+import { environmentManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { configureKortix, PROJECT_ACTIONS } from '@kortix/sdk';
 import { permissionProbeKey, qk } from '@kortix/sdk/react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Window } from 'happy-dom';
@@ -67,6 +67,9 @@ let railOn = false;
 let agentRailOn = false;
 // Every other flag: a project that turned on every other experiment.
 let otherFlagsOn = false;
+let standaloneGoalsEnabled = false;
+// A host with permission probes: each probe answers from the seeded cache. Without them every probe is allowed.
+let accountApiEnabled = false;
 const realSdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...realSdkReact,
@@ -98,6 +101,8 @@ mock.module('@kortix/sdk/react', () => ({
     data: { notifications: [{ id: 'n1', kind: 'question', read: false }], unread_count: 3 },
     unreadCount: 3,
   }),
+  // A server with no needs-you list: Review counts the summary and the open asks.
+  useNeedsYou: () => ({ data: undefined, isError: true }),
   // Review waits on the viewer: 2 change requests, 1 agent question and 1
   // connector approval (approvals are already in the summary): the count is 3.
   useReviewSummary: () => ({ data: { needs_you_total: 2, needs_you_by_session: {} } }),
@@ -154,6 +159,7 @@ const realUiProvider = await import('@kortix/ui/providers/ui-provider');
 mock.module('@kortix/ui/providers/ui-provider', () => ({
   ...realUiProvider,
   useUiViewerId: () => 'synthetic-viewer',
+  useUiHostConfig: () => ({ standaloneGoalsEnabled, accountApiEnabled }),
 }));
 mock.module('@kortix/ui/internal/layout/open-command-palette', () => ({
   openCommandPalette: () => undefined,
@@ -161,6 +167,7 @@ mock.module('@kortix/ui/internal/layout/open-command-palette', () => ({
 
 const { SidebarProvider, useSidebar } = await import('@kortix/ui/sidebar');
 const { ProjectSidebar } = await import('@kortix/ui/workspace/sidebar/project-sidebar');
+const { AgentFacesProvider } = await import('@kortix/ui/workspace');
 
 let root: Root | undefined;
 // Cross-realm DOM: happy-dom's HTMLElement tree is structurally narrower
@@ -169,7 +176,7 @@ let root: Root | undefined;
 let container: { innerHTML: string; remove(): void } | undefined;
 
 /** Opens the mobile sheet on mount: its content only exists while open. */
-function MobileOpenHarness({ projectId }: { projectId: string }) {
+function MobileOpenHarness({ projectId, menu }: { projectId: string; menu?: React.ReactNode }) {
   const { openMobile, setOpenMobile } = useSidebar();
   React.useEffect(() => {
     setOpenMobile(true);
@@ -179,11 +186,19 @@ function MobileOpenHarness({ projectId }: { projectId: string }) {
     null,
     // Outside the sheet: whether the sheet is open.
     React.createElement('span', { 'data-testid': 'sheet', 'data-open': openMobile ? 'true' : 'false' }),
-    React.createElement(ProjectSidebar, { projectId }),
+    React.createElement(ProjectSidebar, { projectId, menu }),
   );
 }
 
-async function mountSidebar(width: number, seed?: (client: QueryClient) => void) {
+async function mountSidebar(
+  width: number,
+  seed?: (client: QueryClient) => void,
+  {
+    projectId = 'synthetic-project',
+    menu,
+    wrap = (sidebar) => sidebar,
+  }: { projectId?: string; menu?: React.ReactNode; wrap?: (sidebar: React.ReactElement) => React.ReactElement } = {},
+) {
   (win as unknown as { innerWidth: number }).innerWidth = width;
   const raw = win.document.createElement('div');
   container = raw;
@@ -201,9 +216,11 @@ async function mountSidebar(width: number, seed?: (client: QueryClient) => void)
         React.createElement(
           SidebarProvider,
           null,
-          mobile
-            ? React.createElement(MobileOpenHarness, { projectId: 'synthetic-project' })
-            : React.createElement(ProjectSidebar, { projectId: 'synthetic-project' }),
+          wrap(
+            mobile
+              ? React.createElement(MobileOpenHarness, { projectId, menu })
+              : React.createElement(ProjectSidebar, { projectId, menu }),
+          ),
         ),
       ),
     );
@@ -220,6 +237,8 @@ afterEach(async () => {
   railOn = false;
   agentRailOn = false;
   otherFlagsOn = false;
+  standaloneGoalsEnabled = false;
+  accountApiEnabled = false;
   newSessionCalls = 0;
   reviewAccess = { settled: true, tabs: ['review'] };
   if (root) {
@@ -377,24 +396,70 @@ test('sidebar_rail on, desktop: Home and Review, then More; Settings below at th
 
 // The pages this harness serves (Drive needs a platform that stores files). Apps and Artifacts are
 // two rows (#14612): Apps shows to a caller who can deploy an App, Artifacts with the `artifacts` flag.
-const PAGE_HREFS = ['review', 'settings/general', 'goals', 'apps', 'artifacts'].map((page) => `/workspaces/synthetic-project/${page}`);
+const PAGE_HREFS = ['review', 'settings/general', 'apps', 'artifacts'].map((page) => `/workspaces/synthetic-project/${page}`);
 const linkedHrefs = (scope: ParentNode | null) =>
   scope ? [...scope.querySelectorAll('a[href]')].map((a) => a.getAttribute('href') ?? '') : [];
 
-/** The viewer may deploy Apps: the permission probe answer, cached as the API returns it. */
-function seedAppDeployer(client: QueryClient) {
-  client.setQueryData(qk.project.summary('synthetic-project'), {
-    project_id: 'synthetic-project',
-    account_id: 'synthetic-account',
-  });
+/** Whether the viewer may deploy Apps: the permission probe answer, cached as the API returns it. */
+function seedAppDeploy(client: QueryClient, allowed: boolean, projectId = 'synthetic-project') {
+  client.setQueryData(qk.project.summary(projectId), { project_id: projectId, account_id: 'synthetic-account' });
   client.setQueryData(
     permissionProbeKey('synthetic-account', 'synthetic-viewer', PROJECT_ACTIONS.PROJECT_APP_DEPLOY, {
       resourceType: 'project',
-      resourceId: 'synthetic-project',
+      resourceId: projectId,
     }),
-    { allowed: true },
+    { allowed },
   );
 }
+const seedAppDeployer = (client: QueryClient) => seedAppDeploy(client, true);
+
+// The Apps icon of the v2 bottom bar, beside the workspace switcher (KRTX-6335).
+const APPS_LABEL = 'text89dd748442c1';
+const switcher = React.createElement('button', { type: 'button', 'data-testid': 'switcher' }, 'Workspace');
+const footer = () => document.querySelector('[data-slot="sidebar-footer"]');
+const footerApps = () => [...(footer()?.querySelectorAll<HTMLAnchorElement>(`a[aria-label="${APPS_LABEL}"]`) ?? [])];
+
+test('kortix_v2_ux on: one Apps icon in the bottom bar beside the switcher, to the open workspace\'s Apps', async () => {
+  otherFlagsOn = true;
+  accountApiEnabled = true;
+  await mountSidebar(1280, seedAppDeployer, { menu: switcher });
+  expect(footer()?.querySelector('[data-testid="switcher"]')).not.toBeNull();
+  expect(footerApps().map((a) => a.getAttribute('href'))).toEqual(['/workspaces/synthetic-project/apps']);
+  // The icons it joins stay: Review, Artifacts, the gear.
+  expect(linkedHrefs(footer())).toEqual(
+    ['review', 'apps', 'artifacts', 'settings/general'].map((page) => `/workspaces/synthetic-project/${page}`),
+  );
+});
+
+test('kortix_v2_ux on: in another workspace the Apps icon opens that workspace\'s Apps', async () => {
+  otherFlagsOn = true;
+  accountApiEnabled = true;
+  await mountSidebar(1280, (client) => seedAppDeploy(client, true, 'second-project'), { projectId: 'second-project', menu: switcher });
+  expect(footerApps().map((a) => a.getAttribute('href'))).toEqual(['/workspaces/second-project/apps']);
+});
+
+test('kortix_v2_ux on: no Apps icon for a viewer who cannot deploy and has no App to open; one App shows it', async () => {
+  otherFlagsOn = true;
+  accountApiEnabled = true;
+  const seed = (apps: unknown[]) => (client: QueryClient) => {
+    seedAppDeploy(client, false);
+    client.setQueryData(qk.project.apps('synthetic-project'), apps);
+  };
+  await mountSidebar(1280, seed([]), { menu: switcher });
+  expect(footer()).not.toBeNull();
+  expect(footerApps()).toHaveLength(0);
+  await act(async () => root?.unmount());
+  root = undefined;
+  await mountSidebar(1280, seed([{ app_id: 'synthetic-app' }]), { menu: switcher });
+  expect(footerApps()).toHaveLength(1);
+});
+
+test('kortix_v2_ux off: the bottom bar has no Apps icon', async () => {
+  accountApiEnabled = true;
+  await mountSidebar(1280, seedAppDeployer, { menu: switcher });
+  expect(footer()).not.toBeNull();
+  expect(footerApps()).toHaveLength(0);
+});
 
 test('kortix_v2_ux on, sidebar_rail off: no rail; every page is a row of the one sidebar', async () => {
   otherFlagsOn = true;
@@ -439,6 +504,7 @@ test('sidebar_rail on: every page stays reachable, on the rail or in its More me
   await act(async () => rail?.querySelector<HTMLButtonElement>('button[aria-label="more"]')?.click());
   // The More menu is portaled out of the rail: the rail plus the open menu are the whole navigation.
   for (const href of PAGE_HREFS) expect(linkedHrefs(document)).toContain(href);
+  expect(linkedHrefs(document)).not.toContain('/workspaces/synthetic-project/goals');
   // A page on the rail is not repeated in the menu.
   expect(linkedHrefs(document).filter((href) => href === REVIEW_HREF)).toHaveLength(1);
   expect(linkedHrefs(document).filter((href) => href === '/workspaces/synthetic-project/artifacts')).toHaveLength(1);
@@ -446,6 +512,7 @@ test('sidebar_rail on: every page stays reachable, on the rail or in its More me
 
 test('sidebar_rail on: the pin on a More row puts that page on the rail before More, and the pin again takes it off', async () => {
   otherFlagsOn = true;
+  standaloneGoalsEnabled = true;
   railOn = true;
   await mountSidebar(1280, seedAppDeployer);
   const rail = (container as unknown as HTMLElement).querySelector('nav[aria-label="navigation"]')!;
@@ -539,4 +606,55 @@ test('agent_rail on, desktop: the rail lists My Kortix, the primary agents and t
   expect(more).toBeDefined();
   await act(async () => more?.click());
   expect(linkedHrefs(document.body)).toContain('/workspaces/synthetic-project/settings/agents/support?tab=basics');
+});
+
+// A failed Agents list (KRTX-6337): the list's error state mounts the view options, a second reader of
+// the same query. That reader fetched again, the list went back to loading and the reader left, without end.
+test('kortix_v2_ux on: while the Agents list fails, the open workspace reads it once per poll, and shows it once it answers', async () => {
+  otherFlagsOn = true;
+  let failing = true;
+  let reads = 0;
+  const answer = async (url: RequestInfo | URL) => {
+    if (!new URL(String(url)).pathname.endsWith('/bots')) return Response.json({ apps: [] });
+    reads += 1;
+    return failing
+      ? Response.json({ error: 'server error' }, { status: 500 })
+      : Response.json({ bots: [{ bot_id: 'ops', project_id: 'synthetic-project', name: 'Synthetic Ops', access: {} }] });
+  };
+  configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'token', fetch: answer });
+  // query-core loaded before this file's window: without this it schedules no poll.
+  environmentManager.setIsServer(() => false);
+  jest.useFakeTimers();
+  const shows = (text: string) => container?.innerHTML.includes(text);
+  /** `ms` of page time, a tick at a time: every answer lands and renders before the next tick. */
+  const pass = async (ms: number) => {
+    for (let at = 0; at < ms; at += 250) {
+      await act(async () => {
+        jest.advanceTimersByTime(250);
+        for (let hop = 0; hop < 50; hop++) await Promise.resolve();
+      });
+    }
+  };
+  try {
+    // The workspace shell: the marks' own reader of the list around the sidebar.
+    await mountSidebar(1280, undefined, {
+      menu: switcher,
+      wrap: (sidebar) => <AgentFacesProvider projectId="synthetic-project">{sidebar}</AgentFacesProvider>,
+    });
+    await pass(10_000);
+    expect(reads).toBe(1);
+    expect(shows('sidebar.loadFailed')).toBe(true);
+    await pass(50_000);
+    // 60 s: the first read, then one per 15 s poll.
+    expect(reads).toBeGreaterThanOrEqual(4);
+    expect(reads).toBeLessThanOrEqual(5);
+
+    failing = false;
+    await pass(16_000);
+    expect(shows('Synthetic Ops')).toBe(true);
+    expect(shows('sidebar.loadFailed')).toBe(false);
+  } finally {
+    jest.useRealTimers();
+    environmentManager.setIsServer(() => true);
+  }
 });

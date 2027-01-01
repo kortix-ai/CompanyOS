@@ -2,7 +2,6 @@
 
 import {
   SessionIdsProvider,
-  UiProvider,
   lazyClient,
   setUiHostEnv,
   setUiTelemetry,
@@ -14,6 +13,7 @@ import {
   type UiViewer,
 } from '@kortix/ui';
 import type { UiI18nHost } from '@kortix/ui/i18n';
+import { UiHostProvider } from '@kortix/ui/providers/ui-provider';
 import { setSilentErrorToastFilter } from '@kortix/ui/toast';
 import * as Sentry from '@sentry/nextjs';
 import NextImage from 'next/image';
@@ -181,6 +181,11 @@ function RouteSessionIds({ children }: { children: ReactNode }) {
  * signed-in user and the organization branding. Mounted once, inside
  * I18nProvider and AuthProvider. KortixLogo calls `useBranding` where it
  * renders, so it reads BrandingProvider, which mounts lower down.
+ *
+ * `UiHostProvider`, not `UiProvider`: the public pages move with CSS only. The
+ * layout of every route that renders an `m.*` component mounts
+ * `InteractionProvider`; `components/public-shell.chunk.test.ts` names one that
+ * does not.
  */
 export function KortixUiProvider({ children }: { children: ReactNode }) {
   const common = useTranslations('common');
@@ -206,18 +211,20 @@ export function KortixUiProvider({ children }: { children: ReactNode }) {
       connectorsEnabled: isConnectorsEnabled(),
       managedModelsEnabled: isManagedProviderEnabled(),
       deploymentVersion: getEnv().VERSION,
+      standaloneGoalsEnabled: getEnv().STANDALONE_GOALS_ENABLED,
       // apps/web mounts the command palette (⌘K) and the settings shortcut (⌘,).
       commandPaletteShortcut: true,
       // apps/web/public/provider-icons holds the provider logos.
       sessionAttachmentMediaPath: '/api/session-attachment-media',
       sessionWorkspaceMediaPath: '/api/session-workspace-media',
+      driveMediaPath: '/api/drive-media',
       providerIconBaseUrl: '/provider-icons',
       settingsShortcut: true,
     }),
     [],
   );
   return (
-    <UiProvider
+    <UiHostProvider
       strings={strings}
       link={HostLink}
       image={NextImage}
@@ -231,6 +238,6 @@ export function KortixUiProvider({ children }: { children: ReactNode }) {
       components={components}
     >
       <RouteSessionIds>{children}</RouteSessionIds>
-    </UiProvider>
+    </UiHostProvider>
   );
 }

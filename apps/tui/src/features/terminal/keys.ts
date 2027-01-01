@@ -15,7 +15,7 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type Chord, matchesChord } from '../../keymap.ts';
+import { type Binding, type Chord, matchesChord, matchesIn } from '../../chords.ts';
 
 export type TerminalBindingId =
   | 'terminal.leave'
@@ -107,7 +107,5 @@ export function isReservedWhileTerminalFocused(event: KeyEvent): boolean {
 
 /** True when `event` is this terminal binding. */
 export function matchesTerminalBinding(event: KeyEvent, id: TerminalBindingId): boolean {
-  const binding = TERMINAL_KEYMAP.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(TERMINAL_KEYMAP, event, id);
 }

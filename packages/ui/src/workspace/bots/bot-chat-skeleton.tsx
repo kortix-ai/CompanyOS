@@ -57,3 +57,19 @@ export function BotChatSkeleton() {
     </div>
   );
 }
+
+/** The Bot header's row: the session bar's height and rule, on the desktop title bar's row. */
+export const BOT_BAR = 'kx-titlebar-row kx-capability-titlebar flex h-11 shrink-0 items-center border-b border-border';
+
+/**
+ * A Bot page before its Bot loads: an empty bar of the header's height, then
+ * the chat's skeleton, on the lines every later loading stage draws it.
+ */
+export function BotLoadingShell() {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className={cn(BOT_BAR, 'px-2')} />
+      <BotChatSkeleton />
+    </div>
+  );
+}

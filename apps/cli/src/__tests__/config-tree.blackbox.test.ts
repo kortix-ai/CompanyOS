@@ -1,7 +1,8 @@
+import { cliCommand } from './support/cli-command.ts';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
@@ -10,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 // `POST /config/changes` with the server's conflict rule, and the raw file
 // route. Synthetic ids only.
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const PROJECT_ID = '5a1e0c0a-0000-4000-8000-00000000c1f1';
 const SESSION_ID = '5a1e0c0b-0000-4000-8000-00000000c1f3';
 const TOKEN = 'kortix_pat_synthetic_tree_cli';
@@ -112,7 +112,7 @@ function startApi() {
 
 async function kortix(args: string[], cwd = join(tmp, 'ws'), extra: Record<string, string> = {}) {
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...cliCommand, ...args],
     cwd,
     env: {
       PATH: process.env.PATH!,

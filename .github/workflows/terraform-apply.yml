@@ -193,6 +193,8 @@ jobs:
         if: inputs.cloudflare
         uses: ./.aws-env/.github/actions/aws-env
         with:
+          # configure-aws-credentials above already assumed inputs.role_arn.
+          role-to-assume: ''
           keys: |
             CLOUDFLARE_API_TOKEN
 

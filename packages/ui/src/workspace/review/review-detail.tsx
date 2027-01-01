@@ -34,7 +34,7 @@ import {
   WarningCircleIcon as WarningCircle,
   XIcon as X,
 } from '@phosphor-icons/react';
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { splitPath } from '../../changes';
 import { canRevertChangeRequest, changeRequestOutcome } from '../../internal/lib/change-request-outcome';
 import { ChangeFiles, type ChangeFileFocus } from '../../files/project/components/change-files';
@@ -48,7 +48,6 @@ import {
   useChangeRequestDiff,
   useChangeRequestMergePreview,
 } from '../../files/project/hooks/use-change-requests';
-import { ShowContentRenderer } from '../../files/renderers/show-content-renderer';
 import { getShowFileCategory } from '../../files/renderers/show-type-utils';
 import { FileTypeIcon } from '../../icons/file-type-icon';
 import { AgentMark } from '../../internal/components/agent-mark';
@@ -57,6 +56,8 @@ import { cn } from '../../internal/lib/utils';
 import { useFilePreviewStore } from '../../internal/stores/file-preview-store';
 import { agentDisplayName } from '@kortix/shared';
 import { Badge } from '../../primitives/badge';
+import { uiRoutes } from '../../lib/routes';
+import { UiLink } from '../../providers/ui-provider';
 import { Button } from '../../primitives/button';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import {
@@ -67,7 +68,7 @@ import {
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
 import { Hint } from '../../primitives/hint';
-import { Kbd } from '../../primitives/kbd';
+import { Keys } from '../../primitives/key-hint';
 import Loading from '../../primitives/loading';
 import { CopyButton } from '../../markdown/copy-button';
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
@@ -81,14 +82,13 @@ import { ChangeOutputPreview } from './change-output-preview';
 import { isPreviewableOutput } from './change-output-tiles';
 import { ChangeOutputs, type ChangeOutputFile } from './change-outputs';
 import { DismissReasonPopover } from './dismiss-reason-popover';
-import { isSuggestionRef } from './map';
+import { changeFilesRef, isHeldRef, isSuggestionRef } from './map';
 import { readMergeError } from '../../files/project/merge-failure';
 import { commentAnchors, useOutputComments } from './output-comments';
 import { outputKind, outputShape, SMALL_LINES } from './output-shape';
 import { ReviewActionPill, type PillPrimary } from './review-action-pill';
 import { timeAgo } from '../../internal/lib/relative-time';
 import { ReviewChoices } from './review-choices';
-import { ReviewComposer } from './review-composer';
 import { APPROVAL_ACTION_ICON, reviewStatusLabel, ROW_STATUS_GLYPH } from './review-meta';
 import { ReviewPageMenuRows, type ReviewPageMenuProps } from './review-page-menu';
 import { REVIEW_BAR, ReviewOutputsSkeleton } from './review-skeleton';
@@ -113,6 +113,9 @@ import {
 } from './types';
 import { mergeNote } from '../../files/project/undo-copy';
 import { parseOutcomeLine, type OutcomeFileLine } from '@kortix/shared/outcome-line';
+
+const ReviewComposer = lazy(() => import('./review-composer').then((m) => ({ default: m.ReviewComposer })));
+const ShowContentRenderer = lazy(() => import('../../files/renderers/show-content-renderer').then((m) => ({ default: m.ShowContentRenderer })));
 
 export interface ReviewActions {
   /** `reviewed`: a change's Merge, the revision captured when the person decided. */
@@ -221,6 +224,7 @@ function ChangeBody({
   conflicts,
   nothingToMerge,
   mergeLine,
+  replacedBy,
   talk,
   onSetRisk,
   riskShown,
@@ -231,6 +235,8 @@ function ChangeBody({
   nothingToMerge: boolean;
   /** How the merge landed, for a merged change ("Merged into main"). */
   mergeLine: string | null;
+  /** The change request that took this one's place. */
+  replacedBy?: { cr_id: string; number: number } | null;
   talk?: ChangeTalk;
   onSetRisk?: (level: SettableRisk) => void;
   /** The risk is named under the title already. */
@@ -279,7 +285,7 @@ function ChangeBody({
   const [diffOpen, setDiffOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useDetailsOpen();
   const projectId = useProjectContext()?.projectId ?? '';
-  const headRef = diff.data?.head_sha || d.advanced.headSha || d.advanced.headRef;
+  const headRef = changeFilesRef(diff.data, d.advanced);
 
   // The agent's report: file lines describe outputs, the rest is text.
   const summaryLine = `#${d.number} · ${d.advanced.headRef} → ${d.advanced.baseRef}`;
@@ -362,7 +368,15 @@ function ChangeBody({
     />
   ) : null;
 
-  const question = changeQuestion({ item, conflicts, nothingToMerge, t: tPage });
+  const reviewPath = uiRoutes().review?.(projectId);
+  const question =
+    replacedBy && reviewPath ? (
+      <UiLink href={`${reviewPath}?id=${encodeURIComponent(`cr:${replacedBy.cr_id}`)}`} className="hover:underline">
+        {tPage('plain.replaced', { number: replacedBy.number })}
+      </UiLink>
+    ) : (
+      changeQuestion({ item, conflicts, nothingToMerge, t: tPage })
+    );
   const why =
     item.status === 'approved' || mergeLine
       ? mergeLine
@@ -577,7 +591,8 @@ function ChangeBody({
 }
 
 /** Medium and high risk are named on the page, with why. Low and unrated wait behind Details. */
-const risky = (item: Extract<ReviewItem, { kind: 'change' }>) => item.risk === 'medium' || item.risk === 'high';
+const risky = (item: Extract<ReviewItem, { kind: 'change' }>) =>
+  (item.risk === 'medium' || item.risk === 'high') && !(isUnrated(item) && isHeldRef(item.detail.advanced.headRef));
 
 const DETAILS_OPEN_KEY = 'kortix:review-details-open';
 
@@ -603,11 +618,11 @@ function useDetailsOpen(): [boolean, (open: boolean) => void] {
   ];
 }
 
-/** The branch the work is on and its commit, for a person who reads git. A suggestion has neither. */
+/** The branch the work is on and its commit, for a person who reads git. A held config change has neither. */
 function ChangeRefs({ item }: { item: Extract<ReviewItem, { kind: 'change' }> }) {
   const tOutcome = useTranslations('hardcodedUi.reviewOutcome');
   const { headRef, baseRef, headSha } = item.detail.advanced;
-  if (!headRef || isSuggestionRef(headRef)) return null;
+  if (!headRef || isHeldRef(headRef)) return null;
   return (
     <div data-testid="change-refs" className="text-muted-foreground flex min-w-0 items-center gap-1 text-sm">
       <span className="min-w-0 truncate" title={headRef}>
@@ -951,7 +966,9 @@ export function OutputBody({ item, compact }: { item: Extract<ReviewItem, { kind
         // A video takes a 16:9 box: the inline card's fixed height bars a
         // landscape cut top and bottom, worst on a phone.
         <div className={cn('overflow-hidden rounded-lg border', (video || compact) && 'aspect-video')}>
-          <ShowContentRenderer type="file" path={media.path} fill={video || compact} />
+          <Suspense fallback={<Loading />}>
+            <ShowContentRenderer type="file" path={media.path} fill={video || compact} />
+          </Suspense>
         </div>
       ) : null}
       {d.preview ? (
@@ -1116,8 +1133,7 @@ function FeedbackComposer({
       />
       <div className="flex items-center justify-end gap-2">
         <span className="text-muted-foreground mr-auto text-xs">
-          <Kbd>⌘</Kbd>
-          <Kbd>↵</Kbd> {tI18nComplete.raw('text1044b2d7aa48')}
+          <Keys keys={['mod', 'enter']} /> {tI18nComplete.raw('text1044b2d7aa48')}
         </span>
         <Button variant="outline" onClick={onCancel}>
           {tI18nComplete.raw('text19766ed6ccb2')}
@@ -1185,9 +1201,12 @@ function ReviewOverflowMenu({
   actions,
   embedded = false,
   pageMenu,
+  size = 'icon-sm',
 }: {
   item: Extract<ReviewItem, { kind: 'change' | 'output' }>;
   actions: ReviewActions;
+  /** As tall as its neighbours: `icon` beside the pill's verbs, `icon-sm` beside the header's arrows. */
+  size?: 'icon' | 'icon-sm';
   /** The preview is open in the pane: no row opens it elsewhere. */
   embedded?: boolean;
   /** The Review page's own rows (select, merge, dismiss old): one ⋯ in the bar, not two. */
@@ -1214,12 +1233,12 @@ function ReviewOverflowMenu({
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size={size}
           aria-label={tOutcome('moreActions')}
           data-testid="change-overflow"
           className="text-muted-foreground hover:text-foreground"
         >
-          <DotsThree weight="bold" className="size-4" />
+          <DotsThree weight="bold" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -1403,6 +1422,7 @@ function ChangeProperties({
   onSetRisk,
   showRisk,
   conflicted = false,
+  replaced = false,
 }: {
   item: Extract<ReviewItem, { kind: 'change' }>;
   onSetRisk?: (level: SettableRisk) => void;
@@ -1410,6 +1430,8 @@ function ChangeProperties({
   showRisk: boolean;
   /** An open change that conflicts with its base: the badge says so, in orange. */
   conflicted?: boolean;
+  /** Another change took its place: the line below says so, not a "Rejected" badge. */
+  replaced?: boolean;
 }) {
   const tPage = useTranslations('hardcodedUi.reviewPage');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -1437,7 +1459,7 @@ function ChangeProperties({
             ? tOutcome('status.dismissed')
             : reviewStatusLabel(item.status, tI18nComplete);
   const fallback = ROW_STATUS_GLYPH[item.status];
-  const showStatus = glyph !== 'open' || conflicted;
+  const showStatus = (glyph !== 'open' && !replaced) || conflicted;
   const suggestion = item.detail.crId && isSuggestionRef(item.detail.advanced.headRef) ? item.detail.crId : null;
   if (!showStatus && !showRisk && !suggestion) return null;
   return (
@@ -1729,10 +1751,13 @@ export function ReviewDetail({
   const mergePreview = useChangeRequestMergePreview(crId, Boolean(crId) && item.status === 'needs_you');
   // The request itself: the review item does not carry auto-merge or revert.
   const record = useChangeRequest(crId).data?.change_request ?? null;
+  // The server still runs a merge of it: one whose request ran out of time, or another person's.
+  const merging = record?.merging === true;
   const [composing, setComposing] = useState(false);
 
+  // The last check of a change that is closed now is history: its conflict is over.
   const previewHasConflicts = Boolean(
-    mergePreview.data && !mergePreview.data.is_up_to_date && !mergePreview.data.can_merge,
+    item.status === 'needs_you' && mergePreview.data && !mergePreview.data.is_up_to_date && !mergePreview.data.can_merge,
   );
   const conflicts =
     item.kind === 'change'
@@ -1837,7 +1862,7 @@ export function ReviewDetail({
     onResolved();
   };
   const merge = () => {
-    if (!actions.allows(item, 'approve') || nothingToMerge || conflicts.length > 0) return false;
+    if (!actions.allows(item, 'approve') || merging || nothingToMerge || conflicts.length > 0) return false;
     // The server's rating counts until a lower level the person picked is accepted.
     if (mergeNeedsConfirm(item) || (shownChange && mergeNeedsConfirm(shownChange))) {
       setConfirmMerge(true);
@@ -1950,6 +1975,8 @@ export function ReviewDetail({
   // The change's one verb, written for its state.
   const primary: PillPrimary | null = !change
     ? null
+    : merging
+    ? { label: tChange('merging'), onClick: () => undefined, loading: true }
     : change.status === 'needs_you'
       ? !actions.allows(change, 'approve')
         ? null
@@ -1984,7 +2011,7 @@ export function ReviewDetail({
             onClick: () => actions.openSession?.(change.sessionId as string),
           }
         : null;
-  const canDismiss = Boolean(change && change.status === 'needs_you' && actions.allows(change, 'dismiss'));
+  const canDismiss = Boolean(change && !merging && change.status === 'needs_you' && actions.allows(change, 'dismiss'));
 
   // Over a page the dialog's own two buttons stand at the top right: the bar
   // shares their centre line and leaves them room. On a phone the actions take
@@ -2081,7 +2108,7 @@ export function ReviewDetail({
                 ) : null}
               </InlineMeta>
               {shownChange ? (
-                <ChangeProperties item={shownChange} onSetRisk={setRisk} showRisk={showRisk} conflicted={conflicts.length > 0} />
+                <ChangeProperties item={shownChange} onSetRisk={setRisk} showRisk={showRisk} conflicted={conflicts.length > 0} replaced={!!record?.superseded_by} />
               ) : null}
             </div>
 
@@ -2104,6 +2131,7 @@ export function ReviewDetail({
                     conflicts={conflicts}
                     nothingToMerge={nothingToMerge}
                     mergeLine={change.detail.revertedAt ? null : merged}
+                    replacedBy={record?.superseded_by}
                     embedded={!!artifactUrl}
                     talk={talk}
                   />
@@ -2134,7 +2162,7 @@ export function ReviewDetail({
             ) : null
           }
           extra={revert}
-          end={inSidebar ? <ReviewOverflowMenu item={change} actions={actions} embedded={!!artifactUrl} /> : null}
+          end={inSidebar ? <ReviewOverflowMenu size="icon" item={change} actions={actions} embedded={!!artifactUrl} /> : null}
           tray={
             change.status === 'needs_you' && choices.length > 0 ? (
               <ReviewChoices choices={choices} onChoose={choose} />
@@ -2145,23 +2173,25 @@ export function ReviewDetail({
           replying={replying && replyAvailable}
           composer={
             replyAvailable ? (
-              <ReviewComposer
-                projectId={composerProjectId}
-                sessionId={change.sessionId ?? null}
-                draftScope={`review:${change.id}`}
-                canAskChanges={canAskChanges}
-                onSend={(mode, text) => sendReply(mode, text)}
-                onOpenSession={
-                  change.sessionId && actions.openSession
-                    ? () => actions.openSession?.(change.sessionId as string)
-                    : undefined
-                }
-                request={composerRequest}
-                sent={sent}
-                onTyping={() => setSent(false)}
-                onCollapse={() => setReplying(false)}
-                collapseLabel={tPage('collapseReply')}
-              />
+              <Suspense fallback={<Loading />}>
+                <ReviewComposer
+                  projectId={composerProjectId}
+                  sessionId={change.sessionId ?? null}
+                  draftScope={`review:${change.id}`}
+                  canAskChanges={canAskChanges}
+                  onSend={(mode, text) => sendReply(mode, text)}
+                  onOpenSession={
+                    change.sessionId && actions.openSession
+                      ? () => actions.openSession?.(change.sessionId as string)
+                      : undefined
+                  }
+                  request={composerRequest}
+                  sent={sent}
+                  onTyping={() => setSent(false)}
+                  onCollapse={() => setReplying(false)}
+                  collapseLabel={tPage('collapseReply')}
+                />
+              </Suspense>
             ) : null
           }
         />
@@ -2178,7 +2208,7 @@ export function ReviewDetail({
               <ActionBar item={item} actions={actions} onBack={onResolved} composing={composing} setComposing={setComposing} />
             )
           }
-          end={inSidebar && item.kind === 'output' ? <ReviewOverflowMenu item={item} actions={actions} /> : null}
+          end={inSidebar && item.kind === 'output' ? <ReviewOverflowMenu size="icon" item={item} actions={actions} /> : null}
         />
       ) : null}
 

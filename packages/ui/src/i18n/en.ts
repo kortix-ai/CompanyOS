@@ -838,8 +838,8 @@ const catalog = {
       "updateFailed": "Failed to update {key}",
       "flags": {
         "reminders": {
-          "name": "Loops",
-          "description": "Let agents and people schedule check-ins on a session, once or on repeat. Each fire re-prompts that session. Adds loops to the Triggers list, the session loop chip, and `kortix loop`."
+          "name": "Scheduled session triggers",
+          "description": "Let agents and people schedule a check-in that wakes an existing session, once or on repeat."
         },
         "us_region": {
           "name": "US sandboxes",
@@ -851,7 +851,7 @@ const catalog = {
         },
         "goals": {
           "name": "Goals",
-          "description": "Give an agent an objective it owns until an independent check confirms the outcome. It plans, works, waits, follows up with people, and keeps its state in a Goals folder in Files. Needs Volumes and Loops on."
+          "description": "Give an agent an objective and independent done criteria. Goals use Files and scheduled session triggers."
         },
         "email_channel": {
           "name": "Email channel",
@@ -1015,7 +1015,7 @@ const catalog = {
         },
         "automation": {
           "title": "Automation",
-          "description": "Agents that keep working on their own: loops, goals, teams and events."
+          "description": "Agents that keep working on their own: triggers, goals and teams."
         },
         "platform": {
           "title": "Platform",
@@ -1197,18 +1197,6 @@ const catalog = {
     }
   },
   "sidebar": {
-    "customizeSidebar": "Customize sidebar",
-    "customizeSidebarDescription": "Drag rows between the two groups.",
-    "resetSidebar": "Reset to default",
-    "reorderItem": "Reorder {name}",
-    "reorderHint": "Drag to reorder. Or press the up and down arrow keys; moving past More hides the row from the sidebar.",
-    "reorderAnnouncement": "{name}: {group}, position {position} of {total}",
-    "more": "More",
-    "inSidebar": "Sidebar",
-    "underMore": "More",
-    "sidebarEmpty": "Drag a row here to show it in the sidebar.",
-    "moreEmpty": "Drag a row here to move it under More.",
-    "moreCaption": "Rows under More open from the More menu, below the nav.",
     "goals": "Goals",
     "evals": "Evals",
     "referAndEarn": "Refer & Earn",
@@ -1462,7 +1450,7 @@ const catalog = {
       "others": "Shared",
       "automated": "Automated"
     },
-    "reminders": "Loops",
+    "reminders": "Triggers",
     "labels": {
       "menu": "Edit labels",
       "title": "Labels",
@@ -1852,7 +1840,10 @@ const catalog = {
       "uploadFiles": "Upload files",
       "attachOrMention": "Attach or mention",
       "catGoals": "Goals",
-      "catReview": "Review"
+      "catReview": "Review",
+      "agentWorking": "Working",
+      "pastedAsFile": "Long text pasted as a file",
+      "keepAsText": "Keep as text"
     },
     "history": {
       "restoreTitle": "Some earlier content could not be restored",
@@ -1949,7 +1940,16 @@ const catalog = {
       "reopenFailed": "Could not restore the change request.",
       "autoDismissed": "Dismissed automatically after {days, plural, one {# day} other {# days}}",
       "approveAsk": "Approve this change?",
+      "hideCard": "Hide from chat",
       "waitingOnOthers": "Waiting for someone who can merge in this workspace."
+    },
+    "codeBlock": {
+      "wrap": "Wrap lines",
+      "unwrap": "Do not wrap lines",
+      "showAll": "Show all {count} lines",
+      "showLess": "Show less",
+      "copyTable": "Copy table",
+      "tableCopied": "Copied"
     }
   },
   "agents": {
@@ -1980,6 +1980,7 @@ const catalog = {
     "scrollToLatestAnswer": "{count, plural, =1 {Answer question} other {Answer # questions}}",
     "scrollToLatestPermission": "Approve action",
     "scrollToLatestAccess": "Allow access",
+    "scrollToLatestReview": "Ready for review",
     "scrollToLatestWorking": "Scroll to the latest. The agent is working",
     "newThread": "New Thread",
     "sendMessage": "Send message",
@@ -2064,7 +2065,8 @@ const catalog = {
     "hintCompact": "Ask to compact the session when it gets long",
     "chatInputReset": "Reset",
     "queuedDisconnected": "This session lost its connection to Kortix. Start a new session to continue.",
-    "chatReachTitle": "What this chat can reach"
+    "chatReachTitle": "What this chat can reach",
+    "sendWhileBusy": "Send now. It keeps working."
   },
   "auth": {
     "haveReferralCode": "Have a referral code?",
@@ -2536,8 +2538,8 @@ const catalog = {
       "question": "The agent asks a question and waits for the answer.",
       "permission": "The agent asks for permission to run a tool.",
       "shared": "Someone shares a session with you.",
-      "automation_failed": "A trigger or a loop starts failing.",
-      "automation_recovered": "A failing trigger or loop works again.",
+      "automation_failed": "A trigger starts failing.",
+      "automation_recovered": "A failing trigger works again.",
       "capture_device_down": "A Kortix Capture computer is not recording. Sent to people who manage Capture.",
       "capture_device_recovered": "A Kortix Capture computer that stopped records again.",
       "channel_failed": "An email inbox or a chat app starts no session from its messages. Sent to people who manage the workspace.",
@@ -2546,15 +2548,9 @@ const catalog = {
     },
     "inbox": {
       "title": "Inbox",
-      "description": "Updates about the sessions, triggers, and artifacts that concern you, from every workspace.",
       "unreadLabel": "Inbox: {count} unread",
       "unreadCount": "{count} unread",
       "markAllRead": "Mark all as read",
-      "tabAll": "All",
-      "tabNeedsYou": "Needs you",
-      "tabDone": "Done",
-      "emptyNeedsYou": "Nothing needs you right now",
-      "emptyNeedsYouDescription": "Questions, permission requests and failures show up in this tab.",
       "empty": "Notifications will show up here",
       "emptyDescription": "Kortix notifies you when a session finishes, needs your answer or fails.",
       "loadError": "Could not load notifications",
@@ -2565,13 +2561,56 @@ const catalog = {
       "turnOn": "Turn on",
       "dismiss": "Dismiss",
       "settings": "Notification settings",
-      "emailOptIn": "Email is off for most kinds until you turn it on."
+      "outcomes": "{count, plural, one {# artifact} other {# artifacts}}",
+      "showAll": "Show all {count}",
+      "showLess": "Show less",
+      "showOlder": "Show older",
+      "noMatch": "Nothing matches",
+      "noMatchDescription": "No update matches these filters.",
+      "clearFilters": "Clear filters",
+      "filter": {
+        "title": "Filter and sort",
+        "active": "{count, plural, one {# filter on} other {# filters on}}",
+        "status": "Status",
+        "types": "Type",
+        "state": "Read state",
+        "projects": "Workspace",
+        "sort": "Sort by",
+        "group": "Group by",
+        "statusOption": {
+          "needs_you": "Needs you",
+          "updates": "Updates"
+        },
+        "typesOption": {
+          "question": "Question",
+          "permission": "Permission request",
+          "review": "Waiting for review",
+          "finished": "Finished",
+          "failed": "Failed",
+          "shared": "Shared with you",
+          "recovered": "Working again"
+        },
+        "stateOption": {
+          "unread": "Unread",
+          "read": "Read"
+        },
+        "sortOption": {
+          "newest": "Newest first",
+          "oldest": "Oldest first",
+          "unread": "Unread first"
+        },
+        "groupOption": {
+          "status": "Status",
+          "workspace": "Workspace",
+          "none": "No grouping"
+        }
+      }
     },
     "arrival": {
       "inProject": "{kind} in {project}",
       "openSession": "Open session",
       "openReview": "Open Review",
-      "openReminders": "Open loops",
+      "openReminders": "Open triggers",
       "openTriggers": "Open triggers",
       "openChannels": "Open channels",
       "openConversation": "Open conversation"
@@ -2581,6 +2620,17 @@ const catalog = {
       "unmute": "Unmute notifications",
       "muted": "Notifications muted",
       "unmuted": "Notifications unmuted"
+    },
+    "system": {
+      "needsOk": "{agent} needs your OK",
+      "hasQuestion": "{agent} has a question",
+      "finished": "{agent} finished",
+      "stopped": "{agent} stopped with an error",
+      "allow": "Allow",
+      "deny": "Deny",
+      "reply": "Reply",
+      "notSent": "Your answer was not sent",
+      "notSentBody": "Open the chat to answer there."
     }
   },
   "workspaceOnboarding": {
@@ -2970,7 +3020,7 @@ const catalog = {
     },
     "featuresFilesComponentsFileContentRenderer": {
       "line195JsxTextFileNotFound": "File not found",
-      "line201JsxTextThisFileDoesNotExistOrMayHave": "This file does not exist or may have been deleted.",
+      "line201JsxTextThisFileDoesNotExistOrMayHave": "It may have been moved or deleted, or you don’t have access to it.",
       "line554JsxTextViewOnly": "View only",
       "line586JsxAttrTitleSaveS": "Save (⌘S)",
       "line600JsxAttrTitleDiscardChanges": "Discard changes",
@@ -3009,9 +3059,7 @@ const catalog = {
     },
     "featuresProjectFilesComponentsDriveGridView": {
       "line209JsxTextOpenFolder": "Open folder",
-      "line231JsxTextCopyPath": "Copy path",
-      "line402JsxTextCheckpointHistory": "Version history",
-      "line420JsxTextCopyPath": "Copy path"
+      "line402JsxTextCheckpointHistory": "Version history"
     },
     "featuresProjectFilesComponentsDriveListView": {
       "line396JsxTextThisFolderIsEmpty": "This folder is empty",
@@ -3960,7 +4008,7 @@ const catalog = {
       "text45808d75bf89": "Webhooks",
       "text45823eaac0c8": "Cookie",
       "text45989de49fb7": "Details",
-      "text45a12827a72e": "support help faq contact refund bug report issue question",
+      "text45a12827a72e": "support help faq contact refund bug report issue question feedback",
       "text45bfe4f17af7": "Browse the catalogue",
       "text45c4fc064e52": "Isolation",
       "text45eca4a01ff2": "Queued prompts may still send. Press Stop again to pause them.",
@@ -4709,7 +4757,6 @@ const catalog = {
       "text8630b4dd33f2": "Could not connect",
       "text86522c506bbf": "Get the app for your desktop, your phone, or your terminal.",
       "text865e89de78d9": "Upload",
-      "text866956901fd1": "All files",
       "text86771dc859f8": "What did this session change?",
       "text86781ce4c5b4": "{value0} follows the default model again",
       "text8693768c7e08": "Grant access",
@@ -5731,7 +5778,7 @@ const catalog = {
       "text2319ec274750": "Session key",
       "text398d270b036a": "Could not load runs.",
       "text4c2e1df4570b": "Monitor",
-      "text31757bbfa17e": "Loop",
+      "text31757bbfa17e": "Scheduled",
       "text12698ce1ea5c": "Skipped",
       "text9daf8e05c684": "Unsigned",
       "text7f2b8f3a675c": "The webhook signature was not verified.",
@@ -6544,7 +6591,6 @@ const catalog = {
       "text6312b4b9baf1": "Drive",
       "text5d1ac5e7432c": "Shared files",
       "text991f9b694b39": "files folders drive shared company my folder access share",
-      "texta37dd5ef6ef2": "Customize Sidebar",
       "text8c712bd7c1ec": "sidebar customize reorder hide show navigation rows",
       "text3fa17bba73e1": "This workspace has no plan yet. Pick a monthly amount of credits to run sessions. Every member shares one pool.",
       "text6821e42be2c1": "Your wallet is empty, so sessions can’t run. Add credits to keep compute and the latest AI models going — your plan is unaffected.",
@@ -6577,7 +6623,7 @@ const catalog = {
       "text815464994ec4": "Telegram connected",
       "textdfea5351a743": "Telegram disconnected",
       "text2f95b1c9ee2b": "Allowed users saved",
-      "text7971dd752669": "Loops",
+      "text7971dd752669": "Triggers",
       "text57f57edb6f16": "Change request #{number} is ready to review.",
       "texta8597db6f24b": "Remove skill",
       "text5f6ba69d66d1": "Skill removed",
@@ -6604,7 +6650,7 @@ const catalog = {
       "textfe1a97562904": "Allow Kortix to use Work laptop?",
       "text74deff8d23bc": "Allow for 1 hour",
       "text73738b374f4b": "Workspace admin",
-      "textc08f99e3947d": "Loops",
+      "textc08f99e3947d": "Triggers",
       "text37737d817d12": "Back to workspace",
       "text9eebeabf6094": "Could not check your access",
       "text078931e34187": "Workspace admin needs the settings grant",
@@ -6997,6 +7043,10 @@ const catalog = {
       "undoNotAttributableHint": "Undo the merge of that change instead.",
       "undoEmpty": "The files are already as they were before this merge.",
       "personOnly": "Only a person can undo a merge.",
+      "busy": "Kortix could not save this right now.",
+      "outdated": "This change is too old to merge.",
+      "outdatedHint": "Dismiss it and ask the agent to make it again.",
+      "recoveryFailed": "Could not ask the agent to fix this change.",
       "action": {
         "solveWithAgent": "Solve with agent",
         "fixWithAgent": "Fix with agent",
@@ -7430,7 +7480,8 @@ const catalog = {
         "conflictsWhy": "The agent can solve it. Then this comes back here.",
         "nothing": "Your workspace already has this. Close it?",
         "nothingWhy": "Closing it changes nothing.",
-        "merged": "Merged into your workspace."
+        "merged": "Merged into your workspace.",
+        "replaced": "Replaced by #{number}"
       },
       "details": "Details",
       "about": "About",
@@ -7441,6 +7492,7 @@ const catalog = {
     "filterMenu": {
       "since": "Since",
       "today": "Today",
+      "yesterday": "Yesterday",
       "week": "Last week",
       "month": "Last month",
       "older": "Older",
@@ -7474,7 +7526,10 @@ const catalog = {
     "themesHeading": "Themes",
     "wallpapersHeading": "Wallpapers",
     "appearanceSettings": "Appearance settings",
-    "searchWallpapers": "Search wallpapers..."
+    "searchWallpapers": "Search wallpapers...",
+    "autoReview": "Auto review",
+    "agentSettings": "Agent settings",
+    "downloadApps": "Download apps"
   },
   "customProvider": {
     "intro": "Endpoints the catalogue does not carry.",
@@ -8538,35 +8593,35 @@ const catalog = {
     }
   },
   "reminders": {
-    "title": "Loops",
-    "docs": "How loops work",
+    "title": "Triggers",
+    "docs": "How triggers work",
     "tabActive": "Active",
     "tabPaused": "Paused",
     "tabDone": "Done",
-    "emptyTitle": "No loops yet",
-    "emptyDescription": "Ask an agent in any session to check back later, or on repeat. Its loops show up here.",
-    "loadFailed": "Could not load loops",
+    "emptyTitle": "No triggers yet",
+    "emptyDescription": "Ask an agent to check back later or on a schedule.",
+    "loadFailed": "Could not load triggers",
     "retry": "Retry",
     "sessionFilter": "Session: {name}",
     "clearFilter": "Show all sessions",
     "untitledSession": "Untitled session",
-    "columnReminder": "Loop",
+    "columnReminder": "Trigger",
     "columnSchedule": "Schedule",
     "columnSession": "Session",
     "columnWhen": "When",
     "columnActions": "Actions",
-    "selectAll": "Select all loops",
+    "selectAll": "Select all triggers",
     "selectReminder": "Select {title}",
     "selectedCount": "{count} selected",
     "clearSelection": "Clear selection",
     "bulkPause": "Pause selected",
     "bulkResume": "Resume selected",
     "bulkRemove": "Remove selected",
-    "bulkPaused": "{count, plural, one {Paused # loop} other {Paused # loops}}",
-    "bulkResumed": "{count, plural, one {Resumed # loop} other {Resumed # loops}}",
-    "bulkRemoved": "{count, plural, one {Removed # loop} other {Removed # loops}}",
-    "bulkFailed": "{count, plural, one {# loop could not be changed} other {# loops could not be changed}}",
-    "bulkRemoveTitle": "{count, plural, one {Remove # loop?} other {Remove # loops?}}",
+    "bulkPaused": "{count, plural, one {Paused # trigger} other {Paused # triggers}}",
+    "bulkResumed": "{count, plural, one {Resumed # trigger} other {Resumed # triggers}}",
+    "bulkRemoved": "{count, plural, one {Removed # trigger} other {Removed # triggers}}",
+    "bulkFailed": "{count, plural, one {# trigger could not be changed} other {# triggers could not be changed}}",
+    "bulkRemoveTitle": "{count, plural, one {Remove # trigger?} other {Remove # triggers?}}",
     "bulkRemoveDescription": "They stop firing and are deleted. Their sessions keep their history.",
     "once": "Once",
     "every": "Every {period}",
@@ -8577,25 +8632,25 @@ const catalog = {
     "pause": "Pause",
     "resume": "Resume",
     "remove": "Remove",
-    "removeTitle": "Remove this loop?",
+    "removeTitle": "Remove this trigger?",
     "removeDescription": "It stops firing and is deleted. The session keeps its history.",
-    "paused": "Loop paused",
-    "resumed": "Loop resumed",
-    "removed": "Loop removed",
-    "updateFailed": "Could not update the loop",
-    "chipLabel": "{count, plural, one {# active loop} other {# active loops}}",
-    "chipTitle": "Loops on this session",
-    "manage": "Manage loops",
-    "openInReminders": "Open in Loops",
+    "paused": "Trigger paused",
+    "resumed": "Trigger resumed",
+    "removed": "Trigger removed",
+    "updateFailed": "Could not update the trigger",
+    "chipLabel": "{count, plural, one {# active trigger} other {# active triggers}}",
+    "chipTitle": "Triggers on this session",
+    "manage": "Manage triggers",
+    "openInReminders": "Open in Triggers",
     "nextRun": "Next run {time}",
     "repeats": "Repeats",
     "timeZone": "Time zone",
     "lastRun": "Last run",
     "lastRunFailed": "Last run failed",
-    "runQueued": "Loop sent to the session",
-    "runFailed": "Could not run the loop",
+    "runQueued": "Trigger queued for the session",
+    "runFailed": "Could not run the trigger",
     "neverRun": "Not run yet",
-    "searchPlaceholder": "Search loops",
+    "searchPlaceholder": "Search triggers",
     "statusAll": "All",
     "timeFilterLabel": "Next run",
     "timeAny": "Any time",
@@ -8603,18 +8658,18 @@ const catalog = {
     "timeDay": "Next 24 hours",
     "timeWeek": "Next 7 days",
     "timeLater": "Later",
-    "noMatch": "No loops match",
-    "cardLabel": "Loop",
+    "noMatch": "No triggers match",
+    "cardLabel": "Trigger",
     "cardOneTime": "One-time",
     "cardRecurring": "Recurring",
     "cardManage": "Manage",
-    "gateDescription": "Turn on Loops to let agents and people schedule check-ins that re-prompt a session.",
+    "gateDescription": "Enable scheduled session triggers to let people and agents set check-ins.",
     "emptyActive": "Nothing active",
-    "emptyPaused": "Nothing paused — pause a loop to stop it firing without removing it",
+    "emptyPaused": "Nothing paused — pause a trigger to stop it firing without removing it",
     "emptyDone": "Nothing done yet",
     "allSessions": "All sessions",
     "clearSessionFilter": "Clear session filter",
-    "filterFooter": "{count} of {total, plural, one {# loop} other {# loops}}",
+    "filterFooter": "{count} of {total, plural, one {# trigger} other {# triggers}}",
     "viewLabel": "View",
     "viewList": "List",
     "viewCalendar": "Calendar",
@@ -8632,7 +8687,7 @@ const catalog = {
     "calendarPreviousMonth": "Previous month",
     "calendarNextMonth": "Next month",
     "calendarMore": "+{count} more",
-    "calendarMoreOn": "{count, plural, one {# more loop} other {# more loops}} on {date}",
+    "calendarMoreOn": "{count, plural, one {# more trigger} other {# more triggers}} on {date}",
     "calendarSession": "Session",
     "calendarEmptyWeek": "Nothing fires this week",
     "calendarEmptyDay": "Nothing fires this day",
@@ -8868,6 +8923,13 @@ const catalog = {
     "connectAgain": "Connect again",
     "lastSeen": "last seen {time}",
     "scopeLine": "Only you can use it, from your private sessions, in every workspace.",
+    "links": {
+      "title": "Linked sessions",
+      "empty": "No session is using this computer now. A private session links when it opens a file or a port here.",
+      "untitled": "Untitled session",
+      "shifted": "Port {port} in the session",
+      "count": "{count, plural, one {# session linked} other {# sessions linked}}"
+    },
     "capabilitiesTitle": "What Kortix can use",
     "capabilitiesHint": "Turn any of these on or off at any time. The next request follows it.",
     "capability": {
@@ -8951,7 +9013,7 @@ const catalog = {
     "newCompanyDrive": "New company drive",
     "noCompanyDrives": "No company drives yet.",
     "noAgentDrives": "Each agent gets its own drive the first time it runs in this workspace.",
-    "loadError": "Couldn't load Files",
+    "loadError": "Couldn't load Drive",
     "retry": "Try again",
     "selectDrive": "Choose a drive",
     "files": "Files",
@@ -9078,9 +9140,8 @@ const catalog = {
     "versionDeleted": "{count, plural, one {# file deleted} other {# files deleted}}",
     "sessionChipLabel": "{count, plural, one {# folder} other {# folders}}",
     "sessionChipTitle": "Files in this session",
-    "sessionCanUse": "This session can use",
     "readOnly": "Read only",
-    "openDrive": "Open Files",
+    "openDrive": "Open Drive",
     "unavailableTitle": "Files is off for this workspace",
     "unavailableDescription": "A workspace manager can turn it on in Settings → Feature flags.",
     "grantAdminOnly": "Only a workspace owner or admin can change this.",
@@ -9218,7 +9279,9 @@ const catalog = {
     "manageFolderAccess": "Manage access",
     "viewFolderAccess": "See access",
     "myDrive": "My files",
-    "workspaceFolder": "Workspace",
+    "projectFiles": "Project files",
+    "sessionFiles": "Session files",
+    "folderUnavailable": "“{name}” isn’t in Drive, or you don’t have access. Showing the closest folder you can open.",
     "namedFolder": "{name} (folder)",
     "memory": {
       "title": "Memory",
@@ -9236,7 +9299,7 @@ const catalog = {
     "badgeEveryone": "Everyone",
     "badgePeople": "{count, plural, one {# person} other {# people}}",
     "noTeamFolders": "No team folders yet.",
-    "sessionFilesName": "Files",
+    "sessionFilesName": "Drive",
     "sessionFilesHint": "Folders it can open",
     "sessionFilesDescription": "The Drive folders this session mounts, and where the agent sees them. Share a folder in Drive to add it; stop sharing to take it away.",
     "readWrite": "Read & write",
@@ -9478,8 +9541,8 @@ const catalog = {
       "closed": "Closed"
     },
     "issue": {
-      "no_heartbeat": "Nothing will wake this goal: its heartbeat loop is missing.",
-      "heartbeat_paused": "The heartbeat loop is paused.",
+      "no_heartbeat": "Nothing will wake this goal: its heartbeat trigger is missing.",
+      "heartbeat_paused": "The heartbeat trigger is paused.",
       "heartbeat_failed": "The last wake failed: {error}",
       "missed_wake": "The last wake is overdue.",
       "ask_overdue": "An ask is past its due time.",
@@ -11124,7 +11187,7 @@ const catalog = {
     "reviewVersion": "Version {number}",
     "reviewFolderName": "{agent}, {date}",
     "reviewNoSession": "No session",
-    "reviewEmpty": "Outputs an agent submits for review show here.",
+    "reviewEmpty": "What your agents make shows here.",
     "reviewLoadFailed": "Could not load the outputs for review.",
     "keepInArtifacts": "Keep in Artifacts",
     "keptInArtifacts": "Kept in Artifacts",
@@ -11718,7 +11781,7 @@ const catalog = {
       "appsLoadError": "Could not load the apps.",
       "triggers": {
         "loadError": "Could not load the triggers.",
-        "privateNote": "Triggers can't post into a private channel. Ask an agent in a session to set a loop instead."
+        "privateNote": "Workspace triggers can't post into a private channel. Ask an agent in a thread there to set a session trigger instead."
       },
       "reply": "Reply",
       "rosterTitlePeople": "People",
@@ -12139,6 +12202,15 @@ const catalog = {
       "no": "No"
     }
   },
+  "imageMenu": {
+    "copyImage": "Copy image",
+    "saveImage": "Save image",
+    "copy": "Copy",
+    "filename": "Filename",
+    "imageCopyFailed": "Couldn't copy the image",
+    "imageSaveFailed": "Couldn't save the image",
+    "attachAsContext": "Attach as context"
+  },
   "mediaViewer": {
     "title": "Preview",
     "close": "Close preview",
@@ -12148,7 +12220,11 @@ const catalog = {
     "loading": "Loading",
     "imageUnavailable": "This image can't be shown here.",
     "videoUnavailable": "This video can't be played here.",
-    "download": "Download"
+    "download": "Download",
+    "open": "Open {name}",
+    "downloadName": "Download {name}",
+    "downloadAll": "Download all",
+    "openInPanel": "Open in right panel"
   },
   "imageGen": {
     "generating": "Generating image",
@@ -12349,14 +12425,13 @@ const catalog = {
     "unmount": "Remove",
     "unmountLabel": "Remove {path}",
     "unmountTitle": "Remove {path}?",
-    "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Files.",
+    "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Drive.",
     "skipped": "Over the limit of {slots} folders, so sessions cannot open: {list}",
     "emptyTitle": "No shared folders yet",
     "emptyDescription": "No shared folders yet.",
     "pickerTitle": "Add a folder",
-    "pickerDescription": "Pick a folder in Files. Sessions of {agent} see it under /drives.",
+    "pickerDescription": "Pick a folder in Drive. Sessions of {agent} see it under /drives.",
     "pickerPath": "Folder path",
-    "pickerRoot": "Files",
     "pickerEmpty": "No folders here.",
     "pickerChoose": "Choose a folder",
     "pickerMount": "Add {path}",
@@ -12367,16 +12442,15 @@ const catalog = {
     "retry": "Try again",
     "title": "Shared folders",
     "projectLead": "Everyone here and every new session can open these.",
-    "unmountProjectDescription": "Everyone in the workspace and its sessions lose this shared access now. The files stay in Files.",
+    "unmountProjectDescription": "Everyone in the workspace and its sessions lose this shared access now. The files stay in Drive.",
     "pickerProjectDescription": "Everyone in the workspace and every new session gets access to it.",
     "agentTitle": "Folders it can open",
-    "agentLead": "Folders from Files that {name} can open while it works.",
+    "agentLead": "Folders from Drive that {name} can open while it works.",
     "canView": "Can view",
     "canEdit": "Can edit",
     "whoAgent": "Only this agent",
     "whoProject": "Everyone in this workspace",
-    "sessionPath": "In its sessions: {path}",
-    "openFiles": "Open Files"
+    "sessionPath": "In its sessions: {path}"
   },
   "multiAgent": {
     "peer": {
@@ -12786,6 +12860,19 @@ const catalog = {
     "modeCustom": "Use my backups",
     "modeInherit": "Let Kortix pick",
     "modeDisabled": "Show the error",
+    "noBackups": "No backups",
+    "addBackup": "Add a backup",
+    "tryEarlier": "Try earlier",
+    "tryLater": "Try later",
+    "remove": "Remove",
+    "useOwn": "Use its own backups",
+    "openAgent": "Open agent",
+    "special": "Special requests",
+    "imageRequests": "Requests with images",
+    "undo": "Undo",
+    "saved": "Routing saved",
+    "agentSaved": "{agent}: backups saved",
+    "agentFollows": "{agent} follows the workspace",
     "autoModel": "Auto ({model})",
     "sameModels": "The same models",
     "addException": "Add an exception",
@@ -12805,20 +12892,7 @@ const catalog = {
     "sourceWorkspace": "Follows the workspace",
     "sourceException": "{model} exception",
     "pickedByKortix": "Picked by Kortix",
-    "errorShown": "The error is shown",
-    "noBackups": "No backups",
-    "addBackup": "Add a backup",
-    "tryEarlier": "Try earlier",
-    "tryLater": "Try later",
-    "remove": "Remove",
-    "useOwn": "Use its own backups",
-    "openAgent": "Open agent",
-    "special": "Special requests",
-    "imageRequests": "Requests with images",
-    "undo": "Undo",
-    "saved": "Routing saved",
-    "agentSaved": "{agent}: backups saved",
-    "agentFollows": "{agent} follows the workspace"
+    "errorShown": "The error is shown"
   },
   "sessionModelSwitch": {
     "agentSession": "Agent session · {id}",
@@ -13433,6 +13507,56 @@ const catalog = {
     },
     "colTaskCount": "Tasks"
   },
+  "desktopTabs": {
+    "tabs": "Open tabs",
+    "newTab": "New tab",
+    "newTabToRight": "New tab to the right",
+    "duplicate": "Duplicate",
+    "pin": "Pin tab",
+    "unpin": "Unpin tab",
+    "closeTab": "Close tab",
+    "closeOthers": "Close other tabs",
+    "closeToRight": "Close tabs to the right",
+    "reopenClosed": "Reopen closed tab",
+    "session": "Session",
+    "artifact": "Artifact",
+    "page": "Page",
+    "unavailable": "Unavailable",
+    "newSession": "New session",
+    "sessions": "Sessions",
+    "artifacts": "Artifacts",
+    "customize": "Customize",
+    "goal": "Goal",
+    "settings": "Settings",
+    "pages": {
+      "apps": "Apps",
+      "chat": "Chat",
+      "drive": "Drive",
+      "files": "Files",
+      "goals": "Goals",
+      "inbox": "Inbox",
+      "memory": "Memory",
+      "members": "Members",
+      "review": "Review",
+      "setup": "Finish setup",
+      "bots": "Agents"
+    },
+    "sections": {
+      "agents": "Agents",
+      "connectors": "Connectors",
+      "secrets": "Secrets",
+      "skills": "Skills",
+      "drives": "Drives",
+      "apps": "Apps",
+      "triggers": "Triggers",
+      "models": "Models",
+      "repo": "Code",
+      "review": "Review",
+      "reminders": "Triggers",
+      "members": "Members",
+      "settings": "Settings"
+    }
+  },
   "workspaceSetup": {
     "title": "Finish setup",
     "subtitle": "Finish required steps, or connect optional apps when you need them.",
@@ -13879,11 +14003,9 @@ const catalog = {
       "modelLabel": "Model",
       "modelDefault": "Workspace default",
       "accessLabel": "Access",
-      "addPeople": "Add people or groups",
       "searchPeople": "Search people and groups",
       "loadingPeople": "Loading people",
       "noPeople": "No people or groups found",
-      "owner": "Owner",
       "addPeopleFailed": "The agent is created, but these people could not be added: {names}"
     },
     "chat": {
@@ -13919,7 +14041,6 @@ const catalog = {
       "copy": "Copy",
       "copied": "Copied",
       "moreActions": "More actions",
-      "copyMarkdown": "Copy as Markdown",
       "jumpToLatest": "Jump to latest",
       "unread": "New",
       "replyFailed": "Reply failed.",
@@ -14069,12 +14190,75 @@ const catalog = {
         "task": "Task",
         "reminder": "Reminder",
         "trigger": "Trigger",
+        "schedule": "Schedule",
+        "webhook": "Webhook",
+        "monitor": "Monitor",
+        "event": "App event",
         "channel": "Channel",
         "email": "Email",
         "phone": "Phone call",
         "changeRequest": "Change request #{number}",
         "changeRequestPlain": "Change request"
-      }
+      },
+      "progress": {
+        "stillOnStep": "Still on this step",
+        "place": "{number} of {total}",
+        "more": "{count, plural, other {# more}}"
+      },
+      "stepOn": {
+        "read": "Reading {name}",
+        "change": "Changing {name}",
+        "search": "Searching for {name}"
+      },
+      "backToPlace": "Back to where you were",
+      "dayToday": "Today",
+      "dayYesterday": "Yesterday",
+      "placeholderWorking": "Add something, it keeps working",
+      "placeholderAsk": "Answer or write something else",
+      "stopFailed": "Could not stop the work. Try again.",
+      "notRightStart": "This is not right:",
+      "aboutFile": "About {name}:",
+      "copyLink": "Copy link",
+      "useAgain": "Use again",
+      "askAgain": "Ask again",
+      "notRight": "Not right",
+      "sources": "Sources",
+      "sourcesFailed": "Sources did not load",
+      "sourcesNone": "No web pages or files were read in this session.",
+      "showMore": "Show more",
+      "showLess": "Show less",
+      "find": {
+        "title": "Find in chat",
+        "placeholder": "Find a message",
+        "filesPlaceholder": "Find a file",
+        "messages": "Messages",
+        "files": "Files",
+        "close": "Close",
+        "none": "No message matches",
+        "noFiles": "No files in this chat",
+        "reading": "Reading older messages"
+      },
+      "away": {
+        "done": "{count, plural, one {# task done} other {# tasks done}}",
+        "needsYou": "{count, plural, one {# needs you} other {# need you}}",
+        "line": "While you were away: {summary}"
+      },
+      "uploads": {
+        "sending": "{count, plural, one {Uploading # file, then it sends} other {Uploading # files, then it sends}}",
+        "cancel": "Cancel"
+      },
+      "remindHow": "Type a time, like /remind tomorrow 9am send the invoice",
+      "remindUnread": "No time found in that reminder",
+      "remindNoChat": "Send a first message, then set a reminder",
+      "remindThisChat": "this chat",
+      "stopped": "Stopped before an answer",
+      "session": {
+        "versions": "{count, plural, one {# version} other {# versions}}",
+        "images": "{count, plural, one {# image} other {# images}}",
+        "files": "{count, plural, one {# file} other {# files}}",
+        "hide": "Hide {name}"
+      },
+      "sessionsBehind": "{count, plural, one {# session} other {# sessions}}"
     },
     "add": {
       "tabsLabel": "Pinned",
@@ -14086,7 +14270,9 @@ const catalog = {
       "unpin": "Unpin",
       "unpinned": "{name} unpinned",
       "morePins": "{count} more pinned",
-      "full": "The header holds {count} pins. Unpin one first."
+      "full": "The header holds {count} pins. Unpin one first.",
+      "changed": "Changed since you last opened it",
+      "rename": "Rename"
     },
     "panel": {
       "label": "{name} details",
@@ -14104,6 +14290,7 @@ const catalog = {
       "noArtifacts": "Nothing published yet.",
       "artifactsFailed": "Artifacts did not load",
       "noTerminal": "The terminal opens once the agent has worked on something.",
+      "sessionFailed": "This session could not be opened.",
       "tab": {
         "review": "Review",
         "artifacts": "Artifacts",
@@ -14164,7 +14351,10 @@ const catalog = {
         "search": "Search or open…",
         "sections": "Sections",
         "recent": "Recent",
-        "matches": "Results"
+        "matches": "Results",
+        "working": "{count, plural, other {# working}}",
+        "open": "Open",
+        "closed": "Recently closed"
       },
       "editSkills": "Edit skills",
       "noSkills": "No skills yet.",
@@ -14185,7 +14375,10 @@ const catalog = {
         "access": "Access",
         "goal": "Goal",
         "task": "Task"
-      }
+      },
+      "askAbout": "Ask about this",
+      "session": "Session",
+      "sessionViews": "What to show of this session"
     },
     "tabs": {
       "work": "Tasks",
@@ -14334,7 +14527,23 @@ const catalog = {
       "unpinTop": "Unpin from top",
       "pinRail": "Pin to left rail",
       "unpinRail": "Unpin from left rail",
-      "chatSettings": "Chat settings"
+      "chatSettings": "Chat settings",
+      "step": "{title} · {number} of {total}",
+      "draft": "Draft: {text}",
+      "needs": {
+        "answer": "Answer: {title}",
+        "approve": "Approve: {title}",
+        "review": "Review: {title}"
+      },
+      "markUnread": "Mark as unread",
+      "markUnreadFailed": "Could not mark as unread",
+      "quiet": "Quiet",
+      "only": {
+        "needs_you": "Only agents that need you",
+        "unread": "Only unread agents",
+        "working": "Only working agents"
+      },
+      "clearFilter": "Clear"
     },
     "home": {
       "templates": "Start from a template",
@@ -14352,7 +14561,10 @@ const catalog = {
       "settings": "Settings",
       "archived": "Archived",
       "textFromPhone": "Text from your phone",
-      "workingOn": "Working on {count, plural, one {# thing} other {# things}}"
+      "changeRequests": "{count, plural, one {# change request} other {# change requests}}",
+      "workingOn": "Working on {count, plural, one {# thing} other {# things}}",
+      "more": "More",
+      "openAgent": "Open the chat with {name}"
     },
     "apps": {
       "search": "Search apps",
@@ -14373,7 +14585,9 @@ const catalog = {
       "openFile": "Open {name}",
       "copyLink": "Copy link",
       "copied": "Copied",
-      "download": "Download"
+      "download": "Download",
+      "openAll": "Open all {count}",
+      "updated": "Updated"
     },
     "media": {
       "empty": "{name} has not shared anything yet",
@@ -14447,7 +14661,9 @@ const catalog = {
       },
       "open": "Open task {title}, {status}",
       "planning": "Planning the steps…",
-      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
+      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}",
+      "showMore": "Show {count} more",
+      "showLess": "Show less"
     },
     "sections": {
       "label": "{name} sections"
@@ -14467,6 +14683,20 @@ const catalog = {
         "files": "Files",
         "keys": "Keys"
       }
+    },
+    "made": {
+      "search": "Search artifacts and files",
+      "previous": "Previous artifact",
+      "next": "Next artifact",
+      "showToolbar": "Show toolbar",
+      "hideToolbar": "Hide toolbar",
+      "fullScreen": "Full screen",
+      "exitFullScreen": "Exit full screen",
+      "chat": "Chat",
+      "images": "Images",
+      "noMatch": "Nothing matches.",
+      "artifacts": "{count, plural, one {# artifact} other {# artifacts}}",
+      "files": "{count, plural, one {# file} other {# files}}"
     }
   },
   "botTasks": {
@@ -14509,7 +14739,8 @@ const catalog = {
       "open": "Open",
       "waiting": "Waiting for your answer",
       "cancelReminder": "Cancel reminder",
-      "cancelReminderOf": "Cancel the reminder “{title}”"
+      "cancelReminderOf": "Cancel the reminder “{title}”",
+      "step": "{title} · {number} of {total}"
     },
     "add": {
       "label": "Add a task",
@@ -15112,7 +15343,8 @@ const catalog = {
       "emptyTeamDescription": "Agents shared with the workspace show here.",
       "activityLoadFailed": "Agent activity did not load",
       "tasksNeedYou": "{count, plural, one {# task needs you} other {# tasks need you}}",
-      "openTasks": "Open Tasks"
+      "openTasks": "Open Tasks",
+      "step": "{title} · {number} of {total}"
     },
     "page": {
       "files": {
@@ -15135,7 +15367,6 @@ const catalog = {
     "pickerTitle": "Choose your files",
     "pickerSessionDescription": "This session sees only what you pick. Memory always stays.",
     "pickerAgentDescription": "Sessions you start with {agent} see only what you pick. Memory always stays.",
-    "pickerRoot": "Your files",
     "pickerPath": "Folder path",
     "pickerEmpty": "This folder is empty",
     "pickerLoadError": "Could not load your files",
@@ -15274,6 +15505,54 @@ const catalog = {
         "description": "A backup model gave this answer. You can pick which one Kortix uses.",
         "cta": "Choose backup model"
       }
+    }
+  },
+  "fileActions": {
+    "open": "Open",
+    "openInNewWindow": "Open in new window",
+    "openInDefaultApp": "Open in default app",
+    "openInDrive": "Open in Drive",
+    "quickLook": "Quick Look",
+    "copyLink": "Copy link",
+    "copyAbsolutePath": "Absolute path",
+    "copyRelativePath": "Relative path",
+    "copyFile": "Copy file",
+    "download": "Download",
+    "downloadAs": "Download as…",
+    "showInFinder": "Show in Finder",
+    "showInExplorer": "Show in Explorer",
+    "showInFolder": "Show in folder",
+    "share": "Share…",
+    "linkCopied": "Link copied",
+    "pathCopied": "Path copied",
+    "fileCopied": "File copied",
+    "failed": "That did not work",
+    "downloaded": "Downloaded {name}",
+    "downloadFailed": "{name} did not download",
+    "copied": "Copied",
+    "printInApp": "Print it from the app that opened",
+    "why": {
+      "nothingToDownload": "Nothing to download yet",
+      "nothingToFilter": "Nothing to filter yet",
+      "nothingToOpen": "Nothing to open yet",
+      "first": "This is the first one",
+      "last": "This is the last one",
+      "empty": "The file is empty",
+      "loading": "The file is still loading"
+    }
+  },
+  "desktopApp": {
+    "restartToUpdate": "Restart to update",
+    "openAtLogin": "Open at login",
+    "openAtLoginDescription": "Kortix starts when you sign in to this computer.",
+    "offline": "You are offline. What you type is kept.",
+    "find": {
+      "placeholder": "Find on this page",
+      "none": "No results",
+      "count": "{at} of {count}",
+      "previous": "Previous match",
+      "next": "Next match",
+      "close": "Close"
     }
   }
 };

@@ -601,7 +601,15 @@ export class PlatinumProvider implements SandboxProvider {
         '(a ready Platinum template id, e.g. kortix-computer).',
       );
     }
-    return this.provisionFromTemplate(template, opts);
+    try {
+      return await this.provisionFromTemplate(template, opts);
+    } catch (error) {
+      const http = platinumHttp(error);
+      if (http.status === 404 && http.code === 'template_not_found') {
+        throw new SandboxTemplateNotFoundError(`[platinum] template ${template} not found (404)`);
+      }
+      throw error;
+    }
   }
 
   /**
@@ -1512,7 +1520,12 @@ export class PlatinumProvider implements SandboxProvider {
     // at the Platinum edge when one mechanism took over every provider.
     // The value is
     // substituted server-side per request and never leaves the API.
-    await platinumJson(`/v1/sandboxes/${externalId}`, { method: 'DELETE' });
+    try {
+      await platinumJson(`/v1/sandboxes/${externalId}`, { method: 'DELETE' });
+    } catch (error) {
+      // Cleanup is complete when the provider already removed the sandbox.
+      if (!isProviderNotFound(error)) throw error;
+    }
   }
 
   async getStatus(externalId: string): Promise<SandboxStatus> {

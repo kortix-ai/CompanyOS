@@ -3,7 +3,7 @@
 import Cal, { getCalApi } from '@calcom/embed-react';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { useTheme } from 'next-themes';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { track } from '@/lib/track';
@@ -14,6 +14,8 @@ import {
   subscribeBookingSuccess,
   subscribeCalendarLoad,
 } from './demo-booking';
+import { WorkEmailForm } from './work-email-form';
+import { useWorkingSessionCopy } from './working-session-copy';
 
 const NAMESPACE = 'working-session-page';
 const IFRAME_ID = 'working-session-cal';
@@ -66,20 +68,43 @@ function CalendarSkeleton() {
   );
 }
 
-export function WorkingSessionCalendar({
-  title,
-  loading,
-  unavailable,
-  openCalendar,
-}: {
+interface CalendarCopy {
   title: string;
   loading: string;
   unavailable: string;
   openCalendar: string;
-}) {
+}
+
+/** Work email first, then the calendar with that address filled in. */
+export function WorkingSessionBooking(copy: CalendarCopy) {
+  const t = useWorkingSessionCopy();
+  const [email, setEmail] = useState('');
+  if (email) return <WorkingSessionCalendar {...copy} email={email} />;
+  return (
+    // The calendar's own height, so nothing below moves when it replaces the form.
+    <div className="flex min-h-96 flex-col justify-center px-4 sm:items-center md:min-h-[31rem]">
+      <div className="flex flex-col gap-5">
+        <h2 className="text-foreground text-xl font-medium">{copy.title}</h2>
+        <WorkEmailForm submitLabel={t('continue')} onSubmit={setEmail} />
+      </div>
+    </div>
+  );
+}
+
+function WorkingSessionCalendar({
+  title,
+  loading,
+  unavailable,
+  openCalendar,
+  email,
+}: CalendarCopy & { email: string }) {
+  const region = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const { resolvedTheme } = useTheme();
   const theme = resolvedTheme === 'dark' ? 'dark' : 'light';
+
+  // The email form that held focus is gone. Keep the keyboard at the booking.
+  useEffect(() => region.current?.focus(), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -135,7 +160,13 @@ export function WorkingSessionCalendar({
 
   return (
     // Reserve the booker's height while the embed loads, so nothing below it moves.
-    <div className="relative min-h-96 min-w-0 md:min-h-[31rem]">
+    <div
+      ref={region}
+      role="group"
+      aria-label={title}
+      tabIndex={-1}
+      className="relative min-h-96 min-w-0 outline-none md:min-h-[31rem]"
+    >
       {state === 'loading' && <CalendarSkeleton />}
       <div role="status">
         {state === 'loading' && <p className="sr-only">{loading}</p>}
@@ -154,7 +185,7 @@ export function WorkingSessionCalendar({
         namespace={NAMESPACE}
         calLink={SALES_BOOKING_LINK}
         className="relative w-full"
-        config={{ layout: 'month_view', theme, iframeAttrs: { id: IFRAME_ID } }}
+        config={{ layout: 'month_view', theme, email, iframeAttrs: { id: IFRAME_ID } }}
       />
     </div>
   );

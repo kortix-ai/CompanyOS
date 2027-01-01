@@ -38,11 +38,16 @@ mock.module('../../files/project/merge-feedback', () => ({
   useMergeFeedback: () => ({ report: () => {} }),
   useUndoMerge: () => () => {},
 }));
+let recovered: Array<{ target: { originSessionId?: string | null }; blocker: unknown }> = [];
 mock.module('../../files/project/hooks/use-change-request-recovery', () => ({
-  useChangeRequestRecovery: () => ({ startRecovery: () => {}, startingCrId: null }),
+  useChangeRequestRecovery: () => ({
+    startRecovery: (target: { originSessionId?: string | null }, blocker: unknown) => void recovered.push({ target, blocker }),
+    startingCrId: null,
+  }),
 }));
 
 const { ChangeRequestLinkCard } = await import('./change-request-link-card');
+const { useChangeRequestDecision } = await import('./use-change-request-decision');
 
 function render(
   status: ChangeRequest['status'],
@@ -85,6 +90,18 @@ describe('ChangeRequestLinkCard state chip', () => {
     expect(chip(render('open'))).toEqual({ className: expect.stringContaining('bg-kortix-green/15'), text: 'Open' });
     expect(chip(render('open', { conflicts: ['a.md'] })).className).toContain('bg-kortix-orange/15');
     expect(chip(render('closed'))).toEqual({ className: expect.stringContaining('bg-muted'), text: 'Closed' });
+  });
+});
+
+describe('ChangeRequestLinkCard while the server still merges', () => {
+  test('its button says "Merging…" and is disabled; without it, Merge is offered', () => {
+    const button = (markup: string) => markup.match(/<button[^>]*>(?:(?!<\/button>).)*Merg(?:e|ing…)<\/button>/)?.[0] ?? '';
+    const running = button(render('open', { extra: { merging: true } }));
+    expect(running).toContain('Merging…');
+    expect(running).toContain('disabled=""');
+    const idle = button(render('open'));
+    expect(idle).toContain('Merge<');
+    expect(idle).not.toContain('disabled=""');
   });
 });
 
@@ -165,4 +182,22 @@ describe('ChangeRequestLinkCard reads only near the screen', () => {
     render('merged');
     expect(asked).toEqual({ poll: true, diff: true, preview: false });
   });
+});
+
+test('Resolve conflict goes to the session that proposed the change, not to a new one', () => {
+  recovered = [];
+  let resolve = () => {};
+  function Probe() {
+    resolve = useChangeRequestDecision({ projectId: 'synthetic-project', crId: 'cr-synthetic-1', undoAction: () => ({ label: '', onClick: () => {} }) }).onResolve;
+    return null;
+  }
+  render('open', { conflicts: ['skills/notes/SKILL.md'], extra: { origin_session_id: 'session-origin', head_ref: 'held:session-origin' } });
+  renderToStaticMarkup(<Probe />);
+  resolve();
+  expect(recovered).toEqual([
+    {
+      target: expect.objectContaining({ headRef: 'held:session-origin', originSessionId: 'session-origin' }),
+      blocker: { kind: 'merge_conflict', conflicts: ['skills/notes/SKILL.md'] },
+    },
+  ]);
 });

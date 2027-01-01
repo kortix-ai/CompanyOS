@@ -94,6 +94,7 @@ import { projectSessions, sessionLogMessages, sessionLogs, sessionLogThreads, se
 import { and, asc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { uniqueViolationConstraint } from '../shared/postgres-errors';
+import { beginStage, timeStage } from '../lib/server-timing';
 import { logger } from '../lib/logger';
 import { jsonbSafeValue } from '../shared/jsonb-safe';
 import { offloadLargeTexts } from './session-log-blobs';
@@ -204,8 +205,9 @@ async function applyBatch(
   // One put at a time: at most one large text is in memory twice.
   const records: SessionLogPut['message'][] = [];
   for (const put of batch.puts) records.push(await offloadLargeTexts(scope, put.message));
+  let endCommit: (() => void) | undefined;
   try {
-    return await db.transaction(async (tx) => {
+    const write = async (tx: Tx) => {
       const [lock] = await tx.execute<{ locked: boolean }>(
         sql`SELECT pg_try_advisory_xact_lock(hashtext(${`session-log:${scope.sessionId}`})) AS locked`,
       );
@@ -247,10 +249,19 @@ async function applyBatch(
         ...batch.tombstones.map((t) => ({ message_id: t.message_id, rev: t.rev })),
       ];
       return { status: 200 as const, body: { acked } };
+    };
+    return await db.transaction(async (tx) => {
+      const outcome = await write(tx);
+      // The driver commits after a normal callback return. A thrown write rolls
+      // back instead; a rejected COMMIT still closes the stage in finally.
+      if (!capture) endCommit = beginStage('journal_commit');
+      return outcome;
     });
   } catch (err) {
     if (err instanceof SeqConflict) return { status: 422, body: { ...err.body, seq_max: await threadSeqMax(scope.sessionId, err.body.thread_id) } };
     throw err;
+  } finally {
+    endCommit?.();
   }
 }
 
@@ -536,14 +547,14 @@ async function markDurableTurns(tx: Tx, sessionId: string, puts: readonly Sessio
 
 /** The boot-reconcile manifest, or null when the session is not this project's. */
 export async function readSessionLogManifest(scope: SessionLogScope): Promise<SessionLogManifest | null> {
-  if (!(await sessionExists(scope))) return null;
-  const [log] = await db
+  if (!(await timeStage('manifest_scope', () => sessionExists(scope)))) return null;
+  const [log] = await timeStage('manifest_generation', async () => db
     .select({ generation: sessionLogs.generation })
     .from(sessionLogs)
     .where(eq(sessionLogs.sessionId, scope.sessionId))
-    .limit(1);
+    .limit(1));
   // `rev` through the drizzle column (`bigint`, mode number): a JSON number, never the int8 string raw SQL returns.
-  const rows = await db
+  const rows = await timeStage('manifest_messages', async () => db
     .select({
       message_id: sessionLogMessages.messageId,
       content_hash: sessionLogMessages.contentHash,
@@ -552,7 +563,7 @@ export async function readSessionLogManifest(scope: SessionLogScope): Promise<Se
     })
     .from(sessionLogMessages)
     .where(eq(sessionLogMessages.sessionId, scope.sessionId))
-    .orderBy(asc(sessionLogMessages.threadId), asc(sessionLogMessages.seq));
+    .orderBy(asc(sessionLogMessages.threadId), asc(sessionLogMessages.seq)));
   return {
     generation: log?.generation ?? 0,
     messages: rows.map(({ deletedAt, ...r }) => ({ ...r, deleted: deletedAt !== null })),

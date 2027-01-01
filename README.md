@@ -9,8 +9,6 @@
 
 **The open-source CompanyOS: the operating system for the AI-native company.**
 
-The leading open-source alternative to Claude Cowork and ChatGPT Work.
-
 Open Source &nbsp;·&nbsp; Extensible &nbsp;·&nbsp; Multiplayer &nbsp;·&nbsp; Sovereign
 
 [![TRY KORTIX CLOUD →](https://img.shields.io/badge/TRY%20KORTIX%20CLOUD%20%E2%86%92-%230099FF?style=for-the-badge)](https://kortix.com/auth?utm_source=github&utm_medium=readme&utm_campaign=readme_cta)
@@ -24,10 +22,10 @@ Open Source &nbsp;·&nbsp; Extensible &nbsp;·&nbsp; Multiplayer &nbsp;·&nbsp; 
 [![Guide](https://img.shields.io/badge/Guide-kortix.com%2Fdocs-111111.svg)](https://kortix.com/docs/guide)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-111111.svg)](#contributing)
 
-[Website](https://kortix.com) · [Guide](https://kortix.com/docs/guide) · [AI Transformation](https://kortix.com/services) · [Manifesto](MANIFESTO.md)
+[Website](https://kortix.com) · [Guide](https://kortix.com/docs/guide) · [Manifesto](MANIFESTO.md)
 
-Connect every data source, orchestrate agents, and keep their skills, memory and connectors in one
-place, shared across your whole team.
+Connect your data and orchestrate agents across your team. Share agent skills, company memory and
+connectors in one place.
 
 Build custom agents on pi and ship them from your workspace's Git repo. Schedules, webhooks, your tools' events
 and your team's messages start them. My Kortix routes the work, and swarms of agents run it in
@@ -62,7 +60,7 @@ supplies everything around the agent loop that one session cannot.
   You, in the web app             Slack · Teams · email        Events
         │                         threads                      schedules · webhooks
         ▼                              │                       app + connector events
- ┌─────────────┐                       │                       change requests · loops
+ ┌─────────────┐                       │                       change requests
  │  My Kortix  │ answers at once,      │                              │
  │             │ never blocks          │                       ┌──────┴──────┐
  └──────┬──────┘                       │                       │  Triggers   │ filter in code,
@@ -93,7 +91,7 @@ One system, from the message that starts the work to the change that lands it.
 | Layer | What it does | Guide |
 | --- | --- | --- |
 | **Reach** | People work from the web, desktop and mobile apps, the terminal, Slack, Microsoft Teams and email, and from other AI tools through MCP. All of them read the same projects and sessions. | [Everywhere](https://kortix.com/docs/guide#everywhere) |
-| **Triggers** | Schedules, signed webhooks, connector events, App events and merged change requests start agents with nobody at the keyboard. A filter in code drops noise first. A loop wakes a session later, once or on repeat. | [Triggers](https://kortix.com/docs/guide#triggers) |
+| **Triggers** | Schedules, signed webhooks, connector events, App events and merged change requests start agents with nobody at the keyboard. A filter in code drops noise first. A trigger can also wake a session later, once or on repeat. | [Triggers](https://kortix.com/docs/guide#triggers) |
 | **My Kortix** | The one agent you talk to. It hands each task to the agent made for it, runs the work in the background and reports the result. | [The built-in agent](https://kortix.com/docs/guide#the-built-in-agent) |
 | **Agents** | Custom pi agents: a prompt, a model, permissions, and the skills, tools, commands and pi extensions they may use. An agent proposes changes to its own skills, and a person approves them. | [Agents](https://kortix.com/docs/guide#agents), [Skills](https://kortix.com/docs/guide#skills) |
 | **Swarms** | Background hand-offs, workflows that run many agents at once, and messages between sessions. Thousands of agents run in parallel on one config. | [Several agents at once](https://kortix.com/docs/guide#several-agents-at-once) |

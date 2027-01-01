@@ -2,6 +2,7 @@ import { config, type SandboxProviderName } from '../config';
 import { configuredCorsOrigins } from '../shared/domain-aliases';
 import { trustedWebOrigins } from '../shared/web-origins';
 import { escapeHtml } from '../shared/html';
+import { reportAppIngressRefusal } from './public-proxy-diagnostics';
 
 // The `frame-ancestors` directive for App responses on a Kortix App host. It
 // decides which origins may embed an App in an iframe: the Kortix web app,
@@ -188,6 +189,7 @@ export function appPublicStatusResponse(
   // Metadata) keeps the documented 202.
   const browserSubresource = !appBrowserNavigation(request) && Boolean(request.headers.get('sec-fetch-dest'));
   const httpStatus = copy.httpStatus ?? (copy.progress && !browserSubresource ? 202 : 503);
+  if (httpStatus === 503 && copy.code === 'app_starting') reportAppIngressRefusal('app_starting');
   const headers = new Headers({
     'cache-control': 'no-store',
     'content-security-policy':

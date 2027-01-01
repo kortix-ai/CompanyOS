@@ -5,6 +5,7 @@
  * with no probe. Native surfaces are host stand-ins.
  */
 import { afterEach, beforeAll, expect, mock, test } from 'bun:test';
+import { mockMediaPager, pagerHosts } from '@/lib/testing/media-pager-mock';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -13,7 +14,11 @@ const host = (name: string) => ({ children, ...props }: HostProps) => React.crea
 const none = () => null;
 const SANDBOX = 'https://sandbox.example/v1/p/synthetic/8000';
 
+mock.module('@/components/markdown/markdown-parse', () => ({ MARKDOWN_IT: { parse: () => [] } }));
+mockMediaPager();
+mock.module('@/components/kortix/settings-list', () => ({ DENSE_ROW: {}, SettingsGroup: host('group'), ResultRow: host('row') }));
 mock.module('react-native', () => ({
+  ...pagerHosts,
   Platform: { OS: 'ios' },
   View: host('view'),
   Image: host('image'),
@@ -67,22 +72,17 @@ mock.module('@/lib/utils/open-link', () => ({ openLink: async () => {} }));
 mock.module('@/lib/utils/html-embed', () => ({ HTML_SANITIZER_SCRIPT: '', decidePreviewNavigation: () => 'allow', escapeForInlineScript: (s: string) => s }));
 mock.module('@/lib/icons', () =>
   Object.fromEntries(
-    ['ArrowSquareOutIcon', 'FileIcon', 'FileTextIcon', 'FileXIcon', 'GlobeIcon', 'MusicNotesIcon', 'PlayIcon', 'WarningIcon', 'WarningCircleIcon', 'InfoIcon', 'DownloadSimpleIcon', 'PlusIcon', 'CaretRightIcon'].map((name) => [name, none]),
+    ['ArrowSquareOutIcon', 'FileIcon', 'FileTextIcon', 'FileXIcon', 'GlobeIcon', 'MusicNotesIcon', 'PlayIcon', 'WarningIcon', 'WarningCircleIcon', 'InfoIcon', 'DownloadSimpleIcon', 'ExportIcon', 'ShareNetworkIcon', 'PlusIcon', 'CaretRightIcon', 'CheckIcon', 'CopyIcon'].map((name) => [name, none]),
   ),
 );
 mock.module('@/contexts/SandboxContext', () => ({ useSandboxContext: () => ({ sandboxUrl: SANDBOX }) }));
-/** The blob the next blob read returns, and whether converting it fails. */
-let blobData: Blob | undefined;
-let convertFails = false;
+/** What a blob read fails with; null: it is still loading. */
+let blobError: Error | null = null;
 /** Every file read the sheet started: the blob read and the text read, by path. */
 const reads: (string | undefined)[] = [];
 mock.module('@/lib/files/hooks', () => ({
   useSandboxFileContent: (_url: string | undefined, path: string | undefined) => (reads.push(path && `text:${path}`), { data: undefined, isLoading: false, error: null, refetch: none }),
-  useSandboxFileBlob: (_url: string | undefined, path: string | undefined) => (reads.push(path && `blob:${path}`), { data: path ? blobData : undefined, isLoading: !!path && !blobData, error: null, refetch: none }),
-  blobToDataURL: async () => {
-    if (convertFails) throw new Error('read failed');
-    return 'data:';
-  },
+  useSandboxFileDataUrl: (_url: string | undefined, path: string | undefined) => (reads.push(path && `blob:${path}`), { data: undefined, isLoading: !!path && !blobError, error: path ? blobError : null, refetch: none }),
   downloadSandboxFileToCache: async () => 'file:///cache/fox.png',
   downloadSandboxFileForPreview: async (_url: string, path: string) => (reads.push(`file:${path}`), { uri: `file:///cache/preview-${path.split('/').pop()}`, size: 2048 }),
 }));
@@ -90,7 +90,7 @@ mock.module('@/components/kortix/pinned-bar', () => ({ PinnedBar: host('bar'), u
 mock.module('@/components/kortix/sheet', () => ({ CopyContentButton: none, KortixBottomSheetModal: host('sheet') }));
 mock.module('@/components/kortix/toast-provider', () => ({ useToast: () => ({ success: none, error: none }) }));
 mock.module('@/components/session/tool/shared/tool-icons', () => ({ showFileTypeIcon: () => none }));
-mock.module('@/lib/files/save-to-device', () => ({ saveFileToDevice: async () => ({ status: 'saved', folder: 'Downloads' }) }));
+mock.module('@/lib/files/photos', () => ({ canShare: () => true, shareFile: async () => {}, saveToPhone: async () => ({ status: 'saved', folder: 'Downloads' }) }));
 mock.module('@/lib/haptics', () => ({ haptics: { tap: none, selection: none, success: none, warning: none } }));
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => ({ 'imageGen.details': 'Image details' })[key] ?? key }) }));
 /** Every path the show card's own sandbox-image load was enabled for. */
@@ -140,8 +140,7 @@ afterEach(async () => {
   tree = undefined;
   reads.length = 0;
   deleted.length = 0;
-  blobData = undefined;
-  convertFails = false;
+  blobError = null;
   probes.length = 0;
   ownImage = undefined;
   opened.length = 0;
@@ -205,9 +204,8 @@ test('a miss streams the image to a cache file and draws it from file://, with n
   expect(deleted).toEqual(['file:///cache/preview-other.png']);
 });
 
-test('a blob that fails to convert reports an error instead of loading forever', async () => {
-  blobData = new Blob(['x']);
-  convertFails = true;
+test('a blob read that fails reports an error instead of loading forever', async () => {
+  blobError = new Error('read failed');
   let state: ReturnType<typeof useFilePreviewData> | undefined;
   function Probe() {
     state = useFilePreviewData({ name: 'notes.docx', path: '/workspace/notes.docx', type: 'file', size: 1, modified: 0 } as never, SANDBOX);
@@ -317,4 +315,21 @@ test('local show keeps cached precedence, native failure fallback, navigation an
   await act(async () => { root().update(render()); });
   expect(image()).not.toBe(previous);
   expect(image().props.contentFit).toBe('contain');
+});
+
+test('a page shown in the chat is a still picture that leaves swipes to the chat, and a tap opens it live', async () => {
+  await act(async () => {
+    tree = create(<ShowContentRenderer type="html" title="Landing" content="<h1>Hi</h1>" />);
+  });
+  const pages = () => tree!.root.findAll((node) => (node.type as unknown) === 'webview');
+  expect(pages()).toHaveLength(1);
+  expect(pages()[0].props.scrollEnabled).toBe(false);
+  expect(tree!.root.find((node) => (node.type as unknown) === 'view' && node.props.pointerEvents === 'none').findAll((node) => (node.type as unknown) === 'webview')).toHaveLength(1);
+
+  await act(async () => tree!.root.find((node) => (node.type as unknown) === 'pressable').props.onPress());
+  const sheet = tree!.root.find((node) => (node.type as unknown) === 'sheet');
+  const live = sheet.find((node) => (node.type as unknown) === 'webview');
+  expect(live.props.scrollEnabled).toBe(true);
+  await act(async () => sheet.props.onDismiss());
+  expect(pages()).toHaveLength(1);
 });

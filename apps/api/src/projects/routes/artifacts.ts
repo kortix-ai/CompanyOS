@@ -1,3 +1,4 @@
+import { timeStage } from '../../lib/server-timing';
 // Artifacts: paths in the project's Files volume shared as
 // a doc (Markdown) or a page (HTML). Logic lives in `artifacts/service.ts`;
 // the bytes are served by `artifacts/content-routes.ts`.
@@ -35,6 +36,8 @@ import { projectCapabilityAllowed, resolveUserIdentities } from '../lib/access';
 import { authorizeArtifactCaller as authorize, loadArtifactForCaller as loadArtifact } from '../lib/artifact-access';
 import { projectsApp } from '../lib/app';
 import { loadProjectRosterIds } from '../lib/project-access-view';
+import { projectReadView } from '../lib/project-read-view';
+import { openableSessionTitles } from '../review-item-origin';
 import { buildSessionParticipants, sessionAudienceIds } from '../lib/session-audience';
 import { DriveStorageError, legacyDriveStatus } from '../../drives/volumes';
 import { ARTIFACT_KIND_KEYS, ARTIFACT_TYPES, ARTIFACT_TYPE_KEYS, resolveArtifactKind } from '../../artifacts/formats';
@@ -159,6 +162,10 @@ const ArtifactSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
 }).openapi('Artifact');
+
+const ListedArtifactSchema = ArtifactSchema.extend({
+  created_by_session_title: z.string().nullable().openapi({ description: 'The title of the session that published it. Null when no session did, it has no title, or you may not open it.' }),
+}).openapi('ListedArtifact');
 
 const VersionSchema = z.object({
   id: z.string().openapi({ description: 'The Files commit that made this version.' }),
@@ -346,7 +353,7 @@ export function registerArtifactRoutes(): void {
         session_id: z.string().min(1).max(200).optional(),
       }),
     },
-    responses: { 200: json(z.object({ artifacts: z.array(ArtifactSchema) }), 'The artifacts'), ...errors(400, 403, 404) },
+    responses: { 200: json(z.object({ artifacts: z.array(ListedArtifactSchema) }), 'The artifacts'), ...errors(400, 403, 404) },
   }), async (c) => {
     const { workspaceId: projectId } = c.req.valid('param');
     const q = c.req.valid('query');
@@ -359,7 +366,11 @@ export function registerArtifactRoutes(): void {
       space: q.space, agents, unbound: q.unbound !== undefined, session_id: q.session_id,
       hideReview: !q.session_id && resolveFeatureFlag(access.loaded.row.metadata, 'review_outcome'),
     });
-    return c.json({ artifacts: await serialize(rows, access.viewer) }, 200);
+    const [listed, titles] = await Promise.all([
+      serialize(rows, access.viewer),
+      openableSessionTitles(projectId, () => projectReadView(c, access.loaded), rows.map((row) => row.createdBySessionId)),
+    ]);
+    return c.json({ artifacts: listed.map((item) => ({ ...item, created_by_session_title: titles.get(item.created_by_session_id ?? '') ?? null })) }, 200);
   });
 
   projectsApp.use('/:workspaceId/artifacts', PUBLISH_LIMIT);
@@ -434,10 +445,13 @@ export function registerArtifactRoutes(): void {
     responses: { 200: json(ArtifactDetailSchema, 'The artifact'), ...errors(400, 403, 404, 409, 413, 503) },
   }), async (c) => {
     const { workspaceId: projectId, artifactId } = c.req.valid('param');
-    const loaded = await loadArtifact(c, projectId, artifactId, 'read');
+    const loaded = await timeStage('artifact_load', () => loadArtifact(c, projectId, artifactId, 'read'));
     if (!loaded.ok) return loaded.response;
     try {
-      const [body, people] = await Promise.all([detail(loaded.row, loaded.viewer, c.req.valid('query').version, loaded.unpublished), participants(c, loaded)]);
+      const [body, people] = await Promise.all([
+        timeStage('artifact_detail', () => detail(loaded.row, loaded.viewer, c.req.valid('query').version, loaded.unpublished)),
+        timeStage('artifact_participants', () => participants(c, loaded)),
+      ]);
       captureArtifactViewed(c, loaded.row, loaded.viewer.userId);
       return c.json({ ...body, participants: people }, 200);
     } catch (err) {

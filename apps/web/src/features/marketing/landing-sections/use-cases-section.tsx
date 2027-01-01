@@ -6,7 +6,6 @@ import { DitherField } from '@/features/marketing/kit/dither-field';
 import { cn } from '@kortix/ui';
 import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
 import { ArrowUpRightIcon } from '@phosphor-icons/react';
-import { m, useReducedMotion, type Transition } from 'motion/react';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 
 import { TEAMS, type TeamId } from './use-case-teams';
@@ -58,8 +57,6 @@ function tickOpacity(distance: number): number {
 /** Titles listed under a team before "See all". */
 const LISTED = 4;
 
-const SLIDE: Transition = { duration: 0.32, ease: [0.77, 0, 0.175, 1] };
-
 /** "How we chase down overdue invoices" → "Chase down overdue invoices". */
 function shortTitle(title: string): string {
   const s = title.replace(/^How we\s+/i, '');
@@ -69,7 +66,6 @@ function shortTitle(title: string): string {
 export function UseCasesSection({ items, linkable }: { items: UseCaseItem[]; linkable: boolean }) {
   const copy = useLocalizedUiCatalog(COPY);
   const allTeams = useLocalizedUiCatalog(TEAMS);
-  const reduced = useReducedMotion();
 
   // A team with nothing in the library has nothing to show.
   const teams = allTeams.filter((t) => items.some((item) => item.team === t.id));
@@ -172,11 +168,12 @@ export function UseCasesSection({ items, linkable }: { items: UseCaseItem[]; lin
           className="hit-area-y-2 relative cursor-pointer"
         >
           <div className="overflow-hidden">
-            <m.div
-              initial={false}
-              animate={{ x: `${-(start / teams.length) * 100}%` }}
-              transition={reduced ? { duration: 0 } : SLIDE}
-              style={{ width: `${(teams.length / shown) * 100}%` }}
+            <div
+              className="transition-transform duration-slow ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none"
+              style={{
+                width: `${(teams.length / shown) * 100}%`,
+                transform: `translateX(${-(start / teams.length) * 100}%)`,
+              }}
             >
               <div
                 role="tablist"
@@ -210,7 +207,7 @@ export function UseCasesSection({ items, linkable }: { items: UseCaseItem[]; lin
                   );
                 })}
               </div>
-            </m.div>
+            </div>
           </div>
 
           <div aria-hidden className="mt-5 flex h-8 items-end justify-between">

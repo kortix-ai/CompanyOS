@@ -1,4 +1,5 @@
 import { type EnvironmentNetwork, parseResidentialProxy } from '@kortix/shared/sandbox';
+import { PlatinumHttpError } from '../../shared/platinum';
 /**
  * session-sandbox.ts
  *
@@ -157,6 +158,10 @@ export interface ProvisionSessionSandboxResult {
  * says missing. Detect that one specific race so we can rebuild and retry once.
  */
 function isSnapshotMissingOnProvider(error: unknown): boolean {
+  if (error instanceof SandboxTemplateNotFoundError) return true;
+  if (error instanceof PlatinumHttpError && error.status === 404 && error.code === 'template_not_found') {
+    return true;
+  }
   const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
   if (!message.includes('snapshot')) return false;
   return message.includes('not found') || message.includes('does not exist');
@@ -473,7 +478,7 @@ interface SessionProvisionContext {
   /** EU data boundary: the provider never changes, so no failover leaves the EU. */
   euDataBoundary: boolean;
   resolveGitProject: () => Promise<GitBackedProject>;
-  resolveImage: (gitProject: GitBackedProject, targetProvider: string) => Promise<EnsureSandboxImageResult>;
+  resolveImage: (gitProject: GitBackedProject, targetProvider: string, verifyProvider?: boolean) => Promise<EnsureSandboxImageResult>;
   /** Record the image step this session waits on (`imageStepReporter`). */
   reportImageStep: (step: ImageStep) => void;
   /** The template slug this session boots. */
@@ -681,6 +686,7 @@ export async function provisionSessionSandbox(opts: {
   const resolveImage = (
     gitProject: GitBackedProject,
     targetProvider: string,
+    verifyProvider = false,
   ): Promise<EnsureSandboxImageResult> =>
     isMyKortixSandboxSlug(slug)
       ? ensureMyKortixSandboxImage({ source: 'session-start', provider: targetProvider, projectId })
@@ -690,6 +696,7 @@ export async function provisionSessionSandbox(opts: {
           source: 'session-start',
           provider: targetProvider,
           allowProjectImage: opts.allowProjectImage,
+          verifyProvider,
           onStep: reportImageStep,
           onTiming: (step) => tl.note(`image-step:${step}`),
         });
@@ -901,7 +908,7 @@ async function resolveAttemptImage(
     state.firstImagePromise = null;
   } else {
     const gitProject = await ctx.resolveGitProject();
-    image = await ctx.resolveImage(gitProject, state.providerName);
+    image = await ctx.resolveImage(gitProject, state.providerName, state.healedStaleSnapshot);
   }
   state.imageInfo = {
     snapshotName: image.snapshotName,
@@ -1273,17 +1280,15 @@ async function settleSandboxStoppedDuringCreate(
     await provider.remove(result.externalId).catch((err) => {
       console.warn(`[session-sandbox] failed to remove deleted session sandbox ${result.externalId}:`, err);
     });
-    // 'archived', not 'stopped': the box is gone, so GET …/sandbox must
-    // not try to resume it — it reprovisions fresh on reopen instead.
+    // Archive without adopting the removed box. A concurrent create may have
+    // already established another identity on this row; it must stay immutable.
     await transitionSandbox('archive', sandbox.sandboxId, {
-      columns: { externalId: result.externalId, baseUrl: result.baseUrl || null },
       metadata: {
         merge: {
           initStatus: 'failed',
           initAbortedAt: new Date().toISOString(),
           lastInitError: 'Session was stopped before provider create completed',
           provisionTimeline: timeline,
-          providerExternalId: result.externalId,
         },
       },
     });
@@ -1636,27 +1641,26 @@ async function healMissingSnapshot(
   bgErr: unknown,
 ): Promise<boolean> {
   const { opts, sandbox, providerCreateInput } = ctx;
-  // The selected provider dropped the image between resolve and create. Force a rebuild
-  // (delete the snapshot so the next ensureSandboxImage call rebuilds it)
-  // and retry once. Capped at one heal per session start.
+  // Re-resolve once per provider when create cannot use the selected image.
   if (isSnapshotMissingOnProvider(bgErr) && state.imageInfo && !state.healedStaleSnapshot) {
     state.healedStaleSnapshot = true;
-    // This process may still trust the image as ready (`forgetReadyMyKortixImages`).
     forgetReadyMyKortixImages(state.imageInfo.snapshotName);
-    // Delete the EXACT snapshot name the session booted — never re-derive it
-    // from the slug (a project template named `default-warm` that disappears
-    // mid-provision would re-resolve to the shared platform default and make
-    // this heal delete the image every tenant's next session boots from;
-    // KRTX-4465, Strix CWE-367).
-    await deleteSandboxImage(opts.gitProject, {
-      snapshotName: state.imageInfo.snapshotName,
-      provider: state.providerName,
-    }).catch((err: unknown) =>
-      console.warn(
-        `[session-sandbox] force-rebuild failed for ${state.imageInfo!.snapshotName}:`,
-        err,
-      ),
-    );
+    // A Platinum create can be routed to a different region from template
+    // deletion. Recheck readiness instead of deleting a potentially healthy copy.
+    if (
+      !(bgErr instanceof SandboxTemplateNotFoundError) &&
+      !(bgErr instanceof PlatinumHttpError && bgErr.status === 404 && bgErr.code === 'template_not_found')
+    ) {
+      await deleteSandboxImage(opts.gitProject, {
+        snapshotName: state.imageInfo.snapshotName,
+        provider: state.providerName,
+      }).catch((err: unknown) =>
+        console.warn(
+          `[session-sandbox] force-rebuild failed for ${state.imageInfo!.snapshotName}:`,
+          err,
+        ),
+      );
+    }
     console.warn(
       `[session-sandbox] healing missing image ${state.imageInfo.snapshotName} for ${sandbox.sandboxId} — retrying`,
     );

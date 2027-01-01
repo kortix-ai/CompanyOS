@@ -55,4 +55,4 @@ export {
   resolveMountedPath,
   withDriveMounts,
 } from './drive-mounts.ts';
-export { FILES_KEYS, type FilesBinding, type FilesKeyScope, matchesFilesBinding } from './keys.ts';
+export { FILES_KEYS, matchesFilesBinding } from './keys.ts';

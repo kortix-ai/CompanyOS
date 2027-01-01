@@ -38,7 +38,7 @@ export const CAPACITY_QUICK_RETRY_DELAYS_MS = [1_000, 2_000] as const;
  * limit, a full disk, another provider's placement error) keeps failing fast
  * on the first attempt, as before.
  */
-const FLEET_PLACEMENT_REFUSAL = /"error":"no capacity(?: on a host that can mount these volumes)?"/i;
+const FLEET_PLACEMENT_REFUSAL = /"error":"no capacity(?: on a host that can mount these volumes|: no host has enough free vCPU for this sandbox)?"/i;
 
 export function isFleetPlacementRefusal(error: unknown): boolean {
   return FLEET_PLACEMENT_REFUSAL.test(errorMessage(error));

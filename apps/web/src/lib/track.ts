@@ -67,7 +67,9 @@ export const JOURNEY_EVENTS = [
   /**
    * The onboarding chat (experiment `signup-chat`). `step`: work | company | job | tools |
    * heard_from | pay. `action`: shown | answered | skipped | changed (went back to it) |
-   * faq (`question`: card | after | credits | later) | card_failed (`reason`: load | declined).
+   * faq (`question`: card | after | credits | later) | card_failed (`reason`: load |
+   * incomplete | declined, with Stripe's `decline_code` | unconfirmed: a failed captcha or 3-D Secure | error) |
+   * hosted_page (after `unconfirmed` or `error` they chose Stripe's own page).
    * `audience`: company | personal, once known. `work_email`: the address names a company.
    * `finish_document`: the document's button, straight to the card (`step`: the question on screen).
    * `via`: document | questions, how the person got to `pay`. `closed`: the daily AI limit is spent.

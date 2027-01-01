@@ -24,6 +24,10 @@ type TipPictureId = Exclude<PromoId, 'phone'>;
 const WINDOW = 'bg-popover text-popover-foreground smooth-shadow-ring absolute';
 const MONTHS = [Date.UTC(2026, 10, 1), Date.UTC(2026, 9, 1)];
 const FILES = ['Northwind.pdf', 'Fabrikam.pdf', 'Contoso.pdf'];
+const SAMPLE_SITE = 'billing.example.com';
+const SAMPLE_AMOUNT = '$240';
+const FIRST_MODEL = 'Claude';
+const BACKUP_MODEL = 'GPT';
 
 /** Quick Entry over another app's window. */
 function DesktopScene() {
@@ -96,14 +100,14 @@ function ChromeScene() {
     <div className={cn(WINDOW, 'top-4 right-3 left-3 h-44 rounded-xl')}>
       <div className="flex h-8 items-center gap-2 border-b px-3">
         <Chrome className="size-4 shrink-0" />
-        <span className="bg-muted text-muted-foreground mx-auto rounded-full px-5 py-0.5 text-xs">billing.example.com</span>
+        <span className="bg-muted text-muted-foreground mx-auto rounded-full px-5 py-0.5 text-xs">{SAMPLE_SITE}</span>
       </div>
       <div className="px-3 pt-2.5 text-xs">
         <p className="pb-2 font-medium">{t('invoices')}</p>
         {MONTHS.map((time, index) => (
           <div key={time} className="flex h-9 items-center gap-3 border-t">
             <span className="flex-1 truncate capitalize">{month(time)}</span>
-            <span className="tabular-nums">$240</span>
+            <span className="tabular-nums">{SAMPLE_AMOUNT}</span>
             <span className={cn('bg-secondary relative rounded-md px-2 py-1', index > 0 && 'text-muted-foreground')}>
               {t('download')}
               {index === 0 ? (
@@ -159,11 +163,11 @@ function BackupScene() {
     <>
       <div className={cn(WINDOW, 'top-6 left-6 flex h-12 w-40 items-center gap-2.5 rounded-xl px-3.5 text-xs font-medium')}>
         <Claude className="size-4" />
-        Claude
+        {FIRST_MODEL}
       </div>
       <div className={cn(WINDOW, 'right-6 bottom-6 flex h-12 w-40 items-center gap-2.5 rounded-xl px-3.5 text-xs font-medium')}>
         <OpenAI className="size-4" />
-        GPT
+        {BACKUP_MODEL}
         <CheckCircleIcon weight="fill" className="text-kortix-green ml-auto size-4" />
       </div>
     </>

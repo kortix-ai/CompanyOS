@@ -1,10 +1,9 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
-const CLI_ROOT = resolve(import.meta.dir, '..', '..');
-const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
 const tempDirectories: string[] = [];
 
 afterEach(async () => {
@@ -27,8 +26,7 @@ async function runProviderCase(input: {
 
   const child = Bun.spawn({
     cmd: [
-      process.execPath,
-      CLI_ENTRY,
+      ...cliCommand,
       'connectors',
       'add',
       `${input.provider}-tools`,
@@ -114,8 +112,7 @@ describe('kortix connectors add provider matrix', () => {
 
     const child = Bun.spawn({
       cmd: [
-        process.execPath,
-        CLI_ENTRY,
+        ...cliCommand,
         'connectors',
         'add',
         'gmail',

@@ -18,7 +18,7 @@ import {
   SpeakerSlashIcon as VolumeX,
 } from '@phosphor-icons/react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download } from '../../internal/icons/download';
+import { DownloadIcon } from '../../icons/download';
 
 interface VideoRendererProps {
   url: string;
@@ -30,6 +30,9 @@ interface VideoRendererProps {
   /** Owns a load failure (a stream falls back to a Blob read) instead of the error state. */
   onError?: () => void;
 }
+
+/** A player that got no data for this long shows its error: a request that hangs fires no event. */
+export const VIDEO_STALL_MS = 60_000;
 
 function formatTime(seconds: number): string {
   const mins = Math.floor(seconds / 60);
@@ -135,6 +138,15 @@ export function VideoRenderer({
     }
   };
 
+  // The element loads from the moment React creates it. Behind a Suspense
+  // boundary the commit can come later than the file, and the events that fired
+  // before it reached no handler: read what the element already knows.
+  useEffect(() => {
+    if ((videoRef.current?.readyState ?? 0) >= 1) handleLoadedMetadata();
+    // Once per file: later loads fire their own events.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url]);
+
   // The browser refused the file, so `handleLoadedMetadata` will never run and
   // no size is coming. Same "never, not not-yet" contract as the image and PDF
   // renderers; inert outside a <PreviewFitProvider>.
@@ -142,6 +154,35 @@ export function VideoRenderer({
     if (!previewFit || !hasError) return;
     previewFit.reportUnmeasurable();
   }, [previewFit, hasError]);
+
+  const fail = useCallback(() => {
+    if (onError) {
+      onError();
+      return;
+    }
+    setHasError(true);
+    setIsLoading(false);
+  }, [onError]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!isLoading || !video) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        // Idle: the browser waits for Play before it downloads (data saver). Nothing failed.
+        if (video.networkState === video.NETWORK_IDLE) setIsLoading(false);
+        else fail();
+      }, VIDEO_STALL_MS);
+    };
+    arm();
+    video.addEventListener('progress', arm);
+    return () => {
+      clearTimeout(timer);
+      video.removeEventListener('progress', arm);
+    };
+  }, [isLoading, url, fail]);
 
   const handleTimeUpdate = () => {
     if (videoRef.current) {
@@ -161,12 +202,7 @@ export function VideoRenderer({
         networkState: videoElement.networkState,
       });
     }
-    if (onError) {
-      onError();
-      return;
-    }
-    setHasError(true);
-    setIsLoading(false);
+    fail();
   };
 
   const handleCanPlay = () => {
@@ -378,7 +414,7 @@ export function VideoRenderer({
                   className="w-auto gap-1.5 px-2.5 text-white hover:bg-white/20"
                   onClick={onDownload}
                 >
-                  <Download className="h-4 w-4" />
+                  <DownloadIcon className="h-4 w-4" />
                   {tHardcodedUi.raw('i18nComplete.textd6eafe823591')}
                 </Button>
               )}
@@ -446,7 +482,7 @@ export function VideoRenderer({
               </Button>
 
               {/* Time display */}
-              <span className="min-w-[90px] font-mono text-sm text-white">
+              <span className="min-w-[90px] font-mono text-sm whitespace-nowrap text-white">
                 {formatTime(currentTime)} / {formatTime(duration)}
               </span>
 
@@ -472,7 +508,8 @@ export function VideoRenderer({
                   onValueChange={handleVolumeChange}
                   thumbLabel={tHardcodedUi.raw('i18nComplete.textb10fb966d720')}
                   formatValue={(value) => `${Math.round(value * 100)}%`}
-                  className={cn('w-20', VIDEO_SLIDER)}
+                  // A phone sets the volume with its own buttons; the space goes to Fullscreen.
+                  className={cn('w-20 max-sm:hidden', VIDEO_SLIDER)}
                 />
               </div>
 

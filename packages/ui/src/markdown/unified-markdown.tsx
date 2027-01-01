@@ -11,8 +11,9 @@ import { KortixLink, parseKortixLink } from './kortix-link';
 import { FileLinkHoverCard } from './file-link-hover-card';
 import { REQUEST_LINK_CLASS, SESSION_LINK_CLASS, SessionLink, WorkLinks, isSessionLink } from './session-link';
 import { Github } from '../internal/icons/github';
-import { GitPullRequestIcon, GoogleDriveLogoIcon, SlackLogoIcon } from '@phosphor-icons/react';
-import { LinearMark, FigmaMark, NotionMark, GoogleDocsMark, GoogleSheetsMark, GoogleSlidesMark } from './app-link-icons';
+import { Slack } from '../internal/icons/slack';
+import { GitPullRequestIcon } from '@phosphor-icons/react';
+import { LinearMark, FigmaMark, NotionMark, GoogleDocsMark, GoogleSheetsMark, GoogleSlidesMark, GoogleDriveMark } from './app-link-icons';
 
 import { isProxiableLocalhostUrl, toSandboxAbsolutePath } from '@kortix/sdk';
 
@@ -71,10 +72,6 @@ import { useUiLink, useUiRouter } from '../providers/ui-provider';
 import React, { useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { Block, parseMarkdownIntoBlocks, Streamdown, type StreamdownProps } from 'streamdown';
 
-function SlackMark({ className }: { className?: string }) {
-  return <SlackLogoIcon weight="fill" className={className} />;
-}
-
 // Every link in prose reads as a link at rest: a hairline underline in the
 // link's own ink, full strength on hover. `text-decoration` reaches inline
 // descendants only, so a label that wraps keeps its underline on every line,
@@ -88,8 +85,8 @@ const LINK_CLASS = cn(
   '[overflow-wrap:anywhere]',
 );
 
-// The app mark is inline-block, so the underline skips it, and its color stays
-// fixed. Hover or focus opens the app link card (`AppLinkHoverCard`).
+// The app mark is inline-block, so the underline skips it, and it keeps the
+// app's own colors. Hover or focus opens the app link card (`AppLinkHoverCard`).
 const APP_LINK_CLASS = cn(
   'font-medium text-kortix-blue',
   LINK_UNDERLINE,
@@ -311,11 +308,11 @@ function PlainMarkdownLink({
   const Mark = presentation
     ? request ? GitPullRequestIcon : {
         github: Github,
-        slack: SlackMark,
+        slack: Slack,
         linear: LinearMark,
         figma: FigmaMark,
         notion: NotionMark,
-        google: presentation.kind === 'googleDoc' ? GoogleDocsMark : presentation.kind === 'googleSheet' ? GoogleSheetsMark : presentation.kind === 'googleSlides' ? GoogleSlidesMark : GoogleDriveLogoIcon,
+        google: presentation.kind === 'googleDoc' ? GoogleDocsMark : presentation.kind === 'googleSheet' ? GoogleSheetsMark : presentation.kind === 'googleSlides' ? GoogleSlidesMark : GoogleDriveMark,
       }[presentation.app]
     : null;
   const plainText = bareLinkText(children);
@@ -359,7 +356,7 @@ function PlainMarkdownLink({
   ) : presentation && Mark ? (
     <>
       <span className="whitespace-nowrap">
-        <span aria-hidden="true" className={cn('text-muted-foreground pointer-events-none', request ? 'mr-[0.25em] inline-block size-[1.1em] align-[-0.2em]' : 'mr-1 inline-block size-[1em] align-[-0.15em]')}>
+        <span aria-hidden="true" className={cn('text-foreground pointer-events-none', request ? 'mr-[0.25em] inline-block size-[1.1em] align-[-0.2em]' : 'mr-1 inline-block size-[1em] align-[-0.15em]')}>
           {request ? <PullRequestMark href={resolvedHref} /> : <Mark className="block size-full" />}
         </span>
         {!labelNamesApp && <span className="sr-only">{appName}: </span>}

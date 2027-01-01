@@ -1,25 +1,15 @@
 /**
  * The Inbox screen's key table.
  *
- * Same `Binding` shape as `src/keymap.ts`; the scope is widened locally
- * (`ScreenBinding`) because `KeyScope` has no `'inbox'` member and widening a
- * shared file is the integrator's call. A binding that is not in this table
- * does not exist.
+ * Same `Binding` shape as `src/keymap.ts`, which splices this array into the
+ * help overlay (`?`). A binding that is not in this table does not exist.
  */
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type KeyScope, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
-/** `KeyScope` plus the scope this feature owns. Local until `keymap.ts` widens. */
-export type ScreenScope = KeyScope | 'inbox';
-
-/** A `Binding` whose scope may be `'inbox'`. */
-export interface ScreenBinding extends Omit<Binding, 'scope'> {
-  scope: ScreenScope;
-}
-
-export const INBOX_KEYS: readonly ScreenBinding[] = [
+export const INBOX_KEYS: readonly Binding[] = [
   {
     id: 'inbox.down',
     scope: 'inbox',
@@ -75,7 +65,5 @@ export const INBOX_KEYS: readonly ScreenBinding[] = [
 
 /** True when `event` matches any chord of the Inbox binding with this id. */
 export function matchesInboxBinding(event: KeyEvent, id: string): boolean {
-  const binding = INBOX_KEYS.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(INBOX_KEYS, event, id);
 }

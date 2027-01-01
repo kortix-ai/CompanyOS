@@ -1,3 +1,4 @@
+import { mapLimit } from '../map-limit.ts';
 import { createInterface } from 'node:readline';
 import {
   type SessionLogBlock,
@@ -1102,6 +1103,7 @@ export async function runSessionsStatus(argv: string[]): Promise<number> {
     });
   }
   await mapLimit(running.filter((s) => !s.working), 8, async (s) => {
+    if (s === undefined) return;
     const a = await fetchSessionActivity(s, ctx.projectId, auth);
     if (a) activity.set(s.session_id, a);
   });
@@ -1263,25 +1265,6 @@ export function deriveActivity(
     last_role: 'assistant',
     last_at: last.completed_at ?? at,
   };
-}
-
-/** Run `fn` over `items` with at most `limit` in flight at once. */
-async function mapLimit<T>(
-  items: T[],
-  limit: number,
-  fn: (item: T) => Promise<void>,
-): Promise<void> {
-  let i = 0;
-  const worker = async (): Promise<void> => {
-    while (i < items.length) {
-      const idx = i;
-      i += 1;
-      const item = items[idx];
-      if (item === undefined) continue;
-      await fn(item);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
 }
 
 function statusRank(s: string): number {

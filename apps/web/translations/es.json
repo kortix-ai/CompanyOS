@@ -29087,6 +29087,16 @@
     "imageSaveFailed": "No se pudo guardar la imagen",
     "attachAsContext": "Adjuntar como contexto"
   },
+  "videoPlayer": {
+    "play": "Reproducir",
+    "pause": "Pausar",
+    "mute": "Silenciar",
+    "unmute": "Activar sonido",
+    "volume": "Volumen",
+    "seek": "Posición",
+    "fullScreen": "Pantalla completa",
+    "exitFullScreen": "Salir de pantalla completa"
+  },
   "mediaViewer": {
     "title": "Vista previa",
     "close": "Cerrar vista previa",
@@ -32271,6 +32281,8 @@
       "orCard": "o paga con tarjeta",
       "loading": "Cargando el formulario de la tarjeta",
       "declined": "La tarjeta no fue aceptada. Revísala e inténtalo de nuevo.",
+      "unconfirmed": "No pudimos verificar tu tarjeta. No se cobró nada. Inténtalo de nuevo o usa la página segura de Stripe.",
+      "openHosted": "Continuar en la página de Stripe",
       "starting": "Iniciando tu prueba",
       "note": "Sin cargo hoy. Cancela antes del {date} y no pagas nada."
     },

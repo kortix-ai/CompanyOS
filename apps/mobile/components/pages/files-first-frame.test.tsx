@@ -1,7 +1,8 @@
-import { beforeAll, expect, mock, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { beforeAll, expect, test } from 'bun:test';
 import React from 'react';
 import { type ReactTestRenderer, act, create } from 'react-test-renderer';
+
+import { mockGraph } from '@/lib/testing/mock-graph';
 
 /**
  * A re-open of the Files page finds the versions and the folder cached, so its
@@ -60,22 +61,22 @@ const fakes: Record<string, Record<string, unknown>> = {
     isCutDirectory: () => false,
   },
 };
-const source = readFileSync(`${import.meta.dir}/FilesNavPage.tsx`, 'utf8');
-const stubs: Record<string, Record<string, unknown>> = {};
-for (const [, names, name] of source.matchAll(/import\s+(?:type\s+)?(?:\w+\s*,\s*)?\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/gs)) {
-  if (name === 'react' || name === '@/lib/files/files-list-items') continue;
-  stubs[name] ??= { ...fakes[name] };
-  for (const item of names.split(',')) {
-    const key = item.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0];
-    if (key && !(key in stubs[name])) stubs[name][key] = Empty;
-  }
-}
-for (const [name, values] of Object.entries(fakes)) stubs[name] ??= values;
-for (const [name, values] of Object.entries(stubs)) mock.module(name, () => values);
 
 let FilesNavPage: typeof import('./FilesNavPage').FilesNavPage;
 beforeAll(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  await mockGraph(
+    ['@/components/pages/FilesNavPage'],
+    [
+      '@/components/pages/FileSheet',
+      '@/components/pages/FileTile',
+      '@/components/pages/FileVersionSheet',
+      '@/components/pages/FileViewOptions',
+      '@/lib/files/file-name',
+      '@/lib/files/files-list-items',
+    ],
+    fakes,
+  );
   ({ FilesNavPage } = await import('./FilesNavPage'));
 });
 

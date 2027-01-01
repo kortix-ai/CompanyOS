@@ -7,7 +7,7 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
 export const CONNECTORS_KEYS: readonly Binding[] = [
   { id: 'connectors.down', scope: 'connectors', chords: [{ key: 'j' }, { key: 'down' }], description: 'Move down.' },
@@ -68,16 +68,10 @@ export const CONNECT_KEYS: readonly Binding[] = [
   { id: 'connect.connectors', scope: 'connect', chords: [{ key: '2' }], description: 'Open connectors.' },
 ] as const;
 
-function matches(table: readonly Binding[], event: KeyEvent, id: string): boolean {
-  const binding = table.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
-}
-
 export function matchesConnectorsBinding(event: KeyEvent, id: string): boolean {
-  return matches(CONNECTORS_KEYS, event, id);
+  return matchesIn(CONNECTORS_KEYS, event, id);
 }
 
 export function matchesConnectBinding(event: KeyEvent, id: string): boolean {
-  return matches(CONNECT_KEYS, event, id);
+  return matchesIn(CONNECT_KEYS, event, id);
 }

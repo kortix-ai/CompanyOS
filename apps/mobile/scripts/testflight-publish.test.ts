@@ -30,12 +30,20 @@ else process.exit(9);
     chmodSync(join(root, 'git'), 0o755);
     const preload = join(root, 'http.mjs');
     writeFileSync(preload, `globalThis.fetch = async (url, options) => {
+  const auth = new URL(url);
+  if (auth.origin === 'https://supa.kortix.com') {
+    const query = auth.searchParams;
+    const to = auth.pathname.endsWith('/authorize')
+      ? 'https://accounts.example.test/?' + new URLSearchParams({ state: query.get('redirect_to') })
+      : process.env.REDIRECT_REFUSED ? 'https://www.example.test/' : query.get('state');
+    return new Response(null, { status: 302, headers: { location: to } });
+  }
   if (url !== '${backend}/health' || options?.method) throw new Error('unexpected HTTP request');
   return { ok: process.env.HEALTH_OK !== 'false', json: async () => ({environment: 'prod'}) };
 };`);
     const result = spawnSync('node', ['--import', preload, script, ...args], {
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${root}:${process.env.PATH}`, CALL_LOG: log, BACKEND: backend, ...overrides },
+      env: { ...process.env, NODE_NO_WARNINGS: '1', PATH: `${root}:${process.env.PATH}`, CALL_LOG: log, BACKEND: backend, ...overrides },
     });
     const calls: string[][] = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
     return { ...result, calls };
@@ -67,6 +75,7 @@ describe('production API TestFlight CLI', () => {
     [{ BACKEND: 'https://dev-api.example.test/v1' }, 'production API'],
     [{ CHANNEL: 'production' }, 'testflight-production channel'],
     [{ HEALTH_OK: 'false' }, 'health check failed'],
+    [{ REDIRECT_REFUSED: '1' }, 'the app would stay signed out'],
     [{ DIRTY: ' M app.json' }, 'commit all changes'],
   ])('refuses an unsafe preflight state %j', (overrides, error) => {
     const result = run([], overrides);

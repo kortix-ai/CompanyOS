@@ -28,7 +28,8 @@ import { resolvedAskNotifications } from '../notifications/inbox-resolution';
 import { snoozeReview, snoozeUntil, unsnoozeReview } from '../projects/review-snooze';
 import { scopedWorkWhere } from '../projects/review-work-access';
 import { readOpenReview, readResolvedReview, type NeedsYouCaller } from '../projects/lib/needs-you/stores';
-import type { ApprovalCaller } from '../projects/lib/approval-authority';
+import { actorForUser } from '../iam/actor';
+import type { DecidingCaller } from '../projects/lib/http-approval-caller';
 
 /** Repository files are their own pin. */
 const submitWork = (input: Omit<Parameters<typeof submitPinned>[0], 'files'>) =>
@@ -51,7 +52,8 @@ const submission = {
   kind: 'output' as const,
   work: { key: 'clip', next: 'Prepare the draft', files: [file] },
 };
-const viewer = (id: string): ApprovalCaller => ({
+const viewer = (id: string): DecidingCaller => ({
+  actor: actorForUser(id, accountId),
   callerUserId: id,
   callerAuthType: 'supabase',
   callerSessionId: null,

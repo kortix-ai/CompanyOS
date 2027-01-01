@@ -60,6 +60,12 @@ describe('video fullscreen on browsers without the standard API', () => {
     });
     expect(calls).toBe(1);
   });
+
+  test('an iPhone sends the video itself full screen', async () => {
+    let calls = 0;
+    await requestVideoFullscreen({}, { webkitEnterFullscreen: () => { calls++; } });
+    expect(calls).toBe(1);
+  });
 });
 
 describe('a request that hangs fires no media event (KRTX-6340)', () => {
@@ -116,5 +122,35 @@ describe('a request that hangs fires no media event (KRTX-6340)', () => {
     await pass(VIDEO_STALL_MS);
     expect(failures).toBe(0);
     expect(container.querySelector('video')).not.toBeNull();
+  });
+
+  const named = (label: string) => container.querySelector(`button[aria-label="${label}"]`);
+  const key = (on: Element | null, name: string) =>
+    act(async () => { on?.dispatchEvent(new win.KeyboardEvent('keydown', { key: name, bubbles: true }) as unknown as Event); });
+
+  test('the keys of the player move the video and its sound, and go no further', async () => {
+    const video = await open(1);
+    document.body.appendChild(container);
+    if (!video) throw new Error('No video');
+    Object.defineProperties(video, { duration: { value: 30 }, videoWidth: { value: 16 }, videoHeight: { value: 9 } });
+    await act(async () => { video.dispatchEvent(new win.Event('loadedmetadata') as unknown as Event); });
+    let passed = 0;
+    container.addEventListener('keydown', () => { passed++; });
+    await key(video, 'ArrowRight');
+    expect(video.currentTime).toBe(5);
+    await key(video, 'ArrowLeft');
+    await key(video, 'ArrowLeft');
+    expect(video.currentTime).toBe(0);
+    await key(video, 'm');
+    expect(video.muted).toBe(true);
+    expect(passed).toBe(0);
+    await key(video, 'z');
+    expect(passed).toBe(1);
+  });
+
+  test('every control has a name, and restart and info are gone', async () => {
+    await open(1);
+    expect(['Play', 'Mute', 'Full screen'].map((label) => !!named(label))).toEqual([true, true, true]);
+    expect(container.querySelectorAll('button')).toHaveLength(3);
   });
 });

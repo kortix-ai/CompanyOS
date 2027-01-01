@@ -434,12 +434,23 @@ test('downloadToDevice streams the authenticated request to the cache, saves tho
   const [download] = downloads;
   expect(download).toEqual({
     url: request.url,
-    target: expect.stringMatching(/^file:\/\/\/cache\/download-\d+-\d+\/a\.png$/),
+    target: expect.stringMatching(/^file:\/\/\/cache\/download-\d+-\d+\/body$/),
     headers: request.headers,
   });
   const saved = concatChunks(lastTargetIn(PICKER_URI).receivedChunks);
   expect(saved).toEqual(concatChunks(sources.get(download?.target ?? '') ?? []));
   expect(deletedCacheFiles).toEqual([folderOf(download?.target ?? '')]); // saved: its cache copy goes
+});
+
+test('downloadToDevice keeps the display name out of the temporary file URI', async () => {
+  const name = 'Résumé #1 (100%).pdf';
+  const request = { url: 'https://api.test/report', headers: {} };
+
+  const result = await downloadToDevice(request, name);
+
+  expect(downloads[0]?.target).toMatch(/^file:\/\/\/cache\/download-\d+-\d+\/body$/);
+  expect(result).toEqual({ status: 'saved', name, folder: 'Downloads' });
+  expect(createdFiles).toEqual([{ folder: PICKER_URI, name, mime: 'application/pdf' }]);
 });
 
 test('downloadToDevice never saves an error body: it deletes it and throws the message', async () => {

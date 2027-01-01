@@ -725,7 +725,7 @@ Choose **Approve** or **Deny**, with an optional note to the agent. **Approve** 
 
 - An approval covers one exact action. If a detail changes, the action needs a new approval.
 - An approved action runs once, and the agent does not send it again. Kortix checks the workspace's rules again when it runs the action, so a **Block** rule still wins.
-- A workspace manager, or the person who started the session, decides.
+- A workspace manager, or the person who started the session, decides. To approve a change to the workspace itself, such as its members or settings, the person also needs the permission to make that change. They can always deny it.
 - A held action expires when nobody decides within 24 hours, unless your workspace sets another time.
 - There is no "approve everything in this session". An action that must run unattended needs an **Allow** rule.
 - A script that signs in with a workspace token gets the same treatment: **Approve** runs its call, and the script reads the outcome. A script with any other token must send the same call again within 15 minutes after the approval.

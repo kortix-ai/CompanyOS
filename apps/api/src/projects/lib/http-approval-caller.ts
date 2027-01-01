@@ -9,6 +9,7 @@
  */
 import type { Context } from 'hono';
 import { PROJECT_ACTIONS } from '../../iam/actions';
+import type { Actor } from '../../iam/actor';
 import { actorOf } from '../../middleware/actor';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import {
@@ -19,11 +20,14 @@ import {
 } from './approval-authority';
 import { assertProjectCapability } from './access';
 
+/** The caller with the identity IAM checks: approving a Kortix operation needs its permission (approval-operation.ts). */
+export type DecidingCaller = ApprovalCaller & { actor: Actor };
+
 export async function approvalCallerOf(
   c: Context,
   loaded: { userId: string; row: { accountId: string } },
   projectId: string,
-): Promise<ApprovalCaller> {
+): Promise<DecidingCaller> {
   // A project manager is whoever holds `project.members.manage` — the leaf the
   // approval inbox asserts, so a custom role holding it qualifies too. The
   // assertion throws on denial; a non-manager still falls through to the
@@ -45,6 +49,7 @@ export async function approvalCallerOf(
   // service-account credential (never a human).
   const actor = await actorOf(c, loaded.row.accountId);
   return {
+    actor,
     isManager,
     callerUserId: loaded.userId,
     callerAuthType: (c.get('authType') as string | undefined) ?? null,

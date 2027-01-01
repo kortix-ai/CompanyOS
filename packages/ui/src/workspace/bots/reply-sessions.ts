@@ -1,6 +1,7 @@
 import type { BotMessage, BotRun } from '@kortix/sdk';
 
 import { parseSessionLink } from '../../markdown/session-link';
+import { withFileNames } from './person-text';
 
 /** A session a reply draws on: the line over the reply lists it. */
 export interface ReplySession {
@@ -22,7 +23,7 @@ const MARKDOWN_LINK = /\[([^\]\n]*)\]\(([^)\s]+)\)|(https?:\/\/[^\s)>\]]+)/g;
  */
 export function replySessions(messages: readonly BotMessage[], runs: readonly BotRun[]): Map<string, ReplySession[]> {
   const out = new Map<string, ReplySession[]>();
-  const titles = new Map(runs.map((run) => [run.session_id.toLowerCase(), run.title.trim()]));
+  const titles = new Map(runs.map((run) => [run.session_id.toLowerCase(), withFileNames(run.title).trim()]));
   const children = runs.filter((run) => run.trigger === 'child' && run.parent_session_id && run.finished_at);
   const ends = new Map(children.map((run) => [run.session_id.toLowerCase(), Date.parse(run.finished_at!)]));
   /** Per thread: when its last ask came, what its answer has listed since, and the work it said it started. */

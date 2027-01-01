@@ -29087,6 +29087,16 @@
     "imageSaveFailed": "Impossible d’enregistrer l’image",
     "attachAsContext": "Joindre comme contexte"
   },
+  "videoPlayer": {
+    "play": "Lire",
+    "pause": "Mettre en pause",
+    "mute": "Couper le son",
+    "unmute": "Rétablir le son",
+    "volume": "Volume",
+    "seek": "Position",
+    "fullScreen": "Plein écran",
+    "exitFullScreen": "Quitter le plein écran"
+  },
   "mediaViewer": {
     "title": "Aperçu",
     "close": "Fermer l’aperçu",

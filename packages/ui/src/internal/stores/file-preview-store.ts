@@ -159,12 +159,18 @@ export function useFilePreview() {
     [projectId, sessionId, active],
   );
   const from = inPanel ? undefined : (beside ?? owner ?? here);
+  const ownerOf = useCallback(
+    // A session whose own panel is not on this page (a tab of the Agent's panel) names itself: with no
+    // owner its `/workspace` file would be looked for in the Drive.
+    (path: string) => embedded ?? postedFileOwner(path, posted ?? (getActivePanelSessionId() === null ? here : undefined)),
+    [embedded, posted, here],
+  );
   /** Straight to the page's right panel. */
   const openInPanel = useCallback((path: string, line?: number, caption?: FileCaption) => {
-    open(path, line, caption, embedded ?? postedFileOwner(path, posted));
-  }, [open, embedded, posted]);
+    open(path, line, caption, ownerOf(path));
+  }, [open, ownerOf]);
   const openPreview = useCallback((path: string, line?: number, caption?: FileCaption) => {
-    open(path, line, caption, embedded ?? postedFileOwner(path, posted), from);
-  }, [open, embedded, posted, from]);
+    open(path, line, caption, ownerOf(path), from);
+  }, [open, ownerOf, from]);
   return { openPreview, openInPanel, embedded: !!owner, owner };
 }

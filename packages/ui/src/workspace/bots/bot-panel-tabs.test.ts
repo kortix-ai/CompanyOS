@@ -38,6 +38,13 @@ test('stored tabs this version does not know are dropped', () => {
   for (const broken of [undefined, null, {}, { tabs: 'review' }, { tabs: [] }]) expect(knownTabs(broken)).toEqual(START_TABS);
 });
 
+test('a session file kept without its session is dropped; a Drive file and an owned one stay', () => {
+  const file = (path: string, owner?: { projectId: string; sessionId: string }) => itemTab({ kind: 'file', path, title: 'x.png', ...(owner ? { owner } : {}) });
+  const kept = [file('/Company/x.png'), file('/drives/me/x.png'), file('output/images/x.png', { projectId: 'p1', sessionId: 's1' })];
+  const tabs = [file('output/images/x.png'), file('/workspace/x.png'), ...kept];
+  expect(keys(knownTabs({ tabs, active: tabs[0]!.key }))).toEqual(kept.map((tab) => tab.key));
+});
+
 test('what the chat opens becomes the tab the panel would open for it', () => {
   const id = (url: string) => (url.endsWith('/a1') ? 'a1' : null);
   expect(chatTargetTab({ kind: 'artifact', url: '/artifacts/a1' }, id, 'Artifact').key).toBe(plan.key);

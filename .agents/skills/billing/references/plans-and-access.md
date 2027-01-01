@@ -251,6 +251,9 @@ runs and new workspaces stay on Free.
   "converted"` with the full amount due now. The Plan card reads "500 trial
   credits, then 5,000 credits / month" and offers "Upgrade now · pay $50"
   with the terms before the click, also in the out-of-credits modal.
+- A late trial webhook for a removed account skips only its default-model
+  seed when PostgreSQL reports the model preference's account foreign key.
+  Other database failures still reject delivery so Stripe can retry.
 - The customer sees it: `subscription.status: "trialing"` and
   `current_period_end` (the first charge); the Plan card reads "Free trial ·
   first charge <date>".

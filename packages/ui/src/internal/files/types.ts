@@ -15,6 +15,10 @@ export interface FileNode {
    * item's name and opens none of its content. Opening it asks for access.
    */
   listOnly?: boolean;
+  /** Bytes, where the listing knows them. */
+  size?: number;
+  /** When it last changed, in ms, where the listing knows it. */
+  modifiedAt?: number;
 }
 
 /** GET /file/content?path=<path> response */

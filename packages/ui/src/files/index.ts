@@ -37,6 +37,7 @@ export { DriveExplorer } from './project/components/drive-explorer';
 export { DriveActionRow } from './project/components/drive-toolbar';
 export { DriveUploadTray } from './project/components/drive-upload-tray';
 export { ListingSkeleton } from './project/components/explorer-listing';
+export { DriveRowsSkeleton } from './project/components/drive-rows-view';
 export { FileExplorerPage } from './project/components/file-explorer-page';
 export { FileThumbnail } from './project/components/file-thumbnail';
 export { ListedItemDialog } from './project/components/listed-item';

@@ -1,9 +1,9 @@
 'use client';
 
-import { ApiError, type Bot, modelRefToKey, resolveComposerModel } from '@kortix/sdk';
+import { type AgentConfigResponse, ApiError, type Bot, modelRefToKey, resolveComposerModel } from '@kortix/sdk';
 import { flattenModels, modelKeyToWire, modelProviderMode, useModelDefaults, useRuntimeProviders, useUpdateBot } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import { behaviorBlock, withBehaviorKey } from '../../customize/sections/view/agent-editor';
 import { useTranslations } from '../../i18n';
@@ -56,13 +56,43 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
   const builtin = bot.builtin === true;
   const mayWriteModels = useProjectPageCans(projectId)[PROJECT_ACTIONS.PROJECT_MODEL_WRITE]?.allowed === true;
   const readOnly = builtin ? !mayWriteModels : !bot.access.configure;
-  // The save writes the whole block back: only from a block read after the last model change, or it would undo it.
-  const canSetThinking =
-    !readOnly && !builtin && !!block && config.data?.editable !== false && !config.isFetching && !update.isPending && !saveConfig.isPending;
+  const canSetThinking = !readOnly && !builtin && !!block && config.data?.editable !== false;
+  // The level the person picked, shown until its save ends.
+  const [wanted, setWanted] = useState<{ variant: string | null } | null>(null);
+  const waiting = useRef<{ variant: string | null } | null>(null);
+  const saving = useRef(false);
+  const modelSaved = useRef<Promise<unknown>>(Promise.resolve());
   // Only a server answer has a reason to show: a dropped connection's message is the browser's own.
   // Caught on the promise, not in a `mutate` callback: those do not run once the person left the chat.
   const saveFailed = (error: unknown) =>
     heldToast.toastWriteFailure(error, error instanceof ApiError && error.data && error.message ? error.message : t('chat.modelSaveFailed'));
+  /**
+   * Saves run one at a time and only the last pick waits, so the control stays
+   * usable while one runs. Each writes the whole block back: from the block as
+   * read after the last model change, or it would undo it. Not an effect: a
+   * pick that still waits is saved when the person has left the chat.
+   */
+  const saveThinking = async (pick: { variant: string | null }) => {
+    waiting.current = pick;
+    setWanted(pick);
+    if (saving.current) return;
+    saving.current = true;
+    const queryKey = agentConfigQueryKey(projectId, bot.bot_id);
+    for (let job: typeof pick | null = waiting.current; job; job = waiting.current) {
+      await modelSaved.current;
+      await queryClient.getQueryCache().find({ queryKey })?.promise?.catch(() => undefined);
+      // A newer pick, or a model change, came while this one waited.
+      if (job !== waiting.current) continue;
+      waiting.current = null;
+      const stored = queryClient.getQueryData<AgentConfigResponse>(queryKey)?.block;
+      const current = stored ? behaviorBlock(stored) : undefined;
+      if (current && job.variant !== (current.behavior?.variant ?? null)) {
+        await saveConfig.mutateAsync(withBehaviorKey(current, 'variant', job.variant ?? undefined, current.behavior !== undefined)).catch(saveFailed);
+      }
+    }
+    saving.current = false;
+    setWanted(null);
+  };
 
   return (
     <ModelSelector
@@ -75,17 +105,12 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
       triggerVariant="ghost"
       triggerClassName="text-muted-foreground hover:text-foreground rounded-full"
       triggerLabelClassName="max-w-32"
+      triggerLogoOnPhone
       disabled={readOnly}
       reasoning={{
         variants,
-        selectedVariant: block?.behavior?.variant ?? null,
-        onVariantChange: canSetThinking
-          ? (variant) => {
-              if ((variant ?? null) === (block.behavior?.variant ?? null)) return;
-              const savedHadBehavior = block.behavior !== undefined;
-              void saveConfig.mutateAsync(withBehaviorKey(block, 'variant', variant ?? undefined, savedHadBehavior)).catch(saveFailed);
-            }
-          : undefined,
+        selectedVariant: wanted ? wanted.variant : (block?.behavior?.variant ?? null),
+        onVariantChange: canSetThinking ? (variant) => void saveThinking({ variant: variant ?? null }) : undefined,
       }}
       defaultControls={{ accountDefault: defaults.accountDefault ?? null, onSetAccountDefault: (model) => void defaults.setAccountDefault(model) }}
       onSelect={(model) => {
@@ -97,10 +122,13 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
         }
         const next = model ? modelKeyToWire(model) : null;
         if (next === (bot.model ?? null)) return;
-        void update
+        // A waiting level belongs to the model before this one.
+        waiting.current = null;
+        setWanted(null);
+        modelSaved.current = update
           .mutateAsync({ botId: bot.bot_id, input: { model: next } })
           .catch(saveFailed)
-          .finally(() => void queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, bot.bot_id) }));
+          .then(() => queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, bot.bot_id) }));
       }}
     />
   );

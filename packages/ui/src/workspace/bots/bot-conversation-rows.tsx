@@ -839,7 +839,10 @@ function PersonText({ text, named }: { text: string; named: readonly NamedFile[]
   const [open, setOpen] = useState(false);
   const { openPreview } = useFilePreview();
   const parts = useMemo(() => withNamedFiles(text, named), [text, named]);
-  const chipOf = (file: NamedFile, key?: number) => <MentionChip key={key} kind="file" label={file.name} onClick={() => openPreview(file.path)} />;
+  // The glyph's own color is lost on the dark tinted bubble, so there it takes the text's.
+  const chipOf = (file: NamedFile, key?: number) => (
+    <MentionChip key={key} kind="file" label={file.name} onClick={() => openPreview(file.path)} className="dark:[&_svg]:text-current!" />
+  );
   // Markdown carries a file as inline code, and draws its chip there (`InlineChipsContext`).
   const markdown = useMemo(
     () => (chat ? personMarkdown(parts.map((part) => (typeof part === 'string' ? part : `\`@${part.name}\``)).join(''), text) : null),

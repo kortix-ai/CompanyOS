@@ -581,7 +581,7 @@ export function registerSessionPromptsRoutes(): void {
       if (!enqueued.deduped) await reopenAgentChatRun(loaded.row.metadata, sessionId);
 
       // A person's prompt into a Bot chat's own session joins the chat's DM (`kortix_v2_ux`): web, mobile and the CLI
-      // all send here (never a thread's worker: what is typed in its session stays in it), and so do an OAuth app (the Kortix MCP `send_message`) and an API key acting for the person.
+      // all send here, and so do an OAuth app (the Kortix MCP `send_message`) and an API key acting for the person.
       // Keyed on the prompt's own id, so a retry (deduped) stores it once; awaited, so the person's row takes its
       // place before any post of the turn it starts. A session-bound credential (an agent's task report, a pointer
       // note), a service account and a legacy sandbox key are no person message. Never throws.

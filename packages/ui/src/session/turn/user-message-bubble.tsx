@@ -23,8 +23,11 @@ import { InlineMeta } from '../../primitives/inline-meta';
 import { MediaViewer, type MediaSource, type MediaViewerItem } from '../media/media-viewer';
 import { isLocalSandboxFilePath, useSandboxImageSrc } from '../media/sandbox-image';
 import { cn } from '../../lib/utils';
-import { readOwnedAttachmentPart } from '../../files/runtime/session-file-source';
-import { useFilePreview } from '../../internal/stores/file-preview-store';
+import { workspaceFileSource } from '../../files/runtime/file-source';
+import { NO_OWNER, readOwnedAttachmentPart, useSessionFileSource } from '../../files/runtime/session-file-source';
+import { useNearViewport } from '../../hooks/use-near-viewport';
+import { VideoFrame } from '../../workspace/bots/video-frame';
+import { postedFileOwner, useFilePreview } from '../../internal/stores/file-preview-store';
 import {
   AttachmentTile,
   TILE_INTERACTIVE,
@@ -159,6 +162,25 @@ export function AttachmentImage({ file, onOpenMedia }: { file: NormalizedAttachm
       imagePath={file.src}
       onOpen={src ? () => onOpenMedia(file.key, src) : undefined}
     />
+  );
+}
+
+/** A video on the agent's computer or in the Drive: a frame of it with its length. Until there is one, or with none, it is the named tile. */
+function AttachmentVideo({ file, path, onOpenMedia }: { file: NormalizedAttachment; path: string; onOpenMedia: OpenMedia }) {
+  const { owner: posted } = useFilePreview();
+  const owner = postedFileOwner(path, posted);
+  const ownerSource = useSessionFileSource(owner ?? NO_OWNER, 'skip');
+  const [near, isNear] = useNearViewport<HTMLLIElement>();
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const frame = isNear && status !== 'error' && (
+    <span className={cn('absolute inset-0 [&_canvas]:object-cover', status !== 'ready' && 'opacity-0')}>
+      <VideoFrame source={owner ? ownerSource : workspaceFileSource} path={path} onStatus={setStatus} />
+    </span>
+  );
+  return (
+    <li ref={near} className="relative flex">
+      <AttachmentTile filename={file.filename} mime={file.mime} media={frame} onOpen={() => onOpenMedia(file.key)} />
+    </li>
   );
 }
 
@@ -510,6 +532,7 @@ export function MessageAttachments({
               return <li key={file.key} className="contents"><StoredAttachmentFile file={file} onOpenMedia={openMedia} /></li>;
             }
             const path = file.path;
+            if (path && attachmentMedia(file) === 'video') return <AttachmentVideo key={file.key} file={file} path={path} onOpenMedia={openMedia} />;
             return (
               <li key={file.key} className="contents">
                 <AttachmentTile

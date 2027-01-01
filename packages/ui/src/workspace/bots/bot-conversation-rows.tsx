@@ -9,6 +9,7 @@ import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { ChatOutcomeReplyContext, ChatOutcomeTile } from '../../internal/components/chat-outcome-card';
+import { attachmentMime } from '../../internal/lib/attachment-mime';
 import { PostedFileOwnerContext } from '../../internal/stores/file-preview-store';
 import { useSessionIds } from '../../providers/session-ids';
 import { useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
@@ -40,7 +41,7 @@ import { useWrittenText } from './use-written-text';
 import { FailureNoticeRow, NoticeRow } from './bot-thread-summary';
 import { useChatActions } from './chat-actions-context';
 import { InlineChipsContext } from '../../markdown/code/inline-chips-context';
-import { isLongMessage, type NamedFile, namedFiles, personMarkdown, withFileNames, withNamedFiles } from './person-text';
+import { isLongMessage, type NamedFile, namedFiles, namedMedia, personMarkdown, withFileNames, withNamedFiles } from './person-text';
 import { MentionChip } from '../../session/thread/mention-chip';
 import { postedSession } from '../../internal/stores/file-over-page-store';
 import { useFilePreview } from '../../internal/stores/file-preview-store';
@@ -457,7 +458,7 @@ function PostItem({
   );
 }
 
-/** A post and the session that wrote it: a `/workspace` file it names or hands over is read from that session's computer. */
+/** A message and the session whose computer holds its files: a `/workspace` file it names or hands over is read from there. */
 function PostedBy({ sessionId, children }: { sessionId?: string; children: ReactNode }) {
   const { projectId } = useSessionIds();
   const owner = useMemo(() => (projectId && sessionId ? { projectId, sessionId } : undefined), [projectId, sessionId]);
@@ -734,13 +735,15 @@ function PersonGroup({
               unread,
               <Fragment key={item.key}>
                 {item.answers ? <AnswersLine answers={item.answers} onShow={onShowMessage} align={align} /> : null}
-                <PersonItem
-                  align={align}
-                  item={item}
-                  shape={shapes[people.indexOf(item)] ?? ''}
-                  entering={enter.has(item.key)}
-                  onReply={onReply}
-                />
+                <PostedBy sessionId={item.filesFrom}>
+                  <PersonItem
+                    align={align}
+                    item={item}
+                    shape={shapes[people.indexOf(item)] ?? ''}
+                    entering={enter.has(item.key)}
+                    onReply={onReply}
+                  />
+                </PostedBy>
                 {item.unsent !== undefined ? <NotSent error={item.unsent} note={item.unsentNote} retry={resend ? () => resend(item) : undefined} /> : null}
               </Fragment>,
             )
@@ -786,7 +789,12 @@ function PersonItem({
 }) {
   const { quote, text } = parseReply(item.text);
   const named = useMemo(() => namedFiles(item.text), [item.text]);
-  const files = usePersonFiles(item.blocks);
+  const sent = usePersonFiles(item.blocks);
+  const files = useMemo(() => {
+    const held = new Set(sent.flatMap((file) => [file.path, file.src]));
+    const media = namedMedia(text, named).filter((file) => !held.has(file.path));
+    return [...sent, ...media.map(({ path }) => ({ key: `named:${path}`, filename: path.split('/').pop()!, mime: attachmentMime(undefined, path), src: path, path }))];
+  }, [sent, text, named]);
   const own = align === 'end';
   // The bubble's inner edge: `ml-0` on the right (own), `mr-0` on the left (someone else's).
   const edge = own ? 'ml-0' : 'mr-0';

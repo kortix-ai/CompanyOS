@@ -257,6 +257,8 @@ export function chatTimeline({ messages: all, workers, waitingRoots = [], decide
   for (const worker of workers ?? []) if (worker.thread_root_id && worker.session_id && !sessionOf.has(worker.thread_root_id)) sessionOf.set(worker.thread_root_id, worker.session_id);
   const threadOf = (message: BotMessage) => message.thread_root_id ?? message.message_id;
   const out: ConversationItem[] = [];
+  /** The session that handed each file over last: a later message that names the file means that one. */
+  const fileFrom = new Map<string, string>();
   /** The newest message of each thread so far, and the newest person message: what the next one is read against. */
   const newestOf = new Map<string, BotMessage>();
   let newestAsk: BotMessage | null = null;
@@ -266,7 +268,18 @@ export function chatTimeline({ messages: all, workers, waitingRoots = [], decide
     const thread = threadOf(message);
     const read = placed(items[index]!, message, index >= stored.length, adopted);
     const session = read.kind === 'person' ? sessionOf.get(thread) : undefined;
-    const item = session && read.kind === 'person' ? { ...read, workSessionId: session } : read;
+    let item = session && read.kind === 'person' ? { ...read, workSessionId: session } : read;
+    if (item.kind === 'person' && item.text.includes('@/workspace/')) {
+      const { text } = item;
+      const from = [...fileFrom].findLast(([path]) => text.includes(`@${path}`))?.[1] ?? session;
+      if (from) item = { ...item, filesFrom: from };
+    }
+    if (message.author === 'agent' && message.session_id) {
+      for (const { path } of message.files ?? []) {
+        fileFrom.delete(path);
+        fileFrom.set(path, message.session_id);
+      }
+    }
     if (item.kind === 'notice') {
       if (!message.thread_root_id) out.push(item);
       else if (!running.has(thread) && replies.get(thread)?.at(-1) === message) out.push({ ...item, failure: true });

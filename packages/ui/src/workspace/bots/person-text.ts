@@ -2,6 +2,7 @@
  * What a person typed, as they meant it to look. Pure, no React.
  */
 
+import { getFileCategory } from '../../files/viewer/preview-policy';
 import { parseFileMentionReferences } from '../../session/thread/message-parsing';
 
 /** Lines from which a message folds. */
@@ -51,6 +52,16 @@ export function withNamedFiles(text: string, files: readonly NamedFile[]): (stri
       return [...cut, part.slice(from)];
     })
     .filter((part) => part !== '');
+}
+
+/** The pictures and videos the text names with `@`, each once, in the order it names them: they also stand above it as a sent file does. Pure. */
+export function namedMedia(text: string, files: readonly NamedFile[]): NamedFile[] {
+  const seen = new Set<string>();
+  return withNamedFiles(text, files).filter((part): part is NamedFile => {
+    if (typeof part === 'string' || seen.has(part.path) || !['image', 'video'].includes(getFileCategory(part.path))) return false;
+    seen.add(part.path);
+    return true;
+  });
 }
 
 /** `text` in one plain run, each `@` file by its name alone, as its chip in the message says it. `files`: the ones `namedFiles` read. Pure. */

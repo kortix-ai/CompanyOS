@@ -84,6 +84,21 @@ describe('chatTimeline', () => {
     expect(items[5]).toMatchObject({ workSessionId: 'sess-9' });
   });
 
+  test('a message that names a file reads it from the session that handed it over last, else from its own thread', () => {
+    const files = [{ path: '/workspace/film/teaser.mp4', kind: 'file' }];
+    const messages = [
+      msg('a', 1, 'person', { text: 'Make a teaser' }),
+      msg('a1', 2, 'agent', { thread_root_id: 'a', session_id: 'w-a', files }),
+      msg('b', 3, 'person', { text: 'Make @/workspace/film/teaser.mp4 slower' }),
+      msg('b1', 4, 'agent', { thread_root_id: 'b', session_id: 'w-b', files }),
+      msg('c', 5, 'person', { text: '@/workspace/film/teaser.mp4 is good' }),
+      msg('d', 6, 'person', { text: 'And @/workspace/notes.md?' }),
+      msg('e', 7, 'person', { text: 'Thanks' }),
+    ];
+    const items = chatTimeline({ messages, workers: [worker('d', 'done', 'w-d'), worker('e', 'done', 'w-e')], now: later });
+    expect(items.flatMap((item) => (item.kind === 'person' ? [item.filesFrom] : []))).toEqual([undefined, 'w-a', 'w-b', 'w-d', undefined]);
+  });
+
   test('an answer names its question when another question, or the answer to one, stands between them, and only once', () => {
     const messages = [
       msg('a', 1, 'person', { text: 'Build a **website**\nfor Acme Labs' }),

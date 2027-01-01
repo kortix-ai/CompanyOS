@@ -59,7 +59,7 @@ export interface SessionThreadProps {
    * fresh session: the transcript draws its prompts from then on.
    */
   firstPrompt?: string;
-  /** `compact`: tighter gutters for a narrow column (a side sheet). Default: the session page's. */
+  /** `compact`: tighter gutters and no minimap, for a narrow column (a side panel). Default: the session page's. */
   density?: 'default' | 'compact';
   className?: string;
 }
@@ -104,6 +104,7 @@ export function SessionThread({
               projectId={projectId}
               sessionState={session}
               hideHeader={hideHeader}
+              hideMinimap={density === 'compact'}
               readOnly={readOnly}
               composerPlaceholder={composerPlaceholder}
               composerTop={composerTop}

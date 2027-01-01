@@ -1,6 +1,7 @@
 import type { BotChatDraft, BotChatWorker, BotMessage, BotRun, BotRunStep } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
+import { appendMentionRefs } from '../../internal/lib/project-preamble';
 import { conversationRows, runPartCorners, type ConversationItem } from './bot-conversation-items';
 import { anyThreadWaits, chatTimeline, liveSessions, PENDING_WORK_MS, START_GRACE_MS, WORK_LINE_AFTER_MS, threadedItems, withSending } from './bot-conversation-threads';
 
@@ -116,6 +117,14 @@ describe('chatTimeline', () => {
     expect(answers(items, 'b')).toBeNull();
     expect(answers(items, 'far')).toEqual({ rootId: 'a', messageId: 'near', text: 'near text' });
     expect(answers(items, 'a2')).toBeNull();
+  });
+
+  test('the work line and a preview name a file by its name, never by its path', () => {
+    const text = appendMentionRefs('@/workspace/film/teaser-v2.mp4 Make it slower', [{ kind: 'file', label: '/workspace/film/teaser-v2.mp4' }]);
+    const messages = [msg('a', 1, 'person', { text }), msg('a1', 2, 'agent', { thread_root_id: 'a' })];
+    expect(chatTimeline({ messages, workers: [worker('a', 'running', 's-a')], now: later }).at(-1)).toMatchObject({ kind: 'working', about: 'teaser-v2.mp4 Make it slower' });
+    const started = [{ run_id: 'new', session_id: 's-new', trigger: 'child', status: 'running', title: '@/workspace/film/teaser-v2.mp4 Make it slower', created_at: at(4) } as BotRun];
+    expect(chatTimeline({ messages, background: started, now: later }).at(-1)).toMatchObject({ kind: 'working', about: 'teaser-v2.mp4 Make it slower' });
   });
 
   test('dots until the first answer; a worker that goes on then names its ask, and a new ask brings the dots back', () => {

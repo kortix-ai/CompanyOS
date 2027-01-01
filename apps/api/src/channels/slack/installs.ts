@@ -1,6 +1,7 @@
 import { chatInstalls, projectSecrets } from '@kortix/db';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
+import { getProjectSecretValuesForConsumer } from '../../projects/surface';
 import {
   deleteProjectSecrets,
   readSecret,
@@ -144,8 +145,13 @@ export async function saveSlackOauthInstall(
 export async function loadSlackInstall(projectId: string): Promise<SlackInstallSummary | null> {
   // Read scope-agnostically: Slack credentials are stored with scope='connector'
   // (kept out of the sandbox env), which listProjectSecrets deliberately drops —
-  // so status must go through readSecret, matching the Teams install read path.
-  const teamId = await readSecret(projectId, SLACK_TEAM_ID);
+  // so status uses the consumer resolver, once for all summary names.
+  const secrets = await getProjectSecretValuesForConsumer({
+    projectId,
+    names: [SLACK_TEAM_ID, SLACK_TEAM_NAME, SLACK_BOT_USER_ID],
+    consumer: 'connector',
+  });
+  const teamId = secrets[SLACK_TEAM_ID];
   if (!teamId) return null;
   const [row] = await db
     .select({ updatedAt: projectSecrets.updatedAt })
@@ -154,8 +160,8 @@ export async function loadSlackInstall(projectId: string): Promise<SlackInstallS
     .limit(1);
   return {
     workspaceId: teamId,
-    workspaceName: (await readSecret(projectId, SLACK_TEAM_NAME)) || null,
-    botUserId: (await readSecret(projectId, SLACK_BOT_USER_ID)) || null,
+    workspaceName: secrets[SLACK_TEAM_NAME] || null,
+    botUserId: secrets[SLACK_BOT_USER_ID] || null,
     installedAt: row?.updatedAt?.toISOString() ?? new Date().toISOString(),
   };
 }

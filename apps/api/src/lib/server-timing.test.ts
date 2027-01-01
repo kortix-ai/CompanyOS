@@ -40,10 +40,11 @@ describe('stage accounting', () => {
       await timeStage('connector_computer', () => timeStage('db', () => sleep(5)));
       await timeStage('connector_icons', () => timeStage('http', () => sleep(5)));
       await timeStage('connector_list', () => timeStage('git', () => sleep(5)));
+      await timeStage('connector_channels', () => timeStage('db', () => sleep(5)));
       return formatStageEntries(stageSnapshot()).join(', ');
     });
     const parsed = parseEntries(entries);
-    for (const stage of ['connector_computer', 'connector_icons', 'connector_list', 'db', 'http', 'git']) {
+    for (const stage of ['connector_computer', 'connector_icons', 'connector_list', 'connector_channels', 'http', 'git']) {
       expect(parsed[stage]?.desc).toBe('n=1');
       expect(parsed[stage]?.dur).toBeGreaterThanOrEqual(1);
     }

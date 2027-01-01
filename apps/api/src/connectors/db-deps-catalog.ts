@@ -416,11 +416,11 @@ async function listConnectorsTimed(
             actingUserId,
           )
         : Promise.resolve(new Set<string>()),
-      Promise.all(
+      timeStage('connector_channels', () => Promise.all(
         channelRows.map(async (row) => [row.slug, await connectorConnected(row, null)] as const),
       ).then(
         (entries) => new Set(entries.filter(([, connected]) => connected).map(([slug]) => slug)),
-      ),
+      )),
       // The accounts THIS caller may run each connector as, default first —
       // same computation as `listConnectorAccounts` (the `.../accounts` route
       // and the MCP `accounts` tool read it), reused here so `kortix connectors

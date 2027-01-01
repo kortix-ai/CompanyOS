@@ -338,6 +338,7 @@ export { projectsApp } from './lib/app';
 export { decryptProjectSecret, encryptProjectSecret, rewriteProjectSecretForCurrentKey } from './secrets/envelope';
 export {
   confineSharedProjectSecretToConnector,
+  getProjectSecretValuesForConsumer,
   listProjectSecretNamesForConsumer,
   listResolvedProjectSecrets,
   resolveProjectSecretForConsumer,

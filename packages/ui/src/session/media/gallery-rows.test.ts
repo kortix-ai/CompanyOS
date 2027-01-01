@@ -37,6 +37,14 @@ describe('galleryBoxes', () => {
     expect(galleryBoxes([TALL], 600).height).toBeLessThanOrEqual(340);
   });
 
+  test('a larger target gives larger rows of fewer pictures', () => {
+    const shapes = [TALL, TALL, TALL, 1.5];
+    expect(rowsOf(shapes, 450)).toHaveLength(1);
+    const { boxes } = galleryBoxes(shapes, 450, 260);
+    expect(boxes[0]!.height).toBeGreaterThan(200);
+    expect(boxes[3]!.top).toBeGreaterThan(boxes[2]!.top);
+  });
+
   test('no pictures take no space', () => {
     expect(galleryBoxes([], 600)).toEqual({ boxes: [], height: 0 });
   });

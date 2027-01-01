@@ -1,5 +1,6 @@
 import Stripe from 'stripe';
 import { logger } from '../../lib/logger';
+import { errorChain } from '../../shared/error-cause';
 import { wallet } from '../wallet';
 import { applyStripeSync, isClosedBillingAccount } from './account-write-owner';
 import { getCreditAccount } from '../repositories/credit-accounts';
@@ -42,12 +43,25 @@ async function seedSignupTrialDefaultModel(accountId: string): Promise<void> {
     import('../../llm-gateway/resolution/default-model'),
   ]);
   if (!getRuntimeManagedModel(SIGNUP_TRIAL_DEFAULT_MODEL)) return;
-  await upsertAccountModelPreference({
-    accountId,
-    scope: 'account',
-    model: SIGNUP_TRIAL_DEFAULT_MODEL,
-    onlyIfAbsent: true,
-  });
+  try {
+    await upsertAccountModelPreference({
+      accountId,
+      scope: 'account',
+      model: SIGNUP_TRIAL_DEFAULT_MODEL,
+      onlyIfAbsent: true,
+    });
+  } catch (error) {
+    // Stripe can retry a trial activation after its account was removed.
+    // Match only this FK: other failures must remain retryable webhook errors.
+    if (Array.from(errorChain(error, 4)).some((cause) =>
+      cause.code === '23503'
+      && cause.constraint_name === 'account_model_preferences_account_id_accounts_account_id_fk',
+    )) {
+      logger.info('[Webhook] Trial default model skipped: account no longer exists');
+      return;
+    }
+    throw error;
+  }
   invalidateAccountModelDefaults(accountId);
 }
 

@@ -36,6 +36,7 @@ import { Popover, PopoverAnchor, PopoverContent } from '../../primitives/popover
 import { ViewerDownloadButton } from '../renderers/shared/viewer-download-button';
 import { downloadFile, readFileAsBlob } from '../../internal/files/runtime-files';
 import { FileContextMenu } from '../actions/file-menu';
+import { OpenInDrive } from '../actions/open-in-drive';
 import { downloadTarget, type FileTarget } from '../actions/file-operations';
 import { Copy } from '../../icons/copy';
 import { SidebarGlyph } from '../../icons/sidebar-toggle';
@@ -108,14 +109,15 @@ export function fileShareInput(
 /**
  * The folders above a file, as the pill shows them: `/workspace/src/pages/Home.tsx`
  * → `['src', 'pages']`. The sandbox root is implied, so it is never shown.
+ * `label` names a folder that shows another name than its stored one.
  */
-export function pathCrumbs(path: string | undefined): string[] {
+export function pathCrumbs(path: string | undefined, label?: (path: string) => string | undefined): string[] {
   if (!path) return [];
   const parts = path
     .replace(/^\/workspace(?=\/|$)/, '')
     .split('/')
     .filter(Boolean);
-  return parts.slice(0, -1);
+  return parts.slice(0, -1).map((part, i) => label?.(`/${parts.slice(0, i + 1).join('/')}`) ?? part);
 }
 
 /**
@@ -127,6 +129,7 @@ export function pathCrumbs(path: string | undefined): string[] {
 export function ViewerPathPill({
   icon,
   path,
+  pathLabel,
   fileName,
   nameRef,
   target,
@@ -135,6 +138,8 @@ export function ViewerPathPill({
 }: {
   icon: React.ReactNode;
   path?: string;
+  /** The name a folder shows in place of its stored one, as the host's own breadcrumb does. */
+  pathLabel?: (path: string) => string | undefined;
   fileName: string;
   /** The name element, for a host that measures whether it is still readable. */
   nameRef?: React.Ref<HTMLSpanElement>;
@@ -144,7 +149,7 @@ export function ViewerPathPill({
   children?: React.ReactNode;
   className?: string;
 }) {
-  const crumbs = pathCrumbs(path);
+  const crumbs = pathCrumbs(path, pathLabel);
   // The window over the page names the file in its own bar.
   const named = !!useOverPage();
   const name = (
@@ -171,7 +176,12 @@ export function ViewerPathPill({
       ) : (
         name
       )}
-      {children && <ButtonGroup className="shrink-0">{children}</ButtonGroup>}
+      {children && (
+        <ButtonGroup className="shrink-0">
+          {children}
+          <OpenInDrive href={target?.driveLink} variant="ghost" className={PILL_ICON_BUTTON} />
+        </ButtonGroup>
+      )}
     </span>
   );
   return target ? <FileContextMenu target={target} everyRow>{pill}</FileContextMenu> : pill;

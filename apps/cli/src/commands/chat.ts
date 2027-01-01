@@ -23,8 +23,6 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { genuiToMarkdown } from '@kortix/sdk/genui';
-import { clientFromAuth } from '../api/client.ts';
-import { sandboxEnvValue } from '../api/sandbox-env.ts';
 import {
   type CtxOpts,
   emitJson,
@@ -32,7 +30,7 @@ import {
   missing,
   ownSessionContext,
   query,
-  resolveProjectAuth,
+  ownSessionId,
   resolveProjectContext,
   surfaceApiError,
   takeFlagBool,
@@ -207,22 +205,7 @@ function wholeNumber(raw: string, min: number, max: number): number | null {
   return value >= min && value <= max ? value : null;
 }
 
-/** The session this CLI runs in: KORTIX_SESSION_ID, else the session the sandbox token belongs to. */
-export async function ownSessionId(hostArg: string | undefined): Promise<{ sessionId: string; projectId?: string } | null> {
-  const fromEnv = process.env.KORTIX_SESSION_ID?.trim();
-  if (fromEnv) return { sessionId: fromEnv };
-  // A shell started outside the session's own process tree has the token (the
-  // sandbox env file) but not KORTIX_SESSION_ID. The token knows its session.
-  if (hostArg || !sandboxEnvValue('KORTIX_TOKEN')) return null;
-  const { auth } = resolveProjectAuth({ envPin: true });
-  if (!auth?.token) return null;
-  const me = await clientFromAuth(auth)
-    .get<{ token_context?: { session_id?: string | null; project_id?: string | null } }>('/me')
-    .catch(() => null);
-  const sessionId = me?.token_context?.session_id?.trim();
-  if (!sessionId) return null;
-  return { sessionId, projectId: me?.token_context?.project_id ?? undefined };
-}
+export { ownSessionId } from '../command-helpers.ts';
 
 export async function runChat(argv: string[]): Promise<number> {
   const verb = argv[0] ?? '';

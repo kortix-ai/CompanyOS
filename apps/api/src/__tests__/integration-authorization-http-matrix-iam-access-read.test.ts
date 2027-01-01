@@ -15,7 +15,7 @@ registerAuthorizationMatrix('iam-access-read', { 'access.members.list': async (c
   if (!role) throw new Error('Missing migrated project member role');
   await db.insert(roleAssignments).values({ accountId: cell.accountId, principalType: 'user', principalId: userId,
     roleId: role.roleId, scopeType: 'project', scopeId: cell.projectId, source: 'manual' });
-  const manage = projectManager(cell);
+  const manage = projectManager(cell) && !cell.memberApproves;
   const self = expect.objectContaining({ user_id: cell.userId, account_role: cell.role === 'owner' ? 'owner' : 'member',
     effective_project_role: cell.role === 'owner' || cell.role === 'manager' ? 'manager' : 'member' });
   const target = expect.objectContaining({ user_id: userId, account_role: 'member', project_role: 'member', effective_project_role: 'member', has_implicit_access: false });

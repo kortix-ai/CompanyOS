@@ -7,15 +7,11 @@ import * as Linking from 'expo-linking';
 import { Platform, AppState, AppStateStatus } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  clearWebRegistrationHandoff,
-  consumeAuthCallbackPkce,
   createAuthCallbackRedirect,
   EMAIL_LINK_STATE_TTL_MS,
-  grantWebRegistrationHandoff,
 } from '@/lib/auth/callback-state';
 import { readCallbackError } from '@/lib/auth/callback-error';
-import { exchangeMobileHandoff, readMobileHandoffCode } from '@/lib/auth/mobile-handoff';
-import { API_URL } from '@/api/config';
+import { completeAuthCallback } from '@/lib/auth/complete-auth-callback';
 import { mfaChallengeRequired, verifiedTotpFactor } from '@/lib/auth/mfa';
 import { admitMobileOAuthSession } from '@/lib/auth/mobile-admission';
 import { armOAuthAdmission, disarmOAuthAdmission, takeOAuthAdmission } from '@/lib/auth/oauth-admission';
@@ -25,10 +21,7 @@ import { parsePersistedSession, sessionForNullAuthResult } from '@/lib/auth/pers
 import { sessionExpiry } from '@/lib/auth/session-expiry-monitor';
 import { signOutThisDevice } from '@/lib/auth/sign-out';
 import { keysToClear } from '@/lib/auth/sign-out-keys';
-import {
-  buildMobileRegistrationUrl,
-  isMobileRegistrationHandoffUrl,
-} from '@/lib/auth/web-registration-handoff';
+import { buildMobileRegistrationUrl } from '@/lib/auth/web-registration-handoff';
 import { KORTIX_WEB_URL } from '@/lib/kortix-web';
 import { applyProfileLocale } from '@/lib/utils/i18n';
 import { withDeadline } from '@/lib/utils/with-deadline';
@@ -168,7 +161,7 @@ function redactAuthUrl(url: string): string {
   try {
     const parsed = new URL(url);
     const redact = (params: URLSearchParams) => {
-      for (const key of ['access_token', 'refresh_token', 'code', 'state']) {
+      for (const key of ['access_token', 'refresh_token', 'code', 'handoff_code', 'state']) {
         if (params.has(key)) params.set(key, '[redacted]');
       }
     };
@@ -876,116 +869,21 @@ export function useAuth() {
             }
           }
 
-          const callbackState = extractAuthCallbackState(url);
-          const callback = isExpectedAuthCallbackUrl(url)
-            ? await consumeAuthCallbackPkce(callbackState)
-            : { ok: false, admission: false, codeVerifier: null };
-          if (!callback.ok) {
-            const stateError = {
-              message: 'Invalid authentication callback. Please try signing in again.',
-            };
-            log.warn('⚠️ OAuth callback rejected: invalid redirect or state');
-            setError(stateError);
-            setAuthState((prev) => ({ ...prev, isLoading: false }));
-            oauthSessionActiveRef.current = false;
+          const completed = isExpectedAuthCallbackUrl(url)
+            ? await completeAuthCallback(url, extractAuthCallbackState(url))
+            : { ok: false, message: 'Invalid authentication callback. Please try signing in again.' };
+          setAuthState((prev) => ({ ...prev, isLoading: false }));
+          oauthSessionActiveRef.current = false;
+          if (!completed.ok) {
+            const callbackError = { message: completed.message };
+            setError(callbackError);
             disarmOAuthAdmission();
-            return { success: false, error: stateError };
+            return { success: false, error: callbackError };
           }
-
-          const handoffCode = readMobileHandoffCode(url);
-          if (handoffCode) {
-            if (!callback.codeVerifier) {
-              const stateError = { message: 'Invalid authentication callback. Please try signing in again.' };
-              log.warn('⚠️ OAuth callback rejected: missing PKCE verifier');
-              setError(stateError);
-              setAuthState((prev) => ({ ...prev, isLoading: false }));
-              oauthSessionActiveRef.current = false;
-              disarmOAuthAdmission();
-              return { success: false, error: stateError };
-            }
-            log.log('✅ One-time mobile handoff code received, exchanging for session');
-
-            // A verified web handoff may admit a newly created account
-            // (mirrors the deep-link handler in app/_layout.tsx).
-            if (isMobileRegistrationHandoffUrl(url)) {
-              await grantWebRegistrationHandoff();
-            }
-
-            const exchanged = await exchangeMobileHandoff({
-              apiUrl: API_URL,
-              code: handoffCode,
-              codeVerifier: callback.codeVerifier,
-              state: callbackState ?? '',
-            });
-            if (!exchanged.session) {
-              const sessionError = exchanged.error ?? { message: 'Could not finish signing in.' };
-              await clearWebRegistrationHandoff();
-              log.error('❌ Session error:', sessionError.message);
-              setError({ message: sessionError.message });
-              setAuthState((prev) => ({ ...prev, isLoading: false }));
-              oauthSessionActiveRef.current = false;
-              disarmOAuthAdmission();
-              return { success: false, error: sessionError };
-            }
-
-            const { data: sessionData, error: sessionError } =
-              await supabase.auth.setSession(exchanged.session);
-            if (sessionError) {
-              await clearWebRegistrationHandoff();
-              log.error('❌ Session error:', sessionError.message);
-              setError({ message: sessionError.message });
-              setAuthState((prev) => ({ ...prev, isLoading: false }));
-              oauthSessionActiveRef.current = false;
-              disarmOAuthAdmission();
-              return { success: false, error: sessionError };
-            }
-
-            log.log('✅ OAuth sign in successful');
-            log.log('🔄 Invalidating cache to fetch fresh account state');
-            queryClient.invalidateQueries({ queryKey: ['account-state'] });
-
-            setAuthState((prev) => ({ ...prev, isLoading: false }));
-            oauthSessionActiveRef.current = false;
-            return { success: true, data: sessionData };
-          }
-
-          // Check for code in query params (PKCE flow)
-          const urlObj = new URL(url);
-          const code = urlObj.searchParams.get('code');
-
-          if (code) {
-            log.log('✅ OAuth code received, exchanging for session');
-
-            // A verified web handoff may admit a newly created account
-            // (mirrors the implicit branch above and app/_layout.tsx).
-            if (isMobileRegistrationHandoffUrl(url)) {
-              await grantWebRegistrationHandoff();
-            }
-
-            const { data: sessionData, error: sessionError } =
-              await supabase.auth.exchangeCodeForSession(code);
-
-            if (sessionError) {
-              await clearWebRegistrationHandoff();
-              log.error('❌ Session exchange error:', sessionError.message);
-              setError({ message: sessionError.message });
-              setAuthState((prev) => ({ ...prev, isLoading: false }));
-              oauthSessionActiveRef.current = false;
-              disarmOAuthAdmission();
-              return { success: false, error: sessionError };
-            }
-
-            log.log('✅ OAuth sign in successful');
-
-            // Immediately invalidate React Query cache to fetch fresh account state
-            log.log('🔄 Invalidating cache to fetch fresh account state');
-            queryClient.invalidateQueries({ queryKey: ['account-state'] });
-
-            setAuthState((prev) => ({ ...prev, isLoading: false }));
-            oauthSessionActiveRef.current = false;
-            return { success: true, data: sessionData };
-          }
-        } else if (result.type === 'cancel' || result.type === 'dismiss') {
+          queryClient.invalidateQueries({ queryKey: ['account-state'] });
+          return { success: true };
+        }
+        if (result.type === 'cancel' || result.type === 'dismiss') {
           log.log('⚠️ OAuth cancelled/dismissed by user');
           setAuthState((prev) => ({ ...prev, isLoading: false }));
           oauthSessionActiveRef.current = false;

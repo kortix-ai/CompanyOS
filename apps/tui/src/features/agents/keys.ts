@@ -1,26 +1,21 @@
 /**
  * The keys of the `/agents`, `/workflows` and `/tasks` panels (scope
- * `agents`, widened locally like `features/loops/keys.ts` until `KeyScope` in
- * `src/keymap.ts` has the member). The panels take the keyboard while open;
- * the bottom title names the keys the selected row answers.
+ * `agents`). The panels take the keyboard while open; the bottom title names
+ * the keys the selected row answers.
  */
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type KeyScope, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
-export type AgentsKeyScope = KeyScope | 'agents';
-
-export type AgentsBinding = Omit<Binding, 'scope'> & { scope: AgentsKeyScope };
-
-const bind = (id: string, chords: Binding['chords'], description: string): AgentsBinding => ({
+const bind = (id: string, chords: Binding['chords'], description: string): Binding => ({
   id: `agents.${id}`,
   scope: 'agents',
   chords,
   description,
 });
 
-export const AGENTS_KEYS: readonly AgentsBinding[] = [
+export const AGENTS_KEYS: readonly Binding[] = [
   bind('down', [{ key: 'j' }, { key: 'down' }, { key: 'n', ctrl: true }], 'Move down.'),
   bind('up', [{ key: 'k' }, { key: 'up' }, { key: 'p', ctrl: true }], 'Move up.'),
   bind(
@@ -40,7 +35,5 @@ export const AGENTS_KEYS: readonly AgentsBinding[] = [
 
 /** True when `event` matches any chord of the agents binding with this id. */
 export function matchesAgentsBinding(event: KeyEvent, id: string): boolean {
-  const binding = AGENTS_KEYS.find((entry) => entry.id === `agents.${id}`);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(AGENTS_KEYS, event, `agents.${id}`);
 }

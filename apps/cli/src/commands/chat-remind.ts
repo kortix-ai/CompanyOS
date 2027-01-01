@@ -25,7 +25,7 @@ import {
 import { enabledFeatureFlags, featureOffMessage, featureShown } from '../feature-flags.ts';
 import { C, formatUtcInstant, status } from '../style.ts';
 import { terminalName, terminalText } from '../terminal-text.ts';
-import { ownSessionId } from './chat.ts';
+import { ownSessionId } from '../command-helpers.ts';
 
 const FLAG = 'kortix_v2_ux';
 /** `REMINDER_PROMPT_MAX_LENGTH` in apps/api/src/projects/lib/session-reminders.ts. */

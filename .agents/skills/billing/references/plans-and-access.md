@@ -274,7 +274,9 @@ runs and new workspaces stay on Free.
   answer `429 onboarding_chat_daily_limit` until midnight UTC, the usual setup
   takes over, and a Better Stack incident opens. The
   card form is the same Checkout with `embedded`, inside the chat; when
-  Stripe's script cannot load, the button opens the hosted page. The return
+  Stripe's script cannot load, the button opens the hosted page. A failed
+  captcha or 3-D Secure offers that page too, and opening it expires the
+  embedded Checkout. The return
   is the one below, with the job and part one as the kickoff.
 - Before the card no session runs and nothing leaves the workspace: an unpaid
   workspace has 0 credits, so no session starts, and teammates named on the

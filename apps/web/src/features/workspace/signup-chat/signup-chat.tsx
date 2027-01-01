@@ -87,13 +87,18 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
   const firstName = fullName.split(/\s+/)[0] ?? '';
 
   const event = (action: string, name: string, extra: Record<string, unknown> = {}) =>
-    track('signup_chat_step', {
-      step: name,
-      action,
-      work_email: Boolean(chat.emailDomain),
-      ...(company?.audience ? { audience: company.audience } : {}),
-      ...extra,
-    });
+    track(
+      'signup_chat_step',
+      {
+        step: name,
+        action,
+        work_email: Boolean(chat.emailDomain),
+        ...(company?.audience ? { audience: company.audience } : {}),
+        ...extra,
+      },
+      // The browser leaves for Stripe's page right after.
+      { beforeNavigation: action === 'hosted_page' },
+    );
 
   // Each question once per page load. `pay` counts when the card form is up.
   const seen = useRef(new Set<string>());
@@ -609,7 +614,8 @@ function PayTerms({
         }}
         onStarted={onStarted}
         onUnavailable={onUnavailable}
-        onFailed={(reason) => onEvent('card_failed', { reason })}
+        onFailed={(failure) => onEvent('card_failed', failure)}
+        onHosted={() => onEvent('hosted_page')}
       />
       {asked.map((key) => (
         <div key={key} className="flex flex-col gap-5">

@@ -32,9 +32,9 @@ import { PushNotificationsBridge } from '@/components/notifications/PushNotifica
 import { ShareIntentBridge } from '@/components/share/ShareIntentBridge';
 import { reportUnauthorized } from '@/lib/auth/session-expiry-monitor';
 import { reportAccessRemedy } from '@/lib/auth/sso-required';
-import { authRedirect, mfaChallengeRequired } from '@/lib/auth/mfa';
+import { authRedirect } from '@/lib/auth/mfa';
+import { completeAuthCallback } from '@/lib/auth/complete-auth-callback';
 import { authCallbackSettled, isRepeatedAuthCallback } from '@/lib/auth/callback-repeat';
-import { beginAuthCallbackExchange } from '@/lib/auth/oauth-callback-sync';
 import { isPasswordRecoveryUrl } from '@/lib/auth/password-recovery';
 import { LazyGlobalUpgradeSheet } from '@/components/billing/LazyGlobalUpgradeSheet';
 import { useFonts } from 'expo-font';
@@ -55,7 +55,6 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { Platform, LogBox, AppState, Appearance, StatusBar as RNStatusBar, View } from 'react-native';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
-import { supabase } from '@/api/supabase';
 import { log } from '@/lib/logger';
 import { analytics } from '@/lib/analytics';
 import { useThemeStore } from '@/stores/theme-store';
@@ -78,17 +77,9 @@ import { createKortix } from '@kortix/sdk';
 import EventSource from 'react-native-sse';
 import { createSseTransport } from '@/lib/session/sse-transport';
 import { API_URL, kortixGetToken } from '@/api/config';
-import {
-  clearWebRegistrationHandoff,
-  consumeAuthCallbackPkce,
-  grantWebRegistrationHandoff,
-} from '@/lib/auth/callback-state';
+import { clearWebRegistrationHandoff } from '@/lib/auth/callback-state';
 import { ReduceMotionRoot, useStackMotion } from '@/lib/ui/reduce-motion';
-import { exchangeMobileHandoff, readMobileHandoffCode } from '@/lib/auth/mobile-handoff';
-import {
-  isMobileAuthCallbackUrl,
-  isMobileRegistrationHandoffUrl,
-} from '@/lib/auth/web-registration-handoff';
+import { isMobileAuthCallbackUrl } from '@/lib/auth/web-registration-handoff';
 
 // Patch expo-haptics globally so every Haptics.* call across the app respects
 // the user's "Haptic Feedback" toggle in Settings → Sounds.
@@ -614,141 +605,19 @@ function DeepLinkHandler() {
               return;
             }
 
-            // Check for terms_accepted in query params
-            const termsAccepted = parsedUrl.queryParams?.terms_accepted === 'true';
-            // Default to index (splash) screen - it will route based on user state
-            // Only use explicit returnUrl if provided (e.g., from web redirect)
-            const returnUrl = (parsedUrl.queryParams?.returnUrl as string) || '/';
-
-            const code =
-              typeof parsedUrl.queryParams?.code === 'string' ? parsedUrl.queryParams.code : null;
-            const handoffCode = readMobileHandoffCode(url);
-
-            log.log('🔑 Auth callback credential:', {
-              hasHandoffCode: !!handoffCode,
-              hasCode: !!code,
-              isRecovery,
-              termsAccepted,
-              returnUrl,
+            const completed = await completeAuthCallback(url, callbackState, () => {
+              if (isRecovery) beginPasswordRecovery();
+              analytics.authStarted();
             });
-
-            if (handoffCode || code) {
-              const endExchange = beginAuthCallbackExchange();
-              try {
-                const callback = await consumeAuthCallbackPkce(callbackState);
-                if (!callback.ok) {
-                  log.warn('⚠️ Auth callback rejected: missing or invalid state');
-                  toast.error('This sign-in link has expired or is invalid. Please request a new one.');
-                  replace('/auth');
-                  return;
-                }
-
-                if (isMobileRegistrationHandoffUrl(url)) {
-                  await grantWebRegistrationHandoff();
-                }
-                if (isRecovery) {
-                  beginPasswordRecovery();
-                }
-                // A sign-in finishes in this launch: the person's provider names its method.
-                analytics.authStarted();
-
-                let callbackUser: {
-                  email?: string | null;
-                  user_metadata?: Record<string, unknown>;
-                } | null = null;
-                let callbackSession: Parameters<typeof mfaChallengeRequired>[0] = null;
-                let sessionError: { message?: string } | null = null;
-
-                if (handoffCode) {
-                  if (!callback.codeVerifier) {
-                    if (isRecovery) clearPasswordRecovery();
-                    await clearWebRegistrationHandoff();
-                    log.warn('⚠️ Auth callback rejected: missing PKCE verifier');
-                    toast.error('This sign-in link has expired or is invalid. Please request a new one.');
-                    replace('/auth');
-                    return;
-                  }
-                  log.log('✅ Exchanging one-time mobile handoff code...');
-                  const exchanged = await exchangeMobileHandoff({
-                    apiUrl: API_URL,
-                    code: handoffCode,
-                    codeVerifier: callback.codeVerifier,
-                    state: callbackState ?? '',
-                  });
-                  if (exchanged.session) {
-                    const { data, error } = await supabase.auth.setSession(exchanged.session);
-                    callbackUser = data.user;
-                    callbackSession = data.session;
-                    sessionError = error;
-                  } else {
-                    sessionError = exchanged.error ?? { message: 'Could not finish signing in.' };
-                  }
-                } else if (code) {
-                  log.log('✅ Exchanging auth callback code...');
-                  const { data, error } = await supabase.auth.exchangeCodeForSession(code);
-                  callbackUser = data.user;
-                  callbackSession = data.session;
-                  sessionError = error;
-                }
-
-                if (sessionError) {
-                  if (isRecovery) clearPasswordRecovery();
-                  await clearWebRegistrationHandoff();
-                  log.error('❌ Failed to establish session:', sessionError);
-                  toast.error(sessionError.message || 'Could not complete sign in. Please try again.');
-                  replace('/auth');
-                  return;
-                }
-
-                log.log('✅ Session set! User logged in:', callbackUser?.email);
-
-                // Immediately invalidate React Query cache to fetch fresh account state
-                log.log('🔄 Invalidating cache to fetch fresh account state');
-                queryClient.invalidateQueries({ queryKey: ['account-state'] });
-
-                // Save terms acceptance date if terms were accepted and not already saved
-                if (termsAccepted && callbackUser) {
-                  const currentMetadata = callbackUser.user_metadata || {};
-                  if (!currentMetadata.terms_accepted_at) {
-                    try {
-                      await supabase.auth.updateUser({
-                        data: {
-                          ...currentMetadata,
-                          terms_accepted_at: new Date().toISOString(),
-                        },
-                      });
-                      log.log('✅ Terms acceptance date saved to metadata');
-                    } catch (updateError) {
-                      log.warn('⚠️ Failed to save terms acceptance:', updateError);
-                    }
-                  }
-                }
-
-                // Small delay to ensure auth state propagates
-                if (!(await scope.pause(100))) return;
-
-                if (isRecovery) {
-                  const nextRoute = mfaChallengeRequired(callbackSession)
-                    ? '/auth/mfa'
-                    : ('/auth/reset-password' as Href);
-                  log.log(`🚀 Recovery session ready, navigating to ${String(nextRoute)}...`);
-                  replace(nextRoute);
-                  return;
-                }
-
-                // Always navigate to splash screen - it will determine the correct destination
-                // This ensures smooth transition with loader while checking account state
-                log.log('🚀 Navigating to splash screen to determine next step...');
-                replace('/');
-              } finally {
-                endExchange();
-              }
-            } else {
-              // No handoff code or authorization code: a malformed or unrelated URL.
-              log.warn('⚠️ No auth credential found in URL - redirecting to auth');
-              toast.error('Could not complete sign in. Please try again.');
+            if (!completed.ok) {
+              if (isRecovery) clearPasswordRecovery();
+              toast.error(completed.message);
               replace('/auth');
+              return;
             }
+            // Auth state chooses MFA, password recovery, or the normal landing.
+            // A late forced navigation to the splash can interrupt that transition.
+            queryClient.invalidateQueries({ queryKey: ['account-state'] });
           } catch (err) {
             if (isRecovery) clearPasswordRecovery();
             await clearWebRegistrationHandoff();

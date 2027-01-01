@@ -19,4 +19,4 @@ export {
   appRowText,
   nameColumnWidth,
 } from './apps-view.tsx';
-export { APPS_KEYS, type ScreenBinding, type ScreenScope, matchesAppsBinding } from './keys.ts';
+export { APPS_KEYS, matchesAppsBinding } from './keys.ts';

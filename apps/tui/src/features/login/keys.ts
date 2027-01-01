@@ -1,30 +1,18 @@
 /**
  * The login screen's key table.
  *
- * Declared in the same shape as a `Binding` from `src/keymap.ts` and scoped
- * `'login'`, which `KeyScope` now carries — so `LOGIN_KEYS` is assignable to
- * `Binding[]` and `keymap.ts` splices it into the help overlay (`?`) directly.
- * The interface stays declared here rather than imported so this file has no
- * RUNTIME import of `keymap.ts` at all (see `match.ts` for the import cycle
- * that costs).
+ * Same `Binding` shape as `src/keymap.ts`, which splices this array into the
+ * help overlay (`?`).
  *
  * A binding that is not in this table does not exist: the login screen never
  * compares `key.name` inline.
  */
 
-import type { Chord } from '../../keymap.ts';
+import type { KeyEvent } from '@opentui/core';
 
-/** The scope these bindings live in. Local until `keymap.ts` widens `KeyScope`. */
-export type LoginScope = 'login';
+import { type Binding, matchesIn } from '../../chords.ts';
 
-export interface LoginBinding {
-  id: string;
-  scope: LoginScope;
-  chords: Chord[];
-  description: string;
-}
-
-export const LOGIN_KEYS: readonly LoginBinding[] = [
+export const LOGIN_KEYS: readonly Binding[] = [
   {
     id: 'login.down',
     scope: 'login',
@@ -119,3 +107,8 @@ export const LOGIN_KEYS: readonly LoginBinding[] = [
     description: 'Quit from the login screen at once. There is no app behind it to arm.',
   },
 ] as const;
+
+/** True when `event` matches any chord of the login binding with this id. */
+export function matchesLoginBinding(event: KeyEvent, id: string): boolean {
+  return matchesIn(LOGIN_KEYS, event, id);
+}

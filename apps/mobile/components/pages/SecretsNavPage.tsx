@@ -116,67 +116,68 @@ function sharingScopeLabel(sharing: ConnectorSharing | null | undefined): string
   return 'Select members';
 }
 
-// ─── Shared value form ────────────────────────────────────────────────────────
+// ─── Value forms ──────────────────────────────────────────────────────────────
 
-function SharedSecretForm({
-  projectId,
-  initialName,
-  nameEditable,
-  configured,
-  onClose,
-  pushed,
-}: {
+/** Where a value form opens: the same for the shared and the personal one. */
+interface SecretFormProps {
   projectId: string;
   initialName: string;
   nameEditable: boolean;
-  configured: boolean;
   onClose: () => void;
   /** Shown inside the detail sheet: Back takes the close button's slot. */
   pushed?: boolean;
+}
+
+/** What both value forms look like. What a value means and where it goes is the caller's. */
+function SecretValueForm({
+  title,
+  initialName,
+  nameEditable,
+  nameError,
+  valueLabel,
+  valuePlaceholder,
+  valueAccessibilityLabel,
+  valueRequired,
+  note,
+  saveLabel,
+  saving,
+  onSave,
+  onClose,
+  pushed,
+}: Omit<SecretFormProps, 'projectId'> & {
+  title: string;
+  /** Shown under a name that cannot be saved. */
+  nameError?: string;
+  valueLabel: string;
+  valuePlaceholder: string;
+  valueAccessibilityLabel: string;
+  valueRequired: boolean;
+  note: string;
+  saveLabel: string;
+  saving: boolean;
+  onSave: (name: string, value: string) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const upsert = useUpsertProjectSecret(projectId);
-  const toast = useToast();
 
   const [name, setName] = useState(initialName);
   const [value, setValue] = useState('');
 
   const nameValid = SECRET_NAME_RE.test(name) && !name.startsWith('KORTIX_');
-  const requiresValue = !configured;
-  const canSave =
-    nameValid && (!requiresValue || value.trim().length > 0) && !upsert.isPending;
+  const canSave = nameValid && (!valueRequired || value.trim().length > 0) && !saving;
 
   const handleSave = () => {
     if (!canSave) return;
     haptics.tap();
-    upsert.mutate(
-      { name, ...(value.trim() ? { value } : {}) },
-      {
-        onSuccess: onClose,
-        onError: (err: any) => toast.error('Unable to save the secret', { description: err?.message || 'Try again.' }),
-      },
-    );
+    onSave(name, value);
+  };
+  const close = () => {
+    haptics.tap();
+    onClose();
   };
 
   return (
     <View className="flex-1">
-      <SheetTitleRow
-        title={nameEditable ? 'Add a secret' : configured ? 'Edit shared value' : 'Set shared value'}
-        onClose={() => {
-          haptics.tap();
-          onClose();
-        }}
-        leading={
-          pushed ? (
-            <SheetBackButton
-              onPress={() => {
-                haptics.tap();
-                onClose();
-              }}
-            />
-          ) : undefined
-        }
-      />
+      <SheetTitleRow title={title} onClose={close} leading={pushed ? <SheetBackButton onPress={close} /> : undefined} />
 
       <SheetScrollView
         style={{ flex: 1 }}
@@ -194,132 +195,89 @@ function SharedSecretForm({
           autoCorrect={false}
           accessibilityLabel="Secret name"
         />
-        {nameEditable && name.length > 0 && !nameValid ? (
+        {nameError && nameEditable && name.length > 0 && !nameValid ? (
           <Text variant="small" className="mb-2 leading-5 text-destructive">
-            Use A–Z, 0–9 and _, starting with a letter. KORTIX_ is reserved.
+            {nameError}
           </Text>
         ) : null}
 
-        <Label>{configured ? 'New value' : 'Value'}</Label>
+        <Label>{valueLabel}</Label>
         <SheetTextInput
           value={value}
           onChangeText={setValue}
-          placeholder={configured ? 'Leave blank to keep current' : 'Paste the secret value…'}
+          placeholder={valuePlaceholder}
           secureTextEntry
           autoCapitalize="none"
           autoCorrect={false}
-          accessibilityLabel={configured ? 'New secret value' : 'Secret value'}
+          accessibilityLabel={valueAccessibilityLabel}
         />
-        <Text variant="muted">Encrypted at rest and never shown again.</Text>
+        <Text variant="muted">{note}</Text>
       </SheetScrollView>
 
       {/* Pinned under the form: always reachable above the keyboard. */}
       <View className="px-4 pt-3" style={{ paddingBottom: insets.bottom + 16 }}>
         <Button size="lg" className="rounded-full" onPress={handleSave} disabled={!canSave}>
-          <Text>{upsert.isPending ? 'Saving…' : 'Save shared value'}</Text>
+          <Text>{saving ? 'Saving…' : saveLabel}</Text>
         </Button>
       </View>
     </View>
   );
 }
 
-// ─── Personal value form ──────────────────────────────────────────────────────
+/** The project-wide value. A configured one may stay blank: the save then sends no value and keeps it. */
+function SharedSecretForm({ projectId, configured, ...form }: SecretFormProps & { configured: boolean }) {
+  const upsert = useUpsertProjectSecret(projectId);
+  const toast = useToast();
+  return (
+    <SecretValueForm
+      {...form}
+      title={form.nameEditable ? 'Add a secret' : configured ? 'Edit shared value' : 'Set shared value'}
+      nameError="Use A–Z, 0–9 and _, starting with a letter. KORTIX_ is reserved."
+      valueLabel={configured ? 'New value' : 'Value'}
+      valuePlaceholder={configured ? 'Leave blank to keep current' : 'Paste the secret value…'}
+      valueAccessibilityLabel={configured ? 'New secret value' : 'Secret value'}
+      valueRequired={!configured}
+      note="Encrypted at rest and never shown again."
+      saveLabel="Save shared value"
+      saving={upsert.isPending}
+      onSave={(name, value) =>
+        upsert.mutate(
+          { name, ...(value.trim() ? { value } : {}) },
+          {
+            onSuccess: form.onClose,
+            onError: (err: any) => toast.error('Unable to save the secret', { description: err?.message || 'Try again.' }),
+          },
+        )
+      }
+    />
+  );
+}
 
-function PersonalSecretForm({
-  projectId,
-  initialName,
-  nameEditable,
-  onClose,
-  pushed,
-}: {
-  projectId: string;
-  initialName: string;
-  nameEditable: boolean;
-  onClose: () => void;
-  /** Shown inside the detail sheet: Back takes the close button's slot. */
-  pushed?: boolean;
-}) {
-  const insets = useSafeAreaInsets();
+/** The member's own value: always required, and turned on by the save. */
+function PersonalSecretForm({ projectId, ...form }: SecretFormProps) {
   const setPersonal = useSetPersonalProjectSecret(projectId);
   const toast = useToast();
-
-  const [name, setName] = useState(initialName);
-  const [value, setValue] = useState('');
-
-  const nameValid = SECRET_NAME_RE.test(name) && !name.startsWith('KORTIX_');
-  const canSave = nameValid && value.trim().length > 0 && !setPersonal.isPending;
-
-  const handleSave = () => {
-    if (!canSave) return;
-    haptics.tap();
-    setPersonal.mutate(
-      { name, value, active: true },
-      {
-        onSuccess: onClose,
-        onError: (err: any) => toast.error('Unable to save your value', { description: err?.message || 'Try again.' }),
-      },
-    );
-  };
-
   return (
-    <View className="flex-1">
-      <SheetTitleRow
-        title={nameEditable ? 'Add your value' : 'Your value'}
-        onClose={() => {
-          haptics.tap();
-          onClose();
-        }}
-        leading={
-          pushed ? (
-            <SheetBackButton
-              onPress={() => {
-                haptics.tap();
-                onClose();
-              }}
-            />
-          ) : undefined
-        }
-      />
-
-      <SheetScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 8 }}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled">
-        <Label>Name</Label>
-        <SheetTextInput
-          mono
-          value={name}
-          onChangeText={(t) => setName(sanitizeName(t))}
-          editable={nameEditable}
-          placeholder="STRIPE_API_KEY"
-          autoCapitalize="characters"
-          autoCorrect={false}
-          accessibilityLabel="Secret name"
-        />
-
-        <Label>Your value</Label>
-        <SheetTextInput
-          value={value}
-          onChangeText={setValue}
-          placeholder="Paste your value…"
-          secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
-          accessibilityLabel="Your secret value"
-        />
-        <Text variant="muted">
-          Only used in your own sessions. Other members never see it.
-        </Text>
-      </SheetScrollView>
-
-      {/* Pinned under the form: always reachable above the keyboard. */}
-      <View className="px-4 pt-3" style={{ paddingBottom: insets.bottom + 16 }}>
-        <Button size="lg" className="rounded-full" onPress={handleSave} disabled={!canSave}>
-          <Text>{setPersonal.isPending ? 'Saving…' : 'Use my own value'}</Text>
-        </Button>
-      </View>
-    </View>
+    <SecretValueForm
+      {...form}
+      title={form.nameEditable ? 'Add your value' : 'Your value'}
+      valueLabel="Your value"
+      valuePlaceholder="Paste your value…"
+      valueAccessibilityLabel="Your secret value"
+      valueRequired
+      note="Only used in your own sessions. Other members never see it."
+      saveLabel="Use my own value"
+      saving={setPersonal.isPending}
+      onSave={(name, value) =>
+        setPersonal.mutate(
+          { name, value, active: true },
+          {
+            onSuccess: form.onClose,
+            onError: (err: any) => toast.error('Unable to save your value', { description: err?.message || 'Try again.' }),
+          },
+        )
+      }
+    />
   );
 }
 

@@ -43,6 +43,16 @@ export function fileOwnerScope({ projectId, sessionId }: FileOwner): string {
   return `session:${projectId}:${sessionId}`;
 }
 
+/** The query key prefix of every read of `owner`'s files, text and bytes. */
+export function sessionFilesKey({ projectId, sessionId }: FileOwner): readonly unknown[] {
+  return ['session-file', projectId, sessionId];
+}
+
+/** The query key of `owner`'s bytes at `path`. */
+export function sessionBlobKey(owner: FileOwner, path: string | null): readonly unknown[] {
+  return [...sessionFilesKey(owner), 'blob', path];
+}
+
 interface FilePreviewState {
   /** Explicit owner for a file opened from an embedded session. Never the active runtime. */
   owner: FileOwner | null;
@@ -149,12 +159,18 @@ export function useFilePreview() {
     [projectId, sessionId, active],
   );
   const from = inPanel ? undefined : (beside ?? owner ?? here);
+  const ownerOf = useCallback(
+    // A session whose own panel is not on this page (a tab of the Agent's panel) names itself: with no
+    // owner its `/workspace` file would be looked for in the Drive.
+    (path: string) => embedded ?? postedFileOwner(path, posted ?? (getActivePanelSessionId() === null ? here : undefined)),
+    [embedded, posted, here],
+  );
   /** Straight to the page's right panel. */
   const openInPanel = useCallback((path: string, line?: number, caption?: FileCaption) => {
-    open(path, line, caption, embedded ?? postedFileOwner(path, posted));
-  }, [open, embedded, posted]);
+    open(path, line, caption, ownerOf(path));
+  }, [open, ownerOf]);
   const openPreview = useCallback((path: string, line?: number, caption?: FileCaption) => {
-    open(path, line, caption, embedded ?? postedFileOwner(path, posted), from);
-  }, [open, embedded, posted, from]);
+    open(path, line, caption, ownerOf(path), from);
+  }, [open, ownerOf, from]);
   return { openPreview, openInPanel, embedded: !!owner, owner };
 }

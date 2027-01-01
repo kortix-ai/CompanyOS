@@ -4302,71 +4302,9 @@
   "signup": {
     "home": "Kortix-Startseite",
     "signIn": "Anmelden",
-    "continue": "Weiter",
-    "progress": "Schritt {current} von {total}",
-    "skipIntro": "Direkt zur Registrierung",
-    "team": {
-      "title": "Wo arbeitet Ihr Team?",
-      "description": "Kortix ist das Open-Source-CompanyOS. Wählen Sie eine Option, um zu sehen, wie es passt.",
-      "email": "E-Mail",
-      "solo": "Vorerst nur ich",
-      "teams": "Microsoft Teams"
-    },
-    "alone": {
-      "title": "Heute nutzt jeder KI allein",
-      "description": "Getrennte Chats, immer wieder eingefügter Kontext und Ergebnisse, die im Tab einer Person feststecken."
-    },
-    "together": {
-      "title": "Ein Workspace für Menschen und Agenten",
-      "description": "Arbeiten Sie im Kortix-Workspace zusammen. Ihr Team teilt Agenten, Skills und Firmengedächtnis im Web, in Slack oder über die CLI.",
-      "channel": "Ihr Team beauftragt Agenten direkt in {channel}. Jeder Thread ist eine Sitzung in Ihrem gemeinsamen Kortix-Workspace."
-    },
-    "memory": {
-      "title": "Ein Framework darunter. Ihr eigenes Repo.",
-      "description": "kortix.yaml definiert Agenten, Tools und Trigger. Erweitern Sie pi-Agenten mit Skills, bauen Sie auf @kortix/sdk und @kortix/ui auf und versionieren Sie Änderungen in Git."
-    },
-    "tools": {
-      "title": "Agenten arbeiten in den Apps, die Sie schon nutzen",
-      "description": "Über 3.000 Apps mit einem Klick, dazu MCP, OpenAPI, Postman, GraphQL und rohes HTTP.",
-      "channel": "Fügen Sie Kortix zu {channel} hinzu, laden Sie den Bot ein und erwähnen Sie ihn mit einer Aufgabe."
-    },
-    "work": {
-      "title": "Agenten liefern fertige Arbeit",
-      "description": "Jede Session läuft auf ihrem eigenen isolierten Cloud-Computer. Session-Arbeit erreicht main über einen Change Request, den eine Person freigibt."
-    },
     "finish": {
       "title": "Erstellen Sie Ihr Konto",
       "description": "Starte eine 7-tägige kostenlose Testphase mit 500 Credits. Eine Karte ist erforderlich."
-    },
-    "art": {
-      "workspace": "Ihr Workspace",
-      "chat": "Neuer Chat",
-      "pasted": "Hier ist die Pipeline noch einmal",
-      "sessions": "Sessions",
-      "agents": "Agenten",
-      "skills": "Skills",
-      "memory": "Gedächtnis",
-      "launch": "Launch-Plan",
-      "slackAsk": "@Kortix entwirf die Ankündigung",
-      "toolsTitle": "Neue Leads",
-      "toolsAsk": "Fass bei den neuen Leads dieser Woche nach",
-      "apps": "Über 3.000 Apps",
-      "changeTitle": "Wöchentlicher Pipeline-Bericht",
-      "changeMeta": "Change Request, von einem Agenten eröffnet",
-      "review": "Bereit zur Prüfung",
-      "approve": "Freigeben",
-      "aloneReply": "Gern. Fügen Sie auch die Zahlen der letzten Woche ein, damit ich vergleichen kann.",
-      "launchReply": "Der Plan steht: drei Phasen, Verantwortliche und Termine.",
-      "toolGmail": "12 neue Leads gefunden",
-      "toolHubspot": "12 Kontakte aktualisiert",
-      "toolSlack": "Zusammenfassung in #sales gepostet",
-      "toolsDone": "Ich habe für jeden Lead ein Follow-up entworfen.",
-      "working": "Ich bin dran…",
-      "openInKortix": "In Kortix öffnen",
-      "changeLeads": "Follow-ups für 12 neue Leads",
-      "mailToAgent": "an agent@acme.kortix.email",
-      "teamsPosts": "Beiträge",
-      "teamsFiles": "Dateien"
     }
   },
   "workspaceOnboarding": {
@@ -9357,7 +9295,7 @@
     },
     "featuresFilesComponentsFileContentRenderer": {
       "line195JsxTextFileNotFound": "Datei nicht gefunden",
-      "line201JsxTextThisFileDoesNotExistOrMayHave": "Diese Datei existiert nicht oder wurde möglicherweise gelöscht.",
+      "line201JsxTextThisFileDoesNotExistOrMayHave": "Sie wurde möglicherweise verschoben oder gelöscht, oder du hast keinen Zugriff darauf.",
       "line554JsxTextViewOnly": "Nur anzeigen",
       "line586JsxAttrTitleSaveS": "Speichern (⌘S)",
       "line600JsxAttrTitleDiscardChanges": "Änderungen verwerfen",
@@ -15542,7 +15480,6 @@
       "text8654b486889c": "Gleicht Transaktionen ab, markiert Ausnahmen und wartet auf die Freigabe.",
       "text865837414ad3": "Ein einziges Git-Repository, das das Unternehmen ist.",
       "text865e89de78d9": "Hochladen",
-      "text866956901fd1": "Alle Dateien",
       "text866f4db9c935": "Guthabenaktivitäten werden hier angezeigt.",
       "text86771dc859f8": "Was hat diese Sitzung geändert?",
       "text86781ce4c5b4": "{value0} folgt wieder dem Standardmodell",
@@ -24568,7 +24505,6 @@
     "versionDeleted": "{count, plural, one {# Datei gelöscht} other {# Dateien gelöscht}}",
     "sessionChipLabel": "{count, plural, one {# Drive} other {# Drives}}",
     "sessionChipTitle": "Drives in dieser Sitzung",
-    "sessionCanUse": "Diese Sitzung kann nutzen",
     "readOnly": "Nur lesen",
     "openDrive": "Drive öffnen",
     "unavailableTitle": "Drive ist für diesen Workspace deaktiviert",
@@ -24707,8 +24643,10 @@
     "you": "Du",
     "manageFolderAccess": "Zugriff verwalten",
     "viewFolderAccess": "Zugriff ansehen",
-    "myDrive": "My drive",
-    "workspaceFolder": "Arbeitsbereich",
+    "myDrive": "Meine Dateien",
+    "projectFiles": "Projektdateien",
+    "sessionFiles": "Sitzungsdateien",
+    "folderUnavailable": "„{name}“ ist nicht in Drive oder du hast keinen Zugriff. Es wird der nächste Ordner angezeigt, den du öffnen kannst.",
     "namedFolder": "{name} (Ordner)",
     "memory": {
       "title": "Gedächtnis",
@@ -24726,7 +24664,7 @@
     "badgeEveryone": "Everyone",
     "badgePeople": "{count, plural, one {# person} other {# people}}",
     "noTeamFolders": "Noch keine Team-Ordner.",
-    "sessionFilesName": "Files",
+    "sessionFilesName": "Drive",
     "sessionFilesHint": "Ordner, die sie öffnen kann",
     "sessionFilesDescription": "Die Drive-Ordner, die diese Sitzung einbindet, und wo der Agent sie sieht. Teile einen Ordner in Drive, um ihn hinzuzufügen; beende die Freigabe, um ihn wieder zu entfernen.",
     "readWrite": "Read & write",
@@ -29361,14 +29299,13 @@
     "unmount": "Entfernen",
     "unmountLabel": "{path} entfernen",
     "unmountTitle": "{path} entfernen?",
-    "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Files.",
+    "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Drive.",
     "skipped": "Über dem Limit von {slots} Ordnern, daher für Sitzungen nicht verfügbar: {list}",
     "emptyTitle": "Noch keine geteilten Ordner",
     "emptyDescription": "Noch keine geteilten Ordner.",
     "pickerTitle": "Ordner hinzufügen",
-    "pickerDescription": "Pick a folder in Files. Sessions of {agent} see it under /drives.",
+    "pickerDescription": "Pick a folder in Drive. Sessions of {agent} see it under /drives.",
     "pickerPath": "Folder path",
-    "pickerRoot": "Files",
     "pickerEmpty": "No folders here.",
     "pickerChoose": "Choose a folder",
     "pickerMount": "{path} hinzufügen",
@@ -29379,16 +29316,15 @@
     "retry": "Try again",
     "title": "Geteilte Ordner",
     "projectLead": "Alle hier und jede neue Sitzung können sie öffnen.",
-    "unmountProjectDescription": "Alle im Workspace und seine Sitzungen verlieren diesen geteilten Zugriff sofort. Die Dateien bleiben unter Dateien.",
+    "unmountProjectDescription": "Alle im Workspace und seine Sitzungen verlieren diesen geteilten Zugriff sofort. Die Dateien bleiben in Drive.",
     "pickerProjectDescription": "Alle im Workspace und jede neue Sitzung erhalten Zugriff darauf.",
     "agentTitle": "Ordner, die er öffnen kann",
-    "agentLead": "Ordner aus Dateien, die {name} bei der Arbeit öffnen kann.",
+    "agentLead": "Ordner aus Drive, die {name} bei der Arbeit öffnen kann.",
     "canView": "Kann ansehen",
     "canEdit": "Kann bearbeiten",
     "whoAgent": "Nur dieser Agent",
     "whoProject": "Alle in diesem Workspace",
-    "sessionPath": "In seinen Sitzungen: {path}",
-    "openFiles": "Dateien öffnen"
+    "sessionPath": "In seinen Sitzungen: {path}"
   },
   "projectAdmin": {
     "tools": "Tools",
@@ -32335,6 +32271,8 @@
       "orCard": "oder mit Karte zahlen",
       "loading": "Kartenformular wird geladen",
       "declined": "Die Karte wurde nicht akzeptiert. Prüfe sie und versuch es noch einmal.",
+      "unconfirmed": "Wir konnten deine Karte nicht verifizieren. Es wurde nichts abgebucht. Versuch es noch einmal oder nutze die sichere Seite von Stripe.",
+      "openHosted": "Weiter auf der Stripe-Seite",
       "starting": "Deine Testphase wird gestartet",
       "note": "Heute keine Abbuchung. Kündige vor dem {date} und du zahlst nichts."
     },
@@ -32697,7 +32635,6 @@
     "pickerTitle": "Deine Dateien auswählen",
     "pickerSessionDescription": "Diese Session sieht nur, was du auswählst. Memory bleibt immer.",
     "pickerAgentDescription": "Sessions, die du mit {agent} startest, sehen nur, was du auswählst. Memory bleibt immer.",
-    "pickerRoot": "Deine Dateien",
     "pickerPath": "Ordnerpfad",
     "pickerEmpty": "Dieser Ordner ist leer",
     "pickerLoadError": "Deine Dateien konnten nicht geladen werden",
@@ -32847,6 +32784,7 @@
     "open": "Öffnen",
     "openInNewWindow": "In neuem Fenster öffnen",
     "openInDefaultApp": "In Standard-App öffnen",
+    "openInDrive": "In Drive öffnen",
     "quickLook": "Übersicht",
     "copyLink": "Link kopieren",
     "copyAbsolutePath": "Absoluter Pfad",

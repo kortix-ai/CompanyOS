@@ -1,4 +1,5 @@
 /** The connector lists: the gateway catalog a principal can use (listCatalog) and the admin dashboard list (listConnectors). */
+import { timeStage } from '../lib/server-timing';
 import { kortixAgentServiceForUrl, shownConnectorName } from './kortix-agent/host';
 import { KORTIX_CONNECTOR_SLUG } from '../iam/kortix-rules';
 import { ensurePlatformConnectors, lacksKortixConnector } from './kortix-agent/ensure';
@@ -313,13 +314,24 @@ async function hideMachinelessComputers<
  * nobody whose own account could make the difference); the project-wide
  * checks below still apply either way.
  */
-export async function listConnectors(
+export function listConnectors(
+  projectId: string,
+  actingUserId?: string | null,
+  options: { includeSchemas?: boolean } = {},
+): Promise<AdminConnectorView[]> {
+  return timeStage('connector_list', () => listConnectorsTimed(projectId, actingUserId, options));
+}
+
+async function listConnectorsTimed(
   projectId: string,
   actingUserId?: string | null,
   options: { includeSchemas?: boolean } = {},
 ): Promise<AdminConnectorView[]> {
   const readRows = async () => db.select().from(connectors).where(eq(connectors.projectId, projectId));
-  const [computerWritten, readNow] = await Promise.all([ensureProjectComputer(projectId, actingUserId ?? null), readRows()]);
+  const [computerWritten, readNow] = await Promise.all([
+    timeStage('connector_computer', () => ensureProjectComputer(projectId, actingUserId ?? null)),
+    readRows(),
+  ]);
   let rows = computerWritten ? await readRows() : readNow;
   // `kortix` is in every project: one with no row yet gets it here
   // (`kortix-agent/ensure.ts`); the connector sweep never makes it.
@@ -404,11 +416,11 @@ export async function listConnectors(
             actingUserId,
           )
         : Promise.resolve(new Set<string>()),
-      Promise.all(
+      timeStage('connector_channels', () => Promise.all(
         channelRows.map(async (row) => [row.slug, await connectorConnected(row, null)] as const),
       ).then(
         (entries) => new Set(entries.filter(([, connected]) => connected).map(([slug]) => slug)),
-      ),
+      )),
       // The accounts THIS caller may run each connector as, default first —
       // same computation as `listConnectorAccounts` (the `.../accounts` route
       // and the MCP `accounts` tool read it), reused here so `kortix connectors
@@ -462,8 +474,10 @@ export async function listConnectors(
             eq(connectorConnections.status, 'active'),
           ),
         ),
-      connectorIconsFor(
-        conns.map((row) => ({ slug: row.slug, name: row.name, provider: row.providerType, config: row.config })),
+      timeStage('connector_icons', () =>
+        connectorIconsFor(
+          conns.map((row) => ({ slug: row.slug, name: row.name, provider: row.providerType, config: row.config })),
+        ),
       ),
     ]);
   // A catalog fetched with one member's personal account

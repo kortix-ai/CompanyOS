@@ -1,13 +1,8 @@
 /**
  * The Customize screen's key table.
  *
- * Same `Binding` shape as `src/keymap.ts`, so the integrator can splice this
- * array into the global KEYMAP and the help overlay (`?`) renders these rows
- * with no extra work. `KeyScope` has no `'customize'` member yet and widening
- * a shared file is the integrator's call, so the scope is widened locally.
- * The same four lines exist in `features/apps/keys.ts`: SPEC §3 forbids one
- * feature importing another's internals, and the shared home for this type is
- * `keymap.ts`, which wave 2 does not own.
+ * Same `Binding` shape as `src/keymap.ts`, which splices this array into the
+ * help overlay (`?`).
  *
  * A binding that is not in this table does not exist: no screen in this
  * folder compares `key.name` inline.
@@ -15,15 +10,7 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type KeyScope, matchesChord } from '../../keymap.ts';
-
-/** `KeyScope` plus the screens wave 2 adds. Local until `keymap.ts` widens. */
-export type ScreenScope = KeyScope | 'apps' | 'customize';
-
-/** A `Binding` whose scope may be one of the wave-2 screens. */
-export interface ScreenBinding extends Omit<Binding, 'scope'> {
-  scope: ScreenScope;
-}
+import { type Binding, matchesIn } from '../../chords.ts';
 
 /** The tab strip, left to right. The digit keys follow this order. */
 export const CUSTOMIZE_TABS = [
@@ -36,7 +23,7 @@ export const CUSTOMIZE_TABS = [
 
 export type CustomizeTabId = (typeof CUSTOMIZE_TABS)[number]['id'];
 
-export const CUSTOMIZE_KEYS: readonly ScreenBinding[] = [
+export const CUSTOMIZE_KEYS: readonly Binding[] = [
   {
     id: 'customize.tab',
     scope: 'customize',
@@ -134,9 +121,7 @@ export const CUSTOMIZE_KEYS: readonly ScreenBinding[] = [
 
 /** True when `event` matches any chord of the Customize binding with this id. */
 export function matchesCustomizeBinding(event: KeyEvent, id: string): boolean {
-  const binding = CUSTOMIZE_KEYS.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(CUSTOMIZE_KEYS, event, id);
 }
 
 /**

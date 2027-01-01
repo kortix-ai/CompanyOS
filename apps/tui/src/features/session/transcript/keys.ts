@@ -14,7 +14,7 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, matchesChord } from '../../../keymap.ts';
+import { type Binding, matchesIn } from '../../../chords.ts';
 
 /** Every id in `TRANSCRIPT_KEYS`. Declared, not inferred: the table is typed
  *  `readonly Binding[]`, which widens `id` to `string`. */
@@ -88,7 +88,5 @@ export const TRANSCRIPT_KEYS: readonly Binding[] = [
 
 /** True when `event` matches the transcript binding with this id. */
 export function matchesTranscriptBinding(event: KeyEvent, id: TranscriptBindingId): boolean {
-  const binding = TRANSCRIPT_KEYS.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(TRANSCRIPT_KEYS, event, id);
 }

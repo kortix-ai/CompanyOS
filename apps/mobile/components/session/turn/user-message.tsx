@@ -14,7 +14,7 @@
  */
 
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, TextInput, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useOpenSessionFile, useOpenSessionMedia, useSessionFileSource } from '@/components/session/SessionFileScope';
@@ -42,15 +42,14 @@ import {
   PhoneIcon,
   TextTIcon,
   DownloadSimpleIcon,
+  type AppIcon,
 } from '@/lib/icons';
 import { MOTION, THEME, withAlpha } from '@/lib/utils/theme';
 import type { Command } from '@/lib/session/runtime-data';
 import type { SessionLogTurn } from '@kortix/sdk';
 import { recordTimeMs } from '@/lib/session/turn-meta';
 import { formatTurnTimestamp } from '@/lib/session/turn-timestamps';
-import { type ChannelPlatform, channelPromptTail, isChannelFileLabel, parseChannelMessage } from '@kortix/shared';
-import { parseApprovalNotice, parsePeerMessagePrompt, parseReminderPrompt, parseTriggerEvent, type ChannelMessageInfo } from '@kortix/shared';
-import { agentNoticeOf } from '@/lib/session/agent-notice';
+import { type ChannelMessageInfo, type ChannelPlatform, isChannelFileLabel } from '@kortix/shared';
 import { AgentNotice } from './agent-notice';
 import { ApprovalNotice } from './approval-notice';
 import { PeerMessage } from './peer-message';
@@ -60,7 +59,6 @@ import { CopyContentButton, KortixBottomSheetModal } from '@/components/kortix/s
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { detectCommandFromText } from '@/lib/session/detect-command';
 import { formatMegabytes } from '@kortix/sdk/react';
 import { promptFindKey, promptFindText, useFindScope } from '@/lib/session/find-in-chat';
 import { useReportActiveMatch } from '@/components/markdown/marked-text';
@@ -75,10 +73,6 @@ import {
 } from '@/lib/session/attachment-tile';
 import {
   channelPlaceLabel,
-  commandMessageText,
-  messageAttachments,
-  parseUserMessageBlocks,
-  parseUserMessageText,
   type MessageAttachment,
   queuedPromptStatusLabel,
   quoteMarginBottom,
@@ -91,6 +85,7 @@ import { openPastedText } from '@/stores/pasted-text-store';
 import { MentionChip } from '../mention-chip';
 import { AttachmentOverflowTile, AttachmentRemoveButton, AttachmentTile } from '../attachment-tile';
 import { useSandboxImage } from './use-sandbox-image';
+import { useUserMessageContent } from './use-user-message-content';
 import { haptics } from '@/lib/haptics';
 import * as Clipboard from 'expo-clipboard';
 import type { TriggerRef } from '@rn-primitives/context-menu';
@@ -144,39 +139,8 @@ function useSentEntrance(sentAt: number | null, text: string, reduceMotion: bool
   return progress;
 }
 
-import type { ResolvedAccentTint } from '@/lib/ui/accent-tint';
+import { useAccentTint } from '@/lib/ui/accent-tint';
 import { useReduceMotion } from '@/lib/ui/reduce-motion';
-
-const DEFAULT_ACCENT_TINT: ResolvedAccentTint = {
-  id: 'default',
-  isCustom: false,
-  ctaFill: '',
-  ctaOnFill: '',
-  bubbleFill: '',
-  bubbleText: '',
-  selection: '',
-  swatch: '',
-};
-
-// Resolve `useAccentTint` once at module load so minimal tests that omit or
-// stub `@/lib/ui/accent-tint` fall back cleanly to the default monochrome tint.
-const useSafeAccentTint: () => ResolvedAccentTint = (() => {
-  try {
-    const mod = require('@/lib/ui/accent-tint') as {
-      useAccentTint?: () => Partial<ResolvedAccentTint> | undefined;
-    };
-    if (typeof mod?.useAccentTint === 'function') {
-      const hook = mod.useAccentTint;
-      return () => {
-        const result = hook();
-        return result && typeof result === 'object' ? { ...DEFAULT_ACCENT_TINT, ...result } : DEFAULT_ACCENT_TINT;
-      };
-    }
-  } catch {
-    // Minimal test stub without accent-tint module.
-  }
-  return () => DEFAULT_ACCENT_TINT;
-})();
 
 interface BubbleTextContextValue {
   textColor?: string;
@@ -336,6 +300,18 @@ function ChannelSourcePill({ info }: { info: ChannelMessageInfo }) {
   );
 }
 
+/** A reminder or a trigger: glyph · Trigger · which one. */
+function TriggerSourcePill({ icon, ...pill }: Omit<React.ComponentProps<typeof SourcePill>, 'mark' | 'sheetMark' | 'source'> & { icon: AppIcon }) {
+  return (
+    <SourcePill
+      mark={<Icon as={icon} size={12} className="text-muted-foreground" />}
+      sheetMark={<Icon as={icon} size={22} className="text-foreground" />}
+      source="Trigger"
+      {...pill}
+    />
+  );
+}
+
 /** A run of the bubble's text, `start` characters into it, with Find in chat's matches lit. */
 function BubbleRun({ text, start = 0, style }: { text: string; start?: number; style: React.ComponentProps<typeof Text>['style'] }) {
   const { ranges } = useContext(BubbleTextContext);
@@ -446,24 +422,7 @@ function SessionSourcePill({
 
 // ─── UserMessage ─────────────────────────────────────────────────────────────
 
-function UserMessageImpl({
-  turn,
-  isDark,
-  agentNames,
-  onFileMention,
-  onSessionMention,
-  commands,
-  editingText,
-  editPending,
-  onEditStart,
-  onEditCancel,
-  onEditSend,
-  rewindDisabled,
-  queueState,
-  uploadStatus,
-  sender,
-  sessionAuthor,
-}: {
+interface UserMessageProps {
   turn: SessionLogTurn;
   isDark: boolean;
   agentNames?: string[];
@@ -494,19 +453,32 @@ function UserMessageImpl({
    * new`): drawn as the source pill above the bubble, web's `MessageAuthorLabel`.
    */
   sessionAuthor?: SessionSourceAuthor | null;
-}) {
+}
+
+function UserMessageImpl({
+  turn,
+  isDark,
+  agentNames,
+  onFileMention,
+  onSessionMention,
+  commands,
+  editingText,
+  editPending,
+  onEditStart,
+  onEditCancel,
+  onEditSend,
+  rewindDisabled,
+  queueState,
+  uploadStatus,
+  sender,
+  sessionAuthor,
+}: UserMessageProps) {
   const message = turn.user;
   const messageId = message.message_id;
-
-  const parsed = useMemo(() => parseUserMessageBlocks(message.blocks), [message.blocks]);
-
-  const { rawText, content, attachments } = parsed;
-
-  const commandInfo = useMemo(() => detectCommandFromText(rawText, commands), [rawText, commands]);
-  // Command args arrive raw; `commandMessageText` strips their quote blocks,
-  // which the bubble already draws once from `content.quotes`.
-  const commandText = commandInfo ? commandMessageText(commandInfo.name, commandInfo.args) : null;
-  const bodyText = commandText ? commandText.body : content.text;
+  const {
+    content, attachments, commandInfo, bodyText, promptText, agentNotice, peerInfo, approvalInfo,
+    channelMessageInfo, channelAttachments, reminderInfo, triggerEventInfo,
+  } = useUserMessageContent(message, commands);
 
   const findScope = useFindScope(promptFindKey(turn.id));
   const find = useMemo(() => {
@@ -515,53 +487,9 @@ function UserMessageImpl({
     return { ranges: findRanges(text, findScope.query, findScope.active), length: text.length };
   }, [findScope, message, commands]);
 
-  /** The text the editor starts from and Copy writes. */
-  const promptText = commandText ? commandText.prompt : content.text;
-
   // When it was sent; a missing or zero stamp is no time.
   const sentAt = recordTimeMs(message.created_at);
   const timestamp = sentAt && sentAt > 0 ? sentAt : null;
-
-  // Both parsers are linear in the prompt: a channel or a webhook chooses this
-  // text, and a regex version of each froze the JS thread on a crafted prompt.
-  const channelMessageInfo = useMemo(() => parseChannelMessage(rawText), [rawText]);
-  // Its files: the `<file>` tags Kortix wrote after the sender's text, and nothing else. A tag the sender
-  // typed is text; the image block pi records for a tag repeats it, and names no path when the sender typed one.
-  const channelAttachments = useMemo(
-    () =>
-      channelMessageInfo
-        ? messageAttachments([], parseUserMessageText(channelPromptTail(rawText, channelMessageInfo.platform)))
-        : [],
-    [channelMessageInfo, rawText],
-  );
-  const triggerEventInfo = useMemo(() => parseTriggerEvent(rawText), [rawText]);
-  // A reminder fire: platform-written `[REMINDER …]` header + the reminder text.
-  const reminderInfo = useMemo(() => parseReminderPrompt(rawText), [rawText]);
-  // How a person decided a held connector call, or what the approved call did.
-  const approvalInfo = useMemo(() => parseApprovalNotice(rawText), [rawText]);
-  // A background sub-agent's or a workflow run's end, delivered as a prompt: nobody typed it.
-  // The API delivers it as harness context (`synthetic`), which `rawText` leaves out, so it is
-  // read from every text block, as `peerInfo` below and web `useTurnUserContent` do.
-  const agentNotice = useMemo(() => {
-    for (const block of message.blocks) {
-      if (block.type !== 'text') continue;
-      const notice = agentNoticeOf(block.text);
-      if (notice) return notice;
-    }
-    return agentNoticeOf(rawText);
-  }, [message.blocks, rawText]);
-  // A message from another Kortix session (`send_message`): `[message from reviewer · session 3f2a1b9c · #m_1]`.
-  // The API delivers it as harness context (`synthetic`), which `rawText` leaves out, so it is read from
-  // every text block (web `useTurnUserContent`).
-  const peerInfo = useMemo(() => {
-    if (agentNotice) return undefined;
-    for (const block of message.blocks) {
-      if (block.type !== 'text') continue;
-      const info = parsePeerMessagePrompt(block.text);
-      if (info) return info;
-    }
-    return undefined;
-  }, [agentNotice, message.blocks]);
 
   // Queued dim: `duration-slow transition-opacity` + `opacity-50`.
   const reduceMotion = useReduceMotion();
@@ -649,37 +577,33 @@ function UserMessageImpl({
   if (peerInfo) return <PeerMessage info={peerInfo} />;
   if (approvalInfo) return <ApprovalNotice notice={approvalInfo} />;
 
+  // Every bubble carries the menu, and Select text swaps its body in place.
+  const bubble = (text: string, body: React.ReactNode, look?: { quotes: string[]; tail: boolean }, style?: ViewStyle) => (
+    <MessageMenu {...menuProps} selecting={selecting} onSelectText={() => setSelecting(true)}>
+      <View className="items-end" style={style}>
+        <UserMessageBubble
+          isDark={isDark}
+          find={find}
+          {...look}
+          fullText={selecting ? undefined : text}
+          // While selecting, a long press belongs to the text selection.
+          onLongPress={selecting ? undefined : longPress}>
+          {selecting ? <SelectableMessageText text={text} isDark={isDark} /> : body}
+        </UserMessageBubble>
+      </View>
+    </MessageMenu>
+  );
+
   // A prompt a person did not type here (Slack / Teams / Telegram, a reminder,
   // a trigger): the source pill over the files a channel sender sent and the
   // same bubble a typed message uses, web's `ChannelMessage` /
   // `PlatformPromptMessage`. Long press keeps Copy and Select text.
-  const platformMessage = (pill: React.ReactNode, body: React.ReactNode, fullText?: string, files?: MessageAttachment[]) => (
+  const platformMessage = (pill: React.ReactNode, body: React.ReactNode, fullText: string, files?: MessageAttachment[]) => (
     <Reanimated.View className="px-4" style={dimStyle}>
       <View className="items-end self-end" style={{ maxWidth: '80%', gap: webSpace(1.5) }}>
         {pill}
         {files?.length ? <MessageAttachments attachments={files} onOpenPath={onFileMention} /> : null}
-        {body ? (
-          <MessageMenu
-            {...menuProps}
-            selecting={selecting}
-            onSelectText={fullText ? () => setSelecting(true) : undefined}
-          >
-            <View className="items-end">
-              <UserMessageBubble
-                isDark={isDark}
-                find={find}
-                onLongPress={selecting ? undefined : longPress}
-                fullText={selecting ? undefined : fullText}
-              >
-                {selecting && fullText ? (
-                  <SelectableMessageText text={fullText} isDark={isDark} />
-                ) : (
-                  body
-                )}
-              </UserMessageBubble>
-            </View>
-          </MessageMenu>
-        ) : null}
+        {body ? bubble(fullText, body) : null}
         {actions}
       </View>
     </Reanimated.View>
@@ -699,15 +623,7 @@ function UserMessageImpl({
   if (reminderInfo) {
     const kind = reminderInfo.recurring ? 'Recurring' : 'One-time';
     return platformMessage(
-      <SourcePill
-        mark={<Icon as={AlarmIcon} size={12} className="text-muted-foreground" />}
-        sheetMark={<Icon as={AlarmIcon} size={22} className="text-foreground" />}
-        source="Trigger"
-        sender={kind}
-        title="Trigger"
-        subtitle={kind}
-        rows={[{ label: 'ID', value: reminderInfo.id }]}
-      />,
+      <TriggerSourcePill icon={AlarmIcon} sender={kind} title="Trigger" subtitle={kind} rows={[{ label: 'ID', value: reminderInfo.id }]} />,
       reminderInfo.prompt ? <BubblePlainText>{bubblePreview(reminderInfo.prompt)}</BubblePlainText> : null,
       reminderInfo.prompt,
     );
@@ -717,15 +633,7 @@ function UserMessageImpl({
     const name = triggerEventInfo.data?.trigger || 'Scheduled Task';
     const manual = Boolean(triggerEventInfo.data?.data?.manual);
     return platformMessage(
-      <SourcePill
-        mark={<Icon as={LightningIcon} size={12} className="text-muted-foreground" />}
-        sheetMark={<Icon as={LightningIcon} size={22} className="text-foreground" />}
-        source="Trigger"
-        sender={name}
-        title={name}
-        subtitle="Trigger"
-        rows={[{ label: 'Run', value: manual ? 'Manual' : null }]}
-      />,
+      <TriggerSourcePill icon={LightningIcon} sender={name} title={name} subtitle="Trigger" rows={[{ label: 'Run', value: manual ? 'Manual' : null }]} />,
       triggerEventInfo.prompt ? <BubblePlainText>{bubblePreview(triggerEventInfo.prompt)}</BubblePlainText> : null,
       triggerEventInfo.prompt,
     );
@@ -758,31 +666,21 @@ function UserMessageImpl({
         {hasBubble ? (
           <MessageSenderAbove sender={sender}>
             {/* A failed send greys its bubble; "Try again" above stays full strength. */}
-            <MessageMenu {...menuProps} selecting={selecting} onSelectText={() => setSelecting(true)}>
-              <View className="items-end" style={failed ? FAILED_BUBBLE_STYLE : undefined}>
-                <UserMessageBubble
-                  isDark={isDark}
-                  find={find}
-                  tail={!!sender}
-                  quotes={content.quotes}
-                  fullText={selecting ? undefined : promptText}
-                  // While selecting, a long press belongs to the text selection.
-                  onLongPress={selecting ? undefined : longPress}>
-                  {selecting ? (
-                    <SelectableMessageText text={promptText} isDark={isDark} />
-                  ) : bodyText || commandInfo ? (
-                    <MessageBody
-                      text={bubblePreview(bodyText)}
-                      command={commandInfo?.name}
-                      sessions={content.sessions}
-                      agentNames={agentNames}
-                      onFileMention={onFileMention}
-                      onSessionMention={onSessionMention}
-                    />
-                  ) : null}
-                </UserMessageBubble>
-              </View>
-            </MessageMenu>
+            {bubble(
+              promptText,
+              bodyText || commandInfo ? (
+                <MessageBody
+                  text={bubblePreview(bodyText)}
+                  command={commandInfo?.name}
+                  sessions={content.sessions}
+                  agentNames={agentNames}
+                  onFileMention={onFileMention}
+                  onSessionMention={onSessionMention}
+                />
+              ) : null,
+              { quotes: content.quotes, tail: !!sender },
+              failed ? FAILED_BUBBLE_STYLE : undefined,
+            )}
           </MessageSenderAbove>
         ) : null}
 
@@ -1058,9 +956,8 @@ export function UserMessageBubble({
   fullText?: string;
 }) {
   const palette = paletteFor(isDark);
-  const accent = useSafeAccentTint();
+  const { selection: selectionColor } = useAccentTint();
   const surface = isDark ? palette.card : palette.secondary;
-  const selectionColor = accent.selection || undefined;
   const bubbleContext = useMemo<BubbleTextContextValue>(
     () => ({
       textColor: palette.foreground,
@@ -1261,7 +1158,7 @@ export function UserMessageEditor({
   onSend: (text: string, kept: MessageAttachment[]) => void;
 }) {
   const palette = paletteFor(isDark);
-  const accent = useSafeAccentTint();
+  const { selection: selectionColor } = useAccentTint();
   const [draft, setDraft] = useState(initialText);
   const [kept, setKept] = useState(attachments);
   const [selection, setSelection] = useState<{ start: number; end: number } | undefined>({
@@ -1305,7 +1202,7 @@ export function UserMessageEditor({
         autoFocus
         editable={!pending}
         selection={selection}
-        selectionColor={accent.selection || undefined}
+        selectionColor={selectionColor}
         onSelectionChange={() => setSelection(undefined)}
         accessibilityLabel="Edit message"
         placeholderTextColor={palette.mutedForeground}
@@ -1481,8 +1378,6 @@ function MessageAttachmentTile({
   }
   return <AttachmentTile filename={file.filename} mime={file.mime} onPress={open} />;
 }
-
-type UserMessageProps = Parameters<typeof UserMessageImpl>[0];
 
 /**
  * The prompt reads only `turn.user`. The live turn is a new object on every

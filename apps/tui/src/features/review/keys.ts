@@ -1,23 +1,15 @@
 /**
  * The Review screen's key table.
  *
- * Same `Binding` shape as `src/keymap.ts`, scoped `'review'`, so the integrator
- * splices this array into the global KEYMAP and the help overlay (`?`) renders
- * these rows with no extra work. `src/keymap.ts`'s `KeyScope` has no `'review'`
- * member yet and that file is not ours to edit, so the scope is widened here
- * and narrowed back when the integrator adds it.
+ * Same `Binding` shape as `src/keymap.ts`, which splices this array into the
+ * help overlay (`?`).
  */
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type KeyScope, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
-/** `KeyScope` plus the scope this feature owns. */
-export type ReviewKeyScope = KeyScope | 'review';
-
-export type ReviewBinding = Omit<Binding, 'scope'> & { scope: ReviewKeyScope };
-
-export const REVIEW_KEYS: readonly ReviewBinding[] = [
+export const REVIEW_KEYS: readonly Binding[] = [
   {
     id: 'review.down',
     scope: 'review',
@@ -125,7 +117,5 @@ export const REVIEW_KEYS: readonly ReviewBinding[] = [
 
 /** True when `event` matches any chord of the review binding with this id. */
 export function matchesReviewBinding(event: KeyEvent, id: string): boolean {
-  const binding = REVIEW_KEYS.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(REVIEW_KEYS, event, id);
 }

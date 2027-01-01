@@ -124,10 +124,11 @@ export async function resolveFallbackIcons(
   },
 ): Promise<Map<string, string>> {
   const capMs = deps.capMs ?? FALLBACK_ICON_CAP_MS;
+  const deadline = Date.now() + capMs;
   const capped = <T>(work: Promise<T>): Promise<T | null> =>
     Promise.race([
       work.catch(() => null),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), capMs).unref?.()),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), Math.max(0, deadline - Date.now())).unref?.()),
     ]);
 
   const pending = rows.flatMap((row) => {
@@ -190,7 +191,8 @@ export async function resolveFallbackIcons(
         if (icon && open) icons.set(miss.slug, icon);
       }
     };
-    await capped(Promise.all(Array.from({ length: Math.min(SITE_ICON_CONCURRENCY, misses.length) }, worker)));
+    const work = Promise.all(Array.from({ length: Math.min(SITE_ICON_CONCURRENCY, misses.length) }, worker));
+    if (Date.now() < deadline) await capped(work);
     open = false;
   }
   return icons;

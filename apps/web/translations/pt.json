@@ -4302,71 +4302,9 @@
   "signup": {
     "home": "Início do Kortix",
     "signIn": "Entrar",
-    "continue": "Continuar",
-    "progress": "Passo {current} de {total}",
-    "skipIntro": "Pular para o cadastro",
-    "team": {
-      "title": "Onde sua equipe trabalha?",
-      "description": "O Kortix é o CompanyOS de código aberto. Escolha uma opção para ver como ele se encaixa.",
-      "email": "E-mail",
-      "solo": "Só eu por enquanto",
-      "teams": "Microsoft Teams"
-    },
-    "alone": {
-      "title": "Hoje, cada um usa IA sozinho",
-      "description": "Chats separados, o mesmo contexto colado várias vezes e resultados presos na aba de uma só pessoa."
-    },
-    "together": {
-      "title": "Um workspace para pessoas e agentes",
-      "description": "Trabalhe no workspace Kortix. A equipa partilha agentes, skills e memória da empresa na web, no Slack ou na CLI.",
-      "channel": "A equipa pede tarefas aos agentes diretamente no {channel}. Cada conversa é uma sessão no workspace Kortix partilhado."
-    },
-    "memory": {
-      "title": "Um framework por baixo. Um repositório seu.",
-      "description": "kortix.yaml define agentes, ferramentas e gatilhos. Expanda agentes pi com skills, use @kortix/sdk e @kortix/ui e guarde cada alteração no Git."
-    },
-    "tools": {
-      "title": "Os agentes trabalham nos apps que você já usa",
-      "description": "Mais de 3.000 apps com um clique, além de MCP, OpenAPI, Postman, GraphQL e HTTP direto.",
-      "channel": "Adicione o Kortix ao {channel}, convide o bot e mencione-o com uma tarefa."
-    },
-    "work": {
-      "title": "Os agentes entregam trabalho pronto",
-      "description": "Cada sessão roda em seu próprio computador na nuvem isolado. O trabalho da sessão chega à main por um change request que uma pessoa aprova."
-    },
     "finish": {
       "title": "Crie sua conta",
       "description": "Comece um teste grátis de 7 dias com 500 créditos. É necessário um cartão."
-    },
-    "art": {
-      "workspace": "Seu workspace",
-      "chat": "Novo chat",
-      "pasted": "Aqui está o pipeline de novo",
-      "sessions": "Sessões",
-      "agents": "Agentes",
-      "skills": "Skills",
-      "memory": "Memória",
-      "launch": "Plano de lançamento",
-      "slackAsk": "@Kortix escreva o anúncio",
-      "toolsTitle": "Novos leads",
-      "toolsAsk": "Faça o follow-up dos novos leads desta semana",
-      "apps": "Mais de 3.000 apps",
-      "changeTitle": "Relatório semanal do pipeline",
-      "changeMeta": "Change request aberto por um agente",
-      "review": "Pronto para revisão",
-      "approve": "Aprovar",
-      "aloneReply": "Claro. Cole também os números da semana passada para eu comparar.",
-      "launchReply": "O plano está pronto: três fases, responsáveis e datas.",
-      "toolGmail": "12 novos leads encontrados",
-      "toolHubspot": "12 contatos atualizados",
-      "toolSlack": "Resumo publicado em #sales",
-      "toolsDone": "Escrevi um follow-up para cada lead.",
-      "working": "Trabalhando nisso…",
-      "openInKortix": "Abrir no Kortix",
-      "changeLeads": "Follow-ups para 12 novos leads",
-      "mailToAgent": "para agent@acme.kortix.email",
-      "teamsPosts": "Publicações",
-      "teamsFiles": "Arquivos"
     }
   },
   "workspaceOnboarding": {
@@ -9357,7 +9295,7 @@
     },
     "featuresFilesComponentsFileContentRenderer": {
       "line195JsxTextFileNotFound": "Arquivo não encontrado",
-      "line201JsxTextThisFileDoesNotExistOrMayHave": "Este arquivo não existe ou pode ter sido excluído.",
+      "line201JsxTextThisFileDoesNotExistOrMayHave": "Ele pode ter sido movido ou excluído, ou você não tem acesso.",
       "line554JsxTextViewOnly": "Somente visualização",
       "line586JsxAttrTitleSaveS": "Salvar (⌘S)",
       "line600JsxAttrTitleDiscardChanges": "Descartar alterações",
@@ -15542,7 +15480,6 @@
       "text8654b486889c": "Concilia transações, sinaliza exceções e aguarda a aprovação final.",
       "text865837414ad3": "Um único repositório git que é a empresa.",
       "text865e89de78d9": "Enviar",
-      "text866956901fd1": "Todos os arquivos",
       "text866f4db9c935": "A atividade de créditos aparecerá aqui.",
       "text86771dc859f8": "O que esta sessão alterou?",
       "text86781ce4c5b4": "{value0} segue o modelo padrão novamente",
@@ -24568,7 +24505,6 @@
     "versionDeleted": "{count, plural, one {# arquivo excluído} other {# arquivos excluídos}}",
     "sessionChipLabel": "{count, plural, one {# drive} other {# drives}}",
     "sessionChipTitle": "Drives nesta sessão",
-    "sessionCanUse": "Esta sessão pode usar",
     "readOnly": "Somente leitura",
     "openDrive": "Abrir Drive",
     "unavailableTitle": "O Drive está desativado neste espaço de trabalho",
@@ -24707,8 +24643,10 @@
     "you": "Você",
     "manageFolderAccess": "Gerenciar acesso",
     "viewFolderAccess": "Ver acesso",
-    "myDrive": "My drive",
-    "workspaceFolder": "Espaço de trabalho",
+    "myDrive": "Meus arquivos",
+    "projectFiles": "Arquivos do projeto",
+    "sessionFiles": "Arquivos da sessão",
+    "folderUnavailable": "“{name}” não está no Drive ou você não tem acesso. Mostrando a pasta mais próxima que você pode abrir.",
     "namedFolder": "{name} (pasta)",
     "memory": {
       "title": "Memória",
@@ -24726,7 +24664,7 @@
     "badgeEveryone": "Everyone",
     "badgePeople": "{count, plural, one {# person} other {# people}}",
     "noTeamFolders": "Ainda não há pastas da equipe.",
-    "sessionFilesName": "Files",
+    "sessionFilesName": "Drive",
     "sessionFilesHint": "Pastas que ela pode abrir",
     "sessionFilesDescription": "As pastas do Drive que esta sessão monta e onde o agente as vê. Compartilhe uma pasta no Drive para adicioná-la; pare de compartilhar para removê-la.",
     "readWrite": "Read & write",
@@ -29361,14 +29299,13 @@
     "unmount": "Remover",
     "unmountLabel": "Remover {path}",
     "unmountTitle": "Remover {path}?",
-    "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Files.",
+    "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Drive.",
     "skipped": "Acima do limite de {slots} pastas, por isso as sessões não podem abrir: {list}",
     "emptyTitle": "Ainda não há pastas compartilhadas",
     "emptyDescription": "Nenhuma pasta compartilhada ainda.",
     "pickerTitle": "Adicionar uma pasta",
-    "pickerDescription": "Pick a folder in Files. Sessions of {agent} see it under /drives.",
+    "pickerDescription": "Pick a folder in Drive. Sessions of {agent} see it under /drives.",
     "pickerPath": "Folder path",
-    "pickerRoot": "Files",
     "pickerEmpty": "No folders here.",
     "pickerChoose": "Choose a folder",
     "pickerMount": "Adicionar {path}",
@@ -29379,16 +29316,15 @@
     "retry": "Try again",
     "title": "Pastas compartilhadas",
     "projectLead": "Todos aqui e cada nova sessão podem abri-las.",
-    "unmountProjectDescription": "Todos no workspace e suas sessões perdem este acesso compartilhado agora. Os arquivos ficam em Arquivos.",
+    "unmountProjectDescription": "Todos no workspace e suas sessões perdem este acesso compartilhado agora. Os arquivos ficam no Drive.",
     "pickerProjectDescription": "Todos no workspace e cada nova sessão terão acesso a ela.",
     "agentTitle": "Pastas que ele pode abrir",
-    "agentLead": "Pastas de Arquivos que {name} pode abrir enquanto trabalha.",
+    "agentLead": "Pastas do Drive que {name} pode abrir enquanto trabalha.",
     "canView": "Pode ver",
     "canEdit": "Pode editar",
     "whoAgent": "Somente este agente",
     "whoProject": "Todos neste espaço de trabalho",
-    "sessionPath": "Nas sessões dele: {path}",
-    "openFiles": "Abrir Arquivos"
+    "sessionPath": "Nas sessões dele: {path}"
   },
   "projectAdmin": {
     "tools": "Tools",
@@ -32335,6 +32271,8 @@
       "orCard": "ou pague com cartão",
       "loading": "Carregando o formulário do cartão",
       "declined": "O cartão não foi aceito. Confira e tente de novo.",
+      "unconfirmed": "Não foi possível verificar seu cartão. Nada foi cobrado. Tente de novo ou use a página segura da Stripe.",
+      "openHosted": "Continuar na página da Stripe",
       "starting": "Iniciando seu teste",
       "note": "Nenhuma cobrança hoje. Cancele antes de {date} e não pague nada."
     },
@@ -32697,7 +32635,6 @@
     "pickerTitle": "Escolha seus arquivos",
     "pickerSessionDescription": "Esta sessão vê só o que você escolher. Memory sempre fica.",
     "pickerAgentDescription": "As sessões que você inicia com {agent} veem só o que você escolher. Memory sempre fica.",
-    "pickerRoot": "Seus arquivos",
     "pickerPath": "Caminho da pasta",
     "pickerEmpty": "Esta pasta está vazia",
     "pickerLoadError": "Não foi possível carregar seus arquivos",
@@ -32847,6 +32784,7 @@
     "open": "Abrir",
     "openInNewWindow": "Abrir em nova janela",
     "openInDefaultApp": "Abrir no app padrão",
+    "openInDrive": "Abrir no Drive",
     "quickLook": "Visualização rápida",
     "copyLink": "Copiar link",
     "copyAbsolutePath": "Caminho absoluto",

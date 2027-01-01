@@ -9557,6 +9557,8 @@ const catalog = {
       "verifier": "This session verifies this goal."
     },
     "openGoal": "Open goal",
+    "met": "Met",
+    "items": "Items",
     "sessions": "Sessions",
     "you": "You",
     "anotherMember": "A teammate",
@@ -12829,7 +12831,16 @@ const catalog = {
     "stars": "{count, plural, one {{shown} star} other {{shown} stars}}",
     "googleFile": "Google Drive file",
     "googleFolder": "Google Drive folder",
-    "cardConnect": "Connect a {app} account that can open this to see its details."
+    "cardConnect": "Connect a {app} account that can open this to see its details.",
+    "cardChangeRequest": "Change request",
+    "cardConnector": "Connector",
+    "cardAgent": "Agent",
+    "cardGoal": "Goal",
+    "cardTask": "Task",
+    "cardApp": "App",
+    "cardFile": "File",
+    "cardFolder": "Folder",
+    "items": "{count, plural, one {# item} other {# items}}"
   },
   "markdownChangeRequestLinks": {
     "open": "Open",

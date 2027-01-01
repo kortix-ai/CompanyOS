@@ -683,7 +683,8 @@ describe('UnifiedMarkdown — a link to a workspace file', () => {
       expect(html).not.toContain('[blocked]');
       expect(html).not.toContain('<a');
       expect(html).toContain('<button');
-      expect(html).toContain(`title="${path} — Click to preview"`);
+      // The path stands in the link's card, so the button has no tooltip of its own.
+      expect(html).toMatch(/<button[^>]*hover-card-trigger/);
       expect(visibleText(html)).toBe('Word — for editing');
     });
   }
@@ -733,7 +734,7 @@ describe('UnifiedMarkdown — a link to a Drive file', () => {
       const html = renderToStaticMarkup(withIntl(<UnifiedMarkdown trust="agent" content={`[Download](${href})`} />));
 
       expect(html).not.toContain('<a');
-      expect(html).toContain('title="/drives/me/Avatars/avatar.jpg — Click to preview"');
+      expect(html).toMatch(/<button[^>]*hover-card-trigger/);
       expect(visibleText(html)).toBe('Download');
     });
   }
@@ -777,8 +778,7 @@ describe("UnifiedMarkdown — a markdown document's file links", () => {
     );
 
     expect(html).not.toContain('[blocked]');
-    expect(html).toContain('title="/workspace/memory/kortix-company.md — Click to preview"');
-    expect(html).toContain('title="/workspace/memory/screenshot.png — Click to preview"');
+    expect(html.match(/<button[^>]*hover-card-trigger/g)).toHaveLength(2);
   });
 
   test('a document without a known path keeps the safe default', () => {

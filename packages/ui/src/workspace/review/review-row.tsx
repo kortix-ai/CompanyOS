@@ -28,9 +28,9 @@ import { compactAge } from '../sessions/board-grouping';
 import { reviewApprovalDenyOnly, reviewApprovalDetails } from './approval-modal';
 import { formatExpiresIn } from './review-actions';
 import {
-  ROW_MERGED_GLYPH,
   ROW_STATUS_GLYPH,
   ROW_TILE,
+  changeEndGlyph,
   ROW_TILE_NEUTRAL,
   reviewKindLabel,
   reviewStatusLabel,
@@ -173,9 +173,7 @@ export const ReviewListRow = memo(function ReviewListRow({
   // A change says high risk once, with its leading red square.
   const highRisk = segment !== 'done' && row.risk === 'high' && row.kind !== 'change';
   const glyph = item
-    ? item.kind === 'change' && item.status === 'approved'
-      ? ROW_MERGED_GLYPH
-      : ROW_STATUS_GLYPH[item.status]
+    ? ((item.kind === 'change' ? changeEndGlyph(item.status) : null) ?? ROW_STATUS_GLYPH[item.status])
     : null;
   const expires = mounted && item?.kind === 'approval' && segment !== 'done' ? formatExpiresIn(item.expiresAt, locale) : null;
   const agent = group === 'agent' ? null : row.agent;

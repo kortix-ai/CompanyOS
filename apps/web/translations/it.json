@@ -29743,7 +29743,16 @@
     "stars": "{count, plural, one {{shown} stella} other {{shown} stelle}}",
     "googleFile": "File di Google Drive",
     "googleFolder": "Cartella di Google Drive",
-    "cardConnect": "Collega un account {app} che può aprirlo per vedere i dettagli."
+    "cardConnect": "Collega un account {app} che può aprirlo per vedere i dettagli.",
+    "cardChangeRequest": "Richiesta di modifica",
+    "cardConnector": "Connettore",
+    "cardAgent": "Agente",
+    "cardGoal": "Obiettivo",
+    "cardTask": "Attività",
+    "cardApp": "App",
+    "cardFile": "File",
+    "cardFolder": "Cartella",
+    "items": "{count, plural, one {# elemento} other {# elementi}}"
   },
   "markdownChangeRequestLinks": {
     "open": "Aperta",

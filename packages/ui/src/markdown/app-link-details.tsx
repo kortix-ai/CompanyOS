@@ -48,12 +48,12 @@ export function useLinkDetails(href: string, read: Depth | null): { details: Lin
 
 type StateType = NonNullable<LinkDetails['state']>['type'];
 
-/** The tones a change request has: blue while open, green once merged or done, grey when it stopped. */
+/** Green while open, purple once merged, red when closed, as a change request. Linear's own steps keep theirs. */
 const STATE: Record<StateType, { tone: StatusTone; icon: Icon | ComponentType<{ className?: string }> }> = {
-  open: { tone: 'info', icon: GitPullRequestIcon },
+  open: { tone: 'success', icon: GitPullRequestIcon },
   draft: { tone: 'neutral', icon: GitPullRequestIcon },
-  merged: { tone: 'success', icon: GitMergeIcon },
-  closed: { tone: 'neutral', icon: GitPullRequestIcon },
+  merged: { tone: 'merged', icon: GitMergeIcon },
+  closed: { tone: 'destructive', icon: GitPullRequestIcon },
   triage: { tone: 'neutral', icon: CircleDashedIcon },
   backlog: { tone: 'neutral', icon: CircleDashedIcon },
   unstarted: { tone: 'neutral', icon: CircleIcon },
@@ -65,7 +65,10 @@ const STATE: Record<StateType, { tone: StatusTone; icon: Icon | ComponentType<{ 
 export function linkStateLook({ kind, state }: Pick<LinkDetails, 'kind' | 'state'>) {
   if (!state) return null;
   const look = STATE[state.type] ?? STATE.unstarted;
-  return kind === 'issue' && state.type === 'open' ? { ...look, icon: RecordIcon } : look;
+  if (kind !== 'issue') return look;
+  if (state.type === 'open') return { ...look, icon: RecordIcon };
+  // A GitHub issue that is done has the purple of a merge.
+  return state.type === 'completed' ? { ...look, tone: 'merged' as const } : look;
 }
 
 /** A pull request link's mark in the colour of its state. It reads once the link is near the screen. */

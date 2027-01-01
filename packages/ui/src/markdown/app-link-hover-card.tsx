@@ -2,18 +2,17 @@
 
 import type { LinkDetails } from '@kortix/sdk';
 import { QueryClientContext } from '@tanstack/react-query';
-import { useContext, type ReactElement, type ReactNode } from 'react';
+import { useContext, type ReactElement } from 'react';
 
 import { useLocale, useTranslations } from '../i18n';
 import { relativeTime } from '../internal/lib/relative-time';
-import { HoverCard, HoverCardContent, HoverCardTrigger } from '../primitives/hover-card';
-import { InlineMeta } from '../primitives/inline-meta';
 import { SkeletonText } from '../primitives/skeleton';
-import { DiffStat, StatusBadge } from '../primitives/status';
+import { DiffStat } from '../primitives/status';
 import { UserAvatar } from '../primitives/user-avatar';
 import { useSessionIds } from '../providers/session-ids';
 import { linkStateLook, useLinkDetails } from './app-link-details';
 import type { AppLink } from './app-links';
+import { CardReference, CardTitle, LinkCard, LinkHoverCard } from './link-card';
 
 /** The `markdownAppLinks` key that names each kind. */
 const KIND_KEY = {
@@ -96,12 +95,7 @@ export function AppLinkHoverCard({
   const says = !!referenceOf(link) && (labelled || !!link.title || !!link.repo);
   if (!reads && !says) return children;
   return (
-    <HoverCard openDelay={300} closeDelay={100}>
-      <HoverCardTrigger asChild>{children}</HoverCardTrigger>
-      <HoverCardContent side="bottom" align="start" sideOffset={6} animated={false} className="w-fit max-w-[min(24rem,calc(100vw-2rem))] text-xs">
-        {reads ? <RecordCard href={href} link={link} /> : <AddressCard link={link} />}
-      </HoverCardContent>
-    </HoverCard>
+    <LinkHoverCard card={reads ? <RecordCard href={href} link={link} /> : <AddressCard link={link} />}>{children}</LinkHoverCard>
   );
 }
 
@@ -111,23 +105,15 @@ function RecordCard({ href, link }: { href: string; link: AppLink }) {
   return pending ? <LoadingCard link={link} /> : <AddressCard link={link} />;
 }
 
-function Title({ children }: { children: ReactNode }) {
-  return <p className="text-foreground line-clamp-3 text-sm font-medium text-pretty break-words">{children}</p>;
-}
-
-function Reference({ children }: { children: ReactNode }) {
-  return <p className="text-muted-foreground mt-0.5 truncate tabular-nums">{children}</p>;
-}
-
 /** What the URL itself says: a title when it holds one, else the address, and the kind of thing it is. */
 function AddressCard({ link }: { link: AppLink }) {
   const t = useTranslations('markdownAppLinks');
   const kind = t(KIND_KEY[link.kind]);
   return (
     <div>
-      <Title>{link.title ?? referenceOf(link) ?? kind}</Title>
+      <CardTitle>{link.title ?? referenceOf(link) ?? kind}</CardTitle>
       {referenceOf(link) || !readsApp(link.app) ? (
-        <Reference>{link.title ? `${kind} ${link.name}` : kind}</Reference>
+        <CardReference>{link.title ? `${kind} ${link.name}` : kind}</CardReference>
       ) : (
         <p className="text-muted-foreground mt-0.5 text-pretty">{t('cardConnect', { app: READS[link.app] })}</p>
       )}
@@ -141,7 +127,7 @@ function LoadingCard({ link }: { link: AppLink }) {
   return (
     <div aria-busy className="w-72">
       <SkeletonText className="text-sm" barClassName="w-4/5" />
-      <Reference>{(isCode(link) && referenceOf(link)) || t(KIND_KEY[link.kind])}</Reference>
+      <CardReference>{(isCode(link) && referenceOf(link)) || t(KIND_KEY[link.kind])}</CardReference>
       <SkeletonText className="mt-3 h-5" barClassName="w-1/2" />
       {isCode(link) ? <SkeletonText className="mt-3 h-6" barClassName="w-16" /> : null}
     </div>
@@ -181,19 +167,14 @@ function DetailsCard({ link, details }: { link: AppLink; details: LinkDetails })
         })}
       </span>
     ) : null,
-  ].filter(Boolean);
+  ];
   return (
-    <div>
-      <Title>{details.title}</Title>
-      <Reference>{reference}</Reference>
-      {details.description ? <p className="text-muted-foreground mt-2 line-clamp-3 text-pretty break-words">{details.description}</p> : null}
-      {facts.length ? <InlineMeta className="mt-3 gap-y-1 tabular-nums">{facts}</InlineMeta> : null}
-      {state && look ? (
-        <StatusBadge tone={look.tone} className={look.tone === 'neutral' ? 'bg-muted mt-3' : 'mt-3'}>
-          <look.icon aria-hidden className="size-3.5 shrink-0" />
-          {state.name ?? t(STATE_KEY[state.type])}
-        </StatusBadge>
-      ) : null}
-    </div>
+    <LinkCard
+      title={details.title}
+      reference={reference}
+      description={details.description}
+      facts={facts}
+      state={state && look ? { tone: look.tone, label: state.name ?? t(STATE_KEY[state.type]), glyph: <look.icon aria-hidden className="size-3.5 shrink-0" /> } : null}
+    />
   );
 }

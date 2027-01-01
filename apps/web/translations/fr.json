@@ -29743,7 +29743,16 @@
     "stars": "{count, plural, one {{shown} étoile} other {{shown} étoiles}}",
     "googleFile": "Fichier Google Drive",
     "googleFolder": "Dossier Google Drive",
-    "cardConnect": "Connectez un compte {app} qui peut l’ouvrir pour voir les détails."
+    "cardConnect": "Connectez un compte {app} qui peut l’ouvrir pour voir les détails.",
+    "cardChangeRequest": "Demande de modification",
+    "cardConnector": "Connecteur",
+    "cardAgent": "Agent",
+    "cardGoal": "Objectif",
+    "cardTask": "Tâche",
+    "cardApp": "App",
+    "cardFile": "Fichier",
+    "cardFolder": "Dossier",
+    "items": "{count, plural, one {# élément} other {# éléments}}"
   },
   "markdownChangeRequestLinks": {
     "open": "Ouverte",

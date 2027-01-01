@@ -45,6 +45,7 @@ export function contextUsageHeadlineKind(tone: StatusTone): UsageHeadlineKind {
     case 'warning':
       return 'warning';
     case 'info':
+    case 'merged':
     case 'success':
     case 'neutral':
       return 'healthy';

@@ -7,6 +7,8 @@ import { AppLinkHoverCard } from './app-link-hover-card';
 import { PullRequestMark } from './app-link-details';
 import { ArtifactLink, isArtifactLink } from './artifact-link';
 import { ChangeRequestLink, isChangeRequestLink } from './change-request-link';
+import { KortixLink, parseKortixLink } from './kortix-link';
+import { FileLinkHoverCard } from './file-link-hover-card';
 import { REQUEST_LINK_CLASS, SESSION_LINK_CLASS, SessionLink, WorkLinks, isSessionLink } from './session-link';
 import { Github } from '../internal/icons/github';
 import { GitPullRequestIcon, GoogleDriveLogoIcon, SlackLogoIcon } from '@phosphor-icons/react';
@@ -213,6 +215,16 @@ export function MarkdownLink({ href, children }: { href?: string; children?: Rea
       )}
     </SessionLink>;
   }
+  // After the links above: each of those has an address of its own.
+  if (variant !== 'document' && href && parseKortixLink(href)) {
+    return <KortixLink href={href} raw={bareLinkText(children) === href}>
+      {(label, lead) => (
+        <PlainMarkdownLink href={href} lead={lead}>
+          {label ?? children}
+        </PlainMarkdownLink>
+      )}
+    </KortixLink>;
+  }
   if (variant !== 'document' && href && appLink(href)?.kind === 'pullRequest') {
     return <WorkLinks>
       {(on) => <PlainMarkdownLink href={href} request={on} linkClass={on ? REQUEST_LINK_CLASS : undefined}>{children}</PlainMarkdownLink>}
@@ -278,9 +290,11 @@ function PlainMarkdownLink({
   }
   if (filePath) {
     return (
-      <ClickablePath filePath={filePath} className={cn(LINK_CLASS, 'group')}>
-        {children}
-      </ClickablePath>
+      <FileLinkHoverCard filePath={filePath} label={bareLinkText(children)}>
+        <ClickablePath filePath={filePath} className={cn(LINK_CLASS, 'group')}>
+          {children}
+        </ClickablePath>
+      </FileLinkHoverCard>
     );
   }
 

@@ -29743,7 +29743,16 @@
     "stars": "{count, plural, one {{shown} звезда} few {{shown} звезде} other {{shown} звезда}}",
     "googleFile": "Google Drive датотека",
     "googleFolder": "Google Drive фасцикла",
-    "cardConnect": "Повежите {app} налог који може ово да отвори да бисте видели детаље."
+    "cardConnect": "Повежите {app} налог који може ово да отвори да бисте видели детаље.",
+    "cardChangeRequest": "Захтев за измену",
+    "cardConnector": "Конектор",
+    "cardAgent": "Агент",
+    "cardGoal": "Циљ",
+    "cardTask": "Задатак",
+    "cardApp": "Апликација",
+    "cardFile": "Датотека",
+    "cardFolder": "Фасцикла",
+    "items": "{count, plural, one {# ставка} few {# ставке} other {# ставки}}"
   },
   "markdownChangeRequestLinks": {
     "open": "Отворен",

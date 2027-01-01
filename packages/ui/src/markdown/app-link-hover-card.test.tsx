@@ -93,7 +93,7 @@ test('a pull request shows its title, place, author, size and state, and its mar
   expect(text).not.toContain('https://');
   // Information only: nothing in the card takes focus, so Tab never strands a control.
   expect(card()!.querySelector('a, button, [tabindex]')).toBeNull();
-  expect(anchor.querySelector('svg')!.getAttribute('class')).toContain('text-kortix-green');
+  expect(anchor.querySelector('svg')!.getAttribute('class')).toContain('text-kortix-purple');
 });
 
 test('a Linear issue shows its team state and assignee; unreadable, the title in its URL', async () => {

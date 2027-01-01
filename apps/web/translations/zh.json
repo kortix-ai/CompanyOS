@@ -29743,7 +29743,16 @@
     "stars": "{count, plural, other {{shown} 个星标}}",
     "googleFile": "Google 云端硬盘文件",
     "googleFolder": "Google 云端硬盘文件夹",
-    "cardConnect": "连接可以打开此内容的 {app} 账号以查看详情。"
+    "cardConnect": "连接可以打开此内容的 {app} 账号以查看详情。",
+    "cardChangeRequest": "变更请求",
+    "cardConnector": "连接器",
+    "cardAgent": "智能体",
+    "cardGoal": "目标",
+    "cardTask": "任务",
+    "cardApp": "应用",
+    "cardFile": "文件",
+    "cardFolder": "文件夹",
+    "items": "{count, plural, other {# 项}}"
   },
   "markdownChangeRequestLinks": {
     "open": "待处理",

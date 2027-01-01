@@ -72,7 +72,11 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
   // A high-risk change does not merge from the card: its button opens Review.
   const highRisk = risk?.level === 'high';
   const chip = outcomeTint(
-    outcome.kind === 'closed' || outcome.kind === 'reverted'
+    outcome.kind === 'merged'
+      ? 'merged'
+      : outcome.kind === 'closed'
+      ? 'destructive'
+      : outcome.kind === 'reverted'
       ? 'neutral'
       : hasConflicts
         ? 'warning'

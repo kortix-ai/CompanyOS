@@ -4,7 +4,9 @@ import type { SessionLogBlock, SessionLogTurn } from '@kortix/sdk';
 import { planAnchorOf, planOfTurns } from './session-plan';
 
 const call = (steps: unknown, extra: object = {}) => ({ type: 'tool_call', id: 'b', call_id: 'c', name: 'update_plan', kind: 'other', input: { steps }, status: 'complete', ...extra }) as unknown as SessionLogBlock;
-const turn = (...blocks: SessionLogBlock[]) => ({ blocks }) as Pick<SessionLogTurn, 'blocks'>;
+const turn = (...blocks: SessionLogBlock[]) => named('t', {}, ...blocks);
+const named = (id: string, over: Partial<SessionLogTurn>, ...blocks: SessionLogBlock[]) =>
+  ({ id, user: { id, role: 'user', blocks: [] }, plan: false, queued: false, internal: false, continues: null, status: 'complete', blocks, ...over }) as unknown as SessionLogTurn;
 const read = { title: 'Read the brief', status: 'completed' };
 const write = { title: 'Write it', status: 'in_progress' };
 
@@ -19,32 +21,37 @@ test('a refused call, and one whose arguments still stream in, leave the plan be
   expect(planOfTurns([turn(call([write], { name: 'read' }))])).toEqual([]);
 });
 
-describe('planAnchorOf', () => {
+describe('a new prompt', () => {
   const words = { type: 'text', id: 't', text: 'Both are done.' } as unknown as SessionLogBlock;
-  const named = (id: string, ...blocks: SessionLogBlock[]) => ({ id, plan: false, blocks }) as Pick<SessionLogTurn, 'id' | 'plan' | 'blocks'>;
-  const last = (id: string, ...blocks: SessionLogBlock[]) => ({ ...named(id, ...blocks), plan: true });
+  const shown = (...turns: SessionLogTurn[]) => [planAnchorOf(turns, true), planOfTurns(turns).map((step) => step.content)];
+  const nothing = [null, []];
 
-  test('a finished plan stays with the turn that wrote it: a new prompt starts with no steps', () => {
-    expect(planAnchorOf([named('first', call([read]), words), last('second')], true)).toBe('first');
-    expect(planAnchorOf([named('first', call([read])), last('second')], true)).toBe('first');
+  test('drops the steps before it, done or left open, until the agent writes new ones', () => {
+    expect(shown(named('first', {}, call([read]), words))).toEqual(['first', ['Read the brief']]);
+    expect(shown(named('first', {}, call([read]), words), named('second', { status: 'pending' }))).toEqual(nothing);
+    expect(shown(named('first', {}, call([read])), named('second', {}))).toEqual(nothing);
+    expect(shown(named('first', {}, call([read, write]), words), named('second', {}, words))).toEqual(nothing);
+    expect(shown(named('first', {}, call([read]), words), named('second', {}, call([write])))).toEqual(['second', ['Write the page']]);
   });
 
-  test('a step left open does not follow the answer into the next prompt', () => {
-    expect(planAnchorOf([named('first', call([read, write]), words), last('second')], true)).toBe('first');
+  test('after a stop or an error drops them too', () => {
+    for (const status of ['aborted', 'error', 'interrupted'] as const)
+      expect(shown(named('first', { status }, call([read, write])), named('second', {}))).toEqual(nothing);
   });
 
-  test('an open plan goes on under a message that cut into its work, and stays where that work was answered', () => {
-    const cut = named('first', call([read, write]));
-    expect(planAnchorOf([cut, last('steer')], true)).toBe('steer');
-    expect(planAnchorOf([cut, named('steer', words), last('third')], true)).toBe('steer');
+  test('that steers the work in progress keeps its open steps; one still queued changes nothing', () => {
+    const cut = named('first', {}, call([read, write]));
+    expect(shown(cut, named('steer', {}))).toEqual(['steer', ['Read the brief', 'Write the page']]);
+    expect(shown(cut, named('steer', {}, words), named('third', {}))).toEqual(nothing);
+    expect(shown(named('first', { status: 'streaming' }, call([read, write])), named('later', { queued: true }))[0]).toBe('first');
   });
 
-  test('the newest plan moves the steps to its own turn', () => {
-    expect(planAnchorOf([named('first', call([read]), words), last('second', call([write]))], true)).toBe('second');
+  test('is not a turn the harness goes on with by itself', () => {
+    expect(shown(named('first', {}, call([read]), words), named('auto', { internal: true }))[0]).toBe('first');
   });
+});
 
-  test('no plan in the log falls back to the turn the SDK names; another surface owns it: none', () => {
-    expect(planAnchorOf([named('first'), last('second')], true)).toBe('second');
-    expect(planAnchorOf([named('first', call([read])), last('second')], false)).toBeNull();
-  });
+test('no plan in the log falls back to the turn the SDK names; another surface draws it: none', () => {
+  expect(planAnchorOf([named('first', {}), named('second', { plan: true })], true)).toBe('second');
+  expect(planAnchorOf([named('first', {}, call([read]))], false)).toBeNull();
 });

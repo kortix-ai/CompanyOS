@@ -8,6 +8,8 @@ import { create } from 'zustand';
 import { parseTodos, type TodoItem } from '../tool/shared/todo-helpers';
 import { chatPlanAnchorId, PLAN_TOOL } from './plan-anchor';
 
+type PlanTurn = Pick<SessionLogTurn, 'id' | 'user' | 'blocks' | 'status' | 'plan' | 'queued' | 'internal' | 'continues'>;
+
 /** The last `update_plan` call that was not refused: its steps, and the turn that made it. Null: the log holds none. Pure. */
 function writtenPlan(turns: readonly Pick<SessionLogTurn, 'blocks'>[]): { plan: TodoItem[]; turn: number } | null {
   for (let t = turns.length - 1; t >= 0; t -= 1) {
@@ -24,31 +26,43 @@ function writtenPlan(turns: readonly Pick<SessionLogTurn, 'blocks'>[]): { plan: 
   return null;
 }
 
-/** The plan of a session, read from its own log. Empty: it wrote none. Pure. */
-export function planOfTurns(turns: readonly Pick<SessionLogTurn, 'blocks'>[]): TodoItem[] {
-  return writtenPlan(turns)?.plan ?? [];
-}
-
 const OVER = new Set(['completed', 'cancelled']);
-/** The turn ended on words: the agent gave its answer, so what comes next is another ask. */
-const answered = (turn: Pick<SessionLogTurn, 'blocks'>) => {
+/** No person wrote this turn's prompt: the harness went on by itself, or an agent reported back. */
+const goesOn = (turn: PlanTurn) => turn.internal || !!turn.continues || isSessionLogAgentNotice(turn.user);
+/** A prompt after this turn steers its work: the turn ended between two steps, with no answer, no stop and no error. */
+const cutInto = (turn: PlanTurn) => {
   const last = turn.blocks.findLast((block) => block.type !== 'reasoning');
-  return last?.type === 'text' && last.text.trim() !== '';
+  return (turn.status === 'complete' || turn.status === 'streaming') && !(last?.type === 'text' && last.text.trim() !== '');
 };
 
 /**
- * The turn the plan is drawn under, or null while another surface draws it
- * (`chatPlanAnchorId`). A plan stays with the turn that wrote it, so a new
- * prompt starts with no steps until the agent writes some. Only a plan still
- * open when a message cut in (the turn gave no answer) moves on with the work.
- * Pure.
+ * The plan in use, and the turn it is drawn under. A new prompt drops the plan
+ * before it: no steps show until the agent writes some for that prompt. An open
+ * plan goes on when the prompt only cut into its work. A queued prompt changes
+ * nothing yet. Null: no plan is in use. Pure.
  */
-export function planAnchorOf(turns: readonly Pick<SessionLogTurn, 'id' | 'plan' | 'blocks'>[], chatOwnsPlan: boolean): string | null {
-  const written = chatOwnsPlan ? writtenPlan(turns) : null;
-  if (!written) return chatPlanAnchorId(turns, chatOwnsPlan);
+function planInUse(turns: readonly PlanTurn[]): { plan: TodoItem[]; turn: number } | null {
+  const written = writtenPlan(turns);
+  if (!written) return null;
+  const open = written.plan.some((step) => !OVER.has(step.status));
   let at = written.turn;
-  if (written.plan.some((step) => !OVER.has(step.status))) while (at < turns.length - 1 && !answered(turns[at]!)) at += 1;
-  return turns[at]!.id;
+  for (let t = at + 1; t < turns.length && !turns[t]!.queued; t += 1) {
+    if (!goesOn(turns[t]!) && !(open && cutInto(turns[t - 1]!))) return null;
+    if (open) at = t;
+  }
+  return { plan: written.plan, turn: at };
+}
+
+/** The plan of a session, read from its own log. Empty: none is in use. Pure. */
+export function planOfTurns(turns: readonly PlanTurn[]): TodoItem[] {
+  return planInUse(turns)?.plan ?? [];
+}
+
+/** The turn the plan is drawn under, or null: no plan is in use, or another surface draws it (`chatPlanAnchorId`). Pure. */
+export function planAnchorOf(turns: readonly PlanTurn[], chatOwnsPlan: boolean): string | null {
+  if (!chatOwnsPlan || !writtenPlan(turns)) return chatPlanAnchorId(turns, chatOwnsPlan);
+  const used = planInUse(turns);
+  return used && turns[used.turn]!.id;
 }
 
 const NONE: TodoItem[] = [];

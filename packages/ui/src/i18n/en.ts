@@ -12211,6 +12211,16 @@ const catalog = {
     "imageSaveFailed": "Couldn't save the image",
     "attachAsContext": "Attach as context"
   },
+  "videoPlayer": {
+    "play": "Play",
+    "pause": "Pause",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "volume": "Volume",
+    "seek": "Seek",
+    "fullScreen": "Full screen",
+    "exitFullScreen": "Exit full screen"
+  },
   "mediaViewer": {
     "title": "Preview",
     "close": "Close preview",

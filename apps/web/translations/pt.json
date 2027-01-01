@@ -29087,6 +29087,16 @@
     "imageSaveFailed": "Não foi possível salvar a imagem",
     "attachAsContext": "Anexar como contexto"
   },
+  "videoPlayer": {
+    "play": "Reproduzir",
+    "pause": "Pausar",
+    "mute": "Silenciar",
+    "unmute": "Ativar som",
+    "volume": "Volume",
+    "seek": "Posição",
+    "fullScreen": "Tela cheia",
+    "exitFullScreen": "Sair da tela cheia"
+  },
   "mediaViewer": {
     "title": "Pré-visualização",
     "close": "Fechar pré-visualização",
